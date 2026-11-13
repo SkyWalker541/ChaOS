@@ -245,7 +245,10 @@ static int anywhere(menu_row *out)
 {
 	int n = 0;
 
-	out[n++] = (menu_row){ "SELECT",        "Muse",       false };
+	/* One row for the two, as the page is full (PAGE_MAX, its pager line
+	 * counted): START has been Lore's own button since TortOS 2.3.0, as
+	 * SELECT is Muse's (Eric, 2026-11-12). */
+	out[n++] = (menu_row){ "SELECT/START",  "Muse/Lore",  false };
 	/* MENU is here rather than on a shelf page because it is the same promise
 	 * wherever you are: the settings for whatever is in front of you. In a
 	 * game it is a different menu, and that page says so. */
