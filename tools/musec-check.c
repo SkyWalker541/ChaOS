@@ -63,7 +63,7 @@ static void *muse(void *arg)
 	size_t have = 0;
 
 	g_cfd = accept(sfd, NULL, NULL);
-	say("READY\tproto=4\nSINK\tdevice=default\nSTATE\tstate=stopped\tpath=\n");
+	say("READY\tproto=5\nSINK\tdevice=default\nSTATE\tstate=stopped\tpath=\n");
 	for (;;) {
 		ssize_t n = read(g_cfd, buf + have, sizeof buf - have - 1);
 		char *nl;
