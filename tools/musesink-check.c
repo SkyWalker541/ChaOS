@@ -151,6 +151,7 @@ int tags_folder_artist(const char *d, char *o, size_t n) { (void)d; if (n) o[0] 
 
 static char g_sock[96], g_holdp[128], g_tracep[160];
 static int  fails, g_letgos;
+static char g_state[16];            /* the last STATE Muse said */
 
 static unsigned now_ms(void)
 {
@@ -220,6 +221,8 @@ static void follow(int fd, unsigned ms, unsigned release_ms, char *sink, size_t 
 				if (!strncmp(buf, "SINK\tdevice=", 12))
 					snprintf(sink, n, "%s", buf + 12);
 				if (!strcmp(buf, "LETGO")) g_letgos++;
+				if (!strncmp(buf, "STATE\tstate=", 12))
+					snprintf(g_state, sizeof g_state, "%.*s", (int)strcspn(buf + 12, "\t"), buf + 12);
 				memmove(buf, nl + 1, have - (size_t)(nl + 1 - buf));
 				have -= (size_t)(nl + 1 - buf);
 			}
@@ -396,6 +399,32 @@ static void edges(int fd, char *sink, size_t n)
 		sendl(fd, "PLAY\tpath=/x.mp3\tat=0\nPAUSE");
 		while (g_letgos == lg && now_ms() - t0 < 1500) follow(fd, 10, 0, sink, n);
 		check(g_letgos > lg && now_ms() - t0 < 200, "a PAUSE before anything opened says LETGO at once");
+		sendl(fd, "STOP");
+		follow(fd, 200, 0, sink, n);
+	}
+
+	/* A cue: TortOS 2.3.0's PLAY paused=1, a player's place after power-on
+	 * or after the other player (86167cd, proto 5 here). On a headset it is
+	 * opened and placed and says it is paused, and nothing is written nor
+	 * the headset taken until RESUME, which then starts as any start does,
+	 * led in with silence and faded in (2.8.3's endings). */
+	{
+		sendl(fd, "SINK\tdevice=bt_X");
+		follow(fd, 200, 0, sink, n);
+		unlink(g_tracep);
+		g_state[0] = '\0';
+		sendl(fd, "PLAY\tpath=/x.mp3\tat=5\tpaused=1");
+		follow(fd, 400, 0, sink, n);
+		k = read_trace(w, 256);
+		check(k == 0, "a cue on a headset writes nothing and opens nothing");
+		expect("a cue says it is paused", g_state, "paused");
+		sendl(fd, "RESUME");
+		follow(fd, 300, 0, sink, n);
+		k = read_trace(w, 256);
+		check(k >= 2 && w[0].op == 'W' && w[0].n == 4800 && w[0].first == 0 && w[0].last == 0 &&
+		      w[1].first == 0 && w[1].last == 10000,
+		      "and its resume leads with silence and fades in");
+		expect("and plays", g_state, "playing");
 		sendl(fd, "STOP");
 		follow(fd, 200, 0, sink, n);
 	}
