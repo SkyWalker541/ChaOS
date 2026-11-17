@@ -20,7 +20,7 @@ all: check
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-ss \
-         check-muselib check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
+         check-muselib check-tags check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
          check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-hwtest
 
@@ -666,10 +666,18 @@ build-native/musedec-check: tools/musedec-check.c src/muse/dec.c src/muse/dec.h 
 
 # Muse's view of the Music folder: the two shapes it reads, the litter a Mac
 # leaves beside every track, and where an album's cover is kept.
+check-tags: build-native/tags-check
+	@./build-native/tags-check
+
+build-native/tags-check: tools/tags-check.c src/tags.c src/tags.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/tags-check.c src/tags.c
+
 check-muselib: build-native/muselib-check
 	@./build-native/muselib-check
 
-build-native/muselib-check: tools/muselib-check.c src/muselib.c src/muselib.h FORCE
+build-native/muselib-check: tools/muselib-check.c src/muselib.c src/muselib.h src/tags.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/muselib-check.c src/muselib.c
