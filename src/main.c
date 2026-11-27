@@ -42,6 +42,9 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "keyboard.h"
 #include "logpack.h"
 #include "logstamp.h"
+#include "cleanup.h"
+#include "logcat.h"
+#include "rajson.h"
 #include "wifi.h"
 #include "audioout.h"
 #include "menu.h"
@@ -52,6 +55,8 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "ssrun.h"
 #include "sys_menu.h"
 #include "controls.h"
+#include "cpumode.h"
+#include "padlayout.h"
 #include "update.h"
 #include "remap.h"
 #include "shots.h"
@@ -66,7 +71,6 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "gamecore.h"
 #include "gbsort.h"
 #include "discset.h"
-#include "pmcat.h"
 #include "libpack.h"
 #include "romm.h"
 #include "cover.h"
@@ -103,6 +107,9 @@ static void os_cycle(const char *tag, int d, bool live);
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/mount.h>
+#endif
 #include <sys/wait.h>
 #include <sys/resource.h>
 #include <sys/statvfs.h>
@@ -328,14 +335,31 @@ static const struct { const char *name, *label; } DMODES[] = {
 };
 #define DMODE_COUNT ((int)(sizeof DMODES / sizeof DMODES[0]))
 
+/* A console's Display Mode until the player picks one: Aspect for the ones
+ * made for a TV, Integer for the handhelds and PICO-8, where whole-number
+ * scaling is the point. Integer was everyone's until 2026-11-25; on a TV
+ * console it leaves the 1024x768 panel's edges empty (SNES 3x is 768x672)
+ * and ignores the console's non-square pixels, and players found Aspect
+ * themselves. The stored key says only how a console differs from this, so
+ * a player on the old default moves with it, and a choice of Stretch stays. */
+static int dmode_default(const char *tag)
+{
+	static const char *const tv[] = { "NES", "SMS", "MD", "PCE", "SFC", "PS", NULL };
+	int k;
+
+	for (k = 0; tv[k]; k++)
+		if (!strcmp(tag, tv[k])) return 1;   /* DMODES[1], aspect */
+	return 0;
+}
+
 static void display_load_one(app *a, int i)
 {
 	char key[CFG_STR + 32], name[16];
-	int k;
+	int k, def = dmode_default(a->sys.systems[i].tag);
 
-	a->view[i].dmode = 0;
+	a->view[i].dmode = def;
 	snprintf(key, sizeof key, "chaos.display.%s", a->sys.systems[i].tag);
-	db_get_str(db_dev(), key, name, sizeof name, DMODES[0].name);
+	db_get_str(db_dev(), key, name, sizeof name, DMODES[def].name);
 	for (k = 0; k < DMODE_COUNT; k++)
 		if (!strcmp(DMODES[k].name, name)) a->view[i].dmode = k;
 }
@@ -345,7 +369,7 @@ static void display_save(app *a, int i)
 	char key[CFG_STR + 32];
 
 	snprintf(key, sizeof key, "chaos.display.%s", a->sys.systems[i].tag);
-	if (a->view[i].dmode == 0) db_del(db_dev(), key);
+	if (a->view[i].dmode == dmode_default(a->sys.systems[i].tag)) db_del(db_dev(), key);
 	else db_set_str(db_dev(), key, DMODES[a->view[i].dmode].name);
 }
 
@@ -1107,6 +1131,31 @@ static struct { int side; SDL_Texture *tex; int w, h; } g_menu_art;
  * updater, which puts its own version, percentage and fill there. */
 static struct { int head_x, head_y, value_x, value_y, bar_x, bar_y, bar_w, bar_h, row_w; } g_menu_seen;
 
+/* ChaOS: the card's zone set in this process (plat_clock_zone), and kept in
+ * .userdata/<device>/zone for launch.sh, which starts Diatom before the
+ * launcher runs: Diatom's lines in chaos.log were in UTC, hours off the
+ * launcher's, until its first game sent the zone (2026-11-26). Written only
+ * when it changes. */
+static void zone_set(const char *id)
+{
+	char p[LIB_PATH], had[64] = "";
+	FILE *f;
+
+	plat_clock_zone(id);
+	if (!id || !id[0] || strchr(id, '\n')) return;
+	snprintf(p, sizeof p, "%s/zone", P_USERDATA);
+	if ((f = fopen(p, "r"))) {
+		if (!fgets(had, sizeof had, f)) had[0] = '\0';
+		fclose(f);
+		had[strcspn(had, "\n")] = '\0';
+	}
+	if (!strcmp(had, id)) return;
+	if ((f = fopen(p, "w"))) {
+		fprintf(f, "%s\n", id);
+		fclose(f);
+	}
+}
+
 /* ChaOS: the letter popup, with the letter jumps, further down */
 static void letter_note(sysview *v);
 static void letter_hold(sysview *v, bool held);
@@ -1704,6 +1753,10 @@ static void box_art_path(const char *folder, const char *name, char *out, size_t
 	if (!strcmp(name, PICO8_SPLORE_NAME) && !strcmp(folder, "PICO-8") &&
 	    !(stat(out, &st) == 0 && st.st_size > 0))
 		snprintf(out, n, "%s/pico8/splore.png", P_ROOT);
+	/* and PortMaster, the Ports shelf's (tools/genportmaster.py) */
+	else if (!strcmp(name, PM_ENTRY_NAME) && !strcmp(folder, "Ports") &&
+	         !(stat(out, &st) == 0 && st.st_size > 0))
+		snprintf(out, n, "%s/ports/portmaster.png", P_ROOT);
 }
 
 /* Whether it is there. An empty file is not art - the rule the info screen
@@ -3664,6 +3717,10 @@ static void draw_low_battery_dot(SDL_Renderer *r, int cx, int cy);
 static void redraw_at(Uint32 t);   /* below, with the rest of the redraw clock */
 static void draw_upd_notice(app *a);   /* ChaOS: with the Updates screen */
 static bool rewind_load(const char *tag);   /* ChaOS: with Button Mapping */
+static int  cpu_mode_get(const char *tag, const char *file);   /* ChaOS: with it */
+static void cpu_mode_set(const char *tag, const char *file, int m);
+static int  pad_layout_get(const char *file);
+static void pad_layout_set(const char *file, int m);
 static int  menu_shelf_width(app *a);
 static void upd_poll(void);
 
@@ -3719,8 +3776,6 @@ static void draw_menu_status(SDL_Renderer *r, int left, int right, int y,
 {
 	TTF_Font *f = ui_font(UI_F_META);
 	int mid = y + ui_font_height(UI_F_META) / 2;
-	int dot_x = right - 9;
-	int level = battery_level();
 
 	if (g_status_clock) {
 		char s[16];
@@ -3753,9 +3808,12 @@ static void draw_menu_status(SDL_Renderer *r, int left, int right, int y,
 			int tw = 0, gap = icon && words ? bh / 2 : 0;
 			int iw = icon ? bw + nub : 0;
 			int total, ix;
-			SDL_Color fill = pct <= g_bw_low ? (SDL_Color){ 224, 72, 72, 255 }
-			               : charging ? (SDL_Color){ 120, 200, 120, 255 }
-			               : UI_TEXT_SOFT;
+			/* Never red: this heading is in every menu and popup, an
+			 * update's included, where a red battery looked like part of
+			 * the message (Aquilus, 2026-11-25). The low-battery warning is
+			 * draw_low_battery_chrome's dot, on the shelf and in Muse, and
+			 * Diatom's over a game; here the battery is only information. */
+			SDL_Color fill = charging ? (SDL_Color){ 120, 200, 120, 255 } : UI_TEXT_SOFT;
 
 			if (words) {
 				snprintf(s, sizeof s, "%d%%", pct);
@@ -3798,16 +3856,13 @@ static void draw_menu_status(SDL_Renderer *r, int left, int right, int y,
 							SDL_RenderFillRect(r, &(SDL_Rect){ bx + 4 + q * (seg + 2), in.y, seg, in.h });
 					} else
 					if (w > 0) SDL_RenderFillRect(r, &in);
-					dot_x = bx - 18;
-				} else {
-					dot_x = right - tw - 18;
 				}
 			}
 		}
 	}
-
-	if (level == 1 || (level == 2 && (plat_now_ms() / 1000) % 2 == 0))
-		draw_low_battery_dot(r, dot_x, mid);
+	/* No low-battery dot here either, for the same reason as the icon's
+	 * colour: it showed inside every popup. At empty ChaOS still saves the
+	 * game and turns off by itself (battery_level's caller), menu or not. */
 }
 
 static void draw_low_battery_dot(SDL_Renderer *r, int cx, int cy)
@@ -4844,63 +4899,16 @@ static void anim_launch(app *a, unsigned ms)
 	plat_present();
 }
 
-/* The send-off (ChaOS), the boot played backwards: the logo whole, as the
- * boot left it, then every square flies out along the path it came in by,
- * accelerating and fading, in the order tools/genchaosmotion.py gave them,
- * until only the ground is left.
- *
- * TortOS's timing, measured against the shutdown (2026-08-28): 1.42 s from
- * the Power off press to the system going, so the animation runs about
- * 900 ms and ends without clearing; power_off turns the backlight off right
- * after. Its last frame is the empty ground. */
-static void anim_poweroff(app *a)
-{
-	const unsigned T_HOLD = 160, T_SPREAD = 420, T_FLY = 300;
-	const unsigned ms = T_HOLD + T_SPREAD + T_FLY;      /* 880, about TortOS's 900 */
-	unsigned t0 = plat_now_ms(), now;
-
-	while ((now = plat_now_ms()) - t0 < ms) {
-		float t = (float)(now - t0);
-		int i;
-
-		SDL_SetRenderDrawColor(a->r, CHAOS_GROUND_R, CHAOS_GROUND_G, CHAOS_GROUND_B, 255);
-		SDL_RenderClear(a->r);
-		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-		for (i = 0; i < CHAOS_NCELLS; i++) {
-			const chaos_cell *c = &CHAOS_CELLS[i];
-			/* Leaves in the boot's arrival order reversed: last in, first out */
-			float k = (t - T_HOLD - (1.0f - c->delay) * T_SPREAD) / (float)T_FLY;
-			float e, d;
-			SDL_FRect q;
-
-			if (k >= 1.0f) continue;
-			if (k < 0.0f) k = 0.0f;
-			e = k * k * k;                       /* accelerating away */
-			d = c->dist * e;
-			q.x = c->x + c->dx * d;
-			q.y = c->y + c->dy * d;
-			q.w = q.h = CHAOS_CELL;
-			SDL_SetRenderDrawColor(a->r, c->r, c->g, c->b,
-			                       (Uint8)(255.0f * (k < 0.4f ? 1.0f : 1.0f - (k - 0.4f) / 0.6f)));
-			SDL_RenderFillRectF(a->r, &q);
-		}
-		plat_present();
-		SDL_Delay(6);
-	}
-	/* The empty ground, exactly, and no clear after: it is what is on the
-	 * panel as the backlight goes. */
-	SDL_SetRenderDrawColor(a->r, CHAOS_GROUND_R, CHAOS_GROUND_G, CHAOS_GROUND_B, 255);
-	SDL_RenderClear(a->r);
-	plat_present();
-}
-
 /* ChaOS: the kernel's own log, kept at each power off (kernel.log, and the
  * one before as kernel.log.1) for Download logs: SD card errors, crashes and
  * power trouble are written there, not in chaos.log, and a power off is when
  * it would otherwise be lost. A few kilobytes, after the game has ended. */
+static bool g_log_kernel = true;   /* Logging > Kernel Log at Off */
 static void log_kernel_at_off(void)
 {
 	char a1[CFG_STR * 2], a2[CFG_STR * 2], cmd[CFG_STR * 3];
+
+	if (!g_log_kernel) return;
 
 	snprintf(a1, sizeof a1, "%s/logs/kernel.log", P_USERDATA);
 	snprintf(a2, sizeof a2, "%s/logs/kernel.log.1", P_USERDATA);
@@ -4909,19 +4917,55 @@ static void log_kernel_at_off(void)
 	if (system(cmd) != 0) fprintf(stderr, "logs: the kernel's log could not be kept\n");
 }
 
+/* ChaOS: the last thing on the panel, after the animation: what the Brick
+ * is still doing. The system goes on after the launcher (the card synced,
+ * the emulator stopped, the card unmounted) and the panel went dark for all
+ * of it, so a Brick that looked off wasn't, and a quick press of power to
+ * start it again did nothing (Aquilus, 2026-11-25). The frame stays on the
+ * panel after ChaOS exits, as the lit shell did before 2026-10-02, until the
+ * power goes. */
+/* ChaOS: the logo, whole and still, rather than "Shutting down..." under a
+ * send-off that left the ground empty: one picture from the press to the
+ * power going (Aquilus, 2026-11-26). Restarting the same: the boot then
+ * builds the same logo. */
+static void draw_off_note(app *a, bool restart)
+{
+	(void)restart;
+	SDL_SetRenderDrawColor(a->r, CHAOS_GROUND_R, CHAOS_GROUND_G, CHAOS_GROUND_B, 255);
+	SDL_RenderClear(a->r);
+	draw_chaos_mark(a->r, 0.0f, 255, 1.0f, 0.0f, 0.0f);
+}
+
 static void power_off(app *a)
 {
+	/* Once: a press handled by a menu and then by the screen under it
+	 * reached here twice ("power: turning off" twice in a log, 2.7.9) */
+	static bool going;
+
+	if (going) { a->running = false; return; }
+	going = true;
 	fprintf(stderr, "power: turning off\n");
 	log_kernel_at_off();
 	remember_place(a);
 	book_keep(true);
 	plat_request_poweroff();
-	anim_poweroff(a);
-	/* And dark the moment it ends. The rest of the shutdown is not instant -
-	 * on the GKD Pixel 2 it waits for the programs on the card to go before
-	 * unmounting it - and the shell stayed lit through all of it. Eric's
-	 * call, 2026-10-02, for both devices. */
-	plat_backlight(false);
+	/* The resident Diatom ended first, and waited for: left to init's TERM
+	 * after ChaOS has gone, its own display teardown landed on the logo at
+	 * some point in the shutdown or none, so the logo sometimes flashed away
+	 * (2.7.9-test4, 2026-11-26). No game is running here; it holds none. */
+	plat_resident_end();
+	/* TortOS went dark here (Eric's call, 2026-10-02): the rest of the
+	 * shutdown is not instant, and the shell stayed lit through it. ChaOS
+	 * shows its logo instead, and the power going takes the light. */
+	draw_off_note(a, access(CHAOS_REBOOT_FLAG, F_OK) == 0);
+	/* Shown, put into every page of the framebuffer so that it is still the
+	 * picture when the launcher's exit hands the panel back (fbhold.h), and
+	 * frozen: nothing draws over it after */
+	plat_present_hold();
+	/* The card's writes flushed here, under the note, rather than after
+	 * ChaOS has gone: the longest part of what follows, and so said on the
+	 * panel whether or not the frame outlives this process. */
+	sync();
 	a->running = false;
 }
 
@@ -4951,6 +4995,11 @@ static bool g_menu_root;
  * the updater's pictures (--updater-art): drawn once, ahead of time, and shown
  * while nothing runs, so a clock would be frozen and B means nothing. */
 static bool g_menu_bare;
+/* ChaOS: the menu being drawn shows the clock and battery (menu_style.status),
+ * set around the draw by menu_run, as g_menu_root is. Off for popups, since
+ * 2026-11-25: they had them, and an update window or a confirmation looked
+ * busy with them. */
+static bool g_menu_status;
 
 /* A chevron: `dir` +1 points right, -1 left; `h` its height; at (cx, cy). Two
  * strokes of a few px, as SDL has no thick line. */
@@ -5207,6 +5256,11 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	int scroll_span = 0;
 	int scroll_split = 0;  /* first pinned row: the rule, or n if there is none */
 	int scroll_foot = 0;   /* the pinned rows' total height */
+	/* ChaOS: a list with a cursor that scrolls keeps its footer (the last
+	 * rule and the notes under it) pinned under the window, as a card does:
+	 * windowed with the rows, the last note was drawn half under the panel's
+	 * edge when the list ran to the screen (Date & Time, 2026-11-25) */
+	int pin_split = n, pin_h = 0, body_h = 0;
 	/* A SMALL, FAST GIVE WHEN THE WINDOW SCROLLS - not a full slide.
 	 *
 	 * REPEAT_RATE_MS is 90, so any animation long enough to watch is
@@ -5323,14 +5377,28 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			 * top rather than inheriting someone else's scroll. */
 			static int win_n = -1, win_first;
 
-			vis = avail / row_h;
+			int nb, j2;
+
+			/* the footer: a last plain rule with only notes after it, under
+			 * the selection */
+			for (j2 = n - 1; j2 > sel && j2 >= 0; j2--) {
+				if (!rows[j2].label && !ROW_IS_HR(rows[j2])) { pin_split = j2; break; }
+				if (!ROW_IS_NOTE(rows[j2])) break;
+			}
+			if (pin_split < n) {
+				for (j2 = pin_split; j2 < n; j2++) pin_h += ROW_H(rows[j2]);
+				if (avail - pin_h < row_h) { pin_split = n; pin_h = 0; }
+			}
+			nb = pin_split;
+			vis = (avail - pin_h) / row_h;
 			if (vis < 1) vis = 1;
-			if (vis > n) vis = n;
+			if (vis > nb) vis = nb;
 
 			if (win_n != n) win_first = 0;
 			win_n = n;
-			win_first = menu_window_first(rows, n, sel, vis, win_first);
+			win_first = menu_window_first(rows, nb, sel, vis, win_first);
 			first = win_first;
+			for (j2 = first; j2 < first + vis && j2 < nb; j2++) body_h += ROW_H(rows[j2]);
 		} else {
 			/* NO CURSOR MEANS NOTHING CAN SCROLL IT, so it scrolls itself.
 			 * Dropping rows off the bottom is what a cursor makes safe: you
@@ -5389,6 +5457,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		 * Summing the rows would size the panel to text that is deliberately
 		 * not all on it. */
 		panel.h = content_off + (scroll_h ? scroll_h + scroll_foot : sum) + pad + desc_h;
+		if (pin_split < n) panel.h = content_off + body_h + pin_h + pad + desc_h;
 		/* A panel that ends in a footer gets a smaller bottom pad. The full
 		 * pad is there to keep list ITEMS off the border; a note is already
 		 * held off the list by its rule and is meant to sit low.
@@ -5509,7 +5578,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		/* ChaOS: the clock and the battery, in the heading's band, so every
 		 * menu shows them with no screen of its own. A submenu's back chevron
 		 * takes the left, so its clock starts a step further in. */
-		if (!g_menu_bare) {
+		if (!g_menu_bare && g_menu_status) {
 			int hw = ui_text_width(fh, head1);
 			int left = panel.x + pad * (g_menu_root ? 1 : 2);
 			int right = panel.x + panel.w - pad;
@@ -5540,7 +5609,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		static int art_side;
 		unsigned nowa = plat_now_ms();
 		int area_y = content_y, area_h = panel.y + panel.h - pad - content_y;
-		int max_w = panel.w * 42 / 100, aw, ah, lane;
+		/* ChaOS Pixel Burst: a little narrower, for the names the wider
+		 * gap below takes room from */
+		int max_w = panel.w * (ui_pixel() ? 38 : 42) / 100, aw, ah, lane;
 		float dt = art_last ? (float)(nowa - art_last) : 0.0f;
 		/* ChaOS Pixel Burst: room for the frame round the cover */
 		int fr_in = ui_pixel() ? 11 : 0;
@@ -5564,9 +5635,12 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			aw = ah = 0;
 			if (art_w_cur < 0.0f) art_w_cur = (float)(max_w * 3 / 4);
 		}
-		/* Pixel Burst: the frame takes fr_in each side, so the gap after it
-		 * is half a pad, and the list keeps the room it has without one */
-		lane = (int)(art_w_cur + 0.5f) + (fr_in ? pad / 2 : pad) + fr_in * 2;
+		/* Pixel Burst: the frame takes fr_in each side, and the cover's own
+		 * pad on the panel's side was left out, so the frame ran into the
+		 * cream plate and its corner pixels into the plate's burst
+		 * (2026-11-26). The pad there, and three quarters of one more
+		 * between: about a pad of air from the frame to the plate. */
+		lane = (int)(art_w_cur + 0.5f) + fr_in * 2 + (fr_in ? pad + pad * 3 / 4 : pad);
 		lane_w = panel.w - lane;
 		if (g_menu_art.side < 0) lane_x = panel.x + lane;
 		content_x = lane_x + pad;
@@ -5601,6 +5675,22 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		}
 	}
 
+	/* ChaOS Pixel Burst: a gutter at the right of the rows for the chevron,
+	 * inside the cream plate. Its chevron sat just past the value, nearly on
+	 * it ("2>", "Pre-Release>"), and the plate's burst against the panel's
+	 * rim (2026-11-26): the values end a gutter earlier, the plate a little
+	 * short of where it did, and the chevron sits in between. */
+	int pix_gut = 0;
+	if (ui_pixel()) {
+		bool chev = false;
+
+		for (int j = 0; j < n && !chev; j++) chev = rows[j].opens || rows[j].cycles;
+		if (chev) {
+			pix_gut = text_h;
+			if (pix_gut > content_w / 8) pix_gut = content_w / 8;
+			content_w -= pix_gut;
+		}
+	}
 	g_menu_seen.row_w = content_w;       /* where a list's names start to slide */
 
 	/* THE HIGHLIGHT SLIDES. It used to be drawn inside the row loop at
@@ -5745,7 +5835,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		 * rather than as a selection. */
 		plate.x = lane_x + pad / 2;
 		plate.y = (int)(pl_y + 0.5f);
-		plate.w = lane_w - pad;
+		/* Pixel Burst: a quarter pad short, so the burst past its end
+		 * clears the panel's rim (and a cover's frame) */
+		plate.w = lane_w - pad - (ui_pixel() ? pad / 4 : 0);
 		plate.h = (int)(pl_h + 0.5f);
 		if (ui_pixel()) {
 			/* ChaOS Pixel Burst: a cream plate, solid, an orange edge at its
@@ -5796,6 +5888,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		SDL_Rect rc = { lane_x + (lane_x == panel.x ? UI_PANEL_BORDER : 0), content_y,
 		                lane_w - UI_PANEL_BORDER * (g_menu_art.side ? 1 : 2),
 		                panel.y + panel.h - pad - desc_h - content_y };
+		if (pin_split < n) rc.h = body_h;
 		/* ChaOS: a panel stretched to the screen is taller than its rows;
 		 * the clip stays at the rows, or the row past the window shows */
 		if (g_menu_fill >= 0) {
@@ -5806,12 +5899,18 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		SDL_RenderSetClipRect(a->r, &rc);
 	}
 	for (k = 0, i = (first > 0 ? first - 1 : first);
-	     i < n && i <= first + vis; k++, i++) {
+	     i < n && (i <= first + vis || i >= pin_split);
+	     k++, i = (i + 1 > first + vis && i + 1 < pin_split) ? pin_split : i + 1) {
 		int y, ty, j;
 		float sel_w;
 		SDL_Color lc, vc;
 
-		if (scroll_h && i >= scroll_split) {
+		if (i >= pin_split) {
+			/* ChaOS: the pinned footer, under the window */
+			if (i == pin_split) SDL_RenderSetClipRect(a->r, NULL);
+			y = content_y + body_h;
+			for (j = pin_split; j < i; j++) y += ROW_H(rows[j]);
+		} else if (scroll_h && i >= scroll_split) {
 			/* Pinned. Measured from the bottom of the viewport rather than
 			 * from the top of the rows, so the footer does not move when the
 			 * body does. The clip comes off here and stays off. */
@@ -5886,7 +5985,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		/* ChaOS: a row that opens another screen, with a chevron in the
 		 * right margin: the value's color, so it brightens with the row */
 		if (rows[i].opens && rows[i].live && !ROW_IS_NOTE(rows[i]))
-			draw_chevron(a->r, (float)(content_x + content_w) + (ui_pixel() ? (float)text_h * 0.25f + 6.0f : (float)(pad / 2)),
+			draw_chevron(a->r, (float)(content_x + content_w) + (ui_pixel() ? (float)pix_gut * 0.62f : (float)(pad / 2)),
 			             y + ROW_H(rows[i]) / 2.0f, (float)text_h * 0.5f, +1,
 			             rows[i].value ? vc : lc);
 		/* ChaOS: a dot after the label, in the panel's color: something new
@@ -6035,7 +6134,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 					draw_chevron(a->r, (float)(content_x + content_w - vw) - ah * 1.2f,
 					             cy, ah, -1, ac);
 					if (!rows[i].opens)
-						draw_chevron(a->r, (float)(content_x + content_w) + (ui_pixel() ? (float)text_h * 0.25f + 6.0f : (float)(pad / 2)),
+						draw_chevron(a->r, (float)(content_x + content_w) + (ui_pixel() ? (float)pix_gut * 0.62f : (float)(pad / 2)),
 						             cy, ah, +1, ac);
 				}
 			} else if (vw > lw) {
@@ -6175,7 +6274,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		const int tw = row_h / 3, th = tw / 2, off = 8;
 		/* ChaOS: with a hint footer, the down one sits in the gap above the
 		 * footer's rule, not on the rule and the hint under it */
-		int down_y = content_y + vis * row_h + off;
+		int down_y = content_y + (pin_split < n ? body_h : vis * row_h) + off;
 
 		if (descs) {
 			int rule_top = panel.y + panel.h - pad - desc_h + rule_h - 2;
@@ -6189,11 +6288,15 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			int up_w   = tw * (k + 1) / th;      /* apex at the top */
 			int down_w = tw * (th - k) / th;     /* apex at the bottom */
 
+			/* on the names' lane: beside a cover, the panel's middle is
+			 * under the cover's edge */
+			int lx = lane_x + lane_w / 2;
+
 			if (first > 0)
-				SDL_RenderFillRect(a->r, &(SDL_Rect){ cx - up_w / 2,
+				SDL_RenderFillRect(a->r, &(SDL_Rect){ lx - up_w / 2,
 				                   content_y - off - th + k, up_w, 1 });
-			if (first + vis < n)
-				SDL_RenderFillRect(a->r, &(SDL_Rect){ cx - down_w / 2,
+			if (first + vis < pin_split)   /* n, or the pinned footer's start */
+				SDL_RenderFillRect(a->r, &(SDL_Rect){ lx - down_w / 2,
 				                   down_y + k, down_w, 1 });
 		}
 	}
@@ -6336,6 +6439,9 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.rewind  = rewind_load(sc->tag);
 			u.overscan = u.fav || u.muse ? NULL : os_label(sc->tag);
 			u.native  = !strcmp(sc->core, PICO8_CORE);
+			u.ports   = !strcmp(sc->core, PORTS_CORE);
+			u.perf    = cpumode_name(cpu_mode_get(sc->tag, NULL));
+			u.layout  = padlayout_name(pad_layout_get(NULL));
 			u.shader  = look_console_of(sc->tag) == LOOK_NONE ? NULL
 			          : a->view[sys].look.on ? "On" : "Off";
 			u.overlay = u.fav || u.muse ? NULL : overlay_label(a, sys, ovl, sizeof ovl);
@@ -6374,6 +6480,11 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.rom_page  = g_rom_page;
 		u.net_page  = g_net_page;
 		u.sys_page  = g_sys_page;
+		{
+			int raw[4];
+
+			u.sticks = plat_sticks(raw);
+		}
 		u.show_clock = g_status_clock ? "On" : "Off";
 		u.show_batt  = STATUS_BATT_NAMES[g_status_batt];
 		u.update_dot = g_update_dot ? "On" : "Off";
@@ -6403,6 +6514,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		 * twenty-second poll. One source for both now. */
 		{
 			static char btname[BT_NAME_MAX];
+			static bool bt_off = true;
 			static unsigned next_bt;
 			unsigned now = plat_now_ms();
 
@@ -6412,7 +6524,10 @@ static int menu_build(app *a, screen_id screen, int sys,
 
 				next_bt = now + 2000;
 				btname[0] = '\0';
-				if (nb > 0 && bt_status() == BT_READY) {
+				/* off costs one access() (no hci0), on one bluetoothctl
+				 * every two seconds while this page is open, as before */
+				bt_off = bt_status() != BT_READY;
+				if (nb > 0 && !bt_off) {
 					bt_mark_connected_now(bd, nb);
 					for (i = 0; i < nb; i++)
 						if (bd[i].connected) {
@@ -6422,6 +6537,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 				}
 			}
 			u.bt_name = btname[0] ? btname : NULL;
+			u.bt_off = bt_off;
 		}
 	}
 	return sys_menu_build(&u, out, b, heading);
@@ -6446,12 +6562,16 @@ static int menu_build(app *a, screen_id screen, int sys,
 static void wait_panel(app *a, const char *heading, const char *msg)
 {
 	menu_row row = { msg, NULL, false };
+	bool root = g_menu_root;
 
 	draw_shelf(a);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 	SDL_RenderFillRect(a->r, NULL);
+	/* no back chevron: nothing here goes back, it is waited out */
+	g_menu_root = true;
 	menu_draw(a, heading, &row, 1, -1, 0, MENU_ACCENT);
+	g_menu_root = root;
 	plat_draw_osd(a->r);
 	plat_present();
 }
@@ -6469,9 +6589,30 @@ static void wait_panel(app *a, const char *heading, const char *msg)
 static bool g_menu_closing;
 
 /* True when a menu screen should leave: B, MENU, or a MENU pressed deeper in. */
+/* ChaOS: Home. F1 or F2 pressed on its own leaves every menu for the
+ * shelves, as MENU already did from inside one, so a deep menu isn't backed
+ * out of a page at a time. Not in a game's menu, where F1 and F2 are the
+ * game's (rewind, fast forward), nor in Muse, where both together lock the
+ * screen (g_home_off, raised by game_menu and muse_open). Not either
+ * together, which is that lock. A screen at work (an update installing, a
+ * download) reads MENU itself and is not left by this. */
+static int g_home_off;
+static void home_on(int *p) { (void)p; g_home_off--; }
+#define HOME_OFF int home_guard_ __attribute__((cleanup(home_on), unused)) = (g_home_off++, 0)
+
+static bool home_pressed(const app *a)
+{
+	if (g_home_off) return false;
+	return (a->in.pressed[IN_F1] && !a->in.down[IN_F2]) ||
+	       (a->in.pressed[IN_F2] && !a->in.down[IN_F1]);
+}
+
+/* MENU, or Home: out of every menu */
+static bool menu_or_home(const app *a) { return a->in.pressed[IN_MENU] || home_pressed(a); }
+
 static bool menu_leaving(app *a)
 {
-	if (a->in.pressed[IN_MENU]) g_menu_closing = true;
+	if (menu_or_home(a)) g_menu_closing = true;
 	return a->in.pressed[IN_BACK] || g_menu_closing;
 }
 
@@ -6552,7 +6693,9 @@ static bool confirm_panel_ex(app *a, const char *heading, const char *msg,
 /* Wi-Fi is the largest menu: the switch, WIFI_MAX_NETS networks, a rule and a
  * note. Distinct from MENU_MAX_ROWS, which is the system menu's own count and
  * is much smaller. */
-#define MENU_RUN_ROWS (WIFI_MAX_NETS + 8)
+/* Wi-Fi's networks and its rows, or the time zone offsets (ChaOS, 2.7.9),
+ * whichever is longer */
+#define MENU_RUN_ROWS (WIFI_MAX_NETS + 8 > 48 ? WIFI_MAX_NETS + 8 : 48)
 
 typedef enum {
 	MENU_STAY,   /* keep the screen up */
@@ -6615,6 +6758,11 @@ typedef struct {
 	menu_result (*on_power)(app *a, void *ctx);
 	/* ChaOS: a first menu, not a submenu: no back chevron (g_menu_root). */
 	bool     root;
+	/* ChaOS: a main menu - the system menus, their pages, the in-game menu -
+	 * which shows the clock and the battery in its heading. A popup (one that
+	 * asks, tells or offers a pick) leaves it false and shows neither, so a
+	 * new screen is clean unless it says otherwise (g_menu_status). */
+	bool     status;
 	/* ChaOS: holding Y hides the panel, so the game behind an in-game menu
 	 * can be seen as it now looks. The backdrop leaves out its dimming
 	 * while Y is held too (gm_backdrop). */
@@ -6623,6 +6771,8 @@ typedef struct {
 	 * to, or -1 for the usual step. Arrange Shelves carries the shelf it has
 	 * picked up along with the cursor this way. */
 	int    (*on_step)(void *ctx, int sel, int dir);
+	/* ChaOS: the row the cursor starts on (a picker opening on what is set) */
+	int      start_sel;
 } menu_style;
 
 /* SELECT: Muse, over whatever is on screen. Declared here, after menu_style,
@@ -6639,6 +6789,15 @@ static bool muse_open(app *a, const menu_style *over, void *ctx);
  * `sel` indexes the rows the last build produced. */
 typedef menu_result (*menu_key_fn)(app *a, void *ctx, in_button key, int sel);
 
+/* ChaOS: the id (menu_row.id, less MENU_ID's one) of the row a key landed
+ * on, set by the runner before it calls the screen's handler: a handler
+ * acts on what the row is, never on where it is (CLAUDE.md). -1 for a row
+ * with no id, or none. A list of like items (games, networks) still
+ * indexes its own array with `sel`, the same array its build used. */
+static int g_menu_id = -1;
+static int menu_id(void) { return g_menu_id; }
+#define MENU_SET_ID() (g_menu_id = sel >= 0 && sel < n ? rows[sel].id - 1 : -1)
+
 /* The loop itself. Called only through menu_run below, which owns the flush on
  * either side of it. */
 static menu_exit menu_run_body(app *a, const menu_style *st,
@@ -6647,7 +6806,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 {
 	menu_row rows[MENU_RUN_ROWS];
 	const char *heading = NULL;
-	int sel = 0, n = 0, b;
+	int sel = st->start_sel, n = 0, b;
 
 	while (a->running && !want_quit) {
 		n = build(ctx, rows, MENU_RUN_ROWS, &heading);
@@ -6714,10 +6873,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * triggered: holding A on a row that opens a screen should open it
 		 * once. Sent before the press loop below, which skips them. */
 		if (on_key && in_repeat(&a->in, IN_LEFT))
-			if (on_key(a, ctx, IN_LEFT, sel) == MENU_DONE)
+			if ((MENU_SET_ID(), 1) && on_key(a, ctx, IN_LEFT, sel) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 		if (on_key && in_repeat(&a->in, IN_RIGHT))
-			if (on_key(a, ctx, IN_RIGHT, sel) == MENU_DONE)
+			if ((MENU_SET_ID(), 1) && on_key(a, ctx, IN_RIGHT, sel) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 		if (!a->running) return MENU_LEFT_GONE;
 
@@ -6729,7 +6888,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			if (b == IN_UP || b == IN_DOWN || b == IN_BACK || b == IN_MENU
 			    || b == IN_POWER || b == IN_VOLUP || b == IN_VOLDN
 			    || b == IN_BRIGHTUP || b == IN_BRIGHTDN) continue;
-			if (on_key && on_key(a, ctx, (in_button)b, sel) == MENU_DONE)
+			if (on_key && (MENU_SET_ID(), 1) && on_key(a, ctx, (in_button)b, sel) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 			if (!a->running) return MENU_LEFT_GONE;
 			/* The screen it opened was left with MENU: out of this one too,
@@ -6751,9 +6910,11 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		}
 		if (!(st->peek && a->in.down[PEEK_KEY])) {
 			g_menu_root = st->root;
+			g_menu_status = st->status;
 			menu_draw(a, heading, rows, n, sel, st->fixed_w,
 			          st->follow_tint ? a->tint : st->accent);
 			g_menu_root = false;
+			g_menu_status = false;
 		}
 		plat_draw_osd(a->r);
 		plat_present();
@@ -6799,8 +6960,8 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 {
 	wifi_ui *w = ctx;
 	char status[96], ssid[WIFI_SSID_MAX], ip[64];
-	int k = sel - 1;                    /* row 0 is the switch */
-	bool net_row = sel >= 1 && sel <= w->n;
+	int k = menu_id();                  /* a network's index, or the switch */
+	bool net_row = k >= 0 && k < w->n;
 
 	if (key == IN_Y && w->on) { wifi_begin_scan(w); return MENU_STAY; }
 
@@ -6842,7 +7003,8 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 
 	/* The switch. Saved on every change rather than on the way out: the way out
 	 * of a handheld is often the power button. */
-	if (sel == 0) {
+	(void)sel;
+	if (k == WIFI_ROW_SWITCH) {
 		if (w->on) {
 			wifi_down();
 			wifi_pref_save(false);
@@ -6915,7 +7077,7 @@ static void wifi_screen(app *a)
 	w.on = wifi_status(NULL, 0, NULL, 0) != WIFI_OFF;
 	if (w.on) wifi_begin_scan(&w);
 
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT,
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT,
 	                           .fixed_w = menu_std_width(a) },
 	         wifi_build, wifi_key, &w);
 }
@@ -7120,7 +7282,7 @@ static void ss_screen(app *a)
 	if (!ss_have_dev()) return;     /* the row is shut then; this is belt and braces */
 	memset(&c, 0, sizeof c);
 	c.a = a;
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = 0 }, ssm_build, ssm_key, &c);
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT, .fixed_w = 0 }, ssm_build, ssm_key, &c);
 }
 
 /* Over The Hare: the address, the PIN, and what is happening.
@@ -7291,7 +7453,8 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 
 		/* the kernel now, and as it was at the last power off
 		 * (log_kernel_at_off): SD card errors, crashes, power */
-		system("dmesg > /tmp/chaos-kernel-now.log 2>/dev/null");
+		if (system("dmesg > /tmp/chaos-kernel-now.log 2>/dev/null") != 0)
+			fprintf(stderr, "logs: the kernel's log could not be read\n");
 		MORE("/tmp/chaos-kernel-now.log", "kernel-now.log");
 		snprintf(p, sizeof p, "%s/kernel.log", logs);   MORE(p, "kernel-at-last-off.log");
 		snprintf(p, sizeof p, "%s/kernel.log.1", logs); MORE(p, "kernel-at-off-before.log");
@@ -7323,7 +7486,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 				snprintf(cmd, sizeof cmd,
 				         "{ echo '== Saves'; ls -laR '%s/Saves'; echo; echo '== Save States'; ls -laR '%s/.tortos'; } "
 				         ">> /tmp/chaos-saves.txt 2>&1", P_CARD, P_SHARED);
-				system(cmd);
+				if (system(cmd) != 0) { }   /* a folder not there yet: the list says so */
 				MORE("/tmp/chaos-saves.txt", "saves-list.txt");
 			}
 		}
@@ -7611,6 +7774,7 @@ static char *self_up_status(size_t *len, char *why, size_t wn)
 	       upd_size_of(true), upd_size_of(false), upd_percent());
 	jw_raw(&j, upd_receiving() ? ",\"receiving\":true" : ",\"receiving\":false");
 	jw_raw(&j, ",\"error\":");        su_json_str(&j, upd_error());
+	jw_raw(&j, upd_check_failed() ? ",\"checkFailed\":true" : ",\"checkFailed\":false");
 	jw_raw(&j, ",\"battery\":");      su_json_str(&j, batt);
 	jw_raw(&j, ",\"ask\":");
 	su_json_str(&j, g_su == SU_ASK ? "asking" : g_su == SU_NOTNOW ? "notnow" :
@@ -8245,6 +8409,13 @@ static void gi_gather(app *a, int owner, const game_entry *g, game_info *gi)
 	box_art_path(s->folder, g->name, p, sizeof p);
 	gi->has_art = (stat(p, &st) == 0 && st.st_size > 0);
 	gi->is_fav = fav_is(a->sys.systems[owner].tag, g->file);
+	/* ChaOS: Performance, for what ChaOS sets the clock for: Diatom's games
+	 * and ports, not PICO-8 or PortMaster's own card */
+	if (strcmp(s->core, PICO8_CORE) && s->core[0] && !pm_is_entry(g->file))
+		snprintf(gi->perf, sizeof gi->perf, "%s", cpumode_name(cpu_mode_get(s->tag, g->file)));
+	/* ChaOS: a port's Controls Layout; not PortMaster's card, always Nintendo */
+	if (!strcmp(s->core, PORTS_CORE) && !pm_is_entry(g->file))
+		snprintf(gi->layout, sizeof gi->layout, "%s", padlayout_name(pad_layout_get(g->file)));
 
 	/* Loading the set clobbers whatever set is loaded, which is nobody's
 	 * during shelf browsing - no game is running. It stays loaded after this
@@ -8608,6 +8779,40 @@ static bool cover_save(app *a, const char *src, const char *folder, const char *
 	return true;
 }
 
+/* How much of s[0..len), one word too wide for `w`, goes on this line: the
+ * most that fits, then back to the last place it reads well - before a / that
+ * starts a path (never inside "://"), or after . - ? & = _ - if that keeps at
+ * least half the line; otherwise where it fits. Never in the middle of a
+ * character, and always at least one, so the caller always gets further. */
+static size_t pick_break(TTF_Font *fm, const char *s, size_t len, int w)
+{
+	char try[160];
+	size_t fit = 0, k, next;
+
+	if (len > sizeof try - 1) len = sizeof try - 1;
+	for (k = 0; k < len; k = next) {
+		next = k + 1;
+		while (next < len && ((unsigned char)s[next] & 0xC0) == 0x80) next++;
+		memcpy(try, s, next);
+		try[next] = '\0';
+		if (ui_text_width(fm, try) > w) break;
+		fit = next;
+	}
+	if (fit == 0) {
+		fit = 1;
+		while (fit < len && ((unsigned char)s[fit] & 0xC0) == 0x80) fit++;
+		return fit;
+	}
+	if (fit >= len) return len;
+	for (k = fit; k > fit / 2; k--) {
+		char c = s[k];
+
+		if (c == '/' && s[k - 1] != '/' && s[k - 1] != ':' && s[k + 1] != '/') return k;
+		if (strchr(".-?&=_", s[k - 1]) && k < len) return k;
+	}
+	return fit;
+}
+
 static void pick_draw(app *a, const char *title, pick_item *it, int n, int sel,
                       SDL_Texture *tex, int tw, int th, const char *note, unsigned accent)
 {
@@ -8671,6 +8876,13 @@ static void pick_draw(app *a, const char *title, pick_item *it, int n, int sel,
 					if (ui_text_width(fm, try) > area.w) break;
 				}
 				if (!best) best = (size_t)(e - p) < sizeof try - 1 ? (size_t)(e - p) : sizeof try - 1;
+				/* One word wider than the panel - an address, a path - was
+				 * taken whole and cut with "...", losing the end that
+				 * mattered (a RomM pairing address, 2026-11-25). It goes on
+				 * over lines instead, unchanged, broken where it reads best. */
+				memcpy(try, p, best);
+				try[best] = '\0';
+				if (ui_text_width(fm, try) > area.w) best = pick_break(fm, p, best, area.w);
 				first_para[nl] = para_no == 0;
 				snprintf(lines[nl++], sizeof lines[0], "%.*s", (int)best, p);
 				p += best;
@@ -9024,12 +9236,12 @@ static int boxart_build(void *ctx, menu_row *rows, int max, const char **heading
 
 	(void)max;
 	*heading = "Box Art";
-	rows[n++] = (menu_row){ "Find Automatically", net ? NULL : "needs Wi-Fi", true };
-	rows[n++] = (menu_row){ "Search LaunchBox", net ? NULL : "needs Wi-Fi", true };
+	rows[n++] = (menu_row){ "Find Automatically", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_AUTO) };
+	rows[n++] = (menu_row){ "Search LaunchBox", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_LBOX) };
 	if (c->itch)
-		rows[n++] = (menu_row){ "Search itch.io", net ? NULL : "needs Wi-Fi", true };
+		rows[n++] = (menu_row){ "Search itch.io", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_ITCH) };
 	snprintf(shots, sizeof shots, "%d", c->shots);
-	rows[n++] = (menu_row){ "Use a Screenshot", c->shots ? shots : "none yet", c->shots > 0 };
+	rows[n++] = (menu_row){ "Use a Screenshot", c->shots ? shots : "none yet", c->shots > 0, .id = MENU_ID(BA_SHOT) };
 	rows[n++] = MENU_RULE;
 	rows[n++] = MENU_NOTE("LaunchBox: romhacks too; screenshots: MENU+X");
 	return n;
@@ -9041,7 +9253,7 @@ static menu_result boxart_key(app *a, void *ctx, in_button key, int sel)
 	info_ctx *ic = c->ic;
 	const char *folder = a->sys.systems[ic->owner].folder;
 	unsigned accent = a->sys.systems[ic->owner].accent;
-	int id = sel == 0 ? BA_AUTO : sel == 1 ? BA_LBOX : (c->itch && sel == 2) ? BA_ITCH : BA_SHOT;
+	int id = menu_id();
 	bool done = false;
 
 	if (key != IN_ACCEPT) return MENU_STAY;
@@ -9060,7 +9272,7 @@ static menu_result boxart_key(app *a, void *ctx, in_button key, int sel)
 	if (id == BA_ITCH) {
 		if (!net_online()) return MENU_STAY;
 		done = itch_cover_screen(a, folder, ic->g->name, ic->g->title, accent);
-	} else {
+	} else if (id == BA_SHOT) {
 		done = shot_cover_screen(a, folder, ic->g->file, ic->g->name, ic->g->title, accent);
 	}
 	return done ? MENU_DONE : MENU_STAY;
@@ -9077,7 +9289,7 @@ static void boxart_screen(app *a, info_ctx *ic)
 	c.shots = shots_list(dir, names, PICK_MAX);
 	if (c.shots < 0) c.shots = 0;
 	c.itch = itch_slugs(folder) != NULL;
-	menu_run(a, &(menu_style){ .accent = a->sys.systems[ic->owner].accent },
+	menu_run(a, &(menu_style){ .status = true, .accent = a->sys.systems[ic->owner].accent },
 	         boxart_build, boxart_key, &c);
 }
 
@@ -9090,6 +9302,24 @@ static menu_result info_key(app *a, void *ctx, in_button key, int sel)
 
 	/* X closes it, the same button that opened it. */
 	if (key == IN_X) return MENU_DONE;
+	/* ChaOS: Performance, by its label as every row here is: left, right
+	 * and A go round, saved as they change */
+	if (sel < n && !strcmp(rows[sel].label, "Performance") &&
+	    (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		const char *tag = a->sys.systems[c->owner].tag;
+
+		cpu_mode_set(tag, c->g->file,
+		             cpumode_step(cpu_mode_get(tag, c->g->file), key == IN_LEFT ? -1 : 1, true));
+		gi_gather(a, c->owner, c->g, &c->gi);
+		return MENU_STAY;
+	}
+	if (sel < n && !strcmp(rows[sel].label, "Controls Layout") &&
+	    (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		pad_layout_set(c->g->file,
+		               padlayout_step(pad_layout_get(c->g->file), key == IN_LEFT ? -1 : 1, true));
+		gi_gather(a, c->owner, c->g, &c->gi);
+		return MENU_STAY;
+	}
 	if (key != IN_ACCEPT || sel >= n || !rows[sel].live) return MENU_STAY;
 
 	if (!strcmp(rows[sel].label, "Synopsis")) {
@@ -9302,22 +9532,28 @@ static void bt_screen(app *a)
 
 				wait_panel(a, "Bluetooth",
 				           want ? "Turning on..." : "Turning off...");
-				/* On: the stack first when there is no adapter (Bluetooth
-				 * was off at boot), so the switch works now rather than at
-				 * the next boot. Never bt_power without one: bluetoothctl
-				 * waits for a controller that is not coming. Off: the
-				 * adapter, then the stack and the radio's power. */
-				if (want && u.state == BT_NO_ADAPTER && !bt_up()) {
+				/* On: the stack first when it isn't running (Bluetooth was
+				 * off at boot, or turned off), so the switch works now
+				 * rather than at the next boot. Never bt_power without it:
+				 * bluetoothctl waits for a controller that is not coming.
+				 * Off: the radio's power, then the stack. */
+				if (want && u.state == BT_STOPPED && !bt_up()) {
 					snprintf(u.note, sizeof u.note, "Bluetooth did not come up");
 				} else {
 					/* The stack just started: the bonds are readable now
 					 * (on the Brick they're on plastron's state partition,
 					 * which bt_up mounts), so a PCM for each, as after a
 					 * pair. The one written at boot had none to read */
-					if (want && u.state == BT_NO_ADAPTER)
+					if (want && u.state == BT_STOPPED)
 						bt_asoundrc(P_ROOT, P_USERDATA);
+					/* Off: the reconnect loop first, so it neither redials
+					 * nor keeps the sound on the headset going away */
+					if (!want) bt_loop_stop();
 					bt_power(want);
 					if (!want) bt_down();
+					/* On: the loop that follows the headset, as boot starts
+					 * it (none, or the one from boot, runs already) */
+					if (want) bt_loop_start(P_ROOT);
 					snprintf(u.note, sizeof u.note, "%s", want ? "On" : "Off");
 				}
 				note_until = now + 4000;
@@ -9398,7 +9634,9 @@ static void bt_screen(app *a)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
+		g_menu_status = true;   /* a main page: the clock and battery */
 		menu_draw(a, "Bluetooth", rows, nrows, sel, menu_std_width(a), MENU_ACCENT);
+		g_menu_status = false;
 		plat_draw_osd(a->r);
 		plat_present();
 		SDL_Delay(8);
@@ -9654,9 +9892,11 @@ static bool stats_screen(app *a)
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
 		/* +1 because the total is row 0 and the games start under it. */
+		g_menu_status = true;   /* a main page: the clock and battery */
 		menu_draw(a, "Play Time", rows, shown,
 		          ngames ? cursor - top + 1 : -1, menu_std_width(a),
 		          MENU_ACCENT);
+		g_menu_status = false;
 		plat_draw_osd(a->r);
 		plat_present();
 		SDL_Delay(8);
@@ -9699,14 +9939,102 @@ static bool rewind_load(const char *tag)
 	return db_get_int(db_dev(), k, 0) == 1;
 }
 
+/* ChaOS: Left Stick as D-Pad, by console: on, but for the PlayStation, whose
+ * games made for sticks have them as a DualShock's (Diatom) */
+static bool stick_dpad_load(const char *tag)
+{
+	char k[CFG_STR + 16];
+	snprintf(k, sizeof k, "stickdpad.%s", tag);
+	return db_get_int(db_dev(), k, strcmp(tag, "PS") ? 1 : 0) == 1;
+}
+
+static void stick_dpad_save(const char *tag, bool on)
+{
+	char k[CFG_STR + 16];
+	snprintf(k, sizeof k, "stickdpad.%s", tag);
+	db_set_int(db_dev(), k, on ? 1 : 0);
+}
+
+/* ChaOS: Performance (cpumode.h): a console's in "cpu.<tag>", Auto unless
+ * set; a game's or port's own in "cpu.<tag>:<file>", none meaning its
+ * console's. Keyed by the file, so it stays with the game whatever moves on
+ * the shelf around it. */
+static void cpu_key(char *k, size_t n, const char *tag, const char *file)
+{
+	if (file && *file) snprintf(k, n, "cpu.%s:%s", tag, file);
+	else snprintf(k, n, "cpu.%s", tag);
+}
+
+static int cpu_mode_get(const char *tag, const char *file)
+{
+	char k[CFG_STR + LIB_PATH + 16];
+	int m;
+
+	cpu_key(k, sizeof k, tag, file);
+	m = db_get_int(db_dev(), k, file && *file ? CPU_DEFAULT : CPU_AUTO);
+	if (m < (file && *file ? CPU_DEFAULT : CPU_AUTO) || m >= CPU_MODES)
+		m = file && *file ? CPU_DEFAULT : CPU_AUTO;
+	return m;
+}
+
+static void cpu_mode_set(const char *tag, const char *file, int m)
+{
+	char k[CFG_STR + LIB_PATH + 16];
+
+	cpu_key(k, sizeof k, tag, file);
+	if (file && *file && m == CPU_DEFAULT) db_del(db_dev(), k);
+	else db_set_int(db_dev(), k, m);
+}
+
+/* ChaOS: Ports' Controls Layout (padlayout.h): all ports' in
+ * "padlayout.PORTS", Xbox unless set; a port's own in
+ * "padlayout.PORTS:<file>", none meaning the shelf's. By file, as above. */
+static int pad_layout_get(const char *file)
+{
+	char k[LIB_PATH + 32];
+	int m, lo = file && *file ? PAD_DEFAULT : PAD_XBOX;
+
+	if (file && *file) snprintf(k, sizeof k, "padlayout.PORTS:%s", file);
+	else snprintf(k, sizeof k, "padlayout.PORTS");
+	m = db_get_int(db_dev(), k, lo);
+	return m < lo || m >= PAD_LAYOUTS ? lo : m;
+}
+
+static void pad_layout_set(const char *file, int m)
+{
+	char k[LIB_PATH + 32];
+
+	if (file && *file) snprintf(k, sizeof k, "padlayout.PORTS:%s", file);
+	else snprintf(k, sizeof k, "padlayout.PORTS");
+	if (file && *file && m == PAD_DEFAULT) db_del(db_dev(), k);
+	else db_set_int(db_dev(), k, m);
+}
+
+/* What a port plays with: PortMaster's own card Nintendo always, so its
+ * menus choose with A as ChaOS's do; a port its own, else the shelf's */
+static int pad_layout_for(const char *file)
+{
+	int m;
+
+	if (pm_is_entry(file)) return PAD_NINTENDO;
+	m = pad_layout_get(file);
+	return m == PAD_DEFAULT ? pad_layout_get(NULL) : m;
+}
+
+/* What a game or port runs at: its own, else its console's */
+static int cpu_mode_for(const char *tag, const char *file)
+{
+	int m = cpu_mode_get(tag, file);
+
+	return m == CPU_DEFAULT ? cpu_mode_get(tag, NULL) : m;
+}
+
 static void rewind_save(const char *tag, bool on)
 {
 	char k[CFG_STR + 16];
 	snprintf(k, sizeof k, "rewind.%s", tag);
 	db_set_int(db_dev(), k, on ? 1 : 0);
 }
-
-enum { RM_ROW_SCOPE = 100, RM_ROW_RESET, RM_ROW_NONE };
 
 static void gm_backdrop(app *a, void *ctx);   /* with the in-game menu */
 
@@ -9717,8 +10045,9 @@ typedef struct {
 	void       *game;         /* the in-game menu's gm_ctx, for its backdrop */
 	bool        own;          /* the game has a map of its own */
 	rm_map      map;
-	int         ids[24];
+	int         ids[RM_ROWS_MAX];
 	char        vals[RM_BUTTONS][24];
+	char        speed[24];
 	char        scope[48], heading[64];
 } rm_ctx;
 
@@ -9748,25 +10077,35 @@ static int rm_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	rm_ctx *c = ctx;
 	const system_cfg *sc = &c->a->sys.systems[c->sys];
-	int n = 0, i;
+	int n, i;
 
-	(void)max;
 	snprintf(c->heading, sizeof c->heading, "%s Button Mapping", ctl_console_short(sc->tag, sc->name));
 	*heading = c->heading;
-	if (c->file) {
-		snprintf(c->scope, sizeof c->scope, "%s", c->own ? "This game" : "All its games");
-		c->ids[n] = RM_ROW_SCOPE;
-		rows[n++] = (menu_row){ "For", c->scope, true, .cycles = true };
-		c->ids[n] = RM_ROW_NONE; rows[n++] = MENU_RULE;
+	/* the rows in remap.c's order (tools/remap-check.c holds it), each
+	 * filled in by what it is */
+	n = rm_rows(c->file != NULL, c->ids, max < RM_ROWS_MAX ? max : RM_ROWS_MAX);
+	for (i = 0; i < n; i++) {
+		int id = c->ids[i];
+
+		if (id >= 0 && id < RM_BUTTONS) {
+			rm_choice_label(sc->tag, c->map.choice[id], c->vals[id], sizeof c->vals[id]);
+			rows[i] = (menu_row){ rm_button_label(id), c->vals[id], true, .cycles = true };
+		} else if (id == RM_ROW_SCOPE) {
+			snprintf(c->scope, sizeof c->scope, "%s", c->own ? "This game" : "All its games");
+			rows[i] = (menu_row){ "For", c->scope, true, .cycles = true };
+		} else if (id == RM_ROW_SPEED) {
+			/* always here, resting while no button is a turbo one */
+			bool on = rm_has_turbo(sc->tag, &c->map);
+
+			if (on) rm_speed_label(c->map.period, c->speed, sizeof c->speed);
+			else snprintf(c->speed, sizeof c->speed, "No turbo buttons");
+			rows[i] = (menu_row){ "Turbo Speed", c->speed, on, .cycles = on };
+		} else if (id == RM_ROW_RESET) {
+			rows[i] = (menu_row){ "Reset to Default", NULL, true };
+		} else {
+			rows[i] = MENU_RULE;
+		}
 	}
-	for (i = 0; i < RM_BUTTONS; i++) {
-		rm_choice_label(sc->tag, c->map.choice[i], c->vals[i], sizeof c->vals[i]);
-		c->ids[n] = i;
-		rows[n++] = (menu_row){ rm_button_label(i), c->vals[i], true, .cycles = true };
-	}
-	c->ids[n] = RM_ROW_NONE; rows[n++] = MENU_RULE;
-	c->ids[n] = RM_ROW_RESET;
-	rows[n++] = (menu_row){ "Reset to Default", NULL, true };
 	return n;
 }
 
@@ -9774,16 +10113,16 @@ static menu_result rm_key(app *a, void *ctx, in_button key, int sel)
 {
 	rm_ctx *c = ctx;
 	const char *tag = a->sys.systems[c->sys].tag;
-	int id = sel >= 0 && sel < 24 ? c->ids[sel] : RM_ROW_NONE;
+	int id = sel >= 0 && sel < RM_ROWS_MAX ? c->ids[sel] : RM_ROW_NONE;
 	int d = key == IN_LEFT ? -1 : key == IN_RIGHT || key == IN_ACCEPT ? 1 : 0;
 	char k[CFG_STR + LIB_PATH + 16];
 
 	if (!d) return MENU_STAY;
-	if (id >= 0 && id < RM_BUTTONS) {
-		rm_choice ch[RM_CHOICES];
-		int n = rm_choices(tag, ch);
-		c->map.choice[id] = (c->map.choice[id] + d + n) % n;
-		rm_store(c);
+	if ((id >= 0 && id < RM_BUTTONS) || id == RM_ROW_SPEED) {
+		/* a button's choice, or the speed of every turbo button: remap.c's
+		 * rm_press, which tools/remap-check.c presses row by row. Saved, and
+		 * in a game sent at once. */
+		if (rm_press(tag, &c->map, id, d)) rm_store(c);
 	} else if (id == RM_ROW_SCOPE) {
 		/* This game takes the console's map as its start; all its games
 		 * drops the game's own */
@@ -9837,6 +10176,7 @@ static void remap_screen(app *a, int sys, const char *file, void *game,
 	}
 	st.root = false;
 	rm_load(&c);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, rm_build, rm_key, &c);
 }
 
@@ -9881,6 +10221,10 @@ static int cc_build(void *ctx, menu_row *rows, int max, const char **heading)
 	const system_cfg *sc = &c->a->sys.systems[c->sys];
 
 	(void)max;
+	if (!strcmp(sc->core, PORTS_CORE)) {   /* ChaOS: a port's (ctl_ports_rows) */
+		*heading = "Ports Controls";
+		return ctl_ports_rows(rows);
+	}
 	cc_fill(c);
 	snprintf(c->head, sizeof c->head, "%s Controls", ctl_console_short(sc->tag, sc->name));
 	*heading = c->head;
@@ -9893,6 +10237,7 @@ static menu_result cc_key(app *a, void *ctx, in_button key, int sel)
 	int pages = ctl_console_pages(&c->cc);
 
 	(void)sel;
+	if (!strcmp(a->sys.systems[c->sys].core, PORTS_CORE)) return MENU_STAY;   /* one page, nothing live */
 	if (key == IN_RIGHT && c->page + 1 < pages) c->page++;
 	if (key == IN_LEFT && c->page > 0) c->page--;
 	if (key == IN_ACCEPT) remap_screen(a, c->sys, c->file, c->game, c->over);
@@ -9921,6 +10266,7 @@ static void console_controls_screen(app *a, int sys, const char *file, void *gam
 		st.backdrop = cc_backdrop;
 	}
 	st.root = false;
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, cc_build, cc_key, &c);
 }
 
@@ -10879,7 +11225,10 @@ static void update_after_start(app *a)
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; return; }
 		if (a->in.pressed[IN_POWER]) { power_off(a); return; }
-		if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
+		if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_BACK] || menu_or_home(a)) {
+			if (home_pressed(a)) g_menu_closing = true;
+			break;
+		}
 		up_draw(a, heading, rows, n, -1);
 		SDL_Delay(8);
 	}
@@ -10891,6 +11240,11 @@ static void update_after_start(app *a)
  * step a percentage, A too; the two switches flip. The blinking one never
  * sits at or above the low one: it is the last of the two. */
 static int g_bw_shot;   /* --battwarn: the page, one frame */
+static int g_tz_shot;   /* --tzpick N / -N: the time zone lists, one frame */
+static int g_off_shot;  /* --offnote 1|2|3|4: shutting down, restarting, loading, didn't start */
+
+/* Battery Warnings' rows, by what they are (menu_id) */
+enum { BW_ROW_LOW, BW_ROW_LOWGAME, BW_ROW_CRIT, BW_ROW_CRITGAME, BW_ROW_OFF };
 
 static int bw_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
@@ -10904,20 +11258,20 @@ static int bw_build(void *ctx, menu_row *rows, int max, const char **heading)
 	snprintf(low, sizeof low, "%d%%", g_bw_low);
 	if (g_bw_crit > 0) snprintf(crit, sizeof crit, "%d%%", g_bw_crit);
 	else snprintf(crit, sizeof crit, "Auto");
-	rows[n] = (menu_row){ "Low Battery At", low, true };
+	rows[n] = (menu_row){ "Low Battery At", low, true, .id = MENU_ID(BW_ROW_LOW) };
 	rows[n].cycles = true;
 	rows[n++].hint = "A red dot shows from here, on the battery";
-	rows[n] = (menu_row){ "Low Dot in Games", g_bw_low_game ? "On" : "Off", true };
+	rows[n] = (menu_row){ "Low Dot in Games", g_bw_low_game ? "On" : "Off", true, .id = MENU_ID(BW_ROW_LOWGAME) };
 	rows[n].toggle = true;
 	rows[n++].hint = "The red dot over a game too, not only in menus";
-	rows[n] = (menu_row){ "Blinking At", crit, true };
+	rows[n] = (menu_row){ "Blinking At", crit, true, .id = MENU_ID(BW_ROW_CRIT) };
 	rows[n].cycles = true;
 	rows[n++].hint = g_bw_crit > 0 ? "The dot blinks from here: a few minutes left"
 	                               : "Auto: when the battery says it's nearly out";
-	rows[n] = (menu_row){ "Blinking Dot in Games", g_bw_crit_game ? "On" : "Off", true };
+	rows[n] = (menu_row){ "Blinking Dot in Games", g_bw_crit_game ? "On" : "Off", true, .id = MENU_ID(BW_ROW_CRITGAME) };
 	rows[n].toggle = true;
 	rows[n++].hint = "The blinking dot over a game too";
-	rows[n] = (menu_row){ "Save and Turn Off At", off, true };
+	rows[n] = (menu_row){ "Save and Turn Off At", off, true, .id = MENU_ID(BW_ROW_OFF) };
 	rows[n].cycles = true;
 	rows[n++].hint = g_bw_off > 0 ? "ChaOS saves your game and turns off here"
 	                              : "Auto: when the battery says it's empty";
@@ -10968,20 +11322,20 @@ static menu_result bw_key(app *a, void *ctx, in_button key, int sel)
 {
 	int d = key == IN_LEFT ? -1 : key == IN_RIGHT || key == IN_ACCEPT ? 1 : 0;
 
-	(void)a; (void)ctx;
+	(void)a; (void)ctx; (void)sel;
 	if (!d) return MENU_STAY;
-	switch (sel) {
-	case 0:
+	switch (menu_id()) {
+	case BW_ROW_LOW:
 		g_bw_low = bw_step(BW_LOWS, (int)(sizeof BW_LOWS / sizeof *BW_LOWS), g_bw_low, d, 0);
 		if (g_bw_crit >= g_bw_low)
 			g_bw_crit = bw_step(BW_CRITS, (int)(sizeof BW_CRITS / sizeof *BW_CRITS), g_bw_crit, -1, g_bw_low);
 		break;
-	case 1: g_bw_low_game = !g_bw_low_game; break;
-	case 2:
+	case BW_ROW_LOWGAME: g_bw_low_game = !g_bw_low_game; break;
+	case BW_ROW_CRIT:
 		g_bw_crit = bw_step(BW_CRITS, (int)(sizeof BW_CRITS / sizeof *BW_CRITS), g_bw_crit, d, g_bw_low);
 		break;
-	case 3: g_bw_crit_game = !g_bw_crit_game; break;
-	case 4:
+	case BW_ROW_CRITGAME: g_bw_crit_game = !g_bw_crit_game; break;
+	case BW_ROW_OFF:
 		/* below the low warning, and never at or above the blinking one */
 		g_bw_off = bw_step(BW_OFFS, (int)(sizeof BW_OFFS / sizeof *BW_OFFS), g_bw_off, d,
 		                   g_bw_crit > 0 ? g_bw_crit : g_bw_low);
@@ -10996,7 +11350,108 @@ static menu_result bw_key(app *a, void *ctx, in_button key, int sel)
 
 static void battwarn_screen(app *a)
 {
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = 0 }, bw_build, bw_key, NULL);
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT, .fixed_w = 0 }, bw_build, bw_key, NULL);
+}
+
+
+/* ChaOS: About ChaOS > Logging. What goes into chaos.log, by group
+ * (logcat.h), and the three kinds of logging that cost something: a core's
+ * own messages in a game (speed: mGBA's cost 16 fps), every button press, and
+ * the kernel's log kept at power off (a moment of shutdown). Errors and the
+ * updater are written whatever is off. Each a switch, kept in the device's
+ * settings; Download logs is unchanged by any of them. */
+enum { LG_ONLINE, LG_GAMES, LG_MUSE, LG_SYSTEM, LG_PERF, LG_CORE, LG_KEYS, LG_KERNEL };
+static bool g_log_core, g_log_keys;
+static const char *const LOG_KEY[LOGCAT_COUNT] = { "log.online", "log.games", "log.muse", "log.system", "log.perf" };
+static int g_log_shot;   /* --logging N: the page, row N-1 picked */
+static bool g_log_perf;  /* Performance: port_launch writes a standalone's use */
+
+static void log_apply(void)
+{
+	logstamp_filter(logcat_keep);
+	plat_input_debug(g_log_keys);
+	plat_resident_set_corelog(g_log_core);
+	plat_resident_set_perf(logcat_get(LOGCAT_PERF));
+	g_log_perf = logcat_get(LOGCAT_PERF);
+}
+
+static void log_load(void)
+{
+	int c;
+
+	for (c = 0; c < LOGCAT_COUNT; c++)
+		logcat_set((logcat)c, db_get_int(db_dev(), LOG_KEY[c], c != LOGCAT_PERF) != 0);
+	g_log_core   = db_get_int(db_dev(), "log.core", 0) != 0;
+	g_log_keys   = db_get_int(db_dev(), "log.keys", 0) != 0;
+	g_log_kernel = db_get_int(db_dev(), "log.kernel", 1) != 0;
+	log_apply();
+}
+
+static void log_save(void)
+{
+	int c;
+
+	for (c = 0; c < LOGCAT_COUNT; c++) db_set_int(db_dev(), LOG_KEY[c], logcat_get((logcat)c) ? 1 : 0);
+	db_set_int(db_dev(), "log.core", g_log_core ? 1 : 0);
+	db_set_int(db_dev(), "log.keys", g_log_keys ? 1 : 0);
+	db_set_int(db_dev(), "log.kernel", g_log_kernel ? 1 : 0);
+}
+
+static int log_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	static const struct { const char *name, *hint; } CAT[LOGCAT_COUNT] = {
+		{ "Online",  "Wi-Fi, RomM, Save Sync, achievements, downloads" },
+		{ "Games",   "Starting and ending games, ports, cheats, shelves" },
+		{ "Muse",    "The music and audiobook player" },
+		{ "System",  "Battery, power, sound, screen, clock, settings" },
+		{ "Performance", "Each emulator's RAM, CPU, GPU: idle, in game" },
+	};
+	int n = 0, c;
+
+	(void)ctx; (void)max;
+	*heading = "Logging";
+	for (c = 0; c < LOGCAT_COUNT; c++) {
+		/* Performance under the rule, with the others that cost something */
+		if (c == LOGCAT_PERF) rows[n++] = MENU_RULE;
+		rows[n] = (menu_row){ CAT[c].name, logcat_get((logcat)c) ? "On" : "Off", true, .id = MENU_ID(LG_ONLINE + c) };
+		rows[n].toggle = true;
+		rows[n++].hint = CAT[c].hint;
+	}
+	rows[n] = (menu_row){ "Emulator Details", g_log_core ? "On" : "Off", true, .id = MENU_ID(LG_CORE) };
+	rows[n].toggle = true;
+	rows[n++].hint = "Each emulator's own messages. Slows some games";
+	rows[n] = (menu_row){ "Button Presses", g_log_keys ? "On" : "Off", true, .id = MENU_ID(LG_KEYS) };
+	rows[n].toggle = true;
+	rows[n++].hint = "Every press, for a button that misbehaves";
+	rows[n] = (menu_row){ "Kernel Log at Off", g_log_kernel ? "On" : "Off", true, .id = MENU_ID(LG_KERNEL) };
+	rows[n].toggle = true;
+	rows[n++].hint = "Card and power errors. A moment longer to turn off";
+	rows[n++] = MENU_RULE;
+	rows[n++] = MENU_NOTE("Errors and updates are always logged");
+	return n;
+}
+
+static menu_result log_key(app *a, void *ctx, in_button key, int sel)
+{
+	int id = menu_id();
+
+	(void)a; (void)ctx; (void)sel;
+	if (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT) return MENU_STAY;
+	if (id >= LG_ONLINE && id < LG_ONLINE + LOGCAT_COUNT) {
+		logcat c = (logcat)(id - LG_ONLINE);
+		logcat_set(c, !logcat_get(c));
+	} else if (id == LG_CORE)   g_log_core = !g_log_core;
+	else if (id == LG_KEYS)     g_log_keys = !g_log_keys;
+	else if (id == LG_KERNEL)   g_log_kernel = !g_log_kernel;
+	else return MENU_STAY;
+	log_save();
+	log_apply();
+	return MENU_STAY;
+}
+
+static void logging_screen(app *a)
+{
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT, .fixed_w = 0 }, log_build, log_key, NULL);
 }
 
 static bool g_about_shot;   /* --about: one frame, drawn and not shown */
@@ -11016,10 +11471,10 @@ static int chan_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)ctx; (void)max;
 	*heading = "Update Channels";
-	rows[n] = (menu_row){ "Public Release", !g_test_updates ? "In Use" : NULL, true };
+	rows[n] = (menu_row){ "Public Release", !g_test_updates ? "In Use" : NULL, true, .id = MENU_ID(0) };
 	rows[n++].hint = "Official releases";
-	rows[n] = (menu_row){ "Pre-Release", g_test_updates ? "In Use" : NULL, true };
-	rows[n++].hint = "Public Release plus Brick Pro testing";
+	rows[n] = (menu_row){ "Pre-Release", g_test_updates ? "In Use" : NULL, true, .id = MENU_ID(1) };
+	rows[n++].hint = "The newest updates first, Brick Pro too";
 	rows[n++] = MENU_RULE;
 	rows[n++] = MENU_NOTE("Saves and settings stay either way");
 	return n;
@@ -11035,12 +11490,12 @@ static void chan_set(bool test)
 
 static menu_result chan_key(app *a, void *ctx, in_button key, int sel)
 {
-	(void)ctx;
+	(void)ctx; (void)sel;
 	if (key != IN_ACCEPT) return MENU_STAY;
-	if (sel == 0 && g_test_updates) {
+	if (menu_id() == 0 && g_test_updates) {
 		chan_set(false);
-	} else if (sel == 1 && !g_test_updates &&
-	           confirm_panel(a, "Pre-Release", "The same as Public Release, plus\nBrick Pro support still in testing.\nGet it?", "Get It")) {
+	} else if (menu_id() == 1 && !g_test_updates &&
+	           confirm_panel(a, "Pre-Release", "The newest updates first, Brick Pro\nsupport too, before Public Release.\nGet it?", "Get It")) {
 		chan_set(true);
 	}
 	return MENU_STAY;
@@ -11050,22 +11505,22 @@ static void chan_screen(app *a)
 {
 	chan_ctx c = { 0 };
 
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = 0 }, chan_build, chan_key, &c);
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT, .fixed_w = 0 }, chan_build, chan_key, &c);
 }
 
 static void about_screen(app *a)
 {
 	char ver[48], addr[80], batt[32], up[48], base[48], store[64];
-	menu_row rows[8];
+	menu_row rows[9];
 	char ssid[WIFI_SSID_MAX], ip[64];
-	int pct = 0;
+	int pct = 0, sel = 6;   /* ChaOS: the two rows that open, by id below */
 	bool charging = false;
 	unsigned secs;
 	bool done = false;
 
 	snprintf(ver, sizeof ver, "%s", CHAOS_VERSION);
 	/* ChaOS: what it is built on, and the card's room */
-	snprintf(base, sizeof base, "TortOS %s", TORTOS_VERSION);
+	snprintf(base, sizeof base, "TortOS v%s", TORTOS_VERSION);
 	{
 		struct statvfs vs;
 
@@ -11120,14 +11575,21 @@ static void about_screen(app *a)
 		rows[4] = (menu_row){ "Battery",   batt,  false };
 		rows[5] = (menu_row){ "Awake for", up,    false };
 		rows[6] = (menu_row){ "Update Channels",
-		                      g_test_updates ? "Pre-Release" : "Public Release", true, true };
+		                      g_test_updates ? "Pre-Release" : "Public Release", true, true,
+		                      .id = MENU_ID(1) };
+		rows[7] = (menu_row){ "Logging", NULL, true, true, .id = MENU_ID(2) };
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; return; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return; }
 		if (menu_leaving(a)) done = true;
 		if (a->in.pressed[IN_SELECT]) muse_open(a, NULL, NULL);
-		if (a->in.pressed[IN_ACCEPT]) chan_screen(a);
+		/* up and down between the rows that open; A opens the one it is */
+		if (in_repeat(&a->in, IN_UP) || in_repeat(&a->in, IN_DOWN)) sel = sel == 6 ? 7 : 6;
+		if (a->in.pressed[IN_ACCEPT]) {
+			if (rows[sel].id == MENU_ID(1)) chan_screen(a);
+			else if (rows[sel].id == MENU_ID(2)) logging_screen(a);
+		}
 
 		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
 		if (in_repeat(&a->in, IN_VOLDN))    plat_volume_nudge(-1);
@@ -11139,13 +11601,17 @@ static void about_screen(app *a)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
-		menu_draw(a, "About ChaOS", rows, 7, 6, menu_std_width(a), MENU_ACCENT);
+		g_menu_status = true;   /* a main page: the clock and battery */
+		menu_draw(a, "About ChaOS", rows, 8, sel, menu_std_width(a), MENU_ACCENT);
+		g_menu_status = false;
 		if (g_about_shot) return;
 		plat_draw_osd(a->r);
 		plat_present();
 		SDL_Delay(8);
 	}
 }
+
+static void sticks_screen(app *a);   /* ChaOS: Calibrate Sticks, below */
 
 /* Which page the shelf's controls are described on. See controls.h: the page
  * follows UI Direction, because which axis moves is what that setting does. */
@@ -11196,7 +11662,9 @@ static void controls_screen(app *a)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
+		g_menu_status = true;   /* a main page: the clock and battery */
 		menu_draw(a, head, rows, n, -1, menu_std_width(a), MENU_ACCENT);
+		g_menu_status = false;
 		plat_draw_osd(a->r);
 		plat_present();
 		SDL_Delay(8);
@@ -11365,7 +11833,7 @@ static int menu_std_width(app *a)
  * Brick's launch.sh reads at boot as well. */
 typedef struct {
 	char field[CLK_FIELDS][24];
-	char zone[64];   /* a city, or a zone id not on the list as it is */
+	char zone[96];   /* "UTC-8 \xC2\xB7 Los Angeles", or a zone id not on the list as it is */
 } clock_ui;
 
 static const char *const CLOCK_ROW_NAMES[CLK_FIELDS] = {
@@ -11382,34 +11850,173 @@ static int clock_build(void *ctx, menu_row *rows, int max, const char **heading)
 	*heading = "Date & Time";
 	for (i = 0; i < CLK_FIELDS && n < max; i++) {
 		clock_field_label(now, (clock_field)i, c->field[i], sizeof c->field[i]);
-		rows[n++] = (menu_row){ CLOCK_ROW_NAMES[i], c->field[i], true };
+		rows[n++] = (menu_row){ CLOCK_ROW_NAMES[i], c->field[i], true, .id = MENU_ID(i) };
 	}
 	db_get_str(db_lib(), "timezone", id, sizeof id, "America/New_York");
 	z = clock_zone_find(id);
-	snprintf(c->zone, sizeof c->zone, "%s", z >= 0 ? CLOCK_ZONES[z].city : id);
-	if (n < max) rows[n++] = (menu_row){ "Time Zone", c->zone, true };
+	{
+		/* The offset as it is today, daylight saving included: the zone is
+		 * the one TZ holds, so local time says it */
+		struct tm tm;
+		char off[16];
+
+		localtime_r(&now, &tm);
+		clock_offset_label(tm.tm_gmtoff, off, sizeof off);
+		if (z < 0) snprintf(c->zone, sizeof c->zone, "%s", id);
+		else if (!strcmp(CLOCK_ZONES[z].id, "UTC")) snprintf(c->zone, sizeof c->zone, "UTC");
+		else snprintf(c->zone, sizeof c->zone, "%s \xC2\xB7 %s", off, CLOCK_ZONES[z].city);
+	}
+	if (n < max) rows[n++] = (menu_row){ "Time Zone", c->zone, true, .opens = true, .id = MENU_ID(CLK_FIELDS) };
 	/* The clock's style, straight under Time Zone. Showing the clock and the
 	 * battery at all are System Settings' Show Clock and Show Battery. */
 	if (n + 1 <= max) {
 		/* Which of two, so a value and arrows rather than a switch: a switch
 		 * reads On or Off, and neither says which format is on */
-		rows[n++] = (menu_row){ "12h/24h Clock", g_status_clock24 ? "24h" : "12h", true, .cycles = true };
+		rows[n++] = (menu_row){ "12h/24h Clock", g_status_clock24 ? "24h" : "12h", true, .cycles = true,
+		                        .id = MENU_ID(CLK_FIELDS + 1) };
 	}
-	if (n + 3 <= max) {
+	if (n + 4 <= max) {
 		rows[n++] = MENU_RULE;
 		rows[n++] = MENU_NOTE("Left/right: change");
 		/* Only where it is true: the Brick's ntpd sets the clock again once
 		 * Wi-Fi connects, so a time set here lasts until then */
-		if (plat_has_wifi()) rows[n++] = MENU_NOTE("Wi-Fi sets the clock when connected");
+		if (plat_has_wifi()) rows[n++] = MENU_NOTE("Wi-Fi sets the clock")   /* when connected, as Wi-Fi must be; the longer note sat within pixels of the panel */;
 	}
 	return n;
 }
 
-static menu_result clock_key(app *a, void *ctx, in_button key, int sel)
+/* ChaOS: Time Zone as a submenu, in two short lists rather than one long one:
+ * the offsets west to east, and then the few cities on the one picked. By
+ * standard time, as the list is grouped (daylight saving follows by itself,
+ * from the zone database). */
+#define TZ_GROUPS 64
+typedef struct {
+	int first[TZ_GROUPS], count[TZ_GROUPS], n, pick, here;
+	char lab[TZ_GROUPS][16], hint[TZ_GROUPS][64];
+} tz_offsets;
+
+static int tz_offsets_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	tz_offsets *t = ctx;
+	int i, n = 0;
+
+	*heading = "Time Zone";
+	for (i = 0; i < t->n && n < max; i++)
+		rows[n++] = (menu_row){ t->lab[i], NULL, true, .opens = true, .hint = t->hint[i] };
+	if (n + 2 <= max) {
+		rows[n++] = MENU_RULE;
+		rows[n++] = MENU_NOTE("Standard time; summer time is added by itself");
+	}
+	return n;
+}
+
+static menu_result tz_pick_key(app *a, void *ctx, in_button key, int sel)
+{
+	(void)a;
+	if (key != IN_ACCEPT || sel < 0) return MENU_STAY;
+	((tz_offsets *)ctx)->pick = sel;
+	return MENU_DONE;
+}
+
+typedef struct { const tz_offsets *t; int g, pick; char heading[24]; } tz_cities;
+
+static int tz_cities_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	tz_cities *c = ctx;
+	int i, n = 0;
+
+	*heading = c->heading;
+	for (i = 0; i < c->t->count[c->g] && n < max; i++)
+		rows[n++] = (menu_row){ CLOCK_ZONES[c->t->first[c->g] + i].city, NULL, true };
+	return n;
+}
+
+static menu_result tz_city_key(app *a, void *ctx, in_button key, int sel)
+{
+	(void)a;
+	if (key != IN_ACCEPT || sel < 0) return MENU_STAY;
+	((tz_cities *)ctx)->pick = sel;
+	return MENU_DONE;
+}
+
+/* The offsets, each with its first cities as a hint; returns the zone set */
+static int tz_offsets_fill(tz_offsets *tp)
+{
+	tz_offsets t;
+	char id[64];
+	int i, here;
+
+	memset(&t, 0, sizeof t);
+	db_get_str(db_lib(), "timezone", id, sizeof id, "America/New_York");
+	here = clock_zone_find(id);
+	for (i = 0; i < CLOCK_ZONE_COUNT && t.n < TZ_GROUPS; i++) {
+		int g;
+
+		if (i && CLOCK_ZONES[i].std_min == CLOCK_ZONES[i - 1].std_min) {
+			g = t.n - 1;
+			if (t.count[g] < 3) {
+				size_t L = strlen(t.hint[g]);
+				snprintf(t.hint[g] + L, sizeof t.hint[g] - L, ", %s", CLOCK_ZONES[i].city);
+			} else if (t.count[g] == 3) {
+				size_t L = strlen(t.hint[g]);
+				snprintf(t.hint[g] + L, sizeof t.hint[g] - L, "...");
+			}
+			t.count[g]++;
+		} else {
+			g = t.n++;
+			t.first[g] = i;
+			t.count[g] = 1;
+			clock_offset_label((long)CLOCK_ZONES[i].std_min * 60, t.lab[g], sizeof t.lab[g]);
+			snprintf(t.hint[g], sizeof t.hint[g], "%s", CLOCK_ZONES[i].city);
+		}
+		if (i == here) t.here = g;
+	}
+	*tp = t;
+	return here;
+}
+
+static void tz_pick(app *a)
+{
+	tz_offsets t;
+	int i, here = tz_offsets_fill(&t);
+	menu_style st = { .fixed_w = menu_std_width(a), .accent = MENU_ACCENT };
+
+	for (;;) {
+		tz_cities c;
+		menu_style cs = st;
+
+		t.pick = -1;
+		st.start_sel = t.here;
+		if (menu_run(a, &st, tz_offsets_build, tz_pick_key, &t) != MENU_LEFT_SCREEN || t.pick < 0) return;
+		t.here = t.pick;
+		memset(&c, 0, sizeof c);
+		c.t = &t;
+		c.g = t.pick;
+		c.pick = -1;
+		snprintf(c.heading, sizeof c.heading, "%s", t.lab[t.pick]);
+		cs.start_sel = (here >= t.first[c.g] && here < t.first[c.g] + t.count[c.g]) ? here - t.first[c.g] : 0;
+		if (menu_run(a, &cs, tz_cities_build, tz_city_key, &c) != MENU_LEFT_SCREEN ||
+		    c.pick < 0)
+			continue;   /* B: back to the offsets */
+		i = t.first[c.g] + c.pick;
+		db_set_str(db_lib(), "timezone", CLOCK_ZONES[i].id);
+		zone_set(CLOCK_ZONES[i].id);
+		return;
+	}
+}
+
+static menu_result clock_key(app *a, void *ctx, in_button key, int row)
 {
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : 0;
+	int sel = menu_id();   /* the clock's field, Time Zone, or 12h/24h: by id */
 
-	(void)a; (void)ctx;
+	(void)ctx; (void)row;
+	/* Time Zone: A opens the list, an offset and then its cities; left
+	 * and right still step city by city on the row itself */
+	if (sel == CLK_FIELDS && key == IN_ACCEPT) {
+		tz_pick(a);
+		return MENU_STAY;
+	}
 	/* The switches also take A, as the rest of the menus do */
 	if (!d && key != IN_ACCEPT) return MENU_STAY;
 	if (sel >= 0 && sel < CLK_FIELDS) {
@@ -11422,7 +12029,7 @@ static menu_result clock_key(app *a, void *ctx, in_button key, int sel)
 		db_get_str(db_lib(), "timezone", id, sizeof id, "America/New_York");
 		z = clock_zone_step(id, d);
 		db_set_str(db_lib(), "timezone", CLOCK_ZONES[z].id);
-		plat_clock_zone(CLOCK_ZONES[z].id);
+		zone_set(CLOCK_ZONES[z].id);
 	} else if (sel == CLK_FIELDS + 1) {
 		g_status_clock24 = !g_status_clock24;
 		db_set_int(db_dev(), "status.clock24", g_status_clock24 ? 1 : 0);
@@ -11441,6 +12048,7 @@ static void clock_screen(app *a)
 	};
 
 	memset(&c, 0, sizeof c);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, clock_build, clock_key, &c);
 }
 
@@ -11458,8 +12066,10 @@ static void tortos_menu_draw(app *a, int sel)
 	 * a game list, which is where it gains rows that belong to that system. */
 	g_menu_root = !g_appearance_page && !g_rom_page &&   /* ChaOS: those are submenus */
 	              !g_net_page && !g_sys_page && !g_shelf_page;
+	g_menu_status = true;   /* a main page: the clock and battery */
 	menu_draw(a, heading, rows, n, sel, menu_shelf_width(a),
 	          a->screen == SCREEN_SYSTEMS ? MENU_ACCENT : a->tint);
+	g_menu_status = false;
 	g_menu_root = false;
 }
 
@@ -11475,29 +12085,6 @@ typedef struct {
 	 * means this system, and neither can be inferred from where you are. */
 	int       screen;
 } sysmenu_ctx;
-
-/* ChaOS: which row is which on the ChaOS menu and its pages, for the keys.
- * Every field that hides a row, as the build sets it - a row hidden there and
- * not here moves every row under it by one (0.10.2's Transition Speed turned
- * Menu Color; 2.7.0's Show Shelf Name turned Shelf Order into Arrange
- * Shelves). --menu-ids holds it to the build on every page. */
-static int sysmenu_ids(pm_row *ids)
-{
-	sys_ui dev = { .no_wifi = !plat_has_wifi(), .no_bt = !plat_has_bluetooth(),
-	               .cable_xfer = plat_cable_link(NULL, 0), .ss_have = ss_have_dev(),
-	               .pm_have = ports_pm_ready(P_ROMS),
-	               .night_ok = plat_volume_night_ok(), .appearance = g_appearance_page,
-	               .rom_page = g_rom_page, .net_page = g_net_page, .sys_page = g_sys_page,
-	               .shelf_page = g_shelf_page,
-	               .name_speed = CARDS_DRAWN(g_cards) ? PN_SPEEDS[g_pn_speed[g_dir]].name
-	                                                  : NULL,
-	               /* the same value as the build's: Show Shelf Name is
-	                * there only with "Normal", so "" here hid it and
-	                * every row under it answered for the one above
-	                * (2.7.0: Shelf Order and Arrange Shelves) */
-	               .list_view = list_view_label() };
-	return sys_menu_tortos_rows(&dev, ids);
-}
 
 static int sysmenu_build(void *ctx, menu_row *rows, int max,
                          const char **heading)
@@ -11524,11 +12111,8 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		 * to the Sort By below like any shelf's. Album Art is a dead row off
 		 * the network, and the runner does not land on dead rows. */
 		if (is_muse(&a->sys.systems[a->sys_cursor])) {
-			sm_muse_row ids[SM_MUSE_ROWS];
-			int n = sys_menu_muse_rows(muse_books_shown(),
-			                           ml_count(&g_muse, true) && ml_count(&g_muse, false),
-			                           !plat_has_wifi(), ids);
-			sm_muse_row id = sel >= 0 && sel < n ? ids[sel] : SMM_COUNT;
+			/* the row's id is its sm_muse_row (sys_menu_build) */
+			sm_muse_row id = menu_id() >= 0 ? (sm_muse_row)menu_id() : SMM_COUNT;
 
 			if (id == SMM_SORT) {
 				sel = SM_SORT;
@@ -11555,21 +12139,11 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		 * SM_FAV_ROWS - so its Sort By is row 1 and not SM_SORT. Nothing here
 		 * knew that from the day the menu was cut to two rows, and left and
 		 * right on Favorites' Sort By did nothing at all. */
-		if (a->view[a->sys_cursor].owner) sel = sel == 1 ? SM_SORT : SM_GAMES;
 		/* And a console's rows lose Box Art on a device with no radio, which
-		 * moves Rescan Folder up one: which row is which comes from the same
-		 * list the build used. */
-		else if (!is_muse(&a->sys.systems[a->sys_cursor])) {
-			sys_ui dev = { .no_wifi = !plat_has_wifi(),
-			               .shader = look_console_of(a->sys.systems[a->sys_cursor].tag)
-			                         == LOOK_NONE ? NULL : "",
-			               .overscan = os_label(a->sys.systems[a->sys_cursor].tag),
-			               .native = !strcmp(a->sys.systems[a->sys_cursor].core, PICO8_CORE) };
-			sm_row ids[SM_ROWS];
-			int n = sys_menu_system_rows(&dev, ids);
-
-			sel = sel >= 0 && sel < n ? (int)ids[sel] : SM_ROWS;
-		}
+		 * moved Rescan Folder up one: each row's id is its sm_row, set where
+		 * it is built (sys_menu_build), so nothing here counts rows. */
+		if (!is_muse(&a->sys.systems[a->sys_cursor]))
+			sel = menu_id() >= 0 ? menu_id() : SM_ROWS;
 		/* ChaOS. Shader: A opens its page, whose first row turns it on and
 		 * off - the row itself only says which; a switch here as well as
 		 * there was two ways to one setting. Overlay: left, right and A go
@@ -11603,6 +12177,17 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		if (sel == SM_REWIND) {
 			const char *tag = a->sys.systems[a->sys_cursor].tag;
 			if (d || key == IN_ACCEPT) rewind_save(tag, !rewind_load(tag));
+			return MENU_STAY;
+		}
+		if (sel == SM_LAYOUT) {
+			if (d || key == IN_ACCEPT)
+				pad_layout_set(NULL, padlayout_step(pad_layout_get(NULL), d ? d : 1, false));
+			return MENU_STAY;
+		}
+		if (sel == SM_PERF) {
+			const char *tag = a->sys.systems[a->sys_cursor].tag;
+			if (d || key == IN_ACCEPT)
+				cpu_mode_set(tag, NULL, cpumode_step(cpu_mode_get(tag, NULL), d ? d : 1, false));
 			return MENU_STAY;
 		}
 		/* Sort order, on the same left/right idiom.
@@ -11669,12 +12254,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 
 	/* The row's identity rather than its position: a device with no radio has
 	 * fewer of them, and the same list the build used says which is which. */
-	{
-		pm_row ids[PM_ROWS];
-		int n = sysmenu_ids(ids);
-
-		sel = sel >= 0 && sel < n ? (int)ids[sel] : PM_ROWS;
-	}
+	sel = menu_id() >= 0 ? menu_id() : PM_ROWS;   /* its pm_row (sys_menu_build) */
 
 	/* Auto Off, on the left/right idiom Display mode uses. */
 	if (d && sel == PM_SLEEP) {
@@ -11867,6 +12447,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_SHELVES:      page_screen(a, &g_shelf_page); break;
 	case PM_STATS:        if (stats_screen(a)) return MENU_DONE; break;
 	case PM_CONTROLS:     controls_screen(a); break;
+	case PM_STICKS:       sticks_screen(a); break;
 	case PM_PORTS:        pm_get(a); break;
 	case PM_ROMMGMT:      rom_page_screen(a); break;
 	case PM_ROMM:         romm_screen(a); break;
@@ -11899,6 +12480,7 @@ static void tortos_menu_for(app *a, int screen)
 		.root        = true,
 	};
 
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, sysmenu_build, sysmenu_key, &c);
 }
 
@@ -11968,7 +12550,7 @@ static void arrange_screen(app *a)
 		if (is_muse(s) || !strcmp(s->tag, VSHELF_FAV) || !strcmp(s->tag, VSHELF_REC)) continue;
 		c.idx[c.n++] = i;
 	}
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .on_step = arrange_step },
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT, .on_step = arrange_step },
 	         arrange_build, arrange_key, &c);
 	if (!c.moved) return;
 	for (i = 0; i < c.n; i++)
@@ -11994,6 +12576,7 @@ static void appearance_screen(app *a)
 	c.a = a;
 	c.screen = a->screen;
 	g_appearance_page = true;
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, sysmenu_build, sysmenu_key, &c);
 	g_appearance_page = false;
 }
@@ -12013,6 +12596,7 @@ static void rom_page_screen(app *a)
 	c.a = a;
 	c.screen = a->screen;
 	g_rom_page = true;
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, sysmenu_build, sysmenu_key, &c);
 	g_rom_page = false;
 }
@@ -12032,6 +12616,7 @@ static void page_screen(app *a, bool *flag)
 	c.a = a;
 	c.screen = a->screen;
 	*flag = true;
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, sysmenu_build, sysmenu_key, &c);
 	*flag = false;
 }
@@ -12413,6 +12998,11 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 		sysview *sv = &a->view[a->sys_cursor];
 		u.overscan = os_label(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag);
 	}
+	{
+		sysview *sv = &a->view[a->sys_cursor];
+
+		u.stick = stick_dpad_load(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag) ? "On" : "Off";
+	}
 	u.disc = NULL;
 	if (g_disc_n > 1) {
 		snprintf(disc, sizeof disc, "Disc %d loaded", g_disc_i + 1);
@@ -12563,7 +13153,7 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 		plat_input_poll(&a->in);
 
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_ACCEPT]) done = 1;
-		if (a->in.pressed[IN_MENU]) { done = 1; close_all = true; g_menu_closing = true; }
+		if (menu_or_home(a)) { done = 1; close_all = true; g_menu_closing = true; }
 		/* Only over the shelf. Over a game this card is the in-game menu's,
 		 * and Muse would need that menu's power rule, which this screen does
 		 * not have to give it. SELECT from the in-game menu itself works. */
@@ -13557,6 +14147,7 @@ static muse_exit muse_tracks(app *a, int album, bool now)
  * that draw it. True when that menu's power rule ended it too. */
 static bool muse_open(app *a, const menu_style *over, void *ctx)
 {
+	HOME_OFF;   /* Muse: F1 and F2 together lock the screen */
 	const mu_now *mn = musec_now();
 
 	if (g_muse.ntracks == 0) return false;
@@ -14187,8 +14778,10 @@ static void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 		chv_backdrop(a, bg, over_shelf);
 		/* visits_all: every achievement can be opened, earned or not, so
 		 * `live` here is about color and not about reach. */
+		g_menu_status = true;   /* a main page: the clock and battery */
 		menu_draw_ex(a, heading, rows, n, sel, menu_std_width(a), a->tint,
 		             vcols, true, 0);
+		g_menu_status = false;
 		plat_present();
 		SDL_Delay(8);
 	}
@@ -14656,7 +15249,9 @@ static void cht_apply(cht_ui *u)
 static void cht_frame(app *a, gm_ctx *g, const char *heading, const menu_row *rows, int n, int sel)
 {
 	gm_backdrop(a, g);
+	g_menu_status = true;   /* a main page: the clock and battery */
 	menu_draw(a, heading, rows, n, sel, g->st.fixed_w, a->tint);
+	g_menu_status = false;
 	draw_letter_popup(a);
 	plat_draw_osd(a->r);
 	plat_present();
@@ -15024,9 +15619,9 @@ static int how_build(void *ctx, menu_row *rows, int max, const char **heading)
 	(void)max;
 	snprintf(h, sizeof h, "Disc %d", u->pick + 1);
 	*heading = h;
-	rows[0] = (menu_row){ "Swap Disc", NULL, true };
+	rows[0] = (menu_row){ "Swap Disc", NULL, true, .id = MENU_ID(1) };   /* u->how */
 	rows[0].hint = "When the game asks for it";
-	rows[1] = (menu_row){ "Restart With This Disc", NULL, true };
+	rows[1] = (menu_row){ "Restart With This Disc", NULL, true, .id = MENU_ID(2) };
 	/* Every PlayStation disc boots; what it does then is the game's own -
 	 * a story of its own, its title and Load, or "insert disc 1" - and no
 	 * disc says which, so the hint says what it does, not what follows */
@@ -15039,8 +15634,9 @@ static menu_result how_key(app *a, void *ctx, in_button key, int sel)
 	disc_ui *u = ctx;
 
 	(void)a;
-	if (key != IN_ACCEPT || sel < 0 || sel > 1) return MENU_STAY;
-	u->how = sel + 1;
+	(void)sel;
+	if (key != IN_ACCEPT || menu_id() < 1) return MENU_STAY;
+	u->how = menu_id();   /* 1: swap, 2: restart (how_build's ids) */
 	return MENU_DONE;
 }
 
@@ -15091,14 +15687,9 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 {
 	gm_ctx *c = ctx;
 
-	/* ChaOS: the rows as gm_row counts them, past the rows not shown */
-	{
-		int i, k = -1;
-
-		for (i = 0; i < GM_ROWS; i++)
-			if (!c->hide[i] && ++k == sel) break;
-		sel = i < GM_ROWS ? i : sel + (GM_ROWS - k - 1);
-	}
+	/* ChaOS: the row's gm_row, from its id: rows left out (Cheats, Crop
+	 * Overscan, Disc) moved every row after them by position */
+	sel = menu_id();
 
 	/* ChaOS. Applied to the paused game at once, not on resume: the point
 	 * of these rows being here is judging them against the game. Left and
@@ -15124,6 +15715,15 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 			c->resume = true;
 			return MENU_DONE;
 		}
+		return MENU_STAY;
+	}
+	if (sel == GM_STICK && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		/* ChaOS: kept for the console, and to the paused game at once */
+		const char *tag = a->sys.systems[gm_owner(a)].tag;
+		bool on = !stick_dpad_load(tag);
+
+		stick_dpad_save(tag, on);
+		plat_resident_line("SETSTICKDPAD\ton=%d", on ? 1 : 0);
 		return MENU_STAY;
 	}
 	if (sel == GM_OVERLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
@@ -15476,6 +16076,7 @@ static void shader_screen(app *a, int sys, void *game)
 		c->st.fixed_w = shader_width(a, sys, menu_shelf_width(a));
 		c->st.follow_tint = true;
 	}
+	c->st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &c->st, shader_build, shader_key, c);
 	free(c);
 }
@@ -15508,6 +16109,7 @@ static void shader_shot(app *a, int group, int sel)
 
 static void game_menu(app *a)
 {
+	HOME_OFF;   /* F1 and F2 are the game's here */
 	gm_ctx c = { 0 };
 
 	c.a = a;
@@ -15543,6 +16145,11 @@ static void game_menu(app *a)
 			g_disc_i = known_i;
 		}
 		c.hide[GM_DISC] = g_disc_n < 2;
+		{
+			int raw[4];
+
+			c.hide[GM_STICK] = !plat_sticks(raw);
+		}
 	}
 	/* The frame as the shader drew it, when it did: what the player was
 	 * looking at. And the overlay over it. */
@@ -15561,6 +16168,7 @@ static void game_menu(app *a)
 	 * screen this menu opened - the save slots, Achievements - comes back as
 	 * MENU_LEFT_BACK too, so it is Continue from there as well. */
 	g_menu_closing = false;
+	c.st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
 	g_menu_closing = false;
@@ -15731,8 +16339,8 @@ static bool ports_setup_screen(app *a, const char *title, unsigned accent)
  * standalone emulator path does, and the idle resident emulator is ended and
  * started again after. */
 static bool pm_launch_runtimes(app *a, const char *script, const char *title, unsigned accent);
-static int pm_libs(app *a, const char *port_dir, const char *title, unsigned accent,
-                   char *left, size_t ln);
+static int pm_libs(app *a, const char *port_dir, const char *script, const char *title,
+                   unsigned accent, char *left, size_t ln);
 static bool port_game_dir(const char *script, char *out, size_t n);
 
 /* A port's libraries looked at before it starts (pm_libs), until once
@@ -15750,7 +16358,7 @@ static void port_libs_before(app *a, const char *script, const char *romfile,
 
 	port_checked_path(romfile, mark, sizeof mark);
 	if (access(mark, F_OK) == 0 || !port_game_dir(script, dir, sizeof dir)) return;
-	if (pm_libs(a, dir, title, accent, left, sizeof left) == 0) {
+	if (pm_libs(a, dir, script, title, accent, left, sizeof left) == 0) {
 		char d[LIB_PATH];
 		FILE *f;
 
@@ -15804,8 +16412,8 @@ static int port_power_prompt(void *ctx)
 	SDL_Surface *bg = NULL, *fr = NULL;
 	SDL_Renderer *sw = NULL, *was = a->r;
 	uint8_t *mem = MAP_FAILED, *page, *save = NULL;
-	size_t len = 0;
-	int fd, sel = 0, said = -1, y, drawn = -1;
+	size_t len = 0, pg_bytes = 0;
+	int fd, sel = 0, said = -1, y, drawn = -1, pages = 0;
 	in_state in;
 
 	fd = open("/dev/fb0", O_RDWR);
@@ -15816,17 +16424,21 @@ static int port_power_prompt(void *ctx)
 	len = (size_t)fix.line_length * var.yres_virtual;
 	mem = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	if (mem == MAP_FAILED) goto out;
-	/* the page on show now, as the port last flipped it */
-	page = mem + (size_t)var.yoffset * fix.line_length + (size_t)var.xoffset * 4;
-	if ((size_t)(page - mem) + (size_t)fix.line_length * var.yres > len) goto out;
-	save = malloc((size_t)fix.line_length * var.yres);
+	/* Every page, each its own frame with the menu over it. Only the page
+	 * the panel was said to show (var.yoffset) was drawn, and a port drawing
+	 * through the GPU flips pages without that saying so: about half the
+	 * presses drew the menu into a page that wasn't on show, and power
+	 * seemed to do nothing (Stardew Valley, 2.8.0-test2). Whichever page is
+	 * on show, it is there - as power off's logo is (fbhold.h). */
+	pg_bytes = (size_t)fix.line_length * var.yres;
+	pages = (int)(len / pg_bytes);
+	if (pages < 1) goto out;
+	if (pages > 4) pages = 4;
+	save = malloc(pg_bytes * (size_t)pages);
 	bg = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
 	fr = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
 	if (!save || !bg || !fr) goto out;
-	memcpy(save, page, (size_t)fix.line_length * var.yres);
-	for (y = 0; y < TORTOS_SCREEN_H; y++)
-		memcpy((uint8_t *)bg->pixels + (size_t)y * bg->pitch, page + (size_t)y * fix.line_length,
-		       (size_t)TORTOS_SCREEN_W * 4);
+	memcpy(save, mem, pg_bytes * (size_t)pages);
 	sw = SDL_CreateSoftwareRenderer(fr);
 	if (!sw) goto out;
 	a->r = sw;
@@ -15841,16 +16453,26 @@ static int port_power_prompt(void *ctx)
 		bool down;
 
 		if (drawn != sel) {
-			SDL_BlitSurface(bg, NULL, fr, NULL);
-			port_power_draw(a, sel);
-			SDL_RenderFlush(sw);
-			for (y = 0; y < TORTOS_SCREEN_H; y++) {
-				uint32_t *d = (uint32_t *)(page + (size_t)y * fix.line_length);
-				const uint32_t *p = (const uint32_t *)((uint8_t *)fr->pixels + (size_t)y * fr->pitch);
-				int x;
+			int pi;
 
-				/* opaque: the display engine reads the top byte as alpha */
-				for (x = 0; x < TORTOS_SCREEN_W; x++) d[x] = p[x] | 0xff000000u;
+			for (pi = 0; pi < pages; pi++) {
+				const uint8_t *was_pg = save + pg_bytes * (size_t)pi;
+
+				page = mem + pg_bytes * (size_t)pi;
+				for (y = 0; y < TORTOS_SCREEN_H; y++)
+					memcpy((uint8_t *)bg->pixels + (size_t)y * bg->pitch,
+					       was_pg + (size_t)y * fix.line_length, (size_t)TORTOS_SCREEN_W * 4);
+				SDL_BlitSurface(bg, NULL, fr, NULL);
+				port_power_draw(a, sel);
+				SDL_RenderFlush(sw);
+				for (y = 0; y < TORTOS_SCREEN_H; y++) {
+					uint32_t *d = (uint32_t *)(page + (size_t)y * fix.line_length);
+					const uint32_t *p = (const uint32_t *)((uint8_t *)fr->pixels + (size_t)y * fr->pitch);
+					int x;
+
+					/* opaque: the display engine reads the top byte as alpha */
+					for (x = 0; x < TORTOS_SCREEN_W; x++) d[x] = p[x] | 0xff000000u;
+				}
 			}
 			drawn = sel;
 		}
@@ -15870,7 +16492,7 @@ static int port_power_prompt(void *ctx)
 	plat_child_grab(false);
 	fprintf(stderr, "port: power - %s\n", said == 1 ? "power off" : said == 2 ? "close" : "resume");
 	/* the frame back as it was, for a port that only draws when it changes */
-	if (said == 0) memcpy(page, save, (size_t)fix.line_length * var.yres);
+	if (said == 0) memcpy(mem, save, pg_bytes * (size_t)pages);
 	ui_quit();
 out:
 	a->r = was;
@@ -15932,38 +16554,254 @@ static bool port_game_dir(const char *script, char *out, size_t n)
 	return ok;
 }
 
+/* ChaOS: the CPU's clock while a port runs, as NextUI's PortMaster does on
+ * the Brick: ondemand still, but never under 1608 MHz, up to 1800 (or the
+ * chip's top, if lower). The Brick's own setting (/etc/init.d/brick) can drop
+ * to 408 MHz and only climbs after it sees a burst, and a port is mostly
+ * bursts: laggy menus, sound running dry (Doukutsu-rs, 2.7.9-test3; spruce
+ * runs ports at 1800 locked). Put back as it was when the port ends, however
+ * it ends. Emulators in Diatom keep the Brick's own setting. */
+#define PORT_CPU_DIR "/sys/devices/system/cpu/cpu0/cpufreq/"
+/* What it was, kept where a crash can't lose it: in RAM (/tmp, gone with a
+ * restart, when the boot sets the clock afresh anyway), read back by the
+ * launcher when launch.sh starts it again after a crash (port_cpu_recover),
+ * and by run.sh as the port ends, in case the launcher is the one that died.
+ * One line: governor, floor and top in kHz. */
+#define PORT_CPU_SAVED "/tmp/chaos-port-cpu"
+static struct { bool set; char gov[32]; long min, max; } g_port_cpu;
+
+static bool cpu_read(const char *name, char *out, size_t n)
+{
+	FILE *f = fopen(name, "r");
+	bool ok = f && fgets(out, (int)n, f);
+
+	if (f) fclose(f);
+	if (ok) out[strcspn(out, "\n")] = '\0';
+	return ok && out[0];
+}
+
+static bool cpu_write(const char *name, const char *v)
+{
+	FILE *f = fopen(name, "w");
+	bool ok = f && fputs(v, f) >= 0;
+
+	if (f && fclose(f) != 0) ok = false;
+	return ok;
+}
+
+/* ChaOS: Performance (cpumode.h): the clock for a game or a port while it
+ * plays, set as it starts and put back as it ends (port_cpu_end), from the
+ * same saved line either way, so a launcher that died meanwhile puts it back
+ * on its way up (port_cpu_recover) and run.sh puts a port's back as it ends.
+ * For a game Diatom is told the floor (CPU_FLOOR_FILE), as its fast-forward
+ * hands the clock back to it rather than to the device's lowest. */
+#define CPU_FLOOR_FILE "/tmp/chaos-cpu-floor"
+static void port_cpu_begin(int mode, bool port)
+{
+	char v[32], b[32];
+	long hw_min = 0, hw_max = 0, lo, top;
+
+	g_port_cpu.set = false;
+	if (!cpu_read(PORT_CPU_DIR "scaling_governor", g_port_cpu.gov, sizeof g_port_cpu.gov) ||
+	    !cpu_read(PORT_CPU_DIR "scaling_min_freq", v, sizeof v)) return;
+	g_port_cpu.min = atol(v);
+	if (!cpu_read(PORT_CPU_DIR "scaling_max_freq", v, sizeof v)) return;
+	g_port_cpu.max = atol(v);
+	if (cpu_read(PORT_CPU_DIR "cpuinfo_min_freq", v, sizeof v)) hw_min = atol(v);
+	if (cpu_read(PORT_CPU_DIR "cpuinfo_max_freq", v, sizeof v)) hw_max = atol(v);
+	/* a device that won't say its top: a port's Auto as before, from what
+	 * it has now; anything else left alone */
+	if (hw_max <= 0) {
+		if (!port || mode != CPU_AUTO) return;
+		hw_max = g_port_cpu.max > 1800000 ? g_port_cpu.max : 1800000;
+	}
+	if (!cpumode_plan(mode, port, hw_min, hw_max, g_port_cpu.max, &lo, &top)) return;
+	{
+		FILE *f = fopen(PORT_CPU_SAVED, "w");
+
+		/* not changed unless it can be put back by someone else too */
+		if (!f) return;
+		fprintf(f, "%s %ld %ld\n", g_port_cpu.gov, g_port_cpu.min, g_port_cpu.max);
+		if (fclose(f) != 0) { unlink(PORT_CPU_SAVED); return; }
+	}
+	g_port_cpu.set = true;
+	/* the floor down first when the top is coming down, the top up first
+	 * when the floor is going up: never a floor above the top */
+	snprintf(b, sizeof b, "%ld", lo);
+	if (lo <= g_port_cpu.min) cpu_write(PORT_CPU_DIR "scaling_min_freq", b);
+	snprintf(v, sizeof v, "%ld", top);
+	cpu_write(PORT_CPU_DIR "scaling_max_freq", v);
+	cpu_write(PORT_CPU_DIR "scaling_min_freq", b);
+	if (strcmp(g_port_cpu.gov, "ondemand")) cpu_write(PORT_CPU_DIR "scaling_governor", "ondemand");
+	if (!port) {
+		FILE *f = fopen(CPU_FLOOR_FILE, "w");
+
+		if (f) { fprintf(f, "%ld\n", lo); fclose(f); }
+	}
+	fprintf(stderr, "cpu: %s, %ld-%ld MHz while the %s runs (was %s, %ld-%ld)\n",
+	        cpumode_name(mode), lo / 1000, top / 1000, port ? "port" : "game",
+	        g_port_cpu.gov, g_port_cpu.min / 1000, g_port_cpu.max / 1000);
+}
+
+static void port_cpu_end(void)
+{
+	char b[32];
+
+	unlink(CPU_FLOOR_FILE);
+	if (!g_port_cpu.set) return;
+	g_port_cpu.set = false;
+	/* the floor first, so it is never above the top being put back */
+	snprintf(b, sizeof b, "%ld", g_port_cpu.min);
+	cpu_write(PORT_CPU_DIR "scaling_min_freq", b);
+	snprintf(b, sizeof b, "%ld", g_port_cpu.max);
+	cpu_write(PORT_CPU_DIR "scaling_max_freq", b);
+	/* only if it changed: writing a governor anew can reset its tuning
+	 * (the boot's 50 ms sampling, its 80% threshold) */
+	if (!cpu_read(PORT_CPU_DIR "scaling_governor", b, sizeof b) || strcmp(b, g_port_cpu.gov))
+		cpu_write(PORT_CPU_DIR "scaling_governor", g_port_cpu.gov);
+	unlink(PORT_CPU_SAVED);
+	fprintf(stderr, "cpu: back to %s, %ld-%ld MHz\n", g_port_cpu.gov,
+	        g_port_cpu.min / 1000, g_port_cpu.max / 1000);
+}
+
+/* ChaOS: a port's save folders, bound from Saves/Ports while it ran
+ * (res/ports/run.sh), let go after it however it ended: run.sh does as it
+ * exits, but not when it was killed outright. One mount point a line. */
+static void port_saves_unbind(void)
+{
+#ifdef __linux__
+	FILE *f = fopen("/tmp/chaos-port-binds", "r");
+	char line[512];
+
+	if (!f) return;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\n")] = '\0';
+		if (!strncmp(line, "/roms/ports/", 12) && !strstr(line, ".."))
+			umount2(line, MNT_DETACH);
+	}
+	fclose(f);
+	unlink("/tmp/chaos-port-binds");
+#endif
+}
+
+/* At start: a launcher that died while a port ran left the clock raised and
+ * what it was in PORT_CPU_SAVED; put back, if run.sh hasn't already. A line
+ * that doesn't read as one is left alone and removed. */
+static void port_cpu_recover(void)
+{
+	FILE *f = fopen(PORT_CPU_SAVED, "r");
+	char gov[32];
+	long mn, mx;
+
+	if (!f) return;
+	if (fscanf(f, "%31s %ld %ld", gov, &mn, &mx) == 3 && mn > 0 && mx >= mn) {
+		snprintf(g_port_cpu.gov, sizeof g_port_cpu.gov, "%s", gov);
+		g_port_cpu.min = mn;
+		g_port_cpu.max = mx;
+		g_port_cpu.set = true;
+		fprintf(stderr, "cpu: the last game's or port's clock was never put back; now\n");
+		fclose(f);
+		port_cpu_end();
+		return;
+	}
+	fclose(f);
+	unlink(PORT_CPU_SAVED);
+}
+
+/* ChaOS: Logging > Performance. A port (or PICO-8) is its own program, off
+ * before it starts, so its idle is "off"; what it used is what the kernel
+ * counted when it ended. Its GPU isn't read: by now nothing is running. */
+static void perf_port(const char *title)
+{
+	long rss;
+	int cpu;
+	unsigned secs;
+
+	if (g_log_perf && plat_port_usage(&rss, &cpu, &secs))
+		fprintf(stderr, "perf: port %s idle: off; in game %us: CPU %d%% of one core, peak RAM %ld MB\n",
+		        title, secs, cpu, rss / 1024);
+}
+
+/* ChaOS: the headset a port's sound goes to, for the volume keys while it
+ * runs: the codec's level doesn't reach a headset, so each press is sent on
+ * to it, as for Muse and games (bt_volume_follow) */
+static char g_port_sink[64];
+
+static void port_bt_volume(void)
+{
+	if (g_port_sink[0]) bt_volume_follow(g_port_sink, false);
+}
+
 static void port_launch(app *a, int o, const char *romfile, const char *title)
 {
 	const system_cfg *s = &a->sys.systems[o];
 	char script[LIB_PATH * 2], runner[CFG_STR * 2], why[96], ud[LIB_PATH + 32];
 	char *argv[4];
-	const char *envkv[2];
+	const char *envkv[6];
 	bool music;
 	int how = PORT_ENDED, rc;
+	/* ChaOS: the Ports shelf's first card is PortMaster's own app, run by
+	 * run.sh --portmaster with ChaOS's Python and hooks */
+	bool gui = !strcmp(romfile, PM_ENTRY_FILE);
 
 	snprintf(script, sizeof script, "%s/%s/%s", P_ROMS, s->folder, romfile);
+	if (gui) snprintf(script, sizeof script, "--portmaster");
 	snprintf(runner, sizeof runner, "%s/ports/run.sh", P_ROOT);
 	if (access(runner, R_OK) != 0 || access("/bin/bash", X_OK) != 0) {
 		pick_say(a, title, "Ports need ChaOS's full update", s->accent);
 		return;
 	}
-	if (!ports_script_ok(script, why, sizeof why)) {
+	if (!gui && !ports_script_ok(script, why, sizeof why)) {
 		pick_say(a, title, why, s->accent);
 		return;
 	}
 	if (!ports_pm_ready(P_ROMS) && !ports_setup_screen(a, title, s->accent)) return;
 	if (!a->running) return;
-	/* A runtime it needs and hasn't got - a port put on the card some
-	 * other way, or one PortMaster's own app installed - fetched first */
-	if (!pm_launch_runtimes(a, romfile, title, s->accent) || !a->running) return;
-	/* and any library it needs that the Brick hasn't, from ChaOS's pack */
-	port_libs_before(a, script, romfile, title, s->accent);
-	if (!a->running) return;
+	if (!gui) {
+		/* A runtime it needs and hasn't got - a port put on the card some
+		 * other way - fetched first */
+		if (!pm_launch_runtimes(a, script, title, s->accent) || !a->running) return;
+		/* and any library it needs that the Brick hasn't, from ChaOS's pack */
+		port_libs_before(a, script, romfile, title, s->accent);
+		if (!a->running) return;
+	}
 
 	remember_place(a);
 	snprintf(ud, sizeof ud, "CHAOS_USERDATA=%s", P_USERDATA);
 	envkv[0] = ud;
 	envkv[1] = NULL;
+	/* ChaOS: the Brick Pro's sticks, for run.sh's CHAOS_PAD; set here, as
+	 * the axes' ranges are, and put back when the port ends */
+	{
+		static char sk[160];
+		const char *map = plat_port_sticks(true);
+
+		int k = 1;
+
+		if (map) {
+			snprintf(sk, sizeof sk, "CHAOS_STICKS=%s", map);
+			envkv[k++] = sk;
+		}
+		/* ChaOS: Controls Layout (padlayout.h), for run.sh's CHAOS_PAD */
+		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
+		/* ChaOS: where the port's sound goes, decided as for games and
+		 * Muse (Audio Output, a cable, the connected headset): a headset's
+		 * PCM for run.sh's sound.sh, or nothing for the shared mixer */
+		{
+			static char sink_env[96];
+			aout_state st = aout_now();
+			const char *dev = aout_device(&st);
+
+			g_port_sink[0] = '\0';
+			if (aout_resolve(&st) == AOUT_BT && !strncmp(dev, "bt_", 3) &&
+			    strlen(dev) < sizeof g_port_sink) {
+				snprintf(g_port_sink, sizeof g_port_sink, "%s", dev);
+				snprintf(sink_env, sizeof sink_env, "CHAOS_PORT_SINK=%s", dev);
+				envkv[k++] = sink_env;
+			}
+		}
+		envkv[k] = NULL;
+	}
 	argv[0] = (char *)"/bin/sh";
 	argv[1] = runner;
 	argv[2] = script;
@@ -15984,10 +16822,22 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	fprintf(stderr, "port %s: starting\n", romfile);
 	sth_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
+	port_cpu_begin(cpu_mode_for(s->tag, romfile), true);
+	/* the headset at the Brick's level from the start, and the keys after */
+	if (g_port_sink[0]) {
+		bt_volume_follow(g_port_sink, true);
+		plat_port_volume_hook = port_bt_volume;
+	}
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
+	plat_port_volume_hook = NULL;
+	g_port_sink[0] = '\0';
+	port_cpu_end();
+	plat_port_sticks(false);
+	port_saves_unbind();
 	sth_hold(false);
 	fprintf(stderr, "port %s exited %d (%s)\n", romfile, rc,
 	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
+	perf_port(title);   /* ChaOS: Logging > Performance */
 	/* and in the port's own log, where whoever reads it about a port that
 	 * stopped looks first */
 	{
@@ -16063,7 +16913,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 			port_checked_path(romfile, mark, sizeof mark);
 			unlink(mark);
 			if (port_game_dir(script, dir, sizeof dir))
-				still = pm_libs(a, dir, title, s->accent, left, sizeof left);
+				still = pm_libs(a, dir, script, title, s->accent, left, sizeof left);
 			if (still == 0)
 				snprintf(msg, sizeof msg, "Got what it was missing:\nstart it again");
 			else
@@ -16166,6 +17016,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	sth_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
 	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
+	perf_port(title);   /* ChaOS: Logging > Performance */
 	if (!splore) {
 		stats_tick(plat_now_ms());
 		stats_end(NULL, plat_now_ms());
@@ -16192,76 +17043,19 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	render(a);
 }
 
-/* ---- ChaOS: PortMaster's catalog, browsed and installed ------------------
+/* ---- ChaOS: PortMaster's helpers -----------------------------------------
  *
- * PortMaster's own app is a Python program drawn in its own style; this is
- * the same catalog (src/pmcat.h) in ChaOS's menus. The Ports shelf's first
- * card opens it, and so does PortMaster in the ChaOS menu.
- *
- *   PortMaster          the sections, Genres, Installed, Updates, and
- *                       getting or updating PortMaster itself
- *   a list              titles on the left, the one under the cursor on the
- *                       right with its screenshot, fetched as you go
- *   a port              its picture, what it needs, its description, and
- *                       Install, Update or Remove
- *
- * Installing is what PortMaster does: the zip, checked against the
- * catalog's MD5 and unpacked over Roms/Ports (so a port's own files that
- * aren't in the zip - game files you copied in, saves - stay through an
- * update), then any runtime it needs into PortMaster/libs, unpacked once
- * there (res/ports/bin/mount), and its screenshot as its box art. */
-
-
-static pm_catalog g_pmc;
-static bool       g_pmc_loaded;
-static bool       g_pm_rtr_only;   /* "Ready to Run Only" */
+ * PortMaster itself is its own app, run from the Ports shelf's first card
+ * (port_launch, run.sh --portmaster), which installs, updates and removes
+ * ports. What is left here is what ChaOS does around it: fetching and
+ * unpacking the runtimes a port runs on and the libraries it needs before it
+ * starts, its picture as box art, and the panels those use. ChaOS's own
+ * screens for the catalog (src/pmcat.h) went in the 2.7.9 cleanup. */
 
 static void rescan_all(app *a);    /* with scan_all, below */
 
 
 static void pm_dir(char *out, size_t n) { snprintf(out, n, "%s/ports", P_USERDATA); }
-static void pm_cat_path(char *out, size_t n) { snprintf(out, n, "%s/ports/ports.json", P_USERDATA); }
-static void pm_ports_dir(char *out, size_t n) { snprintf(out, n, "%s/Ports", P_ROMS); }
-
-/* What an install unpacked (pmcat_manifest_remove): .userdata, so it
- * outlives anything done to the card's Ports folder */
-static void pm_manifest_path(const char *zip, char *out, size_t n)
-{
-	snprintf(out, n, "%s/ports/installed/%.*s.txt", P_USERDATA,
-	         (int)(strlen(zip) > 4 ? strlen(zip) - 4 : strlen(zip)), zip);
-}
-
-static void pm_img_path(const pm_port *p, char *out, size_t n)
-{
-	char url[400], file[96];
-
-	out[0] = '\0';
-	if (pmcat_shot(p, url, sizeof url, file, sizeof file))
-		snprintf(out, n, "%s/ports/img/%s", P_USERDATA, file);
-}
-
-static bool pm_reload(void)
-{
-	char cat[LIB_PATH], ports[LIB_PATH];
-
-	if (g_pmc_loaded) pmcat_free(&g_pmc);
-	pm_cat_path(cat, sizeof cat);
-	pm_ports_dir(ports, sizeof ports);
-	g_pmc_loaded = pmcat_load(&g_pmc, cat, ports, NULL);
-	if (g_pmc_loaded) fprintf(stderr, "portmaster: catalog of %d ports\n", g_pmc.n);
-	return g_pmc_loaded;
-}
-
-/* How old the catalog on the card is, in seconds; -1 when there is none */
-static long pm_cat_age(void)
-{
-	char cat[LIB_PATH];
-	struct stat st;
-
-	pm_cat_path(cat, sizeof cat);
-	if (stat(cat, &st) != 0 || st.st_size == 0) return -1;
-	return (long)(time(NULL) - st.st_mtime);
-}
 
 /* A child, waited on with the screen up: `what` over a progress line from
  * `file` growing toward `total` bytes (either may be absent). B gives up,
@@ -16385,27 +17179,6 @@ static const char *pm_unzip_bin(void)
 	return access("/usr/bin/unzip", X_OK) == 0 ? "/usr/bin/unzip" : "/bin/unzip";
 }
 
-/* The catalog, fetched now. True if there is one to show after, new or not. */
-static bool pm_catalog_fetch(app *a, unsigned accent)
-{
-	char dir[LIB_PATH], cat[LIB_PATH], why[96];
-
-	pm_dir(dir, sizeof dir);
-	mkdir(dir, 0755);
-	pm_cat_path(cat, sizeof cat);
-	if (!net_online()) {
-		if (pm_cat_age() < 0) pick_say(a, "PortMaster", "Connect to Wi-Fi to see\nPortMaster's ports", accent);
-		return pm_cat_age() >= 0;
-	}
-	sync_abandon();
-	if (!pm_fetch(a, "PortMaster", "Getting the list of ports", PMCAT_URL, cat, 0, NULL,
-	              accent, why, sizeof why)) {
-		if (strcmp(why, "Stopped")) pick_say(a, "PortMaster", why, accent);
-		return pm_cat_age() >= 0;
-	}
-	return true;
-}
-
 /* ---- a port's runtimes and art -------------------------------------------- */
 
 /* What a runtime is called to a person: "godot_4.3.squashfs" is "Godot 4.3" */
@@ -16441,49 +17214,6 @@ static void pm_runtime_name(const char *file, char *out, size_t n)
 	snprintf(out, n, "%.*s", (int)strcspn(file, "."), file);
 }
 
-/* Every runtime the port needs, fetched into PortMaster/libs if it isn't
- * there, and unpacked. False, with why, if one couldn't be. */
-static bool pm_runtimes(app *a, const pm_port *p, unsigned accent, char *why, size_t wn)
-{
-	char rt[8][64], libs[LIB_PATH], path[LIB_PATH * 2], url[400], md5[40], nice[64], what[128];
-	char shim[LIB_PATH], bin[LIB_PATH];
-	int n = pmcat_runtimes(p, rt, 8), i;
-	long size;
-
-	if (n == 0) return true;
-	snprintf(libs, sizeof libs, "%s/Ports/PortMaster/libs", P_ROMS);
-	mkdir(libs, 0755);
-	snprintf(bin, sizeof bin, "%s/ports/bin", P_ROOT);
-	snprintf(shim, sizeof shim, "%s/mount", bin);
-	for (i = 0; i < n; i++) {
-		struct stat st;
-
-		pm_runtime_name(rt[i], nice, sizeof nice);
-		snprintf(path, sizeof path, "%s/%s", libs, rt[i]);
-		if (stat(path, &st) != 0 || st.st_size == 0) {
-			if (!pmcat_runtime(&g_pmc, rt[i], url, sizeof url, md5, sizeof md5, &size)) {
-				snprintf(why, wn, "It needs %s,\nwhich PortMaster doesn't list", nice);
-				return false;
-			}
-			snprintf(what, sizeof what, "Getting %s, which it runs on", nice);
-			if (!pm_fetch(a, p->title, what, url, path, size, md5, accent, why, wn)) return false;
-			fprintf(stderr, "portmaster: runtime %s fetched\n", rt[i]);
-		}
-		/* Unpacked now rather than on the first start, which would be a
-		 * long wait on a black screen */
-		if (access(shim, R_OK) == 0) {
-			const char *argv[] = { "/bin/sh", shim, "--chaos-prepare", path, NULL };
-
-			snprintf(what, sizeof what, "Unpacking %s\nThis takes a minute", nice);
-			if (pm_run(a, p->title, what, accent, argv, bin) != 0) {
-				snprintf(why, wn, "Couldn't unpack %s", nice);
-				return false;
-			}
-		}
-	}
-	return true;
-}
-
 /* ---- libraries a port needs that the Brick hasn't got --------------------- */
 
 static void pm_lib_dir(char *out, size_t n) { snprintf(out, n, "%s/ports/lib", P_USERDATA); }
@@ -16517,20 +17247,66 @@ static char *pm_libpack_list(app *a, unsigned accent, size_t *len)
  * pack into .userdata/ports/lib (run.sh puts it on their library path),
  * with what each fetched library needs in turn. Returns how many are still
  * missing after, naming the first in `left`. */
-static int pm_libs(app *a, const char *port_dir, const char *title, unsigned accent,
-                   char *left, size_t ln)
+/* The runtimes a port's script mounts, as ChaOS unpacked them
+ * (PortMaster/libs/.chaos/<name>, res/ports/bin/mount): each one the script
+ * names. Up to `max`, after `at` already in `out`; returns the new count. */
+#define PM_RT_ROOTS 6
+static int pm_script_runtimes(const char *script, char out[][LIB_PATH * 2], int at, int max)
+{
+	char base[LIB_PATH], *text;
+	FILE *f;
+	long len;
+	DIR *d;
+	struct dirent *e;
+
+	if (!script || !(f = fopen(script, "rb"))) return at;
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	rewind(f);
+	if (len <= 0 || len > 256 * 1024 || !(text = malloc((size_t)len + 1))) { fclose(f); return at; }
+	len = (long)fread(text, 1, (size_t)len, f);
+	fclose(f);
+	text[len] = '\0';
+	snprintf(base, sizeof base, "%s/Ports/PortMaster/libs/.chaos", P_ROMS);
+	if ((d = opendir(base))) {
+		while ((e = readdir(d)) && at < max) {
+			char stamp[LIB_PATH * 2 + 16];
+
+			if (e->d_name[0] == '.' || strlen(e->d_name) < 4 || !strstr(text, e->d_name)) continue;
+			snprintf(stamp, sizeof stamp, "%s/%s/.chaos-stamp", base, e->d_name);
+			if (access(stamp, F_OK) != 0) continue;   /* half unpacked: not yet */
+			snprintf(out[at++], LIB_PATH * 2, "%s/%s", base, e->d_name);
+		}
+		closedir(d);
+	}
+	free(text);
+	return at;
+}
+
+static int pm_libs(app *a, const char *port_dir, const char *script, const char *title,
+                   unsigned accent, char *left, size_t ln)
 {
 	char lib[LIB_PATH], want[24][LIBPACK_NAME], file[LIBPACK_NAME], md5[40];
-	const char *have[5];
+	char rdir[1 + PM_RT_ROOTS][LIB_PATH * 2];
+	const char *have[6], *roots[2 + PM_RT_ROOTS];
+	char shipped[LIB_PATH];
 	char *list = NULL;
 	size_t len = 0;
-	int n, i, still = 0;
+	int n, i, still = 0, nr;
 
 	left[0] = '\0';
 	pm_lib_dir(lib, sizeof lib);
+	/* and what ChaOS ships beside run.sh for ports (libudev-zero) */
+	snprintf(shipped, sizeof shipped, "%s/ports/lib", P_ROOT);
 	have[0] = "/lib"; have[1] = "/usr/lib"; have[2] = "/usr/lib/chaos-ports"; have[3] = lib;
-	have[4] = NULL;
-	n = libpack_missing(port_dir, have, want, 24);
+	have[4] = shipped;
+	have[5] = NULL;
+	/* the port's own folder, and the runtimes its script mounts */
+	snprintf(rdir[0], sizeof rdir[0], "%s", port_dir);
+	nr = pm_script_runtimes(script, rdir, 1, 1 + PM_RT_ROOTS);
+	for (i = 0; i < nr; i++) roots[i] = rdir[i];
+	roots[nr] = NULL;
+	n = libpack_missing_in(roots, have, want, 24);
 	if (n == 0) return 0;
 	fprintf(stderr, "ports: %s needs %d librar%s the Brick hasn't got, %s first\n", port_dir, n,
 	        n == 1 ? "y" : "ies", want[0]);
@@ -16579,490 +17355,339 @@ static int pm_libs(app *a, const char *port_dir, const char *title, unsigned acc
 }
 
 /* Its screenshot as its box art on the Ports shelf */
-static void pm_box_art(app *a, const pm_port *p, unsigned accent)
+/* ChaOS: box art for the ports PortMaster's own app installed. Each port
+ * keeps its picture beside it, named in its port.json (attr.image: a cover,
+ * else the screenshot), and its scripts in "items". A script on the Ports
+ * shelf with no art of its own gets that picture, once: the app put the
+ * port there, not ChaOS, so no cover was saved for it (2026-11-26). */
+static bool g_pm_art_shot;   /* --pm-gui-art: run it, for the check */
+static void pm_gui_art(app *a)
 {
-	char img[LIB_PATH], url[400], file[96], why[96], stem[LIB_NAME];
-	size_t l;
+	char ports[LIB_PATH], pj[LIB_PATH * 2], img[LIB_PATH * 2];
+	DIR *d;
+	struct dirent *e;
 
-	pm_img_path(p, img, sizeof img);
-	if (!img[0] || !p->script[0]) return;
-	if (access(img, R_OK) != 0 && net_online()) {
-		char dir[LIB_PATH];
+	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
+	if (!(d = opendir(ports))) return;
+	while ((e = readdir(d))) {
+		FILE *f;
+		char *buf;
+		long len;
+		jsv root, attr, image, items, it = { 0 }, v, pic;
+		char name[LIB_NAME], pick[LIB_NAME] = "";
 
-		snprintf(dir, sizeof dir, "%s/ports/img", P_USERDATA);
-		mkdir(dir, 0755);
-		pmcat_shot(p, url, sizeof url, file, sizeof file);
-		if (!pm_fetch(a, p->title, "Getting its picture", url, img, 0, NULL, accent, why, sizeof why))
-			return;
+		if (e->d_name[0] == '.' || !strcmp(e->d_name, "PortMaster")) continue;
+		snprintf(pj, sizeof pj, "%s/%s/port.json", ports, e->d_name);
+		if (!(f = fopen(pj, "rb"))) continue;
+		fseek(f, 0, SEEK_END);
+		len = ftell(f);
+		rewind(f);
+		if (len <= 0 || len > 512 * 1024 || !(buf = malloc((size_t)len + 1))) { fclose(f); continue; }
+		len = (long)fread(buf, 1, (size_t)len, f);
+		fclose(f);
+		buf[len] = '\0';
+		root = js_root(buf, (size_t)len);
+		if (js_member(root, "attr", &attr) && js_member(attr, "image", &image)) {
+			jsv covers, cit = { 0 }, c0;
+
+			if (js_member(image, "covers", &covers) && js_next(covers, &cit, &c0) && js_str(c0, name, sizeof name))
+				snprintf(pick, sizeof pick, "%s", name);
+			else if (js_member(image, "screenshot", &pic) && js_str(pic, name, sizeof name))
+				snprintf(pick, sizeof pick, "%s", name);
+		}
+		/* a picture named nowhere but there, as PortMaster's own ports have */
+		if (!pick[0] || strchr(pick, '/') || strstr(pick, "..")) {
+			static const char *const TRY[] = { "cover.png", "cover.jpg", "screenshot.png", "screenshot.jpg" };
+			size_t k;
+
+			pick[0] = '\0';
+			for (k = 0; k < sizeof TRY / sizeof TRY[0]; k++) {
+				snprintf(img, sizeof img, "%s/%s/%s", ports, e->d_name, TRY[k]);
+				if (access(img, R_OK) == 0) { snprintf(pick, sizeof pick, "%s", TRY[k]); break; }
+			}
+		}
+		snprintf(img, sizeof img, "%s/%s/%s", ports, e->d_name, pick);
+		if (pick[0] && access(img, R_OK) == 0 && js_member(root, "items", &items)) {
+			while (js_next(items, &it, &v)) {
+				size_t l;
+
+				if (!js_str(v, name, sizeof name)) continue;
+				l = strlen(name);
+				if (l <= 3 || strcasecmp(name + l - 3, ".sh") || strchr(name, '/')) continue;
+				name[l - 3] = '\0';
+				if (has_box_art("Ports", name)) continue;
+				{
+					char media[LIB_PATH];
+
+					snprintf(media, sizeof media, "%s/.media", ports);
+					mkdir(media, 0755);
+				}
+				if (cover_save(a, img, "Ports", name))
+					fprintf(stderr, "ports: art for %s from its own picture\n", name);
+			}
+		}
+		free(buf);
 	}
-	snprintf(stem, sizeof stem, "%s", p->script);
-	l = strlen(stem);
-	if (l > 3 && !strcasecmp(stem + l - 3, ".sh")) stem[l - 3] = '\0';
-	{
-		char media[LIB_PATH];
+	closedir(d);
+}
 
+/* ChaOS: the old PortMaster screens' picture cache (.userdata/ports/img, a
+ * port zip's name as the file: 2048.jpg for 2048.zip), retired with them
+ * once PortMaster's own app has run here: every shelf script with no art
+ * first gets its picture from it, by the old installs' manifests (the zip's
+ * name, the scripts it unpacked) or a port's own port.json ("name": the
+ * zip), then the cache goes. Once (ports/.img-retired); interrupted, it runs
+ * again. Nothing else of the old setup is touched: ports, their homes,
+ * runtimes, libraries, manifests and the catalogue all stay (2026-11-26). */
+static void pm_img_art(app *a, const char *zipbase, const char *script)
+{
+	static const char *const EXT[] = { "png", "jpg", "jpeg" };
+	char stem[LIB_NAME], img[LIB_PATH * 2], media[LIB_PATH];
+	size_t l, k;
+
+	snprintf(stem, sizeof stem, "%s", script);
+	l = strlen(stem);
+	if (l <= 3 || strcasecmp(stem + l - 3, ".sh") || strchr(stem, '/')) return;
+	stem[l - 3] = '\0';
+	if (has_box_art("Ports", stem)) return;
+	for (k = 0; k < sizeof EXT / sizeof EXT[0]; k++) {
+		snprintf(img, sizeof img, "%s/ports/img/%s.%s", P_USERDATA, zipbase, EXT[k]);
+		if (access(img, R_OK) != 0) continue;
 		snprintf(media, sizeof media, "%s/Ports/.media", P_ROMS);
 		mkdir(media, 0755);
+		if (cover_save(a, img, "Ports", stem))
+			fprintf(stderr, "ports: art for %s kept from the old screens' pictures\n", stem);
+		return;
 	}
-	cover_save(a, img, "Ports", stem);
 }
 
-/* Before a port starts: the runtimes it needs, by PortMaster's catalog,
- * fetched and unpacked if they aren't there. True to go ahead - also when
- * there is no catalog to ask, or the port isn't in it, and its own script
- * says what's wrong. */
-static bool pm_launch_runtimes(app *a, const char *script, const char *title, unsigned accent)
+static void pm_retire_img(app *a)
 {
-	char libs[LIB_PATH], rt[8][64], why[160], nice[64], msg[200];
-	bool loaded_here = !g_pmc_loaded, ok = true, missing = false;
-	int i, at = -1, n;
+	char dir[LIB_PATH], mark[LIB_PATH], p[LIB_PATH * 2], line[LIB_PATH];
+	DIR *d;
+	struct dirent *e;
+	int gone = 0, kept = 0;
+	long long bytes = 0;
 
-	if (pm_cat_age() < 0) return true;
-	if (!g_pmc_loaded && !pm_reload()) return true;
-	for (i = 0; i < g_pmc.n && at < 0; i++)
-		if (!strcasecmp(g_pmc.p[i].script, script)) at = i;
-	if (at < 0) goto done;
-	n = pmcat_runtimes(&g_pmc.p[at], rt, 8);
-	snprintf(libs, sizeof libs, "%s/Ports/PortMaster/libs", P_ROMS);
-	for (i = 0; i < n && !missing; i++) {
-		char path[LIB_PATH * 2], unpacked[LIB_PATH * 2];
-		size_t l = strlen(rt[i]);
-
-		snprintf(path, sizeof path, "%s/%s", libs, rt[i]);
-		snprintf(unpacked, sizeof unpacked, "%s/.chaos/%.*s/.chaos-stamp", libs,
-		         (int)(l > 9 ? l - 9 : l), rt[i]);
-		if (access(path, R_OK) != 0 || access(unpacked, R_OK) != 0) {
-			missing = true;
-			pm_runtime_name(rt[i], nice, sizeof nice);
-		}
-	}
-	if (!missing) goto done;
-	if (!net_online()) {
-		/* Only the download needs Wi-Fi: one already here is unpacked */
-		bool have_all = true;
-
-		for (i = 0; i < n; i++) {
-			char path[LIB_PATH * 2];
-
-			snprintf(path, sizeof path, "%s/%s", libs, rt[i]);
-			if (access(path, R_OK) != 0) have_all = false;
-		}
-		if (!have_all) {
-			snprintf(msg, sizeof msg, "It runs on %s:\nconnect to Wi-Fi once to get it", nice);
-			pick_say(a, title, msg, accent);
-			ok = false;
-			goto done;
-		}
-	}
-	fprintf(stderr, "port %s: getting its runtime (%s) first\n", script, nice);
-	if (!pm_runtimes(a, &g_pmc.p[at], accent, why, sizeof why)) {
-		if (strcmp(why, "Stopped")) pick_say(a, title, why, accent);
-		ok = false;
-	}
-done:
-	if (loaded_here && g_pmc_loaded) { pmcat_free(&g_pmc); g_pmc_loaded = false; }
-	return ok;
-}
-
-/* ---- install, update, remove ---------------------------------------------- */
-
-static bool pm_install(app *a, int idx, unsigned accent)
-{
-	const pm_port *p = &g_pmc.p[idx];
-	char url[400], md5[40], zip[LIB_PATH], ports[LIB_PATH], why[160], what[96];
-	bool update = (p->flags & PMF_INSTALLED) != 0;
-
-	if (!net_online()) { pick_say(a, p->title, "Connect to Wi-Fi to install ports", accent); return false; }
-	if (!pmcat_source(p, url, sizeof url, md5, sizeof md5)) {
-		pick_say(a, p->title, "PortMaster has no download for this one", accent);
-		return false;
-	}
-	/* PortMaster first: every port's script runs through it */
-	if (!ports_pm_ready(P_ROMS) && !ports_setup_screen(a, p->title, accent)) return false;
-	if (!a->running) return false;
-	sync_abandon();
-
-	pm_ports_dir(ports, sizeof ports);
-	mkdir(ports, 0755);
-	snprintf(zip, sizeof zip, "%s/.chaos-%s", ports, p->zip);
-	snprintf(what, sizeof what, update ? "Downloading the update" : "Downloading");
-	fprintf(stderr, "portmaster: %s %s (v%d)\n", update ? "updating" : "installing", p->zip, p->version);
-	if (!pm_fetch(a, p->title, what, url, zip, p->size, md5, accent, why, sizeof why)) {
-		if (strcmp(why, "Stopped")) pick_say(a, p->title, why, accent);
-		return false;
-	}
-	{
-		/* Over what is there: a port's own files that aren't in the zip -
-		 * the game's data you copied in, its saves - stay */
-		const char *argv[] = { pm_unzip_bin(), "-oq", zip, "-d", ports, NULL };
-		char man[LIB_PATH], old[LIB_PATH + 8], dir[LIB_PATH];
-		int rc;
-
-		/* What it unpacks, kept, so a removal can leave the saves.
-		 * An update's list is added to the last one's: a file the old
-		 * version had and the new one doesn't is still the port's. */
-		snprintf(dir, sizeof dir, "%s/ports/installed", P_USERDATA);
-		mkdir(dir, 0755);
-		pm_manifest_path(p->zip, man, sizeof man);
-		snprintf(old, sizeof old, "%s.old", man);
-		rename(man, old);
-		if (pmcat_zip_names(zip, man)) {
-			FILE *fo = fopen(old, "r"), *fn = fo ? fopen(man, "a") : NULL;
-			char ln[1100];
-
-			while (fn && fgets(ln, sizeof ln, fo)) fputs(ln, fn);
-			if (fn) fclose(fn);
-			if (fo) fclose(fo);
-			unlink(old);
-		} else {
-			rename(old, man);
-		}
-		rc = pm_run(a, p->title, "Unpacking", accent, argv, NULL);
-
-		unlink(zip);
-		if (rc != 0) {
-			pick_say(a, p->title, "Couldn't unpack it:\nis the card full?", accent);
-			return false;
-		}
-	}
-	if (!pm_runtimes(a, p, accent, why, sizeof why)) {
-		if (strcmp(why, "Stopped")) pick_say(a, p->title, why, accent);
-		fprintf(stderr, "portmaster: %s installed without its runtime: %s\n", p->zip, why);
-	}
-	{
-		char dir[LIB_PATH * 2], left[LIBPACK_NAME], msg[200];
-
-		snprintf(dir, sizeof dir, "%s/%s", ports, p->dir);
-		if (p->dir[0] && pm_libs(a, dir, p->title, accent, left, sizeof left) > 0) {
-			snprintf(msg, sizeof msg, "It needs %s,\nwhich ChaOS doesn't have yet:\nit may not start", left);
-			pick_say(a, p->title, msg, accent);
-		}
-	}
-	pm_box_art(a, p, accent);
-	sync();
-	fprintf(stderr, "portmaster: %s %s\n", p->zip, update ? "updated" : "installed");
-	{
-		char ports_dir[LIB_PATH];
-
-		pm_ports_dir(ports_dir, sizeof ports_dir);
-		pmcat_installed(&g_pmc, ports_dir);
-	}
-	rescan_all(a);
-	return true;
-}
-
-/* A choice of two, and Cancel: 1 the first, 2 the second, 0 neither */
-typedef struct {
-	const char *heading, *say, *one, *one_hint, *two, *two_hint;
-	int chose;
-} pm_choice_ctx;
-
-static int pm_choice_build(void *ctx, menu_row *rows, int max, const char **heading)
-{
-	pm_choice_ctx *c = ctx;
-	int n = 0;
-
-	(void)max;
-	*heading = c->heading;
-	rows[n] = (menu_row){ c->one, NULL, true };
-	rows[n++].hint = c->one_hint;
-	rows[n] = (menu_row){ c->two, NULL, true };
-	rows[n++].hint = c->two_hint;
-	rows[n++] = (menu_row){ "Cancel", NULL, true };
-	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE(c->say);
-	return n;
-}
-
-static menu_result pm_choice_key(app *a, void *ctx, in_button key, int sel)
-{
-	pm_choice_ctx *c = ctx;
-
-	(void)a;
-	if (key != IN_ACCEPT) return MENU_STAY;
-	c->chose = sel == 0 ? 1 : sel == 1 ? 2 : 0;
-	return MENU_DONE;
-}
-
-static int pm_choice(app *a, pm_choice_ctx *c, unsigned accent)
-{
-	menu_style st = { 0 };
-
-	c->chose = 0;
-	st.accent = accent;
-	st.fixed_w = menu_std_width(a);
-	menu_run(a, &st, pm_choice_build, pm_choice_key, c);
-	return c->chose;
-}
-
-/* The script's name less .sh: what its box art is called */
-static void pm_stem(const char *script, char *out, size_t n)
-{
-	size_t l;
-
-	snprintf(out, n, "%s", script);
-	l = strlen(out);
-	if (l > 3 && !strcasecmp(out + l - 3, ".sh")) out[l - 3] = '\0';
-}
-
-/* A port's own files, by its manifest, leaving what it made as it ran.
- * In a child, with the panel up: a big port is thousands of files. */
-static void pm_remove_keep(app *a, const char *zip, const char *title, unsigned accent)
-{
-	char man[LIB_PATH], ports[LIB_PATH];
-	pid_t pid;
-
-	pm_manifest_path(zip, man, sizeof man);
-	pm_ports_dir(ports, sizeof ports);
-	if (access(man, R_OK) != 0) return;
-	pid = fork();
-	if (pid == 0) _exit(pmcat_manifest_remove(ports, man) >= 0 ? 0 : 1);
-	if (pid > 0) pm_wait(a, pid, title, "Removing", NULL, 0, accent, false);
-	unlink(man);
-}
-
-static bool pm_remove(app *a, int idx, unsigned accent)
-{
-	const pm_port *p = &g_pmc.p[idx];
-	char msg[200], man[LIB_PATH], art[LIB_PATH * 2], stem[LIB_NAME], sh[LIB_PATH * 2];
-	pm_choice_ctx c = { 0 };
-	int how;
-
-	pm_manifest_path(p->zip, man, sizeof man);
-	snprintf(msg, sizeof msg, "Remove %s", p->title);
-	c.heading = msg;
-	c.say = "Saves and settings stay on the card if you keep them";
-	c.one = "Keep Saves and Settings";
-	c.one_hint = "Install it again later and carry on where you left off";
-	c.two = "Remove Everything";
-	c.two_hint = "Its whole folder, with any game files and saves in it";
-	how = pm_choice(a, &c, accent);
-	if (how == 0) return false;
-	if (how == 2 && !confirm_panel(a, "Remove Everything",
-	                               "Its saves and any game files\nyou copied in go too.", "Remove"))
-		return false;
-	pm_stem(p->script, stem, sizeof stem);
-	box_art_path("Ports", stem, art, sizeof art);
-	snprintf(sh, sizeof sh, "%s/Ports/%s", P_ROMS, p->script);
-	if (how == 1 && access(man, R_OK) == 0) {
-		pm_remove_keep(a, p->zip, p->title, accent);
-	} else if (how == 1) {
-		/* Installed some other way: nothing says which files are its own,
-		 * so its folder stays whole and only the script goes */
-		if (p->script[0]) unlink(sh);
-	} else {
-		char dir[LIB_PATH * 2];
-
-		snprintf(dir, sizeof dir, "%s/Ports/%s", P_ROMS, p->dir);
-		if (p->dir[0] && strcmp(p->dir, ".") && strcmp(p->dir, "..") &&
-		    strcasecmp(p->dir, "PortMaster")) {
-			const char *argv[] = { "/bin/rm", "-rf", dir, NULL };
-
-			pm_run(a, p->title, "Removing", accent, argv, NULL);
-		}
-		if (p->script[0]) unlink(sh);
-		unlink(man);
-	}
-	unlink(art);
-	sync();
-	fprintf(stderr, "portmaster: %s removed (%s)\n", p->zip, how == 1 ? "saves kept" : "everything");
-	{
-		char ports_dir[LIB_PATH];
-
-		pm_ports_dir(ports_dir, sizeof ports_dir);
-		pmcat_installed(&g_pmc, ports_dir);
-	}
-	rescan_all(a);
-	return true;
-}
-
-/* PortMaster off the card. Keeping: every port installed from here loses
- * its own files and keeps what it made; PortMaster's settings wait in
- * .PortMaster.kept for the next install (ports.c); ports put on the card
- * some other way stay as they are. Everything: Roms/Ports, and the ports'
- * home in .userdata. True if it went. */
-static bool pm_uninstall(app *a, unsigned accent)
-{
-	pm_choice_ctx c = { 0 };
-	char dir[LIB_PATH * 2], kept[LIB_PATH], cfg[LIB_PATH + 16], to[LIB_PATH + 16];
-	int how;
-
-	c.heading = "Uninstall PortMaster";
-	c.say = "Your ports go with it. Keep their saves to carry on later";
-	c.one = "Keep Saves and Settings";
-	c.one_hint = "Reinstall PortMaster and your ports later and carry on";
-	c.two = "Remove Everything";
-	c.two_hint = "Every port, its saves, and PortMaster's settings";
-	how = pm_choice(a, &c, accent);
-	if (how == 0) return false;
-	if (how == 2 && !confirm_panel(a, "Remove Everything",
-	                               "Every port and every save\nin Ports goes. This can't be undone.",
-	                               "Remove"))
-		return false;
-	sync_abandon();
-	if (how == 1) {
-		DIR *d;
-		struct dirent *e;
-
-		snprintf(dir, sizeof dir, "%s/ports/installed", P_USERDATA);
-		if ((d = opendir(dir))) {
+	snprintf(mark, sizeof mark, "%s/ports/.img-retired", P_USERDATA);
+	if (access(mark, F_OK) == 0) return;
+	snprintf(dir, sizeof dir, "%s/ports/img", P_USERDATA);
+	if (access(dir, F_OK) == 0) {
+		/* the old installs: each manifest is a zip's, and names its scripts */
+		snprintf(p, sizeof p, "%s/ports/installed", P_USERDATA);
+		if ((d = opendir(p))) {
 			while ((e = readdir(d))) {
-				char zip[300], man[LIB_PATH + 300], ln[1100], art[LIB_PATH * 2], stem[LIB_NAME];
-				size_t l = strlen(e->d_name);
+				char zb[LIB_NAME], mf[LIB_PATH * 2];
 				FILE *f;
+				size_t l = strlen(e->d_name);
 
-				if (l <= 4 || strcmp(e->d_name + l - 4, ".txt")) continue;
-				snprintf(zip, sizeof zip, "%.*s.zip", (int)(l - 4), e->d_name);
-				/* its box art, by the script its manifest names */
-				snprintf(man, sizeof man, "%s/%s", dir, e->d_name);
-				if ((f = fopen(man, "r"))) {
-					while (fgets(ln, sizeof ln, f)) {
-						size_t k = strcspn(ln, "\r\n");
-
-						ln[k] = '\0';
-						if (k > 3 && !strchr(ln, '/') && !strcasecmp(ln + k - 3, ".sh")) {
-							pm_stem(ln, stem, sizeof stem);
-							box_art_path("Ports", stem, art, sizeof art);
-							unlink(art);
-						}
-					}
-					fclose(f);
+				if (e->d_name[0] == '.' || l <= 4 || strcmp(e->d_name + l - 4, ".txt")) continue;
+				snprintf(zb, sizeof zb, "%.*s", (int)(l - 4), e->d_name);
+				snprintf(mf, sizeof mf, "%s/%s", p, e->d_name);
+				if (!(f = fopen(mf, "r"))) continue;
+				while (fgets(line, sizeof line, f)) {
+					line[strcspn(line, "\r\n")] = '\0';
+					pm_img_art(a, zb, line);
 				}
-				pm_remove_keep(a, zip, "Uninstall PortMaster", accent);
+				fclose(f);
 			}
 			closedir(d);
 		}
-		/* its settings, for next time */
-		ports_pm_kept_dir(P_ROMS, kept, sizeof kept);
-		mkdir(kept, 0755);
-		snprintf(cfg, sizeof cfg, "%s/Ports/PortMaster/config", P_ROMS);
-		snprintf(to, sizeof to, "%s/config", kept);
-		if (access(cfg, F_OK) == 0) {
-			const char *rm[] = { "/bin/rm", "-rf", to, NULL };
+		/* and ports with a port.json naming their zip */
+		snprintf(p, sizeof p, "%s/Ports", P_ROMS);
+		if ((d = opendir(p))) {
+			while ((e = readdir(d))) {
+				char pj[LIB_PATH * 2], zb[LIB_NAME], nm[LIB_NAME], *buf;
+				FILE *f;
+				long len;
+				jsv root, name, items, it = { 0 }, v;
+				size_t l;
 
-			pm_run(a, "Uninstall PortMaster", "Removing", accent, rm, NULL);
-			rename(cfg, to);
+				if (e->d_name[0] == '.' || !strcmp(e->d_name, "PortMaster")) continue;
+				snprintf(pj, sizeof pj, "%s/%s/port.json", p, e->d_name);
+				if (!(f = fopen(pj, "rb"))) continue;
+				fseek(f, 0, SEEK_END);
+				len = ftell(f);
+				rewind(f);
+				if (len <= 0 || len > 512 * 1024 || !(buf = malloc((size_t)len + 1))) { fclose(f); continue; }
+				len = (long)fread(buf, 1, (size_t)len, f);
+				fclose(f);
+				buf[len] = '\0';
+				root = js_root(buf, (size_t)len);
+				if (js_member(root, "name", &name) && js_str(name, zb, sizeof zb) &&
+				    (l = strlen(zb)) > 4 && !strcasecmp(zb + l - 4, ".zip") && !strchr(zb, '/')) {
+					zb[l - 4] = '\0';
+					if (js_member(root, "items", &items))
+						while (js_next(items, &it, &v))
+							if (js_str(v, nm, sizeof nm)) pm_img_art(a, zb, nm);
+				}
+				free(buf);
+			}
+			closedir(d);
 		}
-		snprintf(dir, sizeof dir, "%s/Ports/PortMaster", P_ROMS);
-		{
-			const char *rm[] = { "/bin/rm", "-rf", dir, NULL };
+		/* then the cache itself: plain files only, and the folder if empty */
+		if ((d = opendir(dir))) {
+			while ((e = readdir(d))) {
+				struct stat st;
 
-			pm_run(a, "Uninstall PortMaster", "Removing PortMaster", accent, rm, NULL);
+				if (e->d_name[0] == '.' && (!e->d_name[1] || (e->d_name[1] == '.' && !e->d_name[2]))) continue;
+				snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+				if (lstat(p, &st) != 0 || !S_ISREG(st.st_mode)) { kept++; continue; }
+				if (unlink(p) == 0) { gone++; bytes += st.st_size; } else kept++;
+			}
+			closedir(d);
 		}
-	} else {
-		char home[LIB_PATH], inst[LIB_PATH];
-
-		snprintf(dir, sizeof dir, "%s/Ports", P_ROMS);
-		snprintf(home, sizeof home, "%s/ports/home", P_USERDATA);
-		snprintf(inst, sizeof inst, "%s/ports/installed", P_USERDATA);
-		{
-			const char *rm[] = { "/bin/rm", "-rf", dir, home, inst, NULL };
-
-			pm_run(a, "Uninstall PortMaster", "Removing everything", accent, rm, NULL);
-		}
+		if (!kept) rmdir(dir);
+		fprintf(stderr, "ports: the old screens' pictures retired: %d files, %lld KB%s\n",
+		        gone, bytes / 1024, kept ? ", some kept" : "");
 	}
-	sync();
-	fprintf(stderr, "portmaster: uninstalled (%s)\n", how == 1 ? "saves kept" : "everything");
-	rescan_all(a);
-	return !ports_pm_ready(P_ROMS);
-}
+	if (!kept) {
+		FILE *f = fopen(mark, "w");
 
-/* ---- the screenshot under the cursor -------------------------------------- */
-
-typedef struct {
-	int          want;      /* the port whose picture is wanted */
-	int          shown;     /* the one `tex` is */
-	int          fetching;  /* the one being downloaded, -1 none */
-	unsigned     since;     /* when `want` last changed */
-	SDL_Texture *tex;
-	int          tw, th;
-	bool         failed;    /* no picture to be had for `want` */
-} pm_pic;
-
-static void pm_pic_init(pm_pic *pp) { memset(pp, 0, sizeof *pp); pp->want = pp->shown = pp->fetching = -1; }
-
-static void pm_pic_free(pm_pic *pp)
-{
-	if (pp->fetching >= 0) net_async_abort();
-	if (pp->tex) SDL_DestroyTexture(pp->tex);
-	pm_pic_init(pp);
-}
-
-static void pm_pic_want(pm_pic *pp, int idx)
-{
-	if (pp->want == idx) return;
-	pp->want = idx;
-	pp->since = plat_now_ms();
-	pp->failed = false;
-}
-
-/* Each frame: the download in flight, the next to start (after the cursor
- * has rested a moment, so scrolling through a list doesn't fetch all of
- * it), and the texture once its file is here */
-static void pm_pic_step(app *a, pm_pic *pp)
-{
-	char img[LIB_PATH], url[400], file[96];
-
-	if (pp->fetching >= 0) {
-		int got = net_async_poll();
-
-		if (got != 0) {
-			if (got < 0 && pp->fetching == pp->want) pp->failed = true;
-			pp->fetching = -1;
-		}
+		if (f) { fprintf(f, "%d files\n", gone); fclose(f); }
 	}
-	if (pp->want < 0 || pp->shown == pp->want) return;
-	pm_img_path(&g_pmc.p[pp->want], img, sizeof img);
-	if (!img[0]) { pp->failed = true; return; }
-	if (access(img, R_OK) == 0) {
-		SDL_Surface *s = IMG_Load(img);
+}
 
-		if (pp->tex) SDL_DestroyTexture(pp->tex);
-		pp->tex = NULL;
-		if (s) {
-			pp->tex = SDL_CreateTextureFromSurface(a->r, s);
-			pp->tw = s->w;
-			pp->th = s->h;
-			SDL_FreeSurface(s);
-			if (pp->tex) SDL_SetTextureScaleMode(pp->tex, SDL_ScaleModeLinear);
+/* ChaOS: the runtimes a port runs on, before it starts: each one its own
+ * port.json names (attr.runtime) fetched if it isn't in PortMaster/libs -
+ * from where PortMaster's own runtimes.json says, checked against its MD5 -
+ * and unpacked once (res/ports/bin/mount), so the first start isn't a long
+ * wait on a black screen. Its script would fetch one itself (harbourmaster
+ * runtime_check), with nothing on the screen. Read from the port's own
+ * files, as PortMaster's app installs them: the old screens' catalog
+ * (.userdata/ports/ports.json) is gone (2.7.9 cleanup). False only when it
+ * needs one it can't get, and said so. */
+static int pm_port_runtimes(const char *script, char rt[][64], int max)
+{
+	char dir[LIB_PATH * 2], pj[LIB_PATH * 2 + 16], *buf;
+	FILE *f;
+	long len;
+	int n = 0;
+	jsv root, attr, list, it = { 0 }, v;
+
+	if (!port_game_dir(script, dir, sizeof dir)) return 0;
+	snprintf(pj, sizeof pj, "%s/port.json", dir);
+	if (!(f = fopen(pj, "rb"))) return 0;
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	rewind(f);
+	if (len <= 0 || len > 512 * 1024 || !(buf = malloc((size_t)len + 1))) { fclose(f); return 0; }
+	len = (long)fread(buf, 1, (size_t)len, f);
+	fclose(f);
+	buf[len] = '\0';
+	root = js_root(buf, (size_t)len);
+	if (js_member(root, "attr", &attr) && js_member(attr, "runtime", &list)) {
+		char one[64];
+
+		if (js_str(list, one, sizeof one)) {     /* an older port.json: one name */
+			if (one[0]) snprintf(rt[n++], 64, "%s", one);
 		} else {
-			unlink(img);   /* not a picture: asked for again next time */
-			pp->failed = true;
+			while (n < max && js_next(list, &it, &v))
+				if (js_str(v, one, sizeof one) && one[0]) snprintf(rt[n++], 64, "%s", one);
 		}
-		pp->shown = pp->want;
-		return;
 	}
-	if (pp->fetching < 0 && !pp->failed && plat_now_ms() - pp->since > 180 && net_online()) {
-		char dir[LIB_PATH];
+	free(buf);
+	/* names only: never a path, and always the image's own name */
+	{
+		int i, k = 0;
 
-		snprintf(dir, sizeof dir, "%s/ports/img", P_USERDATA);
-		mkdir(dir, 0755);
-		pmcat_shot(&g_pmc.p[pp->want], url, sizeof url, file, sizeof file);
-		if (net_get_async(url, img, 20)) pp->fetching = pp->want;
+		for (i = 0; i < n; i++) {
+			size_t l;
+
+			if (strchr(rt[i], '/') || strstr(rt[i], "..")) continue;
+			l = strlen(rt[i]);
+			if (l < 9 || strcmp(rt[i] + l - 9, ".squashfs"))
+				snprintf(rt[i] + l, 64 - l, ".squashfs");
+			if (k != i) memcpy(rt[k], rt[i], 64);
+			k++;
+		}
+		n = k;
 	}
+	return n;
 }
 
-/* The picture into `box`, whole, centered; a quiet line when there is none */
-static void pm_pic_draw(app *a, pm_pic *pp, SDL_Rect box)
+/* Where PortMaster's runtimes.json says a runtime is, for this device */
+static bool pm_runtime_source(const char *name, char *url, size_t un, char *md5, size_t mn, long *size)
 {
-	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-	ui_round_rect(a->r, &box, 10, (SDL_Color){ 0, 0, 0, 90 });
-	if (pp->tex && pp->shown == pp->want && pp->tw > 0 && pp->th > 0) {
-		float k = (float)box.w / pp->tw < (float)box.h / pp->th ? (float)box.w / pp->tw
-		                                                       : (float)box.h / pp->th;
-		SDL_Rect d;
+	char path[LIB_PATH], *buf;
+	FILE *f;
+	long len;
+	bool ok = false;
+	jsv root, e, remote, arch, x;
 
-		d.w = (int)(pp->tw * k);
-		d.h = (int)(pp->th * k);
-		d.x = box.x + (box.w - d.w) / 2;
-		d.y = box.y + (box.h - d.h) / 2;
-		SDL_RenderCopy(a->r, pp->tex, NULL, &d);
-	} else {
-		const char *say = pp->failed || !net_online() ? "No picture" : "Loading...";
-
-		ui_text(a->r, ui_font(UI_F_META), say, box.x + box.w / 2,
-		        box.y + box.h / 2 - ui_font_line(UI_F_META) / 2, 0, UI_TEXT_DIM);
+	url[0] = md5[0] = '\0';
+	*size = 0;
+	snprintf(path, sizeof path, "%s/Ports/PortMaster/config/runtimes.json", P_ROMS);
+	if (!(f = fopen(path, "rb"))) return false;
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	rewind(f);
+	if (len <= 0 || len > 4 * 1024 * 1024 || !(buf = malloc((size_t)len + 1))) { fclose(f); return false; }
+	len = (long)fread(buf, 1, (size_t)len, f);
+	fclose(f);
+	buf[len] = '\0';
+	root = js_root(buf, (size_t)len);
+	if (js_member(root, name, &e) && js_member(e, "remote", &remote) &&
+	    js_member(remote, "aarch64", &arch) && js_member(arch, "url", &x) && js_str(x, url, un) &&
+	    !strncmp(url, "https://", 8)) {
+		if (js_member(arch, "md5", &x)) js_str(x, md5, mn);
+		if (js_member(arch, "size", &x)) *size = js_int(x);
+		ok = md5[0] != '\0';
 	}
+	free(buf);
+	return ok;
+}
+
+static bool pm_launch_runtimes(app *a, const char *script, const char *title, unsigned accent)
+{
+	char libs[LIB_PATH], rt[8][64], nice[64], msg[200], why[160], shim[LIB_PATH], bin[LIB_PATH];
+	int n = pm_port_runtimes(script, rt, 8), i;
+
+	if (n == 0) return true;
+	snprintf(libs, sizeof libs, "%s/Ports/PortMaster/libs", P_ROMS);
+	snprintf(bin, sizeof bin, "%s/ports/bin", P_ROOT);
+	snprintf(shim, sizeof shim, "%s/mount", bin);
+	for (i = 0; i < n; i++) {
+		char path[LIB_PATH * 2], stamp[LIB_PATH * 2], what[128];
+		size_t l = strlen(rt[i]);
+		struct stat st;
+
+		pm_runtime_name(rt[i], nice, sizeof nice);
+		snprintf(path, sizeof path, "%s/%s", libs, rt[i]);
+		snprintf(stamp, sizeof stamp, "%s/.chaos/%.*s/.chaos-stamp", libs, (int)(l - 9), rt[i]);
+		if (stat(path, &st) != 0 || st.st_size == 0) {
+			char url[400], md5[40];
+			long size;
+
+			if (!pm_runtime_source(rt[i], url, sizeof url, md5, sizeof md5, &size))
+				continue;   /* PortMaster doesn't list it: the script says so itself */
+			if (!net_online()) {
+				snprintf(msg, sizeof msg, "It runs on %s:\nconnect to Wi-Fi once to get it", nice);
+				pick_say(a, title, msg, accent);
+				return false;
+			}
+			mkdir(libs, 0755);
+			fprintf(stderr, "port %s: getting its runtime (%s) first\n", title, rt[i]);
+			snprintf(what, sizeof what, "Getting %s, which it runs on", nice);
+			if (!pm_fetch(a, title, what, url, path, size, md5, accent, why, sizeof why)) {
+				if (strcmp(why, "Stopped")) pick_say(a, title, why, accent);
+				return false;
+			}
+		} else if (access(stamp, R_OK) == 0) {
+			continue;   /* here and unpacked: the mount shim checks it's current */
+		}
+		if (access(shim, R_OK) == 0) {
+			const char *argv[] = { "/bin/sh", shim, "--chaos-prepare", path, NULL };
+
+			snprintf(what, sizeof what, "Unpacking %s\nThis takes a minute", nice);
+			if (pm_run(a, title, what, accent, argv, bin) != 0) {
+				snprintf(msg, sizeof msg, "Couldn't unpack %s", nice);
+				pick_say(a, title, msg, accent);
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 /* ---- drawing ------------------------------------------------------------- */
@@ -17111,6 +17736,238 @@ static void pm_frame_end(app *a)
 	plat_present();
 }
 
+/* ---- ChaOS: Calibrate Sticks (the Brick Pro) --------------------------------
+ *
+ * A stick's ADC reads 0 to 4095, but where it rests, how far each way goes and
+ * even which way is up are the device's own, so ChaOS asks. Let go and press
+ * A: the middles. Then each stick pushed up and pushed right, held a moment
+ * (a thumb on a stick has none spare for A): which raw axis is which, and
+ * which way. Then both sticks round their edges, and A: the ends. Kept in
+ * sticks.cfg, which the menus and Diatom's games both read (plat_sticks).
+ * B goes back a step, and out from the first. */
+enum { STK_REST, STK_LUP, STK_LRIGHT, STK_RUP, STK_RRIGHT, STK_EDGES, STK_DONE };
+/* Raw counts from rest that are a push, not the stick settling: rest wanders
+ * by tens, and a full push is hundreds at least (about 850 on a Brick Pro) */
+#define STK_PUSHED 300
+
+static const char *const STK_SAY[] = {
+	"Let go of both sticks,\nthen press A",
+	"Push the left stick up,\nall the way, and hold it",
+	"Push the left stick right,\nall the way, and hold it",
+	"Push the right stick up,\nall the way, and hold it",
+	"Push the right stick right,\nall the way, and hold it",
+	"Turn both sticks round their edges\na few times, then press A",
+	"Done: both sticks are calibrated",
+};
+
+static int g_sticks_shot = -1;   /* --sticks STEP: one frame of a step */
+static bool shot_gmstick;         /* --gmstick: the in-game menu with the Brick Pro's row */
+
+static void stk_draw(app *a, int step, const plat_stick_cal *cal, const int raw[4], float hold)
+{
+	SDL_Rect panel = PM_PANEL;
+	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
+	int lm = ui_font_line(UI_F_MENU), ls = ui_font_line(UI_F_META);
+	int r = 120, cy = panel.y + 120 + r, s;
+	char lines[2][CHV_WRAP_COLS], meta[24];
+	const char *say = STK_SAY[step];
+	int k, nl;
+
+	snprintf(meta, sizeof meta, "%d of 6", step < STK_DONE ? step + 1 : 6);
+	pm_frame_begin(a, MENU_ACCENT, "Calibrate Sticks", meta);
+	for (s = 0; s < 2; s++) {
+		int cx = panel.x + panel.w / 2 + (s ? 170 : -170);
+		float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw);
+		bool lit = (s == 0 && (step == STK_LUP || step == STK_LRIGHT)) ||
+		           (s == 1 && (step == STK_RUP || step == STK_RRIGHT)) || step == STK_EDGES || step == STK_REST;
+		SDL_Rect ring = { cx - r, cy - r, 2 * r, 2 * r };
+		int dx = cx + (int)(x * (r - 18)), dy = cy + (int)(y * (r - 18));
+
+		ui_round_rect(a->r, &ring, r, (SDL_Color){ 255, 255, 255, (Uint8)(lit ? 30 : 12) });
+		SDL_SetRenderDrawColor(a->r, 255, 255, 255, 50);
+		SDL_RenderDrawLine(a->r, cx - r + 10, cy, cx + r - 10, cy);
+		SDL_RenderDrawLine(a->r, cx, cy - r + 10, cx, cy + r - 10);
+		ui_round_rect(a->r, &(SDL_Rect){ dx - 14, dy - 14, 28, 28 }, 14,
+		              lit ? (SDL_Color){ 0x3D, 0xD6, 0xFF, 255 } : (SDL_Color){ 160, 160, 170, 255 });
+		ui_text(a->r, fs, s ? "Right" : "Left", cx, cy + r + 12, 0, UI_TEXT_DIM);
+	}
+	nl = wrap_text(fm, say, panel.w - 120, lines, 2);
+	{
+		/* the "\n" in a step's words is where it breaks, when it fits */
+		char one[2][CHV_WRAP_COLS];
+		const char *nlp = strchr(say, '\n');
+
+		if (nlp) {
+			snprintf(one[0], sizeof one[0], "%.*s", (int)(nlp - say), say);
+			snprintf(one[1], sizeof one[1], "%s", nlp + 1);
+			memcpy(lines, one, sizeof one);
+			nl = 2;
+		}
+	}
+	for (k = 0; k < nl; k++)
+		ui_text(a->r, fm, lines[k], panel.x + panel.w / 2, cy + r + 24 + ls + 16 + k * (lm + 4), 0,
+		        step == STK_DONE ? (SDL_Color){ 120, 220, 150, 255 } : UI_TEXT);
+	if (hold > 0) {
+		int bw = 240, by = cy + r + 24 + ls + 16 + nl * (lm + 4) + 12;
+
+		SDL_SetRenderDrawColor(a->r, 255, 255, 255, 30);
+		SDL_RenderFillRect(a->r, &(SDL_Rect){ panel.x + (panel.w - bw) / 2, by, bw, 8 });
+		SDL_SetRenderDrawColor(a->r, 0x3D, 0xD6, 0xFF, 255);
+		SDL_RenderFillRect(a->r, &(SDL_Rect){ panel.x + (panel.w - bw) / 2, by, (int)(bw * hold), 8 });
+	}
+	pm_footer(a, step == STK_DONE ? "A B: done" : step == STK_REST || step == STK_EDGES ? "A: next   B: back"
+	                                                                                    : "B: back");
+	pm_frame_end(a);
+}
+
+/* The calibration as sticks.cfg has it */
+static bool stk_save(const plat_stick_cal *c)
+{
+	static const char *const name[4] = { "lx", "ly", "rx", "ry" };
+	char p[LIB_PATH + 32], tmp[LIB_PATH + 40];
+	FILE *f;
+	int i;
+
+	snprintf(p, sizeof p, "%s/sticks.cfg", P_USERDATA);
+	snprintf(tmp, sizeof tmp, "%s.part", p);
+	if (!(f = fopen(tmp, "w"))) return false;
+	fprintf(f, "# ChaOS: the Brick Pro's sticks (MENU > System Settings > Calibrate Sticks).\n"
+	           "# A direction: its raw axis; raw at the left or up end, at rest, at the right or down end\n");
+	for (i = 0; i < 4; i++) fprintf(f, "%s %d %d %d %d\n", name[i], c[i].idx, c[i].neg, c[i].mid, c[i].pos);
+	if (fclose(f) != 0) { unlink(tmp); return false; }
+	if (rename(tmp, p) != 0) return false;
+	sync();
+	return true;
+}
+
+static void sticks_screen(app *a)
+{
+	plat_stick_cal cal[4], live[4];
+	int raw[4], mid[4] = { 0 }, lo[4], hi[4], push[4] = { 0 }, step = STK_REST, i;
+	unsigned held_since = 0;
+
+	if (g_sticks_shot >= 0) {
+		/* a screenshot: the left stick pushed up, the right at rest */
+		for (i = 0; i < 4; i++) cal[i] = (plat_stick_cal){ i, 350, 2048, 3750 };
+		raw[0] = 2048; raw[1] = g_sticks_shot == STK_LUP ? 700 : 2048; raw[2] = 2300; raw[3] = 2048;
+	} else if (!plat_sticks(raw) || !plat_sticks_cal(cal)) {
+		return;
+	}
+	memcpy(live, cal, sizeof cal);
+	if (g_sticks_shot >= 0) {
+		step = g_sticks_shot;
+		stk_draw(a, step, live, raw, step == STK_LUP ? 0.6f : 0);
+		return;
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (a->running) {
+		float hold = 0;
+
+		plat_input_poll(&a->in);
+		plat_sticks(raw);
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
+		if (menu_or_home(a)) { g_menu_closing = true; break; }
+		if (a->in.pressed[IN_BACK]) {
+			if (step == STK_REST || step == STK_DONE) break;
+			step = step == STK_EDGES ? STK_RRIGHT : step - 1;
+			held_since = 0;
+		}
+		if (step == STK_REST && a->in.pressed[IN_ACCEPT]) {
+			for (i = 0; i < 4; i++) { mid[i] = lo[i] = hi[i] = raw[i]; live[i].mid = raw[i]; live[i].idx = i; }
+			step = STK_LUP;
+		} else if (step >= STK_LUP && step <= STK_RRIGHT) {
+			/* the raw axis of this stick moved furthest, held there half a second */
+			int base = step <= STK_LRIGHT ? 0 : 2, best = base, d0, d1;
+
+			d0 = abs(raw[base] - mid[base]);
+			d1 = abs(raw[base + 1] - mid[base + 1]);
+			if (d1 > d0) best = base + 1;
+			/* Pushed: well clear of where it rests, and held there. How far
+			 * a stick goes is the device's own (a Brick Pro's went about 850
+			 * either way, under the 900 this once asked for, and the step
+			 * never moved on), so no distance is asked for but this, and
+			 * held means not moving: within an eighth of how far it is out,
+			 * from the reading the hold began at. */
+			{
+				static int at_start;
+				int far = d1 > d0 ? d1 : d0;
+
+				if (far > STK_PUSHED && held_since &&
+				    abs(raw[best] - at_start) > far / 8 + 24)
+					held_since = 0;   /* still moving: start the hold again */
+				if (far > STK_PUSHED && !held_since) at_start = raw[best];
+			}
+			if ((d1 > d0 ? d1 : d0) > STK_PUSHED) {
+				if (!held_since) held_since = plat_now_ms();
+				hold = (float)(plat_now_ms() - held_since) / 600.0f;
+				if (hold >= 1) {
+					int dir = step == STK_LUP ? 1 : step == STK_LRIGHT ? 0 : step == STK_RUP ? 3 : 2;
+
+					push[dir] = raw[best];
+					live[dir].idx = best;
+					live[dir].mid = mid[best];
+					/* for now, the ends as far as it was pushed; Edges finds them */
+					if (dir == 1 || dir == 3) { live[dir].neg = raw[best]; live[dir].pos = 2 * mid[best] - raw[best]; }
+					else { live[dir].pos = raw[best]; live[dir].neg = 2 * mid[best] - raw[best]; }
+					step++;
+					held_since = 0;
+					hold = 0;
+					if (step == STK_EDGES) for (i = 0; i < 4; i++) lo[i] = hi[i] = raw[i];
+				}
+			} else {
+				held_since = 0;
+			}
+		} else if (step == STK_EDGES) {
+			for (i = 0; i < 4; i++) {
+				if (raw[i] < lo[i]) lo[i] = raw[i];
+				if (raw[i] > hi[i]) hi[i] = raw[i];
+			}
+			if (a->in.pressed[IN_ACCEPT]) {
+				bool ok = true;
+
+				for (i = 0; i < 4; i++) {
+					int r0 = live[i].idx, m = mid[r0];
+					/* the end on the side it was pushed, and the other */
+					bool push_low = push[i] < m;
+					int toward = push_low ? lo[r0] : hi[r0], away = push_low ? hi[r0] : lo[r0];
+
+					if (abs(toward - m) < STK_PUSHED || abs(away - m) < STK_PUSHED) ok = false;
+					if (i == 1 || i == 3) { live[i].neg = toward; live[i].pos = away; }
+					else { live[i].pos = toward; live[i].neg = away; }
+					live[i].mid = m;
+				}
+				if (live[0].idx == live[1].idx || live[2].idx == live[3].idx) ok = false;
+				if (!ok) {
+					pick_say(a, "Calibrate Sticks", "That didn't reach the edges.\nLet's try again.", MENU_ACCENT);
+					memcpy(live, cal, sizeof cal);
+					step = STK_REST;
+				} else if (stk_save(live)) {
+					plat_sticks_reload();
+					plat_sticks_cal(cal);
+					memcpy(live, cal, sizeof cal);
+					step = STK_DONE;
+				} else {
+					pick_say(a, "Calibrate Sticks", "Couldn't save it to the card", MENU_ACCENT);
+				}
+				plat_input_flush();
+				memset(&a->in, 0, sizeof a->in);
+				continue;
+			}
+		} else if (step == STK_DONE && a->in.pressed[IN_ACCEPT]) {
+			break;
+		}
+		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
+		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
+		stk_draw(a, step, live, raw, hold > 1 ? 1 : hold);
+		SDL_Delay(8);
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+
 /* A small tag: what a port is, beside its name */
 static int pm_tag(app *a, const char *s, int right, int cy, SDL_Color fg, SDL_Color bg)
 {
@@ -17127,590 +17984,20 @@ static int pm_tag(app *a, const char *s, int right, int cy, SDL_Color fg, SDL_Co
 #define PM_AMBER  ((SDL_Color){ 255, 196, 92, 255 })
 #define PM_RED    ((SDL_Color){ 255, 120, 110, 255 })
 
-/* "action, fps" as "Action, FPS" */
-static void pm_genre_label(const char *g, char *out, size_t n)
-{
-	size_t o = 0;
-
-	while (*g && o + 1 < n) {
-		size_t l = strcspn(g, ",");
-		char one[32];
-
-		snprintf(one, sizeof one, "%.*s", (int)(l < 31 ? l : 31), g);
-		if (!strcmp(one, "fps") || !strcmp(one, "rpg")) {
-			size_t i;
-
-			for (i = 0; one[i]; i++) one[i] = (char)toupper((unsigned char)one[i]);
-		} else if (one[0]) {
-			one[0] = (char)toupper((unsigned char)one[0]);
-		}
-		o += (size_t)snprintf(out + o, n - o, "%s%s", o ? ", " : "", one);
-		if (o >= n) { out[n - 1] = '\0'; return; }
-		g += l;
-		while (*g == ',' || *g == ' ') g++;
-	}
-	if (o == 0 && n) out[0] = '\0';
-}
-
-/* What a port needs, for a person, in one line */
-static const char *pm_needs(const pm_port *p)
-{
-	if (p->flags & PMF_NO) return p->why;
-	return p->flags & PMF_RTR ? "Ready to run" : "Needs your own game files";
-}
-
-/* ---- a port --------------------------------------------------------------- */
-
-static void pm_detail_draw(app *a, int idx, pm_pic *pp, const char (*desc)[CHV_WRAP_COLS],
-                           int ndesc, int top, unsigned accent, const char *keys)
-{
-	const pm_port *p = &g_pmc.p[idx];
-	SDL_Rect panel = PM_PANEL;
-	SDL_Rect shot = { panel.x + 36, panel.y + 108, 448, 336 };
-	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
-	int x = shot.x + shot.w + 32, w = panel.x + panel.w - 36 - x, y = shot.y;
-	int lm = ui_font_line(UI_F_MENU), ls = ui_font_line(UI_F_META);
-	char line[256], fit[256];
-	int i, vis, dy;
-
-	pm_frame_begin(a, accent, p->title, NULL);
-	pm_pic_draw(a, pp, shot);
-
-/* One line each, label then value, the value cut to what is left of the
- * column: six of them fit beside the screenshot, where two lines each ran
- * down into the description (2.1.1). A NULL label gives the value the line. */
-#define INFO(label, val, col) do { \
-		int lw_ = 0; \
-		if (label) { \
-			snprintf(fit, sizeof fit, "%s: ", (const char *)(label)); \
-			lw_ = ui_text_width(fs, fit); \
-			ui_text(a->r, fs, fit, x, y, -1, UI_TEXT_DIM); \
-		} \
-		{ \
-			char wl_[2][CHV_WRAP_COLS]; \
-			int nw_ = wrap_text(fs, val, w - lw_, wl_, 2), k_; \
-			for (k_ = 0; k_ < nw_; k_++) { \
-				ui_fit_text(fs, wl_[k_], fit, sizeof fit, w - lw_); \
-				ui_text(a->r, fs, fit, x + lw_, y, -1, col); \
-				y += ls; \
-			} \
-		} \
-		y += 10; \
-	} while (0)
-
-	{
-		char g[96];
-
-		pm_genre_label(p->genres, g, sizeof g);
-		INFO("Ported by", p->porter[0] ? p->porter : "unknown", UI_TEXT);
-		INFO("Genre", g[0] ? g : "-", UI_TEXT);
-	}
-	INFO(NULL, pm_needs(p), p->flags & PMF_NO ? PM_RED : p->flags & PMF_RTR ? PM_GREEN : PM_AMBER);
-	{
-		char rt[4][64], nice[64];
-		int nr = pmcat_runtimes(p, rt, 4);
-
-		if (nr > 0) {
-			pm_runtime_name(rt[0], nice, sizeof nice);
-			snprintf(line, sizeof line, "%s%s", nice, nr > 1 ? " and more" : "");
-			INFO("Runs on", line, UI_TEXT_SOFT);
-		}
-	}
-	if (p->flags & PMF_INSTALLED)
-		snprintf(line, sizeof line, p->flags & PMF_UPDATE ? "Installed, update ready"
-		                                                  : "Installed");
-	else
-		snprintf(line, sizeof line, "%.1f MB", p->size / 1048576.0);
-	INFO(p->flags & PMF_INSTALLED ? "On this Brick" : "Download", line,
-	     p->flags & PMF_UPDATE ? PM_AMBER : UI_TEXT_SOFT);
-	if (p->flags & (PMF_POWER | PMF_EXP))
-		INFO(NULL, p->flags & PMF_EXP ? "Experimental: it may not work well"
-		                              : "Made for stronger devices: may run slowly", PM_AMBER);
-#undef INFO
-
-	/* The description under it all - under the screenshot or the facts,
-	 * whichever reaches lower, so neither can run into it - as much as
-	 * fits; Y reads the whole */
-	dy = (y - 10 > shot.y + shot.h ? y - 10 : shot.y + shot.h) + 28;
-	vis = (panel.y + panel.h - 24 - ls - 20 - dy) / lm;
-	for (i = 0; i < vis && top + i < ndesc; i++)
-		ui_text(a->r, fm, desc[top + i], shot.x, dy + i * lm, -1, UI_TEXT_SOFT);
-	pm_footer(a, keys);
-	pm_frame_end(a);
-}
-
-static void pm_detail_screen(app *a, int idx, unsigned accent)
-{
-	char (*desc)[CHV_WRAP_COLS] = calloc(80, CHV_WRAP_COLS);
-	char *text = malloc(8192), *inst = malloc(4096), keys[160];
-	pm_pic pp;
-	int ndesc = 0;
-	SDL_Rect panel = PM_PANEL;
-
-	if (!desc || !text || !inst) { free(desc); free(text); free(inst); return; }
-	pm_pic_init(&pp);
-	pm_pic_want(&pp, idx);
-	pp.since = 0;
-	pmcat_text(&g_pmc.p[idx], "desc", text, 8192);
-	pmcat_text(&g_pmc.p[idx], "inst", inst, 4096);
-	ndesc = wrap_text(ui_font(UI_F_MENU), text[0] ? text : "No description.", panel.w - 72, desc, 80);
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-	while (a->running) {
-		const pm_port *p = &g_pmc.p[idx];
-
-		pm_pic_step(a, &pp);
-		plat_input_poll(&a->in);
-		if (a->in.quit_requested) { a->running = false; break; }
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
-		if (menu_leaving(a)) break;
-		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
-		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
-		if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
-		if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
-		if (a->in.pressed[IN_Y]) {
-			/* All of it, and how to set it up */
-			char *all = malloc(12800);
-
-			if (all) {
-				snprintf(all, 12800, "%s%s%s", text, inst[0] ? "\n\nTo play: " : "", inst);
-				synopsis_screen(a, p->title, all, accent);
-				free(all);
-			}
-			continue;
-		}
-		if (a->in.pressed[IN_ACCEPT] && (!(p->flags & PMF_INSTALLED) || p->flags & PMF_UPDATE)) {
-			bool was = (p->flags & PMF_INSTALLED) != 0;
-
-			if (p->flags & PMF_NO) {
-				char msg[200];
-
-				snprintf(msg, sizeof msg, "%s.\nInstall it anyway?", p->why);
-				if (!confirm_panel(a, "Won't run here", msg, "Install")) continue;
-			}
-			if (pm_install(a, idx, accent) && !was && !(p->flags & PMF_RTR)) {
-				/* Not ready to run: what to copy, and where */
-				char *say = malloc(4608);
-
-				if (say) {
-					snprintf(say, 4608, "%s needs files from your own copy of the game, in "
-					         "Ports/%s on the card.\n\n%s", p->title, p->dir,
-					         inst[0] ? inst : "PortMaster's page for it says which.");
-					synopsis_screen(a, "Before you play", say, accent);
-					free(say);
-				}
-			}
-			continue;
-		}
-		if (a->in.pressed[IN_X] && p->flags & PMF_INSTALLED) {
-			pm_remove(a, idx, accent);
-			continue;
-		}
-		snprintf(keys, sizeof keys, "%s%sY: read all   B: back",
-		         p->flags & PMF_UPDATE ? "A: update   "
-		         : p->flags & PMF_INSTALLED ? "" : "A: install   ",
-		         p->flags & PMF_INSTALLED ? "X: remove   " : "");
-		pm_detail_draw(a, idx, &pp, (const char (*)[CHV_WRAP_COLS])desc, ndesc, 0, accent, keys);
-		SDL_Delay(8);
-	}
-	pm_pic_free(&pp);
-	free(desc); free(text); free(inst);
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-}
-
-/* ---- a list of ports ------------------------------------------------------ */
-
-static void pm_list_draw(app *a, const char *heading, const int *idx, int n, int sel, int first,
-                         int vis, pm_pic *pp, unsigned accent)
-{
-	SDL_Rect panel = PM_PANEL;
-	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
-	int rh = menu_row_h(), lm = ui_font_line(UI_F_MENU), ls = ui_font_line(UI_F_META);
-	int lx = panel.x + 20, lw = 452, y0 = panel.y + 100;
-	SDL_Rect shot = { lx + lw + 24, y0, panel.x + panel.w - 36 - (lx + lw + 24), 0 };
-	char meta[48], fit[256], line[200];
-	int i;
-
-	snprintf(meta, sizeof meta, "%d port%s", n, n == 1 ? "" : "s");
-	pm_frame_begin(a, accent, heading, meta);
-	if (n == 0) {
-		ui_text(a->r, fm, g_pm_rtr_only ? "Nothing ready to run here" : "Nothing here yet",
-		        panel.x + panel.w / 2, panel.y + panel.h / 2 - lm / 2, 0, UI_TEXT_DIM);
-		pm_footer(a, "B: back");
-		pm_frame_end(a);
-		return;
-	}
-	for (i = first; i < n && i < first + vis; i++) {
-		const pm_port *p = &g_pmc.p[idx[i]];
-		int y = y0 + (i - first) * rh, cy = y + rh / 2, right = lx + lw - 12, tw = 0;
-		SDL_Color col = p->flags & PMF_NO ? UI_TEXT_DIM : UI_TEXT;
-
-		if (i == sel)
-			ui_round_rect(a->r, &(SDL_Rect){ lx, y, lw, rh }, rh / 4, (SDL_Color){ 255, 255, 255, 34 });
-		if (p->flags & PMF_UPDATE)
-			tw = pm_tag(a, "Update", right, cy, (SDL_Color){ 30, 22, 0, 255 }, PM_AMBER) + 8;
-		else if (p->flags & PMF_INSTALLED)
-			tw = pm_tag(a, "Installed", right, cy, (SDL_Color){ 0, 30, 12, 255 }, PM_GREEN) + 8;
-		else if (!(p->flags & PMF_RTR))
-			tw = pm_tag(a, "Files", right, cy, UI_TEXT, (SDL_Color){ 255, 255, 255, 40 }) + 8;
-		ui_fit_text(fm, p->title, fit, sizeof fit, lw - 28 - tw);
-		ui_text(a->r, fm, fit, lx + 16, cy - lm / 2 - TTF_FontDescent(fm) / 2, -1, col);
-	}
-	/* where in the list: a thin rail at the left of the rows */
-	if (n > vis) {
-		int track = vis * rh, th = track * vis / n, ty = y0 + (track - th) * first / (n - vis);
-
-		SDL_SetRenderDrawColor(a->r, (Uint8)(accent >> 16), (Uint8)(accent >> 8), (Uint8)accent, 160);
-		SDL_RenderFillRect(a->r, &(SDL_Rect){ lx - 10, ty, 3, th > 12 ? th : 12 });
-	}
-	/* the one under the cursor */
-	{
-		const pm_port *p = &g_pmc.p[idx[sel]];
-		int y;
-		SDL_Color nc = p->flags & PMF_NO ? PM_RED : p->flags & PMF_RTR ? PM_GREEN : PM_AMBER;
-
-		shot.h = shot.w * 3 / 4;
-		pm_pic_draw(a, pp, shot);
-		y = shot.y + shot.h + 18;
-		ui_fit_text(fm, p->title, fit, sizeof fit, shot.w);
-		ui_text(a->r, fm, fit, shot.x, y, -1, UI_TEXT);
-		y += lm + 4;
-		ui_fit_text(fs, pm_needs(p), fit, sizeof fit, shot.w);
-		ui_text(a->r, fs, fit, shot.x, y, -1, nc);
-		y += ls + 4;
-		{
-			char g[96];
-
-			pm_genre_label(p->genres, g, sizeof g);
-			snprintf(line, sizeof line, "%s%s%.1f MB", g, g[0] ? "  \xC2\xB7  " : "",
-			         p->size / 1048576.0);
-		}
-		ui_fit_text(fs, line, fit, sizeof fit, shot.w);
-		ui_text(a->r, fs, fit, shot.x, y, -1, UI_TEXT_DIM);
-		y += ls + 4;
-		if (p->porter[0]) {
-			snprintf(line, sizeof line, "Ported by %s", p->porter);
-			ui_fit_text(fs, line, fit, sizeof fit, shot.w);
-			ui_text(a->r, fs, fit, shot.x, y, -1, UI_TEXT_DIM);
-		}
-	}
-	pm_footer(a, "A: open   \xE2\x80\xB9 \xE2\x80\xBA: page   L2 R2: letter   B: back");
-	draw_letter_popup(a);
-	pm_frame_end(a);
-}
-
-static int pm_list_build(pm_section s, const char *genre, int **out)
-{
-	int n = pmcat_list(&g_pmc, s, genre, NULL, 0), k, m = 0;
-	int *idx = malloc((size_t)(n ? n : 1) * sizeof *idx);
-
-	*out = idx;
-	if (!idx) return 0;
-	n = pmcat_list(&g_pmc, s, genre, idx, n);
-	for (k = 0; k < n; k++)
-		if (!g_pm_rtr_only || g_pmc.p[idx[k]].flags & PMF_RTR) idx[m++] = idx[k];
-	return m;
-}
-
-/* L2 and R2 in a list of ports: to the next initial, or back to the start
- * of this one and then the one before, as on the shelves
- * (shelf_letter_jump). The list is ready-to-run first, so the letters run
- * A to Z twice when it has both kinds; the scrub goes through both. */
-static int pm_letter_jump(const int *idx, int n, int cur, int dir)
-{
-	char c0;
-	int i;
-
-	if (n <= 1) return cur;
-	c0 = shelf_initial(g_pmc.p[idx[cur]].title);
-	if (dir > 0) {
-		for (i = cur + 1; i < n; i++)
-			if (shelf_initial(g_pmc.p[idx[i]].title) != c0) return i;
-		return 0;                          /* past the end: round to the top */
-	}
-	i = cur;
-	while (i > 0 && shelf_initial(g_pmc.p[idx[i - 1]].title) == c0) i--;
-	if (i != cur) return i;
-	i = cur == 0 ? n - 1 : cur - 1;        /* before the top: round to the end */
-	c0 = shelf_initial(g_pmc.p[idx[i]].title);
-	while (i > 0 && shelf_initial(g_pmc.p[idx[i - 1]].title) == c0) i--;
-	return i;
-}
-
-static void pm_list_screen(app *a, const char *heading, pm_section s, const char *genre,
-                           unsigned accent)
-{
-	Uint32 held = 0;
-	SDL_Rect panel = PM_PANEL;
-	int *idx = NULL, n = pm_list_build(s, genre, &idx), sel = 0, first = 0;
-	int vis = (panel.h - 100 - 24 - ui_font_line(UI_F_META) - 16) / menu_row_h();
-	pm_pic pp;
-
-	pm_pic_init(&pp);
-	sync_abandon();
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-	while (a->running) {
-		int was = sel;
-
-		if (n > 0) pm_pic_want(&pp, idx[sel]);
-		pm_pic_step(a, &pp);
-		plat_input_poll(&a->in);
-		if (a->in.quit_requested) { a->running = false; break; }
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
-		if (menu_leaving(a)) break;
-		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
-		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
-		if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
-		if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
-		if (n > 0) {
-			if (in_repeat(&a->in, IN_DOWN)) sel = sel + 1 < n ? sel + 1 : 0;
-			if (in_repeat(&a->in, IN_UP)) sel = sel > 0 ? sel - 1 : n - 1;
-			if (in_repeat(&a->in, IN_RIGHT) || in_repeat(&a->in, IN_R1))
-				sel = sel + vis < n ? sel + vis : n - 1;
-			if (in_repeat(&a->in, IN_LEFT) || in_repeat(&a->in, IN_L1))
-				sel = sel - vis > 0 ? sel - vis : 0;
-			/* L2 and R2 scrub by letter, with the letter shown; holding up
-			 * or down for two seconds shows it too, as on the shelves */
-			if (in_repeat(&a->in, IN_R2)) {
-				sel = pm_letter_jump(idx, n, sel, +1);
-				letter_show(shelf_initial(g_pmc.p[idx[sel]].title));
-			}
-			if (in_repeat(&a->in, IN_L2)) {
-				sel = pm_letter_jump(idx, n, sel, -1);
-				letter_show(shelf_initial(g_pmc.p[idx[sel]].title));
-			}
-			if (a->in.down[IN_UP] || a->in.down[IN_DOWN]) {
-				if (!held) held = plat_now_ms();
-				if (plat_now_ms() - held >= 2000) letter_show(shelf_initial(g_pmc.p[idx[sel]].title));
-			} else {
-				held = 0;
-			}
-			if (a->in.pressed[IN_ACCEPT]) {
-				int at = idx[sel];
-
-				pm_pic_free(&pp);
-				pm_detail_screen(a, at, accent);
-				if (g_menu_closing || !a->running) break;
-				/* An install or a removal can move it out of this list */
-				free(idx);
-				n = pm_list_build(s, genre, &idx);
-				for (sel = 0; sel < n && idx[sel] != at; sel++) ;
-				if (sel >= n) sel = n > 0 ? (was < n ? was : n - 1) : 0;
-				continue;
-			}
-		}
-		if (sel < first) first = sel;
-		if (sel >= first + vis) first = sel - vis + 1;
-		pm_list_draw(a, heading, idx, n, sel, first, vis, &pp, accent);
-		SDL_Delay(8);
-	}
-	pm_pic_free(&pp);
-	free(idx);
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-}
-
-/* ---- Genres --------------------------------------------------------------- */
-
-typedef struct {
-	char names[32][24];
-	char labels[32][32];
-	char counts[32][12];
-	int  n;
-	unsigned accent;
-} pm_genre_ctx;
-
-static int pm_genre_count(const char *g)
-{
-	int *idx = NULL, n = pm_list_build(PMS_MAY, g, &idx);
-
-	free(idx);
-	return n;
-}
-
-static int pm_genre_build(void *ctx, menu_row *rows, int max, const char **heading)
-{
-	pm_genre_ctx *c = ctx;
-	int i, n = 0;
-
-	*heading = "Genres";
-	for (i = 0; i < c->n && n < max; i++)
-		rows[n++] = (menu_row){ c->labels[i], c->counts[i], true, true };
-	return n;
-}
-
-static menu_result pm_genre_key(app *a, void *ctx, in_button key, int sel)
-{
-	pm_genre_ctx *c = ctx;
-	char head[64];
-
-	if (key != IN_ACCEPT || sel < 0 || sel >= c->n) return MENU_STAY;
-	/* What may run, of the genre: the ones that can't are no use browsing
-	 * by kind; Show All has them */
-	snprintf(head, sizeof head, "%s", c->labels[sel]);
-	pm_list_screen(a, head, PMS_MAY, c->names[sel], c->accent);
-	return g_menu_closing ? MENU_DONE : MENU_STAY;
-}
-
-/* ---- PortMaster's first page ---------------------------------------------- */
-
-enum { PMH_MAY, PMH_ALL, PMH_GENRES, PMH_INSTALLED, PMH_UPDATES, PMH_RTR,
-       PMH_REFRESH, PMH_PM, PMH_UNINSTALL, PMH_ROWS };
-
-typedef struct {
-	char counts[PMH_ROWS][16];
-	char when[48], note[96];
-	unsigned accent;
-} pm_home_ctx;
-
-static void pm_home_counts(pm_home_ctx *c)
-{
-	static const pm_section sec[] = { PMS_MAY, PMS_ALL, 0, PMS_INSTALLED, PMS_UPDATES };
-	int i;
-	long age = pm_cat_age();
-
-	for (i = 0; i <= PMH_UPDATES; i++) {
-		int *idx = NULL;
-
-		c->counts[i][0] = '\0';
-		if (i == PMH_GENRES || !g_pmc_loaded) continue;
-		snprintf(c->counts[i], sizeof c->counts[i], "%d", pm_list_build(sec[i], NULL, &idx));
-		free(idx);
-	}
-	if (age < 0) snprintf(c->when, sizeof c->when, "never");
-	else if (age < 3600) snprintf(c->when, sizeof c->when, "just now");
-	else if (age < 86400) snprintf(c->when, sizeof c->when, "%ld hour%s ago", age / 3600, age < 7200 ? "" : "s");
-	else snprintf(c->when, sizeof c->when, "%ld day%s ago", age / 86400, age < 172800 ? "" : "s");
-	snprintf(c->note, sizeof c->note, g_pmc_loaded ? "%d ports in PortMaster's catalog" : "No catalog yet",
-	         g_pmc.n);
-}
-
-static int pm_home_build(void *ctx, menu_row *rows, int max, const char **heading)
-{
-	pm_home_ctx *c = ctx;
-	bool have = g_pmc_loaded, pm = ports_pm_ready(P_ROMS);
-	int n = 0;
-
-	(void)max;
-	*heading = "PortMaster";
-	rows[n] = (menu_row){ "May Run on ChaOS", c->counts[PMH_MAY], have, true };
-	rows[n++].hint = "Nothing it needs rules out the Brick";
-	rows[n] = (menu_row){ "Show All", c->counts[PMH_ALL], have, true };
-	rows[n++].hint = "Every port, with the ones that can't run here marked";
-	rows[n] = (menu_row){ "Genres", NULL, have, true };
-	rows[n++].hint = "What may run, by kind of game";
-	rows[n] = (menu_row){ "Installed", c->counts[PMH_INSTALLED], have, true };
-	rows[n++].hint = "The ports on this Brick from the catalog";
-	rows[n] = (menu_row){ "Updates", c->counts[PMH_UPDATES], have && strcmp(c->counts[PMH_UPDATES], "0"), true };
-	rows[n++].hint = "Installed ports with a newer version";
-	rows[n] = (menu_row){ "Ready to Run Only", g_pm_rtr_only ? "On" : "Off", true };
-	rows[n].toggle = true;
-	rows[n++].hint = "Hide the ports that need files from a game you own";
-	rows[n] = (menu_row){ "Refresh List", c->when, true };
-	rows[n++].hint = "Get PortMaster's latest catalog";
-	rows[n] = (menu_row){ pm ? "Update PortMaster" : "Get PortMaster", NULL, true };
-	rows[n++].hint = pm ? "Its newest release; your ports, saves and settings stay"
-	                    : "Ports run with PortMaster: download it (about 25 MB)";
-	rows[n] = (menu_row){ "Uninstall PortMaster", NULL, pm, true };
-	rows[n++].hint = "Remove it and its ports, keeping their saves if you like";
-	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE(c->note);
-	return n;
-}
-
-static menu_result pm_home_key(app *a, void *ctx, in_button key, int sel)
-{
-	pm_home_ctx *c = ctx;
-	static const char *const heads[] = { "May Run on ChaOS", "All Ports",
-	                                     NULL, "Installed", "Updates" };
-	static const pm_section sec[] = { PMS_MAY, PMS_ALL, 0, PMS_INSTALLED, PMS_UPDATES };
-
-	if (sel == PMH_RTR && (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT)) {
-		g_pm_rtr_only = !g_pm_rtr_only;
-		db_set_int(db_dev(), "pm_rtr_only", g_pm_rtr_only);
-		pm_home_counts(c);
-		return MENU_STAY;
-	}
-	if (key != IN_ACCEPT) return MENU_STAY;
-	switch (sel) {
-	case PMH_MAY: case PMH_ALL: case PMH_INSTALLED: case PMH_UPDATES:
-		if (!g_pmc_loaded) return MENU_STAY;
-		pm_list_screen(a, heads[sel], sec[sel], NULL, c->accent);
-		break;
-	case PMH_GENRES: {
-		pm_genre_ctx g;
-		menu_style st = { 0 };
-		int i, k = 0;
-
-		memset(&g, 0, sizeof g);
-		g.accent = c->accent;
-		g.n = pmcat_genres(&g_pmc, g.names, 32);
-		if (g.n > 32) g.n = 32;
-		for (i = 0; i < g.n; i++) {
-			int cnt = pm_genre_count(g.names[i]);
-
-			if (!cnt) continue;
-			memmove(g.names[k], g.names[i], 24);
-			pm_genre_label(g.names[k], g.labels[k], sizeof g.labels[k]);
-			snprintf(g.counts[k], sizeof g.counts[k], "%d", cnt);
-			k++;
-		}
-		g.n = k;
-		st.accent = c->accent;
-		st.fixed_w = menu_std_width(a);
-		menu_run(a, &st, pm_genre_build, pm_genre_key, &g);
-		break;
-	}
-	case PMH_REFRESH:
-		if (pm_catalog_fetch(a, c->accent)) pm_reload();
-		break;
-	case PMH_PM:
-		if (!net_online()) { pick_say(a, "PortMaster", "Connect to Wi-Fi first", c->accent); break; }
-		ports_setup_screen(a, "PortMaster", c->accent);
-		break;
-	case PMH_UNINSTALL:
-		if (pm_uninstall(a, c->accent)) return MENU_DONE;
-		break;
-	default: break;
-	}
-	pm_home_counts(c);
-	return g_menu_closing ? MENU_DONE : MENU_STAY;
-}
-
-static void pm_screen(app *a, unsigned accent);
 
 /* Get PortMaster, in the ChaOS menu until it is installed: then the Ports
- * shelf appears, PortMaster its first card, and the browser opens */
+ * shelf appears, PortMaster its first card, and PortMaster's own app opens */
 static void pm_get(app *a)
 {
 	if (!ports_setup_screen(a, "PortMaster", MENU_ACCENT) || !a->running) return;
 	rescan_all(a);
-	pm_screen(a, MENU_ACCENT);
-}
+	{	/* ChaOS: PortMaster's own app, from the Ports system */
+		int o;
 
-/* PortMaster, from the Ports shelf's first card or the ChaOS menu */
-static void pm_screen(app *a, unsigned accent)
-{
-	pm_home_ctx c;
-	menu_style st = { 0 };
-	long age = pm_cat_age();
-
-	memset(&c, 0, sizeof c);
-	c.accent = accent;
-	g_pm_rtr_only = db_get_int(db_dev(), "pm_rtr_only", 0) != 0;
-	/* A day old or none at all: fetched first (with no Wi-Fi, the one on
-	 * the card, or a word about Wi-Fi when there is none) */
-	if (age < 0 || age > 86400) pm_catalog_fetch(a, accent);
-	if (!a->running) return;
-	pm_reload();
-	pm_home_counts(&c);
-	st.accent = accent;
-	st.fixed_w = menu_std_width(a);
-	menu_run(a, &st, pm_home_build, pm_home_key, &c);
-	/* 2.5 MB is a lot to keep for a screen nobody is on */
-	if (g_pmc_loaded) { pmcat_free(&g_pmc); g_pmc_loaded = false; }
+		for (o = 0; o < a->sys.count; o++)
+			if (!strcmp(a->sys.systems[o].tag, "PORTS")) break;
+		if (o < a->sys.count) { port_launch(a, o, PM_ENTRY_FILE, PM_ENTRY_NAME); pm_gui_art(a); pm_retire_img(a); rescan_all(a); }
+	}
 }
 
 /* ---- ChaOS: Syncthing (src/syncthing.h) ----------------------------------
@@ -18020,6 +18307,7 @@ static void sth_screen(app *a)
 			SDL_Delay(300);
 		}
 	}
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, sth_build, sth_key, &c);
 }
 
@@ -18452,6 +18740,7 @@ static void ds_screen(app *a)
 	ds_refresh(c);
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, ds_build, ds_key, c);
 	free(c);
 }
@@ -18625,6 +18914,7 @@ static void gbs_screen(app *a)
 	db_set_int(db_dev(), "gbsort_last", (int)time(NULL));
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, gbs_build, gbs_key, &c);
 }
 
@@ -18803,6 +19093,9 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 }
 
 /* The first file in `dir` with one of `exts` (a disc's .m3u or .cue) */
+/* what a multi-file game starts from, in its folder */
+static const char *const romm_firsts[] = { "m3u", "cue", "ccd", "chd", "toc", NULL };
+
 static bool romm_first_of(const char *dir, const char *const *exts, char *out, size_t n)
 {
 	DIR *d = opendir(dir);
@@ -18835,6 +19128,11 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 	char stem[LIB_NAME];
 
 	if (!net_online()) { pick_say(a, g->name, "Connect to Wi-Fi first", MENU_ACCENT); return false; }
+	/* RomM's name for it becomes the path: only a plain one is written */
+	if (!romm_name_ok(g->multi ? g->fs_name : g->file_name)) {
+		pick_say(a, g->name, "RomM's file name can't be used", MENU_ACCENT);
+		return false;
+	}
 	sync_abandon();
 	snprintf(dir, sizeof dir, "%s/%s", P_ROMS, folder);
 	mkdir(dir, 0755);
@@ -18849,7 +19147,6 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 		snprintf(stem, sizeof stem, "%s", g->file_name);
 		if (strrchr(stem, '.')) *strrchr(stem, '.') = '\0';
 	} else {
-		static const char *const firsts[] = { "m3u", "cue", "ccd", "chd", "toc", NULL };
 		char zip[LIB_PATH * 2], to[LIB_PATH * 2], disc[LIB_NAME];
 
 		snprintf(zip, sizeof zip, "%s/.romm-%d.zip", dir, g->id);
@@ -18866,7 +19163,7 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 			unlink(zip);
 			if (rc != 0) { pick_say(a, g->name, "Couldn't unpack it", MENU_ACCENT); return false; }
 		}
-		if (!romm_first_of(to, firsts, disc, sizeof disc)) disc[0] = '\0';
+		if (!romm_first_of(to, romm_firsts, disc, sizeof disc)) disc[0] = '\0';
 		snprintf(file, sizeof file, "%s%s%s", g->fs_name, disc[0] ? "/" : "", disc);
 		snprintf(stem, sizeof stem, "%s", g->fs_name);
 	}
@@ -18903,8 +19200,20 @@ typedef struct {
 	unsigned since;
 	SDL_Texture *tex;
 	int tw, th;
-	bool failed;
+	bool failed;                  /* given up on this one: "No cover" */
+	int tries;                    /* misses so far, for this selection */
+	unsigned retry_at;
 } romm_pic;
+
+/* A cover that didn't come: tried again, 2 s apart, before "No cover". One
+ * miss used to stand for the whole visit, so a server slow for a moment left
+ * games without art (2026-11-25). */
+#define ROMM_PIC_TRIES 3
+static void romm_pic_miss(romm_pic *pp)
+{
+	if (++pp->tries >= ROMM_PIC_TRIES) pp->failed = true;
+	else pp->retry_at = plat_now_ms() + 2000;
+}
 
 static void romm_cover_path(int id, char *out, size_t n)
 {
@@ -18926,7 +19235,7 @@ static void romm_pic_step(app *a, romm_pic *pp, const romm_rom *list)
 			romm_cover_path(list[pp->fetching].id, path, sizeof path);
 			snprintf(part, sizeof part, "%s.part", path);
 			if (r == pp->pid && WIFEXITED(st) && WEXITSTATUS(st) == 0) rename(part, path);
-			else { unlink(part); if (pp->fetching == pp->want) pp->failed = true; }
+			else { unlink(part); if (pp->fetching == pp->want) romm_pic_miss(pp); }
 			pp->pid = 0;
 		}
 	}
@@ -18943,12 +19252,16 @@ static void romm_pic_step(app *a, romm_pic *pp, const romm_rom *list)
 			SDL_FreeSurface(s);
 			if (pp->tex) SDL_SetTextureScaleMode(pp->tex, SDL_ScaleModeLinear);
 		} else {
-			pp->failed = true;
+			/* a cover that won't open: fetched again rather than kept */
+			unlink(path);
+			romm_pic_miss(pp);
+			if (!pp->failed) return;
 		}
 		pp->shown = pp->want;
 		return;
 	}
-	if (pp->pid <= 0 && !pp->failed && plat_now_ms() - pp->since > 180 && net_online()) {
+	if (pp->pid <= 0 && !pp->failed && plat_now_ms() - pp->since > 180 && net_online() &&
+	    (!pp->tries || (int)(plat_now_ms() - pp->retry_at) >= 0)) {
 		char dir[LIB_PATH], part[LIB_PATH + 8];
 		net_req r;
 		bool own;
@@ -18965,7 +19278,7 @@ static void romm_pic_step(app *a, romm_pic *pp, const romm_rom *list)
 		r.timeout_s = 20;
 		pp->pid = net_request_spawn(&r, part);
 		pp->fetching = pp->want;
-		if (pp->pid <= 0) { pp->pid = 0; pp->failed = true; }
+		if (pp->pid <= 0) { pp->pid = 0; romm_pic_miss(pp); }
 	}
 }
 
@@ -19048,6 +19361,79 @@ static void romm_list_draw(app *a, const char *heading, const romm_list *l, int 
 	pm_frame_end(a);
 }
 
+/* Which of a game's files to download, when it has more than one that is
+ * the game: the whole game first (a multi-file game's zip, or the file RomM
+ * would give), then each file alone. `out` is the game as it is to be
+ * downloaded. False when the player backed out or the files couldn't be had. */
+typedef struct {
+	const romm_rom *g;
+	romm_file *f;
+	int n, chosen;
+	char whole[48], sizes[ROMM_FILES_MAX][24];
+} romm_choose_ctx;
+
+static int romm_choose_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	romm_choose_ctx *c = ctx;
+	int i, n = 0;
+
+	*heading = "Which File?";
+	/* ids: a file's index, or -2 for the whole game (-1 is menu_id's "none") */
+	if (c->g->multi && n < max) rows[n++] = (menu_row){ c->whole, NULL, true, false, .id = MENU_ID(-2) };
+	for (i = 0; i < c->n && n < max; i++)
+		rows[n++] = (menu_row){ c->f[i].name, c->sizes[i], true, false, .id = MENU_ID(i) };
+	return n;
+}
+
+static menu_result romm_choose_key(app *a, void *ctx, in_button key, int sel)
+{
+	romm_choose_ctx *c = ctx;
+
+	(void)a;
+	(void)sel;
+	if (key != IN_ACCEPT || menu_id() == -1) return MENU_STAY;
+	c->chosen = menu_id() == -2 ? -1 : menu_id();   /* -1: the whole game */
+	return MENU_DONE;
+}
+
+static bool romm_choose_file(app *a, const romm_rom *g, romm_rom *out)
+{
+	romm_file f[ROMM_FILES_MAX];
+	romm_choose_ctx c;
+	menu_style st = { 0 };
+	char why[160];
+	int n, i;
+
+	*out = *g;
+	if (g->nplay <= 1) return true;
+	pick_frame(a, g->name, NULL, 0, 0, NULL, 0, 0, "Asking RomM", MENU_ACCENT);
+	n = romm_rom_files(&g_romm, g->id, f, ROMM_FILES_MAX, why, sizeof why);
+	if (n < 0) { pick_say(a, g->name, why, MENU_ACCENT); return false; }
+	if (n <= 1) return true;                      /* one after all: no question */
+	memset(&c, 0, sizeof c);
+	c.g = g;
+	c.f = f;
+	c.n = n;
+	c.chosen = -2;
+	snprintf(c.whole, sizeof c.whole, "The whole game (%d files)", g->nplay);
+	for (i = 0; i < n; i++) {
+		if (f[i].size >= 1048576) snprintf(c.sizes[i], sizeof c.sizes[i], "%.0f MB", f[i].size / 1048576.0);
+		else if (f[i].size > 0) snprintf(c.sizes[i], sizeof c.sizes[i], "%ld KB", (f[i].size + 1023) / 1024);
+	}
+	st.accent = MENU_ACCENT;
+	st.fixed_w = menu_std_width(a);
+	menu_run(a, &st, romm_choose_build, romm_choose_key, &c);
+	if (c.chosen < -1 || c.chosen >= n || g_menu_closing) return false;
+	if (c.chosen >= 0) {
+		/* one file alone: downloaded as a game of one file */
+		out->multi = false;
+		out->file_id = f[c.chosen].id;
+		out->size = f[c.chosen].size;
+		snprintf(out->file_name, sizeof out->file_name, "%s", f[c.chosen].name);
+	}
+	return true;
+}
+
 static bool romm_is_here(const char *dir, const romm_rom *g, const char *folder)
 {
 	char p[LIB_PATH * 2];
@@ -19077,37 +19463,45 @@ static int romm_letter_jump(const romm_list *l, int cur, int dir)
 	return i;
 }
 
+/* romm_roms_all's progress: the busy line, and leaving stops it */
+typedef struct { app *a; const char *name; bool stopped; } romm_list_progress;
+
+static bool romm_list_step(void *ctx, int have, int total)
+{
+	romm_list_progress *lp = ctx;
+	char now[96];
+
+	snprintf(now, sizeof now, "Getting %s's games\n%d of %d", lp->name, have, total);
+	romm_busy(lp->a, now);
+	plat_input_poll(&lp->a->in);
+	if (menu_leaving(lp->a)) lp->stopped = true;
+	return !lp->stopped;
+}
+
 static void romm_games_screen(app *a, const romm_platform *p, const char *folder)
 {
 	SDL_Rect panel = PM_PANEL;
 	romm_list l;
 	romm_pic pp;
-	char why[160], now[96], rdir[LIB_PATH];
-	int total = 0, got, cap = 0, sel = 0, first = 0, i;
+	char why[160], rdir[LIB_PATH];
+	int sel = 0, first = 0, i;
 	int vis = (panel.h - 100 - 24 - ui_font_line(UI_F_META) - 16) / menu_row_h();
 	Uint32 held = 0;
 
 	memset(&l, 0, sizeof l);
 	l.folder = folder;
 	romm_dir(rdir, sizeof rdir);
-	/* the whole list, a page at a time */
-	for (;;) {
-		romm_rom *more;
+	/* the whole list, a page at a time (romm_roms_all) */
+	{
+		romm_list_progress lp = { a, p->name, false };
+		int r = romm_roms_all(&g_romm, p->id, p->roms, &l.g, &l.n, romm_list_step, &lp,
+		                      why, sizeof why);
 
-		if (l.n + 100 > cap) {
-			cap = cap ? cap * 2 : 256;
-			more = realloc(l.g, (size_t)cap * sizeof *l.g);
-			if (!more) break;
-			l.g = more;
-		}
-		snprintf(now, sizeof now, "Getting %s's games\n%d of %d", p->name, l.n, total ? total : p->roms);
-		romm_busy(a, now);
-		got = romm_roms(&g_romm, p->id, l.n, 100, l.g + l.n, 100, &total, why, sizeof why);
-		if (got < 0) { pick_say(a, "RomM", why, MENU_ACCENT); free(l.g); return; }
-		l.n += got;
-		if (got == 0 || l.n >= total) break;
-		plat_input_poll(&a->in);
-		if (menu_leaving(a)) break;
+		if (r < 0) { pick_say(a, "RomM", why, MENU_ACCENT); free(l.g); return; }
+		/* part of it: said, then shown, since what came is still worth browsing
+		 * (before, the list just ended at 42 of 282) */
+		if (r == ROMM_LIST_PARTIAL && !lp.stopped) pick_say(a, "RomM", why, MENU_ACCENT);
+		if (lp.stopped) { free(l.g); return; }
 	}
 	l.have = calloc((size_t)(l.n ? l.n : 1), 1);
 	for (i = 0; i < l.n && l.have; i++) l.have[i][0] = romm_is_here(rdir, &l.g[i], folder);
@@ -19117,7 +19511,9 @@ static void romm_games_screen(app *a, const romm_platform *p, const char *folder
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (a->running) {
-		if (l.n > 0 && pp.want != sel) { pp.want = sel; pp.since = plat_now_ms(); pp.failed = false; }
+		if (l.n > 0 && pp.want != sel) {
+			pp.want = sel; pp.since = plat_now_ms(); pp.failed = false; pp.tries = 0;
+		}
 		romm_pic_step(a, &pp, l.g);
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
@@ -19146,8 +19542,13 @@ static void romm_games_screen(app *a, const romm_platform *p, const char *folder
 					go = confirm_panel(a, "Download", "It's on this Brick already.\nDownload it again?",
 					                   "Download");
 				if (go) {
+					romm_rom one;
+
+					/* a game of several files: which, asked (Grout does too) */
+					go = romm_choose_file(a, &l.g[sel], &one);
 					romm_cover_path(l.g[sel].id, cover, sizeof cover);
-					if (romm_download_game(a, &l.g[sel], folder, cover)) l.have[sel][0] = 1;
+					if (go && romm_download_game(a, &one, folder, cover) && !strcmp(one.file_name, l.g[sel].file_name))
+						l.have[sel][0] = 1;
 				}
 				plat_input_flush();
 				memset(&a->in, 0, sizeof a->in);
@@ -19216,6 +19617,7 @@ static void romm_systems_screen(app *a)
 	}
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, romm_sys_build, romm_sys_key, c);
 	free(c);
 }
@@ -19460,6 +19862,183 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 	free(seen);
 }
 
+/* Games put on the card without RomM (copied from its folders, say), matched
+ * to RomM's by name and noted in games.tsv as a download would be, so their
+ * saves sync too: before, sync saw only games RomM had downloaded and said
+ * "Download games from RomM first" (2026-11-25). Only a system with a game
+ * not yet noted asks RomM for its list. */
+typedef struct { const char *folder; char **top; int *id, n, cap; } romm_mapped;
+
+/* a name without its extension, for telling Foo.bin goes with Foo.cue */
+static size_t romm_stem_len(const char *name)
+{
+	const char *dot = strrchr(name, '.');
+
+	return dot && dot != name ? (size_t)(dot - name) : strlen(name);
+}
+
+static bool romm_mapped_add(romm_mapped *m, const char *top, size_t len, int rom_id)
+{
+	char *t;
+
+	if (m->n == m->cap) {
+		int cap = m->cap ? m->cap * 2 : 64;
+		char **more = realloc(m->top, (size_t)cap * sizeof *more);
+		int *ids;
+
+		if (!more) return false;
+		m->top = more;
+		if (!(ids = realloc(m->id, (size_t)cap * sizeof *ids))) return false;
+		m->id = ids;
+		m->cap = cap;
+	}
+	if (!(t = strndup(top, len))) return false;
+	m->id[m->n] = rom_id;
+	m->top[m->n++] = t;
+	return true;
+}
+
+static bool romm_mapped_one(int rom_id, const char *folder, const char *file, void *ctx)
+{
+	romm_mapped *m = ctx;
+
+	if (strcmp(folder, m->folder)) return true;
+	/* a multi-file game's line is folder/disc: its folder is the name here */
+	return romm_mapped_add(m, file, strcspn(file, "/"), rom_id);
+}
+
+/* Already noted: by name, or as the companion of a noted file (Foo.bin
+ * beside Foo.cue), so it isn't asked about again on every sync */
+static bool romm_mapped_has(const romm_mapped *m, const char *name)
+{
+	size_t sl = romm_stem_len(name);
+	int j;
+
+	for (j = 0; j < m->n; j++)
+		if (!strcmp(m->top[j], name) ||
+		    (romm_stem_len(m->top[j]) == sl && !strncmp(m->top[j], name, sl)))
+			return true;
+	return false;
+}
+
+static bool romm_mapped_id(const romm_mapped *m, int rom_id)
+{
+	int j;
+
+	for (j = 0; j < m->n; j++) if (m->id[j] == rom_id) return true;
+	return false;
+}
+
+/* What the launcher starts a game from goes first: a folder, .m3u, .cue... */
+static bool romm_match_first(const char *dir, const char *name)
+{
+	char p[LIB_PATH * 3];
+	const char *dot = strrchr(name, '.');
+	struct stat st;
+	int i;
+
+	snprintf(p, sizeof p, "%s/%s", dir, name);
+	if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) return true;
+	for (i = 0; dot && romm_firsts[i]; i++) if (!strcasecmp(dot + 1, romm_firsts[i])) return true;
+	return false;
+}
+
+static void romm_mapped_free(romm_mapped *m)
+{
+	int j;
+
+	for (j = 0; j < m->n; j++) free(m->top[j]);
+	free(m->top);
+	free(m->id);
+	memset(m, 0, sizeof *m);
+}
+
+static bool romm_match_skip(const char *name)
+{
+	static const char *const not_games[] = { "png", "jpg", "jpeg", "txt", "xml", "nfo", "pdf",
+	                                         "srm", "sav", "state", "cfg", "db", NULL };
+	const char *dot = strrchr(name, '.');
+	int i;
+
+	if (name[0] == '.') return true;
+	for (i = 0; dot && not_games[i]; i++) if (!strcasecmp(dot + 1, not_games[i])) return true;
+	return false;
+}
+
+static int romm_match_card(app *a, const char *rdir, int *looked)
+{
+	romm_platform all[64];
+	char why[160];
+	int n, i, matched = 0;
+
+	*looked = 0;
+	n = romm_platforms(&g_romm, all, 64, why, sizeof why);
+	if (n < 0) { fprintf(stderr, "romm: matching skipped: %s\n", why); return 0; }
+	for (i = 0; i < n; i++) {
+		char folder[CFG_STR], dir[LIB_PATH * 2], (*want)[LIB_NAME] = NULL;
+		romm_mapped m = { folder, NULL, NULL, 0, 0 };
+		romm_list_progress lp = { a, all[i].name, false };
+		romm_rom *g = NULL;
+		int nw = 0, cw = 0, ng = 0, k, j;
+		DIR *d;
+		struct dirent *e;
+
+		if (!all[i].tag || !all[i].roms || !romm_folder_for(all[i].tag, folder, sizeof folder)) continue;
+		snprintf(dir, sizeof dir, "%s/%s", P_ROMS, folder);
+		if (!(d = opendir(dir))) continue;
+		romm_map_each(rdir, romm_mapped_one, &m);
+		while ((e = readdir(d))) {
+			if (romm_match_skip(e->d_name) || strlen(e->d_name) >= LIB_NAME) continue;
+			if (romm_mapped_has(&m, e->d_name)) continue;
+			if (nw == cw) {
+				void *more = realloc(want, (size_t)(cw = cw ? cw * 2 : 32) * sizeof *want);
+
+				if (!more) break;
+				want = more;
+			}
+			snprintf(want[nw++], LIB_NAME, "%s", e->d_name);
+		}
+		closedir(d);
+		if (!nw) { romm_mapped_free(&m); free(want); continue; }
+		/* RomM's list for this system, as the games screen gets it */
+		k = romm_roms_all(&g_romm, all[i].id, all[i].roms, &g, &ng, romm_list_step, &lp,
+		                  why, sizeof why);
+		/* twice: what a game starts from, then the rest, so Foo.cue is noted
+		 * and its Foo.bin is then seen as the same game, not a second one */
+		for (int pass = 0; k >= 0 && pass < 2; pass++)
+			for (j = 0; j < nw; j++) {
+				int hit;
+				char file[LIB_PATH], path[LIB_PATH * 3], disc[LIB_NAME];
+				struct stat st;
+
+				if (romm_match_first(dir, want[j]) != (pass == 0)) continue;
+				if (pass == 1 && romm_mapped_has(&m, want[j])) continue;
+				(*looked)++;
+				hit = romm_match_file(g, ng, want[j]);
+				if (hit < 0 || romm_mapped_id(&m, g[hit].id)) continue;   /* once each */
+				snprintf(path, sizeof path, "%s/%s", dir, want[j]);
+				if (stat(path, &st) != 0) continue;
+				if (S_ISDIR(st.st_mode)) {
+					/* a folder: the disc it starts from, as a download notes it */
+					if (!romm_first_of(path, romm_firsts, disc, sizeof disc)) continue;
+					snprintf(file, sizeof file, "%s/%s", want[j], disc);
+				} else {
+					snprintf(file, sizeof file, "%s", want[j]);
+				}
+				if (romm_map_add(rdir, g[hit].id, folder, file)) {
+					matched++;
+					romm_mapped_add(&m, want[j], strlen(want[j]), g[hit].id);
+				}
+			}
+		romm_mapped_free(&m);
+		free(g);
+		free(want);
+		if (lp.stopped) return -1;   /* B: the sync stops with it */
+	}
+	if (*looked) fprintf(stderr, "romm: matched %d of %d games on the card\n", matched, *looked);
+	return matched;
+}
+
 /* Sync: what the server's plan says, for the games that came from RomM. A
  * save replaced is kept first, in Saves/.romm-backup; a conflict is sent up
  * as a new save beside the server's, so both are kept. */
@@ -19468,15 +20047,40 @@ static void romm_sync_screen(app *a)
 	romm_scan sc;
 	romm_sync_op ops[256];
 	char rdir[LIB_PATH], why[160], msg[200];
-	int n, session = 0, i, up = 0, down = 0, failed = 0;
+	int n, session = 0, i, up = 0, down = 0, failed = 0, matched, looked;
 
 	if (!net_online()) { pick_say(a, "Sync Saves", "Connect to Wi-Fi first", MENU_ACCENT); return; }
 	memset(&sc, 0, sizeof sc);
 	romm_dir(rdir, sizeof rdir);
+	/* ChaOS: the clocks first. Sync keeps whichever save is newer by time,
+	 * so a Brick whose clock is far from the server's could keep an old save
+	 * over a new one, on either side. Five minutes apart is nothing to save
+	 * times; beyond that, nothing is synced until the clock is set. A server
+	 * that gives no date can't be checked, and syncs as before. */
+	{
+		long skew = 0, ab;
+
+		romm_busy(a, "Checking the clock");
+		if (romm_clock_skew(&g_romm, &skew) == 0 && (ab = labs(skew)) > 300) {
+			char apart[32], msg[200];
+
+			if (ab < 2 * 3600) snprintf(apart, sizeof apart, "%ld minutes", ab / 60);
+			else if (ab < 2 * 86400) snprintf(apart, sizeof apart, "%ld hours", ab / 3600);
+			else snprintf(apart, sizeof apart, "%ld days", ab / 86400);
+			fprintf(stderr, "romm: sync held, the clock is %ld s %s of the server's\n", ab,
+			        skew > 0 ? "ahead" : "behind");
+			snprintf(msg, sizeof msg, "The clock is %s %s of RomM's.\n"
+			         "Set Date & Time, then sync again", apart, skew > 0 ? "ahead" : "behind");
+			pick_say(a, "Sync Saves", msg, MENU_ACCENT);
+			return;
+		}
+	}
+	romm_busy(a, "Matching your games");
+	if ((matched = romm_match_card(a, rdir, &looked)) < 0) return;
 	romm_busy(a, "Looking at your saves");
 	romm_map_each(rdir, romm_scan_one, &sc);
 	if (sc.ng == 0) {
-		pick_say(a, "Sync Saves", "Download games from RomM first:\ntheir saves are what syncs", MENU_ACCENT);
+		pick_say(a, "Sync Saves", "No games here match RomM's:\ndownload some from RomM first", MENU_ACCENT);
 		free(sc.s); free(sc.games);
 		return;
 	}
@@ -19538,6 +20142,11 @@ static void romm_sync_screen(app *a)
 	if (up + down + failed == 0) snprintf(msg, sizeof msg, "Everything is in sync");
 	else snprintf(msg, sizeof msg, "Saves and states: sent %d, got %d%s", up, down,
 	              failed ? "\nSome couldn't be synced" : "");
+	if (looked) {
+		size_t L = strlen(msg);
+
+		snprintf(msg + L, sizeof msg - L, "\nMatched %d of %d games here", matched, looked);
+	}
 	pick_say(a, "Sync Saves", msg, MENU_ACCENT);
 	{
 		char p[LIB_PATH];
@@ -19574,6 +20183,7 @@ static void romm_bios_screen(app *a)
 			char path[LIB_PATH * 2], url[1200];
 			struct stat st;
 
+			if (!romm_name_ok(fw[k].file_name)) { failed++; continue; }
 			snprintf(path, sizeof path, "%s/%s", bios, fw[k].file_name);
 			if (stat(path, &st) == 0 && (fw[k].size <= 0 || st.st_size == fw[k].size)) { had++; continue; }
 			romm_firmware_url(&g_romm, &fw[k], url, sizeof url);
@@ -19631,20 +20241,20 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
 	(void)max;
 	*heading = "RomM";
 	if (in) {
-		rows[n] = (menu_row){ "Games", NULL, net, true };
+		rows[n] = (menu_row){ "Games", NULL, net, true, .id = MENU_ID(RM_GAMES) };
 		rows[n++].hint = "Download games from your library";
-		rows[n] = (menu_row){ "Sync Saves", c->when, net, true };
+		rows[n] = (menu_row){ "Sync Saves", c->when, net, true, .id = MENU_ID(RM_SYNC) };
 		rows[n++].hint = "Saves and states of the games from RomM, both ways";
-		rows[n] = (menu_row){ "BIOS", NULL, net, true };
+		rows[n] = (menu_row){ "BIOS", NULL, net, true, .id = MENU_ID(RM_BIOS) };
 		rows[n++].hint = "Get the BIOS files RomM has";
 	}
-	rows[n] = (menu_row){ "Server", server, true, true };
+	rows[n] = (menu_row){ "Server", server, true, true, .id = MENU_ID(RM_SERVER) };
 	rows[n++].hint = "Your RomM's address, like nas.local:8080";
 	if (in) {
-		rows[n] = (menu_row){ "Sign Out", g_romm.user[0] ? g_romm.user : NULL, true, true };
+		rows[n] = (menu_row){ "Sign Out", g_romm.user[0] ? g_romm.user : NULL, true, true, .id = MENU_ID(RM_SIGNOUT) };
 		rows[n++].hint = "Your games and saves stay";
 	} else {
-		rows[n] = (menu_row){ "Sign In", NULL, net && g_romm.url[0], true };
+		rows[n] = (menu_row){ "Sign In", NULL, net && g_romm.url[0], true, .id = MENU_ID(RM_SIGNOUT) };
 		rows[n++].hint = "Pair this Brick with your RomM";
 	}
 	(void)c;
@@ -19655,10 +20265,10 @@ static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 {
 	romm_home_ctx *c = ctx;
 	bool in = g_romm.token[0] != 0;
-	int row = sel;
+	int row = menu_id();   /* Sign In and Sign Out share a row: in or not says which */
 
+	(void)sel;
 	if (key != IN_ACCEPT) return MENU_STAY;
-	if (!in) row = sel == 0 ? RM_SERVER : RM_SIGNOUT;   /* Server, Sign In */
 	switch (row) {
 	case RM_GAMES: romm_systems_screen(a); break;
 	case RM_SYNC:  romm_sync_screen(a); break;
@@ -19708,6 +20318,7 @@ static void romm_screen(app *a)
 	romm_home_refresh(&c);
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, romm_home_build, romm_home_key, &c);
 }
 
@@ -20933,6 +21544,7 @@ static void hb_filter_screen(app *a, hb_cat *c)
 	f.ncons = hb_consoles(a, f.cons, 32);
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, hb_flt_build, hb_flt_key, &f);
 }
 
@@ -21323,7 +21935,7 @@ static void hb_game_page(app *a, hb_cat *c, int gi)
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 		if (p.qr) {
 			if (a->in.pressed[IN_Y] || a->in.pressed[IN_BACK]) p.qr = false;
-			if (a->in.pressed[IN_MENU]) g_menu_closing = true;
+			if (menu_or_home(a)) g_menu_closing = true;
 			if (g_menu_closing) break;
 			hb_page_draw(a, &p, &pp);
 			SDL_Delay(8);
@@ -21559,15 +22171,15 @@ static int hb_mgr_build(void *ctx, menu_row *rows, int max, const char **heading
 	int n = 0, i;
 
 	*heading = "Manage Downloads";
-	rows[n] = (menu_row){ "Check for Updates", m->checked, m->n > 0 };
+	rows[n] = (menu_row){ "Check for Updates", m->checked, m->n > 0, .id = MENU_ID(-3) };
 	rows[n++].hint = "Newer files, and games gone from itch.io";
-	rows[n++] = (menu_row){ "Delete All", NULL, m->n > 0 };
+	rows[n++] = (menu_row){ "Delete All", NULL, m->n > 0, .id = MENU_ID(-2) };
 	rows[n++] = MENU_RULE;
 	if (!m->n) { rows[n++] = MENU_NOTE("Nothing downloaded yet"); return n; }
 	for (i = 0; i < m->n && n < max; i++) {
 		rows[n] = (menu_row){ m->names[i], m->flags[i] & HB_GONE ? "Removed" : m->flags[i] & HB_UPDATE ? "Update"
 		                                   : m->sys[i] >= 0 ? m->a->sys.systems[m->sys[i]].tag : "",
-		                      true };
+		                      true, .id = MENU_ID(i) };
 		n++;
 	}
 	return n;
@@ -21654,10 +22266,11 @@ static void hb_check_updates(app *a, hb_mgr_ctx *m)
 static menu_result hb_mgr_key(app *a, void *ctx, in_button key, int sel)
 {
 	hb_mgr_ctx *m = ctx;
-	int i = sel - 3;
+	int i = menu_id();   /* a game's index, or -3 / -2 for the two rows above them */
 
-	if (sel == 0 && key == IN_ACCEPT && m->n) { hb_check_updates(a, m); return MENU_STAY; }
-	if (sel == 1 && key == IN_ACCEPT && m->n) {
+	(void)sel;
+	if (i == -3 && key == IN_ACCEPT && m->n) { hb_check_updates(a, m); return MENU_STAY; }
+	if (i == -2 && key == IN_ACCEPT && m->n) {
 		char say[96];
 		int k;
 
@@ -21708,6 +22321,7 @@ static void hb_manage_screen(app *a)
 	hb_mgr_load(m);
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, hb_mgr_build, hb_mgr_key, m);
 	free(m->r);
 	free(m);
@@ -21728,11 +22342,11 @@ static int hb_cw_build(void *ctx, menu_row *rows, int max, const char **heading)
 	if (w->cat == -1) {
 		*heading = "Content Warnings";
 		for (c = 0; c < HB_CWS; c++) {
-			rows[n] = (menu_row){ hb_cw_name((hb_cw)c), on & (1u << c) ? "On" : "Off", true };
+			rows[n] = (menu_row){ hb_cw_name((hb_cw)c), on & (1u << c) ? "On" : "Off", true, .id = MENU_ID(c) };
 			rows[n].toggle = true;
 			rows[n++].hint = hb_cw_hint((hb_cw)c);
 		}
-		rows[n] = (menu_row){ "Choose Tags", NULL, true, true };
+		rows[n] = (menu_row){ "Choose Tags", NULL, true, true, .id = MENU_ID(HB_CWS) };
 		rows[n++].hint = "Which tags warn";
 		rows[n++] = MENU_RULE;
 		rows[n++] = MENU_NOTE("A game with these tags asks first");
@@ -21740,7 +22354,7 @@ static int hb_cw_build(void *ctx, menu_row *rows, int max, const char **heading)
 	}
 	if (w->cat == -2) {
 		*heading = "Choose Tags";
-		for (c = 0; c < HB_CWS; c++) rows[n++] = (menu_row){ hb_cw_name((hb_cw)c), NULL, true, true };
+		for (c = 0; c < HB_CWS; c++) rows[n++] = (menu_row){ hb_cw_name((hb_cw)c), NULL, true, true, .id = MENU_ID(c) };
 		return n;
 	}
 	*heading = hb_cw_name((hb_cw)w->cat);
@@ -21748,7 +22362,7 @@ static int hb_cw_build(void *ctx, menu_row *rows, int max, const char **heading)
 		const char *const *t = hb_cw_tags((hb_cw)w->cat);
 
 		for (; *t && n < max; t++) {
-			rows[n] = (menu_row){ *t, hb_cw_tag_off(*t, NULL) ? "Off" : "On", true };
+			rows[n] = (menu_row){ *t, hb_cw_tag_off(*t, NULL) ? "Off" : "On", true, .id = MENU_ID(t - hb_cw_tags((hb_cw)w->cat)) };
 			rows[n++].toggle = true;
 		}
 	}
@@ -21764,6 +22378,7 @@ static void hb_cw_page(app *a, int cat)
 
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, hb_cw_build, hb_cw_key, &w);
 }
 
@@ -21771,6 +22386,7 @@ static menu_result hb_cw_key(app *a, void *ctx, in_button key, int sel)
 {
 	hb_cw_ctx *w = ctx;
 
+	sel = menu_id();   /* a category, Choose Tags (HB_CWS), or a tag: by id */
 	if (key != IN_ACCEPT && key != IN_LEFT && key != IN_RIGHT) return MENU_STAY;
 	if (w->cat == -1) {
 		if (sel >= 0 && sel < HB_CWS) {
@@ -21871,17 +22487,17 @@ static int hb_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)max;
 	*heading = "Get Homebrew";
-	rows[n] = (menu_row){ "Browse Games", c->games[0] ? c->games : NULL, true, true };
+	rows[n] = (menu_row){ "Browse Games", c->games[0] ? c->games : NULL, true, true, .id = MENU_ID(HB_ROW_BROWSE) };
 	rows[n++].hint = "Every console's games on itch.io";
-	rows[n] = (menu_row){ "Manage Downloads", c->downloads[0] ? c->downloads : NULL, true, true };
+	rows[n] = (menu_row){ "Manage Downloads", c->downloads[0] ? c->downloads : NULL, true, true, .id = MENU_ID(HB_ROW_MANAGE) };
 	rows[n++].hint = "Updates, and deleting";
-	rows[n] = (menu_row){ "Content Warnings", NULL, true, true };
+	rows[n] = (menu_row){ "Content Warnings", NULL, true, true, .id = MENU_ID(HB_ROW_CW) };
 	rows[n++].hint = "Ask before showing some games";
-	rows[n] = (menu_row){ "itch.io Key", c->keyval, true, true };
+	rows[n] = (menu_row){ "itch.io Key", c->keyval, true, true, .id = MENU_ID(HB_ROW_KEY) };
 	rows[n++].hint = "For games you bought. Or paste it in ChaOS Transfer";
-	rows[n] = (menu_row){ "Refresh Game Lists", NULL, true };
+	rows[n] = (menu_row){ "Refresh Game Lists", NULL, true, .id = MENU_ID(HB_ROW_REFRESH) };
 	rows[n++].hint = "Read every list again, with dates";
-	rows[n] = (menu_row){ "Clear Image Cache", c->cache[0] ? c->cache : NULL, c->cache[0] != '\0' };
+	rows[n] = (menu_row){ "Clear Image Cache", c->cache[0] ? c->cache : NULL, c->cache[0] != '\0', .id = MENU_ID(HB_ROW_CLEAR) };
 	rows[n++].hint = "Covers and screenshots";
 	return n;
 }
@@ -21928,7 +22544,7 @@ static menu_result hb_menu_key(app *a, void *ctx, in_button key, int sel)
 	hb_ctx *c = ctx;
 
 	if (key != IN_ACCEPT || sel < 0) return MENU_STAY;
-	switch (sel) {
+	switch (menu_id()) {
 	case HB_ROW_BROWSE:
 		hb_browse(a);
 		break;
@@ -21976,6 +22592,7 @@ static void hb_screen(app *a)
 	hb_refresh(a, &c);
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, hb_build, hb_menu_key, &c);
 }
 
@@ -21991,6 +22608,7 @@ static void launch_game(app *a)
 	char st[LIB_PATH * 2], pv[LIB_PATH * 2], apv[LIB_PATH * 2];
 	char save[CFG_STR * 2], bios[CFG_STR * 2];
 	char active[LIB_PATH * 2] = "";
+	char rom_err[200] = "";   /* ChaOS: why it didn't start, said on return */
 	char set[LIB_PATH * 2];
 	int  console = 0;
 	bool first_play = false;
@@ -22007,7 +22625,15 @@ static void launch_game(app *a)
 	/* ChaOS: a port, not a game for Diatom */
 	if (!strcmp(s->core, PORTS_CORE)) {
 		/* ChaOS: its first card is PortMaster's catalog, not a port */
-		if (pm_is_entry(v->list.items[v->cursor].file)) { pm_screen(a, s->accent); return; }
+		if (pm_is_entry(v->list.items[v->cursor].file) &&
+		    !strcmp(v->list.items[v->cursor].file, PM_ENTRY_FILE)) {
+			/* ChaOS: PortMaster's own app, and the shelf found again after */
+			port_launch(a, o, PM_ENTRY_FILE, PM_ENTRY_NAME);
+			pm_gui_art(a);
+			pm_retire_img(a);
+			rescan_all(a);
+			return;
+		}
 		port_launch(a, o, v->list.items[v->cursor].file, v->list.items[v->cursor].title);
 		return;
 	}
@@ -22190,6 +22816,8 @@ static void launch_game(app *a)
 			plat_resident_set_play(remap_spec(otag, v->list.items[v->cursor].file,
 			                                  spec, sizeof spec),
 			                       rewind_load(otag));
+			/* the Brick Pro's left stick, as the console has it */
+			plat_resident_set_stick(plat_sticks((int[4]){ 0 }) ? stick_dpad_load(otag) : -1);
 			/* and its cheats, those that are on */
 			cht_for_launch(a, o, v->list.items[v->cursor].file);
 		}
@@ -22212,6 +22840,14 @@ static void launch_game(app *a)
 			        st, stat(st, &rs) == 0 ? "there" : "none",
 			        rewind_load(a->sys.systems[o].tag) ? "on" : "off");
 		}
+		/* ChaOS: a PlayStation game boots on black for seconds while its
+		 * disc loads (16 for Castlevania). The last frame drawn here stays on
+		 * the panel until Diatom (0.9.21) has a picture to show, so it says
+		 * what is happening (Aquilus, 2026-11-25). Drawn before RUN: from
+		 * RUNNING the panel is Diatom's. */
+		if (!strcmp(s->tag, "PS")) wait_panel(a, s->name, "Loading...");
+		/* ChaOS: Performance, before RUN, put back when the game ends */
+		port_cpu_begin(cpu_mode_for(s->tag, romfile), false);
 		if (plat_resident_send(s->tag, core, rom, st, st, pv,
 		                       console, active[0] ? active : NULL)) {
 			int r;
@@ -22281,6 +22917,7 @@ static void launch_game(app *a)
 				if (r == RES_PAUSED) { game_menu(a); continue; }
 				break;
 			}
+			port_cpu_end();
 			sth_hold(false);
 			resident = (r == RES_EXIT);
 
@@ -22342,6 +22979,7 @@ static void launch_game(app *a)
 			if (!resident)
 				fprintf(stderr, "resident emulator stopped answering, falling back\n");
 		} else {
+			port_cpu_end();
 			fprintf(stderr, "resident emulator did not answer, falling back\n");
 		}
 	} else {
@@ -22351,7 +22989,19 @@ static void launch_game(app *a)
 		        waited);
 	}
 
-	if (!resident) {
+	/* ChaOS: Diatom answered that it couldn't open the game (a zip it can't
+	 * read, say). Running it again the slow way fails the same way, with
+	 * nothing said: the player saw the shelf come back and no reason
+	 * (2026-11-25, every Master System game in one set). Said instead. */
+	{
+		const char *why = resident ? "" : plat_resident_error();
+
+		if (why[0]) {
+			snprintf(rom_err, sizeof rom_err, "Couldn't start it:\n%s", why);
+			fprintf(stderr, "game: didn't start: %s\n", why);
+		}
+	}
+	if (!resident && !rom_err[0]) {
 		/* One game per process, the old way: the fallback for a resident that
 		 * is missing or has died. Diatom standalone IS the one-shot mode -
 		 * same binary, no socket - so the fallback stopped being a different
@@ -22407,7 +23057,9 @@ static void launch_game(app *a)
 		argv[n] = NULL;
 		sth_hold(true);
 		gbs_cancel();   /* and the Game Boy look, tried again later */
+		port_cpu_begin(cpu_mode_for(s->tag, romfile), false);   /* ChaOS: Performance */
 		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
+		port_cpu_end();
 		sth_hold(false);
 
 		if (!plat_video_init() || !plat_input_init()) { a->running = false; return; }
@@ -22466,6 +23118,7 @@ static void launch_game(app *a)
 	 * than a shutdown. Everything above leaves the marker standing, which is
 	 * what makes the next boot able to tell them apart. */
 	playing_clear();
+	if (rom_err[0]) pick_say(a, v->list.items[v->cursor].title, rom_err, MENU_ACCENT);
 
 	/* Straight to the shelf, no fade. The card decode inside this render is
 	 * the only real cost left on the way back, and a fade laid over the top of
@@ -22600,6 +23253,7 @@ static void seq_card(app *a)
 
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_ACCEPT]) done = 1;
 		if (a->in.pressed[IN_MENU]) done = 1;
+		if (home_pressed(a)) { done = 1; g_menu_closing = true; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 
 		chv_backdrop(a, NULL, true);
@@ -24184,7 +24838,7 @@ static void scan_all(app *a)
 		}
 	}
 	/* ChaOS: a console with no games and no folder gets its folder, so a
-	 * player knows where its games go: cards made from ChaOS 2.7.2's image
+	 * player knows where its games go: cards made from 2.7.3-test2's image
 	 * or older had none for the PlayStation or PICO-8. One stat each, and only
 	 * for an empty shelf, so it costs the boot nothing it notices. */
 	{
@@ -24331,9 +24985,6 @@ static int shot_romm_a, shot_romm_b;
  * SYS SEL [free]), from the itch.io lists in the userdata */
 static const char *shot_hb;
 static int shot_hb_a, shot_hb_b;
-static const char *shot_pm;
-static const char *shot_pm_arg;
-static int shot_pm_n;
 static bool shot_clock;                    /* ChaOS: --datetime [row] */
 static const char *shot_pick;              /* ChaOS: --pick IMAGE, the cover picker */
 static const char *shot_pick_note;         /* ChaOS: --pick-note TEXT, its message alone */
@@ -24370,6 +25021,9 @@ static int shot_discpage = -1;   /* ChaOS: --discpage ROW [how], the Disc page *
 static bool shot_dischow;
 static int shot_upd_pill = -1;  /* ChaOS: --update-pill <upd_state>, the shelf's notice */
 static const char *shot_remap;  /* ChaOS: --remap <TAG>: its Button Mapping */
+static bool shot_bt;            /* ChaOS: --bluetooth: the Bluetooth screen */
+static bool shot_remap_shelf;   /* --remap-shelf: from the shelf, no For row */
+static int shot_remap_sel = 2;  /* the row lit */
 static int shot_cc_page = -1;  /* ChaOS: --cc <page>, with --remap: its Controls */
 static int shot_art;
 static const char *shot_art_now = "Legend of Zelda, The - A Link to the Past (USA)";
@@ -24649,6 +25303,8 @@ static void updater_art(app *a, const char *dir)
 	fprintf(stderr, "updater art: wrote %s\n", dir);
 }
 
+static void hb_shot_menu(app *a, menu_build_fn build, void *ctx, int sel);
+
 /* One frame of RomM's screens for --romm */
 static void romm_shot(app *a)
 {
@@ -24686,6 +25342,45 @@ static void romm_shot(app *a)
 		if (l.n) { pp.want = shot_romm_b < l.n ? shot_romm_b : 0; pp.failed = true; }
 		for (i = 0; i < 1; i++) ;
 		romm_list_draw(a, "Game Boy", &l, pp.want < 0 ? 0 : pp.want, 0, vis, &pp);
+	} else if (!strcmp(shot_romm, "files")) {
+		/* --romm files PLATFORM GAME: the file picker for a platform's game */
+		romm_rom g[8];
+		romm_file f[ROMM_FILES_MAX];
+		romm_choose_ctx c;
+		char why[160];
+		int total, n = romm_roms(&g_romm, shot_romm_a, 0, 8, g, 8, &total, why, sizeof why), i;
+
+		if (n <= 0) { fprintf(stderr, "--romm files: %s\n", n < 0 ? why : "no games"); return; }
+		memset(&c, 0, sizeof c);
+		c.g = &g[shot_romm_b < n ? shot_romm_b : 0];
+		c.f = f;
+		c.n = romm_rom_files(&g_romm, c.g->id, f, ROMM_FILES_MAX, why, sizeof why);
+		if (c.n < 0) { fprintf(stderr, "--romm files: %s\n", why); return; }
+		snprintf(c.whole, sizeof c.whole, "The whole game (%d files)", c.g->nplay);
+		for (i = 0; i < c.n; i++)
+			snprintf(c.sizes[i], sizeof c.sizes[i], "%ld KB", (f[i].size + 1023) / 1024);
+		hb_shot_menu(a, romm_choose_build, &c, 0);
+	} else if (!strcmp(shot_romm, "match")) {
+		/* --romm match: Sync Saves' matching alone, for a check */
+		char rdir[LIB_PATH];
+		int looked, got;
+
+		romm_dir(rdir, sizeof rdir);
+		got = romm_match_card(a, rdir, &looked);
+		fprintf(stderr, "--romm match: %d of %d\n", got, looked);
+	} else if (!strcmp(shot_romm, "say")) {
+		/* --romm say N: what this round's RomM screens say, to see it fits */
+		static const char *const says[] = {
+			"RomM sent 42 of its 282 games",
+			"RomM stopped after 200 of 282 games",
+			"No games here match RomM's:\ndownload some from RomM first",
+			"Saves and states: sent 3, got 12\nMatched 280 of 282 games here",
+			"Everything is in sync\nMatched 0 of 4 games here",
+			"The clock is 3 hours ahead of RomM's.\nSet Date & Time, then sync again",
+		};
+		int k = shot_romm_a < (int)(sizeof says / sizeof *says) ? shot_romm_a : 0;
+
+		pick_frame(a, k >= 2 ? "Sync Saves" : "RomM", NULL, 0, 0, NULL, 0, 0, says[k], MENU_ACCENT);
 	}
 }
 
@@ -24779,75 +25474,156 @@ static void hb_shot(app *a)
 	}
 }
 
-/* One frame of PortMaster's browser for --pm */
-static void pm_shot(app *a)
-{
-	unsigned accent = 0xA0AEC0;
-	int k;
-
-	for (k = 0; k < a->sys.count; k++)
-		if (!strcmp(a->sys.systems[k].core, PORTS_CORE)) accent = a->sys.systems[k].accent;
-	g_pm_shot = true;
-	if (!pm_reload()) { fprintf(stderr, "--pm: no catalog in .userdata/ports\n"); return; }
-	g_pm_rtr_only = false;
-	if (!strcmp(shot_pm, "home")) {
-		pm_home_ctx c;
-		menu_row rows[16];
-		const char *heading;
-		int n;
-
-		memset(&c, 0, sizeof c);
-		pm_home_counts(&c);
-		n = pm_home_build(&c, rows, 16, &heading);
-		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
-		SDL_RenderFillRect(a->r, NULL);
-		menu_draw(a, heading, rows, n, shot_pm_arg ? atoi(shot_pm_arg) : 0, menu_std_width(a), accent);
-	} else if (!strcmp(shot_pm, "list")) {
-		static const pm_section sec[] = { PMS_MAY, PMS_ALL, PMS_INSTALLED, PMS_UPDATES };
-		static const char *const heads[] = { "May Run on ChaOS", "All Ports", "Installed", "Updates" };
-		int which = shot_pm_arg ? atoi(shot_pm_arg) : 0, *idx = NULL, n, sel = shot_pm_n, first;
-		int vis = (PM_PANEL.h - 100 - 24 - ui_font_line(UI_F_META) - 16) / menu_row_h();
-		pm_pic pp;
-
-		if (which < 0 || which > 3) which = 0;
-		n = pm_list_build(sec[which], NULL, &idx);
-		if (sel >= n) sel = n ? n - 1 : 0;
-		first = sel >= vis ? sel - vis + 1 : 0;
-		pm_pic_init(&pp);
-		if (n) { pm_pic_want(&pp, idx[sel]); pm_pic_step(a, &pp); }
-		/* --pm list SECTION ROW letter: with the scrub's letter up */
-		if (n && getenv("CHAOS_SHOT_LETTER")) letter_show(shelf_initial(g_pmc.p[idx[sel]].title));
-		pm_list_draw(a, heads[which], idx, n, sel, first, vis, &pp, accent);
-		pm_pic_free(&pp);
-		free(idx);
-	} else if (!strcmp(shot_pm, "detail") && shot_pm_arg) {
-		int at = pmcat_find(&g_pmc, shot_pm_arg), nd;
-		static char desc[80][CHV_WRAP_COLS];
-		char text[8192];
-		pm_pic pp;
-		const pm_port *p;
-
-		if (at < 0) { fprintf(stderr, "--pm detail: no %s\n", shot_pm_arg); return; }
-		p = &g_pmc.p[at];
-		pmcat_text(p, "desc", text, sizeof text);
-		nd = wrap_text(ui_font(UI_F_MENU), text, PM_PANEL.w - 72, desc, 80);
-		pm_pic_init(&pp);
-		pm_pic_want(&pp, at);
-		pm_pic_step(a, &pp);
-		pm_detail_draw(a, at, &pp, (const char (*)[CHV_WRAP_COLS])desc, nd, 0, accent,
-		               p->flags & PMF_UPDATE ? "A: update   X: remove   Y: read all   B: back"
-		               : p->flags & PMF_INSTALLED ? "X: remove   Y: read all   B: back"
-		               : "A: install   Y: read all   B: back");
-		pm_pic_free(&pp);
-	}
-}
-
 /* ChaOS: --menu-ids: every page of the ChaOS menu, in both Game List Views
  * and every UI Direction, built and keyed: the rows drawn and the rows the
  * keys go by must be the same number, or a key lands on the wrong row.
  * Prints each and exits 1 on a difference. */
 static bool g_menu_ids;
+/* ChaOS --display-check: each console's Display Mode before a choice, and a
+ * choice kept or forgotten as it should be. TV consoles came to Aspect on
+ * 2026-11-25, and the stored key says only how a console differs from its
+ * default: this says both still hold. */
+static bool g_display_check;
+
+static int display_check(app *a)
+{
+	static const struct { const char *tag, *want; } expect[] = {
+		{ "NES", "aspect" }, { "SMS", "aspect" }, { "MD", "aspect" }, { "PCE", "aspect" },
+		{ "SFC", "aspect" }, { "PS", "aspect" }, { "GB", "integer" }, { "GBC", "integer" },
+		{ "GBA", "integer" }, { "GG", "integer" }, { "NGP", "integer" },
+		{ "NGPC", "integer" },
+		/* PICO-8's shelf shows only with PICO-8 installed; it takes the
+		 * same not-a-TV branch as the handhelds above */
+	};
+	char key[CFG_STR + 32], got[16];
+	int i, k, bad = 0, seen = 0;
+
+	for (i = 0; i < a->sys.count; i++) {
+		const char *tag = a->sys.systems[i].tag;
+
+		for (k = 0; k < (int)(sizeof expect / sizeof *expect); k++) {
+			if (strcmp(tag, expect[k].tag)) continue;
+			seen++;
+			snprintf(key, sizeof key, "chaos.display.%s", tag);
+			db_del(db_dev(), key);
+			display_load_one(a, i);
+			if (strcmp(DMODES[a->view[i].dmode].name, expect[k].want)) {
+				printf("FAIL %s defaults to %s, wanted %s\n", tag,
+				       DMODES[a->view[i].dmode].name, expect[k].want);
+				bad++;
+			}
+			/* the other two are kept, the default forgotten */
+			for (int m = 0; m < DMODE_COUNT; m++) {
+				a->view[i].dmode = m;
+				display_save(a, i);
+				db_get_str(db_dev(), key, got, sizeof got, "");
+				if (!strcmp(DMODES[m].name, expect[k].want) ? got[0] != '\0'
+				                                          : strcmp(got, DMODES[m].name)) {
+					printf("FAIL %s saving %s stored \"%s\"\n", tag, DMODES[m].name, got);
+					bad++;
+				}
+				display_load_one(a, i);
+				if (a->view[i].dmode != m) {
+					printf("FAIL %s saved %s, read back %s\n", tag, DMODES[m].name,
+					       DMODES[a->view[i].dmode].name);
+					bad++;
+				}
+			}
+			db_del(db_dev(), key);
+			display_load_one(a, i);
+		}
+	}
+	if (seen != (int)(sizeof expect / sizeof *expect)) {
+		printf("FAIL %d of %d consoles found\n", seen, (int)(sizeof expect / sizeof *expect));
+		bad++;
+	}
+	printf("%s: %d consoles\n", bad ? "FAILED" : "ok", seen);
+	return bad ? 1 : 0;
+}
+
+/* Logging: each row pressed moves its own setting and no other, the way the
+ * project's rule asks of every row (CLAUDE.md). Added with Logging. */
+static unsigned log_state(void)
+{
+	unsigned b = 0;
+	int c;
+
+	for (c = 0; c < LOGCAT_COUNT; c++) if (logcat_get((logcat)c)) b |= 1u << c;
+	if (g_log_core) b |= 1u << 5;
+	if (g_log_keys) b |= 1u << 6;
+	if (g_log_kernel) b |= 1u << 7;
+	return b;
+}
+
+static int logging_check(app *a)
+{
+	static const int bit[] = { [LG_ONLINE] = 0, [LG_GAMES] = 1, [LG_MUSE] = 2, [LG_SYSTEM] = 3,
+	                           [LG_PERF] = 4, [LG_CORE] = 5, [LG_KEYS] = 6, [LG_KERNEL] = 7 };
+	menu_row rows[16];
+	const char *heading;
+	int n = log_build(NULL, rows, 16, &heading), i, bad = 0, live = 0;
+
+	for (i = 0; i < n; i++) {
+		unsigned before, after;
+		int id;
+
+		if (!rows[i].live) continue;
+		live++;
+		id = rows[i].id - 1;
+		g_menu_id = id;
+		before = log_state();
+		log_key(a, NULL, IN_ACCEPT, i);
+		after = log_state();
+		if (id < 0 || id > LG_KERNEL || (before ^ after) != 1u << bit[id]) {
+			printf("FAIL logging: \"%s\" moved %#x\n", rows[i].label, before ^ after); bad = 1;
+		} else printf("ok logging: %s\n", rows[i].label);
+		log_key(a, NULL, IN_ACCEPT, i);   /* and back */
+		if (log_state() != before) { printf("FAIL logging: %s didn't go back\n", rows[i].label); bad = 1; }
+	}
+	if (live != 8) { printf("FAIL logging: %d rows, not 8\n", live); bad = 1; }
+	g_menu_id = -1;
+	logstamp_filter(NULL);
+	return bad;
+}
+
+/* Home (F1 or F2 alone) leaves every menu, but not as half of the F1+F2
+ * lock, and not where the keys are a game's or Muse's (g_home_off). Added
+ * with Home in 2.7.9-test1: a stray F1 in the in-game menu would have closed
+ * it, and F1+F2 for the lock would have left Muse. */
+static int home_check(app *a)
+{
+	struct { bool f1p, f1d, f2p, f2d, menu, off, want; const char *what; } t[] = {
+		{ 1, 1, 0, 0, 0, 0, 1, "F1 alone" },
+		{ 0, 0, 1, 1, 0, 0, 1, "F2 alone" },
+		{ 1, 1, 0, 1, 0, 0, 0, "F1 with F2 held (the lock)" },
+		{ 0, 1, 1, 1, 0, 0, 0, "F2 with F1 held (the lock)" },
+		{ 1, 1, 0, 0, 0, 1, 0, "F1 in a game's menu or Muse" },
+		{ 0, 0, 0, 0, 1, 1, 1, "MENU in a game's menu still closes it" },
+		{ 0, 0, 0, 0, 0, 0, 0, "nothing pressed" },
+	};
+	in_state keep = a->in;
+	int bad = 0;
+
+	for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+		memset(&a->in, 0, sizeof a->in);
+		a->in.pressed[IN_F1] = t[i].f1p; a->in.down[IN_F1] = t[i].f1d;
+		a->in.pressed[IN_F2] = t[i].f2p; a->in.down[IN_F2] = t[i].f2d;
+		a->in.pressed[IN_MENU] = t[i].menu;
+		g_home_off = t[i].off;
+		g_menu_closing = false;
+		bool left = menu_leaving(a);
+		if (left != t[i].want || g_menu_closing != t[i].want) {
+			printf("FAIL home: %s\n", t[i].what); bad = 1;
+		} else printf("ok home: %s\n", t[i].what);
+	}
+	{	/* the guard puts it back however the scope is left */
+		g_home_off = 0;
+		{ HOME_OFF; if (!g_home_off) { printf("FAIL home: guard\n"); bad = 1; } }
+		if (g_home_off) { printf("FAIL home: guard left on\n"); bad = 1; }
+	}
+	g_home_off = 0; g_menu_closing = false; a->in = keep;
+	return bad;
+}
 
 static int menu_ids_check(app *a)
 {
@@ -24863,20 +25639,32 @@ static int menu_ids_check(app *a)
 				menu_row rows[MENU_MAX_ROWS];
 				menu_bufs b;
 				const char *heading = NULL;
-				pm_row ids[PM_ROWS];
-				int nb, nk;
+				int nb, i, j, noid = 0, twice = 0;
 
 				g_dir = d;
 				g_list_view = lv;
 				if (pages[p]) *pages[p] = true;
 				if (p == 2) g_appearance_page = true;     /* Shelves opens from Appearance */
 				nb = menu_build(a, SCREEN_SYSTEMS, 0, rows, &b, &heading);
-				nk = sysmenu_ids(ids);
 				if (pages[p]) *pages[p] = false;
 				if (p == 2) g_appearance_page = false;
-				printf("%s %-18s %-16s %-10s built %2d, keyed %2d\n", nb == nk ? "ok  " : "FAIL",
-				       names[p], GLV_LABEL[lv], CARD_DIRS[d].name, nb, nk);
-				if (nb != nk) bad++;
+				/* Every row a key can land on says what it is (menu_row.id),
+				 * and no two say the same: the keys act on that, never on a
+				 * row's place, which a row shown only sometimes moved (0.10.2:
+				 * Transition Speed turned Menu Color; 2.7.0: Shelf Order
+				 * opened Arrange Shelves). */
+				for (i = 0; i < nb; i++) {
+					if (!rows[i].label || ROW_IS_NOTE(rows[i])) continue;
+					if (!rows[i].id) { noid++; printf("     no id: %s\n", rows[i].label); }
+					for (j = 0; j < i; j++)
+						if (rows[j].id && rows[j].id == rows[i].id) {
+							twice++;
+							printf("     same id: %s, %s\n", rows[j].label, rows[i].label);
+						}
+				}
+				printf("%s %-18s %-16s %-10s %2d rows, each its own id\n", noid || twice ? "FAIL" : "ok  ",
+				       names[p], GLV_LABEL[lv], CARD_DIRS[d].name, nb);
+				if (noid || twice) bad++;
 			}
 	g_dir = was_dir;
 	g_list_view = was_lv;
@@ -24886,7 +25674,8 @@ static int menu_ids_check(app *a)
 static void take_shot(app *a)
 {
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
-	if (g_menu_ids) exit(menu_ids_check(a));
+	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a));
+	if (g_display_check) exit(display_check(a));
 	SDL_Surface *out = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W,
 	                                                  TORTOS_SCREEN_H, 32,
 	                                                  SDL_PIXELFORMAT_RGBA32);
@@ -24904,7 +25693,6 @@ static void take_shot(app *a)
 	    !shot_syn && !shot_cheevos)
 		welcome_draw(a);
 	if (shot_menu) tortos_menu_draw(a, shot_menu_sel);
-	if (shot_pm) pm_shot(a);
 	if (shot_port_power >= 0) port_power_draw(a, shot_port_power);
 	if (shot_romm) romm_shot(a);
 	if (shot_hb) hb_shot(a);
@@ -25007,6 +25795,32 @@ static void take_shot(app *a)
 		menu_draw(a, heading, rows, n, shot_menu_sel, menu_std_width(a), MENU_ACCENT);
 	}
 	if (g_about_shot) about_screen(a);
+	if (g_tz_shot) {   /* --tzpick N: the offsets on N; --tzpick -N: offset N's cities */
+		static tz_offsets t;
+		static tz_cities c;
+		int here = tz_offsets_fill(&t);
+
+		if (g_tz_shot > 0) hb_shot_menu(a, tz_offsets_build, &t, g_tz_shot - 1);
+		else {
+			c.t = &t;
+			c.g = -g_tz_shot - 1;
+			snprintf(c.heading, sizeof c.heading, "%s", t.lab[c.g]);
+			hb_shot_menu(a, tz_cities_build, &c,
+			             here >= t.first[c.g] && here < t.first[c.g] + t.count[c.g] ? here - t.first[c.g] : 0);
+		}
+	} else if (g_off_shot == 3) {   /* --offnote 3: a PlayStation game's Loading... */
+		menu_row row = { "Loading...", NULL, false };
+
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		g_menu_root = true;
+		menu_draw(a, "PlayStation", &row, 1, -1, 0, MENU_ACCENT);
+		g_menu_root = false;
+	} else if (g_off_shot == 4) {   /* --offnote 4: a game that couldn't start */
+		pick_frame(a, "Addams Family, The (Europe)", NULL, 0, 0, NULL, 0, 0,
+		           "Couldn't start it:\nits zip is packed a way ChaOS can't read yet (method 12)", MENU_ACCENT);
+	} else if (g_off_shot) draw_off_note(a, g_off_shot == 2);
 	if (g_bw_shot) {
 		menu_row rows[10];
 		const char *heading;
@@ -25017,6 +25831,18 @@ static void take_shot(app *a)
 		SDL_RenderFillRect(a->r, NULL);
 		menu_draw(a, heading, rows, n, g_bw_shot - 1, 0, MENU_ACCENT);
 	}
+	if (g_pm_art_shot) { pm_gui_art(a); pm_retire_img(a); }
+	if (g_log_shot) {
+		menu_row rows[16];
+		const char *heading;
+		int n = log_build(NULL, rows, 16, &heading);
+
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, heading, rows, n, g_log_shot - 1, 0, MENU_ACCENT);
+	}
+	if (g_sticks_shot >= 0) sticks_screen(a);
 	if (g_arrange_shot) {
 		arrange_ctx c = { .a = a, .held = g_arrange_shot - 1 };
 		menu_row rows[ARRANGE_MAX];
@@ -25112,6 +25938,12 @@ static void take_shot(app *a)
 			memmove(&rows[at], &rows[at + 1], sizeof *rows * (size_t)(gn - at - 1));
 			gn--;
 		}
+		if (!shot_gmstick) {
+			/* the Brick Pro's alone (--gmstick) */
+			int at = GM_STICK - (g_disc_n < 2) - !os_for(a->sys.systems[gm_owner(a)].tag);
+			memmove(&rows[at], &rows[at + 1], sizeof *rows * (size_t)(gn - at - 1));
+			gn--;
+		}
 		menu_draw(a, NULL, rows, gn, shot_gmenu < gn ? shot_gmenu : 0, 0, MENU_ACCENT);
 	}
 	if (shot_clock) {
@@ -25202,6 +26034,18 @@ static void take_shot(app *a)
 		SDL_RenderFillRect(a->r, NULL);
 		menu_draw(a, head, rows, n, -1, menu_std_width(a), MENU_ACCENT);
 	}
+	if (shot_bt) {
+		/* ChaOS: --bluetooth: the Bluetooth screen with the stack not running,
+		 * as after a boot with it off */
+		bt_ui u = { 0 };
+		menu_row rows[BT_VISIBLE + 4];
+		int n;
+
+		u.state = BT_STOPPED;
+		u.cursor = -1;
+		n = bt_menu_build(&u, rows, BT_VISIBLE + 4, BT_VISIBLE);
+		menu_draw(a, "Bluetooth", rows, n, 0, menu_std_width(a), MENU_ACCENT);
+	}
 	if (shot_remap) {
 		rm_ctx c;
 		menu_row rows[24];
@@ -25212,7 +26056,7 @@ static void take_shot(app *a)
 		c.a = a;
 		for (i = 0; i < a->sys.count; i++)
 			if (!strcmp(a->sys.systems[i].tag, shot_remap)) c.sys = i;
-		c.file = "game.bin";
+		c.file = shot_remap_shelf ? NULL : "game.bin";
 		rm_load(&c);
 		n = rm_build(&c, rows, 24, &head);
 		if (shot_cc_page >= 0) {
@@ -25229,7 +26073,7 @@ static void take_shot(app *a)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
-		menu_draw(a, head, rows, n, 2, menu_shelf_width(a), MENU_ACCENT);
+		menu_draw(a, head, rows, n, shot_remap_sel, menu_shelf_width(a), MENU_ACCENT);
 	}
 shot_done:
 	if (shot_updates >= 0) {
@@ -25419,6 +26263,7 @@ int main(int argc, char *argv[])
 		/* --menu [row] draws the TortOS menu over whichever screen --screen
 		 * asked for, so the panel can be looked at without a device. */
 		else if (!strcmp(argv[i], "--gmenu") && i + 1 < argc) shot_gmenu = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--gmstick")) shot_gmstick = true;
 		/* ChaOS: --gmdisc N, the in-game menu of a game on N discs, the first in */
 		else if (!strcmp(argv[i], "--gmdisc") && i + 1 < argc) { g_disc_n = atoi(argv[++i]); g_disc_i = 0; }
 		else if (!strcmp(argv[i], "--discpage") && i + 1 < argc) {
@@ -25436,11 +26281,17 @@ int main(int argc, char *argv[])
 		}
 		else if (!strcmp(argv[i], "--port-power") && i + 1 < argc) shot_port_power = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
+		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--chan") && i + 1 < argc) g_chan_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--arrange") && i + 1 < argc) g_arrange_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--shelfnote") && i + 1 < argc) shot_shelfnote = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--menu-ids")) g_menu_ids = true;
+		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
 		else if (!strcmp(argv[i], "--battwarn") && i + 1 < argc) g_bw_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--logging") && i + 1 < argc) g_log_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--pm-gui-art")) g_pm_art_shot = true;   /* check-ports */
+		else if (!strcmp(argv[i], "--offnote") && i + 1 < argc) g_off_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--tzpick") && i + 1 < argc) g_tz_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--romm") && i + 1 < argc) {
 			shot_romm = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') shot_romm_a = atoi(argv[++i]);
@@ -25454,12 +26305,6 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--hbq") && i + 1 < argc) shot_hb_q = argv[++i];
 		else if (!strcmp(argv[i], "--hbqr")) shot_hb_qr = true;
 		else if (!strcmp(argv[i], "--hboffline")) shot_hb_offline = true;
-		else if (!strcmp(argv[i], "--pm") && i + 1 < argc) {
-			shot_pm = argv[++i];
-			if (i + 1 < argc && argv[i + 1][0] != '-') shot_pm_arg = argv[++i];
-			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
-				shot_pm_n = atoi(argv[++i]);
-		}
 		else if (!strcmp(argv[i], "--menu")) {
 			shot_menu = 1;
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
@@ -25597,8 +26442,14 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--info")) shot_info = 1;
 		else if (!strcmp(argv[i], "--cc") && i + 1 < argc)
 			shot_cc_page = atoi(argv[++i]);
-		else if (!strcmp(argv[i], "--remap") && i + 1 < argc)
+		else if (!strcmp(argv[i], "--bluetooth")) shot_bt = true;
+		else if ((!strcmp(argv[i], "--remap") || !strcmp(argv[i], "--remap-shelf")) && i + 1 < argc) {
+			/* --remap TAG [row]: in a game; --remap-shelf: from its shelf */
+			shot_remap_shelf = argv[i][7] == '-';
 			shot_remap = argv[++i];
+			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+				shot_remap_sel = atoi(argv[++i]);
+		}
 		else if (!strcmp(argv[i], "--update-pill") && i + 1 < argc)
 			shot_upd_pill = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--updates") && i + 1 < argc)
@@ -25910,6 +26761,9 @@ int main(int argc, char *argv[])
 
 	t_boot0 = plat_now_ms();
 	paths_init();
+	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
+	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
+	cleanup_run(P_USERDATA, P_ROMS, CHAOS_VERSION);
 
 	/* Before anything reads a setting. Two databases, because the files this
 	 * replaced kept per-device and per-card data apart on purpose - see db.h.
@@ -25949,7 +26803,17 @@ int main(int argc, char *argv[])
 		char tz[64];
 
 		db_get_str(db_lib(), "timezone", tz, sizeof tz, "America/New_York");
-		plat_clock_zone(tz);
+		zone_set(tz);
+	}
+	{	/* ChaOS: the session's start, in the card's zone, for the log pack's file names
+		 * (logpack.c). "logs:" lines are always written (logcat.h) */
+		time_t t0 = time(NULL);
+		struct tm tm0;
+		char when[32];
+
+		localtime_r(&t0, &tm0);
+		strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm0);
+		fprintf(stderr, "logs: session %s, ChaOS %s\n", when, CHAOS_VERSION);
 	}
 	t_mark("databases");
 	sth_init(P_USERDATA, P_CARD);   /* ChaOS: Syncthing's place, started at the first frame */
@@ -26067,6 +26931,7 @@ int main(int argc, char *argv[])
 		g_status_batt    = db_get_int(db_dev(), "status.battery", STATUS_BATT_ICON);
 		g_update_dot     = db_get_int(db_dev(), "update.dot", 1) != 0;
 		bw_load();
+		log_load();   /* ChaOS: About ChaOS > Logging */
 		/* A test build put on a card as it is (its image, or ChaOS
 		 * Installer's Pre-Release) starts on Pre-Release: whoever chose it
 		 * wants the next one. Once chosen, the choice stands. */
@@ -26429,6 +27294,8 @@ int main(int argc, char *argv[])
 			if (a.screen != SCREEN_SYSTEMS) g_seq_hist = ~0ull;
 			else if (seq_step(&a.in)) { seq_card(&a); continue; }
 			if (a.in.pressed[IN_MENU]) { tortos_menu(&a); continue; }
+			/* Home on a console's games: back to the systems row, as B */
+			if (a.screen != SCREEN_SYSTEMS && home_pressed(&a)) a.in.pressed[IN_BACK] = true;
 			if (a.screen == SCREEN_SYSTEMS) update_systems(&a);
 			else update_games(&a);
 		}
@@ -26486,8 +27353,13 @@ done:
 	ui_quit();
 	IMG_Quit();
 	plat_input_quit();
-	plat_video_quit();
-	SDL_Quit();
+	/* ChaOS: powering off, the window is left as it is: tearing it down
+	 * could clear the panel under the logo (power_off), and the process
+	 * ending frees it anyway */
+	if (access(TORTOS_POWEROFF_FLAG, F_OK) != 0) {
+		plat_video_quit();
+		SDL_Quit();
+	}
 
 	/* Close the databases, which is what checkpoints their WAL and removes
 	 * it. Without this the launcher never called sqlite3_close on a normal

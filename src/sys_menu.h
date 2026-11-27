@@ -42,14 +42,17 @@ typedef enum {
 	 * status line's clock and battery, Auto Off */
 	PM_NETPAGE, PM_WIFI, PM_BT,
 	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_NIGHT, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_BATTWARN, PM_UPDDOT,
-	PM_SLEEP, PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR,
+	PM_SLEEP,
+	/* ChaOS: on the Brick Pro only, its sticks taught to ChaOS */
+	PM_STICKS,
+	PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR,
 	/* ChaOS: Shelves, a page of its own under Appearance: how a shelf of games
 	 * shows, and which shelves there are and in what order */
 	PM_SHELVES, PM_LISTVIEW, PM_SHELF_NAME,
 	/* ChaOS: which of the shelves that aren't consoles are on the systems row */
 	PM_SHELF_FAV, PM_RECENT, PM_SHELF_MUSE, PM_SHELF_ORDER, PM_SHELF_ARRANGE,
 	PM_SCRAPE, PM_ACHIEVEMENTS, PM_SS,
-	/* ChaOS: PortMaster's ports, browsed and installed (src/pmcat.h) */
+	/* ChaOS: Get PortMaster, until it is installed; then its own app */
 	PM_PORTS,
 	/* ChaOS: ROM Management, a page of its own (rom_page) for the ways games
 	 * and saves come and go: RomM, a self-hosted game library (src/romm.h),
@@ -75,7 +78,17 @@ typedef enum {
 	SM_OVERSCAN,
 	/* ChaOS: what each of the Brick's buttons presses (src/remap.h), and
 	 * whether F1 can step the game back */
-	SM_BUTTONS, SM_REWIND, SM_BOXART, SM_RESCAN, SM_ROWS
+	SM_BUTTONS, SM_REWIND,
+	/* ChaOS: Performance, how fast the CPU runs for this console's games, or
+	 * for ports (src/cpumode.h); not PICO-8's, which runs on its own */
+	SM_PERF,
+	SM_BOXART, SM_RESCAN,
+	/* ChaOS: Ports only, how SDL's a/b/x/y sit on the Brick's buttons: Xbox
+	 * (by position, PortMaster's own way) or Nintendo (A is A), spruceOS's
+	 * Controller Mode (src/padlayout.h). Last, so that leaving it out of a
+	 * console's menu moves no row */
+	SM_LAYOUT,
+	SM_ROWS
 } sm_row;
 
 /* What the Favorites shelf's menu is, which is two of those rows.
@@ -114,7 +127,7 @@ typedef enum { SMM_COUNT, SMM_SHOW, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN } sm
  * two cannot disagree about what row 2 is. */
 int sys_menu_muse_rows(bool books, bool both, bool no_wifi, sm_muse_row *out);
 
-#define MENU_MAX_ROWS 41
+#define MENU_MAX_ROWS 42
 
 /* The array every caller declares must hold every row a build can produce, and
  * on 2026-09-16 it stopped: PM_ROWS went to 13 against a cap of 12 when the
@@ -165,6 +178,7 @@ typedef struct {
 	 * is. False means present, so a caller or a check that says nothing about
 	 * it gets the Brick. */
 	bool        no_wifi;
+	bool        sticks;      /* ChaOS: the device has sticks (the Brick Pro) */
 	bool        no_bt;
 	/* Files move over the USB cable rather than Wi-Fi (plat_cable_link), so
 	 * the transfer row stays without a radio, under its cable name. */
@@ -221,10 +235,18 @@ typedef struct {
 	const char *menu_color;  /* ChaOS: the menus' accent's name, from theme.h */
 	const char *update;      /* ChaOS: Updates' value, upd_row_value */
 	bool        rewind;      /* ChaOS: this console keeps states to rewind to */
+	const char *perf;        /* ChaOS: its Performance (cpumode.h); NULL reads Auto */
+	const char *layout;      /* ChaOS: Ports' Controls Layout (padlayout.h); NULL reads Xbox */
 	const char *overscan;    /* ChaOS: Crop Overscan's choice, NULL for no row */
 	/* ChaOS: a shelf whose games run outside the emulator (PICO-8): none
-	 * of its rows about the picture, the buttons, rewind or box art */
+	 * of its rows about the picture (but Overlay), the buttons, rewind or
+	 * box art */
 	bool        native;
+	/* ChaOS: the Ports shelf: a port is its own program too, so none of
+	 * the emulator's rows (picture, Rewind, Box Art); its Controls is the
+	 * page of what ChaOS's buttons do in a port (controls.h ctl_ports_rows),
+	 * not a console's mapping, which a port never reads (Aquilus, 2.7.9) */
+	bool        ports;
 	int         auto_off;    /* seconds, 0 for off */
 	const char *clock;       /* the local date and time, "Oct 3, 6:12 AM" */
 	/* Where sound goes: the policy the player set, and where it actually ends
@@ -241,6 +263,7 @@ typedef struct {
 	 * false of the feature - game audio has gone to a headset since
 	 * 2026-09-03. */
 	const char *bt_name;
+	bool        bt_off;     /* ChaOS: Bluetooth off (bt_status not READY) */
 
 	/* The system menu */
 	const char *sys_name;

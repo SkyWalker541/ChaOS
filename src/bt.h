@@ -36,7 +36,12 @@ typedef struct {
 	bool connected;
 } bt_device;
 
-typedef enum { BT_NO_ADAPTER, BT_POWERED_OFF, BT_READY } bt_state;
+/* BT_STOPPED: the stack isn't running (Bluetooth was off at boot, or turned
+ * off since), so the kernel shows no hci0. Every device ChaOS runs on - the
+ * Brick, the Brick Hammer, the Brick Pro - has the radio, so to a player
+ * this is simply "off"; bt_up starts the stack. It was "no adapter" on
+ * screen until 2.8.0, from TortOS's devices without one. */
+typedef enum { BT_STOPPED, BT_POWERED_OFF, BT_READY } bt_state;
 
 /* --- pure, and checked on the host ---------------------------------------
  * An address is the one thing here that is ever handed back to bluetoothctl as
@@ -106,6 +111,16 @@ bool bt_power(bool on);
  * stops them and powers the radio off. */
 bool bt_up(void);
 void bt_down(void);
+
+/* ChaOS: the reconnect loop, ChaOS/bt-reconnect.sh (tools/chaos-btloop.sh,
+ * launch.sh's own bt_reconnect): it publishes /tmp/tortos_btsink, which the
+ * sound follows, and reconnects a remembered headset. Boot starts it with
+ * Bluetooth; bt_loop_start starts it when the menu turns Bluetooth on (a
+ * second start does nothing), and bt_loop_stop ends it and withdraws the
+ * sink when the menu turns Bluetooth off. Without it a headset connected
+ * after turning Bluetooth on in the menu never got the sound (2026-11-27). */
+void bt_loop_start(const char *tortos_dir);
+void bt_loop_stop(void);
 
 bool bt_disconnect(const char *mac);
 /* Disconnect every connected bonded device but `keep`, and return how many.

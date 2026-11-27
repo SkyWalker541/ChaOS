@@ -301,6 +301,15 @@ static void handle(const qcmd *q)
 		int tries = strcmp(q->dev, "default") ? 10 : 1, i;
 		struct timespec t0, t1;
 
+		/* Not playing: the device is closed (player), so only where it is
+		 * to be is kept, and it is opened there when something plays */
+		if (S.state != ST_PLAYING) {
+			snprintf(g_dev, sizeof g_dev, "%s", q->dev);
+			snprintf(S.sink, sizeof S.sink, "%s", g_dev);
+			S.ev_sink = 1;
+			wake();
+			break;
+		}
 		/* Already there: reported, and nothing reopened. The launcher resends
 		 * a headset that came back under the same name, and a reopen here
 		 * would put a gap in a song that never left it. Diatom's port does
@@ -360,12 +369,23 @@ static void *player(void *arg)
 	static int16_t buf[CHUNK * DEC_CHANNELS];
 
 	(void)arg;
-	if (!pcm_open(g_dev)) say("%s", pcm_error());
+	/* ChaOS: the sound device is open only while something plays. Paused,
+	 * stopped or idle, Muse lets go of it, so nothing of Muse's holds the
+	 * sound while a port plays, and a port's log can tell from the hardware
+	 * whether the port's own sound is playing (res/ports/run.sh). Muse held
+	 * the shared mixer for good once it had played (2.7.9). A pause
+	 * already drops what was queued and resumes from what was heard
+	 * (C_PAUSE, C_RESUME), so closing loses nothing; reopening takes a few
+	 * ms, a little more on a headset. */
 	pthread_mutex_lock(&S.mu);
 	while (!g_quit) {
 		int n;
 		bool lost = false;
 
+		if (q_len == 0 && S.state != ST_PLAYING && pcm_is_open()) {
+			pcm_close();
+			say("sound device let go (%s)", S.state == ST_PAUSED ? "paused" : "stopped");
+		}
 		while (q_len == 0 && S.state != ST_PLAYING && !g_quit)
 			pthread_cond_wait(&S.cv, &S.mu);
 		if (q_len > 0) {
@@ -377,6 +397,24 @@ static void *player(void *arg)
 			continue;
 		}
 		if (S.state != ST_PLAYING || !g_dec) continue;
+		/* Playing again: the device opened where it is to be, or the default
+		 * if that won't open now (a headset still held elsewhere) */
+		if (!pcm_is_open()) {
+			if (!pcm_open(g_dev) && strcmp(g_dev, "default")) {
+				say("%s; falling back to default", pcm_error());
+				snprintf(g_dev, sizeof g_dev, "default");
+				snprintf(S.sink, sizeof S.sink, "%s", g_dev);
+				S.ev_sink = 1;
+				wake();
+				pcm_open(g_dev);
+			}
+			if (!pcm_is_open()) {
+				fail(pcm_error()[0] ? pcm_error() : "no sound device");
+				dec_close(g_dec);
+				g_dec = NULL;
+				continue;
+			}
+		}
 
 		/* Decode and write WITHOUT the lock: the write blocks for as long as
 		 * the device takes to drain, and a command arriving meanwhile must
@@ -603,7 +641,7 @@ static void on_term(int sig) { (void)sig; g_quit = 1; }
 static void save_syslog(void)
 {
 	const char *dir = getenv("LOGS_PATH");
-	char path[512], cmd[600];
+	char path[512], cmd[1024];
 	time_t now = time(NULL);
 	struct tm tm;
 
@@ -611,7 +649,13 @@ static void save_syslog(void)
 	snprintf(path, sizeof path, "%s/muse-stall-%04d%02d%02d-%02d%02d%02d.txt",
 	         dir && *dir ? dir : "/tmp", tm.tm_year + 1900, tm.tm_mon + 1,
 	         tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
-	snprintf(cmd, sizeof cmd, "logread > '%s' 2>&1", path);
+	/* Masked as the log pack masks (src/logpack.c): the system log names
+	 * headsets' addresses, the network's and the router's, which a file on
+	 * the card must not hold (CLAUDE.md; found 2026-11-27) */
+	snprintf(cmd, sizeof cmd, "logread 2>&1 | sed -E "
+	         "'s/([0-9A-Fa-f]{2}[:_-]){5}[0-9A-Fa-f]{2}/xx:xx:xx:xx:xx:xx/g; "
+	         "s/[0-9]{1,3}([.][0-9]{1,3}){3}/x.x.x.x/g; "
+	         "s/(ssid|SSID)([=: ]+)('\\''[^'\\'']*'\\''|\"[^\"]*\"|[^ ,]+)/\\1\\2(network)/g' > '%s'", path);
 	if (fork() == 0) {
 		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
 		_exit(127);

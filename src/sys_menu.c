@@ -48,6 +48,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 		/* ChaOS: the shelf's name is for the cards; the List says it */
 		if (r == PM_SHELF_NAME && (!u->list_view || strcmp(u->list_view, "Normal"))) continue;
 		if (!u->night_ok && r == PM_NIGHT) continue;
+		if (!u->sticks && r == PM_STICKS) continue;
 		/* ChaOS: the Wi-Fi & Bluetooth page only where there is a radio */
 		if (r == PM_NETPAGE && u->no_wifi && u->no_bt) continue;
 		/* The look rows live on the Appearance page, the shelf rows on Shelves, and ChaOS's RomM and
@@ -66,7 +67,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_NIGHT ||
 			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_BATTWARN ||
 			            r == PM_UPDDOT ||
-			            r == PM_SLEEP;
+			            r == PM_SLEEP || r == PM_STICKS;
 			int page = look ? 1 : roms ? 2 : net ? 3 : sys ? 4 : shelf ? 5 : 0;
 			/* Shelves first: it opens from Appearance, which is still open */
 			int want = u->shelf_page ? 5 : u->appearance ? 1 : u->rom_page ? 2
@@ -89,7 +90,11 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 		if (!u->overscan && r == SM_OVERSCAN) continue;
 		/* ChaOS: Overlay stays: one is drawn over PICO-8 too (res/pico8) */
 		if (u->native && (r == SM_DISPLAY || r == SM_BUTTONS ||
-		                  r == SM_REWIND || r == SM_BOXART))
+		                  r == SM_REWIND || r == SM_PERF || r == SM_BOXART))
+			continue;
+		if (!u->ports && r == SM_LAYOUT) continue;
+		if (u->ports && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
+		                 r == SM_OVERSCAN || r == SM_REWIND || r == SM_BOXART))
 			continue;
 		out[n++] = (sm_row)r;
 	}
@@ -122,9 +127,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * nothing else - not even the enum's order, since Core sits between
 		 * them and it has none. See SM_FAV_ROWS. */
 		if (u->fav) {
-			out[0] = (menu_row){ "Games",   b->a,                      false };
+			out[0] = (menu_row){ "Games",   b->a,                      false, .id = MENU_ID(SM_GAMES) };
 			out[1] = (menu_row){ "Sort By", u->sort ? u->sort : "Name", true, .cycles = true,
-			                     .hint = "The order of the games on this shelf" };
+			                     .hint = "The order of the games on this shelf", .id = MENU_ID(SM_SORT) };
 			return SM_FAV_ROWS;
 		}
 		if (u->muse) {
@@ -163,6 +168,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					                     .hint = "Look for music and books added to the card" };
 					break;
 				}
+			/* each row's id is what it is (sm_muse_row): the key handler
+			 * reads it rather than counting rows */
+			for (k = 0; k < n; k++) out[k].id = MENU_ID(ids[k]);
 			return n;
 		}
 		menu_row full[SM_ROWS];
@@ -195,6 +203,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * other thing about how a game is played here. */
 		full[SM_BUTTONS] = (menu_row){ "Controls", NULL, true, true };
 		full[SM_REWIND]  = (menu_row){ "Rewind", u->rewind ? "On" : "Off", true };
+		full[SM_PERF]    = (menu_row){ "Performance", u->perf ? u->perf : "Auto", true };
+		full[SM_LAYOUT]  = (menu_row){ "Controls Layout", u->layout ? u->layout : "Xbox", true };
 		/* Just this system. Needs the network like its counterpart in the
 		 * TortOS menu, and says so rather than opening a screen that can only
 		 * report the same thing. */
@@ -212,14 +222,20 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		full[SM_SHADER].hint  = "A screen effect, like a CRT's or a Game Boy's LCD";
 		full[SM_OVERLAY].hint = "A frame drawn around the picture";
 		full[SM_OVERSCAN].hint = "Trim the edges an old TV hid";
-		full[SM_BUTTONS].hint = "What each button does in this console's games";
+		full[SM_BUTTONS].hint = u->ports ? "What ChaOS's buttons do in a port"
+		                                 : "What each button does in this console's games";
 		full[SM_REWIND].hint  = "Hold F1 to rewind. Costs a little speed";
+		full[SM_LAYOUT].hint  = "Xbox: by position. Nintendo: A is A";
+		full[SM_PERF].hint    = u->ports ? "CPU speed for ports. X on one sets its own"
+		                                 : "CPU speed for these games. X on one sets its own";
 		full[SM_BOXART].hint  = "Download box art for this console's games";
 		full[SM_RESCAN].hint  = "Look for games added to the card";
 		/* ChaOS: what left and right do (menu.h): go round the choices, or
 		 * flip a switch */
 		full[SM_SORT].cycles = full[SM_DISPLAY].cycles = full[SM_OVERLAY].cycles = true;
 		full[SM_OVERSCAN].cycles = true;
+		full[SM_PERF].cycles = true;
+		full[SM_LAYOUT].cycles = true;
 		/* no overlay fits this Display Mode (Stretch, say): nothing to
 		 * choose, and the row says so by being dim */
 		if (u->no_overlays) full[SM_OVERLAY].live = full[SM_OVERLAY].cycles = false;
@@ -231,7 +247,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 			sm_row ids[SM_ROWS];
 			int k, n = sys_menu_system_rows(u, ids);
 
-			for (k = 0; k < n; k++) out[k] = full[ids[k]];
+			for (k = 0; k < n; k++) { out[k] = full[ids[k]]; out[k].id = MENU_ID(ids[k]); }
 			return n;
 		}
 	}
@@ -264,8 +280,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	                              u->update_dot ? u->update_dot : "On", true };
 	full[PM_SHOWCLOCK].toggle = full[PM_UPDDOT].toggle = true;
 	full[PM_SHOWBATT].cycles = true;
+	/* ChaOS: "off" when it is, rather than "not connected", which read as
+	 * on and looking (2026-11-27) */
 	full[PM_BT]           = (menu_row){ "Bluetooth",
-	                                   u->bt_name ? u->bt_name : "not connected",
+	                                   u->bt_off ? "off"
+	                                   : u->bt_name ? u->bt_name : "not connected",
 	                                   true  };
 	/* Where the system's sound goes - not Diatom's, which is why the label says
 	 * neither "game" nor "emulator": the audiobook and music player will read
@@ -305,6 +324,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * is chosen here on both. */
 	full[PM_CLOCK]        = (menu_row){ "Date & Time", u->clock,  true  };
 	full[PM_SLEEP]        = (menu_row){ "Auto Off",  b->c,      true  };
+	full[PM_STICKS]       = (menu_row){ "Calibrate Sticks", NULL, true, true };
 	/* Both change how the shelf looks and nothing about what is on it. They
 	 * are what is left of that group: Text Size stood here until the band it
 	 * offered turned out to be too narrow to matter - src/ui.c. */
@@ -384,6 +404,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_BATTWARN].hint     = "When the low battery dot shows, and in games";
 	full[PM_UPDDOT].hint       = "A dot on Updates when a new ChaOS is out";
 	full[PM_SLEEP].hint        = "Power off after this long with no buttons pressed";
+	full[PM_STICKS].hint       = "Their middles, their ends, which way is up";
 	full[PM_APPEARANCE].hint   = "Theme, layout, menu color and the shelves";
 	full[PM_SHELVES].hint      = "Which shelves show, their order and their games";
 	full[PM_THEME].hint        = "The look of the cards on the shelf";
@@ -428,7 +449,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		pm_row ids[PM_ROWS];
 		int k, n = sys_menu_tortos_rows(u, ids);
 
-		for (k = 0; k < n; k++) out[k] = full[ids[k]];
+		for (k = 0; k < n; k++) { out[k] = full[ids[k]]; out[k].id = MENU_ID(ids[k]); }
 		return n;
 	}
 }

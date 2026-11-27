@@ -8,7 +8,7 @@
 /* ChaOS: the libraries a port needs that the Brick hasn't got, and ChaOS's
  * pack of them.
  *
- * PortMaster's catalog says which runtimes a port needs (pmcat_runtimes),
+ * PortMaster says which runtimes a port needs (its port.json),
  * but not which system libraries: a port takes for granted the ones the
  * usual firmwares have. Some of those the Brick's root has, ChaOS adds the
  * common ones (tools/build-portlibs.sh), and the rest are in a pack on
@@ -36,6 +36,14 @@ bool libpack_elf(const char *path, char needed[][LIBPACK_NAME], int max, int *n,
  * (or a library it loads) does. Returns how many, writing up to `max`. */
 int libpack_missing(const char *port_dir, const char *const *have_dirs,
                     char out[][LIBPACK_NAME], int max);
+
+/* The same over several folders taken as one: a port's own and the
+ * runtimes its script mounts (PortMaster/libs/.chaos/<name>), so a runtime's
+ * programs are looked at too (Weston's wp_weston needs libevdev, which the
+ * Brick hasn't got: Switchfin, The Brainvore and Pixel Wheels stopped there,
+ * 2026-11-26), and a library one carries counts for the others. */
+int libpack_missing_in(const char *const *roots, const char *const *have_dirs,
+                       char out[][LIBPACK_NAME], int max);
 
 /* A library in the pack's list: its file there, MD5 and size. */
 bool libpack_find(const char *list_json, size_t len, const char *name,

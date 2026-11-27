@@ -7,13 +7,17 @@
 #include "audioout.h"
 #include "db.h"
 #include "device.h"
+#include "fbhold.h"
+#include "portsticks.h"
 #include "platform.h"
 
 #include <dirent.h>
 #include <fcntl.h>
 #ifdef __linux__
+#include <linux/fb.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #endif
 #include <signal.h>
 #include <stdio.h>
@@ -40,6 +44,10 @@ static in_button vol_as[2] = { IN_NONE, IN_NONE };    /* "audiocodec sunxi Audio
 /* TORTOS_INPUT_DEBUG=1 logs raw evdev codes, so one press tells you exactly
  * which device a control arrives on. */
 static int dbg_input;
+static bool dbg_input_env;   /* TORTOS_INPUT_DEBUG or the .input_debug marker */
+
+/* ChaOS: About ChaOS > Logging > Button Presses, on top of the old ways */
+void plat_input_debug(bool on) { dbg_input = on || dbg_input_env; }
 
 #ifdef __linux__
 /* Every button by its key code, as the Pixel 2 reads its own. brick-pad sends
@@ -55,6 +63,8 @@ static const struct { int code; in_button b; } keymap[] = {
 	{ BTN_TL, IN_L1 },            { BTN_TR, IN_R1 },
 	{ BTN_SELECT, IN_SELECT },    { BTN_START, IN_START },
 	{ BTN_MODE, IN_MENU },
+	/* ChaOS: on the Brick Pro these are M1 and M2 (plastron's 0048 patch
+	 * sends them as the Brick's); a player reads F1 and F2 on both */
 	{ BTN_THUMBL, IN_F1 },        { BTN_THUMBR, IN_F2 },
 	{ KEY_VOLUMEDOWN, IN_VOLDN }, { KEY_VOLUMEUP, IN_VOLUP },
 	{ KEY_POWER, IN_POWER },
@@ -110,6 +120,8 @@ void plat_present(void)
 {
 	static bool shown;
 
+	if (plat_frozen) return;   /* ChaOS: power off's logo stays */
+
 	if (!shown) {
 		signal_splash(SIGUSR1);
 #ifdef __linux__
@@ -130,6 +142,61 @@ void plat_present(void)
 	SDL_RenderPresent(ren);
 }
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, NULL); }
+
+#ifdef __linux__
+/* The frame read back into every page of fb0 (fbhold.h). Only a 32-bit
+ * framebuffer the frame's own size, as the Brick's is; anything else (a
+ * desktop build, no fb0) is left alone, and the GPU's own present stands. */
+static void hold_in_fb(const SDL_Surface *s)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	uint8_t *m;
+	int fd, pages;
+
+	if ((fd = open("/dev/fb0", O_RDWR | O_CLOEXEC)) < 0) return;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0 ||
+	    v.bits_per_pixel != 32 || (int)v.xres != s->w || (int)v.yres != s->h ||
+	    !f.line_length || !f.smem_len) {
+		fprintf(stderr, "power: the framebuffer is not the frame's shape; logo left to the GPU\n");
+		close(fd);
+		return;
+	}
+	pages = (int)(f.smem_len / ((size_t)v.yres * f.line_length));
+	m = mmap(NULL, (size_t)pages * v.yres * f.line_length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (m != MAP_FAILED) {
+		if (!fbhold_fill(m, pages, f.line_length, s->pixels, (size_t)s->pitch, s->w, s->h))
+			fprintf(stderr, "power: the logo could not be copied into the framebuffer\n");
+		munmap(m, (size_t)pages * v.yres * f.line_length);
+	}
+	close(fd);
+}
+#endif
+
+void plat_present_hold(void)
+{
+	SDL_Surface *s = NULL;
+#ifdef __linux__
+	int w = 0, h = 0;
+
+	/* Read before the present: what is drawn is the back buffer, and after
+	 * the swap what it holds is undefined */
+	if (SDL_GetRendererOutputSize(ren, &w, &h) == 0 && w > 0 && h > 0 &&
+	    (s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888)) &&
+	    SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) != 0) {
+		SDL_FreeSurface(s);
+		s = NULL;
+	}
+#endif
+	plat_present();
+	plat_present_freeze();
+#ifdef __linux__
+	if (s) {
+		hold_in_fb(s);
+		SDL_FreeSurface(s);
+	}
+#endif
+}
 
 bool plat_video_init(void)
 {
@@ -226,16 +293,33 @@ static void input_scan(void)
 }
 #endif
 
+static bool g_sticks;          /* ChaOS: the Brick Pro's, below */
+#ifdef __linux__
+static const int stick_abs[4];  /* ChaOS: below, with the sticks */
+#endif
+static int g_raw[4];
+static unsigned g_stick_dirs, g_pad_dirs;
+static void sticks_load(void);
+
 bool plat_input_init(void)
 {
 	char marker[512];
 	snprintf(marker, sizeof marker, "%s/.input_debug", P_ROOT);
-	dbg_input = getenv("TORTOS_INPUT_DEBUG") != NULL || access(marker, F_OK) == 0;
+	dbg_input_env = getenv("TORTOS_INPUT_DEBUG") != NULL || access(marker, F_OK) == 0;
+	dbg_input = dbg_input || dbg_input_env;
 #ifdef __linux__
 	if (fd_pad < 0 || fd_keys < 0 || fd_power < 0) input_scan();
 	if (fd_pad < 0)   fprintf(stderr, "input: no gamepad found\n");
 	if (fd_keys < 0)  fprintf(stderr, "input: no volume keys found\n");
 	if (fd_power < 0) fprintf(stderr, "input: no power key found\n");
+	if (fd_pad >= 0 && !g_sticks) {
+		unsigned long abs[NLONGS(ABS_MAX)];
+
+		memset(abs, 0, sizeof abs);
+		ioctl(fd_pad, EVIOCGBIT(EV_ABS, sizeof abs), abs);
+		g_sticks = BIT_IS_SET(abs, ABS_X) && BIT_IS_SET(abs, ABS_RY);
+		if (g_sticks) { fprintf(stderr, "input: two sticks (Brick Pro)\n"); sticks_load(); }
+	}
 #endif
 	return true;
 }
@@ -257,6 +341,16 @@ void plat_input_flush(void)
 		/* ChaOS: a MENU held across this is not a tap on its release */
 		menu_held = menu_chorded = false;
 		vol_as[0] = vol_as[1] = IN_NONE;
+		/* ChaOS: the sticks' moves were thrown away with the rest, so read
+		 * where they are now; a stick let go of in a game would otherwise
+		 * still be held here and scroll a menu by itself (Brick Pro) */
+		g_pad_dirs = g_stick_dirs = 0;
+		if (g_sticks && fd_pad >= 0) {
+			struct input_absinfo ai;
+
+			for (i = 0; i < 4; i++)
+				if (ioctl(fd_pad, EVIOCGABS(stick_abs[i]), &ai) == 0) g_raw[i] = ai.value;
+		}
 	}
 #endif
 }
@@ -274,6 +368,166 @@ void plat_input_settle(in_state *st)
 
 /* The descriptors stay open: they are display-independent. */
 void plat_input_quit(void) { }
+
+/* ---- ChaOS: the Brick Pro's sticks ------------------------------------------
+ *
+ * brick-pad reports them raw (0 to 4095 each way) on the Brick Pro. In the
+ * menus the left stick moves as the d-pad does, pushed past half its way and
+ * let go below a third, so a stick resting near the line doesn't flicker.
+ * Calibrate Sticks (main.c) learns the device's own ends, middles and which
+ * way is which into sticks.cfg; Diatom reads the same file for the games.
+ * Without it each axis is its own, at rest where it was when ChaOS started,
+ * 900 each way. */
+#ifdef __linux__
+static const int stick_abs[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
+#endif
+static int  g_raw[4];
+static plat_stick_cal g_cal[4];
+static unsigned g_stick_dirs;          /* the d-pad directions the left stick holds */
+/* ChaOS: and the ones the d-pad itself holds, so letting go of one doesn't let
+ * go of a direction the other still holds (left, right, up, down) */
+static unsigned g_pad_dirs;
+static const in_button dir_btn[4] = { IN_LEFT, IN_RIGHT, IN_UP, IN_DOWN };
+
+static void sticks_load(void)
+{
+	static const char *const name[4] = { "lx", "ly", "rx", "ry" };
+	char path[512], line[96];
+	FILE *f;
+	int i;
+
+	for (i = 0; i < 4; i++) {
+#ifdef __linux__
+		struct input_absinfo ai;
+
+		if (fd_pad >= 0 && ioctl(fd_pad, EVIOCGABS(stick_abs[i]), &ai) == 0) g_raw[i] = ai.value;
+#endif
+		g_cal[i].idx = i;
+		g_cal[i].mid = g_raw[i];
+		/* ChaOS: a Brick Pro's stick went about 850 either way, so 1700
+		 * left the menus needing it pushed past its end before calibrating */
+		g_cal[i].neg = g_raw[i] - 900;
+		g_cal[i].pos = g_raw[i] + 900;
+	}
+	snprintf(path, sizeof path, "%s/sticks.cfg", P_USERDATA);
+	if (!(f = fopen(path, "r"))) return;
+	while (fgets(line, sizeof line, f)) {
+		char n[8];
+		int idx, neg, mid, pos;
+
+		if (sscanf(line, "%7s %d %d %d %d", n, &idx, &neg, &mid, &pos) != 5) continue;
+		if (idx < 0 || idx > 3 || neg == mid || pos == mid) continue;
+		for (i = 0; i < 4; i++)
+			if (!strcmp(n, name[i])) {
+				g_cal[i].idx = idx; g_cal[i].neg = neg; g_cal[i].mid = mid; g_cal[i].pos = pos;
+			}
+	}
+	fclose(f);
+}
+
+bool plat_sticks(int raw[4])
+{
+	int i;
+
+	for (i = 0; i < 4; i++) raw[i] = g_raw[i];
+	return g_sticks;
+}
+
+void plat_sticks_reload(void) { if (g_sticks) sticks_load(); }
+
+bool plat_sticks_cal(plat_stick_cal out[4])
+{
+	memcpy(out, g_cal, sizeof g_cal);
+	return g_sticks;
+}
+
+/* A direction, -1 to 1 */
+float plat_stick_axis(const plat_stick_cal *c, const int raw[4])
+{
+	float r = (float)raw[c->idx], mid = (float)c->mid, v;
+	bool plus = (r >= mid) == (c->pos >= c->mid);
+	float end = plus ? (float)c->pos : (float)c->neg;
+
+	v = (r - mid) / (end - mid);
+	if (v > 1) v = 1;
+	if (v < 0) v = 0;
+	return plus ? v : -v;
+}
+
+/* ChaOS: the sticks for a port (portsticks.h): the mapping's fields for
+ * SDL, and each axis's range set around its calibrated middle until the port
+ * ends. NULL with no sticks, or on the way back. */
+const char *plat_port_sticks(bool on)
+{
+	static char map[128];
+#ifdef __linux__
+	static struct input_absinfo saved[4];
+	static int was_set[4];
+	int i;
+
+	if (!on) {
+		for (i = 0; i < 4; i++)
+			if (was_set[i] && fd_pad >= 0) ioctl(fd_pad, EVIOCSABS(stick_abs[i]), &saved[i]);
+		memset(was_set, 0, sizeof was_set);
+		return NULL;
+	}
+	if (!g_sticks || fd_pad < 0) return NULL;
+	{
+		unsigned long abs_bits[NLONGS(ABS_MAX)];
+		portsticks_cal cal[4];
+		portsticks_range range[4];
+		int sdl_axis[4], set[4], code, n = 0, r;
+
+		/* SDL's numbering: every axis the device has, in ABS order, the
+		 * hats left out (SDL2's linux joystick, ConfigJoystick) */
+		memset(abs_bits, 0, sizeof abs_bits);
+		ioctl(fd_pad, EVIOCGBIT(EV_ABS, sizeof abs_bits), abs_bits);
+		for (r = 0; r < 4; r++) sdl_axis[r] = -1;
+		for (code = 0; code < ABS_MAX; code++) {
+			if (code == ABS_HAT0X) { code = ABS_HAT3Y; continue; }
+			if (!BIT_IS_SET(abs_bits, code)) continue;
+			for (r = 0; r < 4; r++) if (stick_abs[r] == code) sdl_axis[r] = n;
+			n++;
+		}
+		for (i = 0; i < 4; i++) {
+			cal[i].idx = g_cal[i].idx; cal[i].neg = g_cal[i].neg;
+			cal[i].mid = g_cal[i].mid; cal[i].pos = g_cal[i].pos;
+		}
+		if (!portsticks_build(cal, sdl_axis, map, sizeof map, range, set)) return NULL;
+		for (r = 0; r < 4; r++) {
+			struct input_absinfo ai;
+
+			if (!set[r] || ioctl(fd_pad, EVIOCGABS(stick_abs[r]), &ai) != 0) continue;
+			saved[r] = ai;
+			ai.minimum = range[r].min;
+			ai.maximum = range[r].max;
+			ai.flat = range[r].flat;
+			if (ioctl(fd_pad, EVIOCSABS(stick_abs[r]), &ai) == 0) was_set[r] = 1;
+		}
+		fprintf(stderr, "input: sticks for the port: %s\n", map);
+		return map;
+	}
+#else
+	(void)on;
+	(void)map;
+	return NULL;
+#endif
+}
+
+static void sticks_dpad(in_state *st)
+{
+	float x = plat_stick_axis(&g_cal[0], g_raw), y = plat_stick_axis(&g_cal[1], g_raw);
+	float v[4] = { -x, x, -y, y };
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		bool held = g_stick_dirs & (1u << i), want = held ? v[i] > 0.33f : v[i] > 0.5f;
+
+		if (want == held) continue;
+		g_stick_dirs ^= 1u << i;
+		plat_set_btn(st, dir_btn[i], want || (g_pad_dirs & (1u << i)));
+	}
+}
 
 #ifdef __linux__
 /* ChaOS: brightness is MENU plus the volume keys. So MENU is a modifier, and
@@ -318,6 +572,15 @@ static void key_in(in_state *st, int code, bool down)
 	}
 	for (i = 0; i < sizeof keymap / sizeof keymap[0]; i++)
 		if (keymap[i].code == code) {
+			unsigned k;
+
+			for (k = 0; k < 4; k++)
+				if (keymap[i].b == dir_btn[k]) break;
+			if (k < 4) {   /* a d-pad direction: held while either holds it */
+				if (down) g_pad_dirs |= 1u << k; else g_pad_dirs &= ~(1u << k);
+				plat_set_btn(st, keymap[i].b, down || (g_stick_dirs & (1u << k)));
+				return;
+			}
 			plat_set_btn(st, keymap[i].b, down);
 			return;
 		}
@@ -341,12 +604,20 @@ static void poll_fd(int fd, in_state *st)
 {
 #ifdef __linux__
 	struct input_event ev;
+	size_t i;
+	bool moved = false;
 
 	while (fd >= 0 && read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		if (ev.type == EV_ABS && fd == fd_pad && g_sticks) {
+			for (i = 0; i < 4; i++)
+				if (stick_abs[i] == ev.code) { g_raw[i] = ev.value; moved = true; }
+			continue;
+		}
 		if (ev.type != EV_KEY || ev.value == 2) continue;
 		if (dbg_input) fprintf(stderr, "[in] fd=%d code=%d val=%d\n", fd, ev.code, ev.value);
 		key_in(st, ev.code, ev.value == 1);
 	}
+	if (moved) sticks_dpad(st);
 #else
 	(void)fd; (void)st;
 #endif

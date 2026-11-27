@@ -3,6 +3,7 @@
  * emulator. Nothing in it knows which device it runs on. */
 #include "device.h"
 #include "platform.h"
+#include "perf.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -21,7 +22,56 @@
 static char g_play_map[512];
 static bool g_play_rewind;
 static char g_play_mode[16];     /* Display Mode, Diatom's name: "integer" */
-static char g_play_tz[64];       /* the player's zone, an id such as "America/New_York" */
+static char g_play_tz[64];
+static bool g_corelog;            /* ChaOS: Logging > Emulator Details */
+/* ChaOS: Logging > Performance (perf.h): Diatom read at RUN and at EXIT only,
+ * never during the game */
+static bool      g_perf;
+static perf_snap g_perf_idle0, g_perf_run0;   /* since the last game ended; since RUN */
+static char      g_perf_core[64];
+static pid_t     g_perf_pid;                  /* whose idle0 it is: Diatom restarts */
+
+void plat_resident_set_perf(bool on) { g_perf = on; }
+
+static pid_t diatom_pid(void);   /* below: launch.sh's pid file, checked */
+
+static void perf_at_run(const char *core)
+{
+	perf_snap now;
+	pid_t pid = diatom_pid();
+	const char *b = strrchr(core, '/');
+	int cpu;
+
+	snprintf(g_perf_core, sizeof g_perf_core, "%s", b ? b + 1 : core);
+	if (strstr(g_perf_core, "_libretro.so")) *strstr(g_perf_core, "_libretro.so") = '\0';
+	if (!perf_read(pid, &now)) { fprintf(stderr, "perf: %s: Diatom can't be read\n", g_perf_core); return; }
+	cpu = g_perf_idle0.ok && g_perf_pid == pid ? perf_cpu_pct(&g_perf_idle0, &now) : -1;
+	g_perf_pid = pid;
+	if (cpu >= 0)
+		fprintf(stderr, "perf: Diatom idle: RAM %ld MB, CPU %d%% of one core since the last game\n",
+		        now.rss_kb / 1024, cpu);
+	else
+		fprintf(stderr, "perf: Diatom idle: RAM %ld MB\n", now.rss_kb / 1024);
+	perf_reset_peak(pid);
+	g_perf_run0 = now;
+}
+
+static void perf_at_exit(void)
+{
+	perf_snap now;
+	char gpu[64];
+	int cpu;
+
+	if (!g_perf_run0.ok || !perf_read(diatom_pid(), &now)) return;
+	cpu = perf_cpu_pct(&g_perf_run0, &now);
+	perf_gpu(gpu, sizeof gpu);
+	fprintf(stderr, "perf: %s in game %us: CPU %d%% of one core (%d cores), RAM %ld MB, peak %ld MB, GPU %s\n",
+	        g_perf_core, (now.ms - g_perf_run0.ms) / 1000, cpu, perf_cores(),
+	        now.rss_kb / 1024, now.hwm_kb / 1024, gpu);
+	g_perf_run0.ok = false;
+	g_perf_idle0 = now;
+}
+static int  g_play_stick = -1;    /* ChaOS: Left Stick as D-Pad for the next game, -1 none */       /* the player's zone, an id such as "America/New_York" */
 static char g_play_cheats[1024]; /* the cheats on, as a file for Diatom, or "" */
 
 /* One connection, held across games. Diatom is fine with that - it is the
@@ -273,6 +323,9 @@ void plat_resident_on_battery_empty(bool (*fn)(void)) { d_battery_empty = fn; }
  * to 0 on each re-entry made a running game look like one that never started.
  * The cost was not cosmetic - see the ERROR arm in diatom_wait. */
 static int d_got_running;
+/* ChaOS: why the last game didn't start, from Diatom's ERROR before RUNNING
+ * ("" when it did, or said nothing) */
+static char d_error[160];
 
 bool plat_resident_send(const char *tag, const char *core, const char *rom,
                         const char *resume, const char *exit_state,
@@ -284,6 +337,7 @@ bool plat_resident_send(const char *tag, const char *core, const char *rom,
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
 	d_got_running = 0;
+	d_error[0] = '\0';
 
 	{
 		char *l;
@@ -356,18 +410,20 @@ bool plat_resident_send(const char *tag, const char *core, const char *rom,
 		/* The display goes to Diatom before the game does: it presents its
 		 * first frame as soon as the load is done, and cannot while this
 		 * process holds it. */
+		if (g_perf) perf_at_run(core);
 		device_display_release();
 		/* ChaOS: `mode=`, the console's Display Mode, on the RUN itself so
 		 * the first frame is drawn that way (ChaOS-diatom reads it there) */
 		if (!dsend("RUN\tcore=%s\trom=%s\ttag=%s"
 		           "\tresume=%s\texit_state=%s\tpreview=%s"
-		           "\tconsole=%d\tcheevos=%s%s%s%s%s",
+		           "\tconsole=%d\tcheevos=%s%s%s%s%s%s",
 		           core, rom, tag,
 		           resume ? resume : "", exit_state ? exit_state : "",
 		           preview ? preview : "",
 		           console, cheevos ? cheevos : "",
 		           g_play_mode[0] ? "\tmode=" : "", g_play_mode,
-		           g_play_tz[0] ? "\ttz=" : "", g_play_tz)) {
+		           g_play_tz[0] ? "\ttz=" : "", g_play_tz,
+		           g_corelog ? "\tcorelog=1" : "")) {
 			device_display_take();      /* no game is coming */
 			return false;
 		}
@@ -392,6 +448,9 @@ bool plat_resident_send(const char *tag, const char *core, const char *rom,
 			dsend("SETREWIND\ton=%d", g_play_rewind ? 1 : 0);
 			/* ChaOS: the game's cheats, when any are on */
 			if (g_play_cheats[0]) dsend("SETCHEATS\tpath=%s", g_play_cheats);
+			/* ChaOS: the Brick Pro's Left Stick as D-Pad */
+			if (g_play_stick >= 0) dsend("SETSTICKDPAD\ton=%d", g_play_stick);
+			g_play_stick = -1;
 			g_play_map[0] = '\0';
 			g_play_rewind = false;
 			g_play_cheats[0] = '\0';
@@ -512,6 +571,7 @@ bool plat_resident_line(const char *fmt, ...)
 }
 
 const char *plat_resident_last_preview(void) { return d_preview; }
+const char *plat_resident_error(void) { return d_error; }
 
 /* ChaOS: the panel at the last pause, or "" when Diatom sent none. */
 const char *plat_resident_last_glass(void) { return d_glass; }
@@ -519,6 +579,9 @@ const char *plat_resident_last_glass(void) { return d_glass; }
 static void d_note_level(const char *l);
 static void d_note_audio(const char *l);
 static void d_note_display(const char *l);
+
+void plat_resident_set_stick(int on) { g_play_stick = on; }
+void plat_resident_set_corelog(bool on) { g_corelog = on; }
 
 void plat_resident_set_play(const char *map, bool rewind)
 {
@@ -883,6 +946,7 @@ static int diatom_wait(void)
 				if (strncmp(l, "EXIT\treason=user", 16) != 0)
 					fprintf(stderr, "diatom: %s\n", l);
 				d_apply_levels();
+				if (g_perf) perf_at_exit();
 				return RES_EXIT;
 			}
 			else if (strncmp(l, "ERROR", 5) == 0) {
@@ -900,7 +964,13 @@ static int diatom_wait(void)
 				 * framebuffer - two presenters, which wedges the display
 				 * engine in-kernel, and the supervisor powered the device
 				 * off. */
-				if (!d_got_running) return RES_DEAD;
+				if (!d_got_running) {
+					const char *m = strstr(l, "msg=");
+
+					snprintf(d_error, sizeof d_error, "%s", m ? m + 4 : "it didn't start");
+					d_error[strcspn(d_error, "\t\r\n")] = '\0';
+					return RES_DEAD;
+				}
 			}
 		}
 		if (dsock < 0) return RES_DEAD;            /* EOF mid-game */
@@ -967,6 +1037,10 @@ void plat_resident_end(void)
 	DIR *d = opendir("/proc");
 	struct dirent *e;
 
+	/* ChaOS: any level it reported and wasn't applied yet, applied now, so
+	 * nothing after (a port's volume keys, bt_volume_follow) reads a level of
+	 * an emulator that is gone (2026-11-27) */
+	d_apply_levels();
 	dclose();
 	if (!d) return;
 	/* By its command line rather than /tmp/diatom.pid: launch.sh writes that

@@ -141,6 +141,8 @@ void plat_present(void)
 	static bool shown;
 	Uint8 r, g, b, a;
 
+	if (plat_frozen) return;   /* ChaOS: power off's logo stays */
+
 	SDL_GetRenderDrawColor(ren, &r, &g, &b, &a);
 	if (!shown) {
 		take_from_splash();
@@ -153,6 +155,17 @@ void plat_present(void)
 	}
 	SDL_SetRenderDrawColor(ren, r, g, b, a);
 }
+
+/* ChaOS: power off's last frame, kept (platform.h). The Pixel 2 draws its
+ * panel through one texture of its own, so only the present and freeze. */
+void plat_present_hold(void)
+{
+	plat_present();
+	plat_present_freeze();
+}
+
+/* ChaOS: no sticks on the Pixel 2 (platform.h) */
+const char *plat_port_sticks(bool on) { (void)on; return NULL; }
 
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, screen_tex); }
 
@@ -249,6 +262,10 @@ static int fd_keys = -1;    /* "gpio-keys": volume */
 static int fd_power = -1;   /* "rk805 pwrkey" */
 static int jack_fd = -1;    /* "rk817_int Headphones": the jack switch, for the settings */
 static int dbg_input;
+static bool dbg_input_env;   /* TORTOS_INPUT_DEBUG or the .input_debug marker */
+
+/* ChaOS: About ChaOS > Logging > Button Presses, on top of the old ways */
+void plat_input_debug(bool on) { dbg_input = on || dbg_input_env; }
 static bool l2_down, r2_down;  /* the two together ask for the battery level (below) */
 
 /* Kernel code -> TortOS button, by what is printed on the key. Measured
@@ -305,7 +322,8 @@ bool plat_input_init(void)
 	char marker[512];
 
 	snprintf(marker, sizeof marker, "%s/.input_debug", P_ROOT);
-	dbg_input = getenv("TORTOS_INPUT_DEBUG") != NULL || access(marker, F_OK) == 0;
+	dbg_input_env = getenv("TORTOS_INPUT_DEBUG") != NULL || access(marker, F_OK) == 0;
+	dbg_input = dbg_input || dbg_input_env;
 	if (fd_pad < 0 || fd_keys < 0 || fd_power < 0) input_scan();
 	if (fd_pad < 0)   fprintf(stderr, "input: no gamepad found\n");
 	if (fd_keys < 0)  fprintf(stderr, "input: no volume keys found\n");
@@ -976,6 +994,12 @@ bool plat_brightness_on_volume(void) { return true; }
 
 /* The side lights, and L2+R2 asking gauge for the level (key_event). */
 bool plat_battery_lights(void) { return true; }
+
+/* ChaOS: no sticks */
+bool  plat_sticks(int raw[4]) { raw[0] = raw[1] = raw[2] = raw[3] = 0; return false; }
+bool  plat_sticks_cal(plat_stick_cal out[4]) { memset(out, 0, sizeof *out * 4); return false; }
+void  plat_sticks_reload(void) { }
+float plat_stick_axis(const plat_stick_cal *c, const int raw[4]) { (void)c; (void)raw; return 0; }
 
 /* ---- battery ---- */
 

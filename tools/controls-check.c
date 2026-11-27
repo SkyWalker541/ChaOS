@@ -33,7 +33,7 @@ static void ck(int cond, const char *what)
 static const char *const BUTTONS[] = {
 	"Up/Down", "Left/Right", "A", "B", "X", "Y", "L1/R1", "L2/R2",
 	"MENU", "SELECT", "POWER", "Volume rocker", "MENU+Vol", "F1+F2",
-	"FN+Vol", "FN+both Vol", "L2+R2",
+	"F1 or F2", "M1+M2", "M1 or M2", "FN+Vol", "FN+both Vol", "L2+R2",
 };
 #define NBUTTONS ((int)(sizeof BUTTONS / sizeof BUTTONS[0]))
 
@@ -41,12 +41,17 @@ static const char *const BUTTONS[] = {
  * Pixel 2 (ctl_set_fn_volume): each device's pages name its own, and never
  * the other's. L2+R2 is the Pixel 2's battery level (ctl_set_battery_lights),
  * which the Brick has no lights for. */
-static bool pixel;
+static bool pixel, pro;
 static int other_devices(const char *b)
 {
+	/* ChaOS: the Brick Pro's front keys are M1 and M2 to the code (plastron's
+	 * 0048 patch sends them as the Brick's F1 and F2), but a player has the
+	 * same two buttons on both and reads F1 and F2 on both */
+	if (!strncmp(b, "M1", 2)) return 1;
 	/* ChaOS: the Brick's brightness is MENU+Vol now; F1 and F2 are rewind
 	 * and fast forward, on a console's own page */
-	return pixel ? !strcmp(b, "MENU+Vol") || !strcmp(b, "F1+F2")
+	return pixel ? !strcmp(b, "MENU+Vol") || !strncmp(b, "F1", 2) ||
+	               !strncmp(b, "M1", 2)
 	             : !strcmp(b, "FN+Vol") || !strcmp(b, "FN+both Vol") ||
 	               !strcmp(b, "L2+R2");
 }
@@ -336,21 +341,47 @@ static void pagers_and_consoles(void)
 	   !strcmp(ctl_console_short("SFC", "SNES"), "SNES"), "short names in headings");
 }
 
+/* A console's own page says F1 and F2 on every device that has them, the
+ * Brick Pro too: added 2026-11-25, when the Pro's pages briefly said M1 and
+ * M2, the name only the code uses. */
+static void game_keys_by_device(void)
+{
+	ctl_console cc;
+	menu_row r[CTL_MAX_ROWS];
+	int n, i, f = 0, m = 0;
+
+	memset(&cc, 0, sizeof cc);
+	cc.rewind = true;
+	printf("rewind and fast forward say F1 and F2\n");
+	for (int pg = 0; pg < ctl_console_pages(&cc); pg++) {
+		n = ctl_console_rows(&cc, pg, r);
+		for (i = 0; i < n; i++) {
+			if (!r[i].label || ROW_IS_NOTE(r[i])) continue;
+			if (!strcmp(r[i].label, "F1") || !strcmp(r[i].label, "F2")) f++;
+			if (!strncmp(r[i].label, "M1", 2) || !strncmp(r[i].label, "M2", 2)) m++;
+		}
+	}
+	ck(f == 2 && m == 0, "a console's page says F1 and F2");
+}
+
 int main(void)
 {
 	printf("controls: what MENU > Controls says\n");
 	pagers_and_consoles();
 	pages_are_named();
 	direction_changes_the_shelf();
-	for (int d = 0; d < 2; d++) {
+	for (int d = 0; d < 3; d++) {
 		pixel = d == 1;
+		pro = d == 2;
 		ctl_set_fn_volume(pixel);
 		ctl_set_battery_lights(pixel);
-		printf("on the %s:\n", pixel ? "Pixel 2" : "Brick");
+		printf("on the %s:\n", pixel ? "Pixel 2" : pro ? "Brick Pro" : "Brick");
 		every_button_somewhere();
 		no_page_repeats();
 		rows_fit();
 	}
+
+	game_keys_by_device();
 
 	if (fails) {
 		printf("\n%d failure%s\n", fails, fails == 1 ? "" : "s");

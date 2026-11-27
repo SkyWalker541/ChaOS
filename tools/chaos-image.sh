@@ -79,19 +79,24 @@ install -m 755 "$ELF" "$C/TortOS/tortos.elf"
 grep -q '::restart:/usr/sbin/tortos-update' "$W/root/etc/inittab" || { echo "inittab has changed: check the updater" >&2; exit 1; }
 install -m 755 "$UPDATER" "$W/root/usr/sbin/tortos-update"
 install -m 755 "$DIATOM" "$C/TortOS/diatom"
+# Muse's player: ChaOS's build (tools/build-muse.sh) in place of TortOS's,
+# from 2.7.9 on; its source is src/muse/
+[ -f "$C/TortOS/muse" ] || { echo "no muse in this image's card folder" >&2; exit 1; }
+install -m 755 "$ROOT/dist/brick/muse" "$C/TortOS/muse"
 
 # ChaOS's plastron (github.com/SkyWalker541/plastron, Eric Reinsmidt's with
 # ChaOS's changes for the Brick Pro: dist/brick/plastron/README.md): its boot
 # loader, which tells the Brick Pro from the Brick and sets up the Pro's DRAM;
 # its boot script, which loads the Pro's device tree on a Pro; that tree; and
-# the button driver, which reads the Pro's L3, R3 and sticks. TortOS's kernel,
-# its brick.dtb and every other module stay as they are: a Brick boots what it
-# did. The boot partition is FAT, written with mtools; the boot loader goes
+# the button driver, which reads the Pro's L3, R3 and sticks; and the Pro's
+# own kernel, ImagePro.lz4, TortOS's with the Pro's panel added, which only a
+# Pro boots. TortOS's kernel, its brick.dtb and every other module stay as they
+# are: a Brick boots what it did. The boot partition is FAT, written with mtools; the boot loader goes
 # 128 KiB into the card, ahead of the partitions.
 # Only where PLASTRON_REV says this release carries them (from 2.6.0)
 if [ -f "$ROOT/PLASTRON_REV" ]; then
 	P=$ROOT/dist/brick/plastron
-	for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko; do
+	for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4; do
 		[ -f "$P/$f" ] || { echo "no $f in dist/brick/plastron" >&2; exit 1; }
 	done
 	[ -f "$W/root/usr/lib/brick/brick-pad.ko" ] || { echo "no brick-pad.ko in the root: check plastron" >&2; exit 1; }
@@ -109,7 +114,7 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	BOOT_AT=$(($1 * 512))
 	[ "$BOOT_AT" -gt 0 ] || { echo "no boot partition in $IN" >&2; exit 1; }
 	mdir -i "$W/card.img@@$BOOT_AT" ::/brick.dtb > /dev/null || { echo "no brick.dtb on the boot partition" >&2; exit 1; }
-	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brickpro.dtb" ::/
+	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brickpro.dtb" "$P/ImagePro.lz4" ::/
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
 fi
@@ -149,12 +154,35 @@ grep -q '^NAME=' "$OSR" || { echo "no os-release to name ChaOS in" >&2; exit 1; 
 grep -q '^OS_NAME=' "$OSR" || echo 'OS_NAME=ChaOS' >> "$OSR"
 mkdir -p "$C/TortOS/ports"
 install -m 755 "$ROOT/res/ports/run.sh" "$C/TortOS/ports/run.sh"
+install -m 644 "$ROOT/res/ports/sound.sh" "$C/TortOS/ports/sound.sh"   # where a port's sound goes, sourced by run.sh
 install -m 644 "$ROOT/res/ports/mod_ChaOS.txt" "$C/TortOS/ports/mod_ChaOS.txt"
+install -m 644 "$ROOT/res/ports/libgl_ChaOS.txt" "$C/TortOS/ports/libgl_ChaOS.txt"
+install -D -m 755 "$ROOT/dist/brick/libchaos-alsafix.so" "$C/TortOS/ports/lib/libchaos-alsafix.so"
 mkdir -p "$C/TortOS/ports/bin"
 install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/res/ports/bin/mount" "$C/TortOS/ports/bin/"
 # unsquashfs, for runtimes the kernel can't mount (res/ports/bin/mount,
 # tools/build-unsquashfs.sh)
 install -m 755 "$ROOT/dist/brick/unsquashfs" "$C/TortOS/ports/bin/unsquashfs"
+# PortMaster's own app: ChaOS's hooks for it, and the Python it runs on
+# (tools/build-python.sh), unpacked by run.sh --portmaster on first use
+# python3 for ports, at the end of their PATH (res/ports/pybin/python3)
+mkdir -p "$C/TortOS/ports/pybin"
+install -m 755 "$ROOT/res/ports/pybin/python3" "$C/TortOS/ports/pybin/python3"
+# libudev-zero, for Weston's libinput: the Brick has no udev (tools/build-libudev.sh)
+mkdir -p "$C/TortOS/ports/lib"
+install -m 755 "$ROOT/dist/brick/libudev.so.1" "$C/TortOS/ports/lib/libudev.so.1"
+install -m 644 "$ROOT/dist/brick/libudev-LICENSE.txt" "$C/TortOS/ports/lib/libudev-LICENSE.txt"
+# and zip, which BusyBox hasn't (tools/build-zip.sh)
+install -m 755 "$ROOT/dist/brick/zip" "$C/TortOS/ports/pybin/zip"
+install -m 644 "$ROOT/dist/brick/zip-LICENSE.txt" "$C/TortOS/ports/pybin/zip-LICENSE.txt"
+mkdir -p "$C/TortOS/ports/chaos" "$C/TortOS/ports/python"
+install -m 644 "$ROOT/res/ports/chaos/launch_hooks.txt" "$C/TortOS/ports/chaos/launch_hooks.txt"
+# and its look: PortMaster's theme in ChaOS's colors (res/ports/chaos_theme)
+mkdir -p "$C/TortOS/ports/chaos_theme"
+install -m 644 "$ROOT"/res/ports/chaos_theme/* "$C/TortOS/ports/chaos_theme/"
+# the Ports shelf's PortMaster card (tools/genportmaster.py)
+install -m 644 "$ROOT/res/ports/portmaster.png" "$C/TortOS/ports/portmaster.png"
+install -m 644 "$ROOT/dist/brick/chaos-python.squashfs" "$C/TortOS/ports/python/chaos-python.squashfs"
 # ChaOS: PICO-8 (src/pico8.h), the player's own copy: what runs it, the
 # curl-backed wget its Splore downloads with, and the read-me the launcher
 # puts in the card's PICO-8 folder. ChaOS carries none of PICO-8 itself.
@@ -185,7 +213,7 @@ for set in classic fancy; do
 done
 # One ROM folder per console, with the .media folder box art goes in, as
 # mk/payload.sh makes them: TortOS's image has only TortOS's consoles, so
-# without this a fresh card had no PlayStation or PICO-8 folder (2.7.2 and before).
+# without this a fresh card had no PlayStation folder (seen on 2.7.3-test2).
 # Read from systems.cfg (awk, not sed: folder names contain spaces).
 awk -F'|' '$1=="sys"{gsub(/^[ \t]+|[ \t]+$/,"",$3); print $3}' "$ROOT/config/systems.cfg" |
 while IFS= read -r folder; do
@@ -213,6 +241,8 @@ for p in "ogg COPYING" "vorbis COPYING" "flac COPYING.Xiph" "flac COPYING.GPL" "
 done
 # GCEM, inside FluidSynth
 tar -xJOf "$ROOT/dist/brick/portlibs-source.tar.xz" "portlibs-source/fluidsynth/gcem/LICENSE" > "$C/Licenses/ports/fluidsynth-gcem-LICENSE.txt"
+# PortMaster's Python (tools/build-python.sh): CPython's license
+install -m 644 "$ROOT/res/ports/python/LICENSE.Python.txt" "$C/Licenses/ports/python-LICENSE.txt"
 chmod 644 "$C/Licenses/ports/"*
 rm -rf "$C/TortOS/overlays"
 cp -R "$ROOT/res/overlays" "$C/TortOS/overlays"
@@ -256,7 +286,7 @@ EOF
 SEED=$((va * 1000000 + vb * 1000 + ${vc:-0}))
 SV=$NUM
 if [ "$NUM" != "$V" ]; then
-	case "$V" in *-test[0-9]*) ;; *) echo "CHAOS_VERSION $V: a test build is N.N.N-testN" >&2; exit 1 ;; esac
+	case "$V" in *-test|*-test[0-9]*) ;; *) echo "CHAOS_VERSION $V: a test build is N.N.N-test" >&2; exit 1 ;; esac
 	SEED=$((SEED - 1))
 	SV=$((SEED / 1000000)).$((SEED / 1000 % 1000)).$((SEED % 1000))
 fi
@@ -318,6 +348,20 @@ L=$C/ChaOS/launch.sh
 grep -q '^LOG=$LOGS_PATH/tortos.log$' "$L" || { echo "launch.sh has changed: check its log" >&2; exit 1; }
 sed -i 's|^LOG=$LOGS_PATH/tortos.log$|for f in "$LOGS_PATH"/tortos.log*; do [ -f "$f" ] \&\& mv -f "$f" "$LOGS_PATH/chaos.log${f#"$LOGS_PATH"/tortos.log}"; done\nLOG=$LOGS_PATH/chaos.log|; s|this one and tortos.log.1 to .9|this one and chaos.log.1 to .9|' "$L"
 grep -q '^LOG=$LOGS_PATH/chaos.log$' "$L" || { echo "launch.sh: the log did not take its name" >&2; exit 1; }
+# Diatom in the card's zone from its start (the launcher keeps it in
+# .userdata/<device>/zone, src/main.c zone_set): launch.sh starts it before
+# the launcher, and its log lines were in UTC, hours off the launcher's
+grep -q '^	"$TORTOS_DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" \\$' "$L" || { echo "launch.sh has changed: check how it starts Diatom" >&2; exit 1; }
+sed -i 's|^	"$TORTOS_DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" \\$|	z=""; [ -r "$USERDATA_PATH/zone" ] \&\& read -r z < "$USERDATA_PATH/zone"\n	${z:+env TZ="$z"} "$TORTOS_DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" \\|' "$L"
+grep -q 'env TZ="$z"} "$TORTOS_DIR/diatom"' "$L" || { echo "launch.sh: Diatom's zone did not go in" >&2; exit 1; }
+# Bluetooth's reconnect loop as a script of its own, cut out of launch.sh
+# (tools/chaos-btloop.sh), which bt_on runs in the loop's place and the
+# launcher runs when the menu turns Bluetooth on: without it a headset
+# connected then never got the sound (2026-11-27)
+sh "$ROOT/tools/chaos-btloop.sh" "$L" "$C/ChaOS/bt-reconnect.sh"
+[ "$(grep -c '^	bt_reconnect$' "$L")" = 1 ] || { echo "launch.sh has changed: check how bt_on starts the loop" >&2; exit 1; }
+sed -i 's|^	bt_reconnect$|	"$TORTOS_DIR/bt-reconnect.sh"|' "$L"
+grep -q '^	"$TORTOS_DIR/bt-reconnect.sh"$' "$L" || { echo "launch.sh: the loop did not go in" >&2; exit 1; }
 [ "$(tail -n 1 "$L")" = "poweroff" ] || { echo "launch.sh has changed: check how it ends" >&2; exit 1; }
 sed -i '$d' "$L"
 cat >> "$L" <<'EOF2'
