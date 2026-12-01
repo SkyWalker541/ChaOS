@@ -1,8 +1,13 @@
 # Where ChaOS stands
 
 Read this, CLAUDE.md, and the newest entries of the engineering log before
-starting. Update it before ending a session, in place: it says what is true
-now, not a history (the log keeps that).
+starting. The log is on the maintainer's computer only (CLAUDE.md, "Reports
+and the engineering log"): when this session can't reach it - the computer
+not linked - ask the maintainer to link it or attach the log before work it
+bears on, and don't start that work from this file alone.
+
+Bring this file up to date before ending a session, in place: it says what
+is true now, not a history (the log keeps that).
 
 *Updated 2026-12-01.*
 
