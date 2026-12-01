@@ -17055,7 +17055,8 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
  * ports. What is left here is what ChaOS does around it: fetching and
  * unpacking the runtimes a port runs on and the libraries it needs before it
  * starts, its picture as box art, and the panels those use. ChaOS's own
- * screens for the catalog (src/pmcat.h) went in the 2.7.9 cleanup. */
+ * screens for the catalog went in the 2.7.9 cleanup, and their catalog
+ * reader (pmcat.c) in 2.8.0, nothing having called it since. */
 
 static void rescan_all(app *a);    /* with scan_all, below */
 
