@@ -1,0 +1,61 @@
+# Screenshots of ChaOS's screens, from the native build on a stage made from
+# the repository alone (tools/mkstage.sh), as the run's artifact: what a
+# change looks like, without a developer's machine taking them.
+#
+# By default the screens in tools/shots.list; started by hand, the "shots"
+# input takes others in the same form ("name --flags; name --flags").
+# Nothing here ships.
+name: screenshots
+
+on:
+  push:
+    branches: ['wip/**']
+  workflow_dispatch:
+    inputs:
+      shots:
+        description: 'Instead of tools/shots.list: "name --flags; name --flags"'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config \
+            libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsqlite3-dev zlib1g-dev
+      - name: Build
+        run: make native CHAOS_VERSION="$(tr -d ' \n' < CHAOS_VERSION)"
+      - name: Screenshots
+        env:
+          SHOTS: ${{ github.event.inputs.shots }}
+        run: |
+          sh tools/mkstage.sh "$RUNNER_TEMP/stage"
+          if [ -n "$SHOTS" ]; then printf '%s\n' "$SHOTS" | tr ';' '\n' > "$RUNNER_TEMP/list"
+          else cp tools/shots.list "$RUNNER_TEMP/list"; fi
+          set -f    # no globbing in the flags
+          fails=0
+          while read -r name flags; do
+            case "$name" in ''|'#'*) continue ;; esac
+            case "$name" in *[!A-Za-z0-9_-]*) echo "skipped a name that isn't a plain file name"; continue ;; esac
+            # the flags as words, never run by a shell
+            if sh tools/shot.sh "$RUNNER_TEMP/stage" "shots/$name.png" $flags > "shots-$name.log" 2>&1; then
+              echo "- $name" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $name: **failed** ($(tail -1 "shots-$name.log"))" >> "$GITHUB_STEP_SUMMARY"
+              fails=$((fails + 1))
+            fi
+          done < "$RUNNER_TEMP/list"
+          [ "$fails" = 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots/
+          retention-days: 14
