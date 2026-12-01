@@ -157,7 +157,9 @@ to be tested.
 
 - **Start** by reading `STATE.md` (chaos repository: where all three stand,
   what is staged, what is in progress) and the engineering log's newest
-  entries; **end** by bringing `STATE.md` up to date. A new chat for each
+  entries; **end** by bringing `STATE.md` up to date. When the log can't
+  be reached (the maintainer's computer not linked), ask for it - linked,
+  or the file attached - before work it bears on. A new chat for each
   task, starting from those, costs far less than one long chat.
 - **Work branches** `wip/<name>` can be pushed without asking: they never
   release. GitHub runs every check on them (`checks.yml`), builds the Brick
