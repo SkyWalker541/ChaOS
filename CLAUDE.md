@@ -153,6 +153,22 @@ to be tested.
 - Full `make check`; build `dist/brick/tortos.elf` clean for the new version.
 - Release notes in the release commit's body, plain and short.
 
+## Sessions and work branches
+
+- **Start** by reading `STATE.md` (chaos repository: where all three stand,
+  what is staged, what is in progress) and the engineering log's newest
+  entries; **end** by bringing `STATE.md` up to date. A new chat for each
+  task, starting from those, costs far less than one long chat.
+- **Work branches** `wip/<name>` can be pushed without asking: they never
+  release. GitHub runs every check on them (`checks.yml`), builds the Brick
+  launcher (`brick-build.yml`, its artifact is what gets committed as
+  `dist/brick/tortos.elf`) and takes screenshots (`shots.yml`). Run locally
+  only the checks for what changed; leave the full suite to GitHub.
+- A card's logs: `tools/logsummary.sh` first, the full logs only where it
+  points.
+- Separate reviewers (step 5) for update, boot, saves, settings and shared
+  code, one per batch of changes rather than one per change.
+
 ## Reports and the engineering log
 
 For each significant change, a short report in chat: what changed and why;
