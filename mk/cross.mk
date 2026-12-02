@@ -15,7 +15,10 @@ CC ?= aarch64-linux-gnu-gcc
 VERSION ?= $(shell sed -n 's/^VERSION ?= //p' Makefile)
 CHAOS_VERSION ?= $(shell cat CHAOS_VERSION 2>/dev/null || echo 0.0)
 CFLAGS := -DTORTOS_VERSION='"$(VERSION)"' -DCHAOS_VERSION='"$(CHAOS_VERSION)"' -O2 -mcpu=cortex-a53 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -std=gnu11 \
-          -I$(SYSROOT)/usr/include/SDL2 -D_GNU_SOURCE
+          -I$(SYSROOT)/usr/include/SDL2 -I$(SYSROOT)/usr/include -D_GNU_SOURCE
+# SYSROOT's own headers (ALSA, SQLite, zlib) ahead of the build machine's: the
+# compiler also searches the machine's /usr/include, which held a build
+# machine's x86 ALSA and SQLite headers and nothing on GitHub's (2026-12-01)
 # No undefined symbols allowed, in this code or in the libraries it links:
 # SYSROOT has SDL and everything SDL needs, so the link checks that TortOS uses
 # no function the system's libraries lack, and that those libraries resolve.
