@@ -1030,7 +1030,9 @@ int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *
 		jstr(e, "updated_at", when, sizeof when);
 		st->updated = iso_time(when);
 		st->size = jint(e, "file_size_bytes");
-		if (st->id && st->file_name[0]) k++;
+		/* the name becomes a file beside the game's states: a plain one
+		 * only, never a folder or a way out of it */
+		if (st->id && romm_name_ok(st->file_name)) k++;
 	}
 	free(buf);
 	return k;

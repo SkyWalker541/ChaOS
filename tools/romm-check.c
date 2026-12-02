@@ -363,6 +363,12 @@ int main(void)
 		if ((f = fopen(sp, "r"))) { if (!fgets(got, sizeof got, f)) got[0] = 0; fclose(f); }
 		CHECK(!strcmp(got, "NEWER-STATE"), "replaced, not added: %s", got);
 		CHECK(romm_states(&c, 2, st, 8, why, sizeof why) == 2, "still two");
+		/* A state's name becomes a file in Saves/States/<console>: one
+		 * naming a folder, or up out of it, was downloaded there as named
+		 * (found 2026-12-02). Only plain names are listed. */
+		n = romm_states(&c, 3, st, 8, why, sizeof why);
+		CHECK(n == 1 && !strcmp(st[0].file_name, "Pac-Man.gb.1.state"),
+		      "a state named out of its folder isn't listed: %d", n);
 	}
 	{
 		net_req q;
