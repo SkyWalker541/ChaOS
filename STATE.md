@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-01.*
+*Updated 2026-12-02.*
 
 ## Released
 
@@ -54,6 +54,41 @@ Waiting on the Brick Pro: map its L3/R3 for ports (probably SDL b17/b18,
 `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`). Still on the list: Muse Shuffle All; the
 Game + Muse Screen Lock investigation.
+
+## Open: sound leaves the headset (reported 2026-12-01)
+
+On test6, with a Bluetooth headset, the sound goes back to the speaker when
+switching between Muse, games and ports. Not yet diagnosed: the maintainer
+is bringing the card's logs (chaos.log's "audio:" lines show each route
+change). Suspects: the brief drop in the headset's stream as it changes
+hands (one client at a time), or a program opening it before the last let
+go. Fix this before the next Pre-Release.
+
+## Upstream TortOS 2.3.0 (released 2026-12-01), looked at 2026-12-02
+
+- **Base 2.3.0:** a test image of ChaOS on it built as far as two of
+  tools/chaos-image.sh's patches: the TORTOS-to-ChaOS card rename (datapart
+  now mounts the games partition early, in rootswitch; `repair $games`
+  moved and is skipped then) and the reconnect loop (replaced upstream). The
+  rest applied. Before shipping: check the Pre-Release's Brick Pro boot
+  files (our plastron build) against 2.3.0's rebuilt system and modules.
+  Its own Pre-Release, full update testing.
+- **Bluetooth:** take Eric's fix (ead491b: launch.sh's bt_loop sleeps on a
+  pipe, the launcher's bt_loop_wake) in place of ours (tools/chaos-btloop.sh,
+  bt_loop_start/stop) with the base; ports' and games' headset routing reads
+  the same /tmp/tortos_btsink and needs nothing.
+- **Cherry-picked cleanly onto `next` in a trial:** 28883a5, dadf695,
+  6209854, 13d6809, 7ade040 (upstream's 2.3.0 commits; book covers whole,
+  Lore's parchment, refused uploads say why, shared track-name starts, "Open
+  in a web browser"). The systems limit (db7390c) and the faster boot
+  (f497fb9) need small manual ports.
+- **Lore and read-along books:** the core commit (2453031) conflicts with
+  ChaOS's menus and Muse, and START opens Lore upstream (ChaOS's controls
+  differ: the maintainer decides). A port by hand, its own Pre-Release.
+- Proposed order: the headset bug; next Pre-Release (the work below plus the
+  clean upstream fixes and the systems limit); then base 2.3.0 with his
+  Bluetooth fix and USB-C headphones; then Lore if wanted. Public 2.8.0 can
+  go first on the current base.
 
 ## How work goes now
 
