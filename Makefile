@@ -20,7 +20,7 @@ all: check
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-ss \
-         check-muselib check-musequeue check-museart check-controls check-logpack \
+         check-muselib check-musesink check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
          check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-menu-keys check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-hwtest
 
@@ -603,6 +603,21 @@ build-native/bt-check: tools/bt-check.c src/bt.c src/bt.h src/bt_menu.c src/bt_m
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/bt-check.c src/bt.c src/bt_menu.c
+
+# Muse taking the Bluetooth headset back from Diatom, through src/muse/muse.c
+# itself with a fake sound device: 2.8.0-test6 put Muse on the speaker every
+# time it came back from a game or a port (tools/musesink-check.c).
+check-musesink: build-native/musesink-check
+	@./build-native/musesink-check
+
+build-native/musesink-check: tools/musesink-check.c src/muse/muse.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
+	      -D_GNU_SOURCE -O1 -g -c -o build-native/musesink-muse.o src/muse/muse.c \
+	      -Dmain=muse_main '-DSOCK_PATH=muse_sock_path' \
+	      -include tools/musesink-check.h
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/musesink-check.c \
+	      build-native/musesink-muse.o -lpthread
 
 # Muse's view of the Music folder: the two shapes it reads, the litter a Mac
 # leaves beside every track, and where an album's cover is kept.

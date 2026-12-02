@@ -32,7 +32,8 @@ is true now, not a history (the log keeps that).
 
 ## In progress: branch `next` (from test6), for the next Pre-Release
 
-Done and committed: pmcat.c removed (unused since 2.7.9).
+Done and committed: pmcat.c removed (unused since 2.7.9); Muse keeps the
+headset after a game or a port (below).
 
 To do, asked for 2026-11-27:
 
@@ -55,14 +56,23 @@ Waiting on the Brick Pro: map its L3/R3 for ports (probably SDL b17/b18,
 (`docs/brick-pro-test-plan.md`). Still on the list: Muse Shuffle All; the
 Game + Muse Screen Lock investigation.
 
-## Open: sound leaves the headset (reported 2026-12-01)
+## Sound leaving the headset (reported 2026-12-01): fixed on `next`
 
-On test6, with a Bluetooth headset, the sound goes back to the speaker when
-switching between Muse, games and ports. Not yet diagnosed: the maintainer
-is bringing the card's logs (chaos.log's "audio:" lines show each route
-change). Suspects: the brief drop in the headset's stream as it changes
-hands (one client at a time), or a program opening it before the last let
-go. Fix this before the next Pre-Release.
+Diagnosed from the card's chaos.log (2026-12-02): every time the headset
+came back to Muse from a game or a port, Muse logged "set params on bt_...:
+Device or resource busy; falling back to default", ~200 ms before Diatom
+let go. Muse waits up to a second for a busy headset, but only for a SINK
+that arrives while it plays; since 2.8.0 it closes the device when paused,
+so the launcher's SINK came while paused and the RESUME right after opened
+the headset once. Fixed in src/muse/muse.c (`open_handed`, used by both
+opens); `make check-musesink` builds muse.c with a fake device and fails
+without the fix. dist/brick/muse rebuilt (tools/build-muse.sh; the
+unchanged source rebuilt byte-identical first).
+
+Still to do: the separate reviewer (with the rest of the next batch); the
+maintainer's repro on a Brick (Muse -> game -> in-game menu -> Muse, and
+Muse -> port -> Muse, with a headset), chaos.log showing "muse: sink bt_..
+after N tries"; the engineering log entry.
 
 ## Upstream TortOS 2.3.0 (released 2026-12-01), looked at 2026-12-02
 
