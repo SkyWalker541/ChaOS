@@ -103,13 +103,33 @@ go. Fix this before the next Pre-Release.
   Bluetooth fix and USB-C headphones; then Lore if wanted. Public 2.8.0 can
   go first on the current base.
 
+## For a new session
+
+- Attach all three repositories (chaos, chaos-diatom, chaos-installer) and
+  link the maintainer's computer: the engineering log is there, and the
+  card when it is mounted.
+- Work in progress is on GitHub, not only in a container: `wip/next` (the
+  next Pre-Release's work) and `wip/pub-2.8.0` (Public 2.8.0, staged). Start
+  from those branches, never from a local copy that may be stale.
+- **The website:** live from `main`'s `web/`. The 2.8.0 site changes are on
+  `wip/pub-2.8.0` only, and go live when Public 2.8.0 is published (pages.yml
+  then). A website-only fix in between goes to `main` and deploys at once,
+  unless a Public draft is waiting (pages.yml holds then).
+- Muse (`dist/brick/muse`) is built with `tools/build-muse.sh`, which needs
+  the TortOS base image's root (download `TortOS-v<base>-brick.img.xz` from
+  Eric's releases and take the `plastron-root` partition, as chaos-image.sh
+  does). Diatom's Brick build is plastron's.
+- Only one session on a task at a time: two sessions on the same repository
+  at once committed over each other here (2026-11-27).
+
 ## How work goes now
 
 - **Work branches:** push to `wip/<name>` freely; they never release.
   GitHub then runs every check (`checks.yml`), builds the Brick launcher
-  (`brick-build.yml`: download its artifact and commit it as
-  `dist/brick/tortos.elf`; its summary says whether the committed one is
-  that source's) and takes screenshots (`shots.yml`, `tools/shots.list`; by
+  (`brick-build.yml`: its summary says whether the committed
+  `dist/brick/tortos.elf` is that source's build; a Claude session can't
+  download artifacts through its proxy, so it builds locally from
+  tools/fixtures/brick-sysroot and GitHub confirms the match) and takes screenshots (`shots.yml`, `tools/shots.list`; by
   hand with other screens). Locally, run only the checks for what changed.
 - `testing` and `main` only with the maintainer's word, as CLAUDE.md says.
 - **Releases are drafts** (from 2026-12-02): a version pushed builds its

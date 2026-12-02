@@ -169,8 +169,11 @@ to be tested.
   task, starting from those, costs far less than one long chat.
 - **Work branches** `wip/<name>` can be pushed without asking: they never
   release. GitHub runs every check on them (`checks.yml`), builds the Brick
-  launcher (`brick-build.yml`, its artifact is what gets committed as
-  `dist/brick/tortos.elf`) and takes screenshots (`shots.yml`). Run locally
+  launcher (`brick-build.yml`: its summary says whether the committed
+  `dist/brick/tortos.elf` is that source's build, byte for byte; a Claude
+  session can't download the artifact through its proxy, so it builds the
+  launcher itself with the same sysroot and commits that) and takes
+  screenshots (`shots.yml`, for the maintainer to look at on GitHub). Run locally
   only the checks for what changed; leave the full suite to GitHub.
 - A card's logs: `tools/logsummary.sh` first, the full logs only where it
   points.
