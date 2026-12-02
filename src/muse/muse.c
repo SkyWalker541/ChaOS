@@ -58,7 +58,9 @@
 #include "pcm.h"
 #include "tags.h"
 
+#ifndef SOCK_PATH                      /* tools/musesink-check.c sets its own */
 #define SOCK_PATH "/tmp/muse.sock"
+#endif
 #define PATH_MAX_ 1024
 #define CHUNK     1024                   /* frames per write: ~21 ms */
 
@@ -202,6 +204,35 @@ static void fail(const char *why)
 	wake();
 }
 
+/* Open `dev` for a handover: tried for up to a second when it is busy,
+ * because a headset is handed over rather than shared. bluealsa 3.1 gives an
+ * A2DP PCM to one client at a time - measured 2026-09-25, a second open fails
+ * in hw_params - so Muse can only have it once Diatom has let go, and the
+ * launcher tells Diatom first but cannot see when it has. `default` is dmix
+ * and always opens, so it is tried once. Called with the lock held; unlocked
+ * while it waits, so the socket thread can still take commands and answer
+ * STATUS. Commands are handled on this thread, so nothing they change moves
+ * under it. Says how many tries it took in *tries. */
+static bool open_handed(const char *dev, int *tries)
+{
+	int most = strcmp(dev, "default") ? 10 : 1, i;
+
+	for (i = 0; i < most; i++) {
+		if (pcm_open(dev)) { *tries = i + 1; return true; }
+		/* Only busy is worth a wait - Diatom letting go. Anything else
+		 * fails the same way ten times: a rate the device would not take
+		 * spent the whole second before falling back, 2026-09-25. */
+		if (!pcm_busy()) break;
+		if (i + 1 < most) {
+			pthread_mutex_unlock(&S.mu);
+			usleep(100000);
+			pthread_mutex_lock(&S.mu);
+		}
+	}
+	*tries = i + 1;
+	return false;
+}
+
 /* Open S.path at `at`, replacing whatever is open. Called with the lock held;
  * opening is a few milliseconds and nothing else is waiting on it. */
 static int reopen(double at)
@@ -292,14 +323,9 @@ static void handle(const qcmd *q)
 		reopen(S.heard);
 		break;
 	case C_SINK: {
-		/* Tried for up to a second before falling back, because a headset
-		 * is handed over rather than shared. bluealsa 3.1 gives an A2DP PCM
-		 * to one client at a time - measured 2026-09-25, a second open fails
-		 * in hw_params - so Muse can only have it once Diatom has let go,
-		 * and the launcher tells Diatom first but cannot see when it has.
-		 * `default` is dmix and always opens, so it is tried once. */
-		int tries = strcmp(q->dev, "default") ? 10 : 1, i;
+		/* Tried for up to a second before falling back: see open_handed. */
 		struct timespec t0, t1;
+		int tries;
 
 		/* Not playing: the device is closed (player), so only where it is
 		 * to be is kept, and it is opened there when something plays */
@@ -321,31 +347,17 @@ static void handle(const qcmd *q)
 		}
 		clock_gettime(CLOCK_MONOTONIC, &t0);
 		snprintf(g_dev, sizeof g_dev, "%s", q->dev);
-		for (i = 0; i < tries; i++) {
-			if (pcm_open(g_dev)) break;
-			/* Only busy is worth a wait - Diatom letting go. Anything else
-			 * fails the same way ten times: a rate the device would not take
-			 * spent the whole second before falling back, 2026-09-25. */
-			if (!pcm_busy()) { i = tries; break; }
-			if (i + 1 < tries) {
-				/* Unlocked while it waits, so the socket thread can still
-				 * take commands and answer STATUS. */
-				pthread_mutex_unlock(&S.mu);
-				usleep(100000);
-				pthread_mutex_lock(&S.mu);
-			}
-		}
-		clock_gettime(CLOCK_MONOTONIC, &t1);
-		if (i == tries) {
+		if (!open_handed(g_dev, &tries)) {
 			say("%s; falling back to default", pcm_error());
 			snprintf(g_dev, sizeof g_dev, "default");
 			pcm_open(g_dev);
 		} else {
+			clock_gettime(CLOCK_MONOTONIC, &t1);
 			/* Logged every time: it happens only at a handover, and how long
 			 * the other side took to let go is the number worth having. */
 			say("sink %s after %ld ms, %d tr%s", g_dev,
 			    (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000,
-			    i + 1, i ? "ies" : "y");
+			    tries, tries > 1 ? "ies" : "y");
 		}
 		snprintf(S.sink, sizeof S.sink, "%s", g_dev);
 		S.ev_sink = 1;
@@ -398,9 +410,22 @@ static void *player(void *arg)
 		}
 		if (S.state != ST_PLAYING || !g_dec) continue;
 		/* Playing again: the device opened where it is to be, or the default
-		 * if that won't open now (a headset still held elsewhere) */
+		 * if that won't open now (a headset still held elsewhere).
+		 *
+		 * With the same wait as a SINK while playing (open_handed). Since
+		 * Muse lets go of the device on a pause, a SINK that comes while
+		 * paused only records the headset, and the open is here, at the
+		 * RESUME that follows it at once - while Diatom is still letting go.
+		 * This open was tried once, so it fell to the speaker every time the
+		 * headset came back to Muse from a game or a port: seen on
+		 * 2.8.0-test6, 2026-12-02, "busy" about 200 ms before Diatom let go. */
 		if (!pcm_is_open()) {
-			if (!pcm_open(g_dev) && strcmp(g_dev, "default")) {
+			int tries;
+			bool ok = open_handed(g_dev, &tries);
+
+			if (ok && tries > 1)
+				say("sink %s after %d tries", g_dev, tries);
+			if (!ok && strcmp(g_dev, "default")) {
 				say("%s; falling back to default", pcm_error());
 				snprintf(g_dev, sizeof g_dev, "default");
 				snprintf(S.sink, sizeof S.sink, "%s", g_dev);
