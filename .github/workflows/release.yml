@@ -5,6 +5,11 @@
 # asks (src/update.h); the website is left alone: the Brick's card image, made from TortOS's release image
 # (TORTOS_BASE) with dist/brick's launcher and emulator in it, the source of
 # everything in it, and their SHA256SUMS. See dist/README.md.
+#
+# Every release is made a draft (2026-12-02): the maintainer downloads it from
+# GitHub, tries it on a Brick, and publishes it there. Publishing is what puts
+# it out: release-published.yml moves the testing channel's pointer, and
+# pages.yml deploys the website and the image.
 name: release
 
 on:
@@ -14,7 +19,6 @@ on:
 
 permissions:
   contents: write
-  actions: write     # to start pages.yml once the release is out
 
 jobs:
   # Nothing is built unless every check passes (checks.yml)
@@ -151,23 +155,16 @@ jobs:
           cat new.md notes.md > notes2.md && mv notes2.md notes.md
           if [ -n "${{ steps.v.outputs.test }}" ]; then
             printf '\n**A test build**, before release: for the Pre-Release channel (MENU > About ChaOS > Update Channels). It can have bugs.\n' >> notes.md
+            # A draft: seen by the maintainer alone, who tests it and then
+            # publishes it on GitHub. Only then do Bricks on the testing
+            # channel see it (release-published.yml moves the channel's
+            # pointer) and the Installer list it.
             gh release create "v$V" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "ChaOS $V (test)" --notes-file notes.md --prerelease
-            # The testing channel's pointer: this build's update info, on the
-            # one prerelease every Brick on that channel asks
-            gh release view testing --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
-              gh release create testing --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-                --title "Testing channel" --notes "The newest test build's update info, for Bricks on the testing channel. The builds themselves are the releases named (test)."
-            gh release upload testing out/ChaOS-ota.txt out/ChaOS-notes.txt --clobber --repo "$GITHUB_REPOSITORY"
+              --title "ChaOS $V (test)" --notes-file notes.md --prerelease --draft
           else
+            # A draft, as above: until it is published no Brick, Installer
+            # or website sees it (pages.yml deploys when it is)
             gh release create "v$V" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "ChaOS $V" --notes-file notes.md --latest
+              --title "ChaOS $V" --notes-file notes.md --latest --draft
           fi
 
-      - name: The image on Pages, for ChaOS Wire's page
-        if: steps.v.outputs.out != '1' && steps.v.outputs.test != '1'
-        env: { GH_TOKEN: "${{ github.token }}" }
-        # A release made with this token starts no workflow of its own accord,
-        # so pages.yml is started here. If Pages isn't set up yet, that run
-        # fails and the release stands: only the page's download needs it.
-        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main || true

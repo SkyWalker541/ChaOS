@@ -86,8 +86,14 @@ that adds a feature and breaks another is not done.
   Release follows when Pre-Release has had enough good feedback.
 - `testing` keeps its own history: commits are cherry-picked between the two,
   never merged. Brick Pro work lives on `testing` only.
-- Pushing a new version in `CHAOS_VERSION` releases it (`release.yml`), and
-  only after every check passes (`checks.yml`).
+- Pushing a new version in `CHAOS_VERSION` builds its release
+  (`release.yml`), only after every check passes (`checks.yml`), **as a
+  draft**: nobody but the maintainer sees it. The maintainer downloads it
+  from GitHub, tries it on a Brick and publishes it there, or says "publish
+  <version>" in chat (`gh release edit v<version> --draft=false`). Publishing
+  is the release: the testing channel's pointer moves then
+  (`release-published.yml`), and the website deploys then (`pages.yml`,
+  which holds while a Public draft waits).
 - Commits are authored `SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>`,
   committed with `GIT_COMMITTER_NAME=Claude GIT_COMMITTER_EMAIL=noreply@anthropic.com`,
   and end with the session's attribution trailers.
