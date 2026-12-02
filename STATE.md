@@ -112,6 +112,12 @@ go. Fix this before the next Pre-Release.
   that source's) and takes screenshots (`shots.yml`, `tools/shots.list`; by
   hand with other screens). Locally, run only the checks for what changed.
 - `testing` and `main` only with the maintainer's word, as CLAUDE.md says.
+- **Releases are drafts** (from 2026-12-02): a version pushed builds its
+  release as a draft, which only the maintainer sees. They try it and
+  publish it on GitHub, or say "publish <version>" in chat
+  (`gh release edit v<version> --draft=false`). Publishing moves the testing
+  channel (`release-published.yml`) and deploys the website (`pages.yml`,
+  which waits while a Public draft does).
 - **Logs from a card:** `tools/logsummary.sh <card>` first; the full logs
   only for what it points at.
 - **Separate reviewer:** for update, boot, saves, settings and shared code;
