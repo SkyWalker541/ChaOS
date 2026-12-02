@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* See muselib.h. */
 #include "muselib.h"
+#include "fits.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -394,8 +395,10 @@ static bool scan_into(ml_lib *out, caps *c, const char *root, const char *prefix
 			char adir[LIB_PATH * 2], rel[LIB_PATH];
 			names tracks = { 0 };
 
-			snprintf(adir, sizeof adir, "%s/%s", dir, sub.v[j]);
-			snprintf(rel, sizeof rel, "%s/%s", top_rel, sub.v[j]);
+			/* an album whose path won't fit couldn't be played from it */
+			if (!fits(snprintf(adir, sizeof adir, "%s/%s", dir, sub.v[j]), sizeof adir) ||
+			    !fits(snprintf(rel, sizeof rel, "%s/%s", top_rel, sub.v[j]), sizeof rel))
+				continue;
 			list_dir(adir, NULL, &tracks);
 			add_album(out, &c->a, &c->t, book, rel, sub.v[j], &tracks);
 			names_free(&tracks);

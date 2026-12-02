@@ -12,6 +12,7 @@
 
 #include "net.h"
 #include "rajson.h"
+#include "fits.h"
 
 /* MusicBrainz's rate is a request a second; the margin is so a clock tick
  * early is not a request early. 503 is how it says to slow down, and one is
@@ -346,8 +347,7 @@ int museart_step(unsigned now)
 		}
 		/* The cover the files carried may have been a PNG. It is the old
 		 * one now, and an album with two covers is one too many. */
-		snprintf(dir, sizeof dir, "%s.png", j->base);
-		remove(dir);
+		if (fits(snprintf(dir, sizeof dir, "%s.png", j->base), sizeof dir)) remove(dir);
 		g_st.landed = j->id;
 		snprintf(g_st.rg, sizeof g_st.rg, "%s", g_rg);
 		next(&g_st.found);

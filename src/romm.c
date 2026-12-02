@@ -4,6 +4,7 @@
 #include "romm.h"
 #include "net.h"
 #include "rajson.h"
+#include "fits.h"
 
 #include <ctype.h>
 #include <fcntl.h>
@@ -230,7 +231,7 @@ static long call(const romm_conn *c, const char *method, const char *path, const
 					if (js_member(e, "loc", &loc))
 						while (js_next(loc, &lit, &part)) js_str(part, f, sizeof f);
 				}
-				snprintf(g_reason, sizeof g_reason, "%s%s%s", f, f[0] && m[0] ? ": " : "", m);
+				cut_ok(snprintf(g_reason, sizeof g_reason, "%s%s%s", f, f[0] && m[0] ? ": " : "", m));
 			}
 			for (i = 0; g_reason[i]; i++)
 				if ((unsigned char)g_reason[i] < 0x20) g_reason[i] = ' ';
@@ -343,7 +344,11 @@ int romm_pair_begin(romm_conn *c, const char *device_name, romm_pair *p, char *w
 	jstr(root, "user_code", p->user_code, sizeof p->user_code);
 	jstr(root, "verification_path_complete", path, sizeof path);
 	if (!path[0]) jstr(root, "verification_path", path, sizeof path);
-	snprintf(p->verify, sizeof p->verify, "%s%s", path[0] == '/' ? c->url : "", path);
+	/* A page cut short is some other page: the server's own then, where the
+	 * code can still be typed. */
+	if (!fits(snprintf(p->verify, sizeof p->verify, "%s%s", path[0] == '/' ? c->url : "", path),
+	          sizeof p->verify))
+		snprintf(p->verify, sizeof p->verify, "%s", c->url);
 	p->interval = (int)jint(root, "interval");
 	p->expires = (int)jint(root, "expires_in");
 	if (p->interval <= 0) p->interval = 5;
@@ -530,7 +535,7 @@ static void parse_rom(jsv e, romm_rom *r)
 	jstr(e, "name", r->name, sizeof r->name);
 	jstr(e, "fs_name", r->fs_name, sizeof r->fs_name);
 	if (!r->name[0]) jstr(e, "fs_name_no_ext", r->name, sizeof r->name);
-	if (!r->name[0]) snprintf(r->name, sizeof r->name, "%s", r->fs_name);
+	if (!r->name[0]) cut_ok(snprintf(r->name, sizeof r->name, "%s", r->fs_name));   /* shown only */
 	r->size = jint(e, "fs_size_bytes");
 	r->multi = js_member(e, "has_multiple_files", &x) && js_is_true(x);
 	jstr(e, "path_cover_small", r->cover, sizeof r->cover);

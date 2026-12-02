@@ -266,7 +266,7 @@ static void sweep(void)
 {
 	printf("scanning leaves a cache entry for everything in range:\n");
 
-	system("rm -rf " SWEEPROOT);
+	if (system("rm -rf " SWEEPROOT) != 0) { }   /* none there yet is fine */
 	mk(SWEEPROOT); mk(ADAPTER); mk(ADAPTER "/cache");
 	/* One bonded device, two that a scan merely saw. */
 	mk(ADAPTER "/A8:F5:E1:4A:93:71");
@@ -287,7 +287,7 @@ static void sweep(void)
 	ck(bt_sweep_cache(SWEEPROOT) == 0, "running it again removes nothing");
 	ck(bt_sweep_cache("/tmp/tortos-bt-nosuchdir") == 0, "no bonds root is not a crash");
 
-	system("rm -rf " SWEEPROOT);
+	if (system("rm -rf " SWEEPROOT) != 0) { }   /* a leftover only */
 }
 
 /* bt_loop_stop ends the reconnect loop when the menu turns Bluetooth off, and

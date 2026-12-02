@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "bt.h"
+#include "fits.h"
 
 #define BLUETOOTHCTL "/usr/bin/bluetoothctl"
 #define BONDS        "/var/lib/bluetooth"   /* bluetoothd's own default */
@@ -199,7 +200,8 @@ int bt_sweep_cache(const char *root)
 			 * is doing its job; absent means a scan put it there. */
 			snprintf(bond, sizeof bond, "%s/%s/%s", root, a->d_name, c->d_name);
 			if (stat(bond, &sb) == 0 && S_ISDIR(sb.st_mode)) continue;
-			snprintf(path, sizeof path, "%s/%s", cdir, c->d_name);
+			if (!fits(snprintf(path, sizeof path, "%s/%s", cdir, c->d_name), sizeof path))
+				continue;              /* a cut path would name another file */
 			if (unlink(path) == 0) gone++;
 		}
 		closedir(cd);
@@ -337,9 +339,9 @@ static bool bond_name(const char *dir, const char *mac, char *out, size_t n)
 	FILE *f;
 	bool trusted = false, named = false, keyed = false;
 
-	snprintf(path, sizeof path, "%s/%s/info", dir, mac);
+	if (!fits(snprintf(path, sizeof path, "%s/%s/info", dir, mac), sizeof path)) return false;
 	if (!(f = fopen(path, "r"))) return false;
-	snprintf(out, n, "%s", mac);
+	cut_ok(snprintf(out, n, "%s", mac));          /* a name until Name= gives one */
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\r\n")] = '\0';
 		if (!strncmp(line, "Name=", 5) && line[5]) {
@@ -383,7 +385,8 @@ int bt_bonded(bt_device *out, int max)
 			if (!bt_mac_valid(d->d_name)) continue;
 			if (!bond_name(adapter, d->d_name, out[n].name, BT_NAME_MAX))
 				continue;                     /* bonded but not trusted */
-			snprintf(out[n].mac, BT_MAC_MAX, "%s", d->d_name);
+			if (!fits(snprintf(out[n].mac, BT_MAC_MAX, "%s", d->d_name), BT_MAC_MAX))
+				continue;                     /* valid ones always fit */
 			out[n].bonded = true;
 			out[n].connected = false;
 			n++;

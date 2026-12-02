@@ -10,6 +10,7 @@
 #include "net.h"
 #include "rajson.h"
 #include "ss.h"
+#include "fits.h"
 
 #define SS_API  "https://api.screenscraper.fr/api2"
 
@@ -298,7 +299,7 @@ static void art_of(jsv jeu, ss_result *out)
 		if (best >= 0 && rank >= best) continue;
 		best = rank;
 		snprintf(out->art, sizeof out->art, "%s", url);
-		snprintf(out->art_region, sizeof out->art_region, "%s", reg);
+		cut_ok(snprintf(out->art_region, sizeof out->art_region, "%s", reg));   /* a note only */
 	}
 }
 

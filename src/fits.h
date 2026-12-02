@@ -14,6 +14,9 @@
 #include <stddef.h>
 
 static inline bool fits(int n, size_t size) { return n >= 0 && (size_t)n < size; }
-static inline void cut_ok(int n) { (void)n; }
+/* Not (void)n: GCC inlines that, sees the result dropped and warns anyway
+ * (gcc 13, native and aarch64, -O1/-O2/-Os). An empty asm on a branch is a
+ * use it can't see through, and compiles to nothing. */
+static inline void cut_ok(int n) { if (n < 0) __asm__ volatile(""); }
 
 #endif

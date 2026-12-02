@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* See cleanup.h. */
 #include "cleanup.h"
+#include "fits.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -80,7 +81,7 @@ int cleanup_run(const char *userdata, const char *roms, const char *version)
 
 			if (strncmp(e->d_name, ".chaos-", 7) || l < 11 || strcmp(e->d_name + l - 4, ".zip"))
 				continue;
-			snprintf(q, sizeof q, "%s/%s", p, e->d_name);
+			if (!fits(snprintf(q, sizeof q, "%s/%s", p, e->d_name), sizeof q)) continue;
 			n += gone(q, "a port download cut short");
 		}
 		closedir(d);
@@ -94,7 +95,7 @@ int cleanup_run(const char *userdata, const char *roms, const char *version)
 			struct stat st;
 
 			if (e->d_name[0] == '.') continue;
-			snprintf(q, sizeof q, "%s/%s", p, e->d_name);
+			if (!fits(snprintf(q, sizeof q, "%s/%s", p, e->d_name), sizeof q)) continue;
 			if (stat(q, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
 			if (l > 4 && !strcmp(e->d_name + l - 4, ".new")) {
 				n += gone(q, "a runtime unpack cut short");
@@ -103,7 +104,9 @@ int cleanup_run(const char *userdata, const char *roms, const char *version)
 			{
 				char img[1024];
 
-				snprintf(img, sizeof img, "%s/Ports/PortMaster/libs/%s.squashfs", roms, e->d_name);
+				/* a cut name would be missing, and the runtime deleted */
+				if (!fits(snprintf(img, sizeof img, "%s/Ports/PortMaster/libs/%s.squashfs",
+				                   roms, e->d_name), sizeof img)) continue;
 				if (access(img, F_OK) != 0) n += gone(q, "an unpacked runtime whose image is gone");
 			}
 		}

@@ -53,6 +53,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "muselib.h"
 #include "ss.h"
 #include "ssrun.h"
+#include "fits.h"
 #include "sys_menu.h"
 #include "controls.h"
 #include "cpumode.h"
@@ -7446,9 +7447,10 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 		int m = 0;
 		DIR *d;
 		struct dirent *e;
-#define MORE(fmt_from, name_) do { if (m < 48) { \
-			snprintf(from[m], sizeof from[m], "%s", fmt_from); \
-			snprintf(as[m], sizeof as[m], "%s", name_); \
+		/* a path cut short would pack some other file: left out */
+#define MORE(fmt_from, name_) do { if (m < 48 && \
+			fits(snprintf(from[m], sizeof from[m], "%s", fmt_from), sizeof from[m]) && \
+			fits(snprintf(as[m], sizeof as[m], "%s", name_), sizeof as[m])) { \
 			more[2 * m] = from[m]; more[2 * m + 1] = as[m]; m++; } } while (0)
 		char p[CFG_STR * 2];
 
@@ -7457,8 +7459,10 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 		if (system("dmesg > /tmp/chaos-kernel-now.log 2>/dev/null") != 0)
 			fprintf(stderr, "logs: the kernel's log could not be read\n");
 		MORE("/tmp/chaos-kernel-now.log", "kernel-now.log");
-		snprintf(p, sizeof p, "%s/kernel.log", logs);   MORE(p, "kernel-at-last-off.log");
-		snprintf(p, sizeof p, "%s/kernel.log.1", logs); MORE(p, "kernel-at-off-before.log");
+		if (fits(snprintf(p, sizeof p, "%s/kernel.log", logs), sizeof p))
+			MORE(p, "kernel-at-last-off.log");
+		if (fits(snprintf(p, sizeof p, "%s/kernel.log.1", logs), sizeof p))
+			MORE(p, "kernel-at-off-before.log");
 		/* the updater's, PICO-8's, the last port's and each port's own */
 		up_path(p, sizeof p, "update.log");              MORE(p, "update.log");
 		snprintf(p, sizeof p, "%s/pico-8/last.log", P_USERDATA); MORE(p, "pico8-last.log");
@@ -9121,17 +9125,21 @@ static bool shot_cover_screen(app *a, const char *folder, const char *file,
 	static char names[PICK_MAX][SHOTS_NAME];
 	char dir[LIB_PATH * 3], when[64];
 	pick_item it[PICK_MAX];
-	int n, i;
+	int n, i, k;
 
 	shots_dir(P_CARD, folder, file, dir, sizeof dir);
 	n = shots_list(dir, names, PICK_MAX);
-	if (n <= 0) { pick_say(a, title, "No screenshots of this game", accent); return false; }
 	memset(it, 0, sizeof it);
-	for (i = 0; i < n; i++) {
+	for (i = k = 0; i < n; i++) {
+		/* a path cut short would save some other picture as the cover */
+		if (!fits(snprintf(it[k].path, sizeof it[k].path, "%s/%s", dir, names[i]), sizeof it[k].path))
+			continue;
 		shots_label(names[i], when, sizeof when);
-		snprintf(it[i].label, sizeof it[i].label, "Screenshot, %s", when);
-		snprintf(it[i].path, sizeof it[i].path, "%s/%s", dir, names[i]);
+		snprintf(it[k].label, sizeof it[k].label, "Screenshot, %s", when);
+		k++;
 	}
+	n = k;
+	if (n <= 0) { pick_say(a, title, "No screenshots of this game", accent); return false; }
 	i = pick_cover(a, title, it, n, accent);
 	return i >= 0 && cover_save(a, it[i].path, folder, stem);
 }
@@ -9206,9 +9214,9 @@ static bool lbox_cover_screen(app *a, const char *folder, const char *tag, const
 	memset(it, 0, sizeof it);
 	for (i = 0; i < n; i++) {
 		if (im[i].region[0])
-			snprintf(it[i].label, sizeof it[i].label, "LaunchBox: %s (%s)", im[i].kind, im[i].region);
+			cut_ok(snprintf(it[i].label, sizeof it[i].label, "LaunchBox: %s (%s)", im[i].kind, im[i].region));
 		else
-			snprintf(it[i].label, sizeof it[i].label, "LaunchBox: %s", im[i].kind);
+			cut_ok(snprintf(it[i].label, sizeof it[i].label, "LaunchBox: %s", im[i].kind));
 		snprintf(it[i].url, sizeof it[i].url, "%s", im[i].url);
 		snprintf(it[i].path, sizeof it[i].path, PICK_TMP, i);
 	}
@@ -11254,10 +11262,11 @@ static int bw_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)ctx; (void)max;
 	*heading = "Battery Warnings";
-	if (g_bw_off > 0) snprintf(off, sizeof off, "%d%%", g_bw_off);
+	/* percents, 1 to 100: they fit, and are only shown */
+	if (g_bw_off > 0) cut_ok(snprintf(off, sizeof off, "%d%%", g_bw_off));
 	else snprintf(off, sizeof off, "Auto");
 	snprintf(low, sizeof low, "%d%%", g_bw_low);
-	if (g_bw_crit > 0) snprintf(crit, sizeof crit, "%d%%", g_bw_crit);
+	if (g_bw_crit > 0) cut_ok(snprintf(crit, sizeof crit, "%d%%", g_bw_crit));
 	else snprintf(crit, sizeof crit, "Auto");
 	rows[n] = (menu_row){ "Low Battery At", low, true, .id = MENU_ID(BW_ROW_LOW) };
 	rows[n].cycles = true;
@@ -14069,9 +14078,9 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 		if (loaded) {
 			mmss(t0, sizeof t0, mn->at);
 			mmss(t1, sizeof t1, mn->len);
-			snprintf(note, sizeof note, "%s%s  -  %s   %s / %s",
-			         mn->state == MU_PAUSED ? "Paused: " : "", mn->title,
-			         mn->artist[0] ? mn->artist : mn->album, t0, t1);
+			cut_ok(snprintf(note, sizeof note, "%s%s  -  %s   %s / %s",
+			               mn->state == MU_PAUSED ? "Paused: " : "", mn->title,
+			               mn->artist[0] ? mn->artist : mn->album, t0, t1));
 			rows[n++] = MENU_RULE;
 			rows[n++] = MENU_NOTE(note);
 		}
@@ -17236,7 +17245,7 @@ static char *pm_libpack_list(app *a, unsigned accent, size_t *len)
 
 	pm_dir(dir, sizeof dir);
 	mkdir(dir, 0755);
-	snprintf(path, sizeof path, "%s/libpack.json", dir);
+	if (!fits(snprintf(path, sizeof path, "%s/libpack.json", dir), sizeof path)) return NULL;
 	if ((stat(path, &st) != 0 || time(NULL) - st.st_mtime > 86400) && net_online())
 		pm_fetch(a, "Ports", "Getting ChaOS's list of libraries", LIBPACK_LIST, path, 0, NULL,
 		         accent, why, sizeof why);
@@ -17319,19 +17328,19 @@ static int pm_libs(app *a, const char *port_dir, const char *script, const char 
 	mkdir(lib, 0755);
 	list = pm_libpack_list(a, accent, &len);
 	for (i = 0; i < n; i++) {
-		char url[300], path[LIB_PATH * 2], what[128], why[160];
+		char url[300], path[LIB_PATH * 2], what[128], why[160] = "";
 		long size;
 
 		if (!list || !libpack_find(list, len, want[i], file, sizeof file, md5, sizeof md5, &size)) {
-			if (!still++) snprintf(left, ln, "%s", want[i]);
+			if (!still++) cut_ok(snprintf(left, ln, "%s", want[i]));   /* shown only */
 			fprintf(stderr, "ports: %s isn't in ChaOS's pack\n", want[i]);
 			continue;
 		}
 		snprintf(url, sizeof url, "%s%s", LIBPACK_BASE, file);
-		snprintf(path, sizeof path, "%s/%s", lib, want[i]);
-		snprintf(what, sizeof what, "Getting %s, which it needs", want[i]);
-		if (!pm_fetch(a, title, what, url, path, size, md5, accent, why, sizeof why)) {
-			if (!still++) snprintf(left, ln, "%s", want[i]);
+		cut_ok(snprintf(what, sizeof what, "Getting %s, which it needs", want[i]));
+		if (!fits(snprintf(path, sizeof path, "%s/%s", lib, want[i]), sizeof path) ||
+		    !pm_fetch(a, title, what, url, path, size, md5, accent, why, sizeof why)) {
+			if (!still++) cut_ok(snprintf(left, ln, "%s", want[i]));
 			if (!strcmp(why, "Stopped")) break;
 			continue;
 		}
@@ -17349,10 +17358,10 @@ static int pm_libs(app *a, const char *port_dir, const char *script, const char 
 
 				for (j = 0; j < n && !had; j++) had = !strcmp(want[j], more[k]);
 				for (d = have; *d && !had; d++) {
-					snprintf(p2, sizeof p2, "%s/%s", *d, more[k]);
+					if (!fits(snprintf(p2, sizeof p2, "%s/%s", *d, more[k]), sizeof p2)) continue;
 					had = access(p2, F_OK) == 0;
 				}
-				if (!had) snprintf(want[n++], LIBPACK_NAME, "%s", more[k]);
+				if (!had && fits(snprintf(want[n], LIBPACK_NAME, "%s", more[k]), LIBPACK_NAME)) n++;
 			}
 		}
 	}
@@ -17425,8 +17434,8 @@ static void pm_gui_art(app *a)
 				{
 					char media[LIB_PATH];
 
-					snprintf(media, sizeof media, "%s/.media", ports);
-					mkdir(media, 0755);
+					if (fits(snprintf(media, sizeof media, "%s/.media", ports), sizeof media))
+						mkdir(media, 0755);
 				}
 				if (cover_save(a, img, "Ports", name))
 					fprintf(stderr, "ports: art for %s from its own picture\n", name);
@@ -17489,7 +17498,7 @@ static void pm_retire_img(app *a)
 
 				if (e->d_name[0] == '.' || l <= 4 || strcmp(e->d_name + l - 4, ".txt")) continue;
 				snprintf(zb, sizeof zb, "%.*s", (int)(l - 4), e->d_name);
-				snprintf(mf, sizeof mf, "%s/%s", p, e->d_name);
+				if (!fits(snprintf(mf, sizeof mf, "%s/%s", p, e->d_name), sizeof mf)) continue;
 				if (!(f = fopen(mf, "r"))) continue;
 				while (fgets(line, sizeof line, f)) {
 					line[strcspn(line, "\r\n")] = '\0';
@@ -17510,7 +17519,7 @@ static void pm_retire_img(app *a)
 				size_t l;
 
 				if (e->d_name[0] == '.' || !strcmp(e->d_name, "PortMaster")) continue;
-				snprintf(pj, sizeof pj, "%s/%s/port.json", p, e->d_name);
+				if (!fits(snprintf(pj, sizeof pj, "%s/%s/port.json", p, e->d_name), sizeof pj)) continue;
 				if (!(f = fopen(pj, "rb"))) continue;
 				fseek(f, 0, SEEK_END);
 				len = ftell(f);
@@ -17652,7 +17661,8 @@ static bool pm_launch_runtimes(app *a, const char *script, const char *title, un
 	if (n == 0) return true;
 	snprintf(libs, sizeof libs, "%s/Ports/PortMaster/libs", P_ROMS);
 	snprintf(bin, sizeof bin, "%s/ports/bin", P_ROOT);
-	snprintf(shim, sizeof shim, "%s/mount", bin);
+	/* a cut path would run some other script: no shim then, as when it's missing */
+	if (!fits(snprintf(shim, sizeof shim, "%s/mount", bin), sizeof shim)) shim[0] = '\0';
 	for (i = 0; i < n; i++) {
 		char path[LIB_PATH * 2], stamp[LIB_PATH * 2], what[128];
 		size_t l = strlen(rt[i]);
@@ -18367,7 +18377,7 @@ static int sth_build(void *ctx, menu_row *rows, int max, const char **heading)
 		return n;
 	}
 	snprintf(c->vals[v], sizeof c->vals[v], "%s", c->ip[0] ? c->ip : "no Wi-Fi");
-	if (c->ip[0]) snprintf(c->vals[v], sizeof c->vals[v], "%s:%d", c->ip, STH_GUI_PORT);
+	if (c->ip[0]) cut_ok(snprintf(c->vals[v], sizeof c->vals[v], "%s:%d", c->ip, STH_GUI_PORT));
 	ROW(1, ((menu_row){ "Web Page", c->vals[v++], true }));
 	rows[n - 1].opens = true;
 	snprintf(c->hints[0], sizeof c->hints[0], "In a browser: user %s, password %s",
@@ -18844,11 +18854,12 @@ static int ds_do(app *a, char (*pick)[300], int npick)
 
 		for (i = 0; i < n; i++) {
 			char key[300], say[96];
-			bool want = !pick;
+			bool want = !pick, keyed;
 
 			if (sets[i].clash) continue;
-			snprintf(key, sizeof key, "%s\t%s", sets[i].folder, sets[i].base);
-			for (j = 0; pick && j < npick; j++) if (!strcmp(pick[j], key)) want = true;
+			/* a key cut short could be another set's: it picks nothing */
+			keyed = fits(snprintf(key, sizeof key, "%s\t%s", sets[i].folder, sets[i].base), sizeof key);
+			for (j = 0; keyed && pick && j < npick; j++) if (!strcmp(pick[j], key)) want = true;
 			if (!want) continue;
 			snprintf(say, sizeof say, "Combining: %d", ++total);
 			pick_frame(a, "Multi-Disc Games", NULL, 0, 0, NULL, 0, 0, say, MENU_ACCENT);
@@ -18888,7 +18899,7 @@ static void ds_ask(app *a)
 		*tab = '\0';
 		if (ds_was_declined(line, tab + 1)) continue;
 		*tab = '\t';
-		snprintf(pick[k++], sizeof pick[0], "%s", line);
+		if (fits(snprintf(pick[k], sizeof pick[0], "%s", line), sizeof pick[0])) k++;
 	}
 	fclose(f);
 	unlink(DS_RESULT);
@@ -19915,7 +19926,8 @@ static bool romm_scan_one(int rom_id, const char *folder, const char *file, void
 	}
 	memset(&sc->s[sc->n], 0, sizeof sc->s[0]);
 	sc->s[sc->n].rom_id = rom_id;
-	snprintf(sc->s[sc->n].file_name, ROMM_STR, "%s.srm", stem);
+	/* a name cut short is some other save on the server: this one is left out */
+	if (!fits(snprintf(sc->s[sc->n].file_name, ROMM_STR, "%s.srm", stem), ROMM_STR)) return true;
 	if (!ra_md5_file(path, sc->s[sc->n].md5)) return true;
 	sc->s[sc->n].mtime = st.st_mtime;
 	sc->s[sc->n].size = (long)st.st_size;
@@ -20025,7 +20037,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 		ns = romm_states(&g_romm, sc->games[g].rom_id, srv, 64, why, sizeof why);
 		if (ns < 0) { (*failed)++; continue; }
 		if (!nl && !ns) continue;
-		snprintf(msg, sizeof msg, "Syncing %s's states", sc->games[g].stem);
+		cut_ok(snprintf(msg, sizeof msg, "Syncing %s's states", sc->games[g].stem));
 		romm_busy(a, msg);
 		/* each name either side has */
 		for (i = 0; i < nl + ns; i++) {
@@ -20041,7 +20053,8 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				if (j < nl) continue;
 			}
 			for (j = 0; j < ns; j++) if (!strcmp(srv[j].file_name, name)) { sv = &srv[j]; break; }
-			snprintf(path, sizeof path, "%s/%s", dir, name);
+			/* a state whose path won't fit is left alone, on both sides */
+			if (!fits(snprintf(path, sizeof path, "%s/%s", dir, name), sizeof path)) continue;
 			here = stat(path, &st) == 0 && st.st_size > 0;
 			was = rstate_find(seen, nseen, sc->games[g].rom_id, name);
 			if (here && !sv) send = true;
@@ -20062,7 +20075,9 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 
 					snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
 					mkdir(bdir, 0755);
-					snprintf(bk, sizeof bk, "%s/%s.%ld.server", bdir, name, (long)time(NULL));
+					/* never replaced unkept: no backup name, no upload */
+					if (!fits(snprintf(bk, sizeof bk, "%s/%s.%ld.server", bdir, name, (long)time(NULL)),
+					          sizeof bk)) { (*failed)++; continue; }
 					romm_state_download(&g_romm, sv->id, bk, why, sizeof why);
 				}
 				if (!romm_state_upload(&g_romm, sc->games[g].rom_id, sv ? sv->id : 0, path,
@@ -20079,7 +20094,9 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 
 					snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
 					mkdir(bdir, 0755);
-					snprintf(bk, sizeof bk, "%s/%s.%ld", bdir, name, (long)time(NULL));
+					/* never replaced unkept: no backup name, no download */
+					if (!fits(snprintf(bk, sizeof bk, "%s/%s.%ld", bdir, name, (long)time(NULL)),
+					          sizeof bk)) { unlink(tmp); (*failed)++; continue; }
 					rename(path, bk);
 				}
 				if (rename(tmp, path) != 0) { (*failed)++; continue; }
@@ -20096,7 +20113,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 
 				memset(&add, 0, sizeof add);
 				add.rom_id = sc->games[g].rom_id;
-				snprintf(add.name, sizeof add.name, "%s", name);
+				if (!fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) continue;
 				add.loc = st.st_mtime;
 				for (k = 0; k < nn; k++)
 					if (!strcmp(now[k].file_name, name)) { add.id = now[k].id; add.srv = now[k].updated; }
@@ -20358,14 +20375,14 @@ static void romm_sync_screen(app *a)
 		if (!stem) continue;                      /* a game not on this Brick */
 		snprintf(path, sizeof path, "%s/Saves/%s.srm", P_CARD, stem);
 		if (!strcmp(ops[i].action, "upload") || !strcmp(ops[i].action, "conflict")) {
-			snprintf(msg, sizeof msg, "Sending %s's save", stem);
+			cut_ok(snprintf(msg, sizeof msg, "Sending %s's save", stem));
 			romm_busy(a, msg);
 			if (access(path, R_OK) == 0 && romm_save_upload(&g_romm, ops[i].rom_id, path, why, sizeof why)) up++;
 			else failed++;
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
 			char tmp[LIB_PATH * 2 + 16];
 
-			snprintf(msg, sizeof msg, "Getting %s's save", stem);
+			cut_ok(snprintf(msg, sizeof msg, "Getting %s's save", stem));
 			romm_busy(a, msg);
 			snprintf(tmp, sizeof tmp, "%s.romm", path);
 			if (!romm_save_download(&g_romm, ops[i].save_id, tmp, why, sizeof why)) { failed++; continue; }
@@ -20405,8 +20422,7 @@ static void romm_sync_screen(app *a)
 		char p[LIB_PATH];
 		FILE *f;
 
-		snprintf(p, sizeof p, "%s/last-sync", rdir);
-		if ((f = fopen(p, "w"))) { fprintf(f, "%ld\n", (long)time(NULL)); fclose(f); }
+		if (fits(snprintf(p, sizeof p, "%s/last-sync", rdir), sizeof p) && (f = fopen(p, "w"))) { fprintf(f, "%ld\n", (long)time(NULL)); fclose(f); }
 	}
 	free(sc.s);
 	free(sc.games);
@@ -20467,8 +20483,7 @@ static void romm_home_refresh(romm_home_ctx *c)
 	long t = 0;
 
 	romm_dir(d, sizeof d);
-	snprintf(p, sizeof p, "%s/last-sync", d);
-	if ((f = fopen(p, "r"))) { if (fscanf(f, "%ld", &t) != 1) t = 0; fclose(f); }
+	if (fits(snprintf(p, sizeof p, "%s/last-sync", d), sizeof p) && (f = fopen(p, "r"))) { if (fscanf(f, "%ld", &t) != 1) t = 0; fclose(f); }
 	if (!t) snprintf(c->when, sizeof c->when, "never");
 	else {
 		long age = (long)time(NULL) - t;
@@ -20923,7 +20938,11 @@ static bool hb_download(app *a, int sys, const itch_game *g, const char *cover)
 		char unz[LIB_PATH * 2], best[LIB_PATH * 3] = "", sniffed[LIB_PATH * 3] = "", zip[LIB_PATH * 2];
 		int rank = 1 << 20;
 
-		snprintf(zip, sizeof zip, "%s.zip", tmp);
+		if (!fits(snprintf(zip, sizeof zip, "%s.zip", tmp), sizeof zip)) {
+			unlink(tmp);                  /* not renamed to some other name */
+			pick_say(a, g->title, "Couldn't download it", MENU_ACCENT);
+			return false;
+		}
 		rename(tmp, zip);
 		snprintf(unz, sizeof unz, "/tmp/chaos-itch-unzip");
 		{
@@ -21040,7 +21059,7 @@ static bool hb_download(app *a, int sys, const itch_game *g, const char *cover)
 	{
 		char say[200];
 
-		snprintf(say, sizeof say, "On the %s shelf", folder);
+		cut_ok(snprintf(say, sizeof say, "On the %s shelf", folder));
 		pick_say(a, g->title, say, MENU_ACCENT);
 	}
 	return true;
@@ -22102,8 +22121,9 @@ static void hb_lists_drop(const char *link, const hb_have_rec *keep)
 		size_t l = strlen(link);
 
 		if (!f) continue;
-		snprintf(tmp, sizeof tmp, "%s.part", paths[k]);
-		if (!(o = fopen(tmp, "w"))) { fclose(f); continue; }
+		/* renamed over the list after: a cut name would replace another file */
+		if (!fits(snprintf(tmp, sizeof tmp, "%s.part", paths[k]), sizeof tmp) ||
+		    !(o = fopen(tmp, "w"))) { fclose(f); continue; }
 		while (fgets(line, sizeof line, f))
 			if (strncmp(line, link, l) || line[l] != '\t') fputs(line, o);
 		if (k == 0 && keep)
@@ -22383,7 +22403,7 @@ static void hb_mgr_load(hb_mgr_ctx *m)
 		const char *f = hb_links_find(fl, nfl, m->r[i].link), *sl = strchr(m->r[i].rel, '/'), *dot;
 		char folder[CFG_STR];
 
-		snprintf(m->names[i], sizeof m->names[i], "%s", sl ? sl + 1 : m->r[i].rel);
+		cut_ok(snprintf(m->names[i], sizeof m->names[i], "%s", sl ? sl + 1 : m->r[i].rel));   /* shown only */
 		if ((dot = strrchr(m->names[i], '.'))) m->names[i][dot - m->names[i]] = '\0';
 		snprintf(folder, sizeof folder, "%.*s", sl ? (int)(sl - m->r[i].rel) : 0, m->r[i].rel);
 		m->sys[i] = hb_sys_by_folder(m->a, folder);
@@ -24754,9 +24774,11 @@ static int file_album(const char *rel, const char *artist)
 	for (k = 0; (t = musec_track(k)); k++)
 		if (!strncmp(t, rel, rl) && t[rl] == '/') return -1;
 
-	snprintf(from, sizeof from, "%s/%s", P_CARD, rel);
-	snprintf(dir, sizeof dir, "%s/Music/%s", P_CARD, who);
-	snprintf(to, sizeof to, "%s/%s", dir, album);
+	/* an album is moved only by whole names */
+	if (!fits(snprintf(from, sizeof from, "%s/%s", P_CARD, rel), sizeof from) ||
+	    !fits(snprintf(dir, sizeof dir, "%s/Music/%s", P_CARD, who), sizeof dir) ||
+	    !fits(snprintf(to, sizeof to, "%s/%s", dir, album), sizeof to))
+		return 0;
 	if (access(to, F_OK) == 0) {
 		fprintf(stderr, "muse: Music/%s stays: Music/%s/%s is there already\n",
 		        album, who, album);
@@ -24777,11 +24799,12 @@ static int file_album(const char *rel, const char *artist)
 		rename(cfrom, cto);
 	}
 	/* And what Album Art remembers of it, so it is not fetched again. */
-	snprintf(key, sizeof key, "museart.%s", rel);
-	if (db_get_str(db_lib(), key, val, sizeof val, "") && val[0]) {
+	/* a key cut short is another album's: neither read, deleted nor written */
+	if (fits(snprintf(key, sizeof key, "museart.%s", rel), sizeof key) &&
+	    db_get_str(db_lib(), key, val, sizeof val, "") && val[0]) {
 		db_del(db_lib(), key);
-		snprintf(key, sizeof key, "museart.Music/%s/%s", who, album);
-		db_set_str(db_lib(), key, val);
+		if (fits(snprintf(key, sizeof key, "museart.Music/%s/%s", who, album), sizeof key))
+			db_set_str(db_lib(), key, val);
 	}
 	fprintf(stderr, "muse: filed Music/%s under Music/%s\n", album, who);
 	return 1;
