@@ -40,7 +40,7 @@ jobs:
       - name: Compare with the committed launcher
         run: |
           v=$(tr -d ' \n' < CHAOS_VERSION)
-          grep -aqx "$v" build/tortos.elf || { echo "the build doesn't carry $v" >&2; exit 1; }
+          strings build/tortos.elf | grep -qx "$v" || { echo "the build does not carry $v" >&2; exit 1; }
           new=$(sha256sum build/tortos.elf | cut -d' ' -f1)
           old=$(sha256sum dist/brick/tortos.elf | cut -d' ' -f1)
           {
