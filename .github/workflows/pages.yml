@@ -7,10 +7,8 @@
 # the site, so the repository doesn't grow. The device checks the image against
 # the SHA-256 GitHub's API gives, never against this copy.
 #
-# From TortOS 2.2.0. A ChaOS release is made by release.yml with the
-# workflow's own token, whose events start no other workflow, so release.yml
-# starts this one itself (workflow_dispatch, which that token may do), on
-# main, with no tag: the latest release.
+# From TortOS 2.2.0. A ChaOS release is made a draft by release.yml; the
+# maintainer publishing it on GitHub starts this (release: published).
 #
 # ChaOS: and the cheat lists (cheats/, src/cheats.h, tools/cheat-index.py),
 # made from libretro-database's newest commit on each run, and weekly so they
@@ -40,9 +38,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Releases are drafts until the maintainer publishes them (release.yml), and
+  # a Public one's website changes are on main by then. So while one waits,
+  # the site isn't deployed from main - by a push, the weekly cheat lists or
+  # by hand - lest it describe a release nobody can get yet. Publishing it
+  # deploys it.
+  hold:
+    runs-on: ubuntu-latest
+    # A draft is listed only to a token that can write: this job's, alone
+    permissions:
+      contents: write
+    outputs:
+      draft: ${{ steps.d.outputs.draft }}
+    steps:
+      - id: d
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          n=0
+          if [ "${{ github.event_name }}" != release ]; then
+            n=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" \
+              --jq '[.[] | select(.draft and (.prerelease | not))] | length')
+          fi
+          echo "draft=$n" >> "$GITHUB_OUTPUT"
+          [ "$n" = 0 ] || echo "A Public release is waiting as a draft: the site waits with it." >> "$GITHUB_STEP_SUMMARY"
   publish:
+    needs: hold
     # A prerelease stays off Pages: the page offers only the latest release.
-    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
+    if: ${{ needs.hold.outputs.draft == '0' && (github.event_name != 'release' || !github.event.release.prerelease) }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
