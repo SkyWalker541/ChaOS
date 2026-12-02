@@ -85,6 +85,19 @@ go. Fix this before the next Pre-Release.
 - **Lore and read-along books:** the core commit (2453031) conflicts with
   ChaOS's menus and Muse, and START opens Lore upstream (ChaOS's controls
   differ: the maintainer decides). A port by hand, its own Pre-Release.
+- **Maintainer's decision (2026-12-02): pull in as much of TortOS 2.3.0 as
+  possible, the way TortOS does it**, changing only what ChaOS's own
+  additions need. So Lore as upstream has it: books leave Muse for their own
+  card and shelf, START opens Lore as SELECT opens Muse (START is free on
+  every screen where upstream uses it), Muse's Music/Books switch goes, and
+  read-along books and resume come with it. ChaOS keeps its own: Home on
+  F1/F2, Muse's Screen Lock (F1 + F2), M1/M2, the Controls pages' layout
+  (the Anywhere page has room for START its own row), ports, PICO-8,
+  Performance, Turbo Speed. The systems limit (db7390c) before Lore, which
+  adds a shelf (18 of 20 slots today).
+- How to port: upstream's commits in order on a `wip/` branch from `next`,
+  resolving each against ChaOS's code (the 5 clean ones first), and each
+  upstream check (tools/*-check.c) brought over with its change.
 - Proposed order: the headset bug; next Pre-Release (the work below plus the
   clean upstream fixes and the systems limit); then base 2.3.0 with his
   Bluetooth fix and USB-C headphones; then Lore if wanted. Public 2.8.0 can
