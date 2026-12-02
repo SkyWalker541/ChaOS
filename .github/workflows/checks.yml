@@ -34,7 +34,11 @@ jobs:
           # Brick's own ALSA, OpenAL and SDL, as arm64
 
       - name: make check
-        run: make check
+        run: |
+          make check 2>&1 | tee check.log
+          # No compiler warnings: 2.8.0 had 79, each a place nobody had
+          # looked (src/fits.h). A new one fails here, not months later.
+          if grep -n 'warning:' check.log; then echo "compiler warnings: fix them" >&2; exit 1; fi
 
       - name: The committed launcher is this version's
         run: |

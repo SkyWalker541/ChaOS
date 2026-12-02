@@ -10,6 +10,7 @@
 #include "fbhold.h"
 #include "portsticks.h"
 #include "platform.h"
+#include "fits.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -105,7 +106,7 @@ static void signal_splash(int sig)
 		int fd;
 
 		if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
-		snprintf(path, sizeof path, "/proc/%s/comm", e->d_name);
+		if (!fits(snprintf(path, sizeof path, "/proc/%s/comm", e->d_name), sizeof path)) continue;
 		if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) continue;
 		if (read(fd, comm, sizeof comm - 1) > 0 && !strcmp(comm, "splash\n"))
 			kill(atoi(e->d_name), sig);

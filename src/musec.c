@@ -15,6 +15,7 @@
 #include "muselib.h"
 #include "musequeue.h"
 #include "platform.h"
+#include "fits.h"
 
 #define MUSE_SOCK "/tmp/muse.sock"
 
@@ -263,11 +264,12 @@ static void event(const char *line)
 		 * in where it does not, which on this card is the artist almost
 		 * every time - the rips carry an album tag and no artist one. */
 		field(line, "title", v, sizeof v);
-		if (v[0]) snprintf(g_now.title, sizeof g_now.title, "%s", v);
+		/* shown only: a tag longer than a row is cut on screen anyway */
+		if (v[0]) cut_ok(snprintf(g_now.title, sizeof g_now.title, "%s", v));
 		field(line, "artist", v, sizeof v);
-		if (v[0]) snprintf(g_now.artist, sizeof g_now.artist, "%s", v);
+		if (v[0]) cut_ok(snprintf(g_now.artist, sizeof g_now.artist, "%s", v));
 		field(line, "album", v, sizeof v);
-		if (v[0]) snprintf(g_now.album, sizeof g_now.album, "%s", v);
+		if (v[0]) cut_ok(snprintf(g_now.album, sizeof g_now.album, "%s", v));
 		field(line, "len", v, sizeof v);
 		g_now.len = atof(v);
 	} else if (!strncmp(line, "POS", 3)) {

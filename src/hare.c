@@ -15,6 +15,7 @@
 #include "hare.h"
 #include "muselib.h"
 #include "xfer.h"
+#include "fits.h"
 
 #define PIN_LEN        4
 #define TOKEN_LEN     32           /* hex characters */
@@ -989,9 +990,11 @@ static void route_list(httpd_req *r)
 				char *dot;
 				struct stat cs;
 
-				snprintf(stem, sizeof stem, "%s", e->d_name);
+				/* a cut name would draw some other game's cover */
+				bool named = fits(snprintf(stem, sizeof stem, "%s", e->d_name), sizeof stem);
+
 				if ((dot = strrchr(stem, '.'))) *dot = '\0';
-				if (snprintf(have, sizeof have, "%s/.media/%s.png", abs, stem)
+				if (named && snprintf(have, sizeof have, "%s/.media/%s.png", abs, stem)
 				    < (int)sizeof have &&
 				    snprintf(cover, sizeof cover, "%s/.media/%s.png", req, stem)
 				    < (int)sizeof cover &&

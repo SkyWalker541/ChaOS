@@ -5,6 +5,7 @@
 #include "atomic.h"
 #include "net.h"
 #include "rajson.h"
+#include "fits.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -192,7 +193,10 @@ bool update_parse(const char *json, size_t len, const char *device,
 		say(why, whyn, "the latest release is a draft or a prerelease");
 		return false;
 	}
-	snprintf(r.version, sizeof r.version, "%s", tag + 1);
+	if (!fits(snprintf(r.version, sizeof r.version, "%s", tag + 1), sizeof r.version)) {
+		say(why, whyn, "no release version in the reply");   /* longer than the rule allows */
+		return false;
+	}
 	snprintf(want, sizeof want, UPDATE_IMAGE_PREFIX "-v%s-%s.img.xz", r.version, device);
 	if (!js_member(root, "assets", &assets)) {
 		say(why, whyn, "the release lists no files");

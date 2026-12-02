@@ -5,6 +5,7 @@
 #endif
 #include "update.h"
 #include "net.h"
+#include "fits.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -288,11 +289,16 @@ static void look_on_card(void)
 
 		if ((small ? stat(elf, &st) : stat(g_root_upd, &st)) == 0 && version_ok(v) &&
 		    (ota_vercmp(v, g_version) > 0 || (repair && ota_vercmp(v, g_version) == 0))) {
-			snprintf(g_latest.version, sizeof g_latest.version, "%s", v);
-			snprintf(g_latest.base, sizeof g_latest.base, "%s", g_base);
-			g_latest.small = small;
-			g_state = UPD_READY;
-			return;
+			if (fits(snprintf(g_latest.version, sizeof g_latest.version, "%s", v),
+			         sizeof g_latest.version)) {
+				snprintf(g_latest.base, sizeof g_latest.base, "%s", g_base);
+				g_latest.small = small;
+				g_state = UPD_READY;
+				return;
+			}
+			/* Longer than any version: removed below, as one that
+			 * version_ok refuses is. Never offered under a cut name. */
+			g_latest.version[0] = '\0';
 		}
 		/* Installed (rootswitch removed the root), or older than this */
 		if (ota_vercmp(v, g_version) <= 0)
@@ -735,7 +741,13 @@ static bool partition(const char *label, char *dev, size_t n, long long *bytes)
 			if (!strcmp(line, want)) { found = true; break; }
 		fclose(f);
 		if (found) {
-			snprintf(dev, n, "/dev/%s", e->d_name);
+			/* a device name cut short is some other device: not found,
+			 * and nothing is written to it */
+			if (!fits(snprintf(dev, n, "/dev/%s", e->d_name), n)) {
+				dev[0] = '\0';
+				found = false;
+				break;
+			}
 			if (bytes) {
 				snprintf(path, sizeof path, "/sys/class/block/%s/size", e->d_name);
 				*bytes = read_small(path, line, sizeof line) ? atoll(line) * 512 : 0;

@@ -4,6 +4,7 @@
 #include "net.h"
 #include "rajson.h"
 #include "../tools/tortos-update/sha256.h"
+#include "fits.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -711,12 +712,13 @@ static void probe(void)
 	FILE *p;
 
 	api_url(url, sizeof url, "/rest/system/status");
-	snprintf(cmd, sizeof cmd,
+	/* a command cut short is not run: it could end inside a quote */
+	if (!fits(snprintf(cmd, sizeof cmd,
 	         "curl -sS -o /dev/null -m 3 -w 'http %%{http_code}, connect %%{time_connect}s\n' "
 	         "-H \"Authorization: Bearer $(cat '%s/apikey')\" '%s' 2>&1; "
 	         "echo \"curl exit $?\"; grep -n '127.0.0.1\\|localhost' /etc/hosts 2>&1 | head -3; "
 	         "env | grep -i '_proxy' | sed 's/=.*/=(set)/'",
-	         g_home, url);
+	         g_home, url), sizeof cmd)) return;
 	if (!(p = popen(cmd, "r"))) return;
 	while (fgets(line, sizeof line, p)) fprintf(stderr, "  probe| %s", line);
 	pclose(p);
@@ -727,13 +729,15 @@ static int device_ids(char ids[][STH_ID_LEN], int max)
 {
 	char buf[16384], self[STH_ID_LEN] = "", st[2048];
 	sth_device d[STH_MAX_DEV];
-	int n, i;
+	int n, i, k = 0;
 
 	if (call(NULL, "/rest/system/status", NULL, st, sizeof st)) sth_parse_my_id(st, self, sizeof self);
 	if (!call(NULL, "/rest/config/devices", NULL, buf, sizeof buf)) return -1;
 	n = sth_parse_devices(buf, NULL, self, d, STH_MAX_DEV);
-	for (i = 0; i < n && i < max; i++) snprintf(ids[i], STH_ID_LEN, "%s", d[i].id);
-	return n < max ? n : max;
+	/* an ID cut short is no device's: left out, not shared with */
+	for (i = 0; i < n && k < max; i++)
+		if (fits(snprintf(ids[k], STH_ID_LEN, "%s", d[i].id), STH_ID_LEN)) k++;
+	return k;
 }
 
 /* Each of ChaOS's folders that's on, shared again with every paired device */

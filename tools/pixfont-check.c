@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "../src/pixfont.h"
+#include "../src/fits.h"
 
 static int fails;
 static void ck(int c, const char *what) { if (!c) { printf("  FAIL %s\n", what); fails++; } }
@@ -22,7 +23,7 @@ int main(void)
 	for (i = 0; i < (int)(sizeof names / sizeof names[0]); i++) {
 		n = pf_lines(names[i], lines, &acc);
 		for (l = 0; l < n; l++) {
-			snprintf(msg, sizeof msg, "%s: \"%s\" fits a line", names[i], lines[l]);
+			cut_ok(snprintf(msg, sizeof msg, "%s: \"%s\" fits a line", names[i], lines[l]));
 			ck((int)strlen(lines[l]) <= PF_LINE_MAX, msg);
 			for (k = 0; lines[l][k]; k++) {
 				snprintf(msg, sizeof msg, "%s: '%c' has a glyph", names[i], lines[l][k]);
