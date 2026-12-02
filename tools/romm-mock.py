@@ -22,6 +22,11 @@ state['saves'][41] = {'id': 41, 'rom_id': 2, 'file_name': 'Tetris.srm', 'content
 # ChaOS 2.7.3: states, by id, as /api/states keeps them
 state['states'] = {60: {'id': 60, 'rom_id': 2, 'file_name': 'Tetris.gb.1.state', 'content': b'SERVER-STATE',
                         'updated_at': '2026-11-20T10:00:00.123456+00:00'}}
+# rom 3: a server naming states out of the folder (ChaOS 2.8.1: refused)
+for sid, name in ((57, 'Pac-Man.gb.1.state'), (58, '../../escape.state'), (59, '.hidden'),
+                  (56, 'sub/dir.state')):
+    state['states'][sid] = {'id': sid, 'rom_id': 3, 'file_name': name, 'content': b'X',
+                            'updated_at': '2026-11-20T10:00:00+00:00'}
 state['next_state'] = 61
 
 
