@@ -39,6 +39,13 @@ is true now, not a history (the log keeps that).
   speaker (Muse's ending against the launcher's 2.2 s, logged as "ended
   on silence after N ms"). 2.8.1-test1/-test2 and 2.8.2-test1 are drafts
   never to publish.
+- **Headset delay measured on 2.8.3-test (2026-12-02):** the headset
+  reports 200 ms itself (bluealsa-cli's Delay); SDL's periods are short as
+  meant (512 x 3). PICO-8 and Celeste still sound later than games (about
+  300 ms against 240 ms): SDL's buffer and PICO-8's mixing on top of the
+  headset's 200. PICO-8's mix_buffer_size 512 made no audible difference.
+  Further cuts are about 50 ms at most; not pursued unless the maintainer
+  wants them (engineering log, same day).
 - **Headphones, the maintainer's aim (2026-12-02):** they work with
   everything and hand over between Muse, games, ports and PICO-8, and the
   sound moves between the Brick and the headphones. Next: ports and
