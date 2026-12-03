@@ -43,7 +43,7 @@ static void put(buf *x, const void *p, size_t n)
 		x->cap = (x->n + n) * 2 + 64;
 		x->b = realloc(x->b, x->cap);
 	}
-	memcpy(x->b + x->n, p, n);
+	if (n) memcpy(x->b + x->n, p, n);    /* ChaOS: never from NULL (check-asan) */
 	x->n += n;
 }
 

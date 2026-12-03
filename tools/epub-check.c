@@ -548,7 +548,12 @@ static void damaged(void)
 		write_file("runs.epub", c.b, c.n);
 		e = epub_open(path_of("runs.epub"));
 		CHECK(e && !epub_read(e, "OEBPS/text/ch1.xhtml", &len), "a part running past the end: NULL");
-		CHECK(e && epub_read(e, "mimetype", &len) != NULL, "and the rest of the book still reads");
+		{
+			char *rest = e ? epub_read(e, "mimetype", &len) : NULL;   /* ChaOS: freed (check-asan) */
+
+			CHECK(rest != NULL, "and the rest of the book still reads");
+			free(rest);
+		}
 		if (e) epub_close(e);
 		free(c.b);
 	}
