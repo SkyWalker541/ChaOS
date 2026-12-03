@@ -9,7 +9,7 @@
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
-        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox
+        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints
 
 all: check
 
@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-musesink check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-menu-keys check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-hwtest
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-hwtest
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -158,6 +158,18 @@ build-native/pixfont-check: tools/pixfont-check.c src/pixfont.c src/pixfont.h FO
 # Direction, built and keyed by the launcher itself: a key must land on the
 # row drawn (2.7.0's Shelves page didn't). Needs the native build; an empty
 # card in a scratch folder.
+# Every menu hint written in the source fits the widest panel, in the menu
+# font and in Pixel Burst's: a wider one slides instead of being read. Nothing
+# measured hints; the Controls Layout hint overflowed in 2.8.0-test3 and was
+# found by eye (tools/menu-hints.py, the launcher's --fit-hints).
+check-menu-hints: native
+	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/card $$t/ud && cp config/systems.cfg $$t/root/ && \
+	python3 tools/menu-hints.py src/*.c > $$t/hints && \
+	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
+	TORTOS_SHARED=$$t/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
+	./build-native/tortos --shot $$t/x.png --fit-hints $$t/hints 2>/dev/null > $$t/out; r=$$?; \
+	cat $$t/out; rm -rf $$t; if [ $$r -ne 0 ]; then echo "menu hints: FAILED" >&2; exit 1; fi
+
 check-menu-keys: native
 	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/card $$t/ud && cp config/systems.cfg $$t/root/ && \
 	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \

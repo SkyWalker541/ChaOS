@@ -19125,7 +19125,7 @@ static int gbs_build(void *ctx, menu_row *rows, int max, const char **heading)
 		rows[n++] = (menu_row){ c->m[i].name,
 		                        c->m[i].clash ? "Name taken" : !strcmp(c->m[i].to, GBS_GBC) ? "To Color" : "To Game Boy",
 		                        !c->m[i].clash };
-		rows[n - 1].hint = c->m[i].clash ? "The other folder has a game of this name: move one by hand"
+		rows[n - 1].hint = c->m[i].clash ? "The other folder has this name: move one by hand"
 		                 : !strcmp(c->m[i].to, GBS_GBC) ? "Made for the Color: A moves it to Game Boy Color"
 		                                                : "Not a Color cartridge: A moves it to Game Boy";
 	}
@@ -20512,7 +20512,7 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
 		rows[n] = (menu_row){ "Games", NULL, net, true, .id = MENU_ID(RM_GAMES) };
 		rows[n++].hint = "Download games from your library";
 		rows[n] = (menu_row){ "Sync Saves", c->when, net, true, .id = MENU_ID(RM_SYNC) };
-		rows[n++].hint = "Saves and states of the games from RomM, both ways";
+		rows[n++].hint = "Saves and states of RomM's games, both ways";
 		rows[n] = (menu_row){ "BIOS", NULL, net, true, .id = MENU_ID(RM_BIOS) };
 		rows[n++].hint = "Get the BIOS files RomM has";
 	}
@@ -22767,7 +22767,7 @@ static int hb_build(void *ctx, menu_row *rows, int max, const char **heading)
 	rows[n] = (menu_row){ "Content Warnings", NULL, true, true, .id = MENU_ID(HB_ROW_CW) };
 	rows[n++].hint = "Ask before showing some games";
 	rows[n] = (menu_row){ "itch.io Key", c->keyval, true, true, .id = MENU_ID(HB_ROW_KEY) };
-	rows[n++].hint = "For games you bought. Or paste it in ChaOS Transfer";
+	rows[n++].hint = "For bought games. Or paste it in ChaOS Transfer";
 	rows[n] = (menu_row){ "Refresh Game Lists", NULL, true, .id = MENU_ID(HB_ROW_REFRESH) };
 	rows[n++].hint = "Read every list again, with dates";
 	rows[n] = (menu_row){ "Clear Image Cache", c->cache[0] ? c->cache : NULL, c->cache[0] != '\0', .id = MENU_ID(HB_ROW_CLEAR) };
@@ -25947,8 +25947,63 @@ static int menu_ids_check(app *a)
 	return bad ? 1 : 0;
 }
 
+/* ChaOS --fit-hints FILE: every hint in FILE ("where<TAB>text" a line, from
+ * tools/menu-hints.py) measured as menu_draw measures it, in the menu font
+ * and in Pixel Burst's, against the widest a panel gets (the screen less its
+ * margins and padding). A wider one slides instead of being read: the
+ * Controls Layout hint did in 2.8.0-test3, found by eye. Exits 1 on one. */
+static const char *g_fit_hints;
+
+static int fit_hints_check(void)
+{
+	static char line[1024];
+	FILE *f = fopen(g_fit_hints, "r");
+	TTF_Font *plain;
+	int px, bad = 0, n = 0;
+
+	if (!f) { printf("FAIL no list of hints: %s\n", g_fit_hints); return 1; }
+	ui_set_pixel(false);
+	plain = ui_font(UI_F_META);
+	for (px = 0; px < 2; px++) {
+		TTF_Font *df;
+		int room;
+
+		ui_set_pixel(px != 0);
+		df = ui_font(UI_F_META);
+		if (!df || (px && df == plain)) {
+			/* measured in the wrong font, it would pass whatever it said */
+			printf("FAIL %s's font didn't open: not measured\n", px ? "Pixel Burst" : "the menu");
+			bad++;
+			continue;
+		}
+		room = TORTOS_SCREEN_W - MENU_MARGIN * 2 - menu_pad() * 2;
+		rewind(f);
+		while (fgets(line, sizeof line, f)) {
+			char *tab = strchr(line, '\t');
+			int w;
+
+			line[strcspn(line, "\r\n")] = '\0';
+			if (!tab || !tab[1]) continue;
+			*tab = '\0';
+			if (!px) n++;
+			w = ui_text_width(df, tab + 1);
+			if (w > room) {
+				printf("FAIL %s: \"%s\" is %d px, %d over the %d a panel has (%s)\n",
+				       line, tab + 1, w, w - room, room, px ? "Pixel Burst" : "menu font");
+				bad++;
+			}
+		}
+	}
+	fclose(f);
+	ui_set_pixel(false);
+	if (!n) { printf("FAIL the list holds no hints\n"); bad++; }
+	if (!bad) printf("ok: %d hints fit, in the menu font and Pixel Burst's\n", n);
+	return bad ? 1 : 0;
+}
+
 static void take_shot(app *a)
 {
+	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
 	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a));
 	if (g_display_check) exit(display_check(a));
@@ -26567,6 +26622,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--arrange") && i + 1 < argc) g_arrange_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--shelfnote") && i + 1 < argc) shot_shelfnote = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--menu-ids")) g_menu_ids = true;
+		else if (!strcmp(argv[i], "--fit-hints") && i + 1 < argc) g_fit_hints = argv[++i];
 		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
 		else if (!strcmp(argv[i], "--battwarn") && i + 1 < argc) g_bw_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--logging") && i + 1 < argc) g_log_shot = atoi(argv[++i]);

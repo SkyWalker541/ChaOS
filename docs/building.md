@@ -31,6 +31,7 @@ exists because something once broke in a way nothing noticed:
 | | |
 |---|---|
 | `check-menus` | what each menu CONTAINS in a given state, with no renderer and no device |
+| `check-menu-hints` | every hint written in the source fits the widest panel, measured in the menu font and Pixel Burst's (`tools/menu-hints.py`, the launcher's `--fit-hints`) |
 | `check-audioout` | where sound goes given a cable, a headset and a setting - all eight combinations |
 | `check-idle` | the Auto Off clock, including the charger case and the counter wrapping |
 | `check-cheevos` | the achievement half: parsing and filtering |
