@@ -13,6 +13,8 @@ is true now, not a history (the log keeps that).
 
 ## Released
 
+- **Next Pre-Release version: 2.8.3-test** (no number from now on; each
+  raises X.Y.Z: CLAUDE.md, Versions).
 - **Pre-Release:** 2.8.0-test6 published. **2.8.2-test1 is a draft**
   (`testing`, 654cc61, 2026-12-02): the batch below, bluealsa's
   --keep-alive, and the headset opened at its own format and rate for ports

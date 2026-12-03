@@ -72,13 +72,15 @@ that adds a feature and breaks another is not done.
 ## Versions and branches
 
 - `main` is Public Release, versions `X.Y.Z`. `testing` is Pre-Release,
-  `X.Y.Z-test` with no number after "test": each Pre-Release raises the
-  version itself (2.7.9-test, then 2.7.10-test), always numerically ahead of
-  Public. Bricks read "-test" unnumbered from 2.7.9-test1 on; older
-  builds read only `-testN`. So test builds stay numbered (bridging) until
-  the reader is out on both channels: in a Public release too, since a
-  Public Brick switched to Pre-Release reads the test name with its own
-  code. Then drop the number.
+  `X.Y.Z-test` with no number after "test" (the maintainer, 2026-12-02):
+  each Pre-Release raises X.Y.Z itself (2.8.3-test, then 2.8.4-test),
+  always numerically ahead of Public. A card takes an image's files only
+  when its version is higher, and a test build counts as its X.Y.Z less
+  one whatever follows "test": two Pre-Releases with the same X.Y.Z never
+  reach a card through ChaOS Installer (2.8.1-test2 didn't), and
+  release.yml refuses one. Bricks on Public 2.7.7 read only `-testN`, so a
+  2.7.7 Brick switched to Pre-Release sees plain `-test` builds over Wi-Fi
+  once Public 2.8.0 (which reads both) is out.
 - **Pro Detect is in every Pre-Release**, from 2.7.9-test1 on: `PLASTRON_REV`
   and `dist/brick/plastron` stay on `testing`, and `make check-pro-detect`
   fails a `-test` version without them. Everything works on both devices:
