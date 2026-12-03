@@ -657,12 +657,12 @@ build-native/musec-check: tools/musec-check.c src/musec.c src/musec.h src/museli
 check-musedec: build-native/musedec-check
 	@d=$$(mktemp -d) && ./build-native/musedec-check "$$d"; r=$$?; rm -rf "$$d"; exit $$r
 
-build-native/musedec-check: tools/musedec-check.c src/muse/dec.c src/muse/dec.h FORCE
+build-native/musedec-check: tools/musedec-check.c src/muse/dec.c src/muse/dec.h src/epub.c src/epub.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
 	      -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags libavformat libavcodec libavfilter libavutil) \
-	      -o $@ tools/musedec-check.c src/muse/dec.c \
-	      $$(pkg-config --libs libavformat libavcodec libavfilter libswresample libavutil) -lm
+	      -o $@ tools/musedec-check.c src/muse/dec.c src/epub.c \
+	      $$(pkg-config --libs libavformat libavcodec libavfilter libswresample libavutil) -lz -lm
 
 # Muse's view of the Music folder: the two shapes it reads, the litter a Mac
 # leaves beside every track, and where an album's cover is kept.
