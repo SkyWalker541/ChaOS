@@ -425,6 +425,26 @@ static void edges(int fd, char *sink, size_t n)
 		      w[1].first == 0 && w[1].last == 10000,
 		      "and its resume leads with silence and fades in");
 		expect("and plays", g_state, "playing");
+
+		/* a cue just after a pause, as START after pausing a song: the
+		 * pause's fade and silence are played out and the headset let go
+		 * first, not cut off by the cue (found in review) */
+		{
+			int i, fade = -1, hush = -1, close_at = -1;
+
+			unlink(g_tracep);
+			sendl(fd, "PAUSE\nPLAY\tpath=/x.mp3\tat=5\tpaused=1");
+			follow(fd, 800, 0, sink, n);
+			k = read_trace(w, 256);
+			for (i = 0; i < k; i++) {
+				if (w[i].op == 'W' && w[i].n == 720 && w[i].first == 10000 && w[i].last < 100) fade = i;
+				if (fade >= 0 && i == fade + 1 && w[i].n == 7200 && w[i].first == 0) hush = i;
+				if (w[i].op == 'C') close_at = i;
+			}
+			check(fade >= 0 && hush == fade + 1 && close_at == hush + 1 && close_at == k - 1,
+			      "a cue just after a pause lets the pause fade out and end on silence first");
+			expect("and is paused there", g_state, "paused");
+		}
 		sendl(fd, "STOP");
 		follow(fd, 200, 0, sink, n);
 	}
