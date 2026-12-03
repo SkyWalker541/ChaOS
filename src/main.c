@@ -4951,6 +4951,10 @@ static void power_off(app *a)
 	log_kernel_at_off();
 	remember_place(a);
 	book_keep(true);
+	/* A song playing on a headset fades out and ends on silence, and is
+	 * not cut off mid-note, which the headset turned into distortion
+	 * (2.8.3); on the speaker Muse lets go at once */
+	musec_pause_let_go(1000);
 	plat_request_poweroff();
 	/* The resident Diatom ended first, and waited for: left to init's TERM
 	 * after ChaOS has gone, its own display teardown landed on the logo at
@@ -16918,9 +16922,10 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	argv[2] = script;
 	argv[3] = NULL;
 
-	/* Muse holds the sound card while it plays; the port needs it */
+	/* Muse holds the sound card while it plays; the port needs it, and is
+	 * started once Muse says it has let go (on a headset, after its fade) */
 	music = musec_playing();
-	if (music) musec_toggle();
+	if (music) musec_pause_let_go(1000);
 	plat_resident_end();
 
 	anim_launch(a, 190);
@@ -17110,7 +17115,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	argv[3] = NULL;
 
 	music = musec_playing();
-	if (music) musec_toggle();
+	if (music) musec_pause_let_go(1000);   /* as a port's, above */
 	plat_resident_end();
 
 	anim_launch(a, 190);
