@@ -13,7 +13,9 @@ is true now, not a history (the log keeps that).
 
 ## Released
 
-- **Pre-Release:** 2.8.0-test6 (`testing`, b970cd5).
+- **Pre-Release:** 2.8.0-test6 published. **2.8.1-test1 is a draft** (`testing`,
+  36f35bb, 2026-12-02): the batch below. Waiting for the maintainer's Brick
+  test and "publish 2.8.1-test1".
 - **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
 - **Diatom:** 0.9.25 (`chaos-diatom` main). **Installer:** 1.1.0.
 
@@ -32,12 +34,13 @@ is true now, not a history (the log keeps that).
   without a headset; Bluetooth turned on from the menu; Turbo Speed) and an
   update from 2.7.6 and 2.7.7 (card fully copied first: `dd`).
 
-## Ready on `wip/next` (0b22d00), for the next Pre-Release
+## In 2.8.1-test1 (draft), from `wip/next`
 
-The 2026-11-27 list is done, with the separate review's findings fixed
-(log entry 2026-12-02, "next Pre-Release batch"). Not released, not merged
-to `testing`; `dist/brick/tortos.elf` is this source's build but still says
-2.8.0-test6: the Pre-Release raises `CHAOS_VERSION` and rebuilds.
+The 2026-11-27 list, with the separate review's findings fixed (log
+entries 2026-12-02). Cherry-picked onto `testing` whole (the tree the same
+as wip/next's) and released as a draft: CHAOS_VERSION 2.8.1-test1, the
+launcher rebuilt for it. Try it with ChaOS Installer's Update and
+CHAOS_IMAGE set to the draft's ChaOS-v2.8.1-test1-brick.img.xz.
 
 - Muse keeps the Bluetooth headset after a game or a port (0d1c336).
 - No compiler warnings, native or Brick (`src/fits.h`: a cut path is given
