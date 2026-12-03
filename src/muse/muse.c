@@ -23,7 +23,7 @@
  *        STATUS
  *        COVER   path=  base=                write path's picture to base.jpg|png
  *        ARTIST  dir=                        who a folder of tracks is by
- *   out  READY   proto=3                     3 added CHANNELS
+ *   out  READY   proto=4                     3 added CHANNELS, 4 LETGO
  *        CHANNELS mode=                      the mix in force, after each CHANNELS
  *        STATE   state=playing|paused|stopped  path=
  *        META    title= artist= album= len= chapters=
@@ -34,6 +34,8 @@
  *                                              and on STATUS; "default" when a
  *                                              device would not open
  *        ERROR   why=
+ *        LETGO                                 the sound device closed: a
+ *                                              headset is free for another
  *        COVER   base=  file=                  what was written; "" if nothing
  *        ARTIST  dir=  name=                   from the tags; "" if no clear
  *                                              answer (tags.h)
@@ -86,6 +88,8 @@ static struct {
 	double ch_at[256];
 	char   ch_title[256][96];
 	int    ev_meta, ev_end, ev_state, ev_sink;   /* for the main thread to announce */
+	int    ev_letgo;
+
 	char   ev_err[160];
 	char   sink[128];                 /* g_dev, for the main thread to report */
 } S = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER,
@@ -233,6 +237,60 @@ static bool open_handed(const char *dev, int *tries)
 	return false;
 }
 
+/* ChaOS: how sound starts and stops on a Bluetooth headset. Cut off at full
+ * level, or started that way, a headset turned the edge into a burst of
+ * distortion - at every pause, a quick resume and a power-off with a song
+ * playing (2.8.2-test1, the maintainer's headphones); the speaker never
+ * showed it. bluealsa keeps the link 5 s after a close (--keep-alive) with
+ * nothing sent, and a stream that stops or starts mid-note on a link that
+ * is still up is what the headset garbles. So on a headset only, and the
+ * speaker exactly as before:
+ *   - a start (PLAY, RESUME, SEEK, SPEED, a new device) is LEAD of silence
+ *     and then FADE of fade-in, so the headset settles on nothing;
+ *   - a pause plays out what is queued, then FADE of fade-out and HUSH of
+ *     silence, and waits for those to be heard before it lets go, so the
+ *     stream ends on silence; LETGO then tells the launcher the headset is
+ *     free (it waits for it before a port or PICO-8 opens the headset, and
+ *     before powering off);
+ *   - a SINK to another device while playing does the same before moving.
+ * 15 ms is too short to hear as a fade: it only takes the edge off. */
+#define LEAD  (DEC_RATE / 10)              /* 100 ms */
+#define FADE  (DEC_RATE * 15 / 1000)       /* 15 ms */
+#define HUSH  (DEC_RATE * 15 / 100)        /* 150 ms */
+#define DRAIN_MAX_MS 800
+
+typedef enum { T_NONE, T_FADE, T_HUSH, T_DRAIN } tailst;
+static tailst g_tail;                  /* player thread only, under S.mu */
+static long   g_tail_until;            /* T_DRAIN: when it has been heard */
+static int    g_lead;                  /* frames of silence still to lead with */
+static int    g_in = FADE;             /* frames of fade-in done */
+static double g_floor;                 /* `heard` never before the start */
+static const int16_t g_zeros[LEAD * DEC_CHANNELS > HUSH * DEC_CHANNELS
+                             ? LEAD * DEC_CHANNELS : HUSH * DEC_CHANNELS];
+
+static bool on_headset(void) { return !strncmp(g_dev, "bt_", 3); }
+
+static long mono_ms(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* `n` frames of `buf` faded in from where the fade-in has got to */
+static void fade_in(int16_t *buf, int n)
+{
+	int i;
+
+	for (i = 0; i < n && g_in < FADE; i++, g_in++) {
+		float k = (float)g_in / FADE;
+
+		buf[i * 2]     = (int16_t)(buf[i * 2] * k);
+		buf[i * 2 + 1] = (int16_t)(buf[i * 2 + 1] * k);
+	}
+}
+
 /* Open S.path at `at`, replacing whatever is open. Called with the lock held;
  * opening is a few milliseconds and nothing else is waiting on it. */
 static int reopen(double at)
@@ -243,7 +301,11 @@ static int reopen(double at)
 	g_dec = dec_open(S.path, at, S.speed, err, sizeof err);
 	if (!g_dec) { fail(err); return 0; }
 	S.len = dec_len(g_dec);
-	S.heard = at;
+	S.heard = g_floor = at;
+	/* a start: led in with silence and faded in, on a headset (above) */
+	g_tail = T_NONE;
+	g_lead = LEAD;
+	g_in = 0;
 	return 1;
 }
 
@@ -297,6 +359,16 @@ static void handle(const qcmd *q)
 		break;
 	case C_PAUSE:
 		if (S.state != ST_PLAYING) break;
+		/* On a headset, faded out and ended on silence before it lets go
+		 * (above); `heard` is then where the fade ended. Already ending for
+		 * a SINK: that goes on. */
+		if (g_tail != T_NONE || (on_headset() && pcm_is_open() && g_dec)) {
+			if (g_tail == T_NONE) g_tail = T_FADE;
+			S.state = ST_PAUSED;
+			S.ev_state = 1;
+			wake();
+			break;
+		}
 		/* What has been HEARD, not what the decoder reached: the queue is
 		 * thrown away, so resuming from the decoder's position would skip
 		 * the 200 ms that never played - a word, in an audiobook. */
@@ -366,6 +438,7 @@ static void handle(const qcmd *q)
 		break;
 	}
 	case C_STOP:
+		g_tail = T_NONE;
 		pcm_drop();
 		dec_close(g_dec);
 		g_dec = NULL;
@@ -394,18 +467,91 @@ static void *player(void *arg)
 		int n;
 		bool lost = false;
 
-		if (q_len == 0 && S.state != ST_PLAYING && pcm_is_open()) {
+		if (q_len == 0 && S.state != ST_PLAYING && pcm_is_open() && g_tail == T_NONE) {
 			pcm_close();
 			say("sound device let go (%s)", S.state == ST_PAUSED ? "paused" : "stopped");
+			S.ev_letgo = 1;
+			wake();
 		}
-		while (q_len == 0 && S.state != ST_PLAYING && !g_quit)
+		while (q_len == 0 && S.state != ST_PLAYING && g_tail == T_NONE && !g_quit)
 			pthread_cond_wait(&S.cv, &S.mu);
 		if (q_len > 0) {
-			qcmd q = Q[q_head];
+			qcmd *h = &Q[q_head];
 
-			q_head = (q_head + 1) % QCAP;
-			q_len--;
-			handle(&q);
+			/* A SINK elsewhere while playing on a headset: ended first
+			 * (above), and taken once the device is closed. Any SINK waits
+			 * for an ending already under way, so its answer - which the
+			 * launcher waits for before Diatom opens the headset - comes
+			 * once the headset is free. */
+			if (h->c == C_SINK && g_tail == T_NONE && S.state == ST_PLAYING &&
+			    pcm_is_open() && on_headset() && g_dec && strcmp(h->dev, g_dev))
+				g_tail = T_FADE;
+			if (!(h->c == C_SINK && g_tail != T_NONE)) {
+				qcmd q = *h;
+
+				q_head = (q_head + 1) % QCAP;
+				q_len--;
+				handle(&q);
+				continue;
+			}
+		}
+		if (g_tail != T_NONE) {
+			bool ok = true;
+			int n = 0;
+
+			if (g_tail == T_FADE) {
+				/* the next FADE of the song, faded out; `heard` its end */
+				pthread_mutex_unlock(&S.mu);
+				if (g_dec && (n = dec_read(g_dec, buf, FADE)) > 0) {
+					int i;
+
+					mix_channels(buf, n);
+					for (i = 0; i < n; i++) {
+						float k = (float)(FADE - i) / FADE;
+
+						buf[i * 2]     = (int16_t)(buf[i * 2] * k);
+						buf[i * 2 + 1] = (int16_t)(buf[i * 2 + 1] * k);
+					}
+					ok = pcm_write(buf, n);
+				}
+				pthread_mutex_lock(&S.mu);
+				if (n > 0 && g_dec) S.heard = dec_pos(g_dec);
+				g_tail = T_HUSH;
+			} else if (g_tail == T_HUSH) {
+				long q;
+
+				pthread_mutex_unlock(&S.mu);
+				ok = pcm_write(g_zeros, HUSH);
+				q = pcm_queued();
+				pthread_mutex_lock(&S.mu);
+				/* until what is queued has been heard: the delay ALSA
+				 * reports, a headset's own included, at most DRAIN_MAX_MS */
+				q = q * 1000 / DEC_RATE;
+				g_tail_until = mono_ms() + (q < DRAIN_MAX_MS ? q : DRAIN_MAX_MS) + 20;
+				g_tail = T_DRAIN;
+			} else if (mono_ms() >= g_tail_until) {
+				g_tail = T_NONE;
+				pcm_note("ended on silence");
+				/* closed here, before any SINK waiting on it is answered:
+				 * a SINK while playing then opens the new device, and the
+				 * launcher's next open of the headset finds it free */
+				if (pcm_is_open()) {
+					pcm_close();
+					say("sound device let go, ended on silence (%s)",
+					    S.state == ST_PAUSED ? "paused" : S.state == ST_PLAYING ? "moving" : "stopped");
+					S.ev_letgo = 1;
+					wake();
+				}
+			} else {
+				pthread_mutex_unlock(&S.mu);
+				usleep(10000);
+				pthread_mutex_lock(&S.mu);
+			}
+			/* the headset gone mid-ending: nothing left to end */
+			if (!ok) {
+				g_tail = T_NONE;
+				if (S.state == ST_PLAYING) pcm_close();
+			}
 			continue;
 		}
 		if (S.state != ST_PLAYING || !g_dec) continue;
@@ -447,6 +593,14 @@ static void *player(void *arg)
 		pthread_mutex_unlock(&S.mu);
 		n = dec_read(g_dec, buf, CHUNK);
 		if (n > 0) mix_channels(buf, n);
+		/* a start on a headset: silence, then the fade-in (above); the
+		 * speaker exactly as before */
+		if (!on_headset()) { g_lead = 0; g_in = FADE; }
+		if (n > 0 && g_lead > 0) {
+			if (!pcm_write(g_zeros, g_lead)) { n = -1; lost = true; }
+			g_lead = 0;
+		}
+		if (n > 0) fade_in(buf, n);
 		if (n > 0 && !pcm_write(buf, n)) { n = -1; lost = true; }
 		pthread_mutex_lock(&S.mu);
 
@@ -470,7 +624,9 @@ static void *player(void *arg)
 		if (n > 0) {
 			double h = dec_pos(g_dec) - (double)pcm_queued() * S.speed / DEC_RATE;
 
-			S.heard = h > 0 ? h : 0;
+			/* not before where it started: the silence leading in is queued
+			 * too */
+			S.heard = h > g_floor ? h : g_floor;
 			continue;
 		}
 		if (n == 0) {
@@ -573,7 +729,8 @@ static void announce(int fd, int all)
 	if (all || S.state == ST_PLAYING)
 		send_line(fd, "POS\tat=%.1f\tlen=%.1f", S.heard, S.len);
 	if (S.ev_sink || all) send_line(fd, "SINK\tdevice=%s", clean(S.sink, a, sizeof a));
-	S.ev_meta = S.ev_end = S.ev_state = S.ev_sink = 0;
+	if (S.ev_letgo) send_line(fd, "LETGO");
+	S.ev_meta = S.ev_end = S.ev_state = S.ev_sink = S.ev_letgo = 0;
 	S.ev_err[0] = '\0';
 	pthread_mutex_unlock(&S.mu);
 }
@@ -822,7 +979,7 @@ int main(void)
 				if (cfd >= 0) close(cfd);
 				cfd = n;
 				have = 0;
-				send_line(cfd, "READY\tproto=3");
+				send_line(cfd, "READY\tproto=4");
 				announce(cfd, 1);
 			}
 		}

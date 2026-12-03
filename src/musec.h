@@ -72,6 +72,12 @@ int         musec_chapter_now(void);
 bool musec_take_ran_out(void);
 
 void musec_toggle(void);       /* pause or resume */
+/* Pauses what plays and waits, `max_ms` at most, for Muse to say it has let
+ * go of the sound device (LETGO). On a Bluetooth headset Muse fades out and
+ * ends on silence first, about a third of a second: a port, PICO-8 or a
+ * power-off waits for it, so the headset is free and the song isn't cut
+ * off mid-note (2.8.3). Nothing when nothing plays. */
+void musec_pause_let_go(unsigned max_ms);
 /* The next and previous track - or, in a book whose file has chapters, the
  * next chapter and the start of this one (or the one before, within three
  * seconds of its start), falling back to the files at either end. */

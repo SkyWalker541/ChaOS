@@ -230,6 +230,9 @@ static void field(const char *line, const char *key, char *out, size_t n)
 	}
 }
 
+/* Muse said LETGO: it closed the sound device (musec_pause_let_go) */
+static bool g_let_go;
+
 static void event(const char *line)
 {
 	char v[256];
@@ -249,6 +252,8 @@ static void event(const char *line)
 		g_now.state = !strcmp(v, "playing") ? MU_PLAYING
 		            : !strcmp(v, "paused")  ? MU_PAUSED : MU_STOPPED;
 		if (g_now.state == MU_PLAYING) g_skips = 0;
+	} else if (!strncmp(line, "LETGO", 5)) {
+		g_let_go = true;
 	} else if (!strncmp(line, "CHAPTER", 7)) {
 		int i;
 
@@ -481,6 +486,25 @@ void musec_toggle(void)
 }
 
 void musec_on_before_heard(void (*fn)(void)) { g_before_heard = fn; }
+
+void musec_pause_let_go(unsigned max_ms)
+{
+	unsigned t0;
+
+	if (g_fd < 0 || g_now.state != MU_PLAYING) return;
+	musec_poll();                       /* an older LETGO, read and done with */
+	g_let_go = false;
+	sendf("PAUSE");
+	t0 = plat_now_ms();
+	while (!g_let_go && g_fd >= 0 && plat_now_ms() - t0 < max_ms) {
+		usleep(10000);
+		musec_poll();
+	}
+	if (g_let_go)
+		fprintf(stderr, "muse: paused, sound device free after %u ms\n", plat_now_ms() - t0);
+	else
+		fprintf(stderr, "muse: paused, sound device not said free after %u ms\n", plat_now_ms() - t0);
+}
 
 bool musec_heard(void) { return g_now.state == MU_PLAYING || g_asked; }
 
