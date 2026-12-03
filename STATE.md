@@ -159,6 +159,16 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   (the Anywhere page has room for START its own row), ports, PICO-8,
   Performance, Turbo Speed. Lore adds a shelf: `CFG_MAX_SYSTEMS` needs +4
   then (config.h).
+- **Lore's sound (checked 2026-12-02):** upstream's Lore is Muse's own
+  player and musec ("Lore's books and Muse's music are one player"), so
+  ChaOS's headset handovers, endings and fades (606b5f9, 8081479), LETGO
+  and the limiter carry over. Merge with care: upstream 2407ea0 changes
+  src/muse/ (narration from inside an EPUB) where ChaOS's endings are;
+  check-musesink and check-musec must still pass, and Lore is tried on the
+  headset like Muse.
+- **2.8.3-test's notes** overclaim "no longer late": the maintainer may edit
+  the draft's text on GitHub (this session can't edit releases); the
+  Brick's Updates screen reads ChaOS-notes.txt, which keeps the old line.
 - How to port: upstream's commits in order on a `wip/` branch from `next`,
   resolving each against ChaOS's code, each upstream check brought over
   with its change. A commit that applies is not done until it builds and
