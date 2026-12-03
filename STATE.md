@@ -13,8 +13,14 @@ is true now, not a history (the log keeps that).
 
 ## Released
 
-- **Next Pre-Release version: 2.8.4-test** (no number; each raises X.Y.Z:
+- **Next Pre-Release version: 2.8.5-test** (no number; each raises X.Y.Z:
   CLAUDE.md, Versions).
+- **2.8.4-test is a draft** (`testing`, c458db2, 2026-12-03): base TortOS
+  2.3.0 and Lore, wip/lore's tree whole (below), on the maintainer's word.
+  A full update by ChaOS Installer (its ChaOS-ota.txt says base
+  2.3.0+p2). make check, check-asan and check-pro-detect passed. Needs a
+  Brick, and a Brick Pro, before publishing (the list below). It replaces
+  2.8.3-test, which stays an unpublished draft.
 - **Pre-Release:** 2.8.0-test6 published. **2.8.3-test is a draft**
   (`testing`, 8b170d9, 2026-12-02; a full update), waiting for the
   maintainer's Brick test. On top of 2.8.2-test1 (draft; headphones work
@@ -129,10 +135,11 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 - **Update from the card:** install a downloaded release (a draft included)
   from the card, without wiping it.
 
-## Base TortOS 2.3.0 and Lore: on work branches, not released
+## Base TortOS 2.3.0 and Lore: drafted as 2.8.4-test
 
 Both pushed, every GitHub check green, the committed launcher each
-branch's own build (brick-build.yml). Engineering log, 2026-12-03.
+branch's own build (brick-build.yml); wip/lore's tree is 2.8.4-test's.
+Engineering log, 2026-12-03. Brick Pro USB-C: held (the maintainer).
 
 - **`wip/base-2.3.0`** (f51bae0, from wip/next 03e16f7): the card image on
   TortOS 2.3.0 (TORTOS_BASE, VERSION). A card says 2.3.0+p2, so a 2.2.0
@@ -166,7 +173,7 @@ branch's own build (brick-build.yml). Engineering log, 2026-12-03.
   are fixed. Left, as upstream has it: a menu wake lost in the instant the
   Bluetooth loop goes back to sleep; off, the headset withdrawn within
   about a second, not at once.
-- **Needs a Brick before a Pre-Release:**
+- **Needs a Brick before 2.8.4-test is published:**
   - a TortOS card's first ChaOS boot (named ChaOS on a computer after);
     an update from 2.8.3-test and from Public 2.7.7 by ChaOS Installer,
     saves and settings kept;
@@ -178,11 +185,10 @@ branch's own build (brick-build.yml). Engineering log, 2026-12-03.
     (with a headset too), a read-along book playing and its words;
   - the four ports with sound (CLAUDE.md, Ports): ports' SDL and libraries
     are unchanged, but the base under them isn't.
-- **Next:** the maintainer's word on these branches, then a Pre-Release
-  (2.8.4-test: CHAOS_VERSION raised, launcher rebuilt, README and the
-  website's release list). Whether wip/next's own batch goes out first on
-  2.2.0 (as 2.8.3-test is) or together with the base is the maintainer's
-  call. Public 2.8.0 stays on base 2.2.0.
+- **Next:** the maintainer tests the 2.8.4-test draft and publishes it,
+  or says "publish 2.8.4-test". wip/next held nothing beyond 2.8.3-test;
+  new work starts from wip/lore. No Public release yet: Public 2.8.0 stays
+  staged on base 2.2.0.
 - On updated cards a stale ChaOS/bt-reconnect.sh is left (nothing runs
   it); init.d/tortos only ever adds.
 
