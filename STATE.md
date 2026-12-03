@@ -13,15 +13,20 @@ is true now, not a history (the log keeps that).
 
 ## Released
 
-- **Pre-Release:** 2.8.0-test6 published. **2.8.1-test2 is a draft**
-  (`testing`, 8f12164, 2026-12-02): the batch below plus bluealsa's
-  --keep-alive (a full update). Don't publish test1 (a draft too): PICO-8
-  hangs in it with headphones. Waiting for the Brick test of test2.
+- **Pre-Release:** 2.8.0-test6 published. **2.8.2-test1 is a draft**
+  (`testing`, 654cc61, 2026-12-02): the batch below, bluealsa's
+  --keep-alive, and the headset opened at its own format and rate for ports
+  and PICO-8 (a full update). 2.8.1-test1 and -test2 are drafts never to
+  publish (PICO-8 hangs with headphones; test2's files never reached a card:
+  same N.N.N). Waiting for the Brick test of 2.8.2-test1.
 - **Headphones, the maintainer's aim (2026-12-02):** they work with
   everything and hand over between Muse, games, ports and PICO-8, and the
   sound moves between the Brick and the headphones. On a Brick so far: Muse
   and games hand over; Gone Fishing (OpenAL) plays through them; SDL
-  (PICO-8, Celeste Classic) didn't until keep-alive, which test2 tries.
+  (PICO-8, Celeste Classic) made the headset drop and reconnect: bluealsa
+  was asked to change its codec configuration for the port's rate
+  ("Couldn't change BlueALSA PCM configuration"). Fixed in sound.sh
+  (a414528), in 2.8.2-test1.
   Next after test2 works: ports and PICO-8 switching live when headphones
   connect or drop mid-run (today they keep what they started with).
 - **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
