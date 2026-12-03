@@ -427,7 +427,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SS].hint           = "Sign in for more box art and game info";
 	full[PM_PORTS].hint        = "Add the Ports shelf: PC games rebuilt for handhelds";
 	full[PM_ROMMGMT].hint      = "RomM, itch.io, Syncthing, and tidying games";
-	full[PM_ROMM].hint         = "Your own RomM server: download games, sync saves, get BIOS";
+	full[PM_ROMM].hint         = "Your RomM server: games, saves and BIOS";
 	full[PM_HOMEBREW].hint     = "Games from itch.io: free, and ones you bought";
 	full[PM_SYNC].hint         = "Saves, games and BIOS on all your devices";
 	full[PM_GBSORT].hint       = "Each into Game Boy or Color, by its cartridge";
