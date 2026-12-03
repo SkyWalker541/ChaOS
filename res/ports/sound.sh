@@ -42,11 +42,33 @@ chaos_port_sound() {
 			_sink=
 		unset _mac
 	fi
+	# The headset's stream as it is now (bluealsa-cli: its format, channels
+	# and rate), what the plug below gives it whatever the port asks: a port
+	# asking for its own rate or mono had bluealsa change the headset's codec
+	# configuration for it, which dropped and reconnected the headset and
+	# failed ("Couldn't change BlueALSA PCM configuration", SDL's PICO-8 and
+	# Celeste Classic, 2.8.1-test2 on a Brick); Muse and the emulator open it
+	# at 48 kHz stereo, and so does the plug when bluealsa-cli says nothing.
+	_fmt=S16_LE _ch=2 _rate=48000
+	if [ -n "$_sink" ] && command -v bluealsa-cli > /dev/null 2>&1; then
+		_pcm=$(bluealsa-cli list-pcms 2> /dev/null | grep "/dev_${_sink#bt_}/a2dpsrc/sink\$" | head -n 1)
+		if [ -n "$_pcm" ]; then
+			_info=$(bluealsa-cli info "$_pcm" 2> /dev/null)
+			_v=$(echo "$_info" | sed -n 's/^Format: \([A-Z0-9_]*\)$/\1/p' | head -n 1)
+			[ -n "$_v" ] && _fmt=$_v
+			_v=$(echo "$_info" | sed -n 's/^Channels: \([12]\)$/\1/p' | head -n 1)
+			[ -n "$_v" ] && _ch=$_v
+			_v=$(echo "$_info" | sed -n 's/^Sampling: \([0-9][0-9]*\) Hz$/\1/p' | head -n 1)
+			[ -n "$_v" ] && _rate=$_v
+		fi
+		unset _pcm _info _v
+	fi
 	if [ -n "$_sink" ] && grep -q "^pcm\.$_sink {" "$2" 2> /dev/null &&
 	   sed "s#^\([[:space:]]*\)\"/etc/asound.conf|||/usr/etc/asound.conf\"\$#&\n\1\"$4/chaos-ports-headset.conf\"#" \
 	       "$3" > "$4/chaos-ports-alsa.conf" &&
 	   grep -q "\"$4/chaos-ports-headset.conf\"" "$4/chaos-ports-alsa.conf" &&
-	   printf 'pcm.!default {\n    type plug\n    slave.pcm "%s"\n}\n' "$_sink" > "$4/chaos-ports-headset.conf"; then
+	   printf 'pcm.!default {\n    type plug\n    slave {\n        pcm "%s"\n        format %s\n        channels %s\n        rate %s\n    }\n}\n' \
+	       "$_sink" "$_fmt" "$_ch" "$_rate" > "$4/chaos-ports-headset.conf"; then
 		export ALSA_CONFIG_PATH="$4/chaos-ports-alsa.conf:$2"
 		CHAOS_SOUND=headset
 		echo "ChaOS: sound through the Bluetooth headset"
@@ -54,5 +76,5 @@ chaos_port_sound() {
 		CHAOS_SOUND=mixer
 		echo "ChaOS: sound through the shared mixer"
 	fi
-	unset _sink
+	unset _sink _fmt _ch _rate
 }
