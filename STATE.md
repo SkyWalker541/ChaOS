@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-02.*
+*Updated 2026-12-03.*
 
 ## Released
 
@@ -129,53 +129,62 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 - **Update from the card:** install a downloaded release (a draft included)
   from the card, without wiping it.
 
-## Upstream TortOS 2.3.0 (released 2026-12-01)
+## Base TortOS 2.3.0 and Lore: on work branches, not released
 
-- **Taken** onto `wip/next`: see above. Not taken: f497fb9 (faster boot)
-  doesn't apply - ChaOS has no release-feed toast, and its loop asks the
-  network with getifaddrs, no fork, before the first frame.
-- **Lore's two** (dbeb0f9 book covers whole, bca6316 Lore's parchment)
-  applied as text but don't build without Lore (LORE_ACCENT, the books
-  shelf): they come with the Lore port.
-- **Base 2.3.0:** a test image of ChaOS on it built as far as two of
-  tools/chaos-image.sh's patches: the TORTOS-to-ChaOS card rename (datapart
-  now mounts the games partition early, in rootswitch; `repair $games`
-  moved and is skipped then) and the reconnect loop (replaced upstream). The
-  rest applied. Before shipping: check the Pre-Release's Brick Pro boot
-  files (our plastron build) against 2.3.0's rebuilt system and modules.
-  Its own Pre-Release, full update testing.
-- **Bluetooth:** take Eric's fix (ead491b: launch.sh's bt_loop sleeps on a
-  pipe, the launcher's bt_loop_wake) in place of ours (tools/chaos-btloop.sh,
-  bt_loop_start/stop) with the base; ports' and games' headset routing reads
-  the same /tmp/tortos_btsink and needs nothing. His loop runs as he made
-  it, games included (CLAUDE.md's exception to gaming first).
-- **Maintainer's decision (2026-12-02): pull in as much of TortOS 2.3.0 as
-  possible, the way TortOS does it**, changing only what ChaOS's own
-  additions need. So Lore as upstream has it: books leave Muse for their own
-  card and shelf, START opens Lore as SELECT opens Muse (START is free on
-  every screen where upstream uses it), Muse's Music/Books switch goes, and
-  read-along books and resume come with it. ChaOS keeps its own: Home on
-  F1/F2, Muse's Screen Lock (F1 + F2), M1/M2, the Controls pages' layout
-  (the Anywhere page has room for START its own row), ports, PICO-8,
-  Performance, Turbo Speed. Lore adds a shelf: `CFG_MAX_SYSTEMS` needs +4
-  then (config.h).
-- **Lore's sound (checked 2026-12-02):** upstream's Lore is Muse's own
-  player and musec ("Lore's books and Muse's music are one player"), so
-  ChaOS's headset handovers, endings and fades (606b5f9, 8081479), LETGO
-  and the limiter carry over. Merge with care: upstream 2407ea0 changes
-  src/muse/ (narration from inside an EPUB) where ChaOS's endings are;
-  check-musesink and check-musec must still pass, and Lore is tried on the
-  headset like Muse.
-- **2.8.3-test's notes** overclaim "no longer late": the maintainer may edit
-  the draft's text on GitHub (this session can't edit releases); the
-  Brick's Updates screen reads ChaOS-notes.txt, which keeps the old line.
-- How to port: upstream's commits in order on a `wip/` branch from `next`,
-  resolving each against ChaOS's code, each upstream check brought over
-  with its change. A commit that applies is not done until it builds and
-  its checks pass.
-- Proposed order: next Pre-Release (wip/next as it is); then base 2.3.0
-  with his Bluetooth fix and USB-C headphones; then Lore. Public 2.8.0 can
-  go first on the current base.
+Both pushed, every GitHub check green, the committed launcher each
+branch's own build (brick-build.yml). Engineering log, 2026-12-03.
+
+- **`wip/base-2.3.0`** (f51bae0, from wip/next 03e16f7): the card image on
+  TortOS 2.3.0 (TORTOS_BASE, VERSION). A card says 2.3.0+p2, so a 2.2.0
+  card is sent to ChaOS Installer: a full update, which writes the new
+  kernel too (update.c refuses another base over Wi-Fi).
+  - Bluetooth: Eric's ead491b loop (launch.sh's bt_loop, asleep on
+    /tmp/tortos_bton, the launcher's bt_loop_wake) in place of ChaOS's
+    bt-reconnect.sh; check-btloop runs his loop.
+  - USB-C headphones (708a1f6), the DAC on ChaOS's night ladder. Not for
+    ports or PICO-8 (sound.sh knows the headset and the mixer only).
+  - The games partition's ChaOS name after rootswitch's early mount
+    (tools/chaos-datapart.sh, check-datapart).
+  - Brick Pro: keeps ChaOS's 2.2.0-based kernel and tree; 2.3.0's usbrole
+    is left asleep there (chaos-usbrole), so no USB-C headphones on a Pro.
+    To give it them: rebuild ImagePro.lz4 and brickpro.dtb on plastron's
+    2.3.0 kernel (its patches 0046-0053, which clash in number with
+    ChaOS's 0046-0048 in dist/brick/plastron/source).
+  - Not taken: f497fb9 (faster boot) doesn't apply to ChaOS.
+- **`wip/lore`** (a940682, on wip/base-2.3.0): TortOS 2.3.0's Lore, every
+  upstream commit in order: Lore's own card and shelf (START opens it as
+  SELECT opens Muse), covers whole, parchment, places kept across
+  power-off, book names from tags, read-along EPUB books (narration played
+  inside the EPUB, the words on screen with X), the guide. ChaOS's own:
+  Show Lore beside Show Muse (the maintainer, 2026-12-03); Muse's cards
+  attach and detach per card (shelf_move, muse_back_to, g_muse_visit);
+  Lore's Plain Jane card in ChaOS's style, its Fancy card TortOS's; Muse's
+  protocol 5 (ChaOS's LETGO was 4); dist/brick/muse rebuilt with the EPUB
+  reader. New checks: check-shelf-switch, cue cases in check-musesink,
+  EPUB narration in check-musedec. Separate review done; its two real
+  defects (Show switches turned inside Muse) and the cue cutting a fade
+  are fixed. Left, as upstream has it: a menu wake lost in the instant the
+  Bluetooth loop goes back to sleep; off, the headset withdrawn within
+  about a second, not at once.
+- **Needs a Brick before a Pre-Release:**
+  - a TortOS card's first ChaOS boot (named ChaOS on a computer after);
+    an update from 2.8.3-test and from Public 2.7.7 by ChaOS Installer,
+    saves and settings kept;
+  - Bluetooth on from the menu after a boot with it off, a headset then;
+  - a USB-C adapter: Muse and a game, volume, mute, pulled mid-game;
+  - a Brick Pro booting it: buttons, sticks, no kernel log line every 10 s;
+  - Lore: its card, START from the shelf, menus and the in-game menu,
+    SELECT/START switching, a song and a book back paused after power-off
+    (with a headset too), a read-along book playing and its words;
+  - the four ports with sound (CLAUDE.md, Ports): ports' SDL and libraries
+    are unchanged, but the base under them isn't.
+- **Next:** the maintainer's word on these branches, then a Pre-Release
+  (2.8.4-test: CHAOS_VERSION raised, launcher rebuilt, README and the
+  website's release list). Whether wip/next's own batch goes out first on
+  2.2.0 (as 2.8.3-test is) or together with the base is the maintainer's
+  call. Public 2.8.0 stays on base 2.2.0.
+- On updated cards a stale ChaOS/bt-reconnect.sh is left (nothing runs
+  it); init.d/tortos only ever adds.
 
 ## For a new session
 
@@ -185,8 +194,14 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   link the maintainer's computer: the engineering log is there, and the
   card when it is mounted.
 - Work in progress is on GitHub, not only in a container: `wip/next` (the
-  next Pre-Release's work) and `wip/pub-2.8.0` (Public 2.8.0, staged). Start
-  from those branches, never from a local copy that may be stale.
+  next Pre-Release's work), `wip/base-2.3.0` and `wip/lore` (above) and
+  `wip/pub-2.8.0` (Public 2.8.0, staged). Start from those branches, never
+  from a local copy that may be stale. STATE.md is the same on wip/next and
+  wip/lore.
+- TortOS upstream is ericreinsmidt/TortOS (git remote `upstream`; its
+  release images download from github.com without the API). A base image's
+  root and boot files: tools/chaos-image.sh's own GPT reading, unsquashfs
+  and mtools.
 - **The website:** live from `main`'s `web/`. The 2.8.0 site changes are on
   `wip/pub-2.8.0` only, and go live when Public 2.8.0 is published (pages.yml
   then). A website-only fix in between goes to `main` and deploys at once,
@@ -194,7 +209,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 - Muse (`dist/brick/muse`) is built with `tools/build-muse.sh`, which needs
   the TortOS base image's root (download `TortOS-v<base>-brick.img.xz` from
   Eric's releases and take the `plastron-root` partition, as chaos-image.sh
-  does). Diatom's Brick build is plastron's.
+  does) and, from Lore, src/epub.c and the root's zlib. Diatom's Brick
+  build is plastron's.
 - Only one session on a task at a time: two sessions on the same repository
   at once committed over each other here (2026-11-27).
 
