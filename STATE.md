@@ -13,9 +13,17 @@ is true now, not a history (the log keeps that).
 
 ## Released
 
-- **Pre-Release:** 2.8.0-test6 published. **2.8.1-test1 is a draft** (`testing`,
-  36f35bb, 2026-12-02): the batch below. Waiting for the maintainer's Brick
-  test and "publish 2.8.1-test1".
+- **Pre-Release:** 2.8.0-test6 published. **2.8.1-test2 is a draft**
+  (`testing`, 8f12164, 2026-12-02): the batch below plus bluealsa's
+  --keep-alive (a full update). Don't publish test1 (a draft too): PICO-8
+  hangs in it with headphones. Waiting for the Brick test of test2.
+- **Headphones, the maintainer's aim (2026-12-02):** they work with
+  everything and hand over between Muse, games, ports and PICO-8, and the
+  sound moves between the Brick and the headphones. On a Brick so far: Muse
+  and games hand over; Gone Fishing (OpenAL) plays through them; SDL
+  (PICO-8, Celeste Classic) didn't until keep-alive, which test2 tries.
+  Next after test2 works: ports and PICO-8 switching live when headphones
+  connect or drop mid-run (today they keep what they started with).
 - **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
 - **Diatom:** 0.9.25 (`chaos-diatom` main). **Installer:** 1.1.0.
 
