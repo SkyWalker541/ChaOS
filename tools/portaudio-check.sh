@@ -190,4 +190,11 @@ r=$(p8 "bt_$mac" "$B/asoundrc-headset" "$B/noa2dp")
 [ "$r" = "the shared mixer:mixer" ] || fail "PICO-8, a headset with no stream yet: $r"
 grep -q 'res/pico8/run.sh' "$ROOT/tools/chaos-image.sh" && grep -q 'res/ports/sound.sh' "$ROOT/tools/chaos-image.sh" ||
 	fail "the card image doesn't carry PICO-8's run.sh and sound.sh"
+# SDL closes the sound device and opens it again as it starts; without
+# bluealsa's keep-alive that open waited on the headset (PICO-8 hung, an SDL
+# port loaded slowly with no sound: 2.8.1-test1 on a Brick). The image
+# starts bluealsa with it (tools/chaos-image.sh); this run can't play to a
+# headset, so it only checks that it stays there.
+grep -q -- '--a2dp-volume --keep-alive=5' "$ROOT/tools/chaos-image.sh" ||
+	fail "the image no longer starts bluealsa with --keep-alive: SDL waits on the headset without it"
 echo "ok: PICO-8 plays through a headset with its stream there, else the shared mixer, as its log says"

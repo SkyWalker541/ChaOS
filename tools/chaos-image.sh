@@ -313,6 +313,16 @@ mv "$C/TortOS" "$C/ChaOS"
 sed -i 's|/mnt/SDCARD/TortOS|/mnt/SDCARD/ChaOS|' "$C/ChaOS/launch.sh" "$W/root/etc/init.d/bluetooth"
 grep -q '^TORTOS_DIR=/mnt/SDCARD/ChaOS$' "$C/ChaOS/launch.sh" || { echo "launch.sh has changed: check its folder" >&2; exit 1; }
 grep -q 'SDCARD/ChaOS/btplayer' "$W/root/etc/init.d/bluetooth" || { echo "bluetooth has changed: check its path" >&2; exit 1; }
+# bluealsa keeps a headset's stream 5 s after a program lets go of it. SDL
+# (PICO-8, most ports) closes the sound device and opens it again at once
+# as it starts, and that open waited on the headset: PICO-8 hung, an SDL
+# port loaded slowly with no sound (2.8.1-test1, on a Brick). bluealsa's
+# manual names --keep-alive for exactly that. The stream, not the device:
+# Muse, a game or a port still opens it one at a time, as before.
+grep -q '^	daemon bluealsa bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume$' "$W/root/etc/init.d/bluetooth" ||
+	{ echo "bluetooth has changed: check how it starts bluealsa" >&2; exit 1; }
+sed -i 's|^\(	daemon bluealsa bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume\)$|\1 --keep-alive=5|' "$W/root/etc/init.d/bluetooth"
+grep -q -- '--a2dp-volume --keep-alive=5$' "$W/root/etc/init.d/bluetooth" || { echo "bluealsa's keep-alive didn't go in" >&2; exit 1; }
 sed -i 's|\$CARD/TortOS|$CARD/ChaOS|g; s|\$SEED/TortOS|$SEED/ChaOS|g; s|= TortOS \]|= ChaOS ]|' "$INIT"
 grep -q 'TortOS copied onto the card' "$INIT" || { echo "init.d/tortos has changed: check the seed" >&2; exit 1; }
 cat > "$W/move.sh" <<'MOVE'
