@@ -9,6 +9,8 @@ const char *bt_menu_footer(const bt_ui *u)
 {
 	if (!u) return "";
 	if (u->note[0]) return u->note;
+	/* coming up at boot: a second start now would run beside it */
+	if (u->state == BT_STARTING)    return "Starting...";
 	/* Stopped (the stack not running) is off to a player: A starts the stack
 	 * now (bluetooth_screen's bt_up), as it has since 2.7, so the footer no
 	 * longer sends them to the next boot */
@@ -38,8 +40,13 @@ int bt_menu_build(const bt_ui *u, menu_row *out, int max, int visible)
 	 *
 	 * Stopped and powered off are both "off": the radio is on every device
 	 * ChaOS runs on, and A starts the stack and powers it alike. */
-	out[nrows++] = (menu_row){ "Bluetooth", u->state == BT_READY ? "on" : "off",
-	                           true, .toggle = true };
+	/* Starting is neither: said, with no switch, and A does nothing there
+	 * (bt_screen) */
+	if (u->state == BT_STARTING)
+		out[nrows++] = (menu_row){ "Bluetooth", "starting", false };
+	else
+		out[nrows++] = (menu_row){ "Bluetooth", u->state == BT_READY ? "on" : "off",
+		                           true, .toggle = true };
 
 	for (i = u->top; i < u->n && nrows < max - 2 && i < u->top + visible; i++)
 		out[nrows++] = (menu_row){ u->dev[i].name, u->vals[i], true };

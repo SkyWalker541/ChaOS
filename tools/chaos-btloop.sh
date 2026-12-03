@@ -59,5 +59,22 @@ GUARD
 	echo
 	echo 'bt_reconnect'
 } > "$OUT"
+
+# Gaming first: during a game (the launcher's marker, CHAOS_PLAYING in
+# src/bt.h) it dials no headset. Dialing one that's off is about five
+# seconds of bluetoothctl and paging each pass, every twenty seconds through
+# the whole game. It still follows the links (hcitool's list, every two
+# seconds), so a headset going off sends the sound back to the speaker, and
+# one switched on - which connects by itself - is published as before.
+# The bonds' folder can be a check's (CHAOS_BT_BONDS), as the pid file is.
+[ "$(grep -c '^			\[ -z "\$connected" \] || break$' "$OUT")" = 1 ] ||
+	fail "launch.sh has changed: no one place where bt_reconnect dials"
+sed -i 's@^\(			\[ -z "\$connected" \] || break\)$@\1\
+			[ -e "${CHAOS_PLAYING:-/tmp/chaos-playing}" ] \&\& break   # ChaOS: not during a game@' "$OUT"
+[ "$(grep -c 'chaos-playing}" \] && break' "$OUT")" = 1 ] || fail "the game's guard didn't go in"
+[ "$(grep -c '^		for d in /var/lib/bluetooth/"\$adapter"/\*:\*; do$' "$OUT")" = 1 ] ||
+	fail "launch.sh has changed: check where bt_reconnect reads the bonds"
+sed -i 's@^\(		for d in \)/var/lib/bluetooth/"\$adapter"/@\1"${CHAOS_BT_BONDS:-/var/lib/bluetooth}/$adapter"/@' "$OUT"
+grep -q 'CHAOS_BT_BONDS:-/var/lib/bluetooth}/$adapter"/\*:\*; do$' "$OUT" || fail "the bonds' folder didn't go in"
 chmod 755 "$OUT"
 sh -n "$OUT" || fail "the script it wrote doesn't parse"

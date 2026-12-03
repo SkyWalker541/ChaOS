@@ -170,6 +170,49 @@ int bt_mark_connected(const char *text, bt_device *list, int n)
 	return marked;
 }
 
+/* A process's cmdline, its words NUL-separated: "/bin/sh" ".../init.d/
+ * bluetooth" "start", as launch.sh's bt_on and bt_up run it */
+static bool start_cmdline(const char *cmd, size_t n)
+{
+	size_t i = 0;
+
+	while (i < n) {
+		const char *w = cmd + i;
+		size_t l = strnlen(w, n - i);
+
+		if (l >= 16 && !strcmp(w + l - 16, "init.d/bluetooth") &&
+		    i + l + 1 < n && !strcmp(cmd + i + l + 1, "start"))
+			return true;
+		i += l + 1;
+	}
+	return false;
+}
+
+bool bt_start_running(const char *proc)
+{
+	DIR *d;
+	struct dirent *e;
+	bool found = false;
+
+	if (!proc || !(d = opendir(proc))) return false;
+	while (!found && (e = readdir(d))) {
+		char path[300], cmd[512];
+		size_t n;
+		FILE *f;
+
+		if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+		if (!fits(snprintf(path, sizeof path, "%s/%s/cmdline", proc, e->d_name), sizeof path) ||
+		    !(f = fopen(path, "r")))
+			continue;
+		n = fread(cmd, 1, sizeof cmd - 1, f);
+		fclose(f);
+		cmd[n] = '\0';
+		found = start_cmdline(cmd, n);
+	}
+	closedir(d);
+	return found;
+}
+
 /* Outside the __linux__ block on purpose: this is dirent, stat and unlink,
  * which are POSIX, and it is the one function here that DELETES FILES. Inside
  * it, the check ran against a stub returning 0 and passed while proving
@@ -327,8 +370,12 @@ bt_state bt_status(void)
 {
 	char out[512];
 
-	if (access("/sys/class/bluetooth/hci0", F_OK) != 0) return BT_STOPPED;
-	if (btctl(out, sizeof out, BT_ASK_S, "show", NULL) != 0) return BT_STOPPED;
+	/* Not answering while the start script runs is starting, not off. Only
+	 * then: a daemon that never answers stays "off", where A starts the
+	 * stack again. The scan only when not running, never while it is. */
+	if (access("/sys/class/bluetooth/hci0", F_OK) != 0 ||
+	    btctl(out, sizeof out, BT_ASK_S, "show", NULL) != 0)
+		return bt_start_running("/proc") ? BT_STARTING : BT_STOPPED;
 	return strstr(out, "Powered: yes") ? BT_READY : BT_POWERED_OFF;
 }
 

@@ -41,7 +41,11 @@ typedef struct {
  * Brick, the Brick Hammer, the Brick Pro - has the radio, so to a player
  * this is simply "off"; bt_up starts the stack. It was "no adapter" on
  * screen until 2.8.0, from TortOS's devices without one. */
-typedef enum { BT_STOPPED, BT_POWERED_OFF, BT_READY } bt_state;
+/* BT_STARTING (ChaOS 2.8.1): not running yet, the system's start script on
+ * its way (boot's bt_on, a few seconds after the shelf). It read "off", and
+ * A then ran a second start beside the first. Last, so the others keep
+ * their values. */
+typedef enum { BT_STOPPED, BT_POWERED_OFF, BT_READY, BT_STARTING } bt_state;
 
 /* --- pure, and checked on the host ---------------------------------------
  * An address is the one thing here that is ever handed back to bluetoothctl as
@@ -80,6 +84,11 @@ void bt_label(const bt_device *d, char *out, size_t n);
 int bt_mark_connected_now(bt_device *list, int n);
 
 bt_state bt_status(void);
+
+/* Whether the system's Bluetooth start script (/etc/init.d/bluetooth start)
+ * is running, by the processes in `proc` ("/proc"; a check's stand-in
+ * otherwise). POSIX, so the check runs the real one. */
+bool bt_start_running(const char *proc);
 
 /* Bonded devices, read from the bond directories - no fork. */
 int bt_bonded(bt_device *out, int max);
@@ -121,6 +130,11 @@ void bt_down(void);
  * after turning Bluetooth on in the menu never got the sound (2026-11-27). */
 void bt_loop_start(const char *tortos_dir);
 void bt_loop_stop(void);
+
+/* ChaOS: there while a game, a port or PICO-8 runs (the launcher's
+ * playing()), and the reconnect loop dials no headset then: gaming first
+ * (tools/chaos-btloop.sh). Only the loop reads it. */
+#define BT_PLAYING "/tmp/chaos-playing"
 
 bool bt_disconnect(const char *mac);
 /* Disconnect every connected bonded device but `keep`, and return how many.

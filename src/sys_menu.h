@@ -267,6 +267,7 @@ typedef struct {
 	 * 2026-09-03. */
 	const char *bt_name;
 	bool        bt_off;     /* ChaOS: Bluetooth off (bt_status not READY) */
+	bool        bt_starting; /* ChaOS: and on its way up (BT_STARTING) */
 
 	/* The system menu */
 	const char *sys_name;

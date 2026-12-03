@@ -319,6 +319,10 @@ static void tortos_menu_offline(void)
 	u.bt_name = "Shokz";
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(!strcmp(val(by_id(&u, rows, n, PM_BT)), "off"), "Bluetooth off says off");
+	u.bt_starting = true;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	ck(!strcmp(val(by_id(&u, rows, n, PM_BT)), "starting"), "on its way up at boot, starting");
+	u.bt_starting = false;
 	u.bt_off = false;
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(!strcmp(val(by_id(&u, rows, n, PM_BT)), "Shokz"), "on, the headset it plays to");
