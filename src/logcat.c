@@ -38,7 +38,7 @@ static const struct { const char *word; logcat c; } WORDS[] = {
 	{ "overlay", LOGCAT_GAMES }, { "overlays", LOGCAT_GAMES },
 	{ "screenshot", LOGCAT_GAMES },
 
-	{ "muse", LOGCAT_MUSE },
+	{ "muse", LOGCAT_MUSE }, { "lore", LOGCAT_MUSE },   /* Lore is Muse's player */
 
 	{ "perf", LOGCAT_PERF },
 
