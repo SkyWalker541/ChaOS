@@ -35,6 +35,9 @@ jobs:
 
       - name: make check
         run: |
+          # pipefail: without it the step's status was tee's, always 0, and
+          # a failed check went green (d8c47e0 to here; found in review)
+          set -o pipefail
           make check 2>&1 | tee check.log
           # No compiler warnings: 2.8.0 had 79, each a place nobody had
           # looked (src/fits.h). A new one fails here, not months later.

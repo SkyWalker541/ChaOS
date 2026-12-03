@@ -79,6 +79,8 @@ jobs:
       - name: The card image
         if: steps.v.outputs.out != '1'
         run: |
+          # pipefail: the image build's status, not tee's (always 0)
+          set -o pipefail
           V=${{ steps.v.outputs.version }}
           B=${{ steps.v.outputs.base }}
           mkdir -p out
