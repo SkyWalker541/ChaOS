@@ -17,7 +17,9 @@
 #include "platform.h"
 #include "fits.h"
 
+#ifndef MUSE_SOCK                      /* tools/musec-check.c sets its own */
 #define MUSE_SOCK "/tmp/muse.sock"
+#endif
 
 static char    g_bin[256], g_root[256];
 static int     g_fd = -1;
@@ -230,8 +232,9 @@ static void field(const char *line, const char *key, char *out, size_t n)
 	}
 }
 
-/* Muse said LETGO: it closed the sound device (musec_pause_let_go) */
-static bool g_let_go;
+/* Muse said LETGO: it closed the sound device (musec_pause_let_go), which
+ * holds the queue while it waits: an END then is kept for later */
+static bool g_let_go, g_holding, g_end_held;
 
 static void event(const char *line)
 {
@@ -306,7 +309,11 @@ static void event(const char *line)
 		}
 		g_now.at = at;
 	} else if (!strncmp(line, "END", 3)) {
-		advance(false);
+		/* Not while musec_pause_let_go waits for a port or a power-off:
+		 * the next track would take the headset back as the port opens
+		 * it. Kept, and played when music resumes (musec_toggle). */
+		if (g_holding) g_end_held = true;
+		else advance(false);
 	} else if (!strncmp(line, "SINK", 4)) {
 		field(line, "device", g_sink_said, sizeof g_sink_said);
 		g_sink_waiting = false;
@@ -392,7 +399,7 @@ void musec_poll(void)
 {
 	ssize_t got;
 
-	headset_keys();
+	if (!g_holding) headset_keys();
 
 	/* Reconnect whenever there is a queue to look after, not only when a
 	 * play is waiting: a daemon that restarts mid-album would otherwise
@@ -467,6 +474,7 @@ void musec_play(const char *const *paths, int n, int start, double at, bool book
 	muq_init(&g_order, k, start >= 0 && start < k ? start : 0,
 	         book ? MUQ_IN_ORDER : g_mode, plat_now_ms() * 2654435761u + 1);
 	g_skips = 0;
+	g_end_held = false;                 /* a new queue: nothing held over */
 	g_start_at = at > 0 ? at : 0;
 	g_ran_out = false;
 	snprintf(g_artist, sizeof g_artist, "%s", artist ? artist : "");
@@ -477,6 +485,11 @@ void musec_play(const char *const *paths, int n, int start, double at, bool book
 void musec_toggle(void)
 {
 	if (g_now.state == MU_PLAYING) sendf("PAUSE");
+	else if (g_end_held) {
+		/* the track ended while a port was starting (musec_pause_let_go) */
+		g_end_held = false;
+		advance(false);
+	}
 	else if (g_now.state == MU_PAUSED) {
 		g_asked = true;
 		if (g_before_heard) g_before_heard();   /* see play_current */
@@ -493,13 +506,16 @@ void musec_pause_let_go(unsigned max_ms)
 
 	if (g_fd < 0 || g_now.state != MU_PLAYING) return;
 	musec_poll();                       /* an older LETGO, read and done with */
+	if (g_now.state != MU_PLAYING) return;
 	g_let_go = false;
+	g_holding = true;                   /* no next track, no headset keys */
 	sendf("PAUSE");
 	t0 = plat_now_ms();
 	while (!g_let_go && g_fd >= 0 && plat_now_ms() - t0 < max_ms) {
 		usleep(10000);
 		musec_poll();
 	}
+	g_holding = false;
 	if (g_let_go)
 		fprintf(stderr, "muse: paused, sound device free after %u ms\n", plat_now_ms() - t0);
 	else
@@ -543,9 +559,12 @@ void musec_sink_again(void)
 bool musec_sink_settled(void)
 {
 	/* The daemon answers a SINK after its retries, which are a second at
-	 * most; a little over that, and it is taken as done either way. */
+	 * most, and on a headset after ending on silence first (src/muse/muse.c,
+	 * under 0.75 s with a write that doesn't stall); a little over both, and
+	 * it is taken as done either way. Diatom opens the headset once only
+	 * and falls back to the speaker if Muse still holds it. */
 	if (g_fd < 0 || !g_sink_waiting) return true;
-	return plat_now_ms() - g_sink_ms > 1200;
+	return plat_now_ms() - g_sink_ms > 2200;
 }
 
 const char *musec_sink_now(void)
