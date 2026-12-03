@@ -13,41 +13,45 @@ is true now, not a history (the log keeps that).
 
 ## Released
 
-- **Next Pre-Release version: 2.8.3-test** (no number from now on; each
-  raises X.Y.Z: CLAUDE.md, Versions).
-- **Pre-Release:** 2.8.0-test6 published. **2.8.2-test1 is a draft**
-  (`testing`, 654cc61, 2026-12-02): the batch below, bluealsa's
-  --keep-alive, and the headset opened at its own format and rate for ports
-  and PICO-8 (a full update). On a Brick: headphones work with PICO-8 and
-  ports. 2.8.1-test1 and -test2 are drafts never to publish (PICO-8 hangs
-  with headphones; test2's files never reached a card: same N.N.N).
-- **On `wip/next` for 2.8.3-test, not released (waiting for the
-  maintainer's word):** ports' and PICO-8's sound late on a headset, from
-  SDL's big ALSA buffer passing through bluealsa (SDL patch 0009 and
-  CHAOS_ALSA_PERIOD_MS from sound.sh, b34ce99, 07422d9); Muse 2 dB quieter
-  than games, a limiter in place of -2 dB (3be7ba9, check-musedec).
-  Separate review done (no blocker; findings fixed in 07422d9). Before
-  publishing: the four ports on a Brick with sound (CLAUDE.md, Ports), and
-  Celeste Classic with the headset, its sound in step with the game;
-  watch for crackle from SDL_mixer ports on the headset (shorter periods,
-  less headroom).
-- **Open: distortion on a headset when sound starts or stops**
-  (pause, play, anywhere), not on the speaker; not known whether it came
-  with 2.8.2-test1's --keep-alive (bluealsa keeps the link 5 s with
-  nothing sent). The maintainer's test: in Muse, resume within 2 s and
-  after 10 s; distortion only on the quick one points at keep-alive (fix:
-  silence while it's held), on both at the headset's own start (fix:
-  fades, Muse first). Waiting for that result.
+- **Next Pre-Release version: 2.8.4-test** (no number; each raises X.Y.Z:
+  CLAUDE.md, Versions).
+- **Pre-Release:** 2.8.0-test6 published. **2.8.3-test is a draft**
+  (`testing`, 8b170d9, 2026-12-02; a full update), waiting for the
+  maintainer's Brick test. On top of 2.8.2-test1 (draft; headphones work
+  with PICO-8 and ports, confirmed on a Brick):
+  - ports' and PICO-8's sound no longer late on a headset: SDL patch 0009,
+    CHAOS_ALSA_PERIOD_MS from sound.sh (b34ce99, 07422d9);
+  - Muse as loud as games: a limiter in place of -2 dB (3be7ba9,
+    check-musedec);
+  - Muse on a headset fades in and out and ends on silence before letting
+    go (protocol 4, LETGO); the launcher waits for it before a port,
+    PICO-8 or power-off (606b5f9, 834d804, 8081479; check-musesink,
+    check-musec).
+  Separate reviews done for both batches; findings fixed. Left as nits: a
+  SEEK/SPEED/PLAY/STOP during an ending drops at once; a track ending
+  during an ending leaves Muse paused there; a SINK back to the same
+  headset during an ending still moves.
+  **Before publishing:** the four ports on a Brick with sound (CLAUDE.md,
+  Ports), Celeste Classic with the headset (sound in step), and the
+  maintainer's ears on pause, resume and power-off with music on the
+  headset. Watch: crackle from SDL_mixer ports on the headset (shorter
+  periods); a game started right after pausing Muse landing on the
+  speaker (Muse's ending against the launcher's 2.2 s, logged as "ended
+  on silence after N ms"). 2.8.1-test1/-test2 and 2.8.2-test1 are drafts
+  never to publish.
 - **Headphones, the maintainer's aim (2026-12-02):** they work with
   everything and hand over between Muse, games, ports and PICO-8, and the
-  sound moves between the Brick and the headphones. On a Brick so far: Muse
-  and games hand over; Gone Fishing (OpenAL) plays through them; SDL
-  (PICO-8, Celeste Classic) made the headset drop and reconnect: bluealsa
-  was asked to change its codec configuration for the port's rate
-  ("Couldn't change BlueALSA PCM configuration"). Fixed in sound.sh
-  (a414528), in 2.8.2-test1.
-  Next after test2 works: ports and PICO-8 switching live when headphones
-  connect or drop mid-run (today they keep what they started with).
+  sound moves between the Brick and the headphones. Next: ports and
+  PICO-8 switching live when headphones connect or drop mid-run (today
+  they keep what they started with); fades for games and ports starting
+  and stopping on a headset, if the distortion is still heard there.
+- **PortMaster (2026-12-02):** the maintainer keeps ChaOS's setup as it
+  is. spruceOS's bundle was compared: its extra libraries (libgme, libxmp,
+  libwavpack, libwebp, libtiff, libavif, libdav1d) serve its own SDL2
+  builds and PortMaster's app, and none is in the library pack made from
+  ChaOS's survey of what ports lack (tools/ports-survey.py, 2026-11-13;
+  not re-run); its LÖVE 11.5 is
+  PortMaster's own runtime, which ports fetch on ChaOS too.
 - **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
 - **Diatom:** 0.9.25 (`chaos-diatom` main). **Installer:** 1.1.0.
 
