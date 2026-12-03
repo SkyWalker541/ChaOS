@@ -334,56 +334,51 @@ static void sweep(void)
 	if (system("rm -rf " SWEEPROOT) != 0) { }   /* a leftover only */
 }
 
-/* bt_loop_stop ends the reconnect loop when the menu turns Bluetooth off, and
- * withdraws the sink, so the sound goes back to the speaker; it kills only a
- * process that is the loop, never whatever took a stale pid (2026-11-27) */
+/* bt_loop_wake: the menu turning Bluetooth on wakes launch.sh's reconnect
+ * loop, asleep on /tmp/tortos_bton since a boot with Bluetooth off or since
+ * it was turned off (bt_park, TortOS's ead491b, which ChaOS takes in place of
+ * its own loop script). Without it a headset connected after turning
+ * Bluetooth on said Connected and played on the speaker (2026-11-27). It
+ * never waits: with no loop on the pipe, or no pipe, it returns at once. */
 #ifdef __linux__
-static pid_t stand_in(const char *name)
+#include <fcntl.h>
+#include <time.h>
+static void loop_wake(void)
 {
-	pid_t p = fork();
-
-	if (p == 0) {
-		char *argv[] = { (char *)name, (char *)"30", NULL };
-		execv(name, argv);
-		_exit(127);
-	}
-	return p;
-}
-
-static void loop_stop(void)
-{
-	const char *fake = "/tmp/tortos-bt-check-bt-reconnect";
-	char cmd[256];
-	pid_t p, other;
-	FILE *f;
+	const char *pipe = "/tmp/tortos_bton";
+	struct timespec t0, t1;
+	pid_t p;
 	int st;
 
-	printf("the reconnect loop, stopped:\n");
-	snprintf(cmd, sizeof cmd, "cp \"$(command -v sleep)\" %s", fake);
-	if (system(cmd) != 0) { ck(0, "a stand-in loop to stop"); return; }
+	printf("the reconnect loop, woken:\n");
+	unlink(pipe);
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	bt_loop_wake();
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ck(t1.tv_sec - t0.tv_sec < 1, "no pipe: returns at once");
+	ck(access(pipe, F_OK) != 0, "and makes none");
 
-	p = stand_in(fake);
-	usleep(200000);
-	f = fopen("/tmp/chaos-btloop.pid", "w");
-	if (f) { fprintf(f, "%d\n", (int)p); fclose(f); }
-	f = fopen("/tmp/tortos_btsink", "w");
-	if (f) { fputs("bt_00_11_22_33_44_55\n7\n", f); fclose(f); }
-	bt_loop_stop();
-	ck(waitpid(p, &st, 0) == p && WIFSIGNALED(st), "the loop is ended");
-	ck(access("/tmp/tortos_btsink", F_OK) != 0, "and the sound comes back from the headset");
-	ck(access("/tmp/chaos-btloop.pid", F_OK) != 0, "and its pid goes");
+	if (mkfifo(pipe, 0600) != 0) { ck(0, "a pipe to wake on"); return; }
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	bt_loop_wake();
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ck(t1.tv_sec - t0.tv_sec < 1, "no loop on the pipe: returns at once");
 
-	/* a pid that is not the loop's: left alone */
-	other = fork();
-	if (other == 0) { execl("/bin/sleep", "sleep", "30", (char *)NULL); _exit(127); }
+	/* the loop, as bt_park has it: blocked opening the pipe to read */
+	p = fork();
+	if (p == 0) {
+		int fd = open(pipe, O_RDONLY);
+
+		_exit(fd >= 0 ? 0 : 1);
+	}
 	usleep(200000);
-	f = fopen("/tmp/chaos-btloop.pid", "w");
-	if (f) { fprintf(f, "%d\n", (int)other); fclose(f); }
-	bt_loop_stop();
-	ck(waitpid(other, &st, WNOHANG) == 0, "a process that isn't the loop is left alone");
-	kill(other, SIGKILL);
-	waitpid(other, &st, 0);
-	unlink(fake);
+	ck(waitpid(p, &st, WNOHANG) == 0, "the loop waits on the pipe");
+	bt_loop_wake();
+	usleep(200000);
+	ck(waitpid(p, &st, WNOHANG) == p && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+	   "and bt_loop_wake wakes it");
+	if (waitpid(p, &st, WNOHANG) == 0) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+	unlink(pipe);
 }
 #endif
 
@@ -397,7 +392,7 @@ int main(void)
 	sweep();
 	starting();
 #ifdef __linux__
-	loop_stop();
+	loop_wake();
 #endif
 	if (fails) { printf("\n%d FAILED\n", fails); return 1; }
 	printf("\nok: addresses are validated and names are only ever data\n");

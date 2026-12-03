@@ -124,15 +124,12 @@ bool bt_power(bool on);
 bool bt_up(void);
 void bt_down(void);
 
-/* ChaOS: the reconnect loop, ChaOS/bt-reconnect.sh (tools/chaos-btloop.sh,
- * launch.sh's own bt_reconnect): it publishes /tmp/tortos_btsink, which the
- * sound follows, and reconnects a remembered headset. Boot starts it with
- * Bluetooth; bt_loop_start starts it when the menu turns Bluetooth on (a
- * second start does nothing), and bt_loop_stop ends it and withdraws the
- * sink when the menu turns Bluetooth off. Without it a headset connected
- * after turning Bluetooth on in the menu never got the sound (2026-11-27). */
-void bt_loop_start(const char *tortos_dir);
-void bt_loop_stop(void);
+/* Tell launch.sh's reconnect loop that Bluetooth has been turned on, after
+ * bt_up: with Bluetooth off at boot the loop sleeps on a named pipe
+ * (bt_park, launch.sh), and until it runs nothing publishes a headset for the
+ * sound to go to. Opening the pipe wakes it; no process is started. With the
+ * loop already running there is nobody on the pipe and this does nothing. */
+void bt_loop_wake(void);
 
 bool bt_disconnect(const char *mac);
 /* Disconnect every connected bonded device but `keep`, and return how many.

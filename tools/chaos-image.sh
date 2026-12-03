@@ -117,6 +117,27 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brickpro.dtb" "$P/ImagePro.lz4" ::/
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
+	# usbrole, which inittab respawns from TortOS 2.3.0 on, only where the
+	# USB port has the host side it switches: the Brick's own kernel and tree.
+	# The Pro's (above) are TortOS 2.2.0's and have none, so there usbrole
+	# found nothing, wrote a line to the kernel's log, slept 10 s and was
+	# started again, for as long as the Pro was on, games included. There
+	# it is left asleep instead. Its own test, the host controller usbrole
+	# looks for: a Pro kernel and tree rebuilt on 2.3.0's would pass it.
+	E=/sys/devices/platform/soc/5101000.ehci0-controller
+	grep -q "$E" "$W/root/usr/sbin/usbrole" || { echo "usbrole has changed: check the Pro's gate" >&2; exit 1; }
+	[ "$(grep -c '^::respawn:/usr/sbin/usbrole$' "$W/root/etc/inittab")" = 1 ] || { echo "inittab has changed: check usbrole" >&2; exit 1; }
+	[ ! -e "$W/root/usr/sbin/chaos-usbrole" ] || { echo "the root has a chaos-usbrole already" >&2; exit 1; }
+	cat > "$W/root/usr/sbin/chaos-usbrole" <<-USBROLE
+	#!/bin/sh
+	# ChaOS: usbrole only where the USB port has a host side to switch (the
+	# Brick); on the Brick Pro, asleep (tools/chaos-image.sh)
+	[ -e $E ] && exec /usr/sbin/usbrole
+	exec sleep 2147483647
+	USBROLE
+	chmod 755 "$W/root/usr/sbin/chaos-usbrole"
+	sed -i 's|^::respawn:/usr/sbin/usbrole$|::respawn:/usr/sbin/chaos-usbrole|' "$W/root/etc/inittab"
+	grep -q '^::respawn:/usr/sbin/chaos-usbrole$' "$W/root/etc/inittab" || { echo "inittab: the usbrole gate did not go in" >&2; exit 1; }
 fi
 # ChaOS: PlayStation, on PCSX-ReARMed (tools/build-pcsx.sh): ChaOS's own core,
 # beside TortOS's
@@ -258,18 +279,8 @@ chmod 644 "$C/TortOS/res/web/wire.html"
 # The boot: ChaOS's logo flying together (tools/genchaosmotion.py), in
 # place of TortOS's flyby, for plastron's splash
 install -m 644 "$ROOT/res/boot/chaos-splash-brick.bin" "$W/root/usr/share/splash/frames.bin"
-# The games partition is called ChaOS on a computer: made so on a new card's
-# first boot, and a TortOS card's TORTOS renamed on its first ChaOS boot,
-# before it is mounted. ChaOS Installer knows both names.
-D=$W/root/etc/init.d/datapart
-grep -q 'mkfs.exfat -c 32K -L TORTOS' "$D" || { echo "datapart has changed: check the label" >&2; exit 1; }
-sed -i 's/mkfs.exfat -c 32K -L TORTOS/mkfs.exfat -c 32K -L ChaOS/; s/formatted as exFAT, label TORTOS/formatted as exFAT, label ChaOS/' "$D"
-sed -i '/^\t\trepair \$games$/a\
-		# ChaOS: a TortOS card named ChaOS from now on\
-		exfatlabel $games 2>/dev/null | grep -q "TORTOS$" \&\&\
-			exfatlabel $games ChaOS > /dev/null 2>\&1 \&\&\
-			echo "datapart: $games renamed ChaOS" > /dev/kmsg' "$D"
-grep -q 'exfatlabel $games ChaOS' "$D" || { echo "datapart: the rename did not go in" >&2; exit 1; }
+# The games partition is called ChaOS on a computer (tools/chaos-datapart.sh)
+sh "$ROOT/tools/chaos-datapart.sh" "$W/root/etc/init.d/datapart"
 # What a computer calls the Brick on the USB cable
 sed -i 's|echo TortOS > \$g/strings/0x409/manufacturer|echo ChaOS > $g/strings/0x409/manufacturer|' "$W/root/etc/init.d/usbgadget"
 install -m 644 "$ROOT/CREDITS.md" "$C/Licenses/ChaOS.md"
@@ -364,14 +375,14 @@ grep -q '^LOG=$LOGS_PATH/chaos.log$' "$L" || { echo "launch.sh: the log did not 
 grep -q '^	"$TORTOS_DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" \\$' "$L" || { echo "launch.sh has changed: check how it starts Diatom" >&2; exit 1; }
 sed -i 's|^	"$TORTOS_DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" \\$|	z=""; [ -r "$USERDATA_PATH/zone" ] \&\& read -r z < "$USERDATA_PATH/zone"\n	${z:+env TZ="$z"} "$TORTOS_DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" \\|' "$L"
 grep -q 'env TZ="$z"} "$TORTOS_DIR/diatom"' "$L" || { echo "launch.sh: Diatom's zone did not go in" >&2; exit 1; }
-# Bluetooth's reconnect loop as a script of its own, cut out of launch.sh
-# (tools/chaos-btloop.sh), which bt_on runs in the loop's place and the
-# launcher runs when the menu turns Bluetooth on: without it a headset
-# connected then never got the sound (2026-11-27)
-sh "$ROOT/tools/chaos-btloop.sh" "$L" "$C/ChaOS/bt-reconnect.sh"
-[ "$(grep -c '^	bt_reconnect$' "$L")" = 1 ] || { echo "launch.sh has changed: check how bt_on starts the loop" >&2; exit 1; }
-sed -i 's|^	bt_reconnect$|	"$TORTOS_DIR/bt-reconnect.sh"|' "$L"
-grep -q '^	"$TORTOS_DIR/bt-reconnect.sh"$' "$L" || { echo "launch.sh: the loop did not go in" >&2; exit 1; }
+# Bluetooth's reconnect loop is TortOS's own from 2.3.0 (ead491b): launch.sh
+# runs it for as long as the Brick is up, asleep on /tmp/tortos_bton while
+# Bluetooth is off, and the launcher's switch wakes it (bt_loop_wake,
+# src/bt.c). ChaOS's own copy of it (bt-reconnect.sh, 2026-11-27) is gone;
+# make check-btloop runs this one.
+grep -q '^bt_park() {$' "$L" && grep -q 'read _ < /tmp/tortos_bton$' "$L" &&
+	grep -q '^if \[ "$BLUETOOTH" != 1 \]; then bt_loop & fi$' "$L" ||
+	{ echo "launch.sh has changed: check how the launcher wakes the Bluetooth loop" >&2; exit 1; }
 [ "$(tail -n 1 "$L")" = "poweroff" ] || { echo "launch.sh has changed: check how it ends" >&2; exit 1; }
 sed -i '$d' "$L"
 cat >> "$L" <<'EOF2'
