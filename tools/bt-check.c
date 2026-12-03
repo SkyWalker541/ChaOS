@@ -246,6 +246,50 @@ static void rows_are_shaped_like_the_others(void)
 	ck(!strcmp(r[0].value, "off") && r[0].toggle && r[0].live,
 	   "stopped is off, a live switch, not \"no adapter\"");
 	ck(!strcmp(bt_menu_footer(&u), "A: turn on"), "and A turns it on now");
+
+	/* Coming up at boot read "off", and A then ran a second start beside
+	 * the first (ChaOS 2.8.1) */
+	u.state = BT_STARTING;
+	n = bt_menu_build(&u, r, 16, 7);
+	ck(!strcmp(r[0].value, "starting") && !r[0].toggle && !r[0].live,
+	   "starting says so, with no switch to press");
+	ck(!strcmp(bt_menu_footer(&u), "Starting..."), "and the footer offers no A");
+	u.state = BT_STOPPED;
+}
+
+/* Starting is the system's start script running: found by its cmdline in a
+ * /proc built here, as the real one has it ("/bin/sh", the script, "start") */
+static void put_proc(const char *root, const char *pid, const char *cmd, size_t n)
+{
+	char p[256];
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/%s", root, pid);
+	mkdir(p, 0755);
+	snprintf(p, sizeof p, "%s/%s/cmdline", root, pid);
+	if ((f = fopen(p, "w"))) { fwrite(cmd, 1, n, f); fclose(f); }
+}
+
+#define PROC(pid, lit) put_proc(P, (pid), (lit), sizeof (lit) - 1)   /* its NULs, not the last */
+
+static void starting(void)
+{
+	const char *P = "/tmp/tortos-bt-proc";
+
+	printf("starting is the start script running:\n");
+	if (system("rm -rf /tmp/tortos-bt-proc") != 0) { }
+	mkdir(P, 0755);
+	ck(!bt_start_running(P), "nothing running: not starting");
+	PROC("12", "/usr/sbin/bluetoothd\0-n\0");
+	PROC("40", "/bin/sh\0/etc/init.d/bluetooth\0stop\0");
+	PROC("41", "/bin/sh\0/etc/init.d/bluetoothd-helper\0start\0");
+	PROC("42", "grep\0init.d/bluetooth start\0");
+	mkdir("/tmp/tortos-bt-proc/self", 0755);
+	ck(!bt_start_running(P), "the daemon, a stop, another script, a search: not starting");
+	PROC("77", "/bin/sh\0/etc/init.d/bluetooth\0start\0");
+	ck(bt_start_running(P), "the system's start script: starting");
+	ck(!bt_start_running("/tmp/tortos-bt-noproc"), "no /proc: not starting, not a crash");
+	if (system("rm -rf /tmp/tortos-bt-proc") != 0) { }
 }
 
 /* The sweep DELETES FILES, so it is checked against a tree built here rather
@@ -351,6 +395,7 @@ int main(void)
 	labels();
 	rows_are_shaped_like_the_others();
 	sweep();
+	starting();
 #ifdef __linux__
 	loop_stop();
 #endif

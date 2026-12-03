@@ -6516,7 +6516,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		 * twenty-second poll. One source for both now. */
 		{
 			static char btname[BT_NAME_MAX];
-			static bool bt_off = true;
+			static bool bt_off = true, bt_starting;
 			static unsigned next_bt;
 			unsigned now = plat_now_ms();
 
@@ -6528,7 +6528,12 @@ static int menu_build(app *a, screen_id screen, int sys,
 				btname[0] = '\0';
 				/* off costs one access() (no hci0), on one bluetoothctl
 				 * every two seconds while this page is open, as before */
-				bt_off = bt_status() != BT_READY;
+				{
+					bt_state bs = bt_status();
+
+					bt_off = bs != BT_READY;
+					bt_starting = bs == BT_STARTING;
+				}
 				if (nb > 0 && !bt_off) {
 					bt_mark_connected_now(bd, nb);
 					for (i = 0; i < nb; i++)
@@ -6540,6 +6545,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 			}
 			u.bt_name = btname[0] ? btname : NULL;
 			u.bt_off = bt_off;
+			u.bt_starting = bt_starting;
 		}
 	}
 	return sys_menu_build(&u, out, b, heading);
@@ -9531,13 +9537,20 @@ static void bt_screen(app *a)
 		if (a->in.pressed[IN_ACCEPT]) {
 			char err[64];
 
-			if (u.cursor < 0) {
-				bool want = u.state != BT_READY;
+			if (u.cursor < 0 && u.state == BT_STARTING) {
+				/* coming up at boot: a second start beside it would race
+				 * it for the chip. The row says so; nothing to do */
+			} else if (u.cursor < 0) {
+				bool want = u.state != BT_READY, on = false;
 
-				/* The preference either way: launch.sh reads it at boot and
-				 * starts the stack or not. */
-				db_set_int(db_dev(), "bluetooth", want ? 1 : 0);
-				db_write_boot_env();
+				/* Off is kept at once: launch.sh reads it at boot and starts
+				 * the stack or not. On only once it came up (below): kept
+				 * when it failed, every boot tried it again, in the
+				 * background as the player started a game */
+				if (!want) {
+					db_set_int(db_dev(), "bluetooth", 0);
+					db_write_boot_env();
+				}
 
 				wait_panel(a, "Bluetooth",
 				           want ? "Turning on..." : "Turning off...");
@@ -9558,12 +9571,19 @@ static void bt_screen(app *a)
 					/* Off: the reconnect loop first, so it neither redials
 					 * nor keeps the sound on the headset going away */
 					if (!want) bt_loop_stop();
-					bt_power(want);
+					on = bt_power(want) && want;
 					if (!want) bt_down();
 					/* On: the loop that follows the headset, as boot starts
 					 * it (none, or the one from boot, runs already) */
-					if (want) bt_loop_start(P_ROOT);
-					snprintf(u.note, sizeof u.note, "%s", want ? "On" : "Off");
+					if (on) bt_loop_start(P_ROOT);
+					/* "On" only when it is: a failed power read "On" with
+					 * the radio off */
+					snprintf(u.note, sizeof u.note, "%s",
+					         !want ? "Off" : on ? "On" : "Bluetooth did not turn on");
+				}
+				if (on) {
+					db_set_int(db_dev(), "bluetooth", 1);
+					db_write_boot_env();
 				}
 				note_until = now + 4000;
 				next_refresh = 0;
@@ -16736,6 +16756,21 @@ static void perf_port(const char *title)
 		        title, secs, cpu, rss / 1024);
 }
 
+/* ChaOS: a game, a port or PICO-8 starting (true) or over (false):
+ * Syncthing stopped meanwhile, and Bluetooth's reconnect loop told to dial
+ * no headset (BT_PLAYING, bt.h): gaming first */
+static void playing(bool on)
+{
+	sth_hold(on);
+	if (on) {
+		int fd = open(BT_PLAYING, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+
+		if (fd >= 0) close(fd);
+	} else {
+		unlink(BT_PLAYING);
+	}
+}
+
 /* ChaOS: the headset a port's sound goes to, for the volume keys while it
  * runs: the codec's level doesn't reach a headset, so each press is sent on
  * to it, as for Muse and games (bt_volume_follow) */
@@ -16859,7 +16894,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	plat_video_quit();
 
 	fprintf(stderr, "port %s: starting\n", romfile);
-	sth_hold(true);
+	playing(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_cpu_begin(cpu_mode_for(s->tag, romfile), true);
 	port_sink_begin();
@@ -16868,7 +16903,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	port_cpu_end();
 	plat_port_sticks(false);
 	port_saves_unbind();
-	sth_hold(false);
+	playing(false);
 	fprintf(stderr, "port %s exited %d (%s)\n", romfile, rc,
 	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
 	perf_port(title);   /* ChaOS: Logging > Performance */
@@ -17053,12 +17088,12 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	/* Play time and Last Played, as a game's: a cart's, not Splore's, whose
 	 * carts aren't on the shelf */
 	if (!splore) stats_begin(s->tag, file, plat_now_ms());
-	sth_hold(true);
+	playing(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_sink_begin();
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
 	port_sink_end();
-	sth_hold(false);
+	playing(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
 	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
 	perf_port(title);   /* ChaOS: Logging > Performance */
@@ -23125,7 +23160,7 @@ static void launch_game(app *a)
 			/* and its cheats, those that are on */
 			cht_for_launch(a, o, v->list.items[v->cursor].file);
 		}
-		sth_hold(true);   /* ChaOS: Syncthing stopped while it plays */
+		playing(true);   /* ChaOS: Syncthing stopped while it plays */
 		gbs_cancel();     /* and the Game Boy look, tried again later */
 		/* ChaOS: what is starting, with what, and from where its saves and
 		 * its resume come, for the log */
@@ -23222,7 +23257,7 @@ static void launch_game(app *a)
 				break;
 			}
 			port_cpu_end();
-			sth_hold(false);
+			playing(false);
 			resident = (r == RES_EXIT);
 
 			/* The Auto card's picture, written ONLY here - at the same moment
@@ -23359,12 +23394,12 @@ static void launch_game(app *a)
 			}
 		}
 		argv[n] = NULL;
-		sth_hold(true);
+		playing(true);
 		gbs_cancel();   /* and the Game Boy look, tried again later */
 		port_cpu_begin(cpu_mode_for(s->tag, romfile), false);   /* ChaOS: Performance */
 		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
 		port_cpu_end();
-		sth_hold(false);
+		playing(false);
 
 		if (!plat_video_init() || !plat_input_init()) { a->running = false; return; }
 		a->r = plat_renderer();
@@ -25329,6 +25364,7 @@ static bool shot_dischow;
 static int shot_upd_pill = -1;  /* ChaOS: --update-pill <upd_state>, the shelf's notice */
 static const char *shot_remap;  /* ChaOS: --remap <TAG>: its Button Mapping */
 static bool shot_bt;            /* ChaOS: --bluetooth: the Bluetooth screen */
+static bool shot_bt_starting;   /* ChaOS: --bluetooth starting: on its way up */
 static bool shot_remap_shelf;   /* --remap-shelf: from the shelf, no For row */
 static int shot_remap_sel = 2;  /* the row lit */
 static int shot_cc_page = -1;  /* ChaOS: --cc <page>, with --remap: its Controls */
@@ -26400,12 +26436,12 @@ static void take_shot(app *a)
 	}
 	if (shot_bt) {
 		/* ChaOS: --bluetooth: the Bluetooth screen with the stack not running,
-		 * as after a boot with it off */
+		 * as after a boot with it off; --bluetooth starting: on its way up */
 		bt_ui u = { 0 };
 		menu_row rows[BT_VISIBLE + 4];
 		int n;
 
-		u.state = BT_STOPPED;
+		u.state = shot_bt_starting ? BT_STARTING : BT_STOPPED;
 		u.cursor = -1;
 		n = bt_menu_build(&u, rows, BT_VISIBLE + 4, BT_VISIBLE);
 		menu_draw(a, "Bluetooth", rows, n, 0, menu_std_width(a), MENU_ACCENT);
@@ -26618,6 +26654,10 @@ int main(int argc, char *argv[])
 	char startup[CFG_STR];
 	bool loader;                  /* texload's threads are running */
 
+	/* No game is running as the launcher starts: a marker left by one that
+	 * ended with the launcher (a crash) would keep Bluetooth from dialing */
+	unlink(BT_PLAYING);
+
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot_path = argv[++i];
 		else if (!strcmp(argv[i], "--updater-art") && i + 1 < argc) shot_updater_art = argv[++i];
@@ -26810,7 +26850,10 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--info")) shot_info = 1;
 		else if (!strcmp(argv[i], "--cc") && i + 1 < argc)
 			shot_cc_page = atoi(argv[++i]);
-		else if (!strcmp(argv[i], "--bluetooth")) shot_bt = true;
+		else if (!strcmp(argv[i], "--bluetooth")) {
+			shot_bt = true;
+			if (i + 1 < argc && !strcmp(argv[i + 1], "starting")) { shot_bt_starting = true; i++; }
+		}
 		else if ((!strcmp(argv[i], "--remap") || !strcmp(argv[i], "--remap-shelf")) && i + 1 < argc) {
 			/* --remap TAG [row]: in a game; --remap-shelf: from its shelf */
 			shot_remap_shelf = argv[i][7] == '-';

@@ -8,6 +8,7 @@ system-menu    --menu 0
 system-page    --syspage 0
 network-page   --netpage 1
 bluetooth      --bluetooth
+bluetooth-up   --bluetooth starting
 controls       --controls
 remap-game     --remap GBA 13
 remap-shelf    --remap-shelf SFC 11
