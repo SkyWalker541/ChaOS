@@ -217,12 +217,12 @@ static const char *val(const menu_row *r) { return r->value ? r->value : ""; }
  * Art's counterpart in the system menu. */
 static bool has_label(const menu_row *rows, int n, const char *label);
 /* The top level is shorter than the list of rows by the Appearance page's: the
- * five look rows and the three shelf switches are on that page, and the menu
+ * five look rows and the four shelf switches are on that page, and the menu
  * holds one row for it. */
 #define PAGE_ROWS 5   /* with Shelves, which opens from it */
-/* ChaOS: and the Shelves page's seven: Game List View, Show Shelf Name,
- * Shelf Order, Arrange Shelves and the three shelf switches */
-#define SHELF_ROWS 7
+/* ChaOS: and the Shelves page's eight: Game List View, Show Shelf Name,
+ * Shelf Order, Arrange Shelves and the four shelf switches (Lore's, 2.3.0) */
+#define SHELF_ROWS 8
 /* ChaOS: and the ROM Management page's two, RomM and Syncthing */
 #define ROM_ROWS 5
 /* ChaOS: and the Wi-Fi & Bluetooth page's two, and System Settings' eight
@@ -447,6 +447,7 @@ static void tortos_menu_online(void)
 	u.recent = "On";
 	u.fav_shelf = "On";
 	u.muse_shelf = "Off";
+	u.lore_shelf = "On";
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(has_label(rows, n, "Show Recently Played") && (*by_id(&u, rows, n, PM_RECENT)).toggle &&
 	   !strcmp(val(by_id(&u, rows, n, PM_RECENT)), "On"), "Show Recently Played, a switch that says On");
@@ -457,6 +458,12 @@ static void tortos_menu_online(void)
 	   by_id(&u, rows, n, PM_SHELF_MUSE)->hint &&
 	   strstr(by_id(&u, rows, n, PM_SHELF_MUSE)->hint, "SELECT"),
 	   "Show Muse, whose description says SELECT still opens Muse");
+	/* ChaOS: Lore's card its own switch (the maintainer, 2026-12-03) */
+	ck(has_label(rows, n, "Show Lore") && (*by_id(&u, rows, n, PM_SHELF_LORE)).toggle &&
+	   !strcmp(val(by_id(&u, rows, n, PM_SHELF_LORE)), "On") &&
+	   by_id(&u, rows, n, PM_SHELF_LORE)->hint &&
+	   strstr(by_id(&u, rows, n, PM_SHELF_LORE)->hint, "START"),
+	   "Show Lore, its own switch, whose description says START still opens Lore");
 	ck(has_label(rows, n, "Shelf Order") && by_id(&u, rows, n, PM_SHELF_ORDER)->cycles &&
 	   !strcmp(val(by_id(&u, rows, n, PM_SHELF_ORDER)), "Release Date"),
 	   "Shelf Order, Release Date unless chosen, and it goes round");
@@ -732,34 +739,35 @@ static void system_menu(void)
 			ck(strcmp(mrows[k].label, "Display Mode") != 0, "no Display Mode");
 		}
 
-		/* Music and books on one card: Show, between the count and the
-		 * order, and on books no Album Art and the orders a book goes by. */
+		/* Lore's card, the books (2026-11-12): the same rows but Album Art,
+		 * the count in books and the orders a book goes by. No Show row on
+		 * either card, now that each is one kind. */
 		m.sort = NULL;
 		m.wifi = WIFI_CONNECTED;
-		m.muse_both = true;
-		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		ck(mn == SM_MUSE_ROWS, "six rows with both kinds");
-		ck(!strcmp(mrows[1].label, "Show") && mrows[1].live &&
-		   !strcmp(val(&mrows[1]), "Music"), "Show, on music");
-		ck(!strcmp(mrows[2].label, "Sort By") && !strcmp(mrows[3].label, "Lock Screen") &&
-		   !strcmp(mrows[4].label, "Album Art"), "Sort By, Lock Screen, then Album Art");
+		m.sys_name = "Lore";
 		m.muse_books = true;
 		m.game_count = 2;
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		ck(mn == 5, "five rows on books");
+		ck(mn == 4, "four rows on Lore's card");
 		ck(!strcmp(mrows[0].label, "Books") && !strcmp(val(&mrows[0]), "2"),
 		   "how many books");
-		ck(!strcmp(val(&mrows[1]), "Audiobooks"), "Show, on books");
-		ck(!strcmp(val(&mrows[2]), "Author"), "by author when nothing says otherwise");
-		for (k = 0; k < mn; k++)
+		ck(!strcmp(mrows[1].label, "Sort By") && !strcmp(val(&mrows[1]), "Author"),
+		   "by author when nothing says otherwise");
+		ck(!strcmp(mrows[2].label, "Lock Screen") &&
+		   !strcmp(mrows[3].label, "Rescan Folder"), "then Lock Screen and Rescan Folder");
+		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Album Art") != 0,
 			   "no Album Art on books: MusicBrainz knows records");
+			ck(strcmp(mrows[k].label, "Show") != 0, "no Show row");
+		}
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, false, false, ids) == 4 && ids[1] == SMM_SORT &&
+			ck(sys_menu_muse_rows(true, false, ids) == 4 && ids[1] == SMM_SORT &&
 			   ids[2] == SMM_LOCK,
-			   "books alone: the count, Sort By, Lock Screen and Rescan Folder");
+			   "books: the count, Sort By, Lock Screen and Rescan Folder");
+			ck(sys_menu_muse_rows(false, false, ids) == SM_MUSE_ROWS,
+			   "music: every row, Album Art included");
 		}
 	}
 }
@@ -1027,7 +1035,7 @@ static void radio_less(void)
 	for (i = 0; i < k; i++)
 		if (pm[i] == PM_THEME || pm[i] == PM_DIR || pm[i] == PM_SPEED ||
 		    pm[i] == PM_LISTVIEW || pm[i] == PM_COLOR || pm[i] == PM_SHELF_FAV ||
-		    pm[i] == PM_RECENT || pm[i] == PM_SHELF_MUSE || pm[i] == PM_SHELF_ORDER || pm[i] == PM_SHELF_ARRANGE || pm[i] == PM_SHELF_NAME || pm[i] == PM_ROMM || pm[i] == PM_HOMEBREW ||
+		    pm[i] == PM_RECENT || pm[i] == PM_SHELF_MUSE || pm[i] == PM_SHELF_LORE || pm[i] == PM_SHELF_ORDER || pm[i] == PM_SHELF_ARRANGE || pm[i] == PM_SHELF_NAME || pm[i] == PM_ROMM || pm[i] == PM_HOMEBREW ||
 		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_WIFI ||
 		    pm[i] == PM_BT || pm[i] == PM_AUDIO || pm[i] == PM_CHANNELS ||
 		    pm[i] == PM_NIGHT || pm[i] == PM_CLOCK || pm[i] == PM_SHOWCLOCK ||
@@ -1114,7 +1122,7 @@ static void radio_less(void)
 	ck(sm[n - 1] == SM_RESCAN && !strcmp(rows[n - 1].label, "Rescan Folder"),
 	   "Rescan Folder moves up into its place");
 
-	k = sys_menu_muse_rows(false, false, true, mu);
+	k = sys_menu_muse_rows(false, true, mu);
 	for (i = 0, ok = true; i < k; i++) if (mu[i] == SMM_ART) ok = false;
 	ck(ok, "Muse loses Album Art too");
 }

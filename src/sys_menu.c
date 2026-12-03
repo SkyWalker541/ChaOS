@@ -60,7 +60,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			            r == PM_SHELVES;   /* Shelves opens from Appearance */
 			bool shelf = r == PM_LISTVIEW || r == PM_SHELF_NAME || r == PM_SHELF_ORDER ||
 			             r == PM_SHELF_ARRANGE || r == PM_SHELF_FAV || r == PM_RECENT ||
-			             r == PM_SHELF_MUSE;
+			             r == PM_SHELF_MUSE || r == PM_SHELF_LORE;
 			bool roms = r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC || r == PM_GBSORT ||
 			            r == PM_DISCSETS;
 			bool net  = r == PM_WIFI || r == PM_BT;
@@ -101,12 +101,11 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 	return n;
 }
 
-int sys_menu_muse_rows(bool books, bool both, bool no_wifi, sm_muse_row *out)
+int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out)
 {
 	int n = 0;
 
 	out[n++] = SMM_COUNT;
-	if (both) out[n++] = SMM_SHOW;
 	out[n++] = SMM_SORT;
 	out[n++] = SMM_LOCK;
 	if (!books && !no_wifi) out[n++] = SMM_ART;
@@ -134,19 +133,13 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		}
 		if (u->muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int k, n = sys_menu_muse_rows(u->muse_books, u->muse_both,
-			                              u->no_wifi, ids);
+			int k, n = sys_menu_muse_rows(u->muse_books, u->no_wifi, ids);
 
 			for (k = 0; k < n; k++)
 				switch (ids[k]) {
 				case SMM_COUNT:
 					out[k] = (menu_row){ u->muse_books ? "Books" : "Albums",
 					                     b->a, false };
-					break;
-				case SMM_SHOW:
-					out[k] = (menu_row){ "Show",
-					                     u->muse_books ? "Audiobooks" : "Music", true,
-					                     .cycles = true, .hint = "Music or audiobooks" };
 					break;
 				case SMM_SORT:
 					out[k] = (menu_row){ "Sort By", u->sort ? u->sort
@@ -343,7 +336,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_FAV]    = (menu_row){ "Show Favorites", u->fav_shelf, true };
 	full[PM_RECENT]       = (menu_row){ "Show Recently Played", u->recent, true };
 	full[PM_SHELF_MUSE]   = (menu_row){ "Show Muse", u->muse_shelf, true };
-	full[PM_SHELF_FAV].toggle = full[PM_RECENT].toggle = full[PM_SHELF_MUSE].toggle = true;
+	full[PM_SHELF_LORE]   = (menu_row){ "Show Lore", u->lore_shelf, true };
+	full[PM_SHELF_FAV].toggle = full[PM_RECENT].toggle = full[PM_SHELF_MUSE].toggle =
+		full[PM_SHELF_LORE].toggle = true;
 	/* ChaOS: the consoles' order on the systems row */
 	full[PM_SHELF_ORDER]  = (menu_row){ "Shelf Order", u->shelf_order ? u->shelf_order : "Release Date", true };
 	full[PM_SHELF_ORDER].cycles = true;
@@ -419,6 +414,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_FAV].hint    = "Favorites on the systems row. Y still marks games";
 	full[PM_RECENT].hint       = "Your last 12 games, as a shelf on the systems row";
 	full[PM_SHELF_MUSE].hint   = "Muse on the systems row. SELECT always opens it";
+	full[PM_SHELF_LORE].hint   = "Lore on the systems row. START always opens it";
 	full[PM_SHELF_ORDER].hint  = "By release date, by name, by maker, or your own";
 	full[PM_SHELF_ARRANGE].hint = "Move the consoles into your own order";
 	full[PM_SHELF_NAME].hint   = "The console's name, briefly, on changing shelf";

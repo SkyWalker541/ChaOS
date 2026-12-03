@@ -53,7 +53,7 @@ typedef enum {
 	 * shows, and which shelves there are and in what order */
 	PM_SHELVES, PM_LISTVIEW, PM_SHELF_NAME,
 	/* ChaOS: which of the shelves that aren't consoles are on the systems row */
-	PM_SHELF_FAV, PM_RECENT, PM_SHELF_MUSE, PM_SHELF_ORDER, PM_SHELF_ARRANGE,
+	PM_SHELF_FAV, PM_RECENT, PM_SHELF_MUSE, PM_SHELF_LORE, PM_SHELF_ORDER, PM_SHELF_ARRANGE,
 	PM_SCRAPE, PM_ACHIEVEMENTS, PM_SS,
 	/* ChaOS: Get PortMaster, until it is installed; then its own app */
 	PM_PORTS,
@@ -108,29 +108,29 @@ typedef enum {
  * it gets. Eric's call, 2026-09-17. */
 #define SM_FAV_ROWS 2
 
-/* What Muse's shelf menu is: how many albums, Show - music or audiobooks,
- * the two kinds its one shelf holds - Sort By - by artist or by album, its own
- * two orders, where a console's shelf has four - Album Art to fetch covers for
- * the albums that have none or only a small one, and Rescan Folder for music
- * copied onto the card while the Brick was on. Muse has no core, no ROM folder
- * and no display mode. Album order was Eric's, 2026-09-19; Show, 2026-09-27.
+/* What Muse's shelf menu is: how many albums, Sort By - by artist or by
+ * album, its own two orders, where a console's shelf has four - Lock Screen,
+ * Album Art to fetch covers for the albums that have none or only a small one,
+ * and Rescan Folder for music copied onto the card while the device was on. Muse has no core, no ROM folder
+ * and no display mode. Album order was Eric's, 2026-09-19.
  *
- * On books the count is Books, Sort By is by author or title, and Album Art is
- * not there: MusicBrainz knows records. Show is there only when the card has
- * both kinds, since with one there is nothing to choose between. So the rows
- * move, and which one is where is sys_menu_muse_rows's to say.
+ * Lore's card is the books (Eric, 2026-11-12), and its menu is these rows for
+ * books: the count is Books, Sort By is by author or title, and Album Art is
+ * not there, since MusicBrainz knows records. The Show row that turned one
+ * shelf between the two kinds went with it. So the rows move, and which one is
+ * where is sys_menu_muse_rows's to say.
  *
  * Lock Screen is the pocket lock, the way to find it without knowing
  * F1+F2 held: live while music plays, and saying so when it does not. */
-typedef enum { SMM_COUNT, SMM_SHOW, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN } sm_muse_row;
-#define SM_MUSE_ROWS 6
+typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN } sm_muse_row;
+#define SM_MUSE_ROWS 5
 
-/* Muse's rows in order, for the kind its shelf shows and whether the card has
- * both. Returns how many. The build and the key handler both ask this, so the
- * two cannot disagree about what row 2 is. */
-int sys_menu_muse_rows(bool books, bool both, bool no_wifi, sm_muse_row *out);
+/* Muse's rows in order, for Lore's books or Muse's music. Returns how many.
+ * The build and the key handler both ask this, so the two cannot disagree
+ * about what row 2 is. */
+int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out);
 
-#define MENU_MAX_ROWS 44
+#define MENU_MAX_ROWS 45
 
 /* The array every caller declares must hold every row a build can produce, and
  * on 2026-09-16 it stopped: PM_ROWS went to 13 against a cap of 12 when the
@@ -170,9 +170,8 @@ typedef struct { char a[24], b[CFG_STR], c[16], d[40]; } menu_bufs;
 typedef struct {
 	bool games;              /* the system menu, rather than TortOS's own */
 	bool fav;                /* and that shelf is Favorites; see SM_FAV_ROWS */
-	bool muse;               /* or Muse's; see SM_MUSE_ROWS */
-	bool muse_books;         /* and it shows books rather than music */
-	bool muse_both;          /* and the card has both kinds */
+	bool muse;               /* or Muse's or Lore's; see SM_MUSE_ROWS */
+	bool muse_books;         /* and it is Lore's, the books */
 	bool muse_playing;       /* and music is playing, so it can lock */
 
 	/* What the device HAS, rather than what state it is in. A radio that is
@@ -212,10 +211,12 @@ typedef struct {
 	 * never opens a list) */
 	const char *list_view;
 	/* ChaOS: the shelves that aren't consoles, each "On" or "Off" on the
-	 * systems row (Appearance); Muse still opens on SELECT when it's off */
+	 * systems row (Appearance); Muse still opens on SELECT when it's off,
+	 * and Lore on START */
 	const char *fav_shelf;
 	const char *recent;
 	const char *muse_shelf;
+	const char *lore_shelf;
 	const char *shelf_order;   /* ChaOS: Shelf Order's value */
 	const char *shelf_name;    /* ChaOS: Show Shelf Name, "On" or "Off" */
 	const char *night;       /* ChaOS: night volume, "On" or "Off" */
