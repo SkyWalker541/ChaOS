@@ -16808,21 +16808,6 @@ static bt_state bt_status_now(void)
 	return s;
 }
 
-/* ChaOS: a game, a port or PICO-8 starting (true) or over (false):
- * Syncthing stopped meanwhile, and Bluetooth's reconnect loop told to dial
- * no headset (BT_PLAYING, bt.h): gaming first */
-static void playing(bool on)
-{
-	sth_hold(on);
-	if (on) {
-		int fd = open(BT_PLAYING, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-
-		if (fd >= 0) close(fd);
-	} else {
-		unlink(BT_PLAYING);
-	}
-}
-
 /* ChaOS: the headset a port's sound goes to, for the volume keys while it
  * runs: the codec's level doesn't reach a headset, so each press is sent on
  * to it, as for Muse and games (bt_volume_follow) */
@@ -16946,7 +16931,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	plat_video_quit();
 
 	fprintf(stderr, "port %s: starting\n", romfile);
-	playing(true);
+	sth_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_cpu_begin(cpu_mode_for(s->tag, romfile), true);
 	port_sink_begin();
@@ -16955,7 +16940,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	port_cpu_end();
 	plat_port_sticks(false);
 	port_saves_unbind();
-	playing(false);
+	sth_hold(false);
 	fprintf(stderr, "port %s exited %d (%s)\n", romfile, rc,
 	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
 	perf_port(title);   /* ChaOS: Logging > Performance */
@@ -17140,12 +17125,12 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	/* Play time and Last Played, as a game's: a cart's, not Splore's, whose
 	 * carts aren't on the shelf */
 	if (!splore) stats_begin(s->tag, file, plat_now_ms());
-	playing(true);
+	sth_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_sink_begin();
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
 	port_sink_end();
-	playing(false);
+	sth_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
 	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
 	perf_port(title);   /* ChaOS: Logging > Performance */
@@ -23213,7 +23198,7 @@ static void launch_game(app *a)
 			/* and its cheats, those that are on */
 			cht_for_launch(a, o, v->list.items[v->cursor].file);
 		}
-		playing(true);   /* ChaOS: Syncthing stopped while it plays */
+		sth_hold(true);   /* ChaOS: Syncthing stopped while it plays */
 		gbs_cancel();     /* and the Game Boy look, tried again later */
 		/* ChaOS: what is starting, with what, and from where its saves and
 		 * its resume come, for the log */
@@ -23310,7 +23295,7 @@ static void launch_game(app *a)
 				break;
 			}
 			port_cpu_end();
-			playing(false);
+			sth_hold(false);
 			resident = (r == RES_EXIT);
 
 			/* The Auto card's picture, written ONLY here - at the same moment
@@ -23447,12 +23432,12 @@ static void launch_game(app *a)
 			}
 		}
 		argv[n] = NULL;
-		playing(true);
+		sth_hold(true);
 		gbs_cancel();   /* and the Game Boy look, tried again later */
 		port_cpu_begin(cpu_mode_for(s->tag, romfile), false);   /* ChaOS: Performance */
 		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
 		port_cpu_end();
-		playing(false);
+		sth_hold(false);
 
 		if (!plat_video_init() || !plat_input_init()) { a->running = false; return; }
 		a->r = plat_renderer();
@@ -26706,10 +26691,6 @@ int main(int argc, char *argv[])
 	char path[CFG_STR * 2];
 	char startup[CFG_STR];
 	bool loader;                  /* texload's threads are running */
-
-	/* No game is running as the launcher starts: a marker left by one that
-	 * ended with the launcher (a crash) would keep Bluetooth from dialing */
-	unlink(BT_PLAYING);
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot_path = argv[++i];

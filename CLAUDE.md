@@ -39,7 +39,10 @@ that adds a feature and breaks another is not done.
   pack masks them (`src/logpack.c`) and new log lines must not add any. This
   work is quiet: it is not mentioned in release notes or announcements.
 - Saves and settings survive every update.
-- Gaming comes first: nothing runs in the background during a game.
+- Gaming comes first: nothing runs in the background during a game. One
+  exception, the maintainer's (2026-12-02): Bluetooth's reconnect loop runs
+  as TortOS intends, dialing a remembered headset during games too, so it
+  comes back mid-game; ChaOS changes it only where ChaOS needs to.
 - Menus never overflow (`make check-menus`; `TORTOS_FITSPY=1` lists cut text).
 - **A row always does what it says, however many rows are around it.** The
   regression this project keeps having: a menu acts on rows by position

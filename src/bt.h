@@ -134,11 +134,6 @@ void bt_down(void);
 void bt_loop_start(const char *tortos_dir);
 void bt_loop_stop(void);
 
-/* ChaOS: there while a game, a port or PICO-8 runs (the launcher's
- * playing()), and the reconnect loop dials no headset then: gaming first
- * (tools/chaos-btloop.sh). Only the loop reads it. */
-#define BT_PLAYING "/tmp/chaos-playing"
-
 bool bt_disconnect(const char *mac);
 /* Disconnect every connected bonded device but `keep`, and return how many.
  * For the Bluetooth screen, where connecting a headset means choosing it. */

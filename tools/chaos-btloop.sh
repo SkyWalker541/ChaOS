@@ -60,20 +60,10 @@ GUARD
 	echo 'bt_reconnect'
 } > "$OUT"
 
-# Gaming first: during a game (the launcher's marker, BT_PLAYING in
-# src/bt.h; CHAOS_PLAYING is a check's stand-in for its path) it dials no
-# headset. Dialing one that's off is about five seconds of bluetoothctl
-# and paging each pass, every twenty seconds through the whole game. It
-# still follows the links (hcitool's list, every two seconds), so a headset
-# going off sends the sound back to the speaker, and one switched on that
-# connects by itself is published as before. One that waits to be dialed
-# stays off until the game ends: the trade, for a Brick check.
-# The bonds' folder can be a check's (CHAOS_BT_BONDS), as the pid file is.
-[ "$(grep -c '^			\[ -z "\$connected" \] || break$' "$OUT")" = 1 ] ||
-	fail "launch.sh has changed: no one place where bt_reconnect dials"
-sed -i 's@^\(			\[ -z "\$connected" \] || break\)$@\1\
-			[ -e "${CHAOS_PLAYING:-/tmp/chaos-playing}" ] \&\& break   # ChaOS: not during a game@' "$OUT"
-[ "$(grep -c 'chaos-playing}" \] && break' "$OUT")" = 1 ] || fail "the game's guard didn't go in"
+# The loop dials as TortOS has it, during games too: a remembered headset
+# comes back mid-game, an exception to gaming first (the maintainer,
+# 2026-12-02; CLAUDE.md). Only the bonds' folder can be a check's
+# (CHAOS_BT_BONDS), as the pid file is.
 [ "$(grep -c '^		for d in /var/lib/bluetooth/"\$adapter"/\*:\*; do$' "$OUT")" = 1 ] ||
 	fail "launch.sh has changed: check where bt_reconnect reads the bonds"
 sed -i 's@^\(		for d in \)/var/lib/bluetooth/"\$adapter"/@\1"${CHAOS_BT_BONDS:-/var/lib/bluetooth}/$adapter"/@' "$OUT"
