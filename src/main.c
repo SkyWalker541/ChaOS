@@ -16746,6 +16746,41 @@ static void port_bt_volume(void)
 	if (g_port_sink[0]) bt_volume_follow(g_port_sink, false);
 }
 
+/* ChaOS: where a port's or PICO-8's sound goes, decided as for games and
+ * Muse (Audio Output, a cable, the connected headset): the headset's PCM in
+ * g_port_sink and "CHAOS_PORT_SINK=<pcm>" for run.sh's sound.sh, or NULL
+ * for the shared mixer */
+static const char *port_sink_env(void)
+{
+	static char sink_env[96];
+	aout_state st = aout_now();
+	const char *dev = aout_device(&st);
+
+	g_port_sink[0] = '\0';
+	if (aout_resolve(&st) == AOUT_BT && !strncmp(dev, "bt_", 3) &&
+	    strlen(dev) < sizeof g_port_sink) {
+		snprintf(g_port_sink, sizeof g_port_sink, "%s", dev);
+		snprintf(sink_env, sizeof sink_env, "CHAOS_PORT_SINK=%s", dev);
+		return sink_env;
+	}
+	return NULL;
+}
+
+/* The headset at the Brick's level from the start, and the volume keys sent
+ * on to it while a port or PICO-8 runs; and none of it after */
+static void port_sink_begin(void)
+{
+	if (!g_port_sink[0]) return;
+	bt_volume_follow(g_port_sink, true);
+	plat_port_volume_hook = port_bt_volume;
+}
+
+static void port_sink_end(void)
+{
+	plat_port_volume_hook = NULL;
+	g_port_sink[0] = '\0';
+}
+
 static void port_launch(app *a, int o, const char *romfile, const char *title)
 {
 	const system_cfg *s = &a->sys.systems[o];
@@ -16798,21 +16833,11 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		}
 		/* ChaOS: Controls Layout (padlayout.h), for run.sh's CHAOS_PAD */
 		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
-		/* ChaOS: where the port's sound goes, decided as for games and
-		 * Muse (Audio Output, a cable, the connected headset): a headset's
-		 * PCM for run.sh's sound.sh, or nothing for the shared mixer */
+		/* ChaOS: where the port's sound goes (port_sink_env) */
 		{
-			static char sink_env[96];
-			aout_state st = aout_now();
-			const char *dev = aout_device(&st);
+			const char *se = port_sink_env();
 
-			g_port_sink[0] = '\0';
-			if (aout_resolve(&st) == AOUT_BT && !strncmp(dev, "bt_", 3) &&
-			    strlen(dev) < sizeof g_port_sink) {
-				snprintf(g_port_sink, sizeof g_port_sink, "%s", dev);
-				snprintf(sink_env, sizeof sink_env, "CHAOS_PORT_SINK=%s", dev);
-				envkv[k++] = sink_env;
-			}
+			if (se) envkv[k++] = se;
 		}
 		envkv[k] = NULL;
 	}
@@ -16837,14 +16862,9 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	sth_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_cpu_begin(cpu_mode_for(s->tag, romfile), true);
-	/* the headset at the Brick's level from the start, and the keys after */
-	if (g_port_sink[0]) {
-		bt_volume_follow(g_port_sink, true);
-		plat_port_volume_hook = port_bt_volume;
-	}
+	port_sink_begin();
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
-	plat_port_volume_hook = NULL;
-	g_port_sink[0] = '\0';
+	port_sink_end();
 	port_cpu_end();
 	plat_port_sticks(false);
 	port_saves_unbind();
@@ -16950,7 +16970,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	char runner[CFG_STR * 2], cart[LIB_PATH * 2], ud[LIB_PATH + 32], card[LIB_PATH + 32];
 	char dir[LIB_PATH + 16];
 	char *argv[4];
-	const char *envkv[4];
+	const char *envkv[5];
 	bool music, splore = !strcmp(file, PICO8_SPLORE_FILE);
 	int how = PORT_ENDED, rc;
 	p8_status st;
@@ -17003,6 +17023,15 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 			}
 		}
 	}
+	/* ChaOS: its sound where a port's goes: the headset, decided as for games
+	 * and Muse, through run.sh's ports/sound.sh; else the shared mixer */
+	{
+		int k = envkv[2] ? 3 : 2;
+		const char *se = port_sink_env();
+
+		if (se) envkv[k++] = se;
+		envkv[k] = NULL;
+	}
 	argv[0] = (char *)"/bin/sh";
 	argv[1] = runner;
 	argv[2] = splore ? (char *)"-splore" : cart;
@@ -17026,7 +17055,9 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	if (!splore) stats_begin(s->tag, file, plat_now_ms());
 	sth_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
+	port_sink_begin();
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
+	port_sink_end();
 	sth_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
 	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");

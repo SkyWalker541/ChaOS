@@ -158,3 +158,36 @@ grep -q 'res/ports/sound.sh' "$ROOT/tools/chaos-image.sh" || fail "the card imag
 grep -q 'grep -q weston "$PORT"' "$ROOT/res/ports/run.sh" && grep -q "libasound.so\*" "$ROOT/res/ports/run.sh" ||
 	fail "run.sh sends Weston ports, or ports with their own libasound, to a headset"
 echo "ok: run.sh's sound is sound.sh's"
+
+# 3. PICO-8 (ChaOS 2.8.1): its run.sh asks the same sound.sh, from ports/
+# beside it on the card. Its real run.sh, with a stand-in engine that says
+# what ALSA was given, against where ALSA then really plays.
+p8() {     # SINK ASOUNDRC [STUBS] -> "said:got"
+	P=$B/p8
+	rm -rf "$P" && mkdir -p "$P/card/PICO-8" "$P/ud" "$P/tmp"
+	printf '#!/bin/sh\necho "ENGINE ALSA_CONFIG_PATH=$ALSA_CONFIG_PATH"\n' > "$P/card/PICO-8/pico8_64"
+	chmod 755 "$P/card/PICO-8/pico8_64"
+	cp "$2" "$P/ud/.asoundrc"
+	PATH="$B/bb:${3:+$3:}$PATH" CHAOS_CARD="$P/card" CHAOS_USERDATA="$P/ud" \
+		CHAOS_PORT_SINK="$1" CHAOS_ALSA_CONF="$B/alsa-brick.conf" TMPDIR="$P/tmp" \
+		ALSA_CONFIG_PATH="$B/alsa.conf:$P/ud/.asoundrc" \
+		$SH "$ROOT/res/pico8/run.sh" cart.p8 > /dev/null 2>&1 || fail "PICO-8's run.sh failed: $(tail -3 "$P/ud/pico-8/last.log")"
+	log=$P/ud/pico-8/last.log
+	said=$(sed -n 's/^ChaOS: sound through //p' "$log")
+	path=$(sed -n 's/^ENGINE ALSA_CONFIG_PATH=//p' "$log")
+	[ -f "$P/tmp/chaos-ports-alsa.conf" ] &&
+		sed -i "s#\"/etc/asound.conf|||/usr/etc/asound.conf\"#\"$F/etc/asound.conf\"#" "$P/tmp/chaos-ports-alsa.conf"
+	got=$(run -E LD_LIBRARY_PATH="$B/lib" -E ALSA_CONFIG_DIR="$F/share" \
+		-E ALSA_CONFIG_PATH="$path" "$B/portaudio-check" default 2>&1) ||
+		fail "PICO-8: ALSA's configuration didn't load: $got"
+	echo "$said:$got"
+}
+r=$(p8 "" "$B/asoundrc")
+[ "$r" = "the shared mixer:mixer" ] || fail "PICO-8, no headset: $r"
+r=$(p8 "bt_$mac" "$B/asoundrc-headset" "$B/a2dp")
+[ "$r" = "the Bluetooth headset:bt_$mac" ] || fail "PICO-8, a headset: $r"
+r=$(p8 "bt_$mac" "$B/asoundrc-headset" "$B/noa2dp")
+[ "$r" = "the shared mixer:mixer" ] || fail "PICO-8, a headset with no stream yet: $r"
+grep -q 'res/pico8/run.sh' "$ROOT/tools/chaos-image.sh" && grep -q 'res/ports/sound.sh' "$ROOT/tools/chaos-image.sh" ||
+	fail "the card image doesn't carry PICO-8's run.sh and sound.sh"
+echo "ok: PICO-8 plays through a headset with its stream there, else the shared mixer, as its log says"
