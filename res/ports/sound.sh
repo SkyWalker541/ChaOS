@@ -71,8 +71,15 @@ chaos_port_sound() {
 	       "$_sink" "$_fmt" "$_ch" "$_rate" > "$4/chaos-ports-headset.conf"; then
 		export ALSA_CONFIG_PATH="$4/chaos-ports-alsa.conf:$2"
 		CHAOS_SOUND=headset
+		# and in short periods: bluealsa keeps whatever buffer a port
+		# asks for, where the mixer caps it, and SDL's (PICO-8's and
+		# Celeste Classic's, 4096 frames twice over) put the sound a
+		# good part of a second behind the game on a headset only
+		# (2.8.2-test1). SDL's patch 0009 reads this (res/ports/sdl2).
+		export CHAOS_ALSA_PERIOD_MS=21
 		echo "ChaOS: sound through the Bluetooth headset"
 	else
+		unset CHAOS_ALSA_PERIOD_MS
 		CHAOS_SOUND=mixer
 		echo "ChaOS: sound through the shared mixer"
 	fi

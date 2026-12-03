@@ -1,0 +1,56 @@
+ChaOS: on a Bluetooth headset, SDL asks for short sound periods
+
+Through the Brick's mixer (dmix) a port gets the mixer's own small buffer
+whatever it asks; on a headset, bluealsa gives it what it asks, and SDL asks
+twice the app's samples (PICO-8: 1024 at 22050 Hz, ~93 ms) on top of
+Bluetooth's own delay: the sound came late (2.8.2-test1, on a Brick). With
+CHAOS_ALSA_PERIOD_MS set (ChaOS's ports/sound.sh, for a headset only), a
+period is the smallest power of two covering that many milliseconds, never
+more than the app asked; SDL rebuffers for an app that won't take the change.
+It says so in the port's log.
+
+--- a/src/audio/alsa/SDL_alsa_audio.c
++++ b/src/audio/alsa/SDL_alsa_audio.c
+@@ -20,6 +20,8 @@
+ */
+ #include "../../SDL_internal.h"
+ 
++#include <stdio.h> /* ChaOS: the period cap says so in the port's log */
++
+ #ifdef SDL_AUDIO_DRIVER_ALSA
+ 
+ #ifndef SDL_ALSA_NON_BLOCKING
+@@ -541,6 +543,33 @@
+     snd_pcm_hw_params_alloca(&hwparams);
+     ALSA_snd_pcm_hw_params_copy(hwparams, params);
+ 
++    /* ChaOS: on a Bluetooth headset, short periods. Through the Brick's mixer
++     * (dmix) a port gets the mixer's own small buffer whatever it asks; on a
++     * headset, bluealsa gives it what it asks, and SDL asks twice the app's
++     * samples - PICO-8 1024 at 22050 Hz, ~93 ms - on top of Bluetooth's own
++     * delay: the sound came late (2.8.2-test1, on a Brick). ports/sound.sh
++     * sets CHAOS_ALSA_PERIOD_MS for a headset only; a period is then the
++     * smallest power of two that covers it, as the emulator's 1024 frames
++     * at 48 kHz do, never more than the app asked. */
++    {
++        const char *ms = SDL_getenv("CHAOS_ALSA_PERIOD_MS");
++        int m = ms ? SDL_atoi(ms) : 0;
++
++        if (m >= 5 && m <= 100 && this->spec.freq > 0) {
++            Uint32 want = (Uint32)((Uint64)this->spec.freq * (Uint64)m / 1000);
++            Uint16 p = 64;
++
++            while (p < want && p < 8192) {
++                p <<= 1;
++            }
++            if (this->spec.samples > p) {
++                fprintf(stderr, "ChaOS: SDL's sound in periods of %u frames, not %u (a Bluetooth headset)\n",
++                        (unsigned)p, (unsigned)this->spec.samples);
++                this->spec.samples = p;
++            }
++        }
++    }
++
+     /* Attempt to match the period size to the requested buffer size */
+     persize = this->spec.samples;
+     status = ALSA_snd_pcm_hw_params_set_period_size_near(

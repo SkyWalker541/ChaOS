@@ -82,6 +82,26 @@ for h in source shipped; do
 	echo "ok: ALSA linked, OpenAL Soft and SDL all play with the $h ALSA helper"
 done
 
+# SDL's sound on a headset in short periods (patch 0009, CHAOS_ALSA_PERIOD_MS
+# from sound.sh): bluealsa keeps whatever buffer a port asks for, and PICO-8's
+# and Celeste Classic's 4096 frames twice over put their sound a good part of
+# a second behind the game on a headset only (2.8.2-test1). Off the headset,
+# SDL's own.
+sdlrun() {     # [ENV...] -> SDL's stderr
+	run -E LD_PRELOAD="$B/alsafix-shipped.so" \
+		-E LD_LIBRARY_PATH="$B/lib:$B/usr/lib:$B/usr/lib/chaos-ports" \
+		-E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$B/alsa-null.conf:$B/null.conf" \
+		-E SDL_AUDIODRIVER=alsa -E PA_SDL_SAMPLES=4096 "$@" "$B/portaudio-check" sdl 2>&1
+}
+out=$(sdlrun -E CHAOS_ALSA_PERIOD_MS=21) || fail "SDL with short periods: $(echo "$out" | tail -3)"
+echo "$out" | grep -q "SDL's sound in periods of 1024 frames, not 4096" ||
+	fail "on a headset, SDL kept a port's 4096-frame buffer: $(echo "$out" | tail -3)"
+out=$(sdlrun) || fail "SDL: $(echo "$out" | tail -3)"
+echo "$out" | grep -q "periods of" && fail "SDL shortened its periods with no headset"
+out=$(sdlrun -E CHAOS_ALSA_PERIOD_MS=1000) || fail "SDL: $(echo "$out" | tail -3)"
+echo "$out" | grep -q "periods of" && fail "SDL took a period setting out of range"
+echo "ok: on a headset SDL plays in short periods, and only there"
+
 # 2. Where a port's sound really goes, as res/ports/sound.sh (run.sh's) sets
 # it up: with no headset, with one, and with a sink no headset is behind -
 # against what the port's log says. Run in BusyBox's shell and tools, as on
@@ -160,6 +180,14 @@ mkdir -p "$B/cli"
 cp "$B/a2dp/bluealsa-aplay" "$B/cli/"
 printf '#!/bin/sh\ncase "$1" in\nlist-pcms) echo /org/bluealsa/hci0/dev_%s/a2dpsrc/sink ;;\ninfo) printf "Device: x\\nTransport: A2DP-source\\nMode: sink\\nFormat: S16_LE\\nChannels: 2\\nSampling: 44100 Hz\\n" ;;\nesac\n' "$mac" > "$B/cli/bluealsa-cli"
 chmod 755 "$B/cli/bluealsa-cli"
+r=$(PATH="$B/bb:$B/cli:$PATH" ALSA_CONFIG_PATH="$B/alsa.conf:$B/asoundrc-headset" $SH -c \
+	'. "$0" && chaos_port_sound "$1" "$2" "$3" "$4" > /dev/null && echo "ms=$CHAOS_ALSA_PERIOD_MS"' \
+	"$ROOT/res/ports/sound.sh" "bt_$mac" "$B/asoundrc-headset" "$B/alsa-brick.conf" "$B")
+[ "$r" = "ms=21" ] || fail "sound.sh didn't ask SDL for short periods on a headset: $r"
+r=$(CHAOS_ALSA_PERIOD_MS=21 PATH="$B/bb:$B/cli:$PATH" $SH -c \
+	'. "$0" && chaos_port_sound "" "$1" "$2" "$3" > /dev/null && echo "ms=$CHAOS_ALSA_PERIOD_MS"' \
+	"$ROOT/res/ports/sound.sh" "$B/asoundrc-headset" "$B/alsa-brick.conf" "$B")
+[ "$r" = "ms=" ] || fail "sound.sh left short periods set for the mixer: $r"
 r=$(params "$B/cli")
 [ "$r" = "S16_LE 2 44100" ] || fail "the headset's own 44.1 kHz isn't what it's opened at: $r"
 r=$(params "$B/a2dp")
