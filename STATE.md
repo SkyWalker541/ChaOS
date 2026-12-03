@@ -14,68 +14,84 @@ is true now, not a history (the log keeps that).
 ## Released
 
 - **Pre-Release:** 2.8.0-test6 (`testing`, b970cd5).
-- **Public:** 2.7.7 (`main`). Public 2.8.0 is staged, not pushed: see below.
+- **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
 - **Diatom:** 0.9.25 (`chaos-diatom` main). **Installer:** 1.1.0.
 
 ## Staged, waiting for the maintainer
 
-- **Public 2.8.0**, branch `pub-2.8.0` (89d3655), local only: Pre-Release's
-  tree minus Pro Detect (`PLASTRON_REV`, `dist/brick/plastron`) and minus the
-  Hardware Test kit, with main's `pages.yml` and the website's 2.8.0
-  additions (headphones, Turbo Speed, Trebuchet's credit; no test kit). Base
-  2.2.0. It needs the fixes below cherry-picked in if they go Public too, a
-  launcher rebuilt for 2.8.0, and the maintainer's word. Then Pages deploys
-  the site with the release.
+- **Public 2.8.0**, pushed as `wip/pub-2.8.0` (90a5527, with the drafts
+  commit): Pre-Release's tree minus Pro Detect (`PLASTRON_REV`,
+  `dist/brick/plastron`) and minus the Hardware Test kit, with main's
+  `pages.yml` and the website's 2.8.0 additions (headphones, Turbo Speed,
+  Trebuchet's credit; no test kit). Base 2.2.0. It needs the fixes below
+  cherry-picked in if they go Public too (at least b37d7ae's pipefail in
+  checks.yml and release.yml, and the shortened hints), a launcher rebuilt
+  for 2.8.0, and the maintainer's word. Then Pages deploys the site with
+  the release.
 - **Before Public:** the maintainer tests test6 (ports with sound, with and
   without a headset; Bluetooth turned on from the menu; Turbo Speed) and an
   update from 2.7.6 and 2.7.7 (card fully copied first: `dd`).
 
-## In progress: branch `next` (from test6), for the next Pre-Release
+## Ready on `wip/next` (868f4e7), for the next Pre-Release
 
-Done and committed: pmcat.c removed (unused since 2.7.9); Muse keeps the
-headset after a game or a port (below).
+The 2026-11-27 list is done, with the separate review's findings fixed
+(log entry 2026-12-02, "next Pre-Release batch"). Not released, not merged
+to `testing`; `dist/brick/tortos.elf` is this source's build but still says
+2.8.0-test6: the Pre-Release raises `CHAOS_VERSION` and rebuilds.
 
-To do, asked for 2026-11-27:
+- Muse keeps the Bluetooth headset after a game or a port (0d1c336).
+- No compiler warnings, native or Brick (`src/fits.h`: a cut path is given
+  up on, cut text is `cut_ok`); CI fails on a new one. CI's `make check`,
+  the release's image build and the Brick build now fail when they fail
+  (pipefail: from d8c47e0 to b37d7ae a failed check went green).
+- RomM: a save state named out of its folder by the server isn't used.
+- `make check-menu-hints`: every hint measured in both fonts; four that
+  slid shortened (RomM, Sync Saves, itch.io Key, Sort Game Boy Games).
+- PICO-8 plays through a connected headset, as ports do.
+- Bluetooth: no dialing during a game (`/tmp/chaos-playing`); "starting"
+  while boot brings it up (90 s at most); on saved only when it came on; a
+  failed power says so.
+- From TortOS 2.3.0: refused uploads say why (1f6fa00), a shared
+  track-name start left off (50bb486, with ChaOS's rename follower made to
+  match), "Open in a web browser" (f31dfe8), the systems limit (db7390c by
+  hand: 30 listed, a slot each for Favorites, Recently Played and Muse).
 
-1. **Compiler warnings:** 79 sites, nearly all `-Wformat-truncation`, listed
-   by `make check`. `src/fits.h` (`fits()`, `cut_ok()`) is written for them,
-   untracked so far: a path that didn't fit is given up on (cleanup.c and
-   bt.c delete files by built paths), display text is `cut_ok`. Also two
-   `-Wunused-result` in `tools/bt-check.c` (`system()`), one `-Wnonnull` in
-   `tools/artscrape-check.c`.
-2. **Menu check catches hint overflow** (`make check-menus` measures rows'
-   text, not hints; the Controls Layout hint once overflowed).
-3. **PICO-8 through Bluetooth headphones**, as ports now do (`port_launch`
-   in main.c, `res/ports/sound.sh`, the volume hook in `plat_run_port`).
-4. **Bluetooth review items:** the reconnect loop's polling during games
-   (Gaming first); a failed start retried at every boot; "off" shown while
-   bluetoothd is still starting; `bt_power` failure reported as "On".
+Needs a Brick before it goes out (each commit says what):
+- Muse -> game (in-game menu) -> Muse and Muse -> port -> Muse with a
+  headset: chaos.log "muse: sink bt_.. after N tries".
+- PICO-8 (a cart and Splore) with a headset; the volume keys in it.
+- A game with a remembered headset off: no dialing while it plays. A
+  headset that waits to be dialed now stays off until the game ends (the
+  trade for gaming first): the maintainer's call if that's wrong.
+- Bluetooth screen opened just after a boot with it on: "starting", then on.
+- Tidy names on an audiobook folder whose files share a start: the place
+  kept.
+- A refused upload in ChaOS Transfer says why.
 
-Waiting on the Brick Pro: map its L3/R3 for ports (probably SDL b17/b18,
-`src/portsticks.h`) once the ChaOS Pad Test shows them
-(`docs/brick-pro-test-plan.md`). Still on the list: Muse Shuffle All; the
-Game + Muse Screen Lock investigation.
+For the maintainer to decide: refused uploads are now read in full before
+the answer (upstream's way), unauthenticated ones too - a client without
+the PIN can hold a connection while it trickles; keep closing at once for
+401/403? A set left alone for a name too long says "Name taken" (wrong
+reason, rare).
 
-## Sound leaving the headset (reported 2026-12-01): fixed on `next`
+Next on the list: Muse Shuffle All; the Game + Muse Screen Lock
+investigation. Waiting on the Brick Pro: its L3/R3 for ports (probably SDL
+b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
+(`docs/brick-pro-test-plan.md`).
 
-Diagnosed from the card's chaos.log (2026-12-02): every time the headset
-came back to Muse from a game or a port, Muse logged "set params on bt_...:
-Device or resource busy; falling back to default", ~200 ms before Diatom
-let go. Muse waits up to a second for a busy headset, but only for a SINK
-that arrives while it plays; since 2.8.0 it closes the device when paused,
-so the launcher's SINK came while paused and the RESUME right after opened
-the headset once. Fixed in src/muse/muse.c (`open_handed`, used by both
-opens); `make check-musesink` builds muse.c with a fake device and fails
-without the fix. dist/brick/muse rebuilt (tools/build-muse.sh; the
-unchanged source rebuilt byte-identical first).
+## Proposed, not yet approved
 
-Still to do: the separate reviewer (with the rest of the next batch); the
-maintainer's repro on a Brick (Muse -> game -> in-game menu -> Muse, and
-Muse -> port -> Muse, with a headset), chaos.log showing "muse: sink bt_..
-after N tries"; the engineering log entry.
+- **Update from the card:** install a downloaded release (a draft included)
+  from the card, without wiping it.
 
-## Upstream TortOS 2.3.0 (released 2026-12-01), looked at 2026-12-02
+## Upstream TortOS 2.3.0 (released 2026-12-01)
 
+- **Taken** onto `wip/next`: see above. Not taken: f497fb9 (faster boot)
+  doesn't apply - ChaOS has no release-feed toast, and its loop asks the
+  network with getifaddrs, no fork, before the first frame.
+- **Lore's two** (dbeb0f9 book covers whole, bca6316 Lore's parchment)
+  applied as text but don't build without Lore (LORE_ACCENT, the books
+  shelf): they come with the Lore port.
 - **Base 2.3.0:** a test image of ChaOS on it built as far as two of
   tools/chaos-image.sh's patches: the TORTOS-to-ChaOS card rename (datapart
   now mounts the games partition early, in rootswitch; `repair $games`
@@ -86,15 +102,9 @@ after N tries"; the engineering log entry.
 - **Bluetooth:** take Eric's fix (ead491b: launch.sh's bt_loop sleeps on a
   pipe, the launcher's bt_loop_wake) in place of ours (tools/chaos-btloop.sh,
   bt_loop_start/stop) with the base; ports' and games' headset routing reads
-  the same /tmp/tortos_btsink and needs nothing.
-- **Cherry-picked cleanly onto `next` in a trial:** 28883a5, dadf695,
-  6209854, 13d6809, 7ade040 (upstream's 2.3.0 commits; book covers whole,
-  Lore's parchment, refused uploads say why, shared track-name starts, "Open
-  in a web browser"). The systems limit (db7390c) and the faster boot
-  (f497fb9) need small manual ports.
-- **Lore and read-along books:** the core commit (2453031) conflicts with
-  ChaOS's menus and Muse, and START opens Lore upstream (ChaOS's controls
-  differ: the maintainer decides). A port by hand, its own Pre-Release.
+  the same /tmp/tortos_btsink and needs nothing. ChaOS's game guard (no
+  dialing while `/tmp/chaos-playing` is there, added by chaos-btloop.sh)
+  must go into his loop then, with check-btloop's test.
 - **Maintainer's decision (2026-12-02): pull in as much of TortOS 2.3.0 as
   possible, the way TortOS does it**, changing only what ChaOS's own
   additions need. So Lore as upstream has it: books leave Muse for their own
@@ -103,14 +113,14 @@ after N tries"; the engineering log entry.
   read-along books and resume come with it. ChaOS keeps its own: Home on
   F1/F2, Muse's Screen Lock (F1 + F2), M1/M2, the Controls pages' layout
   (the Anywhere page has room for START its own row), ports, PICO-8,
-  Performance, Turbo Speed. The systems limit (db7390c) before Lore, which
-  adds a shelf (18 of 20 slots today).
+  Performance, Turbo Speed. Lore adds a shelf: `CFG_MAX_SYSTEMS` needs +4
+  then (config.h).
 - How to port: upstream's commits in order on a `wip/` branch from `next`,
-  resolving each against ChaOS's code (the 5 clean ones first), and each
-  upstream check (tools/*-check.c) brought over with its change.
-- Proposed order: the headset bug; next Pre-Release (the work below plus the
-  clean upstream fixes and the systems limit); then base 2.3.0 with his
-  Bluetooth fix and USB-C headphones; then Lore if wanted. Public 2.8.0 can
+  resolving each against ChaOS's code, each upstream check brought over
+  with its change. A commit that applies is not done until it builds and
+  its checks pass.
+- Proposed order: next Pre-Release (wip/next as it is); then base 2.3.0
+  with his Bluetooth fix and USB-C headphones; then Lore. Public 2.8.0 can
   go first on the current base.
 
 ## For a new session
@@ -136,11 +146,16 @@ after N tries"; the engineering log entry.
 
 - **Work branches:** push to `wip/<name>` freely; they never release.
   GitHub then runs every check (`checks.yml`), builds the Brick launcher
-  (`brick-build.yml`: its summary says whether the committed
-  `dist/brick/tortos.elf` is that source's build; a Claude session can't
-  download artifacts through its proxy, so it builds locally from
-  tools/fixtures/brick-sysroot and GitHub confirms the match) and takes screenshots (`shots.yml`, `tools/shots.list`; by
-  hand with other screens). Locally, run only the checks for what changed.
+  (`brick-build.yml`: whether the committed `dist/brick/tortos.elf` is that
+  source's build, in its summary and its log - `gh run view <id> --log`
+  - since the API gives no summary; a Claude session can't download
+  artifacts through its proxy, so it builds locally from
+  tools/fixtures/brick-sysroot and the runner's aarch64 gcc, and GitHub
+  confirms the match) and takes screenshots (`shots.yml`,
+  `tools/shots.list`; by hand with other screens). Locally, run only the
+  checks for what changed. A cloud session needs `apt install
+  libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsqlite3-dev zlib1g-dev
+  gcc-aarch64-linux-gnu qemu-user busybox` first, as checks.yml does.
 - `testing` and `main` only with the maintainer's word, as CLAUDE.md says.
 - **Releases are drafts** (from 2026-12-02): a version pushed builds its
   release as a draft, which only the maintainer sees. They try it and
