@@ -49,6 +49,24 @@ jobs:
           esac
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "ChaOS $V is already released"; echo "out=1" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF_NAME" = testing ]; then
+            # A card takes the image's files at boot only when its version
+            # number is higher (init.d/tortos, as chaos-image.sh writes it:
+            # N.N.N, one less for a test build, whatever follows "test"). So
+            # 2.8.1-test2 after 2.8.1-test1 was never copied on: the
+            # installer's Update left the card on test1 (2026-12-02). Each
+            # Pre-Release raises N.N.N, as CLAUDE.md says.
+            seed() { n=${1%%-*}; IFS=. read -r a b c <<EOF
+          $n
+          EOF
+              s=$(( a * 1000000 + b * 1000 + ${c:-0} )); case "$1" in *-*) s=$((s - 1)) ;; esac; echo $s; }
+            new=$(seed "$V")
+            for t in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | sed -n 's/^v\(.*-test.*\)$/\1/p'); do
+              [ "$t" = "$V" ] && continue
+              if [ "$(seed "$t")" -ge "$new" ]; then
+                echo "$V wouldn't be copied onto a card that has $t: raise N.N.N (CLAUDE.md, Versions)" >&2; exit 1
+              fi
+            done
           fi
 
       - name: Tools
