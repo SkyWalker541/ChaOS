@@ -83,6 +83,9 @@ void bt_label(const bt_device *d, char *out, size_t n);
  * they did, when each had its own source. */
 int bt_mark_connected_now(bt_device *list, int n);
 
+/* BT_STOPPED, BT_POWERED_OFF or BT_READY; never BT_STARTING, which costs a
+ * look through /proc: the launcher asks bt_start_running only when Bluetooth
+ * is meant to be on (bt_status_now in main.c), so off stays one access() */
 bt_state bt_status(void);
 
 /* Whether the system's Bluetooth start script (/etc/init.d/bluetooth start)

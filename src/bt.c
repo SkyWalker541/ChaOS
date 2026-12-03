@@ -370,12 +370,8 @@ bt_state bt_status(void)
 {
 	char out[512];
 
-	/* Not answering while the start script runs is starting, not off. Only
-	 * then: a daemon that never answers stays "off", where A starts the
-	 * stack again. The scan only when not running, never while it is. */
-	if (access("/sys/class/bluetooth/hci0", F_OK) != 0 ||
-	    btctl(out, sizeof out, BT_ASK_S, "show", NULL) != 0)
-		return bt_start_running("/proc") ? BT_STARTING : BT_STOPPED;
+	if (access("/sys/class/bluetooth/hci0", F_OK) != 0) return BT_STOPPED;
+	if (btctl(out, sizeof out, BT_ASK_S, "show", NULL) != 0) return BT_STOPPED;
 	return strstr(out, "Powered: yes") ? BT_READY : BT_POWERED_OFF;
 }
 
