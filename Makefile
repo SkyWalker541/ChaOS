@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-hwtest
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-hwtest
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -177,6 +177,22 @@ check-menu-keys: native
 	./build-native/tortos --shot $$t/x.png --menu-ids 2>/dev/null > $$t/out; r=$$?; \
 	grep -c "ok " $$t/out | sed 's/^/menu keys: pages checked: /'; grep FAIL $$t/out; rm -rf $$t; \
 	if [ $$r -ne 0 ]; then echo "menu keys: FAILED" >&2; exit 1; fi; echo "ok: every key lands on its row"
+
+# Show Lore and Show Muse, each pressed as the menu presses a row, moving
+# its own card on the systems row and nothing else (shelf_switch_check in
+# src/main.c), on a card with music and books.
+check-shelf-switch: native
+	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/ud "$$t/card/Music/An Artist/An Album" \
+		"$$t/card/Audiobooks/An Author/A Book" && cp config/systems.cfg $$t/root/ && \
+	for i in 01 02; do : > "$$t/card/Music/An Artist/An Album/$$i Song.mp3"; \
+		: > "$$t/card/Audiobooks/An Author/A Book/A Book $$i.mp3"; done && \
+	grep '^sys|' config/systems.cfg | while IFS='|' read -r _ _ dir _ _ _ _ ext; do \
+		mkdir -p "$$t/roms/$$dir" && : > "$$t/roms/$$dir/Game.$${ext%%,*}"; done && \
+	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
+	TORTOS_SHARED=$$t/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
+	./build-native/tortos --shot $$t/x.png --shelf-switch-check 2>/dev/null > $$t/out; r=$$?; \
+	grep FAIL $$t/out; rm -rf $$t; \
+	if [ $$r -ne 0 ]; then echo "shelf switches: FAILED" >&2; exit 1; fi; echo "ok: Show Lore and Show Muse each move their own card"
 
 # Each console's Display Mode before a choice (TV consoles Aspect, handhelds
 # Integer, since 2026-11-25), and a choice kept or forgotten as it should be.

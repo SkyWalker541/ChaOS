@@ -27045,6 +27045,95 @@ static int menu_ids_check(app *a)
 	return bad ? 1 : 0;
 }
 
+/* ChaOS --shelf-switch-check: Show Lore and Show Muse, each pressed as the
+ * runner presses a row (the row found by its label on the Shelves page, its
+ * id set, then the handler), moving its own card and nothing else: off takes
+ * that card off the row and moves the one after it back, on puts it back in
+ * its place, Lore's before Muse's; the cursor stays on the card it was on.
+ * Lore's switch is new beside Muse's (2026-12-03), and its card is the first
+ * of the row's cards that can come and go somewhere other than the end. On a
+ * card with music and books (make check-shelf-switch). */
+static bool g_shelf_switch_check;
+
+static int shelf_press(app *a, const char *label)
+{
+	menu_row rows[MENU_MAX_ROWS];
+	menu_bufs b;
+	const char *heading = NULL;
+	int n, i;
+
+	g_appearance_page = g_shelf_page = true;
+	n = menu_build(a, SCREEN_SYSTEMS, 0, rows, &b, &heading);
+	g_appearance_page = g_shelf_page = false;
+	for (i = 0; i < n; i++)
+		if (rows[i].label && !strcmp(rows[i].label, label)) {
+			g_menu_id = rows[i].id - 1;
+			sysmenu_key(a, NULL, IN_ACCEPT, i);
+			g_menu_id = -1;
+			return 1;
+		}
+	return 0;
+}
+
+static int shelf_switch_check(app *a)
+{
+	int bad = 0, n0, lore, muse;
+
+#define SSC(c, ...) do { bool ok_ = (c); printf("%s ", ok_ ? "ok  " : "FAIL"); printf(__VA_ARGS__); \
+	putchar('\n'); if (!ok_) bad++; } while (0)
+	a->screen = SCREEN_SYSTEMS;
+	g_lore_shelf = g_muse_shelf = true;
+	muse_shelf_set(a);
+	n0 = a->sys.count;
+	lore = muse_card(a, true);
+	muse = muse_card(a, false);
+	SSC(lore >= 0 && muse == lore + 1 && muse == n0 - 1,
+	    "both on: Lore's card, then Muse's, at the end (%d, %d of %d)", lore, muse, n0);
+	if (lore < 0 || muse < 0) return 1;
+
+	a->sys_cursor = muse;
+	SSC(shelf_press(a, "Show Lore") && !g_lore_shelf && g_muse_shelf,
+	    "Show Lore pressed: Lore's switch off, Muse's still on");
+	SSC(muse_card(a, true) < 0 && a->sys.count == n0 - 1, "Lore's card is off the row");
+	SSC(muse_card(a, false) == lore && is_muse(&a->sys.systems[lore]) && !a->view[lore].books,
+	    "Muse's card moved back into its place");
+	SSC(a->sys_cursor == lore, "and the cursor with it, still on Muse's (%d)", a->sys_cursor);
+	SSC(a->view[lore].list.count == ml_count(&g_muse, false), "its shelf is still the music");
+
+	SSC(shelf_press(a, "Show Lore") && g_lore_shelf, "pressed again: on");
+	SSC(muse_card(a, true) == lore && muse_card(a, false) == muse && a->sys.count == n0,
+	    "Lore's card back before Muse's");
+	SSC(a->sys_cursor == muse, "the cursor still on Muse's (%d)", a->sys_cursor);
+	SSC(a->view[lore].books && a->view[lore].list.count == ml_count(&g_muse, true),
+	    "Lore's shelf is the books");
+
+	a->sys_cursor = lore;
+	SSC(shelf_press(a, "Show Muse") && !g_muse_shelf && g_lore_shelf,
+	    "Show Muse pressed: Muse's switch off, Lore's still on");
+	SSC(muse_card(a, false) < 0 && muse_card(a, true) == lore && a->sys_cursor == lore,
+	    "Muse's card off, Lore's where it was, the cursor on it");
+	SSC(shelf_press(a, "Show Lore") && !g_lore_shelf && muse_card(a, true) < 0 &&
+	    a->sys.count == n0 - 2, "both off: neither card on the row");
+
+	/* SELECT or START with both off: on the row while open, as
+	 * muse_open_kind does around its screens, and off again after */
+	g_lore_attach = g_muse_attach = true;
+	muse_shelf_attach(a, false);
+	muse_shelf_attach(a, true);
+	SSC(muse_card(a, true) == lore && muse_card(a, false) == muse,
+	    "opened with both off: both on the row, in their places");
+	muse_shelf_detach(a, false);
+	muse_shelf_detach(a, true);
+	g_lore_attach = g_muse_attach = false;
+	SSC(muse_card(a, true) < 0 && muse_card(a, false) < 0 && a->sys.count == n0 - 2,
+	    "and off again after");
+
+	SSC(shelf_press(a, "Show Muse") && shelf_press(a, "Show Lore") &&
+	    muse_card(a, true) == lore && muse_card(a, false) == muse, "both on again, in order");
+#undef SSC
+	return bad ? 1 : 0;
+}
+
 /* ChaOS --fit-hints FILE: every hint in FILE ("where<TAB>text" a line, from
  * tools/menu-hints.py) measured as menu_draw measures it, in the menu font
  * and in Pixel Burst's, against the widest a panel gets (the screen less its
@@ -27104,6 +27193,7 @@ static void take_shot(app *a)
 	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
 	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a));
+	if (g_shelf_switch_check) exit(shelf_switch_check(a));
 	if (g_display_check) exit(display_check(a));
 	SDL_Surface *out = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W,
 	                                                  TORTOS_SCREEN_H, 32,
@@ -27720,6 +27810,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--arrange") && i + 1 < argc) g_arrange_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--shelfnote") && i + 1 < argc) shot_shelfnote = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--menu-ids")) g_menu_ids = true;
+		else if (!strcmp(argv[i], "--shelf-switch-check")) g_shelf_switch_check = true;
 		else if (!strcmp(argv[i], "--fit-hints") && i + 1 < argc) g_fit_hints = argv[++i];
 		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
 		else if (!strcmp(argv[i], "--battwarn") && i + 1 < argc) g_bw_shot = atoi(argv[++i]);
