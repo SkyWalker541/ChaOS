@@ -89,6 +89,9 @@ const char *musec_path(void);
 /* Playing right now, for Auto Off: music is somebody using the device with
  * nobody touching it, the same as the charger. */
 bool musec_playing(void);
+/* What every track in the queue starts with when they're one folder's (0
+ * otherwise), for naming one as its row does: ml_track_name_in */
+size_t musec_shared(void);
 
 /* Playing, or asked to and not yet answered. What decides who holds a
  * Bluetooth headset, which has to be true from the moment a PLAY is sent:

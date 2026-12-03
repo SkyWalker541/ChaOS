@@ -7582,21 +7582,36 @@ static void keys_follow(db *d, const char *kind, const char *frel, const char *t
 	}
 }
 
+/* The name Tidy names gave `file` in `folder` (relative to the card), when
+ * that is there now: with the folder's shared start left off, else by the
+ * plain rule. False when it kept its name. */
+static bool tidied_as(const char *folder, const char *file, size_t shared, char *out, size_t n)
+{
+	char there[LIB_PATH * 2 + 300];
+
+	if (shared && ml_tidy_file_in(file, shared, out, n) &&
+	    fits(snprintf(there, sizeof there, "%s/%s/%s", P_CARD, folder, out), sizeof there) &&
+	    access(there, F_OK) == 0)
+		return true;
+	return ml_tidy_file(file, out, n) &&
+	       fits(snprintf(there, sizeof there, "%s/%s/%s", P_CARD, folder, out), sizeof there) &&
+	       access(there, F_OK) == 0;
+}
+
 /* A book's place names its file ("<seconds>\t<file>"): when that file was
  * renamed, the place follows. With `to` NULL the file's new name is the one
- * Tidy names would have given it, if that is there now. */
-static void book_file_follows(const char *folder, const char *from, const char *to)
+ * Tidy names would have given it (`shared`: ml_shared_of, taken before the
+ * rename), if that is there now. */
+static void book_file_follows(const char *folder, const char *from, const char *to, size_t shared)
 {
-	char key[LIB_PATH + 300], val[LIB_PATH + 32], tidy[256], there[LIB_PATH * 2 + 300];
+	char key[LIB_PATH + 300], val[LIB_PATH + 32], tidy[256];
 	char *tab;
 
 	snprintf(key, sizeof key, "book.%s", folder);
 	if (!db_get_str(db_dev(), key, val, sizeof val, "") || !(tab = strchr(val, '\t'))) return;
 	if (from && strcmp(tab + 1, from)) return;
 	if (!to) {
-		if (!ml_tidy_file(tab + 1, tidy, sizeof tidy)) return;
-		snprintf(there, sizeof there, "%s/%s/%s", P_CARD, folder, tidy);
-		if (access(there, F_OK) != 0) return;
+		if (!tidied_as(folder, tab + 1, shared, tidy, sizeof tidy)) return;
 		to = tidy;
 	}
 	snprintf(tab + 1, sizeof val - (size_t)(tab + 1 - val), "%s", to);
@@ -7617,6 +7632,7 @@ static void muse_after_rename(const char *from, const char *to, bool tidied)
 	static const char *const EXT[] = { "jpg", "png" };
 	char cfrom[LIB_PATH * 2 + 300], cto[LIB_PATH * 2 + 300];
 	struct stat st;
+	size_t shared;
 	int k;
 
 	if (strncmp(from, P_CARD, card) || from[card] != '/' ||
@@ -7625,6 +7641,8 @@ static void muse_after_rename(const char *from, const char *to, bool tidied)
 	frel = from + card + 1;
 	trel = to + card + 1;
 	fl = strlen(frel);
+	/* before any track's path moves: the old names are what it's over */
+	shared = tidied ? ml_shared_of(&g_muse, frel) : 0;
 	/* A file renamed by hand: its track, and a book's place if it was there */
 	if (stat(to, &st) == 0 && !S_ISDIR(st.st_mode)) {
 		for (k = 0; k < g_muse.ntracks; k++)
@@ -7632,24 +7650,24 @@ static void muse_after_rename(const char *from, const char *to, bool tidied)
 				snprintf(g_muse.tracks[k].path, sizeof g_muse.tracks[k].path, "%s", trel);
 		/* A rename names a sibling, so the folder is the same on both */
 		snprintf(cfrom, sizeof cfrom, "%.*s", (int)(fbase - frel), frel);
-		book_file_follows(cfrom, fbase + 1, tbase + 1);
+		book_file_follows(cfrom, fbase + 1, tbase + 1, 0);
 		fprintf(stderr, "muse: %s is now %s\n", frel, trel);
 		return;
 	}
 	/* Each track at its new path. Tidy names renamed a file in the folder
-	 * itself by ml_tidy_file unless that name was taken, so the same rule
-	 * finds it again; anything else kept its name. */
+	 * itself by ml_tidy_file_in, the folder's shared start left off, unless
+	 * that name was taken, so the same rule finds it again; anything else
+	 * kept its name. By the plain rule only, a shared start had a book's
+	 * place left naming a file gone (found in review). */
 	for (k = 0; k < g_muse.ntracks; k++) {
 		ml_track *t = &g_muse.tracks[k];
-		char tidy[256], np[LIB_PATH], there[LIB_PATH * 2 + 300];
+		char tidy[256], np[LIB_PATH];
 		const char *file;
 
 		if (strncmp(t->path, frel, fl) || t->path[fl] != '/') continue;
 		file = t->path + fl + 1;
-		if (tidied && !strchr(file, '/') && ml_tidy_file(file, tidy, sizeof tidy)) {
-			snprintf(there, sizeof there, "%s/%s/%s", P_CARD, trel, tidy);
-			if (access(there, F_OK) == 0) file = tidy;
-		}
+		if (tidied && !strchr(file, '/') && tidied_as(trel, file, shared, tidy, sizeof tidy))
+			file = tidy;
 		if (snprintf(np, sizeof np, "%s/%s", trel, file) < (int)sizeof np)
 			snprintf(t->path, sizeof t->path, "%s", np);
 	}
@@ -7665,7 +7683,7 @@ static void muse_after_rename(const char *from, const char *to, bool tidied)
 		keys_follow(db_lib(), "museart.", frel, trel);
 		keys_follow(db_dev(), "book.", frel, trel);
 	}
-	if (tidied) book_file_follows(trel, NULL, NULL);
+	if (tidied) book_file_follows(trel, NULL, NULL, shared);
 	if (strcmp(frel, trel)) fprintf(stderr, "muse: %s is now %s\n", frel, trel);
 }
 
@@ -13955,8 +13973,8 @@ static muse_exit muse_now_screen(app *a)
 		    musec_chapter_now() + 1 < musec_chapters())
 			chapter_label(musec_chapter_now() + 1, next, sizeof next);
 		else if ((musec_is_book() || musec_mode() != MUQ_REPEAT_ONE) && (nt = musec_upcoming()))
-			ml_track_name(strrchr(nt, '/') ? strrchr(nt, '/') + 1 : nt,
-			              next, sizeof next);
+			ml_track_name_in(strrchr(nt, '/') ? strrchr(nt, '/') + 1 : nt,
+			                 musec_shared(), next, sizeof next);
 
 		/* Drawn when what it shows has changed, not every pass. This is the
 		 * screen left open for the length of an album, and a present a frame
@@ -16773,11 +16791,20 @@ static void perf_port(const char *title)
  * where A starts the stack again. */
 static bt_state bt_status_now(void)
 {
+	/* A start longer than the script's own tries (bt_up allows 70 s) is
+	 * stuck, not starting: "off" again then, so A can start it, where the
+	 * row would say "starting" until a reboot (found in review) */
+	static unsigned since;
 	bt_state s = bt_status();
+	unsigned now = plat_now_ms();
 
 	if (s == BT_STOPPED && db_get_int(db_dev(), "bluetooth", 0) &&
-	    bt_start_running("/proc"))
-		s = BT_STARTING;
+	    bt_start_running("/proc")) {
+		if (!since) since = now ? now : 1;
+		if (now - since < 90000) return BT_STARTING;
+		return BT_STOPPED;
+	}
+	since = 0;
 	return s;
 }
 
@@ -20166,7 +20193,8 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 
 					snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
 					mkdir(bdir, 0755);
-					/* never replaced unkept: no backup name, no upload */
+					/* no backup name, no upload (a backup that fails to
+					 * download doesn't stop it: as before) */
 					if (!fits(snprintf(bk, sizeof bk, "%s/%s.%ld.server", bdir, name, (long)time(NULL)),
 					          sizeof bk)) { (*failed)++; continue; }
 					romm_state_download(&g_romm, sv->id, bk, why, sizeof why);

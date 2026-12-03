@@ -475,6 +475,49 @@ static void card(void)
 	ml_free(&l);
 }
 
+/* What a rename's follower predicts (the launcher's muse_after_rename and a
+ * book's place) is the name Tidy names gave: the folder's shared start taken
+ * from the library before the rename. By the plain rule a book's place was
+ * left naming a file gone (found in review, 2026-12-02). */
+static void rename_follows(void)
+{
+	static const char *const old[] = {
+		"The Hobbit - 01 - An Unexpected Party.mp3",
+		"The Hobbit - 02 - Roast Mutton.mp3",
+		"The Hobbit - 03 - A Short Rest.mp3",
+	};
+	char sub[300], rel[300], out[256], tidy[256];
+	size_t shared;
+	ml_lib l;
+	int i;
+
+	printf("a rename's follower\n");
+	dir("f");
+	dir("f/Tolkien");
+	dir("f/Tolkien/The Hobbit");
+	dir("f/Tolkien/Plain");
+	for (i = 0; i < 3; i++) {
+		snprintf(rel, sizeof rel, "f/Tolkien/The Hobbit/%s", old[i]);
+		touch(rel);
+	}
+	touch("f/Tolkien/Plain/01.Riddles.In.The.Dark.mp3");
+	touch("f/Tolkien/Plain/02 Barrels.mp3");
+	snprintf(sub, sizeof sub, "%s/f", root);
+	CHECK(ml_scan(sub, &l), "the library scans");
+	shared = ml_shared_of(&l, "Tolkien/The Hobbit");
+	/* what Tidy names does (hare.c tidy_plan): over the folder's own names */
+	CHECK(shared == ml_shared_prefix(old, 3), "the shared start is the one Tidy names takes: %zu",
+	      shared);
+	CHECK(ml_tidy_file_in(old[2], shared, out, sizeof out) && !strcmp(out, "03 - A Short Rest.mp3"),
+	      "the follower finds the renamed file: %s", out);
+	CHECK(!ml_tidy_file(old[2], tidy, sizeof tidy),
+	      "where the plain rule finds nothing (the bug: the place stayed on a file gone)");
+	CHECK(ml_shared_of(&l, "Tolkien/Plain") == 0, "a folder with no shared start: none");
+	CHECK(ml_shared_of(&l, "Tolkien/Nowhere") == 0 && ml_shared_of(&l, "Tolkien") == 0,
+	      "a folder it hasn't got, or one with no tracks of its own: none");
+	ml_free(&l);
+}
+
 int main(void)
 {
 	char cmd[300];
@@ -488,6 +531,7 @@ int main(void)
 	scan();
 	orders();
 	card();
+	rename_follows();
 
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
 	if (system(cmd) != 0) { }
