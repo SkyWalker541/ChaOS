@@ -243,6 +243,7 @@ static muse_exit muse_tracks(app *a, int album, bool now);
 /* Muse's shelf borrows the games shelf's cards and its letter jump, both of
  * which live down with the shelf code. */
 static void muse_shelf_screen(app *a, bool now, bool kind);
+static void muse_back_to(app *a, int screen, int sys, const char *tag);
 static int  muse_artist_of(int al);
 static int  shelf_letter_jump(sysview *v, int dir);
 /* Whether a shelf is Muse's; sorting needs to know, well before Muse's code.
@@ -1069,6 +1070,7 @@ static const char *const SHELF_ORDER_LABEL[SHELF_ORDERS] = { "Release Date", "A 
 static char g_shelf_custom[1024];
 static bool g_muse_attach;          /* SELECT has Muse open with its shelf off */
 static bool g_lore_attach;          /* and START Lore with its own off */
+static bool g_muse_visit;           /* SELECT or START has either open (muse_open_kind) */
 
 /* ChaOS: the status bar, the clock top left and the battery top right, each set
  * in Date & Time. Both are small and out of the way by default. */
@@ -15072,6 +15074,25 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 	return how;
 }
 
+/* ChaOS: back where Muse or Lore was opened from: the shelf with that tag
+ * (each shelf's is its own), or the row when it is gone, rather than by its
+ * old index, which a card put on or taken off in their menu moved */
+static void muse_back_to(app *a, int screen, int sys, const char *tag)
+{
+	int k;
+
+	a->screen = screen;
+	a->sys_cursor = sys;
+	for (k = 0; tag[0] && k < a->sys.count; k++)
+		if (!strcmp(a->sys.systems[k].tag, tag)) break;
+	if (tag[0] && k < a->sys.count) a->sys_cursor = k;
+	else if (sys >= a->sys.count) {
+		a->sys_cursor = a->sys.count > 0 ? a->sys.count - 1 : 0;
+		a->screen = SCREEN_SYSTEMS;
+	}
+	if (a->sys_cursor != sys) cf_reset(&a->cf_sys, a->sys_cursor);
+}
+
 /* SELECT, from anywhere but a running game - the shelf, every menu, and the
  * in-game menu, where the game waits paused underneath: Muse, and straight to
  * Now Playing when something is playing or paused. Nothing on a card with no
@@ -15140,6 +15161,7 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 	 * Rescan inside rebuilds them too, see build_muse_shelf) */
 	g_muse_attach = !g_muse_shelf;
 	g_lore_attach = !g_lore_shelf;
+	g_muse_visit = true;
 	if (g_lore_attach) muse_shelf_attach(a, true);
 	if (g_muse_attach) muse_shelf_attach(a, false);
 	g_muse_switch = kind;
@@ -15156,6 +15178,7 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 		muse_shelf_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED, k);
 	}
 	g_muse_switch = -1;
+	g_muse_visit = false;
 	if (g_muse_attach) muse_shelf_detach(a, false);
 	if (g_lore_attach) muse_shelf_detach(a, true);
 	g_muse_attach = g_lore_attach = false;
@@ -15263,6 +15286,10 @@ static int muse_card_of(const sysview *v, int album)
 static void muse_shelf_screen(app *a, bool now, bool kind)
 {
 	int prev_screen = a->screen, prev_sys = a->sys_cursor;
+	/* ChaOS: the shelf it came from by what it is, not where it was: Show
+	 * Lore or Show Muse turned in Muse's menu moves the cards after it, and
+	 * the old index then named another shelf, or none (found in review) */
+	char prev_tag[sizeof a->sys.systems[0].tag] = "";
 	bool vert = CARD_DIRS[g_dir].vertical;
 	in_button back = vert ? IN_DOWN : IN_LEFT, fwd = vert ? IN_UP : IN_RIGHT;
 	in_button jup = vert ? IN_LEFT : IN_UP, jdn = vert ? IN_RIGHT : IN_DOWN;
@@ -15276,6 +15303,8 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 	muse = muse_card(a, books);
 	if (muse < 0 || a->view[muse].list.count <= 0) return;
 	g_muse_kind = books;
+	if (prev_sys >= 0 && prev_sys < a->sys.count)
+		snprintf(prev_tag, sizeof prev_tag, "%s", a->sys.systems[prev_sys].tag);
 
 	a->sys_cursor = muse;
 	enter_system(a);                      /* the screen, the coverflow, the window */
@@ -15358,8 +15387,7 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 	}
 
 	evict_far(v, TEX_KEEP_FAR);
-	a->screen = prev_screen;
-	a->sys_cursor = prev_sys;
+	muse_back_to(a, prev_screen, prev_sys, prev_tag);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -26061,9 +26089,17 @@ static void muse_shelf_detach(app *a, bool books)
 static void muse_shelf_set(app *a)
 {
 	texload_bump();
-	if (g_lore_shelf) muse_shelf_attach(a, true);
+	/* Turned in Muse's or Lore's own menu: a card switched off stays on the
+	 * row until they close (its screen is on it), and one switched on stays
+	 * after; without this the visit's leaving took a card off whose switch
+	 * now said On (found in review) */
+	if (g_muse_visit) {
+		g_lore_attach = !g_lore_shelf;
+		g_muse_attach = !g_muse_shelf;
+	}
+	if (g_lore_shelf || g_lore_attach) muse_shelf_attach(a, true);
 	else muse_shelf_detach(a, true);
-	if (g_muse_shelf) muse_shelf_attach(a, false);
+	if (g_muse_shelf || g_muse_attach) muse_shelf_attach(a, false);
 	else muse_shelf_detach(a, false);
 	cf_reset(&a->cf_sys, a->sys_cursor);
 }
@@ -27130,6 +27166,53 @@ static int shelf_switch_check(app *a)
 
 	SSC(shelf_press(a, "Show Muse") && shelf_press(a, "Show Lore") &&
 	    muse_card(a, true) == lore && muse_card(a, false) == muse, "both on again, in order");
+
+	/* Inside a visit, as muse_open_kind runs one (found in review): Show
+	 * Lore turned off in Muse's menu, opened from Muse's card; the card
+	 * stays for the visit and goes after it, and Muse's screen puts the
+	 * cursor back on Muse's card, not on the old index past the end */
+	{
+		char tag[sizeof a->sys.systems[0].tag];
+
+		g_muse_visit = true;
+		g_muse_attach = g_lore_attach = false;
+		a->sys_cursor = muse;
+		snprintf(tag, sizeof tag, "%s", a->sys.systems[muse].tag);
+		SSC(shelf_press(a, "Show Lore") && !g_lore_shelf && muse_card(a, true) == lore,
+		    "visit: Show Lore off in its menu, the card stays while it is open");
+		muse_back_to(a, SCREEN_SYSTEMS, muse, tag);
+		g_muse_visit = false;
+		if (g_muse_attach) muse_shelf_detach(a, false);
+		if (g_lore_attach) muse_shelf_detach(a, true);
+		g_muse_attach = g_lore_attach = false;
+		SSC(muse_card(a, true) < 0 && a->sys_cursor == muse_card(a, false) &&
+		    a->sys_cursor < a->sys.count, "and goes after; the cursor on Muse's card (%d of %d)",
+		    a->sys_cursor, a->sys.count);
+
+		/* Show Lore on in a visit START made with it off: kept after */
+		g_lore_attach = true;
+		g_muse_visit = true;
+		muse_shelf_attach(a, true);
+		SSC(shelf_press(a, "Show Lore") && g_lore_shelf && !g_lore_attach,
+		    "visit: Show Lore on while START has it open: no longer the visit's");
+		g_muse_visit = false;
+		if (g_lore_attach) muse_shelf_detach(a, true);
+		SSC(muse_card(a, true) == lore && muse_card(a, false) == muse,
+		    "and the card stays after, its switch saying On");
+
+		/* Show Lore on from Muse's menu with it off: back by tag, on Muse */
+		SSC(shelf_press(a, "Show Lore") && !g_lore_shelf && muse_card(a, false) == lore,
+		    "Lore off again");
+		g_muse_visit = true;
+		a->sys_cursor = lore;
+		snprintf(tag, sizeof tag, "%s", a->sys.systems[lore].tag);
+		SSC(shelf_press(a, "Show Lore") && muse_card(a, true) == lore, "visit: Lore on in Muse's menu");
+		muse_back_to(a, SCREEN_SYSTEMS, lore, tag);
+		g_muse_visit = false;
+		SSC(a->sys_cursor == muse_card(a, false), "the cursor back on Muse's card, not Lore's (%d)",
+		    a->sys_cursor);
+		g_muse_attach = g_lore_attach = false;
+	}
 #undef SSC
 	return bad ? 1 : 0;
 }

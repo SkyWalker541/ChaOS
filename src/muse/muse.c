@@ -498,7 +498,11 @@ static void *player(void *arg)
 				g_tail = T_FADE;
 				g_tail_t0 = mono_ms();
 			}
-			if (!(h->c == C_SINK && g_tail != T_NONE)) {
+			/* And a cue (PLAY paused=1: a player's place, TortOS 2.3.0)
+			 * waits as a SINK does: it came, say, from START just after a
+			 * pause, and taken at once it cut that pause's fade off on the
+			 * headset (found in review) */
+			if (!((h->c == C_SINK || (h->c == C_PLAY && h->paused)) && g_tail != T_NONE)) {
 				qcmd q = *h;
 
 				q_head = (q_head + 1) % QCAP;
