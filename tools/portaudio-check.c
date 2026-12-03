@@ -21,6 +21,7 @@
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -128,6 +129,9 @@ static int sdl(void)
 	int (*get_status)(uint32_t);
 
 	if (!h) { fprintf(stderr, "portaudio-check: %s\n", dlerror()); return 1; }
+	/* PA_SDL_SAMPLES: a port's own buffer (PICO-8's and Celeste Classic's
+	 * 4096), for the headset's short periods (SDL patch 0009) */
+	if (getenv("PA_SDL_SAMPLES")) want.samples = (uint16_t)atoi(getenv("PA_SDL_SAMPLES"));
 	init = (int (*)(uint32_t))sym(h, "SDL_Init");
 	open_dev = (uint32_t (*)(const char *, int, const sdl_spec *, sdl_spec *, int))sym(h, "SDL_OpenAudioDevice");
 	pause = (void (*)(uint32_t, int))sym(h, "SDL_PauseAudioDevice");
