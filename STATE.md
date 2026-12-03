@@ -32,7 +32,7 @@ is true now, not a history (the log keeps that).
   without a headset; Bluetooth turned on from the menu; Turbo Speed) and an
   update from 2.7.6 and 2.7.7 (card fully copied first: `dd`).
 
-## Ready on `wip/next` (868f4e7), for the next Pre-Release
+## Ready on `wip/next` (0b22d00), for the next Pre-Release
 
 The 2026-11-27 list is done, with the separate review's findings fixed
 (log entry 2026-12-02, "next Pre-Release batch"). Not released, not merged
@@ -48,7 +48,8 @@ to `testing`; `dist/brick/tortos.elf` is this source's build but still says
 - `make check-menu-hints`: every hint measured in both fonts; four that
   slid shortened (RomM, Sync Saves, itch.io Key, Sort Game Boy Games).
 - PICO-8 plays through a connected headset, as ports do.
-- Bluetooth: no dialing during a game (`/tmp/chaos-playing`); "starting"
+- Bluetooth: the reconnect loop dials as TortOS's does, games included
+  (the maintainer's exception to gaming first, in CLAUDE.md); "starting"
   while boot brings it up (90 s at most); on saved only when it came on; a
   failed power says so.
 - From TortOS 2.3.0: refused uploads say why (1f6fa00), a shared
@@ -60,9 +61,7 @@ Needs a Brick before it goes out (each commit says what):
 - Muse -> game (in-game menu) -> Muse and Muse -> port -> Muse with a
   headset: chaos.log "muse: sink bt_.. after N tries".
 - PICO-8 (a cart and Splore) with a headset; the volume keys in it.
-- A game with a remembered headset off: no dialing while it plays. A
-  headset that waits to be dialed now stays off until the game ends (the
-  trade for gaming first): the maintainer's call if that's wrong.
+- A headset switched on mid-game comes back to the game's sound.
 - Bluetooth screen opened just after a boot with it on: "starting", then on.
 - Tidy names on an audiobook folder whose files share a start: the place
   kept.
@@ -102,9 +101,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 - **Bluetooth:** take Eric's fix (ead491b: launch.sh's bt_loop sleeps on a
   pipe, the launcher's bt_loop_wake) in place of ours (tools/chaos-btloop.sh,
   bt_loop_start/stop) with the base; ports' and games' headset routing reads
-  the same /tmp/tortos_btsink and needs nothing. ChaOS's game guard (no
-  dialing while `/tmp/chaos-playing` is there, added by chaos-btloop.sh)
-  must go into his loop then, with check-btloop's test.
+  the same /tmp/tortos_btsink and needs nothing. His loop runs as he made
+  it, games included (CLAUDE.md's exception to gaming first).
 - **Maintainer's decision (2026-12-02): pull in as much of TortOS 2.3.0 as
   possible, the way TortOS does it**, changing only what ChaOS's own
   additions need. So Lore as upstream has it: books leave Muse for their own
