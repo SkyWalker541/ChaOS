@@ -18,9 +18,26 @@ is true now, not a history (the log keeps that).
 - **Pre-Release:** 2.8.0-test6 published. **2.8.2-test1 is a draft**
   (`testing`, 654cc61, 2026-12-02): the batch below, bluealsa's
   --keep-alive, and the headset opened at its own format and rate for ports
-  and PICO-8 (a full update). 2.8.1-test1 and -test2 are drafts never to
-  publish (PICO-8 hangs with headphones; test2's files never reached a card:
-  same N.N.N). Waiting for the Brick test of 2.8.2-test1.
+  and PICO-8 (a full update). On a Brick: headphones work with PICO-8 and
+  ports. 2.8.1-test1 and -test2 are drafts never to publish (PICO-8 hangs
+  with headphones; test2's files never reached a card: same N.N.N).
+- **On `wip/next` for 2.8.3-test, not released (waiting for the
+  maintainer's word):** ports' and PICO-8's sound late on a headset, from
+  SDL's big ALSA buffer passing through bluealsa (SDL patch 0009 and
+  CHAOS_ALSA_PERIOD_MS from sound.sh, b34ce99, 07422d9); Muse 2 dB quieter
+  than games, a limiter in place of -2 dB (3be7ba9, check-musedec).
+  Separate review done (no blocker; findings fixed in 07422d9). Before
+  publishing: the four ports on a Brick with sound (CLAUDE.md, Ports), and
+  Celeste Classic with the headset, its sound in step with the game;
+  watch for crackle from SDL_mixer ports on the headset (shorter periods,
+  less headroom).
+- **Open: distortion on a headset when sound starts or stops**
+  (pause, play, anywhere), not on the speaker; not known whether it came
+  with 2.8.2-test1's --keep-alive (bluealsa keeps the link 5 s with
+  nothing sent). The maintainer's test: in Muse, resume within 2 s and
+  after 10 s; distortion only on the quick one points at keep-alive (fix:
+  silence while it's held), on both at the headset's own start (fix:
+  fades, Muse first). Waiting for that result.
 - **Headphones, the maintainer's aim (2026-12-02):** they work with
   everything and hand over between Muse, games, ports and PICO-8, and the
   sound moves between the Brick and the headphones. On a Brick so far: Muse
