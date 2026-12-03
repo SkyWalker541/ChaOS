@@ -42,10 +42,9 @@ kill $held
 wait $held 2> /dev/null || true
 echo "ok: one loop at a time"
 
-# Gaming first (ChaOS 2.8.1): during a game it dials no headset - a headset
-# that's off costs five seconds of bluetoothctl and paging a pass, every
-# twenty seconds of the game. Out of a game it dials as before. The real
-# loop, with stand-ins for the tools and a bonded headset that's off.
+# It dials a remembered headset that's off, as TortOS's loop does, a game
+# running or not (an exception to gaming first: CLAUDE.md). The real loop,
+# with stand-ins for the tools and a bonded headset that's off.
 A=00:11:22:33:44:55
 H=A8:F5:E1:4A:93:71
 mkdir -p "$B/bin2" "$B/bonds/$A/$H"
@@ -54,15 +53,10 @@ printf '#!/bin/sh\necho "	BD Address: %s  ACL MTU: 1021:8"\n' "$A" > "$B/bin2/hc
 printf '#!/bin/sh\necho "Connections:"\n' > "$B/bin2/hcitool"
 printf '#!/bin/sh\necho "$*" >> "%s/btctl.log"\n[ "$1" = info ] && echo "	Connected: no"\nexit 0\n' "$B" > "$B/bin2/bluetoothctl"
 chmod 755 "$B/bin2/"*
-dials() {     # [MARKER] -> how many times it dialed the headset in 3 s
-	rm -f "$B/btctl.log" "$B/pid2"
-	PATH="$B/bin2:$PATH" CHAOS_BTLOOP_PID="$B/pid2" CHAOS_BT_BONDS="$B/bonds" \
-		CHAOS_PLAYING="${1:-$B/no-game}" timeout 3 sh "$B/bt-reconnect.sh" > /dev/null 2>&1 || true
-	grep -c "^connect $H\$" "$B/btctl.log" 2> /dev/null || true
-}
-[ "$(dials)" -ge 1 ] || fail "out of a game it didn't dial the remembered headset: the check reads nothing"
-: > "$B/playing"
-[ "$(dials "$B/playing")" = 0 ] || fail "during a game it dialed a headset"
-grep -q "^info $H\$" "$B/btctl.log" || fail "during a game it stopped looking at the links"
-grep -q '"/tmp/chaos-playing"' "$ROOT/src/bt.h" || fail "the launcher's marker isn't the loop's"
-echo "ok: no dialing during a game; the links still looked at"
+rm -f "$B/btctl.log" "$B/pid2"
+PATH="$B/bin2:$PATH" CHAOS_BTLOOP_PID="$B/pid2" CHAOS_BT_BONDS="$B/bonds" \
+	timeout 3 sh "$B/bt-reconnect.sh" > /dev/null 2>&1 || true
+grep -q "^connect $H\$" "$B/btctl.log" || fail "it didn't dial the remembered headset"
+grep -q "^info $H\$" "$B/btctl.log" || fail "it didn't look at the headset's link"
+grep -q 'chaos-playing' "$B/bt-reconnect.sh" && fail "a game guard is back in the loop: TortOS's loop dials during games"
+echo "ok: it dials a remembered headset, as TortOS's loop does"
