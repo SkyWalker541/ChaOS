@@ -225,9 +225,43 @@ static int config(void)
 	return 0;
 }
 
+/* What the default device asks of what it plays to, as ALSA reads it:
+ * "FORMAT CHANNELS RATE", or "-" for each it leaves to the port. A headset
+ * asked for a port's own rate had bluealsa change its codec configuration,
+ * which dropped and reconnected it and failed (2.8.1-test2, on a Brick) */
+static int slave_params(void)
+{
+	void *h = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
+	int (*update)(void);
+	int (*search)(void *, const char *, void **);
+	int (*get_str)(void *, const char **);
+	int (*get_int)(void *, long *);
+	void **top;
+	void *n;
+	const char *f = NULL;
+	long c = 0, r = 0;
+
+	if (!h) { fprintf(stderr, "portaudio-check: %s\n", dlerror()); return 1; }
+	update = (int (*)(void))sym(h, "snd_config_update");
+	search = (int (*)(void *, const char *, void **))sym(h, "snd_config_search");
+	get_str = (int (*)(void *, const char **))sym(h, "snd_config_get_string");
+	get_int = (int (*)(void *, long *))sym(h, "snd_config_get_integer");
+	top = (void **)sym(h, "snd_config");
+	if (!update || !search || !get_str || !get_int || !top) return 1;
+	if (update() < 0 || !*top) { fprintf(stderr, "portaudio-check: no configuration\n"); return 1; }
+	if (search(*top, "pcm.default.slave.format", &n) < 0 || get_str(n, &f) < 0) f = NULL;
+	if (search(*top, "pcm.default.slave.channels", &n) < 0 || get_int(n, &c) < 0) c = 0;
+	if (search(*top, "pcm.default.slave.rate", &n) < 0 || get_int(n, &r) < 0) r = 0;
+	printf("%s ", f ? f : "-");
+	if (c) printf("%ld ", c); else printf("- ");
+	if (r) printf("%ld\n", r); else printf("-\n");
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "default")) return config();
+	if (argc == 2 && !strcmp(argv[1], "slave")) return slave_params();
 	if (argc == 2 && !strcmp(argv[1], "alsa")) return alsa();
 	if (argc == 2 && !strcmp(argv[1], "openal")) return openal();
 	if (argc == 2 && !strcmp(argv[1], "sdl")) return sdl();

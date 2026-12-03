@@ -141,6 +141,34 @@ r=$(port_sound "bt_$mac" "$B/asoundrc-headset" "$B/noa2dp")
 [ "$r" = "the shared mixer:mixer" ] || fail "a headset with no stream yet: $r"
 echo "ok: only a headset whose stream is there; one without keeps the mixer"
 
+# What the headset is opened at, whatever the port asks: its stream's own
+# format, channels and rate (bluealsa-cli), else 48 kHz stereo as Muse and
+# the emulator open it. Asked for a port's own rate or mono, bluealsa changed
+# the headset's codec configuration, which dropped and reconnected it and
+# failed: SDL's PICO-8 and Celeste Classic, 2.8.1-test2 on a Brick.
+params() {     # STUBS -> "FORMAT CHANNELS RATE" the default device asks for
+	rm -f "$B/chaos-ports-alsa.conf" "$B/chaos-ports-headset.conf"
+	out=$(PATH="$B/bb:$1:$PATH" ALSA_CONFIG_PATH="$B/alsa.conf:$B/asoundrc-headset" $SH -c \
+		'. "$0" && chaos_port_sound "$1" "$2" "$3" "$4" && echo "PATH=$ALSA_CONFIG_PATH"' \
+		"$ROOT/res/ports/sound.sh" "bt_$mac" "$B/asoundrc-headset" "$B/alsa-brick.conf" "$B") || fail "sound.sh failed: $out"
+	path=$(echo "$out" | sed -n 's/^PATH=//p')
+	sed -i "s#\"/etc/asound.conf|||/usr/etc/asound.conf\"#\"$F/etc/asound.conf\"#" "$B/chaos-ports-alsa.conf"
+	run -E LD_LIBRARY_PATH="$B/lib" -E ALSA_CONFIG_DIR="$F/share" \
+		-E ALSA_CONFIG_PATH="$path" "$B/portaudio-check" slave 2>&1
+}
+mkdir -p "$B/cli"
+cp "$B/a2dp/bluealsa-aplay" "$B/cli/"
+printf '#!/bin/sh\ncase "$1" in\nlist-pcms) echo /org/bluealsa/hci0/dev_%s/a2dpsrc/sink ;;\ninfo) printf "Device: x\\nTransport: A2DP-source\\nMode: sink\\nFormat: S16_LE\\nChannels: 2\\nSampling: 44100 Hz\\n" ;;\nesac\n' "$mac" > "$B/cli/bluealsa-cli"
+chmod 755 "$B/cli/bluealsa-cli"
+r=$(params "$B/cli")
+[ "$r" = "S16_LE 2 44100" ] || fail "the headset's own 44.1 kHz isn't what it's opened at: $r"
+r=$(params "$B/a2dp")
+[ "$r" = "S16_LE 2 48000" ] || fail "with no bluealsa-cli, the headset isn't opened at 48 kHz stereo: $r"
+printf '#!/bin/sh\ncase "$1" in\nlist-pcms) echo /org/bluealsa/hci0/dev_%s/a2dpsrc/sink ;;\ninfo) printf "Format: S16_LE; rm -rf /\\nChannels: 9\\nSampling: lots Hz\\n" ;;\nesac\n' "$mac" > "$B/cli/bluealsa-cli"
+r=$(params "$B/cli")
+[ "$r" = "S16_LE 2 48000" ] || fail "an answer that isn't a format, channels or rate was used: $r"
+echo "ok: the headset is opened at its own format and rate, whatever the port asks, else 48 kHz stereo"
+
 # a sink whose PCM the launcher's .asoundrc doesn't have (unpaired since), and
 # one that isn't a PCM's name at all: the mixer, not a device that can't open
 r=$(port_sound "bt_$mac" "$B/asoundrc")
