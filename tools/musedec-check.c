@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 
 static int fails;
 
@@ -51,6 +52,37 @@ static void wav(const char *path, double secs, double amp)
 		fwrite(&s, 4, 1, f);
 	}
 	fclose(f);
+}
+
+/* A zip of one part, `name`, stored as it is: a read-along book's audio, as
+ * Storyteller writes it (TortOS 2.3.0's 2407ea0: Muse plays a part where it
+ * sits in its EPUB, through FFmpeg's subfile). The reader needs no more than
+ * the zip's directory to say where the part is. */
+static void stored_zip(const char *path, const char *name, const char *src)
+{
+	FILE *in = fopen(src, "rb"), *f = fopen(path, "wb");
+	unsigned char *b;
+	long n;
+	uint32_t crc, u32, cd, cdn;
+	uint16_t u16, nl = (uint16_t)strlen(name);
+
+	if (!in || !f) { perror(path); exit(1); }
+	fseek(in, 0, SEEK_END); n = ftell(in); rewind(in);
+	if (!(b = malloc((size_t)n)) || fread(b, 1, (size_t)n, in) != (size_t)n) { perror(src); exit(1); }
+	fclose(in);
+	crc = (uint32_t)crc32(0, b, (uInt)n);
+	W32(0x04034b50); W16(20); W16(0); W16(0); W16(0); W16(0);
+	W32(crc); W32((uint32_t)n); W32((uint32_t)n); W16(nl); W16(0);
+	fwrite(name, 1, nl, f); fwrite(b, 1, (size_t)n, f);
+	cd = (uint32_t)ftell(f);
+	W32(0x02014b50); W16(20); W16(20); W16(0); W16(0); W16(0); W16(0);
+	W32(crc); W32((uint32_t)n); W32((uint32_t)n); W16(nl); W16(0); W16(0); W16(0); W16(0);
+	W32(0); W32(0);
+	fwrite(name, 1, nl, f);
+	cdn = (uint32_t)ftell(f) - cd;            /* not u32: W32's own */
+	W32(0x06054b50); W16(0); W16(0); W16(1); W16(1); W32(cdn); W32(cd); W16(0);
+	fclose(f);
+	free(b);
 }
 
 /* Silence, then a tone from exactly `at` seconds to the end of a `secs`
@@ -172,7 +204,30 @@ int main(int argc, char **argv)
 	CHECK(labs(s.frames - 153600) <= 512, "a 4 s song at 1.25x gave %ld frames, not about 153600", s.frames);
 	CHECK(fabs(s.pos_end - 4.0) < 0.05, "at the end at 1.25x the position is %.3f s", s.pos_end);
 
+	/* A read-along book's narration, played where it sits in its EPUB:
+	 * the same song, the same length and level, from a path that runs
+	 * through the book; a part the book hasn't got doesn't open */
+	{
+		char book[512], part[640], err[256] = "";
+		struct got e;
+		dec *d;
+
+		snprintf(book, sizeof book, "%s/Read Along.epub", argv[1]);
+		stored_zip(book, "OEBPS/Audio/00001-00001.wav", quiet);
+		snprintf(part, sizeof part, "%s/OEBPS/Audio/00001-00001.wav", book);
+		e = play(part, 1.0);
+		CHECK(labs(e.frames - q.frames) <= 64, "a part in an EPUB gave %ld frames, not the song's %ld",
+		      e.frames, q.frames);
+		CHECK(fabs(e.rms_db - q.rms_db) < 0.05, "a part in an EPUB plays at %.2f dB, not the song's %.2f",
+		      e.rms_db, q.rms_db);
+		snprintf(part, sizeof part, "%s/OEBPS/Audio/00009-00001.wav", book);
+		d = dec_open(part, 0, 1.0, err, sizeof err);
+		CHECK(!d && err[0], "a part the EPUB hasn't got opened, or said nothing");
+		if (d) dec_close(d);
+	}
+
 	if (fails) return 1;
-	printf("ok: Muse plays at a song's own level, with no peak clipped, its length and position kept\n");
+	printf("ok: Muse plays at a song's own level, with no peak clipped, its length and position kept,\n"
+	       "    and a read-along book's narration where it sits in its EPUB\n");
 	return 0;
 }

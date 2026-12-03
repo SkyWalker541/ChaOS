@@ -6,7 +6,9 @@
 # ports). Linked against the FFmpeg and ALSA the Brick's root already has:
 # FFmpeg 6.1.1 (libavcodec 60.31.102, libavformat 60.16.100, libavutil
 # 58.29.100, libavfilter 9.12.100: the root's exact numbers), whose headers
-# are generated here from its own source; nothing of FFmpeg is shipped.
+# are generated here from its own source; nothing of FFmpeg is shipped. With
+# the launcher's EPUB reader (src/epub.c) and the root's zlib, from TortOS
+# 2.3.0: a read-along book's narration plays where it sits in its EPUB.
 #
 #   tools/build-muse.sh <work dir> <ChaOS root.sqfs> <ALSA sysroot> [OUT]
 #
@@ -30,9 +32,9 @@ rm -rf ffb ffdev && mkdir ffb
 R=$W/devroot
 aarch64-linux-gnu-gcc -O2 -mcpu=cortex-a53 -Wall -Wextra -Wno-unused-parameter \
 	-Wno-missing-field-initializers -std=gnu11 -D_GNU_SOURCE -I"$SYSROOT/usr/include" \
-	-I"$W/ffdev/include" -o "$W/muse" "$REPO"/src/muse/*.c -L"$R/usr/lib" -L"$R/lib" \
+	-I"$W/ffdev/include" -o "$W/muse" "$REPO"/src/muse/*.c "$REPO"/src/epub.c -L"$R/usr/lib" -L"$R/lib" \
 	-Wl,-rpath-link,"$R/usr/lib:$R/lib" -l:libavformat.so.60 -l:libavcodec.so.60 \
-	-l:libavfilter.so.9 -l:libswresample.so.4 -l:libavutil.so.58 -l:libasound.so.2 -lpthread
+	-l:libavfilter.so.9 -l:libswresample.so.4 -l:libavutil.so.58 -l:libasound.so.2 -l:libz.so.1 -lpthread
 aarch64-linux-gnu-strip "$W/muse"
 strings "$W/muse" | grep -q '^READY	proto=' || { echo "muse: no READY line" >&2; exit 1; }
 cp "$W/muse" "$OUT"
