@@ -189,7 +189,12 @@ static void companions(const char *dir, const char *file, ds_set *s)
 		q1++;
 		if (strchr(q1, '/') || strchr(q1, '\\') || !exists_at(dir, q1)) continue;
 		for (i = 0; i < s->nf; i++) if (!strcmp(s->files[i], q1)) dup = true;
-		if (!dup) snprintf(s->files[s->nf++], sizeof s->files[0], "%s", q1);
+		/* as the .ccd's: a track whose name won't fit would be left behind */
+		if (dup) continue;
+		if (!fits(snprintf(s->files[s->nf], sizeof s->files[0], "%s", q1), sizeof s->files[0]))
+			s->clash = true;
+		else
+			s->nf++;
 	}
 	fclose(f);
 }
@@ -441,9 +446,10 @@ bool ds_apply(const char *roms, const char *shared, const char *card, const ds_s
 	if (s->loose) {
 		if (mkdir(gdir, 0755) != 0 && errno != EEXIST) return false;
 		for (i = 0; i < s->nf; i++) {
-			snprintf(f, sizeof f, "%s/%s", cdir, s->files[i]);
-			snprintf(t, sizeof t, "%s/%s", gdir, s->files[i]);
-			if (access(t, F_OK) == 0 || !move_one(f, t)) break;
+			/* a name that won't fit fails the move, which puts the set back */
+			if (!fits(snprintf(f, sizeof f, "%s/%s", cdir, s->files[i]), sizeof f) ||
+			    !fits(snprintf(t, sizeof t, "%s/%s", gdir, s->files[i]), sizeof t) ||
+			    access(t, F_OK) == 0 || !move_one(f, t)) break;
 			moved++;
 		}
 		if (moved < s->nf) {
