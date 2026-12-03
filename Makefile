@@ -20,7 +20,7 @@ all: check
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-ss \
-         check-muselib check-musesink check-musedec check-musequeue check-museart check-controls check-logpack \
+         check-muselib check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
          check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-hwtest
 
@@ -637,6 +637,18 @@ build-native/musesink-check: tools/musesink-check.c src/muse/muse.c FORCE
 	      -include tools/musesink-check.h
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/musesink-check.c \
 	      build-native/musesink-muse.o -lpthread
+
+# The launcher's side of Muse (src/musec.c) against a stand-in Muse: a
+# pause for a port waits for LETGO, and a track ending in that wait starts
+# no next one until after the port (tools/musec-check.c; found in review).
+check-musec: build-native/musec-check
+	@./build-native/musec-check /tmp/musec-check-$$$$.sock
+
+build-native/musec-check: tools/musec-check.c src/musec.c src/musec.h src/muselib.c src/musequeue.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
+	      $$(pkg-config --cflags sdl2) '-DMUSE_SOCK=getenv("MUSEC_SOCK")' \
+	      -o $@ tools/musec-check.c src/musec.c src/muselib.c src/musequeue.c -lpthread
 
 # Muse's decoder, src/muse/dec.c itself, through FFmpeg 6.1.1 (the Brick's;
 # Ubuntu 24.04's here and in CI): a song at its own level, no peak clipped,

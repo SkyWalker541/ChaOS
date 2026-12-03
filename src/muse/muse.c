@@ -257,11 +257,12 @@ static bool open_handed(const char *dev, int *tries)
 #define LEAD  (DEC_RATE / 10)              /* 100 ms */
 #define FADE  (DEC_RATE * 15 / 1000)       /* 15 ms */
 #define HUSH  (DEC_RATE * 15 / 100)        /* 150 ms */
-#define DRAIN_MAX_MS 800
+#define DRAIN_MAX_MS 500   /* a SINK waits on it: the launcher allows 2.2 s */
 
 typedef enum { T_NONE, T_FADE, T_HUSH, T_DRAIN } tailst;
 static tailst g_tail;                  /* player thread only, under S.mu */
 static long   g_tail_until;            /* T_DRAIN: when it has been heard */
+static long   g_tail_t0, g_tail_drain; /* for the log: when it began, its wait */
 static int    g_lead;                  /* frames of silence still to lead with */
 static int    g_in = FADE;             /* frames of fade-in done */
 static double g_floor;                 /* `heard` never before the start */
@@ -363,7 +364,7 @@ static void handle(const qcmd *q)
 		 * (above); `heard` is then where the fade ended. Already ending for
 		 * a SINK: that goes on. */
 		if (g_tail != T_NONE || (on_headset() && pcm_is_open() && g_dec)) {
-			if (g_tail == T_NONE) g_tail = T_FADE;
+			if (g_tail == T_NONE) { g_tail = T_FADE; g_tail_t0 = mono_ms(); }
 			S.state = ST_PAUSED;
 			S.ev_state = 1;
 			wake();
@@ -375,6 +376,9 @@ static void handle(const qcmd *q)
 		pcm_drop();
 		S.state = ST_PAUSED;
 		S.ev_state = 1;
+		/* nothing open (a PLAY taken but not yet opened): already free,
+		 * and the loop's close, which says LETGO, has nothing to close */
+		if (!pcm_is_open()) S.ev_letgo = 1;
 		wake();
 		break;
 	case C_RESUME:
@@ -484,8 +488,10 @@ static void *player(void *arg)
 			 * launcher waits for before Diatom opens the headset - comes
 			 * once the headset is free. */
 			if (h->c == C_SINK && g_tail == T_NONE && S.state == ST_PLAYING &&
-			    pcm_is_open() && on_headset() && g_dec && strcmp(h->dev, g_dev))
+			    pcm_is_open() && on_headset() && g_dec && strcmp(h->dev, g_dev)) {
 				g_tail = T_FADE;
+				g_tail_t0 = mono_ms();
+			}
 			if (!(h->c == C_SINK && g_tail != T_NONE)) {
 				qcmd q = *h;
 
@@ -527,11 +533,15 @@ static void *player(void *arg)
 				/* until what is queued has been heard: the delay ALSA
 				 * reports, a headset's own included, at most DRAIN_MAX_MS */
 				q = q * 1000 / DEC_RATE;
-				g_tail_until = mono_ms() + (q < DRAIN_MAX_MS ? q : DRAIN_MAX_MS) + 20;
+				g_tail_drain = q < DRAIN_MAX_MS ? q : DRAIN_MAX_MS;
+				g_tail_until = mono_ms() + g_tail_drain + 20;
 				g_tail = T_DRAIN;
 			} else if (mono_ms() >= g_tail_until) {
 				g_tail = T_NONE;
-				pcm_note("ended on silence");
+				/* how long the ending took, and the wait in it: what the
+				 * launcher's 2.2 s for a SINK has to cover */
+				pcm_note("ended on silence after %ld ms (waited %ld ms for it to be heard)",
+				         mono_ms() - g_tail_t0, g_tail_drain);
 				/* closed here, before any SINK waiting on it is answered:
 				 * a SINK while playing then opens the new device, and the
 				 * launcher's next open of the headset finds it free */

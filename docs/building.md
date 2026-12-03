@@ -49,6 +49,7 @@ exists because something once broke in a way nothing noticed:
 | `check-bt` | a device name from the air is only ever data; an address is validated |
 | `check-btloop` | Bluetooth's reconnect loop is cut out of launch.sh whole, runs, and starts once; the launcher's stop ends only it and withdraws the headset |
 | `check-portaudio` | ports' sound through the Brick's own ALSA, OpenAL Soft and SDL (arm64, under qemu-user) with the ALSA helper preloaded, and a port's default device is what its log says, and on a headset SDL plays in short periods; needs `gcc-aarch64-linux-gnu` and `qemu-user` |
+| `check-musec` | the launcher's side of Muse against a stand-in: a pause for a port or power-off waits for Muse's LETGO, and a track ending in that wait starts no next one until after the port |
 | `check-musedec` | Muse's decoder through FFmpeg 6.1.1 (the Brick's): a song plays at its own level, with no peak clipped, its length and position kept; needs FFmpeg's `-dev` packages |
 
 They are offline and need no device. A screen's rows are a pure function of

@@ -96,11 +96,22 @@ void pcm_close(void)
 bool pcm_write(const int16_t *f, int n)
 {
 	if (g_open && n > 0) trace("W %s %d %d %d\n", g_dev_open, n, f[0], f[(n - 1) * 2]);
-	usleep((useconds_t)n * 1000000 / 48000);
+	usleep((useconds_t)((long long)n * 1000000 / 48000));   /* 64-bit: 7200 frames * 10^6 is past 32 */
 	return g_open;
 }
 void pcm_drop(void) { }
-long pcm_queued(void) { return 0; }
+/* What ALSA says is still to be heard: 0, or the number in "<hold>.queued"
+ * while the test wants an ending to wait on it */
+long pcm_queued(void)
+{
+	char p[200];
+	long q = 0;
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s.queued", g_hold);
+	if ((f = fopen(p, "r"))) { if (fscanf(f, "%ld", &q) != 1) q = 0; fclose(f); }
+	return q;
+}
 const char *pcm_error(void) { return g_err; }
 bool pcm_is_open(void) { return g_open; }
 bool pcm_busy(void) { return g_last == -EBUSY; }
@@ -218,6 +229,30 @@ static void follow(int fd, unsigned ms, unsigned release_ms, char *sink, size_t 
 
 static void expect(const char *what, const char *got, const char *want);
 
+/* ms from a PAUSE to its LETGO, -1 if none in `max` ms */
+static long pause_to_letgo(int fd, unsigned max, char *sink, size_t n)
+{
+	unsigned t0 = now_ms();
+	int lg = g_letgos;
+
+	sendl(fd, "PAUSE");
+	while (now_ms() - t0 < max) {
+		follow(fd, 10, 0, sink, n);
+		if (g_letgos > lg) return (long)(now_ms() - t0);
+	}
+	return -1;
+}
+
+static void queued(long frames)
+{
+	char p[200];
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s.queued", g_holdp);
+	if (frames <= 0) { unlink(p); return; }
+	if ((f = fopen(p, "w"))) { fprintf(f, "%ld\n", frames); fclose(f); }
+}
+
 /* The trace's writes and closes, in order */
 typedef struct { char op; char dev[32]; int n, first, last; } tw;
 static int read_trace(tw *w, int cap)
@@ -320,6 +355,50 @@ static void edges(int fd, char *sink, size_t n)
 	      "a resume on the speaker plays at once, as before");
 	sendl(fd, "STOP");
 	follow(fd, 200, 0, sink, n);
+
+	/* The ending waits for what is queued to be heard (the delay ALSA
+	 * reports, a headset's own included), and no longer than 500 ms of it:
+	 * a SINK's answer, which the launcher waits 2.2 s for before Diatom
+	 * opens the headset, comes after it (found in review). */
+	{
+		long t;
+
+		sendl(fd, "SINK\tdevice=bt_X");
+		sendl(fd, "PLAY\tpath=/x.mp3\tat=0");
+		follow(fd, 300, 0, sink, n);
+		queued(9600);                         /* 200 ms */
+		t = pause_to_letgo(fd, 2000, sink, n);
+		queued(0);
+		check(t >= 165 + 200 && t < 165 + 200 + 250,
+		      "a headset's ending waits for the 200 ms still queued to be heard");
+		printf("     (PAUSE to LETGO: %ld ms)\n", t);
+		sendl(fd, "RESUME");
+		follow(fd, 300, 0, sink, n);
+		queued(480000);                       /* 10 s: a stuck report */
+		t = pause_to_letgo(fd, 3000, sink, n);
+		queued(0);
+		check(t >= 165 + 500 && t < 165 + 500 + 250,
+		      "and no longer than 500 ms of it, whatever ALSA says");
+		printf("     (PAUSE to LETGO: %ld ms)\n", t);
+		sendl(fd, "STOP");
+		follow(fd, 200, 0, sink, n);
+	}
+
+	/* A PAUSE taken before the device was opened: nothing to close, and
+	 * LETGO at once, not the launcher's whole wait (found in review) */
+	{
+		unsigned t0;
+		int lg;
+
+		unlink(g_tracep);
+		lg = g_letgos;
+		t0 = now_ms();
+		sendl(fd, "PLAY\tpath=/x.mp3\tat=0\nPAUSE");
+		while (g_letgos == lg && now_ms() - t0 < 1500) follow(fd, 10, 0, sink, n);
+		check(g_letgos > lg && now_ms() - t0 < 200, "a PAUSE before anything opened says LETGO at once");
+		sendl(fd, "STOP");
+		follow(fd, 200, 0, sink, n);
+	}
 }
 
 static void expect(const char *what, const char *got, const char *want)
@@ -402,6 +481,7 @@ int main(int argc, char **argv)
 	kill(pid, SIGTERM);
 	waitpid(pid, NULL, 0);
 	unlink(g_tracep);
+	queued(0);
 	unlink(g_sock);
 	close(fd);
 	if (fails) { fprintf(stderr, "musesink-check: %d failure(s)\n", fails); return 1; }

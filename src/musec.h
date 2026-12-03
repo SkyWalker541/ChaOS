@@ -76,7 +76,9 @@ void musec_toggle(void);       /* pause or resume */
  * go of the sound device (LETGO). On a Bluetooth headset Muse fades out and
  * ends on silence first, about a third of a second: a port, PICO-8 or a
  * power-off waits for it, so the headset is free and the song isn't cut
- * off mid-note (2.8.3). Nothing when nothing plays. */
+ * off mid-note (2.8.3). Nothing when nothing plays. While it waits, a
+ * track's END starts no next track (musec_toggle plays it on resume) and
+ * the headset's buttons are not read. */
 void musec_pause_let_go(unsigned max_ms);
 /* The next and previous track - or, in a book whose file has chapters, the
  * next chapter and the start of this one (or the one before, within three
