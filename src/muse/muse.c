@@ -265,8 +265,8 @@ static long   g_tail_until;            /* T_DRAIN: when it has been heard */
 static int    g_lead;                  /* frames of silence still to lead with */
 static int    g_in = FADE;             /* frames of fade-in done */
 static double g_floor;                 /* `heard` never before the start */
-static const int16_t g_zeros[LEAD * DEC_CHANNELS > HUSH * DEC_CHANNELS
-                             ? LEAD * DEC_CHANNELS : HUSH * DEC_CHANNELS];
+static int16_t g_zeros[LEAD * DEC_CHANNELS > HUSH * DEC_CHANNELS
+                       ? LEAD * DEC_CHANNELS : HUSH * DEC_CHANNELS];   /* never written: zero */
 
 static bool on_headset(void) { return !strncmp(g_dev, "bt_", 3); }
 
