@@ -9,45 +9,56 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-02.*
+*Updated 2026-12-03.*
 
 ## Released
 
-- **Next Pre-Release version: 2.8.3-test** (no number from now on; each
-  raises X.Y.Z: CLAUDE.md, Versions).
-- **Pre-Release:** 2.8.0-test6 published. **2.8.2-test1 is a draft**
-  (`testing`, 654cc61, 2026-12-02): the batch below, bluealsa's
-  --keep-alive, and the headset opened at its own format and rate for ports
-  and PICO-8 (a full update). On a Brick: headphones work with PICO-8 and
-  ports. 2.8.1-test1 and -test2 are drafts never to publish (PICO-8 hangs
-  with headphones; test2's files never reached a card: same N.N.N).
-- **On `wip/next` for 2.8.3-test, not released (waiting for the
-  maintainer's word):** ports' and PICO-8's sound late on a headset, from
-  SDL's big ALSA buffer passing through bluealsa (SDL patch 0009 and
-  CHAOS_ALSA_PERIOD_MS from sound.sh, b34ce99, 07422d9); Muse 2 dB quieter
-  than games, a limiter in place of -2 dB (3be7ba9, check-musedec).
-  Separate review done (no blocker; findings fixed in 07422d9). Before
-  publishing: the four ports on a Brick with sound (CLAUDE.md, Ports), and
-  Celeste Classic with the headset, its sound in step with the game;
-  watch for crackle from SDL_mixer ports on the headset (shorter periods,
-  less headroom).
-- **Open: distortion on a headset when sound starts or stops**
-  (pause, play, anywhere), not on the speaker; not known whether it came
-  with 2.8.2-test1's --keep-alive (bluealsa keeps the link 5 s with
-  nothing sent). The maintainer's test: in Muse, resume within 2 s and
-  after 10 s; distortion only on the quick one points at keep-alive (fix:
-  silence while it's held), on both at the headset's own start (fix:
-  fades, Muse first). Waiting for that result.
+- **Next Pre-Release version: 2.8.4-test** (no number; each raises X.Y.Z:
+  CLAUDE.md, Versions).
+- **Pre-Release:** 2.8.0-test6 published. **2.8.3-test is a draft**
+  (`testing`, 8b170d9, 2026-12-02; a full update), waiting for the
+  maintainer's Brick test. On top of 2.8.2-test1 (draft; headphones work
+  with PICO-8 and ports, confirmed on a Brick):
+  - ports' and PICO-8's sound no longer late on a headset: SDL patch 0009,
+    CHAOS_ALSA_PERIOD_MS from sound.sh (b34ce99, 07422d9);
+  - Muse as loud as games: a limiter in place of -2 dB (3be7ba9,
+    check-musedec);
+  - Muse on a headset fades in and out and ends on silence before letting
+    go (protocol 4, LETGO); the launcher waits for it before a port,
+    PICO-8 or power-off (606b5f9, 834d804, 8081479; check-musesink,
+    check-musec).
+  Separate reviews done for both batches; findings fixed. Left as nits: a
+  SEEK/SPEED/PLAY/STOP during an ending drops at once; a track ending
+  during an ending leaves Muse paused there; a SINK back to the same
+  headset during an ending still moves.
+  **Before publishing:** the four ports on a Brick with sound (CLAUDE.md,
+  Ports), Celeste Classic with the headset (sound in step), and the
+  maintainer's ears on pause, resume and power-off with music on the
+  headset. Watch: crackle from SDL_mixer ports on the headset (shorter
+  periods); a game started right after pausing Muse landing on the
+  speaker (Muse's ending against the launcher's 2.2 s, logged as "ended
+  on silence after N ms"). 2.8.1-test1/-test2 and 2.8.2-test1 are drafts
+  never to publish.
+- **Headset delay measured on 2.8.3-test (2026-12-02):** the headset
+  reports 200 ms itself (bluealsa-cli's Delay); SDL's periods are short as
+  meant (512 x 3). PICO-8 and Celeste still sound later than games (about
+  300 ms against 240 ms): SDL's buffer and PICO-8's mixing on top of the
+  headset's 200. PICO-8's mix_buffer_size 512 made no audible difference.
+  Further cuts are about 50 ms at most; not pursued unless the maintainer
+  wants them (engineering log, same day).
 - **Headphones, the maintainer's aim (2026-12-02):** they work with
   everything and hand over between Muse, games, ports and PICO-8, and the
-  sound moves between the Brick and the headphones. On a Brick so far: Muse
-  and games hand over; Gone Fishing (OpenAL) plays through them; SDL
-  (PICO-8, Celeste Classic) made the headset drop and reconnect: bluealsa
-  was asked to change its codec configuration for the port's rate
-  ("Couldn't change BlueALSA PCM configuration"). Fixed in sound.sh
-  (a414528), in 2.8.2-test1.
-  Next after test2 works: ports and PICO-8 switching live when headphones
-  connect or drop mid-run (today they keep what they started with).
+  sound moves between the Brick and the headphones. Next: ports and
+  PICO-8 switching live when headphones connect or drop mid-run (today
+  they keep what they started with); fades for games and ports starting
+  and stopping on a headset, if the distortion is still heard there.
+- **PortMaster (2026-12-02):** the maintainer keeps ChaOS's setup as it
+  is. spruceOS's bundle was compared: its extra libraries (libgme, libxmp,
+  libwavpack, libwebp, libtiff, libavif, libdav1d) serve its own SDL2
+  builds and PortMaster's app, and none is in the library pack made from
+  ChaOS's survey of what ports lack (tools/ports-survey.py, 2026-11-13;
+  not re-run); its LÖVE 11.5 is
+  PortMaster's own runtime, which ports fetch on ChaOS too.
 - **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
 - **Diatom:** 0.9.25 (`chaos-diatom` main). **Installer:** 1.1.0.
 
@@ -118,43 +129,62 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 - **Update from the card:** install a downloaded release (a draft included)
   from the card, without wiping it.
 
-## Upstream TortOS 2.3.0 (released 2026-12-01)
+## Base TortOS 2.3.0 and Lore: on work branches, not released
 
-- **Taken** onto `wip/next`: see above. Not taken: f497fb9 (faster boot)
-  doesn't apply - ChaOS has no release-feed toast, and its loop asks the
-  network with getifaddrs, no fork, before the first frame.
-- **Lore's two** (dbeb0f9 book covers whole, bca6316 Lore's parchment)
-  applied as text but don't build without Lore (LORE_ACCENT, the books
-  shelf): they come with the Lore port.
-- **Base 2.3.0:** a test image of ChaOS on it built as far as two of
-  tools/chaos-image.sh's patches: the TORTOS-to-ChaOS card rename (datapart
-  now mounts the games partition early, in rootswitch; `repair $games`
-  moved and is skipped then) and the reconnect loop (replaced upstream). The
-  rest applied. Before shipping: check the Pre-Release's Brick Pro boot
-  files (our plastron build) against 2.3.0's rebuilt system and modules.
-  Its own Pre-Release, full update testing.
-- **Bluetooth:** take Eric's fix (ead491b: launch.sh's bt_loop sleeps on a
-  pipe, the launcher's bt_loop_wake) in place of ours (tools/chaos-btloop.sh,
-  bt_loop_start/stop) with the base; ports' and games' headset routing reads
-  the same /tmp/tortos_btsink and needs nothing. His loop runs as he made
-  it, games included (CLAUDE.md's exception to gaming first).
-- **Maintainer's decision (2026-12-02): pull in as much of TortOS 2.3.0 as
-  possible, the way TortOS does it**, changing only what ChaOS's own
-  additions need. So Lore as upstream has it: books leave Muse for their own
-  card and shelf, START opens Lore as SELECT opens Muse (START is free on
-  every screen where upstream uses it), Muse's Music/Books switch goes, and
-  read-along books and resume come with it. ChaOS keeps its own: Home on
-  F1/F2, Muse's Screen Lock (F1 + F2), M1/M2, the Controls pages' layout
-  (the Anywhere page has room for START its own row), ports, PICO-8,
-  Performance, Turbo Speed. Lore adds a shelf: `CFG_MAX_SYSTEMS` needs +4
-  then (config.h).
-- How to port: upstream's commits in order on a `wip/` branch from `next`,
-  resolving each against ChaOS's code, each upstream check brought over
-  with its change. A commit that applies is not done until it builds and
-  its checks pass.
-- Proposed order: next Pre-Release (wip/next as it is); then base 2.3.0
-  with his Bluetooth fix and USB-C headphones; then Lore. Public 2.8.0 can
-  go first on the current base.
+Both pushed, every GitHub check green, the committed launcher each
+branch's own build (brick-build.yml). Engineering log, 2026-12-03.
+
+- **`wip/base-2.3.0`** (f51bae0, from wip/next 03e16f7): the card image on
+  TortOS 2.3.0 (TORTOS_BASE, VERSION). A card says 2.3.0+p2, so a 2.2.0
+  card is sent to ChaOS Installer: a full update, which writes the new
+  kernel too (update.c refuses another base over Wi-Fi).
+  - Bluetooth: Eric's ead491b loop (launch.sh's bt_loop, asleep on
+    /tmp/tortos_bton, the launcher's bt_loop_wake) in place of ChaOS's
+    bt-reconnect.sh; check-btloop runs his loop.
+  - USB-C headphones (708a1f6), the DAC on ChaOS's night ladder. Not for
+    ports or PICO-8 (sound.sh knows the headset and the mixer only).
+  - The games partition's ChaOS name after rootswitch's early mount
+    (tools/chaos-datapart.sh, check-datapart).
+  - Brick Pro: keeps ChaOS's 2.2.0-based kernel and tree; 2.3.0's usbrole
+    is left asleep there (chaos-usbrole), so no USB-C headphones on a Pro.
+    To give it them: rebuild ImagePro.lz4 and brickpro.dtb on plastron's
+    2.3.0 kernel (its patches 0046-0053, which clash in number with
+    ChaOS's 0046-0048 in dist/brick/plastron/source).
+  - Not taken: f497fb9 (faster boot) doesn't apply to ChaOS.
+- **`wip/lore`** (a940682, on wip/base-2.3.0): TortOS 2.3.0's Lore, every
+  upstream commit in order: Lore's own card and shelf (START opens it as
+  SELECT opens Muse), covers whole, parchment, places kept across
+  power-off, book names from tags, read-along EPUB books (narration played
+  inside the EPUB, the words on screen with X), the guide. ChaOS's own:
+  Show Lore beside Show Muse (the maintainer, 2026-12-03); Muse's cards
+  attach and detach per card (shelf_move, muse_back_to, g_muse_visit);
+  Lore's Plain Jane card in ChaOS's style, its Fancy card TortOS's; Muse's
+  protocol 5 (ChaOS's LETGO was 4); dist/brick/muse rebuilt with the EPUB
+  reader. New checks: check-shelf-switch, cue cases in check-musesink,
+  EPUB narration in check-musedec. Separate review done; its two real
+  defects (Show switches turned inside Muse) and the cue cutting a fade
+  are fixed. Left, as upstream has it: a menu wake lost in the instant the
+  Bluetooth loop goes back to sleep; off, the headset withdrawn within
+  about a second, not at once.
+- **Needs a Brick before a Pre-Release:**
+  - a TortOS card's first ChaOS boot (named ChaOS on a computer after);
+    an update from 2.8.3-test and from Public 2.7.7 by ChaOS Installer,
+    saves and settings kept;
+  - Bluetooth on from the menu after a boot with it off, a headset then;
+  - a USB-C adapter: Muse and a game, volume, mute, pulled mid-game;
+  - a Brick Pro booting it: buttons, sticks, no kernel log line every 10 s;
+  - Lore: its card, START from the shelf, menus and the in-game menu,
+    SELECT/START switching, a song and a book back paused after power-off
+    (with a headset too), a read-along book playing and its words;
+  - the four ports with sound (CLAUDE.md, Ports): ports' SDL and libraries
+    are unchanged, but the base under them isn't.
+- **Next:** the maintainer's word on these branches, then a Pre-Release
+  (2.8.4-test: CHAOS_VERSION raised, launcher rebuilt, README and the
+  website's release list). Whether wip/next's own batch goes out first on
+  2.2.0 (as 2.8.3-test is) or together with the base is the maintainer's
+  call. Public 2.8.0 stays on base 2.2.0.
+- On updated cards a stale ChaOS/bt-reconnect.sh is left (nothing runs
+  it); init.d/tortos only ever adds.
 
 ## For a new session
 
@@ -164,8 +194,14 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   link the maintainer's computer: the engineering log is there, and the
   card when it is mounted.
 - Work in progress is on GitHub, not only in a container: `wip/next` (the
-  next Pre-Release's work) and `wip/pub-2.8.0` (Public 2.8.0, staged). Start
-  from those branches, never from a local copy that may be stale.
+  next Pre-Release's work), `wip/base-2.3.0` and `wip/lore` (above) and
+  `wip/pub-2.8.0` (Public 2.8.0, staged). Start from those branches, never
+  from a local copy that may be stale. STATE.md is the same on wip/next and
+  wip/lore.
+- TortOS upstream is ericreinsmidt/TortOS (git remote `upstream`; its
+  release images download from github.com without the API). A base image's
+  root and boot files: tools/chaos-image.sh's own GPT reading, unsquashfs
+  and mtools.
 - **The website:** live from `main`'s `web/`. The 2.8.0 site changes are on
   `wip/pub-2.8.0` only, and go live when Public 2.8.0 is published (pages.yml
   then). A website-only fix in between goes to `main` and deploys at once,
@@ -173,7 +209,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 - Muse (`dist/brick/muse`) is built with `tools/build-muse.sh`, which needs
   the TortOS base image's root (download `TortOS-v<base>-brick.img.xz` from
   Eric's releases and take the `plastron-root` partition, as chaos-image.sh
-  does). Diatom's Brick build is plastron's.
+  does) and, from Lore, src/epub.c and the root's zlib. Diatom's Brick
+  build is plastron's.
 - Only one session on a task at a time: two sessions on the same repository
   at once committed over each other here (2026-11-27).
 
