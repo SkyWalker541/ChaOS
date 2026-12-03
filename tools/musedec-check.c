@@ -53,6 +53,50 @@ static void wav(const char *path, double secs, double amp)
 	fclose(f);
 }
 
+/* Silence, then a tone from exactly `at` seconds to the end of a `secs`
+ * file: where its onset and its last sound land says whether the limiter's
+ * look-ahead moved the song (latency=1). Without it a song started 240
+ * frames late and lost its last 240, and the length and position read the
+ * same (found in review). */
+static void step(const char *path, double secs, double at)
+{
+	FILE *f = fopen(path, "wb");
+	uint32_t n = (uint32_t)(secs * 44100), bytes = n * 8, u32, on = (uint32_t)(at * 44100);
+	uint16_t u16;
+
+	if (!f) { perror(path); exit(1); }
+	fwrite("RIFF", 1, 4, f); W32(36 + bytes); fwrite("WAVEfmt ", 1, 8, f);
+	W32(16); W16(3); W16(2); W32(44100); W32(44100 * 8); W16(8); W16(32);
+	fwrite("data", 1, 4, f); W32(bytes);
+	for (uint32_t i = 0; i < n; i++) {
+		float s = i < on ? 0.f : (float)(0.5 * sin(2 * M_PI * 1000 * (i - on) / 44100.0));
+		fwrite(&s, 4, 1, f);
+		fwrite(&s, 4, 1, f);
+	}
+	fclose(f);
+}
+
+/* The first and last frames over a small level, at 48 kHz */
+static void edges(const char *path, long *first, long *last)
+{
+	char err[256] = "";
+	dec *d = dec_open(path, 0, 1.0, err, sizeof err);
+	int16_t buf[4096 * 2];
+	long at = 0;
+	int n;
+
+	*first = *last = -1;
+	if (!d) { fprintf(stderr, "musedec-check: %s didn't open: %s\n", path, err); fails++; return; }
+	while ((n = dec_read(d, buf, 4096)) > 0) {
+		for (int i = 0; i < n; i++, at++)
+			if (abs(buf[i * 2]) > 1000) {
+				if (*first < 0) *first = at;
+				*last = at;
+			}
+	}
+	dec_close(d);
+}
+
 struct got { long frames, at_full; double rms_db, peak; double pos_end; };
 
 static struct got play(const char *path, double speed)
@@ -83,7 +127,8 @@ static struct got play(const char *path, double speed)
 
 int main(int argc, char **argv)
 {
-	char quiet[512], hot[512];
+	char quiet[512], hot[512], stp[512];
+	long first, last;
 	struct got q, h, s;
 	/* the chord's own RMS at amplitude a: the three partials' powers */
 	double chord_db = 10 * log10((0.25 + 0.09 + 0.04) / 2);
@@ -93,6 +138,15 @@ int main(int argc, char **argv)
 	snprintf(hot, sizeof hot, "%s/hot.wav", argv[1]);
 	wav(quiet, 4.0, 0.5);   /* peaks about -6 dB */
 	wav(hot, 4.0, 1.25);    /* peaks about +1.9 dB, past the worst real track */
+
+	snprintf(stp, sizeof stp, "%s/step.wav", argv[1]);
+	step(stp, 2.0, 1.0);
+
+	/* the tone starts at 48000 and sounds to the last frame, 95999: give
+	 * or take the resampler's few frames, nowhere near the look-ahead's 240 */
+	edges(stp, &first, &last);
+	CHECK(first >= 47990 && first <= 48020, "a sound at 1.000 s starts at frame %ld, not about 48000", first);
+	CHECK(last >= 95980, "a song's last sound is at frame %ld, not at its end (95999)", last);
 
 	q = play(quiet, 1.0);
 	/* 4 s at 48 kHz, give or take the resampler's edge */

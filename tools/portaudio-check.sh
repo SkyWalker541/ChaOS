@@ -94,7 +94,7 @@ sdlrun() {     # [ENV...] -> SDL's stderr
 		-E SDL_AUDIODRIVER=alsa -E PA_SDL_SAMPLES=4096 "$@" "$B/portaudio-check" sdl 2>&1
 }
 out=$(sdlrun -E CHAOS_ALSA_PERIOD_MS=21) || fail "SDL with short periods: $(echo "$out" | tail -3)"
-echo "$out" | grep -q "SDL's sound in periods of 1024 frames, not 4096" ||
+echo "$out" | grep -q "SDL's sound in periods of 1024 frames, 2 of them, not 4096" ||
 	fail "on a headset, SDL kept a port's 4096-frame buffer: $(echo "$out" | tail -3)"
 out=$(sdlrun) || fail "SDL: $(echo "$out" | tail -3)"
 echo "$out" | grep -q "periods of" && fail "SDL shortened its periods with no headset"

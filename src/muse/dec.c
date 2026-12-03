@@ -34,9 +34,10 @@
  * own overshoot is caught too, holds peaks at -0.2 dB (0.977) and leaves the
  * rest as it was: level=0, or it would raise quiet songs to full scale;
  * latency=1, so that its 5 ms look-ahead doesn't move the position or cut a
- * song's end. Then the drop to 16 bits, with the dither. Measured on FFmpeg
- * 6.1.1 (the Brick's): a sixth more than the chain without it, no sample at
- * full scale from noise peaking at +0.66 dB, and 2 dB louder than before. */
+ * song's end. Then the drop to 16 bits, with the dither. Measured on a PC's
+ * FFmpeg 6.1.1, the Brick's version (not yet on the Brick itself): a sixth to
+ * a third more than the chain without it, no sample at full scale from noise
+ * peaking at +0.66 dB, and 2 dB louder than before. */
 #define GRAPH_TAIL \
 	"aresample=48000:filter_size=64:cutoff=0.97," \
 	"alimiter=limit=0.977:level=0:attack=5:release=50:latency=1," \
