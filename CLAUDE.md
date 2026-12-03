@@ -164,6 +164,9 @@ to be tested.
 
 ## Sessions and work branches
 
+- **Attach all three repositories with push access** first (add_repo with
+  access "push", not read-only: a read-only one can't take a change, and a
+  rule changed in one CLAUDE.md is changed in all three).
 - **Start** by reading `STATE.md` (chaos repository: where all three stand,
   what is staged, what is in progress) and the engineering log's newest
   entries; **end** by bringing `STATE.md` up to date. When the log can't

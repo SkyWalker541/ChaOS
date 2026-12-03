@@ -123,7 +123,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## For a new session
 
-- Attach all three repositories (chaos, chaos-diatom, chaos-installer) and
+- Attach all three repositories (chaos, chaos-diatom, chaos-installer)
+  with push access (add_repo, access "push": read-only can't take a
+  change) and
   link the maintainer's computer: the engineering log is there, and the
   card when it is mounted.
 - Work in progress is on GitHub, not only in a container: `wip/next` (the
