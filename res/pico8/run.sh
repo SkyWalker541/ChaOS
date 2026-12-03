@@ -67,6 +67,19 @@ if [ -n "$CHAOS_P8_OVERLAY" ] && [ -f "$CHAOS_P8_OVERLAY" ] && [ -f "$HERE/lib/o
 	echo "overlay: $CHAOS_P8_OVERLAY"
 fi
 
+# Its sound where a port's goes (ports/sound.sh, beside this on the card):
+# the Bluetooth headset when the launcher sends the sound to one
+# (CHAOS_PORT_SINK) and its stream is there, else the shared mixer. Its SDL
+# reads ALSA as a port's does. HOME is PICO-8's own here, so the headsets'
+# names come from the launcher's .asoundrc by path, as sound.sh takes them.
+# CHAOS_ALSA_CONF and TMPDIR are a check's stand-ins (check-portaudio).
+if [ -f "$HERE/../ports/sound.sh" ] && . "$HERE/../ports/sound.sh"; then
+	chaos_port_sound "$CHAOS_PORT_SINK" "$CHAOS_USERDATA/.asoundrc" \
+		"${CHAOS_ALSA_CONF:-/usr/share/alsa/alsa.conf}" "${TMPDIR:-/tmp}"
+else
+	echo "ChaOS: sound through the shared mixer"
+fi
+
 trap 'echo "run.sh: stopped by ChaOS"; exit 143' TERM HUP INT
 
 cd "$ENGINE" || exit 1
