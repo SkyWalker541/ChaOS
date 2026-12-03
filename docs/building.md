@@ -42,6 +42,7 @@ exists because something once broke in a way nothing noticed:
 | `check-hare` | nothing on the file server is reachable without the PIN |
 | `check-httpd` | request parsing, including the malformed ones |
 | `check-xfer` | upload paths cannot escape the directory they were aimed at |
+| `check-config` | systems.cfg fills the shelf's slots: 30 named, and a slot each for the shelves the launcher adds, so none drops off a card with systems added |
 | `check-db` | a shipped default never overwrites a choice, and the two scopes stay apart |
 | `check-stats` | play time is recorded, and a LAUNCH still writes nothing |
 | `check-sort` | a shelf sorts the way it says it does, and the same shelf twice the same way |
