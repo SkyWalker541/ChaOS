@@ -1774,6 +1774,7 @@ static bool has_box_art(const char *folder, const char *name)
 
 /* Muse's half of the card machinery, defined with the rest of Muse. */
 static void muse_card_want(app *a, int s, int i);
+static bt_state bt_status_now(void);   /* ChaOS: with BT_STARTING */
 static void cover_shape(SDL_Surface **s);
 
 static SDL_Texture *game_get_tex(void *ctx, int i, int *w, int *h, float *cb)
@@ -6529,7 +6530,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 				/* off costs one access() (no hci0), on one bluetoothctl
 				 * every two seconds while this page is open, as before */
 				{
-					bt_state bs = bt_status();
+					bt_state bs = bt_status_now();
 
 					bt_off = bs != BT_READY;
 					bt_starting = bs == BT_STARTING;
@@ -9486,7 +9487,7 @@ static void bt_screen(app *a)
 		int nrows, i;
 
 		if (next_refresh == 0 || now >= next_refresh) {
-			u.state = bt_status();
+			u.state = bt_status_now();
 			u.n = u.state == BT_READY ? bt_visible(u.dev, BT_MAX) : 0;
 			for (i = 0; i < u.n; i++)
 				bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
@@ -16762,6 +16763,22 @@ static void perf_port(const char *title)
 	if (g_log_perf && plat_port_usage(&rss, &cpu, &secs))
 		fprintf(stderr, "perf: port %s idle: off; in game %us: CPU %d%% of one core, peak RAM %ld MB\n",
 		        title, secs, cpu, rss / 1024);
+}
+
+/* ChaOS: Bluetooth's state, and BT_STARTING when it isn't running yet but
+ * the system's start script is on its way (boot's bt_on). Only looked for
+ * when the setting says on, the one case boot starts it: off, the common
+ * case, stays one access() every two seconds on the screens that ask. And
+ * only the script, not a daemon that doesn't answer: that stays "off",
+ * where A starts the stack again. */
+static bt_state bt_status_now(void)
+{
+	bt_state s = bt_status();
+
+	if (s == BT_STOPPED && db_get_int(db_dev(), "bluetooth", 0) &&
+	    bt_start_running("/proc"))
+		s = BT_STARTING;
+	return s;
 }
 
 /* ChaOS: a game, a port or PICO-8 starting (true) or over (false):
