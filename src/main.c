@@ -174,6 +174,10 @@ typedef struct {
 	 * the title is the order, and the jump goes by it as a games shelf's
 	 * does. */
 	bool jump_by_name;
+	/* Muse's two cards only: whether this one holds the books (Lore's) or
+	 * the music (Muse's). Each card is one kind, so the view knows it rather
+	 * than a setting. */
+	bool books;
 } sysview;
 
 
@@ -226,8 +230,8 @@ static bool hb_save_key(const char *key, char *who, size_t wn, char *why, size_t
 
 static void refresh_virtual_shelves(app *a);
 static void build_muse_shelf(app *a);
-static void muse_shelf_attach(app *a);
-static void muse_shelf_detach(app *a);
+static void muse_shelf_attach(app *a, bool books);
+static void muse_shelf_detach(app *a, bool books);
 static void muse_shelf_set(app *a);
 /* How a Muse screen was left: back one level, Muse closed altogether, or the
  * library rebuilt under it by Rescan Folder, so every album index it held is
@@ -236,7 +240,7 @@ typedef enum { MUSE_BACK, MUSE_CLOSE, MUSE_REBUILT } muse_exit;
 static muse_exit muse_tracks(app *a, int album, bool now);
 /* Muse's shelf borrows the games shelf's cards and its letter jump, both of
  * which live down with the shelf code. */
-static void muse_shelf_screen(app *a, bool now);
+static void muse_shelf_screen(app *a, bool now, int kind);
 static int  muse_artist_of(int al);
 static int  shelf_letter_jump(sysview *v, int dir);
 /* Whether a shelf is Muse's; sorting needs to know, well before Muse's code.
@@ -1042,6 +1046,9 @@ static bool g_recent_shelf = true;
  * taken off again after (muse_open). */
 static bool g_fav_shelf = true;
 static bool g_muse_shelf = true;
+/* ChaOS: and Lore's card, its own switch (the maintainer, 2026-12-03),
+ * which START opens as SELECT opens Muse */
+static bool g_lore_shelf = true;
 /* ChaOS: Show Shelf Name (shelf_name): the console's name, after turning to
  * its shelf in card view (draw_shelf_note) */
 static bool g_shelf_name = true;
@@ -1059,6 +1066,7 @@ static const char *const SHELF_ORDER_LABEL[SHELF_ORDERS] = { "Release Date", "A 
  * arranged) goes after them, by release. Aquilus's suggestion too. */
 static char g_shelf_custom[1024];
 static bool g_muse_attach;          /* SELECT has Muse open with its shelf off */
+static bool g_lore_attach;          /* and START Lore with its own off */
 
 /* ChaOS: the status bar, the clock top left and the battery top right, each set
  * in Date & Time. Both are small and out of the way by default. */
@@ -1192,6 +1200,9 @@ static void pn_speed_load(void)
  * neither either, but its music is not a ROM folder at all, so an empty folder
  * is the honest value and the tag is what says which of the two it is. */
 #define MUSE_ACCENT 0x9CD345u
+/* And Lore's, the books' card: aged parchment, Eric's from the mockups of
+ * 2026-11-11 (tools/genlorecard.py draws its card from the same value). */
+#define LORE_ACCENT 0xD8BB8Cu
 static ml_lib g_muse;
 /* Where the scan read it from: the card, which holds Music and Audiobooks. */
 static char   g_muse_root[CFG_STR * 2];
@@ -1199,9 +1210,12 @@ static char   g_muse_root[CFG_STR * 2];
  * Rescan Folder replaced it while its menu was open - see muse_menu. */
 static unsigned g_muse_gen;
 
+/* Either of Muse's cards: Lore's books and Muse's music are one player with
+ * two shelves (Eric, 2026-11-12), so what is true of a shelf of albums is true
+ * of both. The view's `books` says which. */
 static bool is_muse(const system_cfg *s)
 {
-	return s && !strcmp(s->tag, "MUSE");
+	return s && (!strcmp(s->tag, "MUSE") || !strcmp(s->tag, "LORE"));
 }
 
 /* What is known about each album's cover: one per album in g_muse, rebuilt
@@ -1213,9 +1227,12 @@ static cover_state *g_cov;
 
 /* ---- Muse: books ------------------------------------------------------------ */
 
-/* Which kind Muse's shelf shows, music or books. Eric's, 2026-09-27: one Muse
- * card and a Show row in its menu, rather than a card for books beside it -
- * two ways into one player read as two players. Kept across restarts. */
+/* Which kind SELECT opens when nothing is playing: the one opened last, music
+ * or books, kept across restarts under muse.show. Until 2026-11-12 this was
+ * what Muse's one shelf showed, turned over by a Show row in its menu; now
+ * each kind has a card of its own, Lore's books before Muse's music (Eric:
+ * a card beside Muse reads better than a menu row nobody finds), and this
+ * only says where SELECT goes. */
 static bool g_muse_books;
 
 /* Whether each album is a book listened to the end: one per album in g_muse,
@@ -1223,15 +1240,23 @@ static bool g_muse_books;
  * and A on it starts it over. Eric's, 2026-09-27. */
 static bool *g_book_done;
 
-/* The kind the shelf really shows: the one chosen, unless there is none of it
- * and some of the other. */
-static bool muse_books_shown(void)
+/* The card holding the books (Lore's) or the music (Muse's), or -1 when the
+ * card has none of that kind. */
+static int muse_card(const app *a, bool books)
 {
-	int books = ml_count(&g_muse, true), music = ml_count(&g_muse, false);
+	int i;
 
-	if (!books) return false;
-	if (!music) return true;
-	return g_muse_books;
+	for (i = 0; i < a->sys.count; i++)
+		if (is_muse(&a->sys.systems[i]) && a->view[i].books == books) return i;
+	return -1;
+}
+
+/* The kind just opened, remembered for SELECT; written only when it changes. */
+static void muse_remember(bool books)
+{
+	if (g_muse_books == books) return;
+	g_muse_books = books;
+	db_set_str(db_dev(), "muse.show", books ? "books" : "music");
 }
 
 /* Where book `al`'s place is kept: the settings, under its folder. */
@@ -2160,19 +2185,6 @@ static void free_view_textures(sysview *v)
 		if (v->cb) v->cb[k] = 0.0f;
 	}
 	faces_stale();
-}
-
-/* Muse's shelf onto the other kind: music or books, from the first card. The
- * textures go first, while the count is still the old kind's, since every card
- * is about to be a different album. */
-static void muse_show(sysview *v, bool books)
-{
-	g_muse_books = books;
-	db_set_str(db_dev(), "muse.show", books ? "books" : "music");
-	free_view_textures(v);
-	muse_order_view(v);
-	v->cursor = 0;
-	cf_reset(&v->cf, 0);
 }
 
 static void free_all_textures(app *a)
@@ -4309,14 +4321,13 @@ static void draw_systems(app *a)
 	}
 
 	if (is_muse(label)) {
-		/* Muse has albums and books rather than games, each counted, and a
-		 * kind the card has none of left out. */
-		int albums = ml_count(&g_muse, false), books = ml_count(&g_muse, true);
-		char al[32] = "", bk[32] = "";
+		/* Each of Muse's cards is one kind, counted: Lore's books, Muse's
+		 * albums. */
+		bool books = a->view[(int)(label - a->sys.systems)].books;
+		int c = ml_count(&g_muse, books);
 
-		if (albums) snprintf(al, sizeof al, "%d album%s", albums, albums == 1 ? "" : "s");
-		if (books)  snprintf(bk, sizeof bk, "%d book%s", books, books == 1 ? "" : "s");
-		snprintf(line, sizeof line, "%s%s%s", al, al[0] && bk[0] ? ", " : "", bk);
+		snprintf(line, sizeof line, "%d %s%s", c, books ? "book" : "album",
+		         c == 1 ? "" : "s");
 	} else {
 		const game_list *gl = &a->view[(int)(label - a->sys.systems)].list;
 		/* ChaOS: PortMaster's own card isn't a port */
@@ -6455,8 +6466,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.dmode   = DMODES[a->view[sys].dmode].label;
 			u.no_overlays = !u.fav && !u.muse && !overlay_count(a, sys);
 		}
-		u.muse_books = u.muse && muse_books_shown();
-		u.muse_both  = u.muse && ml_count(&g_muse, true) && ml_count(&g_muse, false);
+		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
@@ -6478,6 +6488,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.recent    = g_recent_shelf ? "On" : "Off";
 		u.fav_shelf = g_fav_shelf ? "On" : "Off";
 		u.muse_shelf = g_muse_shelf ? "On" : "Off";
+		u.lore_shelf = g_lore_shelf ? "On" : "Off";
 		u.shelf_name = g_shelf_name ? "On" : "Off";
 		u.shelf_order = SHELF_ORDER_LABEL[g_shelf_order];
 		u.night     = plat_volume_night_get() ? "On" : "Off";
@@ -7449,8 +7460,9 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 		const system_cfg *sc = &g_logs_app->sys.systems[i];
 
 		if (is_muse(sc))
-			ABOUT("  %-22s %d albums, %d books, %d tracks\n", sc->name,
-			      ml_count(&g_muse, false), ml_count(&g_muse, true), g_muse.ntracks);
+			ABOUT("  %-22s %d %s\n", sc->name,
+			      ml_count(&g_muse, g_logs_app->view[i].books),
+			      g_logs_app->view[i].books ? "books" : "albums");
 		else
 			ABOUT("  %-22s %d\n", sc->name, g_logs_app->view[i].list.count);
 	}
@@ -11805,28 +11817,15 @@ static int menu_shelf_width(app *a)
 	for (i = 0; i < a->sys.count; i++) {
 		bool muse = is_muse(&a->sys.systems[i]);
 		bool own  = muse || a->view[i].owner;
-		int  srow = own ? 1 : SM_SORT, show = -1;
+		int  srow = own ? 1 : SM_SORT;
 
 		n = menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
 		if (muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int both = ml_count(&g_muse, true) && ml_count(&g_muse, false);
-			int nn = sys_menu_muse_rows(muse_books_shown(), both,
-			                            !plat_has_wifi(), ids);
+			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), ids);
 
-			for (k = 0; k < nn; k++) {
+			for (k = 0; k < nn; k++)
 				if (ids[k] == SMM_SORT) srow = k;
-				if (ids[k] == SMM_SHOW) show = k;
-			}
-			/* The longer of Show's two values, so turning it over does not
-			 * change the menu's width under the cursor. */
-			if (show >= 0) {
-				int mw;
-
-				rows[show].value = "Audiobooks";
-				mw = menu_measure(rows, n, heading);
-				if (mw > w) w = mw;
-			}
 		}
 		for (k = 0; k < (muse ? ML_ORDERS : SORT_COUNT); k++) {
 			int mw;
@@ -12184,11 +12183,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (key != IN_ACCEPT) return MENU_STAY;
 				muse_ask_lock();
 				return MENU_DONE;
-			} else if (id == SMM_SHOW) {
-				/* Two values, so left, right and A all turn it over. */
-				if (d || key == IN_ACCEPT)
-					muse_show(&a->view[a->sys_cursor], !muse_books_shown());
-				return MENU_STAY;
 			} else {
 				if (key != IN_ACCEPT) return MENU_STAY;
 				if (id == SMM_ART) { album_art_screen(a); return MENU_STAY; }
@@ -12426,6 +12420,12 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	if (sel == PM_SHELF_MUSE && (d || key == IN_ACCEPT)) {
 		g_muse_shelf = !g_muse_shelf;
 		db_set_str(db_dev(), "muse_shelf", g_muse_shelf ? "on" : "off");
+		muse_shelf_set(a);
+		return MENU_STAY;
+	}
+	if (sel == PM_SHELF_LORE && (d || key == IN_ACCEPT)) {
+		g_lore_shelf = !g_lore_shelf;
+		db_set_str(db_dev(), "lore_shelf", g_lore_shelf ? "on" : "off");
 		muse_shelf_set(a);
 		return MENU_STAY;
 	}
@@ -13517,7 +13517,8 @@ static void muse_card_want(app *a, int s, int i)
 		g_cov[al].st = COV_NONE;             /* there, and not a picture */
 	}
 	if (g_cov && g_cov[al].st == COV_NONE) {
-		v->tex[i] = ui_make_cover(a->r, v->list.items[i].title, MUSE_ACCENT,
+		v->tex[i] = ui_make_cover(a->r, v->list.items[i].title,
+		                          v->books ? LORE_ACCENT : MUSE_ACCENT,
 		                          &v->tw[i], &v->th[i]);
 		v->cb[i] = 1.0f;
 	}
@@ -14210,7 +14211,7 @@ static muse_exit muse_tracks(app *a, int album, bool now)
  *
  * `over` is the menu it opened over, or NULL for the shelf and the screens
  * that draw it. True when that menu's power rule ended it too. */
-static bool muse_open(app *a, const menu_style *over, void *ctx)
+static bool muse_open_kind(app *a, const menu_style *over, void *ctx, int kind)
 {
 	HOME_OFF;   /* Muse: F1 and F2 together lock the screen */
 	const mu_now *mn = musec_now();
@@ -14219,22 +14220,34 @@ static bool muse_open(app *a, const menu_style *over, void *ctx)
 	g_muse_over = over;
 	g_muse_over_ctx = ctx;
 	g_muse_gone = false;
-	/* ChaOS: Muse's shelf is off the row: on it for as long as SELECT has
-	 * Muse open (a Rescan inside rebuilds it too, see build_muse_shelf) */
-	if (!g_muse_shelf) {
-		g_muse_attach = true;
-		muse_shelf_attach(a);
-	}
-	muse_shelf_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED);
-	if (g_muse_attach) {
-		g_muse_attach = false;
-		muse_shelf_detach(a);
-	}
+	/* ChaOS: Muse's and Lore's cards are off the row when Appearance's Show
+	 * switch is: on it for as long as SELECT or START has them open (a
+	 * Rescan inside rebuilds them too, see build_muse_shelf) */
+	g_muse_attach = !g_muse_shelf;
+	g_lore_attach = !g_lore_shelf;
+	if (g_lore_attach) muse_shelf_attach(a, true);
+	if (g_muse_attach) muse_shelf_attach(a, false);
+	muse_shelf_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED, kind);
+	if (g_muse_attach) muse_shelf_detach(a, false);
+	if (g_lore_attach) muse_shelf_detach(a, true);
+	g_muse_attach = g_lore_attach = false;
 	g_muse_over = NULL;
 	g_muse_over_ctx = NULL;
 	/* Nothing Muse did closes the menu it may have been opened over. */
 	g_menu_closing = false;
 	return g_muse_gone;
+}
+
+static bool muse_open(app *a, const menu_style *over, void *ctx)
+{
+	return muse_open_kind(a, over, ctx, -1);
+}
+
+/* A on Lore's card or Muse's: that card's shelf, or its Now Playing when
+ * something of its kind is playing or paused. */
+static void muse_open_card(app *a, int sys)
+{
+	muse_open_kind(a, NULL, NULL, a->view[sys].books);
 }
 
 /* A on a book: where it was left, straight onto Now Playing with its files
@@ -14270,16 +14283,14 @@ static muse_exit muse_album(app *a, const sysview *v, int k)
 	return muse_tracks(a, v->album[k], false);
 }
 
-/* Muse's shelf again after its menu, whose Rescan Folder rebuilds every view
- * on the card, so the view being held is found again rather than trusted.
- * NULL when there is no Muse left to show. */
-static sysview *muse_shelf_refind(app *a)
+/* Muse's shelf of `books` or music again after its menu, whose Rescan Folder
+ * rebuilds every view on the card, so the view being held is found again
+ * rather than trusted. NULL when there is none of that kind left to show. */
+static sysview *muse_shelf_refind(app *a, bool books)
 {
 	sysview *v;
-	int i, muse = -1;
+	int muse = muse_card(a, books);
 
-	for (i = 0; i < a->sys.count; i++)
-		if (is_muse(&a->sys.systems[i])) { muse = i; break; }
 	if (muse < 0 || a->view[muse].list.count <= 0) return NULL;
 	a->sys_cursor = muse;
 	a->screen = SCREEN_GAMES;
@@ -14316,40 +14327,44 @@ static int muse_card_of(const sysview *v, int album)
  *
  * The screen and the cursor are put back on the way out, so whatever opened
  * Muse is still there when it closes. */
-static void muse_shelf_screen(app *a, bool now)
+static void muse_shelf_screen(app *a, bool now, int kind)
 {
 	int prev_screen = a->screen, prev_sys = a->sys_cursor;
 	bool vert = CARD_DIRS[g_dir].vertical;
 	in_button back = vert ? IN_DOWN : IN_LEFT, fwd = vert ? IN_UP : IN_RIGHT;
 	in_button jup = vert ? IN_LEFT : IN_UP, jdn = vert ? IN_RIGHT : IN_DOWN;
 	sysview *v;
-	int muse = -1, i, playing;
-	bool done = false;
+	int muse, playing;
+	bool done = false, books, here;
 
-	for (i = 0; i < a->sys.count; i++)
-		if (is_muse(&a->sys.systems[i])) { muse = i; break; }
+	/* Which card: the one asked for, or for SELECT (kind -1) the kind that
+	 * is playing, else the one opened last, else the other. */
+	playing = muse_playing_album(NULL);
+	if (kind >= 0) books = kind;
+	else books = playing >= 0 ? g_muse.albums[playing].book : g_muse_books;
+	muse = muse_card(a, books);
+	if (muse < 0 && kind < 0) muse = muse_card(a, books = !books);
 	if (muse < 0 || a->view[muse].list.count <= 0) return;
+	muse_remember(books);
 
 	a->sys_cursor = muse;
 	enter_system(a);                      /* the screen, the coverflow, the window */
 	v = &a->view[muse];
 
-	/* On the album that is playing, so SELECT lands where the music is - on
-	 * the books when it is a book. */
-	playing = muse_playing_album(NULL);
-	if (playing >= 0 && g_muse.albums[playing].book != muse_books_shown())
-		muse_show(v, g_muse.albums[playing].book);
-	if (playing >= 0) {
+	/* On the album that is playing when it is on this card, so SELECT lands
+	 * where the music is. */
+	here = playing >= 0 && g_muse.albums[playing].book == books;
+	if (here) {
 		int k = muse_card_of(v, playing);
 
 		if (k >= 0) { v->cursor = k; cf_reset(&v->cf, k); }
 	}
-	if (now && playing >= 0) {
+	if (now && here) {
 		muse_exit how = muse_tracks(a, playing, true);
 
 		if (how == MUSE_CLOSE || g_muse_gone) done = true;
 		else if (how == MUSE_REBUILT) {
-			sysview *nv = muse_shelf_refind(a);
+			sysview *nv = muse_shelf_refind(a, books);
 
 			if (nv) v = nv; else done = true;
 		}
@@ -14389,7 +14404,7 @@ static void muse_shelf_screen(app *a, bool now)
 
 			if (how == MUSE_CLOSE || g_muse_gone) break;
 			if (how == MUSE_REBUILT) {
-				sysview *nv = muse_shelf_refind(a);
+				sysview *nv = muse_shelf_refind(a, books);
 
 				if (!nv) break;
 				v = nv;
@@ -14400,7 +14415,7 @@ static void muse_shelf_screen(app *a, bool now)
 			sysview *nv;
 
 			if (muse_menu(a) == MUSE_CLOSE) break;
-			if (!(nv = muse_shelf_refind(a))) break;
+			if (!(nv = muse_shelf_refind(a, books))) break;
 			v = nv;
 		}
 
@@ -23787,7 +23802,7 @@ static void update_systems(app *a)
 	if (dir) load_ahead(a);
 	/* Muse's card opens Muse, the one SELECT opens - see update_games. */
 	if (a->in.pressed[IN_ACCEPT]) {
-		if (is_muse(&a->sys.systems[a->sys_cursor])) muse_open(a, NULL, NULL);
+		if (is_muse(&a->sys.systems[a->sys_cursor])) muse_open_card(a, a->sys_cursor);
 		else enter_system(a);
 	}
 	cf_set_cursor_dir(&a->cf_sys, a->sys_cursor, n, dir);
@@ -23996,7 +24011,7 @@ static void update_games(app *a)
 	 * comes back to the card on the systems row. */
 	if (is_muse(&a->sys.systems[a->sys_cursor])) {
 		a->screen = SCREEN_SYSTEMS;
-		muse_open(a, NULL, NULL);
+		muse_open_card(a, a->sys_cursor);
 		return;
 	}
 	/* The two axes trade roles with the shelf rather than one of them being
@@ -24708,10 +24723,9 @@ static void muse_order_view(sysview *v)
 {
 	int k;
 
-	/* The arrays hold every album; the shelf is the kind it shows. */
+	/* The arrays hold every album; the shelf is its card's kind. */
 	if (!v->album) return;
-	v->list.count = ml_shelf_order(&g_muse, (ml_order)v->sort, muse_books_shown(),
-	                               v->album);
+	v->list.count = ml_shelf_order(&g_muse, (ml_order)v->sort, v->books, v->album);
 	for (k = 0; k < v->list.count; k++) {
 		game_entry *e = &v->list.items[k];
 		int al = v->album[k];
@@ -24959,7 +24973,8 @@ static void muse_file_albums(void)
 	}
 }
 
-/* Muse's card, at the end of the shelf, when there is music to play.
+/* Muse's cards, at the end of the shelf: Lore's when there are books, then
+ * Muse's when there is music (Eric, 2026-11-12: two cards, one player).
  *
  * After Favorites and after the empty systems are hidden, so it is neither
  * compacted away for having no games nor shifted by Favorites being inserted
@@ -25011,28 +25026,51 @@ static void build_muse_shelf(app *a)
 	fprintf(stderr, "scan: %-16s %d artists, %d albums, %d books, %d tracks\n", "Muse",
 	        g_muse.nartists, ml_count(&g_muse, false), ml_count(&g_muse, true),
 	        g_muse.ntracks);
-	/* ChaOS: the library is read either way, for SELECT; the card goes on
-	 * the row only with Appearance's Show Muse on, or while SELECT has it */
-	if (g_muse_shelf || g_muse_attach) muse_shelf_attach(a);
+	/* ChaOS: the library is read either way, for SELECT and START; each card
+	 * goes on the row only with Appearance's Show Muse or Show Lore on, or
+	 * while SELECT or START has it open */
+	if (g_lore_shelf || g_lore_attach) muse_shelf_attach(a, true);
+	if (g_muse_shelf || g_muse_attach) muse_shelf_attach(a, false);
 }
 
-/* Muse's card on the end of the row, its view its albums */
-static void muse_shelf_attach(app *a)
+/* ChaOS: `n` shelves from `from` to `to` on the row, everything a shelf is
+ * kept by moved with it (the overlap is memmove's) */
+static void shelf_move(app *a, int from, int to, int n)
+{
+	if (n <= 0) return;
+	memmove(&a->sys.systems[to], &a->sys.systems[from], (size_t)n * sizeof a->sys.systems[0]);
+	memmove(&a->view[to], &a->view[from], (size_t)n * sizeof a->view[0]);
+	memmove(&a->sys_tex[to], &a->sys_tex[from], (size_t)n * sizeof a->sys_tex[0]);
+	memmove(&a->sys_w[to], &a->sys_w[from], (size_t)n * sizeof a->sys_w[0]);
+	memmove(&a->sys_h[to], &a->sys_h[from], (size_t)n * sizeof a->sys_h[0]);
+	memmove(&a->sys_cb[to], &a->sys_cb[from], (size_t)n * sizeof a->sys_cb[0]);
+}
+
+/* One of Muse's two cards on the row, its view its albums: Lore's for the
+ * books, in parchment, or Muse's for the music, in the iPod's green. Both at
+ * the end, Lore's before Muse's as TortOS has them, so Lore's goes in front
+ * of Muse's when Muse's is there. Nothing when there is none of that kind,
+ * it is there already, or there is no room left. */
+static void muse_shelf_attach(app *a, bool books)
 {
 	system_cfg *s;
-	int i;
+	int i = a->sys.count, n = a->sys.count, m;
 
-	if (g_muse.ntracks == 0 || a->sys.count >= CFG_MAX_SYSTEMS) return;
-	for (i = 0; i < a->sys.count; i++)
-		if (is_muse(&a->sys.systems[i])) return;
-	i = a->sys.count;
+	if (!ml_count(&g_muse, books) || n >= CFG_MAX_SYSTEMS || muse_card(a, books) >= 0) return;
+	if (books && (m = muse_card(a, false)) >= 0) {
+		i = m;
+		texload_bump();          /* the cards after it move */
+		shelf_move(a, i, i + 1, n - i);
+		if (a->sys_cursor >= i) a->sys_cursor++;
+	}
 	s = &a->sys.systems[i];
 	memset(s, 0, sizeof *s);
-	snprintf(s->name, CFG_STR, "%s", "Muse");
-	snprintf(s->tag, sizeof s->tag, "%s", "MUSE");
-	snprintf(s->card, CFG_STR, "%s", "MUSE.png");
-	s->accent = MUSE_ACCENT;
+	snprintf(s->name, CFG_STR, "%s", books ? "Lore" : "Muse");
+	snprintf(s->tag, sizeof s->tag, "%s", books ? "LORE" : "MUSE");
+	snprintf(s->card, CFG_STR, "%s", books ? "LORE.png" : "MUSE.png");
+	s->accent = books ? LORE_ACCENT : MUSE_ACCENT;
 	memset(&a->view[i], 0, sizeof a->view[i]);
+	a->view[i].books = books;
 	muse_fill_view(&a->view[i]);
 	a->sys_tex[i] = NULL;
 	a->sys_w[i] = a->sys_h[i] = 0;
@@ -25050,22 +25088,26 @@ static void muse_shelf_attach(app *a)
 	sort_shelf(a, i);
 }
 
-/* ChaOS: and off again. It is always last, so nothing else moves. */
-static void muse_shelf_detach(app *a)
+/* ChaOS: and off again, whatever comes after it moved back */
+static void muse_shelf_detach(app *a, bool books)
 {
-	int i = a->sys.count - 1, k;
+	int i = muse_card(a, books), k;
 	sysview *v;
 
-	if (i < 0 || !is_muse(&a->sys.systems[i])) return;
+	if (i < 0) return;
 	v = &a->view[i];
 	for (k = 0; v->tex && k < v->list.count; k++)
 		if (v->tex[k]) SDL_DestroyTexture(v->tex[k]);
 	free(v->tex); free(v->tw); free(v->th); free(v->cb); free(v->album);
 	free(v->list.items);
 	if (a->sys_tex[i]) SDL_DestroyTexture(a->sys_tex[i]);
-	memset(v, 0, sizeof *v);
-	a->sys_tex[i] = NULL;
+	if (i < a->sys.count - 1) texload_bump();
+	shelf_move(a, i + 1, i, a->sys.count - i - 1);
 	a->sys.count--;
+	memset(&a->view[a->sys.count], 0, sizeof a->view[0]);
+	a->sys_tex[a->sys.count] = NULL;
+	if (a->sys_cursor > i) a->sys_cursor--;
+	else if (a->sys_cursor == i) a->screen = SCREEN_SYSTEMS;
 	if (a->sys_cursor >= a->sys.count) {
 		a->sys_cursor = a->sys.count > 0 ? a->sys.count - 1 : 0;
 		a->screen = SCREEN_SYSTEMS;
@@ -25073,12 +25115,14 @@ static void muse_shelf_detach(app *a)
 	cf_reset(&a->cf_sys, a->sys_cursor);
 }
 
-/* ChaOS: Show Muse flipped: the card on or off the row, at once */
+/* ChaOS: Show Muse or Show Lore flipped: the cards on or off the row, at once */
 static void muse_shelf_set(app *a)
 {
 	texload_bump();
-	if (g_muse_shelf) muse_shelf_attach(a);
-	else muse_shelf_detach(a);
+	if (g_lore_shelf) muse_shelf_attach(a, true);
+	else muse_shelf_detach(a, true);
+	if (g_muse_shelf) muse_shelf_attach(a, false);
+	else muse_shelf_detach(a, false);
 	cf_reset(&a->cf_sys, a->sys_cursor);
 }
 
@@ -27370,6 +27414,8 @@ int main(int argc, char *argv[])
 		g_fav_shelf = strcmp(rs, "off") != 0;
 		db_get_str(db_dev(), "muse_shelf", rs, sizeof rs, "on");
 		g_muse_shelf = strcmp(rs, "off") != 0;
+		db_get_str(db_dev(), "lore_shelf", rs, sizeof rs, "on");
+		g_lore_shelf = strcmp(rs, "off") != 0;
 		db_get_str(db_dev(), "shelf_name", rs, sizeof rs, "on");
 		g_shelf_name = strcmp(rs, "off") != 0;
 		db_get_str(db_dev(), "shelf_order", rs, sizeof rs, "release");

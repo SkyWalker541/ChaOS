@@ -217,7 +217,7 @@ mkdir -p "$C/TortOS/pico8/lib"
 install -m 755 "$ROOT/dist/brick/pico8-overlay.so" "$C/TortOS/pico8/lib/overlay.so"
 [ -x "$W/root/usr/bin/curl" ] || { echo "no curl in the root: PICO-8's Splore needs it" >&2; exit 1; }
 # The shelf: ChaOS's systems.cfg, with the Ports row, and the cards for the
-# shelves that aren't consoles - Favorites, Muse, Recently Played, Ports - in
+# shelves that aren't consoles - Favorites, Lore, Muse, Recently Played, Ports - in
 # both of TortOS's sets, as ChaOS draws them (tools/cardstyle.py,
 # tools/gen*fancy.py); ChaOS's own two sets are drawn by the launcher)
 [ -d "$C/TortOS/cards/classic" ] && [ -d "$C/TortOS/cards/fancy" ] || { echo "no cards in the image: check ports" >&2; exit 1; }
@@ -228,7 +228,7 @@ install -m 644 "$ROOT/res/fonts/pixel.ttf" "$ROOT/res/fonts/pixel-head.ttf" "$C/
 install -m 644 "$ROOT/res/fonts/OFL-pixel-pixelify.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
 for set in classic fancy; do
-	for card in FAVORITES MUSE PORTS RECENT PICO8 PS; do
+	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS; do
 		install -m 644 "$ROOT/res/cards/$set/$card.png" "$C/TortOS/cards/$set/$card.png"
 	done
 done

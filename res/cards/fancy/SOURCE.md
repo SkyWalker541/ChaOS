@@ -79,3 +79,9 @@ for this card
 white backdrop, cleans and white-balances it toward the set and frames it as
 above. It has no maker's name on it. It replaced a rendered arcade stick
 (`tools/genportsfancy.py`, kept).
+
+## LORE.png
+
+Original work, made for Lore's card: a closed book bound in red leather,
+with headphones pressed into the cover in gold inside an ornate double
+border, their ear cups laid out as a tortoise's shell.
