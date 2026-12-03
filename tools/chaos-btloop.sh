@@ -60,12 +60,14 @@ GUARD
 	echo 'bt_reconnect'
 } > "$OUT"
 
-# Gaming first: during a game (the launcher's marker, CHAOS_PLAYING in
-# src/bt.h) it dials no headset. Dialing one that's off is about five
-# seconds of bluetoothctl and paging each pass, every twenty seconds through
-# the whole game. It still follows the links (hcitool's list, every two
-# seconds), so a headset going off sends the sound back to the speaker, and
-# one switched on - which connects by itself - is published as before.
+# Gaming first: during a game (the launcher's marker, BT_PLAYING in
+# src/bt.h; CHAOS_PLAYING is a check's stand-in for its path) it dials no
+# headset. Dialing one that's off is about five seconds of bluetoothctl
+# and paging each pass, every twenty seconds through the whole game. It
+# still follows the links (hcitool's list, every two seconds), so a headset
+# going off sends the sound back to the speaker, and one switched on that
+# connects by itself is published as before. One that waits to be dialed
+# stays off until the game ends: the trade, for a Brick check.
 # The bonds' folder can be a check's (CHAOS_BT_BONDS), as the pid file is.
 [ "$(grep -c '^			\[ -z "\$connected" \] || break$' "$OUT")" = 1 ] ||
 	fail "launch.sh has changed: no one place where bt_reconnect dials"
