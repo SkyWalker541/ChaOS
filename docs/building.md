@@ -48,7 +48,8 @@ exists because something once broke in a way nothing noticed:
 | `check-sort` | a shelf sorts the way it says it does, and the same shelf twice the same way |
 | `check-bt` | a device name from the air is only ever data; an address is validated |
 | `check-btloop` | Bluetooth's reconnect loop is cut out of launch.sh whole, runs, and starts once; the launcher's stop ends only it and withdraws the headset |
-| `check-portaudio` | ports' sound through the Brick's own ALSA, OpenAL Soft and SDL (arm64, under qemu-user) with the ALSA helper preloaded, and a port's default device is what its log says; needs `gcc-aarch64-linux-gnu` and `qemu-user` |
+| `check-portaudio` | ports' sound through the Brick's own ALSA, OpenAL Soft and SDL (arm64, under qemu-user) with the ALSA helper preloaded, and a port's default device is what its log says, and on a headset SDL plays in short periods; needs `gcc-aarch64-linux-gnu` and `qemu-user` |
+| `check-musedec` | Muse's decoder through FFmpeg 6.1.1 (the Brick's): a song plays at its own level, with no peak clipped, its length and position kept; needs FFmpeg's `-dev` packages |
 
 They are offline and need no device. A screen's rows are a pure function of
 its state precisely so the first two can exist.

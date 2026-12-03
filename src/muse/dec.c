@@ -23,18 +23,24 @@
  * more than FFmpeg's 32-tap default, which is the cheapest audible gain there
  * is. atempo, when the speed is not 1, goes in front of it.
  *
- * And 2 dB of headroom ahead of the resampler, in floating point. Loud masters
- * decode past full scale, and the drop to 16 bits cut those peaks off flat:
- * heard as a crackle on the GKD Pixel 2 at the same moments of a song every
- * time, found 2026-10-02 in a recording of what Muse handed the mixer. Through
- * this chain, 55 of the 69 tracks on the test card peaked over full scale, the
- * worst at +1.54 dB (Raphael Saadiq, "Let's Take A Walk"). 2 dB clears them
- * all, and costs 2 dB at the top of the volume scale and nothing else - a
- * limiter would keep the loudness, for CPU, latency and a changed sound on
- * exactly the loud songs this is about. */
+ * Loud masters decode past full scale, and the drop to 16 bits cut those
+ * peaks off flat: heard as a crackle on the GKD Pixel 2 at the same moments of
+ * a song every time, found 2026-10-02 in a recording of what Muse handed the
+ * mixer. Through this chain, 55 of the 69 tracks on the test card peaked over
+ * full scale, the worst at +1.54 dB (Raphael Saadiq, "Let's Take A Walk").
+ * Until ChaOS 2.8.3 that was 2 dB off everything, which left Muse 2 dB quieter
+ * than games, ports and PICO-8, which play at full scale - heard on a headset
+ * (2.8.2-test1). Now a limiter, after the resampler so that the resampler's
+ * own overshoot is caught too, holds peaks at -0.2 dB (0.977) and leaves the
+ * rest as it was: level=0, or it would raise quiet songs to full scale;
+ * latency=1, so that its 5 ms look-ahead doesn't move the position or cut a
+ * song's end. Then the drop to 16 bits, with the dither. Measured on FFmpeg
+ * 6.1.1 (the Brick's): a sixth more than the chain without it, no sample at
+ * full scale from noise peaking at +0.66 dB, and 2 dB louder than before. */
 #define GRAPH_TAIL \
-	"volume=-2dB:precision=float," \
-	"aresample=48000:filter_size=64:cutoff=0.97:dither_method=triangular," \
+	"aresample=48000:filter_size=64:cutoff=0.97," \
+	"alimiter=limit=0.977:level=0:attack=5:release=50:latency=1," \
+	"aresample=dither_method=triangular," \
 	"aformat=sample_fmts=s16:channel_layouts=stereo"
 
 struct dec {

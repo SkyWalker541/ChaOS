@@ -29,9 +29,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config \
             libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsqlite3-dev zlib1g-dev \
-            gcc-aarch64-linux-gnu qemu-user busybox
+            gcc-aarch64-linux-gnu qemu-user busybox \
+            libavformat-dev libavcodec-dev libavfilter-dev libswresample-dev libavutil-dev
           # gcc-aarch64-linux-gnu and qemu-user: check-portaudio runs the
-          # Brick's own ALSA, OpenAL and SDL, as arm64
+          # Brick's own ALSA, OpenAL and SDL, as arm64. FFmpeg: 24.04's is
+          # 6.1.1, the Brick's, for check-musedec
 
       - name: make check
         run: |
