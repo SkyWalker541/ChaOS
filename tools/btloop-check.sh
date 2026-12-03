@@ -1,62 +1,117 @@
 #!/bin/sh
-# ChaOS: make check-btloop. Bluetooth's reconnect loop as the card has it,
-# ChaOS/bt-reconnect.sh, written from launch.sh as tools/chaos-image.sh does
-# (tools/chaos-btloop.sh says what broke): that it is cut out whole, that
-# bt_on's call can be swapped for it, that it runs, and that a second start
-# leaves the first alone.
+# ChaOS: make check-btloop. Bluetooth's reconnect loop, TortOS's own in
+# launch.sh (bt_loop, bt_reconnect, bt_park; TortOS ead491b, which ChaOS
+# takes in place of its own loop script from 2026-11-27), run here with
+# stand-ins for the tools:
+#
+# - with Bluetooth off it sleeps on /tmp/tortos_bton and dials nothing;
+# - the menu turning Bluetooth on opens that pipe (bt_loop_wake, src/bt.c),
+#   and the loop dials a remembered headset and publishes it, where the
+#   sound goes (/tmp/tortos_btsink). Without this a headset connected after
+#   turning Bluetooth on said Connected and played on the speaker until a
+#   restart (2026-11-27);
+# - turned off, it withdraws the headset and sleeps again, without spinning;
+# - it dials during games too, as TortOS has it (an exception to gaming
+#   first: CLAUDE.md), so no game guard comes back.
+#
+# Only the paths are changed, so the loop runs off this machine's /sys and
+# /tmp: launch.sh's functions are otherwise run as the card has them.
 #
 #   tools/btloop-check.sh BUILD_DIR
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=$1
 [ -n "$B" ] || { echo "usage: tools/btloop-check.sh BUILD_DIR" >&2; exit 2; }
-fail() { echo "btloop-check: $*" >&2; exit 1; }
+fail() { [ -n "$LOOP" ] && kill "$LOOP" 2> /dev/null; echo "btloop-check: $*" >&2; exit 1; }
+L=$ROOT/sd/brick/launch.sh
 rm -rf "$B"
-mkdir -p "$B/bin" "$B/ChaOS"
+mkdir -p "$B/bin"
 
-# launch.sh as the image has it: ChaOS's folder (chaos-image.sh's first sed)
-sed 's|/mnt/SDCARD/TortOS|/mnt/SDCARD/ChaOS|' "$ROOT/sd/brick/launch.sh" > "$B/launch.sh"
-sh "$ROOT/tools/chaos-btloop.sh" "$B/launch.sh" "$B/bt-reconnect.sh"
-grep -q '^TORTOS_DIR=/mnt/SDCARD/ChaOS$' "$B/bt-reconnect.sh" || fail "the script doesn't know ChaOS's folder"
-grep -q 'tortos_btsink' "$B/bt-reconnect.sh" || fail "the loop's body didn't come with it"
-[ "$(tail -n 1 "$B/bt-reconnect.sh")" = bt_reconnect ] || fail "the script doesn't run the loop"
-[ "$(grep -c '^	bt_reconnect$' "$B/launch.sh")" = 1 ] || fail "bt_on no longer calls bt_reconnect once, as chaos-image.sh swaps"
-echo "ok: the loop is launch.sh's own, cut out whole"
+for f in bt_a2dp_ready bt_reconnect bt_park bt_loop; do
+	[ "$(grep -c "^$f() {\$" "$L")" = 1 ] || fail "launch.sh has changed: no one $f()"
+done
+grep -q 'chaos-playing' "$L" && fail "a game guard is in the loop: TortOS's loop dials during games"
+grep -q '^if \[ "$BLUETOOTH" != 1 \]; then bt_loop & fi$' "$L" ||
+	fail "launch.sh no longer starts the loop with Bluetooth off at boot: nothing would wake"
 
-# It runs: with no adapter (hciconfig says nothing) the loop ends at once
-printf '#!/bin/sh\nexit 0\n' > "$B/bin/hciconfig"
-chmod 755 "$B/bin/hciconfig"
-PATH="$B/bin:$PATH" CHAOS_BTLOOP_PID="$B/pid" timeout 10 sh "$B/bt-reconnect.sh" || fail "it didn't run"
-[ -s "$B/pid" ] || fail "it left no pid for the launcher to stop it by"
-echo "ok: it runs, and says its pid"
-
-# A second start while one runs does nothing: a stand-in loop, by the name
-# the launcher and the script look for
-cp "$(command -v sleep)" "$B/bin/bt-reconnect"
-"$B/bin/bt-reconnect" 30 &
-held=$!
-echo "$held" > "$B/pid"
-PATH="$B/bin:$PATH" CHAOS_BTLOOP_PID="$B/pid" timeout 10 sh "$B/bt-reconnect.sh" || fail "the second start failed"
-[ "$(cat "$B/pid")" = "$held" ] || { kill $held; fail "a second start replaced the running loop"; }
-kill $held
-wait $held 2> /dev/null || true
-echo "ok: one loop at a time"
-
-# It dials a remembered headset that's off, as TortOS's loop does, a game
-# running or not (an exception to gaming first: CLAUDE.md). The real loop,
-# with stand-ins for the tools and a bonded headset that's off.
 A=00:11:22:33:44:55
 H=A8:F5:E1:4A:93:71
-mkdir -p "$B/bin2" "$B/bonds/$A/$H"
+mkdir -p "$B/bonds/$A/$H"
 printf 'Trusted=true\n\n[LinkKey]\nKey=0\n' > "$B/bonds/$A/$H/info"
-printf '#!/bin/sh\necho "	BD Address: %s  ACL MTU: 1021:8"\n' "$A" > "$B/bin2/hciconfig"
-printf '#!/bin/sh\necho "Connections:"\n' > "$B/bin2/hcitool"
-printf '#!/bin/sh\necho "$*" >> "%s/btctl.log"\n[ "$1" = info ] && echo "	Connected: no"\nexit 0\n' "$B" > "$B/bin2/bluetoothctl"
-chmod 755 "$B/bin2/"*
-rm -f "$B/btctl.log" "$B/pid2"
-PATH="$B/bin2:$PATH" CHAOS_BTLOOP_PID="$B/pid2" CHAOS_BT_BONDS="$B/bonds" \
-	timeout 3 sh "$B/bt-reconnect.sh" > /dev/null 2>&1 || true
-grep -q "^connect $H\$" "$B/btctl.log" || fail "it didn't dial the remembered headset"
-grep -q "^info $H\$" "$B/btctl.log" || fail "it didn't look at the headset's link"
-grep -q 'chaos-playing' "$B/bt-reconnect.sh" && fail "a game guard is back in the loop: TortOS's loop dials during games"
-echo "ok: it dials a remembered headset, as TortOS's loop does"
+# the tools: an adapter, a headset that connects when dialed, its stream
+printf '#!/bin/sh\necho "	BD Address: %s  ACL MTU: 1021:8"\n' "$A" > "$B/bin/hciconfig"
+printf '#!/bin/sh\necho "Connections:"\n[ -f "%s/up" ] && echo "	> ACL %s handle 7 state 1 lm MASTER"\nexit 0\n' "$B" "$H" > "$B/bin/hcitool"
+cat > "$B/bin/bluetoothctl" <<EOF
+#!/bin/sh
+echo "\$*" >> "$B/btctl.log"
+case "\$1" in
+connect) touch "$B/up" ;;
+info) if [ -f "$B/up" ]; then echo "	Connected: yes"; else echo "	Connected: no"; fi ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\necho "hci0: %s [Headset], trusted audio-headset"\necho "  A2DP (SBC): PCM playback 2 channels 44100 Hz"\n' "$H" > "$B/bin/bluealsa-aplay"
+chmod 755 "$B/bin/"*
+
+# The functions as launch.sh has them, their paths moved under $B
+{
+	echo 'bt_pcm_name() { echo "bt_$(echo "$1" | tr : _)"; }'
+	echo 'bt_on() { echo "bt_on called" >> "'"$B"'/btctl.log"; }'
+	for f in bt_a2dp_ready bt_reconnect bt_park bt_loop; do
+		sed -n "/^$f() {\$/,/^}\$/p" "$L"
+	done
+	echo 'BLUETOOTH=0'
+	echo 'bt_loop'
+} | sed "s|/sys/class/bluetooth/hci0|$B/hci0|g; s|/var/lib/bluetooth/|$B/bonds/|g; s|/tmp/tortos_|$B/tortos_|g" > "$B/loop.sh"
+grep -q '/sys/\|/var/lib/\|/tmp/' "$B/loop.sh" && fail "a path of the card's is left in the copy: check the seds"
+sh -n "$B/loop.sh" || fail "the loop doesn't parse"
+
+calls() { [ -f "$B/btctl.log" ] && wc -l < "$B/btctl.log" || echo 0; }
+# wait up to $1 tenths of a second for the test in the rest
+until_() { t=$1; shift; while [ "$t" -gt 0 ]; do "$@" && return 0; sleep 0.1; t=$((t - 1)); done; return 1; }
+
+PATH="$B/bin:$PATH" sh "$B/loop.sh" > /dev/null 2>&1 &
+LOOP=$!
+
+# Off: asleep on the pipe, nothing dialed, and still there a while later
+until_ 30 test -p "$B/tortos_bton" || fail "with Bluetooth off the loop made no pipe to wait on"
+sleep 1
+kill -0 "$LOOP" 2> /dev/null || fail "with Bluetooth off the loop ended: nothing would be woken"
+[ "$(calls)" = 0 ] || fail "with Bluetooth off the loop dialed: $(cat "$B/btctl.log")"
+grep -q 'bt_on called' "$B/btctl.log" 2> /dev/null && fail "bt_on ran with Bluetooth off"
+echo "ok: with Bluetooth off it sleeps on the pipe and dials nothing"
+
+# On from the menu: the adapter is there, then the pipe is opened as
+# bt_loop_wake opens it (no write; the open is the message)
+touch "$B/hci0"
+timeout 3 sh -c ': > "$1"' sh "$B/tortos_bton" || fail "nothing was waiting on the pipe"
+until_ 100 grep -qs "^connect $H\$" "$B/btctl.log" || fail "woken, it didn't dial the remembered headset"
+until_ 30 test -f "$B/tortos_btsink" || fail "it connected the headset and published nowhere for the sound to go"
+[ "$(head -n 1 "$B/tortos_btsink")" = "bt_$(echo "$H" | tr : _)" ] || fail "it published the wrong headset: $(cat "$B/tortos_btsink")"
+echo "ok: woken from the menu, it dials the remembered headset and the sound follows it"
+
+# Off from the menu: the adapter goes; the headset is withdrawn, and the loop
+# sleeps on the pipe again rather than spinning
+rm -f "$B/hci0"
+until_ 30 sh -c '! test -f "$1"' sh "$B/tortos_btsink" || fail "turned off, the headset was left as where the sound goes"
+sleep 1
+n=$(calls)
+sleep 2
+[ "$(calls)" = "$n" ] || fail "turned off, the loop kept asking bluetoothctl"
+kill -0 "$LOOP" 2> /dev/null || fail "turned off, the loop ended: turning on again would wake nothing"
+echo "ok: turned off, it withdraws the headset and sleeps again"
+
+# Woken with no adapter (a switch that failed): it sleeps again, no spin
+rm -f "$B/up"
+timeout 3 sh -c ': > "$1"' sh "$B/tortos_bton" || fail "nothing was waiting on the pipe the second time"
+sleep 4
+n=$(calls)
+sleep 1
+[ "$(calls)" = "$n" ] || fail "woken with no adapter, the loop spun"
+kill -0 "$LOOP" 2> /dev/null || fail "woken with no adapter, the loop ended"
+echo "ok: woken with no adapter, it sleeps again"
+
+kill "$LOOP" 2> /dev/null || true
+# its children: sleep, read on the pipe
+pkill -f "$B/loop.sh" 2> /dev/null || true
+wait "$LOOP" 2> /dev/null || true

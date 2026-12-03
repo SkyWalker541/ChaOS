@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-hwtest
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-hwtest
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -47,7 +47,7 @@ check-asan:
 # page (its package/tortos/tortos.mk). ChaOS: the TortOS release ChaOS's code
 # has taken in, which About shows as "Built on TortOS"; ChaOS's own version
 # is CHAOS_VERSION. 2.2.1, upstream's newest (2026-11-26).
-VERSION ?= 2.2.1
+VERSION ?= 2.3.0
 
 # The ScreenScraper developer pair, from .screenscraper.env in this directory
 # (gitignored, never committed). A value already in the environment wins, and
@@ -744,6 +744,9 @@ build-native/hwtest-check: tools/hwtest-check.c src/hwtest.h FORCE
 # ChaOS: Bluetooth's reconnect loop as the card has it (the script says why)
 check-btloop: FORCE
 	@sh tools/btloop-check.sh $(CURDIR)/build-native/btloop
+
+check-datapart: FORCE
+	@sh tools/datapart-check.sh $(CURDIR)/build-native/datapart
 
 # ChaOS: ports' sound through the Brick's own ALSA, OpenAL and SDL, under
 # qemu-user, and what a port's default device really is (the script says why)
