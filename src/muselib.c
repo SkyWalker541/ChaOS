@@ -638,3 +638,23 @@ int ml_shelf_order(const ml_lib *l, ml_order by, bool books, int *out)
 	free(k);
 	return n;
 }
+
+size_t ml_shared_of(const ml_lib *l, const char *rel)
+{
+	size_t rl, shared = 0;
+	const char **names;
+	int k, n = 0;
+
+	if (!l || !rel || l->ntracks <= 0) return 0;
+	if (!(names = malloc((size_t)l->ntracks * sizeof *names))) return 0;
+	rl = strlen(rel);
+	for (k = 0; k < l->ntracks; k++) {
+		const char *p = l->tracks[k].path;
+
+		if (!strncmp(p, rel, rl) && p[rl] == '/' && !strchr(p + rl + 1, '/'))
+			names[n++] = p + rl + 1;
+	}
+	if (n) shared = ml_shared_prefix(names, n);
+	free(names);
+	return shared;
+}

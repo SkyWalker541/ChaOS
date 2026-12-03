@@ -76,6 +76,11 @@ void ml_track_name(const char *file, char *out, int n);
  * its name ("The Test Book - 01" stays whole). The _in forms below leave it
  * off; ml_track_name and ml_tidy_file are them with 0. */
 size_t ml_shared_prefix(const char *const *files, int n);
+/* The same, over the tracks of `l` directly in the folder `rel` (a path
+ * relative to l's root, as tracks' are): what Tidy names leaves off each
+ * there. For a rename's follower, taken before the paths move. 0 for a
+ * folder `l` hasn't got. */
+size_t ml_shared_of(const ml_lib *l, const char *rel);
 void ml_track_name_in(const char *file, size_t shared, char *out, int n);
 
 /* Names as the shelf shows them, the card untouched. A name with no spaces

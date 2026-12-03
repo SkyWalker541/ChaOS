@@ -46,6 +46,9 @@ static int     g_pending;           /* a PLAY waiting for the connection */
 static bool    g_advanced;          /* the next track is asked for; see event() */
 static int     g_skips;             /* consecutive tracks that would not open */
 static char    g_artist[128], g_album[128];
+/* What every track in the queue starts with when they're one folder's, as
+ * the shelf and Tidy names leave it off (muselib's ml_shared_prefix) */
+static size_t  g_shared;
 static mu_now  g_now;
 static bool    g_book;              /* the queue is a book: in order, always */
 static double  g_start_at;          /* where the first PLAY of a queue starts */
@@ -181,8 +184,8 @@ static void play_current(void)
 	sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f", g_root, q, g_start_at, g_speed);
 	g_nch = 0;                     /* the new file says its own */
 	/* Until META says otherwise, the name the file has. */
-	ml_track_name(strrchr(q, '/') ? strrchr(q, '/') + 1 : q,
-	              g_now.title, sizeof g_now.title);
+	ml_track_name_in(strrchr(q, '/') ? strrchr(q, '/') + 1 : q, g_shared,
+	                 g_now.title, sizeof g_now.title);
 	snprintf(g_now.artist, sizeof g_now.artist, "%s", g_artist);
 	snprintf(g_now.album, sizeof g_now.album, "%s", g_album);
 	g_now.at = g_start_at;
@@ -437,6 +440,22 @@ void musec_play(const char *const *paths, int n, int start, double at, bool book
 		if (g_q[k]) k++;
 	}
 	g_qn = k;
+	/* One folder's tracks, as an album or a book is: its shared start, so
+	 * a name here is the one its row on the shelf has. A queue across
+	 * folders (Shuffle All) has none. */
+	g_shared = 0;
+	if (k > 1) {
+		const char **names = malloc((size_t)k * sizeof *names);
+		const char *s0 = strrchr(g_q[0], '/');
+		size_t dl = s0 ? (size_t)(s0 - g_q[0]) + 1 : 0;
+
+		for (i = 0; names && i < k; i++) {
+			if (strncmp(g_q[i], g_q[0], dl) || strchr(g_q[i] + dl, '/')) break;
+			names[i] = g_q[i] + dl;
+		}
+		if (names && i == k) g_shared = ml_shared_prefix(names, k);
+		free(names);
+	}
 	muq_free(&g_order);
 	g_book = book;
 	g_speed = speed >= 0.5 && speed <= 2.0 ? speed : 1.0;
@@ -675,3 +694,4 @@ const char *musec_path(void)
 }
 
 bool musec_playing(void) { return g_now.state == MU_PLAYING; }
+size_t musec_shared(void) { return g_shared; }
