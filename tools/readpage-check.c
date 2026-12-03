@@ -26,9 +26,10 @@ static void text_of(epub_text *t, const char *const *paras, int n)
 	int i;
 
 	memset(t, 0, sizeof *t);
+	if (n < 0) n = 0;                    /* ChaOS: for GCC's sizes below */
 	for (i = 0; i < n; i++) len += strlen(paras[i]) + 1;
 	t->text = calloc(len + 1, 1);
-	t->paras = calloc((size_t)n, sizeof *t->paras);
+	t->paras = calloc(n > 0 ? (size_t)n : 1, sizeof *t->paras);
 	t->nparas = n;
 	len = 0;
 	for (i = 0; i < n; i++) {

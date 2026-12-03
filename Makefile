@@ -345,7 +345,7 @@ check-chaos-names: FORCE
 	      src/net.c src/atomic.c
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' -Isrc \
 	      -o $(CHAOS_NAMES)/hare-check $(CHAOS_NAMES)/hare-check.c src/hare.c src/httpd.c src/xfer.c \
-	      src/muselib.c src/release.c src/rajson.c src/net.c src/atomic.c
+	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c -lz
 	@./$(CHAOS_NAMES)/release-check
 	@./$(CHAOS_NAMES)/hare-check
 
@@ -660,11 +660,11 @@ build-native/musesink-check: tools/musesink-check.c src/muse/muse.c FORCE
 check-musec: build-native/musec-check
 	@./build-native/musec-check /tmp/musec-check-$$$$.sock
 
-build-native/musec-check: tools/musec-check.c src/musec.c src/musec.h src/muselib.c src/musequeue.c FORCE
+build-native/musec-check: tools/musec-check.c src/musec.c src/musec.h src/muselib.c src/epub.c src/musequeue.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      $$(pkg-config --cflags sdl2) '-DMUSE_SOCK=getenv("MUSEC_SOCK")' \
-	      -o $@ tools/musec-check.c src/musec.c src/muselib.c src/musequeue.c -lpthread
+	      -o $@ tools/musec-check.c src/musec.c src/muselib.c src/epub.c src/musequeue.c -lpthread -lz
 
 # Muse's decoder, src/muse/dec.c itself, through FFmpeg 6.1.1 (the Brick's;
 # Ubuntu 24.04's here and in CI): a song at its own level, no peak clipped,
