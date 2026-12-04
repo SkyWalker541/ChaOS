@@ -107,7 +107,11 @@ int gi_rows(menu_row *out, const game_info *gi, bool net);
 /* ---------- the in-game menu ---------------------------------------------- */
 
 typedef enum {
-	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
+	GM_CONTINUE, GM_SAVE, GM_LOAD,
+	/* ChaOS: shown only when there is something to undo this game, by the
+	 * state chords or the rows above (main.c leaves them out otherwise) */
+	GM_UNDO_LOAD, GM_UNDO_SAVE,
+	GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
 	GM_BUTTONS,
 	/* ChaOS: on a device with sticks (the Brick Pro), the left one as the
 	 * d-pad too, for the console */
@@ -148,12 +152,22 @@ typedef struct {
 	 * caller leaves the row out for the rest */
 	const char *disc;
 	const char *stick;    /* ChaOS: Left Stick as D-Pad, "On" or "Off" */
+	/* ChaOS: the current state slot, 1..GM_SLOTS, shown on Save and Load
+	 * (the slot MENU+R1 and MENU+L1 use); 0 shows none */
+	int         slot;
 } gm_ui;
 
 /* Where the Cheevos row's text lives; the caller owns it, because a row holds
  * a pointer rather than a copy. */
-typedef struct { char cheevos[24]; char shots[16]; char cheats[16]; } gm_bufs;
+typedef struct { char cheevos[24]; char shots[16]; char cheats[16]; char slot[16]; } gm_bufs;
 
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b);
+
+/* ChaOS: gm_rows' rows with those `hide` (indexed by gm_row) left out, in
+ * place; returns how many are left. Rows past GM_ROWS (the rule and the
+ * note) always stay. Each kept row carries its gm_row as its id, so the menu
+ * acts on what a row is, never where it landed. The one way rows are left
+ * out, for the menu and its screenshots alike. */
+int gm_drop_hidden(menu_row *rows, int n, const bool *hide);
 
 #endif

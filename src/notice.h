@@ -24,6 +24,11 @@
  * w*h BGRA rows. False if there is no font or the file cannot be written. */
 bool notice_render(const char *heading, const char *body, const char *path);
 
+/* ChaOS: the same with a picture at its left, from the BMP or PNG at `bmp`
+ * (a save slot's frame); none, or one that won't load, gives notice_render's */
+bool notice_render_pic(const char *heading, const char *body, const char *bmp,
+                       const char *path);
+
 /* ChaOS: the border's color, the menus' accent (0xRRGGBB). */
 void notice_set_accent(unsigned rgb);
 

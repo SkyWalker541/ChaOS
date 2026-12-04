@@ -2,6 +2,7 @@
 /* See notice.h for why the launcher draws this and Diatom shows it. */
 #include <SDL.h>
 #include <SDL_ttf.h>
+#include <SDL_image.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -94,7 +95,10 @@ static double step_cover(int x, int y, int x0, int y0, int w, int h, int c)
 	return 1.0;
 }
 
-bool notice_render(const char *heading, const char *body, const char *path)
+/* ChaOS: `pic`, when there is one, drawn at the panel's left, as tall as the
+ * two lines, its own shape kept - a save slot's frame beside what the note
+ * says about it */
+static bool render(const char *heading, const char *body, SDL_Surface *pic, const char *path)
 {
 	/* The NAME is the line worth reading, so it gets the larger face and the
 	 * brighter ink; "Achievement unlocked" is context and sits above it,
@@ -103,7 +107,7 @@ bool notice_render(const char *heading, const char *body, const char *path)
 	 * obvious the moment it was rendered and looked at, and invisible while
 	 * it was only being reasoned about. UI_F_LABEL is 48 and UI_F_MENU 43. */
 	TTF_Font *fh = ui_font(UI_F_MENU), *fb = ui_font(UI_F_LABEL);
-	int padx, pady, gap, w, h, x, y, corner, maxw;
+	int padx, pady, gap, w, h, x, y, corner, maxw, picw = 0, pich = 0, tx = 0;
 	char headfit[192], bodyfit[192];
 	uint8_t *px;
 	FILE *f;
@@ -157,6 +161,12 @@ bool notice_render(const char *heading, const char *body, const char *path)
 	w += padx * 2;
 	h = ui_font_line(UI_F_MENU) + gap + ui_font_line(UI_F_LABEL) + pady * 2
 	    + TTF_FontDescent(fb) / 3;
+	/* the picture: as tall as the panel's inside less a margin, as wide as
+	 * its shape makes it, and a gap as wide as the text's own padding */
+	pich = pic && pic->h > 0 ? h - bw * 2 - pady : 0;
+	picw = pich ? (int)((double)pich * pic->w / pic->h + 0.5) : 0;
+	if (picw > pich * 2) picw = pich * 2;
+	if (picw > 0) w += picw + padx - bw;
 	if (w > NOTICE_MAX_W) w = NOTICE_MAX_W;
 	if (h > NOTICE_MAX_H) h = NOTICE_MAX_H;
 	if (w <= 0 || h <= 0) return false;
@@ -191,10 +201,29 @@ bool notice_render(const char *heading, const char *body, const char *path)
 	 * line, so the shorter one sat against the left edge with a gap after it -
 	 * which reads as text that failed to fill rather than as a caption. It is
 	 * also what menu_draw does with a heading, so the two agree. */
+	if (picw > 0) {
+		/* nearest, as the game's own pixels are; opaque, inside the border */
+		SDL_Surface *sc = SDL_CreateRGBSurfaceWithFormat(0, picw, pich, 32,
+		                                                 SDL_PIXELFORMAT_ARGB8888);
+		int py0 = (h - pich) / 2, px0 = padx - padx / 3;
+
+		if (sc && SDL_BlitScaled(pic, NULL, sc, NULL) == 0) {
+			for (y = 0; y < pich && py0 + y < h; y++) {
+				const uint8_t *row = (const uint8_t *)sc->pixels + (size_t)y * sc->pitch;
+
+				for (x = 0; x < picw && px0 + x < w; x++)
+					blend(px + ((size_t)(py0 + y) * w + px0 + x) * 4,
+					      row[x * 4 + 0], row[x * 4 + 1], row[x * 4 + 2], 255);
+			}
+		}
+		if (sc) SDL_FreeSurface(sc);
+		tx = px0 + picw + padx / 3;
+	}
+	/* both lines centered in what the picture leaves */
 	draw_text(px, w, h, fh, heading,
-	          (w - ui_text_width(fh, heading)) / 2, pady, DIM);
+	          tx + (w - tx - ui_text_width(fh, heading)) / 2, pady, DIM);
 	draw_text(px, w, h, fb, body,
-	          (w - ui_text_width(fb, body)) / 2,
+	          tx + (w - tx - ui_text_width(fb, body)) / 2,
 	          pady + ui_font_line(UI_F_MENU) + gap, WHITE);
 
 	f = fopen(path, "wb");
@@ -211,4 +240,19 @@ bool notice_render(const char *heading, const char *body, const char *path)
 	fclose(f);
 	free(px);
 	return true;
+}
+
+bool notice_render(const char *heading, const char *body, const char *path)
+{
+	return render(heading, body, NULL, path);
+}
+
+bool notice_render_pic(const char *heading, const char *body, const char *bmp,
+                       const char *path)
+{
+	SDL_Surface *pic = bmp && *bmp ? IMG_Load(bmp) : NULL;
+	bool ok = render(heading, body, pic, path);
+
+	if (pic) SDL_FreeSurface(pic);
+	return ok;
 }

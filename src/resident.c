@@ -191,6 +191,9 @@ static pid_t diatom_pid(void)
 	return strstr(cmd, "diatom") ? (pid_t)v : -1;
 }
 
+/* ChaOS: READY's proto=, the protocol this Diatom speaks */
+static int d_proto;
+
 static char d_audio_dev[128];
 static bool d_audio_known;
 
@@ -234,6 +237,13 @@ static bool dconnect(void)
 
 	while ((l = dline(400))) {
 		if (strncmp(l, "READY", 5) == 0) {
+			/* ChaOS: which protocol, so a feature is offered only by a
+			 * Diatom that has it (Undo Load is 11) */
+			{
+				const char *pv = strstr(l, "proto=");
+
+				d_proto = pv ? atoi(pv + 6) : 0;
+			}
 			if (strstr(l, "state=running")) {
 				unsigned t0 = plat_now_ms();
 				fprintf(stderr, "diatom: had a game running; stopping it\n");
@@ -310,6 +320,13 @@ static void (*d_on_rewind)(void);
 void plat_resident_on_rewind(void (*fn)(void)) { d_on_rewind = fn; }
 void plat_resident_on_shot(void (*fn)(const char *path)) { d_on_shot = fn; }
 
+/* ChaOS: the state chords (HOTKEY) and the answers to SAVE, LOAD and
+ * UNDOLOAD, whether the chords or the menu sent them */
+static void (*d_on_hotkey)(const char *line);
+static void (*d_on_state)(const char *line);
+void plat_resident_on_hotkey(void (*fn)(const char *line)) { d_on_hotkey = fn; }
+void plat_resident_on_state(void (*fn)(const char *line)) { d_on_state = fn; }
+int plat_resident_proto(void) { return d_proto; }
 static void (*d_on_tick)(void);
 static bool (*d_battery_empty)(void);
 
@@ -909,6 +926,13 @@ static int diatom_wait(void)
 			else if (strncmp(l, "SPEED\tx=", 8) == 0) {
 				if (d_on_speed) d_on_speed(atoi(l + 8));
 			}
+			else if (strncmp(l, "HOTKEY\t", 7) == 0) {
+				if (d_on_hotkey) d_on_hotkey(l);
+			}
+			else if (strncmp(l, "SAVED\t", 6) == 0 || strncmp(l, "LOADED\t", 7) == 0 ||
+			         strcmp(l, "UNDONE") == 0) {
+				if (d_on_state) d_on_state(l);
+			}
 			/* Nobody has pressed anything for as long as the player asked.
 			 * Handled exactly as a power press: STOP the game, and the
 			 * launcher's existing after-the-game check powers the device
@@ -951,6 +975,12 @@ static int diatom_wait(void)
 			}
 			else if (strncmp(l, "ERROR", 5) == 0) {
 				fprintf(stderr, "diatom: %s\n", l);
+				/* ChaOS: a SAVE, LOAD or UNDOLOAD that failed, for the
+				 * chords' note and Undo Save */
+				if (d_got_running && d_on_state &&
+				    (strstr(l, "code=save_failed") || strstr(l, "code=state_rejected") ||
+				     strstr(l, "code=undo_failed")))
+					d_on_state(l);
 				/* Before RUNNING it means the game never started and the
 				 * display is still ours. After, it is a failed menu op the
 				 * menu already showed; the game is still going.

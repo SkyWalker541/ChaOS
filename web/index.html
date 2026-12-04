@@ -146,8 +146,11 @@
   <div class="panel" id="b-game" role="tabpanel" hidden>
     <table class="keys">
       <tr><td><kbd>MENU</kbd></td><td>The in-game menu, with Cheats, shaders, saves and more</td></tr>
-      <tr><td><kbd>MENU</kbd> + <kbd>R1</kbd></td><td>Fast forward: 2×, 3×, 4×, then normal</td></tr>
-      <tr><td><kbd>MENU</kbd> + <kbd>L1</kbd> (hold)</td><td>Rewind, when it's on for the console</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>R1</kbd></td><td>Save a state to the current slot</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>L1</kbd></td><td>Load the current slot</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>←</kbd> <kbd>→</kbd></td><td>Change the current slot</td></tr>
+      <tr><td><kbd>F2</kbd></td><td>Fast forward: 2×, 3×, 4×, then normal</td></tr>
+      <tr><td><kbd>F1</kbd> (hold)</td><td>Rewind, when it's on for the console</td></tr>
       <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot</td></tr>
       <tr><td><kbd>X</kbd> <kbd>Y</kbd></td><td>Turbo A and turbo B, on consoles with two face buttons</td></tr>
       <tr><td><kbd>L2</kbd> <kbd>R2</kbd></td><td>Turbo L and turbo R, on Game Boy Advance</td></tr>
@@ -187,9 +190,9 @@
       <ul>
         <li><b>Instant start.</b> The emulator is already running, so nothing loads between you and the game.</li>
         <li><b>Resume.</b> Quit from the menu or press power: the game is saved on the way out and continues from that moment next time.</li>
-        <li><b>Six save slots</b> per game, each with a picture of where you were, from <b>Save</b> and <b>Load</b> in the in-game menu.</li>
-        <li><b>Fast forward</b> with <kbd>MENU</kbd>+<kbd>R1</kbd>: 2×, 3×, 4×, then normal. Silent while fast; heavy SNES and GBA games top out around 2.5×.</li>
-        <li><b>Rewind</b> <span class="tag">ChaOS</span>: turn it on in a console's menu, then hold <kbd>MENU</kbd>+<kbd>L1</kbd> to step back through the last minutes. It costs a little speed, so it's off until you want it.</li>
+        <li><b>Six save slots</b> per game, each with a picture of where you were, from <b>Save</b> and <b>Load</b> in the in-game menu, or straight from the game <span class="tag">ChaOS</span>: <kbd>MENU</kbd>+<kbd>R1</kbd> saves, <kbd>MENU</kbd>+<kbd>L1</kbd> loads, <kbd>MENU</kbd>+<kbd>←</kbd>/<kbd>→</kbd> picks the slot. <b>Undo Load</b> and <b>Undo Save</b> in the menu take back the last one.</li>
+        <li><b>Fast forward</b> with <kbd>F2</kbd>: 2×, 3×, 4×, then normal. Silent while fast; heavy SNES and GBA games top out around 2.5×.</li>
+        <li><b>Rewind</b> <span class="tag">ChaOS</span>: turn it on in a console's menu, then hold <kbd>F1</kbd> to step back through the last minutes. It costs a little speed, so it's off until you want it.</li>
         <li><b>Button mapping</b> <span class="tag">ChaOS</span>: a console's <b>Controls</b> shows every button and lets you change it, for the console or just one game, with turbo on any button. <b>Turbo Speed</b>, at the foot of the list, sets how fast it presses: Slow (6 a second), Normal (10, as before), Fast (15) or Fastest (30), a little slower in a PAL game. Some games miss Fastest. Trebuchet's idea.</li>
         <li><b>Turbo</b>: <kbd>X</kbd> and <kbd>Y</kbd> are turbo A and B on the consoles with two face buttons; <kbd>L2</kbd>/<kbd>R2</kbd> are turbo L and R on Game Boy Advance.</li>
         <li><b>Screenshots</b> <span class="tag">ChaOS</span> with <kbd>MENU</kbd>+<kbd>X</kbd>, looked at full screen from <b>Screenshots</b> in the in-game menu. They're PNGs in <code>Screenshots/&lt;console&gt;/&lt;game&gt;/</code>.</li>
