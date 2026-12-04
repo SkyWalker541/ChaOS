@@ -9,12 +9,19 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-03.*
+*Updated 2026-12-03 (evening).*
 
 ## Released
 
-- **Next Pre-Release version: 2.8.4-test** (no number; each raises X.Y.Z:
-  CLAUDE.md, Versions).
+- **Next Pre-Release version: 2.8.5-test** (no number; each raises X.Y.Z:
+  CLAUDE.md, Versions). Its work is done on `wip/next-2.8.5` (below), not
+  drafted: the maintainer says when.
+- **2.8.4-test is a draft** (`testing`, c458db2, 2026-12-03): base TortOS
+  2.3.0 and Lore, wip/lore's tree whole (below), on the maintainer's word.
+  A full update by ChaOS Installer (its ChaOS-ota.txt says base
+  2.3.0+p2). make check, check-asan and check-pro-detect passed. Needs a
+  Brick, and a Brick Pro, before publishing (the list below). It replaces
+  2.8.3-test, which stays an unpublished draft.
 - **Pre-Release:** 2.8.0-test6 published. **2.8.3-test is a draft**
   (`testing`, 8b170d9, 2026-12-02; a full update), waiting for the
   maintainer's Brick test. On top of 2.8.2-test1 (draft; headphones work
@@ -126,13 +133,120 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+Ideas the maintainer means to come back to: bring these up when asked
+what else could go into ChaOS. Discussed 2026-12-03 unless dated.
+
 - **Update from the card:** install a downloaded release (a draft included)
   from the card, without wiping it.
+- **Muse: Shuffle All:** a play mode that shuffles every song in the
+  library, not one album; books stay out (Lore plays in order). Builds on
+  musequeue's shuffle, already a bag (each track once, then reshuffled):
+  the new part is a queue of the whole library handed to Muse (check its
+  memory and the protocol with a large library) and the play-mode row.
+  Check the reshuffle never starts on the track that just ended. Keep the
+  bag across power-off too: music's place (TortOS 86167cd, in 2.8.4-test)
+  brings back the song and position paused but shuffles the rest afresh.
+  A proposal the maintainer shared, "TortOS Muse: Persistent Music
+  Playback Resume", is otherwise what 86167cd does; its one other gap, a
+  saved position past the end of a file since made shorter, is untested.
+- **Muse: track order and names from tags:** within an album, disc number
+  then track number then file name; the title tag for the name shown;
+  optionally year to order an artist's albums, album artist so a
+  compilation stays one album. Folders still decide which album a song is
+  in (a bad tag can't scatter one). No renaming needed; no tags, file-name
+  order as now. Boot stays quick: names are read at boot as now, with
+  numbers remembered from before (the settings db, keyed by path, size and
+  date); new or changed files are read after boot while on the shelves or
+  in menus, never during a game, and Rescan Folder reads them too. An album
+  already playing isn't reordered under the player. src/tags.c (Lore's)
+  reads ID3 and MP4 tags: add TRCK/TPOS and trkn/disk; FLAC, Ogg and Opus
+  need a Vorbis-comment reader; WAV has none. About 1 ms a file on the
+  Brick (2026-11-16), so the read-after-boot matters for big libraries.
+  From a proposal the maintainer shared, "TortOS Muse: Metadata Track
+  Ordering + Shuffle All".
+- **Save import, rename-style first** (Aquilus: renaming is usually enough,
+  conversions risk corruption): a `<game>.sav` (or a PS1 `.mcr`) in Saves/
+  with no `.srm` of its own, a plausible size for its system, offered as a
+  prompt like the Game Boy wrong-folder one. Accepted: copied to
+  `<game>.srm`, the copy checked, then the original MOVED out of Saves/ to
+  a backup folder outside it (say ChaOS/Backups/Saves/): left beside the
+  `.srm` it goes stale, and Syncthing would carry it to a device that reads
+  `.sav`. Never over an existing `.srm` without asking and backing it up
+  there; never while its game runs or RomM sync writes. Backups outside
+  Saves/ because Syncthing shares all of Saves/ (RomM's own backups, in
+  Saves/.romm-backup, already go to every paired device: move those too)
+  and RomM reads `.srm` there. Conversions (GBA EEPROM byte order, GB clock
+  data, one PS1 save into a card) later, only with a tested converter. A
+  PS1 save in ChaOS is one 128 KB card, `Saves/<game>.srm`, nothing beside
+  it; Aquilus mentioned an `.ldci` for PS1, which neither ChaOS nor Diatom
+  uses: ask which system it comes from. The full proposal ("ChaOS
+  Universal Save Import & Migration") stays the long-term reference: never
+  match on extension alone, never overwrite, no import mid-game.
 
-## Base TortOS 2.3.0 and Lore: on work branches, not released
+- **Battery accuracy, audit first** (the maintainer's "Battery_Plan"):
+  measure before changing anything. Its first step, the log lines, is in
+  2.8.5-test's work; next, read them from Aquilus's card. Keep the 3310/3270 mV safety
+  thresholds. Start with one log line at power-off and one at boot giving
+  percent and mV (no names or IDs), so a card's log answers Aquilus's
+  question (2026-12-03: 63% to 55% in about 24 h off, 91% to 85% in the
+  hour after charging, same as stock): if the mV fell too, the Brick is
+  drawing power while off (about 10 mA, high for a real power-off: ChaOS
+  does run busybox `poweroff`); if the mV held and the percent moved, it
+  is the gauge re-estimating at boot. An optional Battery Info screen
+  after that. The load-compensated estimator ("Replace Kernel Battery
+  Percentage": OCV table, EMA, monotonic clamp) only if the audit shows
+  the kernel's figure is wrong, and kept in the launcher's memory (it is
+  resident during games), not a /tmp file; nothing extra runs in a game.
+- **Languages (i18n):** a language row, strings by key with English as the
+  fallback, translation files on the card, completeness shown per
+  language. Large: every menu string moves to keys, `make check-menus`
+  and the fit checks run per language (longer words overflow), and Chinese,
+  Japanese and Korean need a font with those glyphs (size on the card and
+  in memory). Regional date/number formats after. From
+  "ChaOS i18n Foundation". Borrow from Knulli (the maintainer recalls it
+  has the widest language coverage): Knulli is a Batocera fork, so its
+  menus' translations are Batocera's EmulationStation ones, gettext .po
+  files (batocera-emulationstation is MIT), kept up by Batocera's
+  translators. Use the same format (.po, the English text as the key) so
+  their translators and tools fit ours, and take their wording for shared
+  terms; check the licence of each file taken (the Batocera-specific
+  strings live in batocera.linux, under its own terms) and credit it. Then
+  list for the maintainer every string with no match: for each, the
+  maintainer gives a plain name to translate, or keeps it as a ChaOS
+  name left untranslated in every language (Muse, Lore).
+- **Dreamcast through Deadcast** (a standalone Flycast fork for the
+  tg5040, Vulkan to /dev/fb0): run like a port, the launcher handing off
+  and waiting, with its saves and VMUs in Saves/ and BIOS in Bios/, not
+  NextUI's .pak paths; its wrapper's performance governor restored after.
+  Check its Vulkan and libcurl needs against the ChaOS root, that it is
+  quiet in the background (no network during a game), its licence, and
+  how it plays on the Brick and the Pro before any row for it. From
+  "Integrating Deadcast into ChaOS".
+
+- **LED control** (2026-12-03, the maintainer's brief "ChaOS Native LED
+  Control Suite"): colours for the light bar, shoulder and F1/F2 LEDs, and
+  the Pro's stick rings: theme colour, box-art colour, brightness, and
+  sleep, charging and low-battery states, from NextUI's LED settings and
+  Eric's LED'oh!. What the code says (checked 2026-12-03): ChaOS writes no
+  LED today, only lists the light nodes at boot (`lights:` in the log).
+  The brief's `/sys/class/led_anim` (frame_hex, effect_enable) is TrimUI's
+  stock kernel's engine and isn't on plastron: TortOS d729ba2 found 69
+  plain channels in `/sys/class/leds` (sunxi-leds, all off until set) and
+  led_anim's opens failing. So it's built on those channels, and the
+  probe walks them, not led_anim's indices; on the Pro too, where the
+  stick rings' count and order are only a guess until probed. No
+  separate led_daemon: the launcher, resident during games, sets the
+  colours when something changes (a game starting, charging, low
+  battery) and nothing runs during a game; animation only where a kernel
+  trigger runs it without the CPU, else still colours. A "Lights" sub-menu
+  (rows by id). Off by default, so nothing changes for anyone who doesn't
+  turn it on. Same on the Brick and the Pro.
+
+## Base TortOS 2.3.0 and Lore: drafted as 2.8.4-test
 
 Both pushed, every GitHub check green, the committed launcher each
-branch's own build (brick-build.yml). Engineering log, 2026-12-03.
+branch's own build (brick-build.yml); wip/lore's tree is 2.8.4-test's.
+Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer), lifted with the Pro on the new base in 2.8.5-test's work (above).
 
 - **`wip/base-2.3.0`** (f51bae0, from wip/next 03e16f7): the card image on
   TortOS 2.3.0 (TORTOS_BASE, VERSION). A card says 2.3.0+p2, so a 2.2.0
@@ -145,11 +259,9 @@ branch's own build (brick-build.yml). Engineering log, 2026-12-03.
     ports or PICO-8 (sound.sh knows the headset and the mixer only).
   - The games partition's ChaOS name after rootswitch's early mount
     (tools/chaos-datapart.sh, check-datapart).
-  - Brick Pro: keeps ChaOS's 2.2.0-based kernel and tree; 2.3.0's usbrole
-    is left asleep there (chaos-usbrole), so no USB-C headphones on a Pro.
-    To give it them: rebuild ImagePro.lz4 and brickpro.dtb on plastron's
-    2.3.0 kernel (its patches 0046-0053, which clash in number with
-    ChaOS's 0046-0048 in dist/brick/plastron/source).
+  - Brick Pro (2.8.4-test): keeps ChaOS's 2.2.0-based kernel and tree;
+    2.3.0's usbrole is left asleep there (chaos-usbrole). Rebuilt on 2.3.0
+    in 2.8.5-test's work.
   - Not taken: f497fb9 (faster boot) doesn't apply to ChaOS.
 - **`wip/lore`** (a940682, on wip/base-2.3.0): TortOS 2.3.0's Lore, every
   upstream commit in order: Lore's own card and shelf (START opens it as
@@ -166,7 +278,7 @@ branch's own build (brick-build.yml). Engineering log, 2026-12-03.
   are fixed. Left, as upstream has it: a menu wake lost in the instant the
   Bluetooth loop goes back to sleep; off, the headset withdrawn within
   about a second, not at once.
-- **Needs a Brick before a Pre-Release:**
+- **Needs a Brick before 2.8.4-test is published:**
   - a TortOS card's first ChaOS boot (named ChaOS on a computer after);
     an update from 2.8.3-test and from Public 2.7.7 by ChaOS Installer,
     saves and settings kept;
@@ -178,13 +290,94 @@ branch's own build (brick-build.yml). Engineering log, 2026-12-03.
     (with a headset too), a read-along book playing and its words;
   - the four ports with sound (CLAUDE.md, Ports): ports' SDL and libraries
     are unchanged, but the base under them isn't.
-- **Next:** the maintainer's word on these branches, then a Pre-Release
-  (2.8.4-test: CHAOS_VERSION raised, launcher rebuilt, README and the
-  website's release list). Whether wip/next's own batch goes out first on
-  2.2.0 (as 2.8.3-test is) or together with the base is the maintainer's
-  call. Public 2.8.0 stays on base 2.2.0.
+- **Next:** the maintainer tests the 2.8.4-test draft and publishes it,
+  or says "publish 2.8.4-test". wip/next held nothing beyond 2.8.3-test;
+  new work starts from wip/lore. No Public release yet: Public 2.8.0 stays
+  staged on base 2.2.0.
 - On updated cards a stale ChaOS/bt-reconnect.sh is left (nothing runs
-  it); init.d/tortos only ever adds.
+  it); init.d/tortos only ever adds. Removed by the launcher from
+  2.8.5-test's work.
+
+## 2.8.5-test's work, on `wip/next-2.8.5` (2026-12-03): not drafted
+
+From wip/lore, the six items the maintainer approved, in order; commits
+3a6f2d7 to aee846e. GitHub's full suite passed on each push through
+feffdf8 (check aee846e's). Two separate reviews: one for items 1-5 (its
+findings fixed in feffdf8: a SIGPIPE the new wake could raise in the
+launcher, a loop that could pass every 3 s, text naming the old row), one
+for item 6 (below, nothing blocking). **Not drafted until the maintainer says**; the
+version is still wip/lore's (CHAOS_VERSION 2.8.0-test6 on this branch).
+
+1. **Old ChaOS/bt-reconnect.sh** removed by the launcher's once-a-version
+   cleanup (src/cleanup.c, cleanup_run takes the ChaOS folder): only a
+   plain file, never a folder or link. Nothing loads it by name (launcher,
+   launch.sh, image script, init, ChaOS Installer, Public 2.7.7; Diatom not
+   searched: the session couldn't attach chaos-diatom).
+2. **Pro patches renumbered** 0054-0056 after plastron 2.3.0's 0046-0053.
+3. **Bluetooth:** TortOS has nothing newer than 2.3.0 (a6c9a23). ChaOS's
+   bt_park (sd/brick/launch.sh; chaos-image.sh swaps it in over TortOS
+   2.3.0's, line for line) holds the pipe open read and write, then looks
+   for hci0, so a wake can't be lost; bt_loop_wake writes a line, opening
+   read-write so it can't SIGPIPE; at most one early return a minute.
+   Off: bt_sink_withdraw before the radio goes off. check-btloop (dash and
+   busybox ash), check-bt.
+4. **Battery log:** `battery: at boot, 63%, 3812 mV` and `at power off` /
+   `at restart` (power_off), ", charging" on the charger.
+5. **Neo Geo Pocket sorting** in the Game Boy sorter (gbsort pairs,
+   gc_ngp_color: mode byte 0x23, non-zero is color as Beetle NeoPop's mem.c
+   plays it, the three rom_hack overrides, SNK's licence required). The
+   shelf asks a family at a time; ROM Management's row is now **Mono and
+   Color Games** (PM_GBSORT); cards look once more after the update
+   (gbsort_pairs). Sample images sent in chat (native build). The
+   website's two Game Boy sort screenshots (img/gb-sort*.webp) show the
+   old screen: retake for the release.
+6. **Brick Pro on 2.3.0:** ImagePro.lz4 (plastron 2af44bf + 0054-0056,
+   Ubuntu gcc 10.5 in plastron's paths, lz4 -9), brickpro.dtb (2.3.0's
+   Brick tree + the Pro's changes: the old Pro tree plus ehci0/ohci0),
+   brick-pad.ko (in-tree), boot.scr (comment only), PLASTRON_REV **p3**:
+   2.8.4-test cards (2.3.0+p2), Bricks too, go through ChaOS Installer for
+   2.8.5-test, since only it writes the boot partition. Recipe proven:
+   the same build of 2.2.0 gives the committed 2.2.0 Pro kernel's every
+   byte but its build ID. A card image built from TortOS 2.3.0 as
+   release.yml does passed every guard. usbrole now runs on a Pro
+   (chaos-usbrole kept as the guard for an older kernel).
+   Separate review of item 6: nothing blocking; a Brick boots byte for
+   byte what it did, the Pro kernel's config and exports are 2.3.0's, and
+   no card can end with a boot partition and root of different releases.
+   Its points: the Pro's USB-C host side (5 V, Type-C, extcon) is untried
+   on a Pro, and "usbrole's every-10-s restart is gone" rests on the Pro's
+   AXP2202 driver registering its USB-HOST cable as the Brick's does; both
+   are now steps in docs/brick-pro-test-plan.md (section 6).
+   **The Pro and the Brick, what still differs** (the goal: the Pro does
+   everything the Brick does):
+   - USB-C headphones and the 2.3.0 kernel on a Pro: done in software,
+     untried on a Pro. The Pro's USB-C wiring is the Brick's by its tree
+     (made from TrimUI's Pro firmware compared whole; only panel timings,
+     backlight pin and TWI3 differed): confirm with an adapter.
+   - L3/R3 in ports: unmapped until the Pad Test gives their SDL numbers
+     (docs/brick-pro-test-plan.md 4.3, src/portsticks.h).
+   - Low-battery points (3310/3270 mV) were measured on a Brick; the
+     Pro's battery may differ: a drain to the cut on a Pro to confirm.
+   - Sleep, Wi-Fi, Bluetooth, sound on a Pro on this kernel: untried.
+   - Diatom on a Pro: not reviewed this session (repository not attached).
+   - Extras the Brick has none of (Calibrate Sticks, the left stick as
+     d-pad) are the Pro's own and stay.
+
+**Needs hardware before 2.8.5-test is published** (with 2.8.4-test's list
+above, which it carries): a Brick Pro booting it (panel, buttons, sticks,
+no kernel line every 10 s, sleep, Wi-Fi, Bluetooth, sound, a game, a port,
+a USB-C adapter: Muse and a game, volume, pulled mid-game); a Brick
+booting as before; an update from 2.8.4-test and 2.8.3-test by ChaOS
+Installer (BASE 2.3.0+p3 after), saves and settings kept, and
+ChaOS/bt-reconnect.sh gone after its first boot; Bluetooth off and on
+quickly from the menu (the headset comes back); the Neo Geo Pocket
+prompt with real cartridges (a mono .ngc in the Color folder, a color
+.ngp in the mono one); the battery lines in chaos.log after a power off
+and a boot.
+
+**Engineering log:** this session couldn't reach it (the maintainer's
+computer linked, but the ~/ChaOS folder not granted to the session). The
+report for 2.8.5-test's work, in chat on 2026-12-03, is to be added to it.
 
 ## For a new session
 
@@ -195,9 +388,15 @@ branch's own build (brick-build.yml). Engineering log, 2026-12-03.
   card when it is mounted.
 - Work in progress is on GitHub, not only in a container: `wip/next` (the
   next Pre-Release's work), `wip/base-2.3.0` and `wip/lore` (above) and
-  `wip/pub-2.8.0` (Public 2.8.0, staged). Start from those branches, never
-  from a local copy that may be stale. STATE.md is the same on wip/next and
-  wip/lore.
+  `wip/pub-2.8.0` (Public 2.8.0, staged), and `wip/next-2.8.5` (2.8.5-test's
+  work, on wip/lore). Start from those branches, never from a local copy
+  that may be stale. The newest STATE.md is wip/next-2.8.5's.
+- The Brick Pro's kernel: `scripts/build-brick-kernel.sh`'s way (plastron),
+  in its paths (/work/brick-kernel), with Ubuntu's gcc-10-aarch64-linux-gnu
+  (10.5; Debian's 10.2.1 is out of reach from a cloud session), then
+  ChaOS's patches from dist/brick/plastron/source; lz4 -9 --no-frame-crc.
+  The kernel tarball downloads from plastron's release
+  brick-linux-4.9.191-base.
 - TortOS upstream is ericreinsmidt/TortOS (git remote `upstream`; its
   release images download from github.com without the API). A base image's
   root and boot files: tools/chaos-image.sh's own GPT reading, unsquashfs
