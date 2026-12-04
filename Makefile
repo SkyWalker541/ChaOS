@@ -787,6 +787,9 @@ build-native/hwtest-check: tools/hwtest-check.c src/hwtest.h FORCE
 # ChaOS: Bluetooth's reconnect loop as the card has it (the script says why)
 check-btloop: FORCE
 	@sh tools/btloop-check.sh $(CURDIR)/build-native/btloop
+	@# and in the card's shell, busybox ash, where there is one (checks.yml installs it)
+	@if command -v busybox > /dev/null; then SH="busybox sh" sh tools/btloop-check.sh $(CURDIR)/build-native/btloop-ash; \
+	 else echo "btloop-check: no busybox here, run in sh only"; fi
 
 check-datapart: FORCE
 	@sh tools/datapart-check.sh $(CURDIR)/build-native/datapart

@@ -3762,9 +3762,6 @@ static void draw_chaos_mark(SDL_Renderer *r, float out, Uint8 alpha, float k,
 	}
 }
 
-/* Whether a reading off the charger is at or below a point: by voltage where
- * the device has one, by the gauge's level where it doesn't or where the
- * voltage can't be read. The voltage it went by is left in *mv, 0 if none. */
 /* ChaOS: the battery as the gauge gives it, percent and mV, at boot and at
  * power off, the first step of the battery audit (STATE.md). A card's log then
  * tells a Brick drawing power while off (the mV falls between a power off and
@@ -3782,6 +3779,9 @@ static void battery_log(const char *when)
 	fprintf(stderr, "battery: %s, %s, %s%s\n", when, p, m, charging ? ", charging" : "");
 }
 
+/* Whether a reading off the charger is at or below a point: by voltage where
+ * the device has one, by the gauge's level where it doesn't or where the
+ * voltage can't be read. The voltage it went by is left in *mv, 0 if none. */
 static bool battery_at_or_below(int pct, int pct_point, int mv_point, int *mv)
 {
 	*mv = 0;
@@ -20319,6 +20319,7 @@ static void gbs_screen(app *a)
 	c.n = gbs_scan(P_ROMS, cache, mv, GBS_MAX);
 	if (c.n < 0) c.n = 0;
 	db_set_int(db_dev(), "gbsort_last", (int)time(NULL));
+	db_set_int(db_dev(), "gbsort_pairs", GBS_PAIRS_LOOKED);
 	st.accent = MENU_ACCENT;
 	st.fixed_w = menu_std_width(a);
 	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */

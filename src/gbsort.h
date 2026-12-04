@@ -23,7 +23,7 @@
  * What's found is the player's to move or not: ChaOS asks once, in the
  * background after the update that brings this, after ChaOS Transfer sends
  * anything and once a week, and again whenever MENU >
- * ROM Management > Sort Mono and Color Games is chosen.
+ * ROM Management > Mono and Color Games is chosen.
  *
  * A move takes the game's things with it. The files are here (gbs_move_files):
  * the ROM, its box art (Roms/<folder>/.media/<name>.*), its states and their

@@ -130,7 +130,7 @@ void bt_down(void);
  * sound to go to. A line written to the pipe wakes it (ChaOS: bt_park holds
  * the pipe open, read and write, so the open alone no longer does); no
  * process is started. With the loop already running there is nobody on the
- * pipe and this does nothing. Never waits. */
+ * pipe and the line is dropped. Never waits, never raises SIGPIPE. */
 void bt_loop_wake(void);
 
 /* ChaOS: Bluetooth being turned off: the headset is no longer where the sound

@@ -47,7 +47,7 @@ int main(void)
 	n = cleanup_run(root, ud, roms, "9.9.9-test");
 	CHECK(n == 8, "eight things removed (%d)", n);
 	/* 2.8.4-test left ChaOS/bt-reconnect.sh on updated cards: nothing has run
-	 * it since launch.sh took TortOS's own loop (2.8.5-test) */
+	 * it since launch.sh took TortOS's own loop (2.8.4-test) */
 	CHECK(!here(d, "chaos/bt-reconnect.sh"), "ChaOS's old Bluetooth loop");
 	CHECK(!here(d, "ud/ports/ports.json") && !here(d, "ud/ports/installed"), "the old screens' catalog and lists");
 	CHECK(!here(d, "ud/ports/python.new") && !here(d, "ud/ports/lib/libudev.so.1"), "a cut-short unpack, the test libudev");
