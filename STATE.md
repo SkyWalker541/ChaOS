@@ -298,6 +298,56 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
   it); init.d/tortos only ever adds. Removed by the launcher from
   2.8.5-test's work.
 
+## Approved next (the maintainer, 2026-12-04): save and load state hotkeys, then draft 2.8.5-test
+
+In a new chat, in this order: implement the hotkeys below on top of
+`wip/next-2.8.5` (and chaos-diatom), with every check, review and report
+CLAUDE.md asks for; then put them in 2.8.5-test with the six items below
+and **release 2.8.5-test as a draft** (raise CHAOS_VERSION, rebuild the
+launcher, README and web/index.html's release list, the two
+img/gb-sort*.webp screenshots retaken, release notes in the commit body).
+The maintainer approved the draft; **publishing** it still waits for them.
+Diatom's version is raised and its Brick build copied into
+dist/brick/diatom as its CLAUDE.md says.
+
+The design, as settled in chat (looked at against RetroArch, RetroPie,
+Onion, Batocera, Knulli):
+- **MENU+R1 saves, MENU+L1 loads** in a game, to and from **one current
+  slot**: the same slot the in-game menu shows, so the two always agree.
+  Free today: Diatom gives L1 and R1 to the game since rewind and fast
+  forward moved to F1 and F2. The chords make MENU a chord (letting go
+  opens nothing) and hide L1/R1 from the game while MENU is down, as
+  MENU+X and MENU+SELECT do (Diatom's chord_hold).
+- **MENU+Left / MENU+Right** change the current slot, wrapping at the ends
+  (MENU+Up/Down left free).
+- **A short note in a corner**, drawn over the game for a second or two,
+  costing no frame time, the game running under it: on a slot change
+  "Slot 3 · 2 h ago" or "Slot 4 · empty" with the slot's own preview where
+  it has one; "Saved to slot 3", "Loaded slot 3"; on a console that can't
+  save states (PICO-8) the chords do nothing and the note says so.
+- **Undo Load** and **Undo Save** in the in-game menu, beside Save and
+  Load, shown only when there is something to undo this session (by
+  hotkey or menu). Undo Load: back to just before the load, kept in
+  memory (rewind's ring shows it's cheap); pressed again it flips back.
+  Undo Save: the state file the save overwrote in that slot, put back.
+  No hotkey for undo: a stray press is what it guards against. The
+  "Loaded" note may say "Undo in the menu". These rows show only
+  sometimes: added by id, never position, and checked in every state
+  (neither, one, both) by pressing each row.
+- **Slots stay the launcher's**: Diatom takes state paths, not numbers.
+  Diatom says which chord was pressed; the launcher answers with the
+  slot's path, preview and age. A protocol change: both sides, and
+  Diatom's test/proto.py and test/stateplane.py.
+- **To check first:** whether loading a state rewrites the game's own save
+  (.srm) in Diatom; a stray MENU+L1 then an in-game save could lose real
+  progress (RetroArch has "Don't overwrite SaveRAM on loading save state").
+  Decide with the maintainer if it does.
+- The controls page (src/controls.c cc_shortcuts) gains the rows and must
+  fit on both devices; the guide's stale "MENU+R1 fast forward" lines
+  (docs/guide.md 85, 335) are fixed with it; the website's controls too.
+- Hardware: on a Brick and a Brick Pro, save, load, slot change, undo
+  both ways, a console without states, during fast forward and rewind.
+
 ## 2.8.5-test's work, on `wip/next-2.8.5` (2026-12-03): not drafted
 
 From wip/lore, the six items the maintainer approved, in order; commits
