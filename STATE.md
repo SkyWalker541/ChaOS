@@ -286,6 +286,41 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held (the maintainer).
 - On updated cards a stale ChaOS/bt-reconnect.sh is left (nothing runs
   it); init.d/tortos only ever adds.
 
+## Approved next: 2.8.5-test (the maintainer, 2026-12-03)
+
+One new chat, from `wip/lore` (2.8.4-test's work) on a new `wip/next-2.8.5`.
+Hardware testing stays with the maintainer; say plainly what wasn't tried.
+
+1. **Stale ChaOS/bt-reconnect.sh on updated cards:** removed on update
+   (nothing runs it since 2.8.4-test). Update path: full review, a
+   separate reviewer, fresh install and update from 2.8.3-test and
+   2.8.4-test. Check nothing loads it by name first (CLAUDE.md, Clean up).
+2. **Pro patch numbers:** ChaOS's Pro patches 0046-0048 in
+   dist/brick/plastron/source clash with plastron 2.3.0's 0046-0053:
+   renumber ours after upstream's (needed by item 5 anyway).
+3. **Bluetooth wake race and the 1 s off delay:** check Eric's newest
+   TortOS for a fix to take before writing one.
+4. **Battery log lines:** percent and mV at power-off and at boot (no
+   names or IDs). The audit's first step (Proposed: Battery accuracy):
+   answers Aquilus's "is it really off?" from a card's log.
+5. **Neo Geo Pocket wrong-folder sorting:** extend the Game Boy prompt
+   (Proposed: Neo Geo Pocket). Every row tested by what it is (CLAUDE.md:
+   a row always does what it says); a check with a mono, a color and each
+   of the three NeoPop overrides.
+6. **Brick Pro on the 2.3.0 base:** rebuild ImagePro.lz4 and brickpro.dtb
+   on plastron 2.3.0's kernel with ChaOS's Pro patches on top (Pro
+   Detect, M1/M2 as F1/F2, the left stick). Boot: every path, a separate
+   reviewer, `make check-pro-detect`, the Brick's boot unchanged.
+   **USB-C headphones on the Pro stay held:** keep chaos-usbrole asleep
+   on a Pro unless the maintainer lifts the hold, even though the new
+   kernel could run it. Needs the maintainer's Brick Pro (and a Brick) to
+   be called working: boot, buttons, sticks, sleep, Wi-Fi, Bluetooth,
+   sound, a game and a port.
+
+Then `make check` (GitHub runs the full suite on the wip branch), the
+report and engineering-log entry, sample images of the Neo Geo prompt,
+and 2.8.5-test drafted only when the maintainer says to push it.
+
 ## For a new session
 
 - Attach all three repositories (chaos, chaos-diatom, chaos-installer)
