@@ -132,8 +132,50 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+Ideas the maintainer means to come back to: bring these up when asked
+what else could go into ChaOS. Discussed 2026-12-03 unless dated.
+
 - **Update from the card:** install a downloaded release (a draft included)
   from the card, without wiping it.
+- **Muse: Shuffle All:** a play mode that shuffles every song in the
+  library, not one album; books stay out (Lore plays in order). Builds on
+  musequeue's shuffle, already a bag (each track once, then reshuffled):
+  the new part is a queue of the whole library handed to Muse (check its
+  memory and the protocol with a large library) and the play-mode row.
+  Check the reshuffle never starts on the track that just ended.
+- **Muse: track order and names from tags:** within an album, disc number
+  then track number then file name; the title tag for the name shown;
+  optionally year to order an artist's albums, album artist so a
+  compilation stays one album. Folders still decide which album a song is
+  in (a bad tag can't scatter one). No renaming needed; no tags, file-name
+  order as now. Boot stays quick: names are read at boot as now, with
+  numbers remembered from before (the settings db, keyed by path, size and
+  date); new or changed files are read after boot while on the shelves or
+  in menus, never during a game, and Rescan Folder reads them too. An album
+  already playing isn't reordered under the player. src/tags.c (Lore's)
+  reads ID3 and MP4 tags: add TRCK/TPOS and trkn/disk; FLAC, Ogg and Opus
+  need a Vorbis-comment reader; WAV has none. About 1 ms a file on the
+  Brick (2026-11-16), so the read-after-boot matters for big libraries.
+  From a proposal the maintainer shared, "TortOS Muse: Metadata Track
+  Ordering + Shuffle All".
+- **Save import, rename-style first** (Aquilus: renaming is usually enough,
+  conversions risk corruption): a `<game>.sav` (or a PS1 `.mcr`) in Saves/
+  with no `.srm` of its own, a plausible size for its system, offered as a
+  prompt like the Game Boy wrong-folder one. Accepted: copied to
+  `<game>.srm`, the copy checked, then the original MOVED out of Saves/ to
+  a backup folder outside it (say ChaOS/Backups/Saves/): left beside the
+  `.srm` it goes stale, and Syncthing would carry it to a device that reads
+  `.sav`. Never over an existing `.srm` without asking and backing it up
+  there; never while its game runs or RomM sync writes. Backups outside
+  Saves/ because Syncthing shares all of Saves/ (RomM's own backups, in
+  Saves/.romm-backup, already go to every paired device: move those too)
+  and RomM reads `.srm` there. Conversions (GBA EEPROM byte order, GB clock
+  data, one PS1 save into a card) later, only with a tested converter. A
+  PS1 save in ChaOS is one 128 KB card, `Saves/<game>.srm`, nothing beside
+  it; Aquilus mentioned an `.ldci` for PS1, which neither ChaOS nor Diatom
+  uses: ask which system it comes from. The full proposal ("ChaOS
+  Universal Save Import & Migration") stays the long-term reference: never
+  match on extension alone, never overwrite, no import mid-game.
 
 ## Base TortOS 2.3.0 and Lore: drafted as 2.8.4-test
 
