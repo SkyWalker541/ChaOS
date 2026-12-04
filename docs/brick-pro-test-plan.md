@@ -110,6 +110,24 @@ For each console you play (at least NES, SNES, GBA, Genesis, PlayStation):
 - Wi-Fi, ChaOS Transfer, Download logs, an update over Wi-Fi.
 - Battery: the percentage moves sensibly; charging shows.
 
+## 6. USB-C on the 2.3.0 kernel (2.8.5-test on)
+
+The Pro now has the Brick's USB-C host side (the AXP2202's 5 V out, its
+Type-C interrupts, usbrole). Its wiring is the Brick's by its tree, not yet
+by a Pro:
+
+- No usbrole loop: `dmesg | grep usbrole` a few minutes after boot shows no
+  line repeating every 10 s (one at boot is fine).
+- A USB-C headphone adapter: Muse and a game play through it, the volume
+  keys and mute reach it, pulled mid-game the sound goes back to the
+  speaker; in at power-on, it plays once the shelf is up.
+- A charger in the port: it charges, and the 5 V stays off (no adapter
+  sound card in `cat /proc/asound/cards`).
+- A computer's cable after an adapter was in: ChaOS Transfer over the cable
+  works without a restart.
+- Sleep and power-off with the adapter in: it wakes and powers off as
+  without one.
+
 ## Reporting
 
 Send the logs from ChaOS Transfer after each section, saying which section.

@@ -9,12 +9,13 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-03.*
+*Updated 2026-12-03 (evening).*
 
 ## Released
 
 - **Next Pre-Release version: 2.8.5-test** (no number; each raises X.Y.Z:
-  CLAUDE.md, Versions).
+  CLAUDE.md, Versions). Its work is done on `wip/next-2.8.5` (below), not
+  drafted: the maintainer says when.
 - **2.8.4-test is a draft** (`testing`, c458db2, 2026-12-03): base TortOS
   2.3.0 and Lore, wip/lore's tree whole (below), on the maintainer's word.
   A full update by ChaOS Installer (its ChaOS-ota.txt says base
@@ -182,16 +183,9 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   Universal Save Import & Migration") stays the long-term reference: never
   match on extension alone, never overwrite, no import mid-game.
 
-- **Neo Geo Pocket wrong-folder sorting:** not in ChaOS yet (checked
-  2026-12-03): only Game Boy and Game Boy Color have the wrong-folder
-  prompt (`GBS_GB`/`GBS_GBC` in src/main.c). Extend that same prompt, not a
-  second sorter: the header's mode byte (0x23: 0x00 mono, 0x10 color),
-  with Beetle NeoPop's three overrides (Neo-Neo, cat 0 sub 16, is color;
-  Cool Cool Jam, 0x1234/0xA1, is color; Dokodemo Mahjong, 51/33, is mono).
-  Zipped games are read inside the zip or left alone. From the proposal
-  "Unified ROM Sorting System".
 - **Battery accuracy, audit first** (the maintainer's "Battery_Plan"):
-  measure before changing anything. Keep the 3310/3270 mV safety
+  measure before changing anything. Its first step, the log lines, is in
+  2.8.5-test's work; next, read them from Aquilus's card. Keep the 3310/3270 mV safety
   thresholds. Start with one log line at power-off and one at boot giving
   percent and mV (no names or IDs), so a card's log answers Aquilus's
   question (2026-12-03: 63% to 55% in about 24 h off, 91% to 85% in the
@@ -252,7 +246,7 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
 
 Both pushed, every GitHub check green, the committed launcher each
 branch's own build (brick-build.yml); wip/lore's tree is 2.8.4-test's.
-Engineering log, 2026-12-03. Brick Pro USB-C: held (the maintainer), lifted for 2.8.5-test with the Pro on the new base (below).
+Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer), lifted with the Pro on the new base in 2.8.5-test's work (above).
 
 - **`wip/base-2.3.0`** (f51bae0, from wip/next 03e16f7): the card image on
   TortOS 2.3.0 (TORTOS_BASE, VERSION). A card says 2.3.0+p2, so a 2.2.0
@@ -265,11 +259,9 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held (the maintainer), lifted for 
     ports or PICO-8 (sound.sh knows the headset and the mixer only).
   - The games partition's ChaOS name after rootswitch's early mount
     (tools/chaos-datapart.sh, check-datapart).
-  - Brick Pro: keeps ChaOS's 2.2.0-based kernel and tree; 2.3.0's usbrole
-    is left asleep there (chaos-usbrole), so no USB-C headphones on a Pro.
-    To give it them: rebuild ImagePro.lz4 and brickpro.dtb on plastron's
-    2.3.0 kernel (its patches 0046-0053, which clash in number with
-    ChaOS's 0046-0048 in dist/brick/plastron/source).
+  - Brick Pro (2.8.4-test): keeps ChaOS's 2.2.0-based kernel and tree;
+    2.3.0's usbrole is left asleep there (chaos-usbrole). Rebuilt on 2.3.0
+    in 2.8.5-test's work.
   - Not taken: f497fb9 (faster boot) doesn't apply to ChaOS.
 - **`wip/lore`** (a940682, on wip/base-2.3.0): TortOS 2.3.0's Lore, every
   upstream commit in order: Lore's own card and shelf (START opens it as
@@ -303,48 +295,89 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held (the maintainer), lifted for 
   new work starts from wip/lore. No Public release yet: Public 2.8.0 stays
   staged on base 2.2.0.
 - On updated cards a stale ChaOS/bt-reconnect.sh is left (nothing runs
-  it); init.d/tortos only ever adds.
+  it); init.d/tortos only ever adds. Removed by the launcher from
+  2.8.5-test's work.
 
-## Approved next: 2.8.5-test (the maintainer, 2026-12-03)
+## 2.8.5-test's work, on `wip/next-2.8.5` (2026-12-03): not drafted
 
-One new chat, from `wip/lore` (2.8.4-test's work) on a new `wip/next-2.8.5`.
-Hardware testing stays with the maintainer; say plainly what wasn't tried.
+From wip/lore, the six items the maintainer approved, in order; commits
+3a6f2d7 to aee846e. GitHub's full suite passed on each push through
+feffdf8 (check aee846e's). Two separate reviews: one for items 1-5 (its
+findings fixed in feffdf8: a SIGPIPE the new wake could raise in the
+launcher, a loop that could pass every 3 s, text naming the old row), one
+for item 6 (below, nothing blocking). **Not drafted until the maintainer says**; the
+version is still wip/lore's (CHAOS_VERSION 2.8.0-test6 on this branch).
 
-1. **Stale ChaOS/bt-reconnect.sh on updated cards:** removed on update
-   (nothing runs it since 2.8.4-test). Update path: full review, a
-   separate reviewer, fresh install and update from 2.8.3-test and
-   2.8.4-test. Check nothing loads it by name first (CLAUDE.md, Clean up).
-2. **Pro patch numbers:** ChaOS's Pro patches 0046-0048 in
-   dist/brick/plastron/source clash with plastron 2.3.0's 0046-0053:
-   renumber ours after upstream's (needed by item 5 anyway).
-3. **Bluetooth wake race and the 1 s off delay:** check Eric's newest
-   TortOS for a fix to take before writing one.
-4. **Battery log lines:** percent and mV at power-off and at boot (no
-   names or IDs). The audit's first step (Proposed: Battery accuracy):
-   answers Aquilus's "is it really off?" from a card's log.
-5. **Neo Geo Pocket wrong-folder sorting:** extend the Game Boy prompt
-   (Proposed: Neo Geo Pocket). Every row tested by what it is (CLAUDE.md:
-   a row always does what it says); a check with a mono, a color and each
-   of the three NeoPop overrides.
-6. **Brick Pro on the 2.3.0 base:** rebuild ImagePro.lz4 and brickpro.dtb
-   on plastron 2.3.0's kernel with ChaOS's Pro patches on top (Pro
-   Detect, M1/M2 as F1/F2, the left stick). Boot: every path, a separate
-   reviewer, `make check-pro-detect`, the Brick's boot unchanged.
-   **Goal (the maintainer, 2026-12-03): the Pro does everything the
-   Brick does, 100%.** The USB-C hold is lifted with this: on the rebuilt
-   kernel usbrole finds the Pro's host controller and runs as on the
-   Brick (USB-C headphones), which also ends its every-10-s restart on a
-   Pro (2.8.4-test's chaos-usbrole sleep). Check the Pro's USB-C is wired
-   like the Brick's in its tree before relying on that; keep
-   chaos-usbrole as the guard for a kernel without the controller. List
-   every other way the Pro still differs from the Brick and close each,
-   or tell the maintainer why it can't be. Needs the maintainer's Brick Pro (and a Brick) to
-   be called working: boot, buttons, sticks, sleep, Wi-Fi, Bluetooth,
-   sound, a game and a port.
+1. **Old ChaOS/bt-reconnect.sh** removed by the launcher's once-a-version
+   cleanup (src/cleanup.c, cleanup_run takes the ChaOS folder): only a
+   plain file, never a folder or link. Nothing loads it by name (launcher,
+   launch.sh, image script, init, ChaOS Installer, Public 2.7.7; Diatom not
+   searched: the session couldn't attach chaos-diatom).
+2. **Pro patches renumbered** 0054-0056 after plastron 2.3.0's 0046-0053.
+3. **Bluetooth:** TortOS has nothing newer than 2.3.0 (a6c9a23). ChaOS's
+   bt_park (sd/brick/launch.sh; chaos-image.sh swaps it in over TortOS
+   2.3.0's, line for line) holds the pipe open read and write, then looks
+   for hci0, so a wake can't be lost; bt_loop_wake writes a line, opening
+   read-write so it can't SIGPIPE; at most one early return a minute.
+   Off: bt_sink_withdraw before the radio goes off. check-btloop (dash and
+   busybox ash), check-bt.
+4. **Battery log:** `battery: at boot, 63%, 3812 mV` and `at power off` /
+   `at restart` (power_off), ", charging" on the charger.
+5. **Neo Geo Pocket sorting** in the Game Boy sorter (gbsort pairs,
+   gc_ngp_color: mode byte 0x23, non-zero is color as Beetle NeoPop's mem.c
+   plays it, the three rom_hack overrides, SNK's licence required). The
+   shelf asks a family at a time; ROM Management's row is now **Mono and
+   Color Games** (PM_GBSORT); cards look once more after the update
+   (gbsort_pairs). Sample images sent in chat (native build). The
+   website's two Game Boy sort screenshots (img/gb-sort*.webp) show the
+   old screen: retake for the release.
+6. **Brick Pro on 2.3.0:** ImagePro.lz4 (plastron 2af44bf + 0054-0056,
+   Ubuntu gcc 10.5 in plastron's paths, lz4 -9), brickpro.dtb (2.3.0's
+   Brick tree + the Pro's changes: the old Pro tree plus ehci0/ohci0),
+   brick-pad.ko (in-tree), boot.scr (comment only), PLASTRON_REV **p3**:
+   2.8.4-test cards (2.3.0+p2), Bricks too, go through ChaOS Installer for
+   2.8.5-test, since only it writes the boot partition. Recipe proven:
+   the same build of 2.2.0 gives the committed 2.2.0 Pro kernel's every
+   byte but its build ID. A card image built from TortOS 2.3.0 as
+   release.yml does passed every guard. usbrole now runs on a Pro
+   (chaos-usbrole kept as the guard for an older kernel).
+   Separate review of item 6: nothing blocking; a Brick boots byte for
+   byte what it did, the Pro kernel's config and exports are 2.3.0's, and
+   no card can end with a boot partition and root of different releases.
+   Its points: the Pro's USB-C host side (5 V, Type-C, extcon) is untried
+   on a Pro, and "usbrole's every-10-s restart is gone" rests on the Pro's
+   AXP2202 driver registering its USB-HOST cable as the Brick's does; both
+   are now steps in docs/brick-pro-test-plan.md (section 6).
+   **The Pro and the Brick, what still differs** (the goal: the Pro does
+   everything the Brick does):
+   - USB-C headphones and the 2.3.0 kernel on a Pro: done in software,
+     untried on a Pro. The Pro's USB-C wiring is the Brick's by its tree
+     (made from TrimUI's Pro firmware compared whole; only panel timings,
+     backlight pin and TWI3 differed): confirm with an adapter.
+   - L3/R3 in ports: unmapped until the Pad Test gives their SDL numbers
+     (docs/brick-pro-test-plan.md 4.3, src/portsticks.h).
+   - Low-battery points (3310/3270 mV) were measured on a Brick; the
+     Pro's battery may differ: a drain to the cut on a Pro to confirm.
+   - Sleep, Wi-Fi, Bluetooth, sound on a Pro on this kernel: untried.
+   - Diatom on a Pro: not reviewed this session (repository not attached).
+   - Extras the Brick has none of (Calibrate Sticks, the left stick as
+     d-pad) are the Pro's own and stay.
 
-Then `make check` (GitHub runs the full suite on the wip branch), the
-report and engineering-log entry, sample images of the Neo Geo prompt,
-and 2.8.5-test drafted only when the maintainer says to push it.
+**Needs hardware before 2.8.5-test is published** (with 2.8.4-test's list
+above, which it carries): a Brick Pro booting it (panel, buttons, sticks,
+no kernel line every 10 s, sleep, Wi-Fi, Bluetooth, sound, a game, a port,
+a USB-C adapter: Muse and a game, volume, pulled mid-game); a Brick
+booting as before; an update from 2.8.4-test and 2.8.3-test by ChaOS
+Installer (BASE 2.3.0+p3 after), saves and settings kept, and
+ChaOS/bt-reconnect.sh gone after its first boot; Bluetooth off and on
+quickly from the menu (the headset comes back); the Neo Geo Pocket
+prompt with real cartridges (a mono .ngc in the Color folder, a color
+.ngp in the mono one); the battery lines in chaos.log after a power off
+and a boot.
+
+**Engineering log:** this session couldn't reach it (the maintainer's
+computer linked, but the ~/ChaOS folder not granted to the session). The
+report for 2.8.5-test's work, in chat on 2026-12-03, is to be added to it.
 
 ## For a new session
 
@@ -355,9 +388,15 @@ and 2.8.5-test drafted only when the maintainer says to push it.
   card when it is mounted.
 - Work in progress is on GitHub, not only in a container: `wip/next` (the
   next Pre-Release's work), `wip/base-2.3.0` and `wip/lore` (above) and
-  `wip/pub-2.8.0` (Public 2.8.0, staged). Start from those branches, never
-  from a local copy that may be stale. STATE.md is the same on wip/next and
-  wip/lore.
+  `wip/pub-2.8.0` (Public 2.8.0, staged), and `wip/next-2.8.5` (2.8.5-test's
+  work, on wip/lore). Start from those branches, never from a local copy
+  that may be stale. The newest STATE.md is wip/next-2.8.5's.
+- The Brick Pro's kernel: `scripts/build-brick-kernel.sh`'s way (plastron),
+  in its paths (/work/brick-kernel), with Ubuntu's gcc-10-aarch64-linux-gnu
+  (10.5; Debian's 10.2.1 is out of reach from a cloud session), then
+  ChaOS's patches from dist/brick/plastron/source; lz4 -9 --no-frame-crc.
+  The kernel tarball downloads from plastron's release
+  brick-linux-4.9.191-base.
 - TortOS upstream is ericreinsmidt/TortOS (git remote `upstream`; its
   release images download from github.com without the API). A base image's
   root and boot files: tools/chaos-image.sh's own GPT reading, unsquashfs
