@@ -296,7 +296,9 @@ static void pagers_and_consoles(void)
 		md.value[i] = "C";
 	}
 	ck(ctl_console_pages(&gb) == 4, "six Game Boy buttons: two pages of them and two of shortcuts");
-	ck(ctl_console_pages(&md) == 5, "ten Genesis buttons: three, and two of shortcuts (rewind on)");
+	/* 2.8.5-test: the three state chords made rewind's nine shortcuts three
+	 * pages of three */
+	ck(ctl_console_pages(&md) == 6, "ten Genesis buttons: three, and three of shortcuts (rewind on)");
 	for (p = 0; p < ctl_console_pages(&md); p++) {
 		int text = 0, live = 0;
 		n = ctl_console_rows(&md, p, rows);
@@ -315,17 +317,21 @@ static void pagers_and_consoles(void)
 		ck(live == 1 && rows[0].live && rows[0].opens && !strcmp(rows[0].label, "Button Mapping"), msg);
 	}
 	{
-		int pg, shot = 0;
+		int pg, shot = 0, chords = 0;
 		p = 0;
 		for (pg = 3; pg < ctl_console_pages(&md); pg++) {
 			n = ctl_console_rows(&md, pg, rows);
 			for (i = 0; i < n; i++) {
 				if (rows[i].label && !strcmp(rows[i].label, "F1")) p = 1;
 				if (rows[i].label && !strcmp(rows[i].label, "MENU+X")) shot = 1;
+				if (rows[i].label && (!strcmp(rows[i].label, "MENU+R1") ||
+				                      !strcmp(rows[i].label, "MENU+L1") ||
+				                      !strcmp(rows[i].label, "MENU+Left/Right"))) chords++;
 			}
 		}
 		ck(p, "rewind on: F1 among the shortcuts");
 		ck(shot, "MENU+X, the screenshot, among them");
+		ck(chords == 3, "and the three state chords");
 	}
 	for (p = 0, i = 2; i < ctl_console_pages(&gb); i++) {
 		int k;
