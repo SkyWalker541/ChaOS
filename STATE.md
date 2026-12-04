@@ -229,6 +229,25 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   how it plays on the Brick and the Pro before any row for it. From
   "Integrating Deadcast into ChaOS".
 
+- **LED control** (2026-12-03, the maintainer's brief "ChaOS Native LED
+  Control Suite"): colours for the light bar, shoulder and F1/F2 LEDs, and
+  the Pro's stick rings: theme colour, box-art colour, brightness, and
+  sleep, charging and low-battery states, from NextUI's LED settings and
+  Eric's LED'oh!. What the code says (checked 2026-12-03): ChaOS writes no
+  LED today, only lists the light nodes at boot (`lights:` in the log).
+  The brief's `/sys/class/led_anim` (frame_hex, effect_enable) is TrimUI's
+  stock kernel's engine and isn't on plastron: TortOS d729ba2 found 69
+  plain channels in `/sys/class/leds` (sunxi-leds, all off until set) and
+  led_anim's opens failing. So it's built on those channels, and the
+  probe walks them, not led_anim's indices; on the Pro too, where the
+  stick rings' count and order are only a guess until probed. No
+  separate led_daemon: the launcher, resident during games, sets the
+  colours when something changes (a game starting, charging, low
+  battery) and nothing runs during a game; animation only where a kernel
+  trigger runs it without the CPU, else still colours. A "Lights" sub-menu
+  (rows by id). Off by default, so nothing changes for anyone who doesn't
+  turn it on. Same on the Brick and the Pro.
+
 ## Base TortOS 2.3.0 and Lore: drafted as 2.8.4-test
 
 Both pushed, every GitHub check green, the committed launcher each
