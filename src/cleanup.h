@@ -21,11 +21,18 @@
  *   Roms/Ports/PortMaster/libs/.chaos/X   an unpacked runtime whose image
  *                                         (libs/X.squashfs) is gone, and any
  *                                         unpack cut short (X.new)
+ *   ChaOS/bt-reconnect.sh                 ChaOS's own Bluetooth reconnect loop
+ *                                         (2.8.0-test to 2.8.3-test): from
+ *                                         2.8.4-test launch.sh runs TortOS's
+ *                                         own, and nothing runs this one; an
+ *                                         update only ever adds to ChaOS/, so
+ *                                         it stayed on updated cards
  *
- * `userdata` is .userdata/<dev>, `roms` the card's Roms. The version done is
+ * `root` is the card's ChaOS folder (P_ROOT), `userdata` .userdata/<dev>,
+ * `roms` the card's Roms. The version done is
  * kept in userdata/cleanup; a later release adds to the list and runs again.
  * Returns how many things it removed, -1 if it had already run for
  * `version`. Logs each to stderr. */
-int cleanup_run(const char *userdata, const char *roms, const char *version);
+int cleanup_run(const char *root, const char *userdata, const char *roms, const char *version);
 
 #endif

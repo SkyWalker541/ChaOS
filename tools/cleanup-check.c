@@ -23,7 +23,7 @@ static bool here(const char *root, const char *rel)
 
 int main(void)
 {
-	char d[] = "/tmp/cleanup-check-XXXXXX", cmd[4096], ud[600], roms[600];
+	char d[] = "/tmp/cleanup-check-XXXXXX", cmd[4096], ud[600], roms[600], root[600];
 	int n;
 
 	if (!mkdtemp(d)) return 1;
@@ -31,7 +31,7 @@ int main(void)
 	         "cd %s && mkdir -p ud/ports/installed ud/ports/home/.config ud/ports/lib ud/ports/checked "
 	         "ud/ports/python.new/bin ud/ports/python/bin roms/Ports/PortMaster/libs/.chaos/weston_pkg_0.2 "
 	         "roms/Ports/PortMaster/libs/.chaos/godot_4.3 roms/Ports/PortMaster/libs/.chaos/godot_4.3.new "
-	         "roms/Ports/switchfin && touch ud/ports/.img-retired ud/ports/ports.json ud/ports/installed/x.txt "
+	         "roms/Ports/switchfin chaos && touch chaos/bt-reconnect.sh chaos/launch.sh chaos/bt-alsa.sh ud/ports/.img-retired ud/ports/ports.json ud/ports/installed/x.txt "
 	         "ud/ports/lib/libudev.so.1 ud/ports/lib/libevdev.so.2 ud/ports/libpack.json ud/ports/checked/a.sh "
 	         "ud/ports/home/.config/save.cfg ud/ports/python/bin/python3 ud/tortos.db "
 	         "roms/Ports/.chaos-2048.zip roms/Ports/.chaos-portmaster roms/Ports/Switchfin.sh "
@@ -41,10 +41,14 @@ int main(void)
 	if (system(cmd) != 0) { printf("FAIL: couldn't build the card\n"); return 1; }
 	snprintf(ud, sizeof ud, "%s/ud", d);
 	snprintf(roms, sizeof roms, "%s/roms", d);
+	snprintf(root, sizeof root, "%s/chaos", d);
 
 	printf("cleanup: what old releases left goes\n");
-	n = cleanup_run(ud, roms, "9.9.9-test");
-	CHECK(n == 7, "seven things removed (%d)", n);
+	n = cleanup_run(root, ud, roms, "9.9.9-test");
+	CHECK(n == 8, "eight things removed (%d)", n);
+	/* 2.8.4-test left ChaOS/bt-reconnect.sh on updated cards: nothing has run
+	 * it since launch.sh took TortOS's own loop (2.8.5-test) */
+	CHECK(!here(d, "chaos/bt-reconnect.sh"), "ChaOS's old Bluetooth loop");
 	CHECK(!here(d, "ud/ports/ports.json") && !here(d, "ud/ports/installed"), "the old screens' catalog and lists");
 	CHECK(!here(d, "ud/ports/python.new") && !here(d, "ud/ports/lib/libudev.so.1"), "a cut-short unpack, the test libudev");
 	CHECK(!here(d, "roms/Ports/.chaos-2048.zip"), "a cut-short download");
@@ -52,6 +56,7 @@ int main(void)
 	      !here(d, "roms/Ports/PortMaster/libs/.chaos/godot_4.3.new"), "an orphaned runtime, and its cut-short unpack");
 
 	printf("and nothing else\n");
+	CHECK(here(d, "chaos/launch.sh") && here(d, "chaos/bt-alsa.sh"), "ChaOS's own files in use");
 	CHECK(here(d, "ud/tortos.db") && here(d, "ud/ports/home/.config/save.cfg"), "settings and a port's saves");
 	CHECK(here(d, "ud/ports/python/bin/python3") && here(d, "ud/ports/lib/libevdev.so.2") &&
 	      here(d, "ud/ports/libpack.json") && here(d, "ud/ports/checked/a.sh"), "what ports still use");
@@ -60,14 +65,25 @@ int main(void)
 	CHECK(here(d, "roms/Ports/PortMaster/libs/.chaos/weston_pkg_0.2/wp_weston"), "a runtime in use, unpacked");
 
 	printf("once per version\n");
-	CHECK(cleanup_run(ud, roms, "9.9.9-test") == -1, "not again for the same version");
-	CHECK(cleanup_run(ud, roms, "9.9.10-test") == 0, "a new version runs, and finds nothing");
+	CHECK(cleanup_run(root, ud, roms, "9.9.9-test") == -1, "not again for the same version");
+	CHECK(cleanup_run(root, ud, roms, "9.9.10-test") == 0, "a new version runs, and finds nothing");
 
 	/* the old screens' lists stay while their pictures haven't been retired */
 	snprintf(cmd, sizeof cmd, "cd %s && rm -f ud/ports/.img-retired && mkdir -p ud/ports/img ud/ports/installed", d);
 	if (system(cmd) != 0) fails++;
-	cleanup_run(ud, roms, "9.9.11-test");
+	cleanup_run(root, ud, roms, "9.9.11-test");
 	CHECK(here(d, "ud/ports/installed"), "install lists kept until the pictures are retired");
+
+	/* only a plain file of that name: a folder or a link stays */
+	snprintf(cmd, sizeof cmd, "cd %s && mkdir chaos/bt-reconnect.sh && touch chaos/bt-reconnect.sh/x", d);
+	if (system(cmd) != 0) fails++;
+	cleanup_run(root, ud, roms, "9.9.12-test");
+	CHECK(here(d, "chaos/bt-reconnect.sh/x"), "a folder of that name kept");
+	snprintf(cmd, sizeof cmd, "cd %s && rm -rf chaos/bt-reconnect.sh && ln -s launch.sh chaos/bt-reconnect.sh", d);
+	if (system(cmd) != 0) fails++;
+	cleanup_run(root, ud, roms, "9.9.13-test");
+	CHECK(here(d, "chaos/bt-reconnect.sh") && here(d, "chaos/launch.sh"), "a link of that name kept, and what it points to");
+	CHECK(cleanup_run(NULL, ud, roms, "9.9.14-test") == 0, "no root: nothing looked for there");
 
 	snprintf(cmd, sizeof cmd, "rm -rf %s", d);
 	if (system(cmd) != 0) fails++;
