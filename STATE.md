@@ -375,9 +375,11 @@ prompt with real cartridges (a mono .ngc in the Color folder, a color
 .ngp in the mono one); the battery lines in chaos.log after a power off
 and a boot.
 
-**Engineering log:** this session couldn't reach it (the maintainer's
-computer linked, but the ~/ChaOS folder not granted to the session). The
-report for 2.8.5-test's work, in chat on 2026-12-03, is to be added to it.
+**Engineering log:** moved to the private repository ChaOS-Private
+(2026-12-04), its 2.8.5-test entry added; the maintainer's ~/ChaOS is now a
+clone of it. CLAUDE.md's new wording for it is on wip/next-2.8.5 here and
+wip/private-log in chaos-installer; chaos-diatom's still says ~/ChaOS (it
+couldn't be attached).
 
 ## For a new session
 
