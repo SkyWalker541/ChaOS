@@ -11,6 +11,9 @@
 #   turning Bluetooth on said Connected and played on the speaker until a
 #   restart (2026-11-27);
 # - turned off, it withdraws the headset and sleeps again, without spinning;
+# - turned on again in the instant before it sleeps, it doesn't sleep: the
+#   menu's wake found nobody on the pipe then, and 2.8.4-test's loop slept on
+#   with Bluetooth on (ChaOS's bt_park, 2.8.5-test);
 # - it dials during games too, as TortOS has it (an exception to gaming
 #   first: CLAUDE.md), so no game guard comes back.
 #
@@ -18,7 +21,9 @@
 # /tmp: launch.sh's functions are otherwise run as the card has them.
 #
 #   tools/btloop-check.sh BUILD_DIR
+# SH=busybox\ sh runs the loop in the card's shell (default: sh).
 set -e
+SH=${SH:-sh}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=$1
 [ -n "$B" ] || { echo "usage: tools/btloop-check.sh BUILD_DIR" >&2; exit 2; }
@@ -70,7 +75,7 @@ calls() { [ -f "$B/btctl.log" ] && wc -l < "$B/btctl.log" || echo 0; }
 # wait up to $1 tenths of a second for the test in the rest
 until_() { t=$1; shift; while [ "$t" -gt 0 ]; do "$@" && return 0; sleep 0.1; t=$((t - 1)); done; return 1; }
 
-PATH="$B/bin:$PATH" sh "$B/loop.sh" > /dev/null 2>&1 &
+PATH="$B/bin:$PATH" $SH "$B/loop.sh" > /dev/null 2>&1 &
 LOOP=$!
 
 # Off: asleep on the pipe, nothing dialed, and still there a while later
@@ -81,10 +86,15 @@ kill -0 "$LOOP" 2> /dev/null || fail "with Bluetooth off the loop ended: nothing
 grep -q 'bt_on called' "$B/btctl.log" 2> /dev/null && fail "bt_on ran with Bluetooth off"
 echo "ok: with Bluetooth off it sleeps on the pipe and dials nothing"
 
-# On from the menu: the adapter is there, then the pipe is opened as
-# bt_loop_wake opens it (no write; the open is the message)
+# The open alone wakes nothing now: bt_park holds the pipe open itself
+timeout 3 sh -c ': > "$1"' sh "$B/tortos_bton" || fail "the pipe wasn't held open"
+sleep 1
+[ "$(calls)" = 0 ] || fail "an open with no line woke the loop with Bluetooth off"
+
+# On from the menu: the adapter is there, then a line in the pipe, as
+# bt_loop_wake writes it
 touch "$B/hci0"
-timeout 3 sh -c ': > "$1"' sh "$B/tortos_bton" || fail "nothing was waiting on the pipe"
+timeout 3 sh -c 'printf "\n" > "$1"' sh "$B/tortos_bton" || fail "nothing was waiting on the pipe"
 until_ 100 grep -qs "^connect $H\$" "$B/btctl.log" || fail "woken, it didn't dial the remembered headset"
 until_ 30 test -f "$B/tortos_btsink" || fail "it connected the headset and published nowhere for the sound to go"
 [ "$(head -n 1 "$B/tortos_btsink")" = "bt_$(echo "$H" | tr : _)" ] || fail "it published the wrong headset: $(cat "$B/tortos_btsink")"
@@ -103,7 +113,7 @@ echo "ok: turned off, it withdraws the headset and sleeps again"
 
 # Woken with no adapter (a switch that failed): it sleeps again, no spin
 rm -f "$B/up"
-timeout 3 sh -c ': > "$1"' sh "$B/tortos_bton" || fail "nothing was waiting on the pipe the second time"
+timeout 3 sh -c 'printf "\n" > "$1"' sh "$B/tortos_bton" || fail "nothing was waiting on the pipe the second time"
 sleep 4
 n=$(calls)
 sleep 1
@@ -115,3 +125,34 @@ kill "$LOOP" 2> /dev/null || true
 # its children: sleep, read on the pipe
 pkill -f "$B/loop.sh" 2> /dev/null || true
 wait "$LOOP" 2> /dev/null || true
+LOOP=
+
+# Turned on again in the instant before it sleeps: the menu's wake found
+# nobody on the pipe (bt_loop_wake gave up, as it never waits), and the
+# adapter is there. bt_park itself, as the loop calls it: it must not sleep.
+# And with the adapter gone it sleeps until a line comes, however late.
+{
+	sed -n '/^bt_park() {$/,/^}$/p' "$B/loop.sh"
+	echo 'bt_park; echo "parked: $?" > "'"$B"'/park.out"'
+} > "$B/park.sh"
+touch "$B/hci0"
+rm -f "$B/park.out"
+$SH "$B/park.sh" &
+P=$!
+until_ 20 test -s "$B/park.out" || { kill "$P" 2> /dev/null; fail "turned on before it slept, the loop slept on with Bluetooth on"; }
+grep -qx 'parked: 0' "$B/park.out" || fail "bt_park said $(cat "$B/park.out")"
+rm -f "$B/hci0" "$B/park.out"
+$SH "$B/park.sh" &
+P=$!
+sleep 1
+[ ! -e "$B/park.out" ] || fail "with Bluetooth off bt_park didn't sleep"
+touch "$B/hci0"
+sleep 0.5
+[ ! -e "$B/park.out" ] || fail "asleep, bt_park woke on its own"
+timeout 3 sh -c 'printf "\n" > "$1"' sh "$B/tortos_bton" || fail "bt_park wasn't on the pipe"
+until_ 20 test -s "$B/park.out" || { kill "$P" 2> /dev/null; fail "a line didn't wake bt_park"; }
+wait "$P" 2> /dev/null || true
+rm -f "$B/hci0"
+echo "ok: turned on in the instant before it sleeps, it doesn't sleep; a later wake waits in the pipe"
+
+pkill -f "$B/park.sh" 2> /dev/null || true

@@ -378,7 +378,43 @@ static void loop_wake(void)
 	ck(waitpid(p, &st, WNOHANG) == p && WIFEXITED(st) && WEXITSTATUS(st) == 0,
 	   "and bt_loop_wake wakes it");
 	if (waitpid(p, &st, WNOHANG) == 0) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+
+	/* ChaOS's bt_park: the pipe held open read and write, then a line read.
+	 * TortOS's open-only wake left it asleep with Bluetooth on when it came
+	 * in the instant before the loop's open (2.8.4-test); a line waits in the
+	 * pipe for it */
+	p = fork();
+	if (p == 0) {
+		char c;
+		int fd = open(pipe, O_RDWR);
+
+		_exit(fd >= 0 && read(fd, &c, 1) == 1 && c == '\n' ? 0 : 1);
+	}
+	usleep(200000);
+	ck(waitpid(p, &st, WNOHANG) == 0, "ChaOS's loop waits on the pipe, held open");
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	bt_loop_wake();
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ck(t1.tv_sec - t0.tv_sec < 1, "and bt_loop_wake returns at once");
+	usleep(200000);
+	ck(waitpid(p, &st, WNOHANG) == p && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+	   "and wakes it with a line");
+	if (waitpid(p, &st, WNOHANG) == 0) { kill(p, SIGKILL); waitpid(p, &st, 0); }
 	unlink(pipe);
+}
+
+/* bt_sink_withdraw: turned off, the headset stops being where the sound goes
+ * at once, not up to a second later when the loop sees the adapter gone */
+static void sink_withdraw(void)
+{
+	FILE *f = fopen("/tmp/tortos_btsink", "w");
+
+	printf("the headset, withdrawn:\n");
+	if (f) { fputs("bt_A8_F5_E1_4A_93_71\n7\n", f); fclose(f); }
+	bt_sink_withdraw();
+	ck(access("/tmp/tortos_btsink", F_OK) != 0, "the sink is gone at once");
+	bt_sink_withdraw();
+	ck(access("/tmp/tortos_btsink", F_OK) != 0, "and again with none there");
 }
 #endif
 
@@ -393,6 +429,7 @@ int main(void)
 	starting();
 #ifdef __linux__
 	loop_wake();
+	sink_withdraw();
 #endif
 	if (fails) { printf("\n%d FAILED\n", fails); return 1; }
 	printf("\nok: addresses are validated and names are only ever data\n");

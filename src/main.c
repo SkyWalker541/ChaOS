@@ -9818,12 +9818,15 @@ static void bt_screen(app *a)
 					 * pair. The one written at boot had none to read */
 					if (want && u.state == BT_STOPPED)
 						bt_asoundrc(P_ROOT, P_USERDATA);
+					/* ChaOS: off, the sound leaves the headset now, not
+					 * when the loop next looks (bt_sink_withdraw) */
+					if (!want) bt_sink_withdraw();
 					on = bt_power(want) && want;
 					/* And the reconnect loop, asleep since a boot with
 					 * Bluetooth off or since it was turned off: without it
 					 * a headset connects and the sound stays on the
 					 * speaker. Turned off, the loop sees the adapter go and
-					 * withdraws the headset itself (launch.sh). */
+					 * sleeps (launch.sh); the headset was withdrawn above. */
 					if (want && u.state == BT_STOPPED) bt_loop_wake();
 					if (!want) bt_down();
 					/* "On" only when it is: a failed power read "On" with

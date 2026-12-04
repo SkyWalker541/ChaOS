@@ -127,9 +127,18 @@ void bt_down(void);
 /* Tell launch.sh's reconnect loop that Bluetooth has been turned on, after
  * bt_up: with Bluetooth off at boot the loop sleeps on a named pipe
  * (bt_park, launch.sh), and until it runs nothing publishes a headset for the
- * sound to go to. Opening the pipe wakes it; no process is started. With the
- * loop already running there is nobody on the pipe and this does nothing. */
+ * sound to go to. A line written to the pipe wakes it (ChaOS: bt_park holds
+ * the pipe open, read and write, so the open alone no longer does); no
+ * process is started. With the loop already running there is nobody on the
+ * pipe and this does nothing. Never waits. */
 void bt_loop_wake(void);
+
+/* ChaOS: Bluetooth being turned off: the headset is no longer where the sound
+ * goes, from now (/tmp/tortos_btsink removed), rather than from when the
+ * reconnect loop next looks and sees the adapter gone, up to a second later.
+ * Called before the radio goes off, so the sound is on the speaker before the
+ * headset is. */
+void bt_sink_withdraw(void);
 
 bool bt_disconnect(const char *mac);
 /* Disconnect every connected bonded device but `keep`, and return how many.

@@ -270,7 +270,16 @@ bt_park() {
 	[ -p /tmp/tortos_bton ] || { rm -f /tmp/tortos_bton; mkfifo /tmp/tortos_bton; }
 	# Without the pipe the read below would fail at once, and bt_loop spin.
 	[ -p /tmp/tortos_bton ] || return 1
-	read _ < /tmp/tortos_bton
+	# ChaOS: the pipe held open first, read and write, which never blocks, and
+	# only then a look at whether Bluetooth is on. Opened for reading alone it
+	# blocked until TortOS opened it, and TortOS's open found nobody there in
+	# the instant between bt_reconnect seeing Bluetooth off and this: turned
+	# on again in that instant, the loop slept on with Bluetooth on and the
+	# sound stayed on the speaker. Held open, a wake from here on waits in the
+	# pipe as a line (bt_loop_wake writes one); one from before finds the
+	# adapter already there, and this doesn't sleep. (On a block, not exec:
+	# a failed exec redirection would end this shell, and the loop with it.)
+	{ [ -e /sys/class/bluetooth/hci0 ] || read _ <&3; } 3<> /tmp/tortos_bton
 	return 0
 }
 
