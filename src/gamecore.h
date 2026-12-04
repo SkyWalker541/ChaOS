@@ -48,4 +48,11 @@ int gc_options(const char *tag, const char *rom, int pt_system, char out[GC_MAX]
  * from inside a .zip; -1 if it can't be read */
 int gc_cgb_flag(const char *rom);
 
+/* ChaOS: whether a Neo Geo Pocket cartridge is made for the Color, as Beetle
+ * NeoPop plays it: 0x80 for Color, 0 for mono (header byte 0x23, mode, after
+ * the core's three overrides), from the file, the first Neo Geo Pocket file in
+ * a .zip or the largest in a .7z; -1 if it can't be read or its header isn't
+ * SNK's */
+int gc_ngp_color(const char *rom);
+
 #endif
