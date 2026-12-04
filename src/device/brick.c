@@ -64,14 +64,14 @@ static const struct { int code; in_button b; } keymap[] = {
 	{ BTN_TL, IN_L1 },            { BTN_TR, IN_R1 },
 	{ BTN_SELECT, IN_SELECT },    { BTN_START, IN_START },
 	{ BTN_MODE, IN_MENU },
-	/* ChaOS: on the Brick Pro these are M1 and M2 (plastron's 0048 patch
+	/* ChaOS: on the Brick Pro these are M1 and M2 (ChaOS's plastron patch 0056
 	 * sends them as the Brick's); a player reads F1 and F2 on both */
 	{ BTN_THUMBL, IN_F1 },        { BTN_THUMBR, IN_F2 },
 	{ KEY_VOLUMEDOWN, IN_VOLDN }, { KEY_VOLUMEUP, IN_VOLUP },
 	{ KEY_POWER, IN_POWER },
 	/* ChaOS: L2 and R2, for the shelves' letter scrub */
 	{ BTN_TL2, IN_L2 },           { BTN_TR2, IN_R2 },
-	/* ChaOS: the Brick Pro's L3 and R3 (plastron's 0046 patch) */
+	/* ChaOS: the Brick Pro's L3 and R3 (ChaOS's plastron patch 0054) */
 	{ BTN_TRIGGER_HAPPY1, IN_L3 }, { BTN_TRIGGER_HAPPY2, IN_R3 },
 };
 #endif

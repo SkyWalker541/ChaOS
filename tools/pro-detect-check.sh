@@ -31,8 +31,8 @@ if [ -s "$P/boot.scr" ]; then
 	grep -qa 'ImagePro' "$P/boot.scr" || fail "boot.scr doesn't load the Pro's kernel"
 fi
 # the Pro's M1/M2 as the Brick's F1/F2, and its sticks and L3/R3
-[ -s "$P/source/0046-ChaOS-brick-pad-reads-the-Brick-Pro-s-L3-R3-and-sticks.patch" ] || fail "no stick patch"
-[ -s "$P/source/0048-ChaOS-brick-pad-the-Brick-Pro-s-keys-as-the-Brick-s.patch" ] || fail "no Pro keys patch"
+[ -s "$P/source/0054-ChaOS-brick-pad-reads-the-Brick-Pro-s-L3-R3-and-sticks.patch" ] || fail "no stick patch"
+[ -s "$P/source/0056-ChaOS-brick-pad-the-Brick-Pro-s-keys-as-the-Brick-s.patch" ] || fail "no Pro keys patch"
 grep -q 'dist/brick/plastron' "$ROOT/tools/chaos-image.sh" || fail "chaos-image.sh no longer writes the Pro's files"
 
 [ $bad -eq 0 ] || { echo "pro detect: FAILED" >&2; exit 1; }

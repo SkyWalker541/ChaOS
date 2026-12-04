@@ -44,8 +44,8 @@ static const char *const BUTTONS[] = {
 static bool pixel, pro;
 static int other_devices(const char *b)
 {
-	/* ChaOS: the Brick Pro's front keys are M1 and M2 to the code (plastron's
-	 * 0048 patch sends them as the Brick's F1 and F2), but a player has the
+	/* ChaOS: the Brick Pro's front keys are M1 and M2 to the code (ChaOS's
+	 * plastron patch 0056 sends them as the Brick's F1 and F2), but a player has the
 	 * same two buttons on both and reads F1 and F2 on both */
 	if (!strncmp(b, "M1", 2)) return 1;
 	/* ChaOS: the Brick's brightness is MENU+Vol now; F1 and F2 are rewind
