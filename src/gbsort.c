@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* ChaOS: Game Boy games into their folders - see gbsort.h */
+/* ChaOS: Game Boy and Neo Geo Pocket games into their folders - see gbsort.h */
 #include "gbsort.h"
 #include "gamecore.h"
 
@@ -23,9 +23,48 @@ static bool gb_file(const char *n)
 	       !strcasecmp(dot, ".dmg") || !strcasecmp(dot, ".zip") || !strcasecmp(dot, ".7z");
 }
 
+static bool ngp_file(const char *n)
+{
+	const char *dot = strrchr(n, '.');
+
+	if (!dot || n[0] == '.') return false;
+	return !strcasecmp(dot, ".ngp") || !strcasecmp(dot, ".ngc") || !strcasecmp(dot, ".ngpc") ||
+	       !strcasecmp(dot, ".npc") || !strcasecmp(dot, ".zip") || !strcasecmp(dot, ".7z");
+}
+
+/* The pairs: a mono folder, its Color's, the files they list and how a
+ * cartridge says which it is (0x80 set: Color; -1: can't tell) */
+typedef struct {
+	const char *mono, *color;
+	bool (*file)(const char *name);
+	int (*flag)(const char *path);
+} gbs_pair;
+
+static const gbs_pair PAIRS[] = {
+	{ GBS_GB,  GBS_GBC,  gb_file,  gc_cgb_flag },
+	{ GBS_NGP, GBS_NGPC, ngp_file, gc_ngp_color },
+};
+#define NPAIRS (int)(sizeof PAIRS / sizeof PAIRS[0])
+
+const char *gbs_folder(const char *name)
+{
+	int i;
+
+	for (i = 0; name && i < NPAIRS; i++) {
+		if (!strcmp(name, PAIRS[i].mono)) return PAIRS[i].mono;
+		if (!strcmp(name, PAIRS[i].color)) return PAIRS[i].color;
+	}
+	return NULL;
+}
+
+bool gbs_is_ngp(const char *folder)
+{
+	return folder && (!strcmp(folder, GBS_NGP) || !strcmp(folder, GBS_NGPC));
+}
+
 /* ---- the cache: folder \t file \t size \t mtime \t flag ---- */
 
-typedef struct { char folder[16]; char file[256]; long long size; long long mtime; int flag; } centry;
+typedef struct { char folder[32]; char file[256]; long long size; long long mtime; int flag; } centry;
 static centry *g_c;
 static int g_cn, g_ccap;
 
@@ -73,7 +112,8 @@ static int cache_find(const char *folder, const char *file, long long size, long
 
 /* ---- scanning ---- */
 
-static int scan_folder(const char *roms, const char *folder, FILE *cout, gbs_move *out, int n, int max)
+static int scan_folder(const char *roms, const gbs_pair *pr, const char *folder, FILE *cout,
+                       gbs_move *out, int n, int max)
 {
 	char dir[600];
 	DIR *d;
@@ -85,17 +125,19 @@ static int scan_folder(const char *roms, const char *folder, FILE *cout, gbs_mov
 		char p[900];
 		struct stat st;
 		int flag;
-		const char *dot;
+		const char *dot, *home;
 
-		if (!gb_file(e->d_name)) continue;
+		if (!pr->file(e->d_name)) continue;
 		snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
 		if (stat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
 		flag = cache_find(folder, e->d_name, (long long)st.st_size, (long long)st.st_mtime);
-		if (flag == -2) flag = gc_cgb_flag(p);
+		if (flag == -2) flag = pr->flag(p);
 		if (cout)
 			fprintf(cout, "%s\t%s\t%lld\t%lld\t%d\n", folder, e->d_name,
 			        (long long)st.st_size, (long long)st.st_mtime, flag);
-		if (flag < 0 || !strcmp(gbs_home(flag), folder) || n >= max) continue;
+		if (flag < 0 || n >= max) continue;
+		home = flag & 0x80 ? pr->color : pr->mono;
+		if (home == folder) continue;
 		{
 			gbs_move *m = &out[n++];
 			char t[900];
@@ -104,8 +146,8 @@ static int scan_folder(const char *roms, const char *folder, FILE *cout, gbs_mov
 			snprintf(m->file, sizeof m->file, "%s", e->d_name);
 			snprintf(m->name, sizeof m->name, "%s", e->d_name);
 			if ((dot = strrchr(m->name, '.'))) m->name[dot - m->name] = '\0';
-			m->from = !strcmp(folder, GBS_GB) ? GBS_GB : GBS_GBC;
-			m->to = gbs_home(flag);
+			m->from = folder;
+			m->to = home;
 			snprintf(t, sizeof t, "%s/%s/%s", roms, m->to, m->file);
 			m->clash = access(t, F_OK) == 0;
 		}
@@ -118,18 +160,24 @@ int gbs_scan(const char *roms, const char *cache, gbs_move *out, int max)
 {
 	char tmp[600], a[600], b[600];
 	FILE *cout = NULL;
-	int n;
+	int n = 0, i;
+	bool any = false;
 
-	snprintf(a, sizeof a, "%s/%s", roms, GBS_GB);
-	snprintf(b, sizeof b, "%s/%s", roms, GBS_GBC);
-	if (access(a, R_OK) != 0 && access(b, R_OK) != 0) return -1;
+	for (i = 0; i < NPAIRS; i++) {
+		snprintf(a, sizeof a, "%s/%s", roms, PAIRS[i].mono);
+		snprintf(b, sizeof b, "%s/%s", roms, PAIRS[i].color);
+		if (access(a, R_OK) == 0 || access(b, R_OK) == 0) any = true;
+	}
+	if (!any) return -1;
 	cache_load(cache);
 	if (cache) {
 		snprintf(tmp, sizeof tmp, "%s.new", cache);
 		cout = fopen(tmp, "w");
 	}
-	n = scan_folder(roms, GBS_GB, cout, out, 0, max);
-	n = scan_folder(roms, GBS_GBC, cout, out, n, max);
+	for (i = 0; i < NPAIRS; i++) {
+		n = scan_folder(roms, &PAIRS[i], PAIRS[i].mono, cout, out, n, max);
+		n = scan_folder(roms, &PAIRS[i], PAIRS[i].color, cout, out, n, max);
+	}
 	if (cout) {
 		if (fclose(cout) == 0) rename(tmp, cache);
 		else unlink(tmp);

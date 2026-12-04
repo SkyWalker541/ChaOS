@@ -376,7 +376,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_ROMM]         = (menu_row){ "RomM", u->romm ? u->romm : "sign in", true };
 	full[PM_HOMEBREW]     = (menu_row){ "Get Homebrew", NULL, true };
 	full[PM_SYNC]         = (menu_row){ "Syncthing", u->sync ? u->sync : "Off", true };
-	full[PM_GBSORT]       = (menu_row){ "Sort Game Boy Games", NULL, true };
+	full[PM_GBSORT]       = (menu_row){ "Mono and Color Games", NULL, true };
 	full[PM_DISCSETS]     = (menu_row){ "Multi-Disc Games", NULL, true };
 	full[PM_UPDATE]       = (menu_row){ "Updates", u->update, true };
 	/* ChaOS: a dot while one waits, unless the player turned it off */
@@ -426,7 +426,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_ROMM].hint         = "Your RomM server: games, saves and BIOS";
 	full[PM_HOMEBREW].hint     = "Games from itch.io: free, and ones you bought";
 	full[PM_SYNC].hint         = "Saves, games and BIOS on all your devices";
-	full[PM_GBSORT].hint       = "Each into Game Boy or Color, by its cartridge";
+	full[PM_GBSORT].hint       = "Game Boy and Neo Geo Pocket, by cartridge";
 	full[PM_DISCSETS].hint     = "Combine games split across discs";
 	full[PM_UPDATE].hint       = "Check for a newer ChaOS and install it";
 	full[PM_CONTROLS].hint     = "What every button does";

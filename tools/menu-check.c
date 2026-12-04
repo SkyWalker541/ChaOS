@@ -283,8 +283,8 @@ static void tortos_menu_offline(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(n == ROM_ROWS && !strcmp(heading, "ROM Management") && has_label(rows, n, "RomM") &&
 	   has_label(rows, n, "Syncthing") && !strcmp(val(by_id(&u, rows, n, PM_SYNC)), "Off") &&
-	   has_label(rows, n, "Sort Game Boy Games") && has_label(rows, n, "Get Homebrew"),
-	   "the ROM Management page holds RomM, Get Homebrew, Syncthing and Sort Game Boy Games, under its own heading");
+	   has_label(rows, n, "Mono and Color Games") && has_label(rows, n, "Get Homebrew"),
+	   "the ROM Management page holds RomM, Get Homebrew, Syncthing and Mono and Color Games, under its own heading");
 	u.rom_page = false;
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(has_label(rows, n, "ROM Management") && !has_label(rows, n, "RomM") && !has_label(rows, n, "Syncthing"),

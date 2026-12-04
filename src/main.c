@@ -19681,16 +19681,19 @@ static void sth_screen(app *a)
 	menu_run(a, &st, sth_build, sth_key, &c);
 }
 
-/* ---- ChaOS: Game Boy games into their folders (src/gbsort.h) -------------
+/* ---- ChaOS: Game Boy and Neo Geo Pocket games into their folders (gbsort.h)
  *
  * Looked for in the background - once after the update that brings this,
  * after ChaOS Transfer sends something, and once a week - and asked about
  * on the shelf when there's something to move. "Not now" is kept, so the same
  * games aren't asked about again unless the player opens ROM Management >
- * Sort Game Boy Games, which lists everything and moves what's chosen. The
+ * Mono and Color Games, which lists everything and moves what's chosen. The
  * look reads only what's new (gbsort.cache), and never runs during a game. */
 
 #define GBS_EVERY (7L * 24 * 3600)
+/* ChaOS 2.8.5-test: the Neo Geo Pockets too, looked at once soon after the
+ * update that brings them, as the Game Boys were (gbsort_pairs below 2) */
+#define GBS_PAIRS_LOOKED 2
 #define GBS_RESULT "/tmp/chaos-gbsort.txt"
 
 #define DS_RESULT "/tmp/chaos-discsets.txt"
@@ -19700,7 +19703,21 @@ static pid_t g_gbs_pid = -1;   /* g_gbs_due, above: a look wanted once the shelf
 
 static void gbs_cache_path(char *out, size_t n) { snprintf(out, n, "%s/gbsort.cache", P_USERDATA); }
 static void gbs_declined_path(char *out, size_t n) { snprintf(out, n, "%s/gbsort.declined", P_USERDATA); }
-static const char *gbs_tag(const char *folder) { return !strcmp(folder, GBS_GB) ? "GB" : "GBC"; }
+/* The shelf's tag for each of the four folders (systems.cfg) */
+static const char *gbs_tag(const char *folder)
+{
+	return !strcmp(folder, GBS_GB) ? "GB" : !strcmp(folder, GBS_GBC) ? "GBC"
+	     : !strcmp(folder, GBS_NGP) ? "NGP" : "NGPC";
+}
+/* What a family's games are called on a panel */
+static const char *gbs_family(const char *folder)
+{
+	return gbs_is_ngp(folder) ? "Neo Geo Pocket" : "Game Boy";
+}
+static const char *gbs_title(const char *folder)
+{
+	return gbs_is_ngp(folder) ? "Neo Geo Pocket Games" : "Game Boy Games";
+}
 
 /* Started at a launch: a look that was going is dropped, and tried again */
 static void gbs_cancel(void)
@@ -19758,8 +19775,12 @@ static int gbs_read(const char *path, gbs_move *out, int max)
 		for (k = 0; k < 5; k++) { t[k] = strsep(&s, "\t"); if (!t[k]) break; }
 		if (k < 5) continue;
 		memset(&out[n], 0, sizeof out[n]);
-		out[n].from = !strcmp(t[0], GBS_GB) ? GBS_GB : GBS_GBC;
-		out[n].to = !strcmp(t[1], GBS_GB) ? GBS_GB : GBS_GBC;
+		/* only the four folders, and a move within one family */
+		out[n].from = gbs_folder(t[0]);
+		out[n].to = gbs_folder(t[1]);
+		if (!out[n].from || !out[n].to || out[n].from == out[n].to ||
+		    gbs_is_ngp(out[n].from) != gbs_is_ngp(out[n].to))
+			continue;
 		snprintf(out[n].file, sizeof out[n].file, "%s", t[2]);
 		snprintf(out[n].name, sizeof out[n].name, "%s", t[3]);
 		out[n].clash = atoi(t[4]) != 0;
@@ -20126,7 +20147,7 @@ static int gbs_do(app *a, const gbs_move *m, int n)
 
 		if (m[i].clash) continue;
 		snprintf(say, sizeof say, "Moving %d of %d", done + 1, n);
-		pick_frame(a, "Game Boy Games", NULL, 0, 0, NULL, 0, 0, say, MENU_ACCENT);
+		pick_frame(a, gbs_title(m[i].from), NULL, 0, 0, NULL, 0, 0, say, MENU_ACCENT);
 		if (gbs_move_files(P_ROMS, P_SHARED, P_CARD, &m[i])) {
 			gbs_records(&m[i]);
 			done++;
@@ -20137,33 +20158,39 @@ static int gbs_do(app *a, const gbs_move *m, int n)
 	return done;
 }
 
-static void gbs_question(int k, char *msg, size_t n)
+static void gbs_question(int k, const char *family, char *msg, size_t n)
 {
-	snprintf(msg, n, "%d Game Boy game%s %s in the\nwrong folder for %s\ncartridge. Move %s,\nsaves and all?",
-	         k, k == 1 ? "" : "s", k == 1 ? "is" : "are", k == 1 ? "its" : "their",
+	snprintf(msg, n, "%d %s game%s\n%s in the wrong folder\nfor %s cartridge.\nMove %s, saves and all?",
+	         k, family, k == 1 ? "" : "s", k == 1 ? "is" : "are", k == 1 ? "its" : "their",
 	         k == 1 ? "it" : "them");
 }
 
-/* On the shelf, when a look has come back: ask about what's new */
+/* On the shelf, when a look has come back: ask about what's new, a family at
+ * a time (Game Boy, then Neo Geo Pocket) */
 static void gbs_ask(app *a, gbs_move *m, int n)
 {
 	gbs_move ask[64];
-	int k = 0, i, moved;
+	int k, i, moved, fam;
 	char msg[200];
 
-	for (i = 0; i < n && k < 64; i++)
-		if (!m[i].clash && !gbs_was_declined(&m[i])) ask[k++] = m[i];
-	if (!k) return;
-	gbs_question(k, msg, sizeof msg);
-	if (!confirm_panel_ex(a, "Game Boy Games", msg, k == 1 ? "Move It" : "Move Them", "Not Now")) {
-		gbs_decline(ask, k);
-		pick_say(a, "Game Boy Games", "Kept where they are.\nSort them any time in\nROM Management",
-		         MENU_ACCENT);
-		return;
+	for (fam = 0; fam < 2; fam++) {
+		const char *title = fam ? gbs_title(GBS_NGP) : gbs_title(GBS_GB);
+
+		k = 0;
+		for (i = 0; i < n && k < 64; i++)
+			if (gbs_is_ngp(m[i].from) == (fam == 1) && !m[i].clash && !gbs_was_declined(&m[i]))
+				ask[k++] = m[i];
+		if (!k) continue;
+		gbs_question(k, gbs_family(ask[0].from), msg, sizeof msg);
+		if (!confirm_panel_ex(a, title, msg, k == 1 ? "Move It" : "Move Them", "Not Now")) {
+			gbs_decline(ask, k);
+			pick_say(a, title, "Kept where they are.\nSort them any time in\nROM Management", MENU_ACCENT);
+			continue;
+		}
+		moved = gbs_do(a, ask, k);
+		snprintf(msg, sizeof msg, "Moved %d game%s", moved, moved == 1 ? "" : "s");
+		pick_say(a, title, msg, MENU_ACCENT);
 	}
-	moved = gbs_do(a, ask, k);
-	snprintf(msg, sizeof msg, "Moved %d game%s", moved, moved == 1 ? "" : "s");
-	pick_say(a, "Game Boy Games", msg, MENU_ACCENT);
 }
 
 /* From the main loop, on the shelf */
@@ -20181,6 +20208,7 @@ static void gbs_poll(app *a)
 		if (waitpid(g_gbs_pid, &st, WNOHANG) != g_gbs_pid) return;
 		g_gbs_pid = -1;
 		db_set_int(db_dev(), "gbsort_last", (int)wall);
+		db_set_int(db_dev(), "gbsort_pairs", GBS_PAIRS_LOOKED);
 		{
 			static gbs_move mv[GBS_MAX];
 			int n = gbs_read(GBS_RESULT, mv, GBS_MAX);
@@ -20196,10 +20224,12 @@ static void gbs_poll(app *a)
 	if (now - since < 20000) return;
 	/* the first after the update that brings this, and once a week (a
 	 * clock that went back counts as due); or one asked for */
-	if (g_gbs_due || last == 0 || wall - last > GBS_EVERY || wall < last) gbs_start();
+	if (g_gbs_due || last == 0 || wall - last > GBS_EVERY || wall < last ||
+	    db_get_int(db_dev(), "gbsort_pairs", 0) < GBS_PAIRS_LOOKED)
+		gbs_start();
 }
 
-/* MENU > ROM Management > Sort Game Boy Games */
+/* MENU > ROM Management > Mono and Color Games */
 typedef struct {
 	gbs_move *m;
 	int n;
@@ -20212,11 +20242,12 @@ static int gbs_build(void *ctx, menu_row *rows, int max, const char **heading)
 	gbs_ctx *c = ctx;
 	int n = 0, i, movable = 0;
 
-	*heading = "Sort Game Boy Games";
+	*heading = "Mono and Color Games";
 	for (i = 0; i < c->n; i++) if (!c->m[i].clash) movable++;
 	if (!c->n) {
-		rows[n++] = MENU_NOTE("Every Game Boy game is in");
-		rows[n++] = MENU_NOTE("the folder for its cartridge");
+		rows[n++] = MENU_NOTE("Every Game Boy and Neo Geo");
+		rows[n++] = MENU_NOTE("Pocket game is in the folder");
+		rows[n++] = MENU_NOTE("for its cartridge");
 		return n;
 	}
 	if (movable && n < max) {
@@ -20229,11 +20260,16 @@ static int gbs_build(void *ctx, menu_row *rows, int max, const char **heading)
 	if (n < max) { c->what[n] = -1; rows[n++] = MENU_RULE; }
 	for (i = 0; i < c->n && n < max; i++) {
 		c->what[n] = i;
+		/* by where it goes, which is one of the four folders */
 		rows[n++] = (menu_row){ c->m[i].name,
-		                        c->m[i].clash ? "Name taken" : !strcmp(c->m[i].to, GBS_GBC) ? "To Color" : "To Game Boy",
+		                        c->m[i].clash ? "Name taken"
+		                        : !strcmp(c->m[i].to, GBS_GBC) || !strcmp(c->m[i].to, GBS_NGPC) ? "To Color"
+		                        : !strcmp(c->m[i].to, GBS_NGP) ? "To Neo Geo Pocket" : "To Game Boy",
 		                        !c->m[i].clash };
 		rows[n - 1].hint = c->m[i].clash ? "The other folder has this name: move one by hand"
 		                 : !strcmp(c->m[i].to, GBS_GBC) ? "Made for the Color: A moves it to Game Boy Color"
+		                 : !strcmp(c->m[i].to, GBS_NGPC) ? "A moves it to Neo Geo Pocket Color"
+		                 : !strcmp(c->m[i].to, GBS_NGP) ? "A moves it to Neo Geo Pocket"
 		                                                : "Not a Color cartridge: A moves it to Game Boy";
 	}
 	return n;
@@ -20255,7 +20291,7 @@ static menu_result gbs_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 	snprintf(msg, sizeof msg, "Moved %d game%s", moved, moved == 1 ? "" : "s");
-	pick_say(a, "Game Boy Games", msg, MENU_ACCENT);
+	pick_say(a, "Mono and Color Games", msg, MENU_ACCENT);
 	/* what's left */
 	{
 		char cache[LIB_PATH + 32];
@@ -20276,7 +20312,7 @@ static void gbs_screen(app *a)
 
 	gbs_cancel();
 	g_gbs_due = false;
-	pick_frame(a, "Game Boy Games", NULL, 0, 0, NULL, 0, 0, "Checking Game Boy games...", MENU_ACCENT);
+	pick_frame(a, "Mono and Color Games", NULL, 0, 0, NULL, 0, 0, "Checking cartridges...", MENU_ACCENT);
 	memset(&c, 0, sizeof c);
 	gbs_cache_path(cache, sizeof cache);
 	c.m = mv;
@@ -26397,6 +26433,7 @@ static const char *shot_path;
 static int shot_screen = -1;
 static int shot_menu, shot_menu_sel;
 static int shot_gbask, shot_gbsort;   /* ChaOS: --gbask N, --gbsort [row] */
+static bool shot_ngpask;              /* ChaOS: --ngpask N, the Neo Geo Pocket's question */
 static int shot_dsask, shot_ds = -1;  /* ChaOS: --dsask N, --ds [row] */
 static int shot_gmenu = -1;           /* ChaOS: --gmenu ROW, the in-game menu */
 static int shot_cheats = -1;          /* ChaOS: --cheats ROW FILE.cht, the Cheats screen */
@@ -27353,7 +27390,7 @@ static void take_shot(app *a)
 	if (shot_gbask || shot_gbsort) {
 		/* ChaOS: the Game Boy sorting question, and its screen from Roms */
 		menu_row rows[40];
-		const char *heading = "Game Boy Games";
+		const char *heading = shot_ngpask ? gbs_title(GBS_NGP) : gbs_title(GBS_GB);
 		int n;
 		static gbs_move mv[GBS_MAX];
 		static char msg[200];
@@ -27367,7 +27404,7 @@ static void take_shot(app *a)
 			const char *s;
 			int q = 0;
 
-			gbs_question(shot_gbask, msg, sizeof msg);
+			gbs_question(shot_gbask, shot_ngpask ? gbs_family(GBS_NGP) : gbs_family(GBS_GB), msg, sizeof msg);
 			for (s = msg; *s && q < 6;) {
 				size_t len = strcspn(s, "\n");
 				snprintf(ln[q], sizeof ln[q], "%.*s", (int)len, s);
@@ -27949,6 +27986,7 @@ int main(int argc, char *argv[])
 		/* ChaOS: --appearance [row], the Appearance page as --menu draws the
 		 * main menu */
 		else if (!strcmp(argv[i], "--gbask") && i + 1 < argc) shot_gbask = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--ngpask") && i + 1 < argc) { shot_gbask = atoi(argv[++i]); shot_ngpask = true; }
 		else if (!strcmp(argv[i], "--dsask") && i + 1 < argc) shot_dsask = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--ds")) {
 			shot_ds = 0;
