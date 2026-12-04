@@ -9,13 +9,19 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-03 (evening).*
+*Updated 2026-12-04.*
 
 ## Released
 
-- **Next Pre-Release version: 2.8.5-test** (no number; each raises X.Y.Z:
-  CLAUDE.md, Versions). Its work is done on `wip/next-2.8.5` (below), not
-  drafted: the maintainer says when.
+- **Next Pre-Release version: 2.8.6-test** (no number; each raises X.Y.Z:
+  CLAUDE.md, Versions).
+- **2.8.5-test is a draft** (`testing`, cfec7f3, 2026-12-04, on the
+  maintainer's word): 2.8.4-test plus the six items of 2026-12-03 and the
+  save and load state hotkeys (both below); wip/next-2.8.5's tree whole
+  (cherry-picked, conflicts only in STATE.md and the launcher
+  binary). A full update by ChaOS Installer (PLASTRON_REV p3). make check,
+  check-asan and check-pro-detect passed; GitHub green. **Publishing waits
+  for the maintainer**, after the hardware lists below.
 - **2.8.4-test is a draft** (`testing`, c458db2, 2026-12-03): base TortOS
   2.3.0 and Lore, wip/lore's tree whole (below), on the maintainer's word.
   A full update by ChaOS Installer (its ChaOS-ota.txt says base
@@ -67,7 +73,9 @@ is true now, not a history (the log keeps that).
   not re-run); its LÖVE 11.5 is
   PortMaster's own runtime, which ports fetch on ChaOS too.
 - **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
-- **Diatom:** 0.9.25 (`chaos-diatom` main). **Installer:** 1.1.0.
+- **Diatom:** 0.9.26 in 2.8.5-test, on `chaos-diatom` **wip/state-hotkeys**
+  (800ae54); its `main` is still 0.9.25: pushing main waits for the
+  maintainer's word. **Installer:** 1.1.0.
 
 ## Staged, waiting for the maintainer
 
@@ -298,65 +306,43 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
   it); init.d/tortos only ever adds. Removed by the launcher from
   2.8.5-test's work.
 
-## Approved next (the maintainer, 2026-12-04): save and load state hotkeys, then draft 2.8.5-test
+## Save and load state hotkeys, in 2.8.5-test (2026-12-04)
 
-In a new chat, in this order: implement the hotkeys below on top of
-`wip/next-2.8.5` (and chaos-diatom), with every check, review and report
-CLAUDE.md asks for; then put them in 2.8.5-test with the six items below
-and **release 2.8.5-test as a draft** (raise CHAOS_VERSION, rebuild the
-launcher, README and web/index.html's release list, the two
-img/gb-sort*.webp screenshots retaken, release notes in the commit body).
-The maintainer approved the draft; **publishing** it still waits for them.
-Diatom's version is raised and its Brick build copied into
-dist/brick/diatom as its CLAUDE.md says.
+As settled in chat (STATE.md's design of 2026-12-04), with these decisions
+since: a load rolls the game's own save back, as RetroArch's default does,
+and Undo Load is the way back (the maintainer); PICO-8 and ports are left
+out (the maintainer); the note sits bottom-centre with every other
+in-game note, not in a corner; no website release-list entry (Public
+releases only). Engineering log, 2026-12-04.
+- **Diatom 0.9.26, proto 11:** MENU+R1/L1/Left/Right say HOTKEY to the
+  launcher, hidden from the game while MENU is down; UNDOLOAD; SAVE's
+  preview=. check-statekeys. Also upstream's 277c7e3 (30 cores) and
+  f006ccc (volume keys reach a USB-C DAC in a game), the latter on
+  ChaOS's night-mode ladder.
+- **Launcher:** a current slot per game (db `stslot:`), on the menu's Save
+  and Load, which open on it; notes over the game (notice_render_pic);
+  Undo Load and Undo Save rows by id (gm_drop_hidden); Undo Save copies to
+  .userdata/<device>/undo (src/stslot.c, check-stslot); every reader passes
+  SAVE/LOAD answers on (resident.c d_note_state). Controls page, guide,
+  website, README; the website's gb-sort and gmenu shots retaken.
+- Separate review: nine findings, seven fixed; left: a save over 5 s then
+  another chord can drop Undo Save's copy (no player data), and nothing
+  is offered on a failed launch (harmless).
+- **Needs hardware before publishing:** on a Brick and a Brick Pro, each
+  chord; a slot change's note and picture; save then Undo Save both ways;
+  load then Undo Load both ways, the game's own save back with it; during
+  fast forward and while rewinding; MENU alone still opening the menu;
+  the volume keys on a USB-C adapter in a game, in night mode too.
 
-The design, as settled in chat (looked at against RetroArch, RetroPie,
-Onion, Batocera, Knulli):
-- **MENU+R1 saves, MENU+L1 loads** in a game, to and from **one current
-  slot**: the same slot the in-game menu shows, so the two always agree.
-  Free today: Diatom gives L1 and R1 to the game since rewind and fast
-  forward moved to F1 and F2. The chords make MENU a chord (letting go
-  opens nothing) and hide L1/R1 from the game while MENU is down, as
-  MENU+X and MENU+SELECT do (Diatom's chord_hold).
-- **MENU+Left / MENU+Right** change the current slot, wrapping at the ends
-  (MENU+Up/Down left free).
-- **A short note in a corner**, drawn over the game for a second or two,
-  costing no frame time, the game running under it: on a slot change
-  "Slot 3 · 2 h ago" or "Slot 4 · empty" with the slot's own preview where
-  it has one; "Saved to slot 3", "Loaded slot 3"; on a console that can't
-  save states (PICO-8) the chords do nothing and the note says so.
-- **Undo Load** and **Undo Save** in the in-game menu, beside Save and
-  Load, shown only when there is something to undo this session (by
-  hotkey or menu). Undo Load: back to just before the load, kept in
-  memory (rewind's ring shows it's cheap); pressed again it flips back.
-  Undo Save: the state file the save overwrote in that slot, put back.
-  No hotkey for undo: a stray press is what it guards against. The
-  "Loaded" note may say "Undo in the menu". These rows show only
-  sometimes: added by id, never position, and checked in every state
-  (neither, one, both) by pressing each row.
-- **Slots stay the launcher's**: Diatom takes state paths, not numbers.
-  Diatom says which chord was pressed; the launcher answers with the
-  slot's path, preview and age. A protocol change: both sides, and
-  Diatom's test/proto.py and test/stateplane.py.
-- **To check first:** whether loading a state rewrites the game's own save
-  (.srm) in Diatom; a stray MENU+L1 then an in-game save could lose real
-  progress (RetroArch has "Don't overwrite SaveRAM on loading save state").
-  Decide with the maintainer if it does.
-- The controls page (src/controls.c cc_shortcuts) gains the rows and must
-  fit on both devices; the guide's stale "MENU+R1 fast forward" lines
-  (docs/guide.md 85, 335) are fixed with it; the website's controls too.
-- Hardware: on a Brick and a Brick Pro, save, load, slot change, undo
-  both ways, a console without states, during fast forward and rewind.
-
-## 2.8.5-test's work, on `wip/next-2.8.5` (2026-12-03): not drafted
+## 2.8.5-test's work, on `wip/next-2.8.5` (2026-12-03): in the 2.8.5-test draft
 
 From wip/lore, the six items the maintainer approved, in order; commits
 3a6f2d7 to aee846e. GitHub's full suite passed on each push through
 feffdf8 (check aee846e's). Two separate reviews: one for items 1-5 (its
 findings fixed in feffdf8: a SIGPIPE the new wake could raise in the
 launcher, a loop that could pass every 3 s, text naming the old row), one
-for item 6 (below, nothing blocking). **Not drafted until the maintainer says**; the
-version is still wip/lore's (CHAOS_VERSION 2.8.0-test6 on this branch).
+for item 6 (below, nothing blocking). Drafted as 2.8.5-test (above); the version on this
+branch is still wip/lore's (CHAOS_VERSION 2.8.0-test6), testing's is 2.8.5-test.
 
 1. **Old ChaOS/bt-reconnect.sh** removed by the launcher's once-a-version
    cleanup (src/cleanup.c, cleanup_run takes the ChaOS folder): only a
@@ -409,7 +395,8 @@ version is still wip/lore's (CHAOS_VERSION 2.8.0-test6 on this branch).
    - Low-battery points (3310/3270 mV) were measured on a Brick; the
      Pro's battery may differ: a drain to the cut on a Pro to confirm.
    - Sleep, Wi-Fi, Bluetooth, sound on a Pro on this kernel: untried.
-   - Diatom on a Pro: not reviewed this session (repository not attached).
+   - Diatom on a Pro: not reviewed for Pro differences (2026-12-04's
+     session changed Diatom but looked at the chords, not the Pro).
    - Extras the Brick has none of (Calibrate Sticks, the left stick as
      d-pad) are the Pro's own and stay.
 
@@ -434,10 +421,9 @@ couldn't be attached).
 ## For a new session
 
 - Attach all three repositories (chaos, chaos-diatom, chaos-installer)
-  with push access (add_repo, access "push": read-only can't take a
-  change) and
-  link the maintainer's computer: the engineering log is there, and the
-  card when it is mounted.
+  and ChaOS-Private with push access (add_repo, access "push": read-only
+  can't take a change). The engineering log is ChaOS-Private's; link the
+  maintainer's computer for the card when it is mounted.
 - Work in progress is on GitHub, not only in a container: `wip/next` (the
   next Pre-Release's work), `wip/base-2.3.0` and `wip/lore` (above) and
   `wip/pub-2.8.0` (Public 2.8.0, staged), and `wip/next-2.8.5` (2.8.5-test's
@@ -491,4 +477,10 @@ couldn't be attached).
 - **Separate reviewer:** for update, boot, saves, settings and shared code;
   one per batch of changes.
 - Diatom (`dist/brick/diatom`) and Muse (`dist/brick/muse`,
-  `tools/build-muse.sh`) are still built locally.
+  `tools/build-muse.sh`) are still built locally. Diatom's Brick build:
+  tools/fixtures/brick-sysroot's tarball extracted at
+  /tmp/claude-0/sysroot, then in chaos-diatom
+  `PKG_CONFIG_LIBDIR=/tmp/claude-0/sysroot/lib/pkgconfig make PORT=brick
+  CC="aarch64-linux-gnu-gcc --sysroot=/tmp/claude-0/sysroot"` (Ubuntu's
+  gcc 13.3); it rebuilt 0.9.25 byte for byte. Its source:
+  `git archive --prefix=ChaOS-diatom/ HEAD | gzip -n -9`.
