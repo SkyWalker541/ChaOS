@@ -163,7 +163,7 @@ int main(void)
 	CHECK(files_in(keep) == 0, "nothing left aside (%d)", files_in(keep));
 	/* an undo cut short at each of its steps: the slot is a whole version */
 	{
-		char nxt[700], kp[700];
+		char nxt[720], kp[700];
 
 		snprintf(kp, sizeof kp, "%s/undo-save.state", keep);
 		snprintf(nxt, sizeof nxt, "%s.next", kp);
