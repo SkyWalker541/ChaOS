@@ -1398,6 +1398,67 @@ static void ingame_rows(void)
 	   "the rows either side of it still work");
 }
 
+/* ChaOS: Undo Load and Undo Save, shown only when there is something to undo
+ * this game, between Load and the rest (2.8.5-test). Rows shown sometimes are
+ * this project's regression: every row after one moves, and a menu that acts
+ * by position presses the neighbour. So, in each state the menu can be in -
+ * neither, either, both, with the other rows that come and go too - every
+ * row left is pressed by its id and must be the row its label says. */
+static void ingame_undo_rows(void)
+{
+	static const char *const want[GM_ROWS] = {
+		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc",
+		"Take Screenshot", "Screenshots", "Display Mode", "Shader", "Overlay",
+		"Crop Overscan", "Controls", "Left Stick as D-Pad", "Cheats",
+		"RetroAchievements", "Reset", "Quit"
+	};
+	gm_ui u;
+	gm_bufs b;
+	menu_row rows[GM_SHOWN];
+	int st, i, n;
+	bool all_right = true, counts_right = true;
+
+	memset(&u, 0, sizeof u);
+	u.shader = "On"; u.earned = 1; u.total = 2; u.shots = 1; u.slot = 3;
+	printf("in-game menu, the Undo rows in every state:\n");
+	n = gm_rows(&u, rows, &b);
+	ck(!strcmp(val(&rows[GM_SAVE]), "Slot 3") && !strcmp(val(&rows[GM_LOAD]), "Slot 3"),
+	   "Save and Load show the current slot, the chords' slot");
+	for (st = 0; st < 32; st++) {
+		bool hide[GM_ROWS] = { false };
+		int shown = 0;
+
+		hide[GM_UNDO_LOAD] = st & 1;
+		hide[GM_UNDO_SAVE] = st & 2;
+		hide[GM_DISC]      = st & 4;    /* the others that come and go */
+		hide[GM_CHEATS]    = st & 8;
+		hide[GM_STICK]     = st & 16;
+		hide[GM_OVERSCAN]  = st & 16;
+		n = gm_rows(&u, rows, &b);
+		n = gm_drop_hidden(rows, n, hide);
+		for (i = 0; i < n; i++) {
+			int id;
+
+			if (!rows[i].label || ROW_IS_NOTE(rows[i]) || !rows[i].id) continue;
+			id = rows[i].id - 1;      /* MENU_ID's */
+			shown++;
+			if (id < 0 || id >= GM_ROWS || hide[id] || strcmp(rows[i].label, want[id])) {
+				printf("  state %d: row %d \"%s\" presses %d\n", st, i, rows[i].label, id);
+				all_right = false;
+			}
+		}
+		{
+			int expect = GM_ROWS;
+			for (i = 0; i < GM_ROWS; i++) expect -= hide[i];
+			if (shown != expect) counts_right = false;
+		}
+	}
+	ck(all_right, "in all 32 states, every row pressed is the row it says");
+	ck(counts_right, "and every row not hidden is there, once");
+	ck(GM_UNDO_LOAD == GM_LOAD + 1 && GM_UNDO_SAVE == GM_LOAD + 2,
+	   "the Undo rows sit under Load");
+}
+
 /* The save slots, and the one constant that survived a rename by being written
  * out as a number.
  *
@@ -1762,6 +1823,7 @@ int main(void)
 	what_scrolls();
 	info_rows();
 	ingame_rows();
+	ingame_undo_rows();
 	look_rows();
 	audio_row();
 	channels_row();

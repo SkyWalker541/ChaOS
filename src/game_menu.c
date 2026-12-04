@@ -108,7 +108,7 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
-		"Continue", "Save", "Load", "Disc", "Take Screenshot", "Screenshots",
+		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc", "Take Screenshot", "Screenshots",
 		"Display Mode", "Shader", "Overlay", "Crop Overscan", "Controls", "Left Stick as D-Pad", "Cheats",
 		"RetroAchievements", "Reset", "Quit"
 	};
@@ -122,6 +122,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 			"Back to the game",
 			"Save your place in a slot",
 			"Go back to a saved place",
+			"Back to just before the last load. Again to redo it",
+			"Put back the save the last save replaced",
 			"Swap discs, or restart with another",
 			"A picture of the game, kept on the card",
 			"This game's screenshots",
@@ -155,6 +157,11 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	/* ChaOS: the rows A opens a screen from: the save slots, the shader's
 	 * settings, the achievements */
 	out[GM_SAVE].opens = out[GM_LOAD].opens = true;
+	/* ChaOS: the current slot, which MENU+R1 and MENU+L1 use too */
+	if (u->slot > 0) {
+		snprintf(b->slot, sizeof b->slot, "Slot %d", u->slot);
+		out[GM_SAVE].value = out[GM_LOAD].value = b->slot;
+	}
 	out[GM_SHADER].opens = u->shader != NULL;
 	out[GM_CHEEVOS].opens = true;
 	out[GM_BUTTONS].opens = true;   /* ChaOS: Button Mapping, for this game */
@@ -196,4 +203,13 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_ROWS] = MENU_RULE;
 	out[GM_ROWS + 1] = MENU_NOTE("Hold " CTL_PEEK_NAME " to see the game");
 	return GM_SHOWN;
+}
+
+int gm_drop_hidden(menu_row *rows, int n, const bool *hide)
+{
+	int i, k = 0;
+
+	for (i = 0; i < n; i++)
+		if (i >= GM_ROWS || !hide[i]) rows[k++] = rows[i];
+	return k;
 }

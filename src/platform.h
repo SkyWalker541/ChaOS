@@ -193,6 +193,12 @@ void plat_resident_on_rewind(void (*fn)(void));
  * control that always has to work stops working for as long as anything here
  * takes. NULL to stop. */
 void plat_resident_on_tick(void (*fn)(void));
+/* ChaOS: the state chords - HOTKEY lines - and every answer to SAVE, LOAD and
+ * UNDOLOAD (SAVED, LOADED, UNDONE, or their ERROR), each line whole; and the
+ * protocol number Diatom's READY gave */
+void plat_resident_on_hotkey(void (*fn)(const char *line));
+void plat_resident_on_state(void (*fn)(const char *line));
+int  plat_resident_proto(void);
 /* Asked from the same loop: whether the battery is too low to go on. When it
  * says so the game is ended exactly as by the power button: STOP, so it saves
  * on its way out, and the launcher's after-the-game check powers the device

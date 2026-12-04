@@ -85,6 +85,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #define PEEK_KEY IN_Y
 #include "cards.h"
 #include "game_menu.h"
+#include "stslot.h"
 #include "look.h"
 #include "theme.h"
 #include "chaos_mark.h"
@@ -3551,6 +3552,220 @@ static void on_shot(const char *bmp)
 	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
 	if (notice_render("Screenshot", ok ? "Saved" : "Couldn't save", p))
 		plat_resident_line("OVERLAY\tpath=%s\tms=1200", p);
+}
+
+/* ---------- the state chords (2.8.5-test) --------------------------------
+ *
+ * MENU+R1 saves and MENU+L1 loads, to and from the current slot - the one the
+ * in-game menu's Save and Load show and open on, so the chords and the menu
+ * always agree - and MENU+Left and MENU+Right change it. Diatom says which
+ * chord (HOTKEY); the slots and their files are the in-game menu's own six
+ * (slot_state_path), so this answers with the same SAVE and LOAD the menu
+ * sends, and says what happened in a note over the game. Undo Load and Undo
+ * Save in the menu cover both. Not PICO-8 or ports, which aren't Diatom's
+ * (the maintainer, 2026-12-04). */
+static struct {
+	char base[LIB_PATH * 2];   /* Saves/States/<console>/<rom file>: the slots' stem */
+	char key[LIB_PATH + 16];   /* where the game's current slot is kept */
+	int  slot;                 /* the current slot, 1..GM_SLOTS */
+	bool slot_moved;           /* kept when the game ends */
+	bool undo_load;            /* a load this game, and a Diatom that can undo it */
+	bool load_undone;          /* which way Undo Load last went */
+	char pending;              /* 'S', 'L' or 'U': its answer not yet in */
+	bool pending_note;         /* the chords' (and undo's), said over the game */
+	int  pending_slot;
+	unsigned pending_at;
+	int  usave_slot;           /* the slot Undo Save puts back */
+	bool usave_undone;
+	st_undo usave;
+} g_st;
+
+static void st_path(int slot, const char *ext, char *out, size_t n)
+{
+	snprintf(out, n, "%s.%s.%s", g_st.base, slot_name(slot), ext);
+}
+
+/* Undo Save's file: .userdata, on the same card as Saves but never synced */
+static void st_undo_dir(char *out, size_t n)
+{
+	snprintf(out, n, "%s/undo", P_USERDATA);
+}
+
+static bool st_has(int slot)
+{
+	char p[LIB_PATH * 2 + 16];
+	struct stat st;
+
+	st_path(slot, "state", p, sizeof p);
+	return stat(p, &st) == 0 && st.st_size > 0;
+}
+
+/* Drawn here, shown by Diatom over the game, as fast forward's is */
+static void st_note(const char *head, const char *body, const char *pic, unsigned ms)
+{
+	char p[CFG_STR * 2];
+
+	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
+	if (notice_render_pic(head, body, pic, p))
+		plat_resident_line("OVERLAY\tpath=%s\tms=%u", p, ms);
+}
+
+static void st_pend(char what, bool note, int slot)
+{
+	g_st.pending = what;
+	g_st.pending_note = note;
+	g_st.pending_slot = slot;
+	g_st.pending_at = plat_now_ms();
+}
+
+/* A game starts: its slots, its current slot - the one it had, or where Save
+ * has always opened (the first empty one, game_menu.h) - and nothing to undo */
+static void st_begin(app *a, int o, const game_entry *g)
+{
+	const char *base = strrchr(g->file, '/');
+	bool have[GM_SLOTS + 1] = { false };
+	char d[CFG_STR * 2];
+	int i, kept;
+
+	base = base ? base + 1 : g->file;
+	st_undo_dir(d, sizeof d);
+	st_undo_forget(&g_st.usave, d);   /* and any a power cut left */
+	memset(&g_st, 0, sizeof g_st);
+	snprintf(g_st.base, sizeof g_st.base, "%s/%s/%s", states_root(),
+	         a->sys.systems[o].folder, base);
+	snprintf(g_st.key, sizeof g_st.key, "stslot:%s/%s", a->sys.systems[o].folder, base);
+	for (i = 1; i <= GM_SLOTS; i++) have[i] = st_has(i);
+	kept = db_get_int(db_lib(), g_st.key, 0);
+	g_st.slot = kept >= 1 && kept <= GM_SLOTS ? kept : gm_save_slot(have);
+}
+
+/* The game is over: Undo Save's copy goes, the current slot is kept */
+static void st_end(void)
+{
+	char d[CFG_STR * 2];
+
+	/* a save never answered (the emulator died): the slot as the card has it */
+	if (g_st.pending == 'S') st_save_end(&g_st.usave, st_has(g_st.pending_slot));
+	st_undo_dir(d, sizeof d);
+	st_undo_forget(&g_st.usave, d);
+	if (g_st.slot_moved && g_st.key[0]) db_set_int(db_lib(), g_st.key, g_st.slot);
+	g_st.base[0] = '\0';
+	g_st.pending = 0;
+}
+
+/* Nothing awaiting an answer, or an answer five seconds late taken as lost:
+ * a save is then whatever the card holds */
+static bool st_settled(void)
+{
+	if (!g_st.pending) return true;
+	if (plat_now_ms() - g_st.pending_at < 5000) return false;
+	fprintf(stderr, "states: no answer from the emulator; going on\n");
+	if (g_st.pending == 'S') st_save_end(&g_st.usave, st_has(g_st.pending_slot));
+	g_st.pending = 0;
+	return true;
+}
+
+/* The menu's Save, and MENU+R1: the slot's old files kept for Undo Save */
+static void st_save_to(int slot, bool note, bool with_preview)
+{
+	char sp[LIB_PATH * 2 + 16], pv[LIB_PATH * 2 + 16], d[CFG_STR * 2];
+
+	st_path(slot, "state", sp, sizeof sp);
+	st_path(slot, "bmp", pv, sizeof pv);
+	st_undo_dir(d, sizeof d);
+	st_save_begin(&g_st.usave, d, sp, pv);
+	g_st.usave_slot = slot;
+	g_st.usave_undone = false;
+	st_pend('S', note, slot);
+	if (with_preview) plat_resident_line("SAVE\tpath=%s\tpreview=%s", sp, pv);
+	else              plat_resident_line("SAVE\tpath=%s", sp);
+}
+
+/* HOTKEY key=save|load|prev|next, from a running game */
+static void on_hotkey(const char *l)
+{
+	const char *k = strstr(l, "key=");
+	char sp[LIB_PATH * 2 + 16], pv[LIB_PATH * 2 + 16], body[64], age[32];
+	struct stat st;
+
+	if (!k || !g_st.base[0]) return;
+	k += 4;
+	if (strstr(l, "states=0")) {
+		st_note("Save State", "This game can't save states", NULL, 1500);
+		return;
+	}
+	if (!strncmp(k, "prev", 4) || !strncmp(k, "next", 4)) {
+		g_st.slot = st_slot_step(g_st.slot, k[0] == 'n' ? 1 : -1, GM_SLOTS);
+		g_st.slot_moved = true;
+		st_path(g_st.slot, "state", sp, sizeof sp);
+		pv[0] = '\0';
+		if (stat(sp, &st) == 0 && st.st_size > 0) {
+			st_age(st.st_mtime, time(NULL), age, sizeof age);
+			snprintf(body, sizeof body, "Slot %d \xC2\xB7 %s", g_st.slot, age);
+			st_path(g_st.slot, "bmp", pv, sizeof pv);
+		} else {
+			snprintf(body, sizeof body, "Slot %d \xC2\xB7 empty", g_st.slot);
+		}
+		st_note("Save State", body, pv[0] ? pv : NULL, 1500);
+		return;
+	}
+	if (!st_settled()) return;   /* one at a time: the last one's answer first */
+	if (!strncmp(k, "save", 4)) {
+		st_save_to(g_st.slot, true, true);
+	} else if (!strncmp(k, "load", 4)) {
+		if (!st_has(g_st.slot)) {
+			snprintf(body, sizeof body, "Slot %d is empty", g_st.slot);
+			st_note("Save State", body, NULL, 1500);
+			return;
+		}
+		st_path(g_st.slot, "state", sp, sizeof sp);
+		st_pend('L', true, g_st.slot);
+		plat_resident_line("LOAD\tpath=%s", sp);
+	}
+}
+
+/* SAVED, LOADED, UNDONE, or their ERROR: from the chords or the menu */
+static void on_state(const char *l)
+{
+	char what = g_st.pending, body[64];
+	bool note = g_st.pending_note;
+	int slot = g_st.pending_slot;
+
+	g_st.pending = 0;
+	body[0] = '\0';
+	if (!strncmp(l, "SAVED", 5)) {
+		if (what == 'S') st_save_end(&g_st.usave, true);
+		if (note) snprintf(body, sizeof body, "Saved to slot %d", slot);
+		if (body[0]) st_note("Save State", body, NULL, 2000);
+	} else if (!strncmp(l, "LOADED", 6)) {
+		if (plat_resident_proto() >= 11) {
+			g_st.undo_load = true;
+			g_st.load_undone = false;
+		}
+		if (note && slot >= 1 && slot <= GM_SLOTS) {
+			snprintf(body, sizeof body, "Loaded slot %d", slot);
+			st_note(g_st.undo_load ? "Undo in the menu" : "Save State", body, NULL, 2000);
+		}
+	} else if (!strcmp(l, "UNDONE")) {
+		g_st.load_undone = !g_st.load_undone;
+		st_note("Undo Load", g_st.load_undone ? "Back to before the load" : "Back to the load",
+		        NULL, 2000);
+	} else if (strstr(l, "code=save_failed")) {
+		if (what == 'S') st_save_end(&g_st.usave, false);
+		snprintf(body, sizeof body, "Couldn't save to slot %d", slot);
+		st_note("Save State", body, NULL, 2500);
+	} else if (strstr(l, "code=state_rejected")) {
+		/* the menu's Load has always said nothing here; the chord says why */
+		if (note) {
+			snprintf(body, sizeof body, "Couldn't load slot %d", slot);
+			st_note("Save State", body, NULL, 2500);
+		}
+	} else if (strstr(l, "code=undo_failed")) {
+		g_st.undo_load = false;
+		st_note("Undo Load", "Nothing to undo", NULL, 1500);
+	} else {
+		g_st.pending = what;   /* not an answer this was waiting for */
+	}
 }
 
 /* ---------- where you were ------------------------------------------------ */
@@ -13101,8 +13316,10 @@ static void slot_draw(app *a, const slot_view *sv, int sel)
 	}
 }
 
-/* Returns the chosen slot (SLOT_AUTO, or 1..GM_SLOTS) or 0 for backed out. */
-static int slot_strip(app *a, SDL_Texture *bg, int saving)
+/* Returns the chosen slot (SLOT_AUTO, or 1..GM_SLOTS) or 0 for backed out.
+ * ChaOS: opens on `cur`, the current slot (the state chords'), when it is one
+ * Save can aim at or Load has something in. */
+static int slot_strip(app *a, SDL_Texture *bg, int saving, int cur)
 {
 	slot_view sv = { .aspect = 4.0f / 3.0f, .saving = saving };
 	sysview *v = &a->view[a->sys_cursor];
@@ -13160,6 +13377,7 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 	 * the rule and its reasoning are in game_menu.h, where a check can reach
 	 * them. */
 	if (saving) sel = gm_save_slot(have_b);
+	if (cur >= 1 && cur <= GM_SLOTS && (saving || sv.have[cur])) sel = cur;
 
 	for (i = 0; i <= GM_SLOTS; i++) {
 		int tw = 0, th = 0;
@@ -13299,6 +13517,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 
 		u.stick = stick_dpad_load(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag) ? "On" : "Off";
 	}
+	u.slot = g_st.base[0] ? g_st.slot : 0;
 	u.disc = NULL;
 	if (g_disc_n > 1) {
 		snprintf(disc, sizeof disc, "Disc %d loaded", g_disc_i + 1);
@@ -16194,11 +16413,7 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 		/* ChaOS: rows this game hasn't - Cheats for a game with none to
 		 * get, Crop Overscan for a console that can't crop - left out;
 		 * gm_key counts past the gaps */
-		int i, k = 0;
-
-		for (i = 0; i < n; i++)
-			if (i >= GM_ROWS || !c->hide[i]) rows[k++] = rows[i];
-		return k;
+		return gm_drop_hidden(rows, n, c->hide);
 	}
 }
 
@@ -16803,17 +17018,24 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_DONE;
 	case GM_SAVE:
 	case GM_LOAD: {
-		int slot = slot_strip(a, c->bg, sel == GM_SAVE);
+		int slot = slot_strip(a, c->bg, sel == GM_SAVE, g_st.slot);
 
 		if (slot) {
 			sysview *sv = &a->view[a->sys_cursor];
 			int o = shelf_owner(a, a->sys_cursor, sv->cursor);   /* see slot_strip */
 			char sp[LIB_PATH * 2], pp[LIB_PATH * 2];
 
+			/* ChaOS: the slot chosen is the current one, for the chords */
+			if (slot >= 1 && slot <= GM_SLOTS && slot != g_st.slot) {
+				g_st.slot = slot;
+				g_st.slot_moved = true;
+			}
 			slot_state_path(a, o, &sv->list.items[sv->cursor],
 			                slot, sp, sizeof sp);
 			if (sel == GM_SAVE) {
-				plat_resident_line("SAVE\tpath=%s", sp);
+				/* ChaOS: the same paths (st_path is slot_state_path's), the
+				 * slot's old files kept for Undo Save */
+				st_save_to(slot, false, false);
 				/* The paused frame is what the save holds, and Diatom already
 				 * wrote it as the pause preview: copy it beside the state so
 				 * the strip can show what is inside the slot. */
@@ -16821,6 +17043,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 				                  slot, pp, sizeof pp);
 				copy_file(plat_resident_last_preview(), pp);
 			} else {
+				st_pend('L', false, slot);
 				plat_resident_line("LOAD\tpath=%s", sp);
 			}
 			c->resume = true;
@@ -16830,6 +17053,27 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
 		break;
+	}
+	case GM_UNDO_LOAD:
+		/* ChaOS: Diatom keeps the moment before the load; said over the
+		 * game when it answers */
+		st_pend('U', true, 0);
+		plat_resident_line("UNDOLOAD");
+		c->resume = true;
+		return MENU_DONE;
+	case GM_UNDO_SAVE: {
+		char body[64];
+
+		if (st_undo_swap(&g_st.usave)) {
+			g_st.usave_undone = !g_st.usave_undone;
+			snprintf(body, sizeof body, g_st.usave_undone ? "Slot %d put back as it was"
+			                                              : "Slot %d saved again", g_st.usave_slot);
+		} else {
+			snprintf(body, sizeof body, "Couldn't change slot %d", g_st.usave_slot);
+		}
+		st_note("Undo Save", body, NULL, 2000);
+		c->resume = true;
+		return MENU_DONE;
 	}
 	case GM_SHOT:
 		/* What the screen showed as the pause began: the game with its
@@ -17209,6 +17453,9 @@ static void game_menu(app *a)
 			g_disc_i = known_i;
 		}
 		c.hide[GM_DISC] = g_disc_n < 2;
+		/* ChaOS: only with something to undo this game */
+		c.hide[GM_UNDO_LOAD] = !g_st.undo_load;
+		c.hide[GM_UNDO_SAVE] = !g_st.usave.live;
 		{
 			int raw[4];
 
@@ -24226,6 +24473,8 @@ static void launch_game(app *a)
 		/* ChaOS: where its screenshots go (MENU+X, and the in-game menu) */
 		shots_dir(P_CARD, a->sys.systems[o].folder, v->list.items[v->cursor].file,
 		          g_shots_dir, sizeof g_shots_dir);
+		/* ChaOS: its save slots, for the state chords and the menu */
+		st_begin(a, o, &v->list.items[v->cursor]);
 		/* ChaOS: its buttons, and rewind, both by the console it belongs to */
 		{
 			char spec[512];
@@ -24335,6 +24584,7 @@ static void launch_game(app *a)
 				if (r == RES_PAUSED) { game_menu(a); continue; }
 				break;
 			}
+			st_end();
 			port_cpu_end();
 			sth_hold(false);
 			resident = (r == RES_EXIT);
@@ -26505,6 +26755,8 @@ static const char *shot_kb_text = "correct horse";
  * rendered at all. A harness narrower than the thing it checks. */
 static const char *shot_kb_title = "Wi-Fi password";
 static int shot_slots, shot_slot_sel;
+static int shot_gmundo;          /* ChaOS: --gmundo, the in-game menu with both Undo rows */
+static const char *shot_notice_pic;   /* ChaOS: --notice-pic <bmp>, the note with a picture */
 static int shot_jump;               /* letter-jumps to apply before drawing */
 static int shot_sys = -1;           /* ChaOS: --sys N */
 /* --nowplaying ALBUM [TRACK [SECONDS]], and --paused with it. */
@@ -27588,24 +27840,21 @@ static void take_shot(app *a)
 		int gn;
 
 		memset(&gb, 0, sizeof gb);
+		/* a current slot to show on Save and Load, as a game has */
+		if (!g_st.base[0]) { snprintf(g_st.base, sizeof g_st.base, "shot"); g_st.slot = 3; }
 		gn = gm_build(a, rows, &gb, 2, NULL);
-		/* ChaOS: Disc and Crop Overscan left out as gm_menu_build leaves
-		 * them out; a shot has a disc row only when --gmdisc gives discs */
-		if (g_disc_n < 2) {
-			memmove(&rows[GM_DISC], &rows[GM_DISC + 1], sizeof *rows * (size_t)(gn - GM_DISC - 1));
-			gn--;
-		}
-		if (!os_for(a->sys.systems[gm_owner(a)].tag)) {
-			/* one up, when Disc went */
-			int at = GM_OVERSCAN - (g_disc_n < 2);
-			memmove(&rows[at], &rows[at + 1], sizeof *rows * (size_t)(gn - at - 1));
-			gn--;
-		}
-		if (!shot_gmstick) {
-			/* the Brick Pro's alone (--gmstick) */
-			int at = GM_STICK - (g_disc_n < 2) - !os_for(a->sys.systems[gm_owner(a)].tag);
-			memmove(&rows[at], &rows[at + 1], sizeof *rows * (size_t)(gn - at - 1));
-			gn--;
+		/* ChaOS: rows left out by what they are, as gm_menu_build leaves
+		 * them out: Disc unless --gmdisc gives discs, Crop Overscan for a
+		 * console with none, the Brick Pro's stick row unless --gmstick, the
+		 * Undo rows unless --gmundo */
+		{
+			bool hide[GM_ROWS] = { false };
+
+			hide[GM_DISC] = g_disc_n < 2;
+			hide[GM_OVERSCAN] = !os_for(a->sys.systems[gm_owner(a)].tag);
+			hide[GM_STICK] = !shot_gmstick;
+			hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = !shot_gmundo;
+			gn = gm_drop_hidden(rows, gn, hide);
 		}
 		menu_draw(a, NULL, rows, gn, shot_gmenu < gn ? shot_gmenu : 0, 0, MENU_ACCENT);
 	}
@@ -27853,7 +28102,7 @@ shot_done:
 		FILE *nf;
 
 		snprintf(dt, sizeof dt, "%s.dtov", shot_path);
-		if (notice_render(shot_notice_head, shot_notice, dt) &&
+		if (notice_render_pic(shot_notice_head, shot_notice, shot_notice_pic, dt) &&
 		    (nf = fopen(dt, "rb"))) {
 			unsigned char hd[8];
 			if (fread(hd, 1, 8, nf) == 8 && !memcmp(hd, "DTOV", 4)) {
@@ -27926,6 +28175,8 @@ int main(int argc, char *argv[])
 		/* --menu [row] draws the TortOS menu over whichever screen --screen
 		 * asked for, so the panel can be looked at without a device. */
 		else if (!strcmp(argv[i], "--gmenu") && i + 1 < argc) shot_gmenu = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--gmundo")) shot_gmundo = 1;
+		else if (!strcmp(argv[i], "--notice-pic") && i + 1 < argc) shot_notice_pic = argv[++i];
 		else if (!strcmp(argv[i], "--gmstick")) shot_gmstick = true;
 		/* ChaOS: --gmdisc N, the in-game menu of a game on N discs, the first in */
 		else if (!strcmp(argv[i], "--gmdisc") && i + 1 < argc) { g_disc_n = atoi(argv[++i]); g_disc_i = 0; }
@@ -28515,6 +28766,8 @@ int main(int argc, char *argv[])
 		plat_resident_on_speed(on_speed);
 		plat_resident_on_shot(on_shot);
 		plat_resident_on_rewind(on_rewind);
+		plat_resident_on_hotkey(on_hotkey);
+		plat_resident_on_state(on_state);
 		plat_resident_on_tick(on_game_tick);
 		plat_resident_on_battery_empty(battery_empty);
 

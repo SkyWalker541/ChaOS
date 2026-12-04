@@ -63,6 +63,11 @@ static int cc_shortcuts(const ctl_console *cc, menu_row *out)
 	if (cc->rewind)
 		out[n++] = (menu_row){ "F1",      "Rewind, held",      false };
 	out[n++] = (menu_row){ "MENU+X",      "Screenshot",        false };
+	/* ChaOS: the state chords (2.8.5-test), to and from the slot the in-game
+	 * menu's Save and Load show */
+	out[n++] = (menu_row){ "MENU+R1",     "Save state",        false };
+	out[n++] = (menu_row){ "MENU+L1",     "Load state",        false };
+	out[n++] = (menu_row){ "MENU+Left/Right", "State slot",    false };
 	out[n++] = (menu_row){ "POWER",       "Save and turn off", false };
 	return n;
 }
@@ -70,7 +75,7 @@ static int cc_shortcuts(const ctl_console *cc, menu_row *out)
 int ctl_console_pages(const ctl_console *cc)
 {
 	int idx[CTL_CC_BUTTONS], nb = cc_buttons(cc, idx);
-	menu_row sc[8];
+	menu_row sc[12];
 	int ns = cc_shortcuts(cc, sc);
 	return (nb + CC_PER_PAGE - 1) / CC_PER_PAGE + (ns + CC_PER_PAGE - 1) / CC_PER_PAGE;
 }
@@ -80,7 +85,7 @@ int ctl_console_rows(const ctl_console *cc, int page, menu_row *out)
 	int idx[CTL_CC_BUTTONS], nb = cc_buttons(cc, idx);
 	int bpages = (nb + CC_PER_PAGE - 1) / CC_PER_PAGE;
 	int pages = ctl_console_pages(cc), n = 0, i;
-	menu_row sc[8];
+	menu_row sc[12];
 	int ns = cc_shortcuts(cc, sc);
 	const char *name;
 

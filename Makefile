@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-hwtest
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-hwtest check-stslot
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -840,6 +840,14 @@ build-native/fbhold-check: tools/fbhold-check.c src/fbhold.h FORCE
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/fbhold-check.c
 
 # ChaOS: what old releases left on a card, removed once per version (src/cleanup.h)
+# ChaOS: the state chords' slots and Undo Save (src/stslot.c)
+check-stslot: build-native/stslot-check
+	@./build-native/stslot-check
+
+build-native/stslot-check: tools/stslot-check.c src/stslot.c src/stslot.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/stslot-check.c src/stslot.c
+
 check-cleanup: build-native/cleanup-check
 	@./build-native/cleanup-check
 

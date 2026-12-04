@@ -81,8 +81,10 @@ card is the thing to wipe before it goes to anyone else.
 | **MENU** (on the systems row) | the main menu - settings that are about the firmware |
 | **MENU** (inside a system) | that system's menu, below |
 | **MENU** (in `Cubic`) | always the main menu; B is the system's |
-| **MENU** (in game) | the in-game menu: Continue, Save, Load, Display, Cheats, RetroAchievements, Reset, Quit. It opens when you let go, so MENU can be held for fast forward |
-| **MENU+R1** (in game) | fast forward: 2x, 3x, 4x, then back to normal |
+| **MENU** (in game) | the in-game menu: Continue, Save, Load, Display, Cheats, RetroAchievements, Reset, Quit. It opens when you let go, so MENU can be held for the chords below |
+| **MENU+R1** / **MENU+L1** (in game) | save a state to the current slot / load it (below) |
+| **MENU+Left/Right** (in game) | change the current slot |
+| **F2** / **F1** (in game) | fast forward: 2x, 3x, 4x, then back to normal / rewind, held, when it's on |
 | **MENU** (inside any menu) | closes the whole menu, however deep in it you are. B goes back one screen |
 | **SELECT** | Muse, the music player, from anywhere but a running game - the in-game menu included. Again to close it |
 | **START** | Lore, the audiobook player, the same way. Inside either, the other button switches to the other |
@@ -332,7 +334,20 @@ on all nine rather than only on the one core that happens to implement turbo.
 emulator's own turbo rather than ChaOS's, so it is only there on Game Boy
 Advance; on Game Boy and Game Boy Color, which have no L and R, they do nothing.
 
-**Fast forward** is MENU+R1 in a game. Each press steps the speed to 2x, 3x,
+**Save states** are six slots per game, from Save and Load in the in-game
+menu, or without opening it: **MENU+R1** saves to the current slot and
+**MENU+L1** loads it, and **MENU+Left/Right** changes slot. The current slot
+is the one Save and Load show in the menu, so the two always agree, and each
+game keeps its own. A note at the bottom of the screen says what happened:
+"Saved to slot 3", "Slot 4 · empty", or a slot's age and picture as you
+change. Loading a state puts the game, its own save included, back to the
+moment the state was made, so two rows appear in the in-game menu once there
+is something to take back: **Undo Load** goes back to just before the last
+load (and again, forward to it), and **Undo Save** puts back the save the
+last save replaced. Both last until the game ends. Not in PICO-8 or ports,
+which are their own programs.
+
+**Fast forward** is F2 in a game. Each press steps the speed to 2x, 3x,
 4x and back to normal, and says so at the bottom of the screen. The game is
 silent while it's fast, and the picture moves in steps rather than smoothly,
 because the Brick draws every other frame to give the game more time. Each
