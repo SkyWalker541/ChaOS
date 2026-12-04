@@ -142,7 +142,12 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   musequeue's shuffle, already a bag (each track once, then reshuffled):
   the new part is a queue of the whole library handed to Muse (check its
   memory and the protocol with a large library) and the play-mode row.
-  Check the reshuffle never starts on the track that just ended.
+  Check the reshuffle never starts on the track that just ended. Keep the
+  bag across power-off too: music's place (TortOS 86167cd, in 2.8.4-test)
+  brings back the song and position paused but shuffles the rest afresh.
+  A proposal the maintainer shared, "TortOS Muse: Persistent Music
+  Playback Resume", is otherwise what 86167cd does; its one other gap, a
+  saved position past the end of a file since made shorter, is untested.
 - **Muse: track order and names from tags:** within an album, disc number
   then track number then file name; the title tag for the name shown;
   optionally year to order an artist's albums, album artist so a
