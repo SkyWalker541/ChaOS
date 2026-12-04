@@ -383,6 +383,26 @@ grep -q 'env TZ="$z"} "$TORTOS_DIR/diatom"' "$L" || { echo "launch.sh: Diatom's 
 grep -q '^bt_park() {$' "$L" && grep -q 'read _ < /tmp/tortos_bton$' "$L" &&
 	grep -q '^if \[ "$BLUETOOTH" != 1 \]; then bt_loop & fi$' "$L" ||
 	{ echo "launch.sh has changed: check how the launcher wakes the Bluetooth loop" >&2; exit 1; }
+# ChaOS's bt_park (sd/brick/launch.sh, the one check-btloop runs) in place of
+# TortOS's: TortOS's opened the pipe for reading alone, and a wake in the
+# instant before that open was lost, the loop asleep with Bluetooth on. Only
+# over TortOS 2.3.0's own, line for line; anything else is looked at first.
+PARK=$(sed -n '/^bt_park() {$/,/^}$/p' "$L")
+[ "$PARK" = "$(printf '%s\n' 'bt_park() {' \
+	'	[ -p /tmp/tortos_bton ] || { rm -f /tmp/tortos_bton; mkfifo /tmp/tortos_bton; }' \
+	'	# Without the pipe the read below would fail at once, and bt_loop spin.' \
+	'	[ -p /tmp/tortos_bton ] || return 1' \
+	'	read _ < /tmp/tortos_bton' \
+	'	return 0' \
+	'}')" ] || { echo "launch.sh's bt_park has changed: check ChaOS's against it" >&2; exit 1; }
+sed -n '/^bt_park() {$/,/^}$/p' "$ROOT/sd/brick/launch.sh" > "$W/bt_park"
+grep -q '3<> /tmp/tortos_bton$' "$W/bt_park" || { echo "sd/brick/launch.sh has no bt_park of ChaOS's" >&2; exit 1; }
+awk -v f="$W/bt_park" '
+	/^bt_park\(\) \{$/ { while ((getline l < f) > 0) print l; skip = 1; next }
+	skip && /^}$/ { skip = 0; next }
+	!skip' "$L" > "$L.new" && mv "$L.new" "$L"
+[ "$(sed -n '/^bt_park() {$/,/^}$/p' "$L")" = "$(cat "$W/bt_park")" ] ||
+	{ echo "launch.sh: ChaOS's bt_park did not go in" >&2; exit 1; }
 [ "$(tail -n 1 "$L")" = "poweroff" ] || { echo "launch.sh has changed: check how it ends" >&2; exit 1; }
 sed -i '$d' "$L"
 cat >> "$L" <<'EOF2'

@@ -628,10 +628,20 @@ void bt_down(void)
 void bt_loop_wake(void)
 {
 	/* Non-blocking: with no reader waiting the open fails (ENXIO) and there
-	 * is nothing to wake. The open itself is the message; nothing is written. */
+	 * is nothing to wake. ChaOS: a line, as bt_park reads one (it holds the
+	 * pipe open, so the open alone is no longer the message); TortOS's own
+	 * bt_park, which reads the open, takes the line as well. */
 	int fd = open("/tmp/tortos_bton", O_WRONLY | O_NONBLOCK);
 
-	if (fd >= 0) close(fd);
+	if (fd >= 0) {
+		if (write(fd, "\n", 1) != 1) { /* a full pipe already holds a wake */ }
+		close(fd);
+	}
+}
+
+void bt_sink_withdraw(void)
+{
+	unlink("/tmp/tortos_btsink");
 }
 
 bool bt_disconnect(const char *mac)
@@ -745,6 +755,7 @@ bool bt_power(bool on) { (void)on; return false; }
 bool bt_up(void) { return false; }
 void bt_down(void) { }
 void bt_loop_wake(void) { }
+void bt_sink_withdraw(void) { }
 bool bt_disconnect(const char *m) { (void)m; return false; }
 int  bt_disconnect_others(const char *k) { (void)k; return 0; }
 bool bt_forget(const char *m) { (void)m; return false; }
