@@ -3765,6 +3765,23 @@ static void draw_chaos_mark(SDL_Renderer *r, float out, Uint8 alpha, float k,
 /* Whether a reading off the charger is at or below a point: by voltage where
  * the device has one, by the gauge's level where it doesn't or where the
  * voltage can't be read. The voltage it went by is left in *mv, 0 if none. */
+/* ChaOS: the battery as the gauge gives it, percent and mV, at boot and at
+ * power off, the first step of the battery audit (STATE.md). A card's log then
+ * tells a Brick drawing power while off (the mV falls between a power off and
+ * the next boot, with the percent) from the gauge guessing again at boot (the
+ * mV held, the percent moved). Only those two numbers and whether it is on
+ * the charger: two sysfs reads, nothing that slows the boot. */
+static void battery_log(const char *when)
+{
+	int pct = -1, mv = -1;
+	bool charging = false;
+	char p[16] = "?%", m[16] = "? mV";
+
+	if (plat_battery(&pct, &charging) && pct >= 0) snprintf(p, sizeof p, "%d%%", pct);
+	if (plat_battery_mv(&mv) && mv > 0) snprintf(m, sizeof m, "%d mV", mv);
+	fprintf(stderr, "battery: %s, %s, %s%s\n", when, p, m, charging ? ", charging" : "");
+}
+
 static bool battery_at_or_below(int pct, int pct_point, int mv_point, int *mv)
 {
 	*mv = 0;
@@ -5152,6 +5169,7 @@ static void power_off(app *a)
 	if (going) { a->running = false; return; }
 	going = true;
 	fprintf(stderr, "power: turning off\n");
+	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
 	remember_place(a);
 	place_keep(true);
@@ -28379,6 +28397,7 @@ int main(int argc, char *argv[])
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
 	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
+	battery_log("at boot");
 
 	/* Before anything reads a setting. Two databases, because the files this
 	 * replaced kept per-device and per-card data apart on purpose - see db.h.
