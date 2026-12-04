@@ -472,14 +472,12 @@ couldn't be attached).
   (`gh release edit v<version> --draft=false`). Publishing moves the testing
   channel (`release-published.yml`) and deploys the website (`pages.yml`,
   which waits while a Public draft does).
-- **With every new draft, give the maintainer this Mac command** (the
-  maintainer, 2026-12-04), the version filled in: it downloads the draft's
-  card image and opens ChaOS Installer on it (its `CHAOS_IMAGE` test hook,
-  chaos-installer src-tauri/src/main.rs local_release). Needs `gh` signed in.
+- **With every new draft, give the maintainer these lines** (the
+  maintainer, 2026-12-04), the version filled in, in this form:
+  To install: download `ChaOS-v<version>-brick.img.xz` from the draft on
+  GitHub. Then, with the card in your Mac:
   ```
-  V=2.8.5-test; D=~/Downloads/ChaOS-$V; A="/Applications/ChaOS Installer.app"
-  gh release download v$V -R SkyWalker541/chaos -p "ChaOS-v$V-brick.img.xz" -D "$D" --clobber && \
-  CHAOS_IMAGE="$D/ChaOS-v$V-brick.img.xz" "$A/Contents/MacOS/$(defaults read "$A/Contents/Info" CFBundleExecutable)"
+  CHAOS_IMAGE=~/Downloads/ChaOS-v<version>-brick.img.xz "/Applications/ChaOS Installer.app/Contents/MacOS/chaos-installer"
   ```
 - **Logs from a card:** `tools/logsummary.sh <card>` first; the full logs
   only for what it points at.
