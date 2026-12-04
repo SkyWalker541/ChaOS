@@ -127,10 +127,14 @@ review looked at and found; what else could have been affected and how it was
 checked; any risk left; and whether the change is ready or needs a decision.
 Short for small changes.
 
-The same report is added to the maintainer's engineering log, a Markdown file
-on their computer, in a ChaOS folder in their home folder
-(ChaOS/ChaOS-Engineering-Log.md, reached through the desktop link; kept out of
-cloud-synced folders). Read the log's recent entries before related work: they
+The same report is added to the maintainer's engineering log,
+`ChaOS-Engineering-Log.md` in **ChaOS-Private** (SkyWalker541/ChaOS-Private),
+newest at the end, and pushed: attach it with push access like the other
+three. **ChaOS-Private must stay private**: check that it is (`gh api
+repos/SkyWalker541/ChaOS-Private -q .private` says true) before every push,
+and never copy its contents into a public repository, release or reply. The
+maintainer's computer keeps a clone of it at `~/ChaOS`. Read the log's
+recent entries before related work: they
 record past regressions, open risks and what still needs hardware testing.
 
 ## Building and checking
