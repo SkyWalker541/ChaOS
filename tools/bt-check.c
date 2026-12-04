@@ -363,6 +363,22 @@ static void loop_wake(void)
 	bt_loop_wake();
 	clock_gettime(CLOCK_MONOTONIC, &t1);
 	ck(t1.tv_sec - t0.tv_sec < 1, "no loop on the pipe: returns at once");
+	/* ChaOS: and never with SIGPIPE, which nothing in the launcher ignores:
+	 * a loop that let go of the pipe between bt_loop_wake's open and its
+	 * write ended the launcher (review of 2.8.5-test). Opened read and
+	 * write, this end always holds a reader; here the default action is
+	 * left on, so a SIGPIPE would end this check. */
+	signal(SIGPIPE, SIG_DFL);
+	bt_loop_wake();
+	bt_loop_wake();
+	ck(1, "no loop on the pipe: no SIGPIPE");
+	{
+		char c;
+		int fd = open(pipe, O_RDONLY | O_NONBLOCK);
+
+		ck(fd >= 0 && read(fd, &c, 1) <= 0, "and no line left behind for a loop to come");
+		if (fd >= 0) close(fd);
+	}
 
 	/* the loop, as bt_park has it: blocked opening the pipe to read */
 	p = fork();

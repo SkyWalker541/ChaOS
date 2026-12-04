@@ -630,8 +630,14 @@ void bt_loop_wake(void)
 	/* Non-blocking: with no reader waiting the open fails (ENXIO) and there
 	 * is nothing to wake. ChaOS: a line, as bt_park reads one (it holds the
 	 * pipe open, so the open alone is no longer the message); TortOS's own
-	 * bt_park, which reads the open, takes the line as well. */
-	int fd = open("/tmp/tortos_bton", O_WRONLY | O_NONBLOCK);
+	 * bt_park, which reads the open, takes the line as well. Opened read
+	 * and write: this end then holds the pipe's reading side too, so a loop
+	 * that lets go of it between this open and the write can't make the
+	 * write a SIGPIPE, which nothing in the launcher ignores and which would
+	 * end it; a line nobody took is dropped as this closes. A write-only open
+	 * failed at once with nobody reading; this one succeeds, and the line
+	 * goes nowhere. */
+	int fd = open("/tmp/tortos_bton", O_RDWR | O_NONBLOCK);
 
 	if (fd >= 0) {
 		if (write(fd, "\n", 1) != 1) { /* a full pipe already holds a wake */ }

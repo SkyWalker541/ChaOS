@@ -238,7 +238,7 @@ never while a game plays (it remembers what it has read, so a look reads
 only new files). When it finds some, the shelf asks *"N Game Boy games are
 in the wrong folder for their cartridge. Move them, saves and all?"*, with
 **Move Them** and **Not Now**. Not Now is remembered, and those games aren't
-asked about again. **MENU > ROM Management > Sort Game Boy Games** lists every
+asked about again. **MENU > ROM Management > Mono and Color Games** lists every
 one, whether asked about or not: A on a game moves it, **Move All** moves them
 all. A game moves with its box art, save states, cheats, favorite, play time,
 Recently Played place, scraped info and RomM record; its saves are already in

@@ -277,9 +277,20 @@ bt_park() {
 	# on again in that instant, the loop slept on with Bluetooth on and the
 	# sound stayed on the speaker. Held open, a wake from here on waits in the
 	# pipe as a line (bt_loop_wake writes one); one from before finds the
-	# adapter already there, and this doesn't sleep. (On a block, not exec:
-	# a failed exec redirection would end this shell, and the loop with it.)
-	{ [ -e /sys/class/bluetooth/hci0 ] || read _ <&3; } 3<> /tmp/tortos_bton
+	# adapter already there, and this doesn't sleep. Once a minute at most:
+	# bt_reconnect also returns with the adapter there when hciconfig gives
+	# no address, and this must not turn that into a pass every 3 s, games
+	# included; the second time it sleeps, as TortOS's did. (On a block, not
+	# exec: a failed exec redirection would end this shell, and the loop with
+	# it.)
+	{
+		read -r bt_up _ < /proc/uptime; bt_up=${bt_up%.*}
+		if [ -e /sys/class/bluetooth/hci0 ] && [ $((bt_up - ${bt_parked_on:--60})) -ge 60 ]; then
+			bt_parked_on=$bt_up
+		else
+			read _ <&3
+		fi
+	} 3<> /tmp/tortos_bton
 	return 0
 }
 

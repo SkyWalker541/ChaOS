@@ -152,7 +152,26 @@ sleep 0.5
 timeout 3 sh -c 'printf "\n" > "$1"' sh "$B/tortos_bton" || fail "bt_park wasn't on the pipe"
 until_ 20 test -s "$B/park.out" || { kill "$P" 2> /dev/null; fail "a line didn't wake bt_park"; }
 wait "$P" 2> /dev/null || true
-rm -f "$B/hci0"
 echo "ok: turned on in the instant before it sleeps, it doesn't sleep; a later wake waits in the pipe"
+
+# But only once a minute: bt_reconnect also returns with the adapter there
+# when hciconfig gives no address, and a bt_park that never slept then made
+# the loop a pass every 3 s, games included. Twice in a row with the adapter
+# there: the second sleeps until a line.
+{
+	sed -n '/^bt_park() {$/,/^}$/p' "$B/loop.sh"
+	echo 'bt_park; echo first > "'"$B"'/park.out"; bt_park; echo second >> "'"$B"'/park.out"'
+} > "$B/park2.sh"
+rm -f "$B/park.out"
+$SH "$B/park2.sh" &
+P=$!
+until_ 20 grep -qs first "$B/park.out" || { kill "$P" 2> /dev/null; fail "the first bt_park slept with the adapter there"; }
+sleep 1
+grep -qs second "$B/park.out" && fail "bt_park didn't sleep the second time in a row: the loop would spin"
+timeout 3 sh -c 'printf "\n" > "$1"' sh "$B/tortos_bton" || fail "the second bt_park wasn't on the pipe"
+until_ 20 grep -qs second "$B/park.out" || { kill "$P" 2> /dev/null; fail "a line didn't wake the second bt_park"; }
+wait "$P" 2> /dev/null || true
+rm -f "$B/hci0"
+echo "ok: and once a minute at most, so a loop with no address sleeps as TortOS's did"
 
 pkill -f "$B/park.sh" 2> /dev/null || true
