@@ -209,7 +209,14 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   and the fit checks run per language (longer words overflow), and Chinese,
   Japanese and Korean need a font with those glyphs (size on the card and
   in memory). Regional date/number formats after. From
-  "ChaOS i18n Foundation".
+  "ChaOS i18n Foundation". Borrow from Knulli (the maintainer recalls it
+  has the widest language coverage): Knulli is a Batocera fork, so its
+  menus' translations are Batocera's EmulationStation ones, gettext .po
+  files (batocera-emulationstation is MIT), kept up by Batocera's
+  translators. Use the same format (.po, the English text as the key) so
+  their translators and tools fit ours, and take their wording for shared
+  terms; check the licence of each file taken (the Batocera-specific
+  strings live in batocera.linux, under its own terms) and credit it.
 - **Dreamcast through Deadcast** (a standalone Flycast fork for the
   tg5040, Vulkan to /dev/fb0): run like a port, the launcher handing off
   and waiting, with its saves and VMUs in Saves/ and BIOS in Bios/, not
