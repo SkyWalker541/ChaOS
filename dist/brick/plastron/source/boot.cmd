@@ -21,7 +21,7 @@ setexpr.l pllcpux *0x03001000
 # Pro tree.
 setexpr.l chaosmark *0x47f00000
 # The Brick Pro also gets its own kernel, ImagePro.lz4: the Brick's, with the
-# Pro's panel (Linux patch 0047, the gh7003) added. A Brick boots TortOS's
+# Pro's panel (Linux patch 0055, the gh7003) added. A Brick boots TortOS's
 # kernel as before; a card without ImagePro.lz4 gives the Pro that one too.
 setenv kimg Image.lz4
 if test "${chaosmark}" = 50524f21; then

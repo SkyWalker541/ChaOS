@@ -118,12 +118,13 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
 	# usbrole, which inittab respawns from TortOS 2.3.0 on, only where the
-	# USB port has the host side it switches: the Brick's own kernel and tree.
-	# The Pro's (above) are TortOS 2.2.0's and have none, so there usbrole
-	# found nothing, wrote a line to the kernel's log, slept 10 s and was
-	# started again, for as long as the Pro was on, games included. There
-	# it is left asleep instead. Its own test, the host controller usbrole
-	# looks for: a Pro kernel and tree rebuilt on 2.3.0's would pass it.
+	# USB port has the host side it switches. The Pro's kernel and tree are
+	# 2.3.0's from 2.8.5-test, with that host side, so there it runs as on
+	# the Brick and a USB-C DAC plays. On a kernel without it (the Pro's
+	# 2.2.0-based one, 2.8.4-test and before) usbrole found nothing, wrote a
+	# line to the kernel's log, slept 10 s and was started again, for as long
+	# as the device was on, games included: there it is left asleep instead.
+	# Its own test, the host controller usbrole looks for.
 	E=/sys/devices/platform/soc/5101000.ehci0-controller
 	grep -q "$E" "$W/root/usr/sbin/usbrole" || { echo "usbrole has changed: check the Pro's gate" >&2; exit 1; }
 	[ "$(grep -c '^::respawn:/usr/sbin/usbrole$' "$W/root/etc/inittab")" = 1 ] || { echo "inittab has changed: check usbrole" >&2; exit 1; }
@@ -131,7 +132,8 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	cat > "$W/root/usr/sbin/chaos-usbrole" <<-USBROLE
 	#!/bin/sh
 	# ChaOS: usbrole only where the USB port has a host side to switch (the
-	# Brick); on the Brick Pro, asleep (tools/chaos-image.sh)
+	# Brick, and the Brick Pro on its 2.3.0 kernel); on a kernel without one,
+	# asleep (tools/chaos-image.sh)
 	[ -e $E ] && exec /usr/sbin/usbrole
 	exec sleep 2147483647
 	USBROLE
