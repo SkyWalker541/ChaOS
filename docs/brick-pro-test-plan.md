@@ -13,9 +13,9 @@ The Brick Pro's controls, and the name each has in ChaOS:
 | D-pad | BTN_DPAD_* | Up/Down/Left/Right | dpup/dpdown/dpleft/dpright |
 | A B X Y | SOUTH EAST NORTH WEST | A B X Y | by Controls Layout |
 | L1 R1, L2 R2 | TL TR, TL2 TR2 | L1 R1, L2 R2 | shoulders, triggers |
-| Select, Start, Menu | SELECT START MODE (0048 patch) | Select, Start, Menu | back, start, guide |
-| M1, M2 | THUMBL, THUMBR (0048) | **F1, F2** | currently leftstick/rightstick (see 4.3) |
-| L3, R3 | TRIGGER_HAPPY1, 2 (0046) | L3, R3 | **not mapped yet** (see 4.3) |
+| Select, Start, Menu | SELECT START MODE (0056 patch) | Select, Start, Menu | back, start, guide |
+| M1, M2 | THUMBL, THUMBR (0056) | **F1, F2** | currently leftstick/rightstick (see 4.3) |
+| L3, R3 | TRIGGER_HAPPY1, 2 (0054) | L3, R3 | **not mapped yet** (see 4.3) |
 | Left stick | ABS_X, ABS_Y (0 to 4095) | menus' d-pad; Calibrate Sticks | leftx, lefty (CHAOS_STICKS) |
 | Right stick | ABS_RX, ABS_RY | Calibrate Sticks | rightx, righty |
 | Vol +/-, Power | KEY_VOLUMEUP/DOWN, KEY_POWER | Vol, Bright (with Menu), Power | not the port's |
