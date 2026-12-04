@@ -216,7 +216,10 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   translators. Use the same format (.po, the English text as the key) so
   their translators and tools fit ours, and take their wording for shared
   terms; check the licence of each file taken (the Batocera-specific
-  strings live in batocera.linux, under its own terms) and credit it.
+  strings live in batocera.linux, under its own terms) and credit it. Then
+  list for the maintainer every string with no match: for each, the
+  maintainer gives a plain name to translate, or keeps it as a ChaOS
+  name left untranslated in every language (Muse, Lore).
 - **Dreamcast through Deadcast** (a standalone Flycast fork for the
   tg5040, Vulkan to /dev/fb0): run like a port, the launcher handing off
   and waiting, with its saves and VMUs in Saves/ and BIOS in Bios/, not
