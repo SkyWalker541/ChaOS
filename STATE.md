@@ -233,7 +233,7 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
 
 Both pushed, every GitHub check green, the committed launcher each
 branch's own build (brick-build.yml); wip/lore's tree is 2.8.4-test's.
-Engineering log, 2026-12-03. Brick Pro USB-C: held (the maintainer).
+Engineering log, 2026-12-03. Brick Pro USB-C: held (the maintainer), lifted for 2.8.5-test with the Pro on the new base (below).
 
 - **`wip/base-2.3.0`** (f51bae0, from wip/next 03e16f7): the card image on
   TortOS 2.3.0 (TORTOS_BASE, VERSION). A card says 2.3.0+p2, so a 2.2.0
@@ -311,9 +311,15 @@ Hardware testing stays with the maintainer; say plainly what wasn't tried.
    on plastron 2.3.0's kernel with ChaOS's Pro patches on top (Pro
    Detect, M1/M2 as F1/F2, the left stick). Boot: every path, a separate
    reviewer, `make check-pro-detect`, the Brick's boot unchanged.
-   **USB-C headphones on the Pro stay held:** keep chaos-usbrole asleep
-   on a Pro unless the maintainer lifts the hold, even though the new
-   kernel could run it. Needs the maintainer's Brick Pro (and a Brick) to
+   **Goal (the maintainer, 2026-12-03): the Pro does everything the
+   Brick does, 100%.** The USB-C hold is lifted with this: on the rebuilt
+   kernel usbrole finds the Pro's host controller and runs as on the
+   Brick (USB-C headphones), which also ends its every-10-s restart on a
+   Pro (2.8.4-test's chaos-usbrole sleep). Check the Pro's USB-C is wired
+   like the Brick's in its tree before relying on that; keep
+   chaos-usbrole as the guard for a kernel without the controller. List
+   every other way the Pro still differs from the Brick and close each,
+   or tell the maintainer why it can't be. Needs the maintainer's Brick Pro (and a Brick) to
    be called working: boot, buttons, sticks, sleep, Wi-Fi, Bluetooth,
    sound, a game and a port.
 
