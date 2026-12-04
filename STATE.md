@@ -182,6 +182,43 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   Universal Save Import & Migration") stays the long-term reference: never
   match on extension alone, never overwrite, no import mid-game.
 
+- **Neo Geo Pocket wrong-folder sorting:** not in ChaOS yet (checked
+  2026-12-03): only Game Boy and Game Boy Color have the wrong-folder
+  prompt (`GBS_GB`/`GBS_GBC` in src/main.c). Extend that same prompt, not a
+  second sorter: the header's mode byte (0x23: 0x00 mono, 0x10 color),
+  with Beetle NeoPop's three overrides (Neo-Neo, cat 0 sub 16, is color;
+  Cool Cool Jam, 0x1234/0xA1, is color; Dokodemo Mahjong, 51/33, is mono).
+  Zipped games are read inside the zip or left alone. From the proposal
+  "Unified ROM Sorting System".
+- **Battery accuracy, audit first** (the maintainer's "Battery_Plan"):
+  measure before changing anything. Keep the 3310/3270 mV safety
+  thresholds. Start with one log line at power-off and one at boot giving
+  percent and mV (no names or IDs), so a card's log answers Aquilus's
+  question (2026-12-03: 63% to 55% in about 24 h off, 91% to 85% in the
+  hour after charging, same as stock): if the mV fell too, the Brick is
+  drawing power while off (about 10 mA, high for a real power-off: ChaOS
+  does run busybox `poweroff`); if the mV held and the percent moved, it
+  is the gauge re-estimating at boot. An optional Battery Info screen
+  after that. The load-compensated estimator ("Replace Kernel Battery
+  Percentage": OCV table, EMA, monotonic clamp) only if the audit shows
+  the kernel's figure is wrong, and kept in the launcher's memory (it is
+  resident during games), not a /tmp file; nothing extra runs in a game.
+- **Languages (i18n):** a language row, strings by key with English as the
+  fallback, translation files on the card, completeness shown per
+  language. Large: every menu string moves to keys, `make check-menus`
+  and the fit checks run per language (longer words overflow), and Chinese,
+  Japanese and Korean need a font with those glyphs (size on the card and
+  in memory). Regional date/number formats after. From
+  "ChaOS i18n Foundation".
+- **Dreamcast through Deadcast** (a standalone Flycast fork for the
+  tg5040, Vulkan to /dev/fb0): run like a port, the launcher handing off
+  and waiting, with its saves and VMUs in Saves/ and BIOS in Bios/, not
+  NextUI's .pak paths; its wrapper's performance governor restored after.
+  Check its Vulkan and libcurl needs against the ChaOS root, that it is
+  quiet in the background (no network during a game), its licence, and
+  how it plays on the Brick and the Pro before any row for it. From
+  "Integrating Deadcast into ChaOS".
+
 ## Base TortOS 2.3.0 and Lore: drafted as 2.8.4-test
 
 Both pushed, every GitHub check green, the committed launcher each
