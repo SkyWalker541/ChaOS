@@ -28375,7 +28375,7 @@ int main(int argc, char *argv[])
 	paths_init();
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
-	cleanup_run(P_USERDATA, P_ROMS, CHAOS_VERSION);
+	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
 
 	/* Before anything reads a setting. Two databases, because the files this
 	 * replaced kept per-device and per-card data apart on purpose - see db.h.

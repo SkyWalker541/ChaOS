@@ -44,7 +44,7 @@ static int gone(const char *path, const char *why)
 	return 1;
 }
 
-int cleanup_run(const char *userdata, const char *roms, const char *version)
+int cleanup_run(const char *root, const char *userdata, const char *roms, const char *version)
 {
 	char p[1024], q[1024], mark[1024], had[64] = "";
 	FILE *f;
@@ -59,6 +59,16 @@ int cleanup_run(const char *userdata, const char *roms, const char *version)
 		had[strcspn(had, "\n")] = '\0';
 	}
 	if (version && !strcmp(had, version)) return -1;
+
+	/* ChaOS's own Bluetooth loop, replaced by TortOS's in 2.8.4-test: only a
+	 * plain file of that name, never a link or a folder a player made */
+	if (root && *root) {
+		struct stat st;
+
+		snprintf(p, sizeof p, "%s/bt-reconnect.sh", root);
+		if (lstat(p, &st) == 0 && S_ISREG(st.st_mode))
+			n += gone(p, "ChaOS's old Bluetooth loop; launch.sh runs TortOS's");
+	}
 
 	/* the old PortMaster screens */
 	snprintf(p, sizeof p, "%s/ports/ports.json", userdata);
