@@ -2,7 +2,6 @@
 /* See stslot.h. */
 #include "stslot.h"
 
-#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -48,25 +47,25 @@ static bool exists(const char *p)
 	return p[0] && stat(p, &st) == 0;
 }
 
-/* One card, so a rename; a copy and an unlink if the two are ever on
- * different filesystems */
-static bool move(const char *from, const char *to)
+/* A whole copy, or none: written beside `to` and renamed over it */
+static bool copy(const char *from, const char *to)
 {
+	char tmp[1100], buf[65536];
 	FILE *a, *b;
-	char buf[65536];
 	size_t k;
 	bool ok = true;
 
-	if (rename(from, to) == 0) return true;
-	if (errno != EXDEV) return false;
+	snprintf(tmp, sizeof tmp, "%s.part", to);
 	if (!(a = fopen(from, "rb"))) return false;
-	if (!(b = fopen(to, "wb"))) { fclose(a); return false; }
+	if (!(b = fopen(tmp, "wb"))) { fclose(a); return false; }
 	while ((k = fread(buf, 1, sizeof buf, a)) > 0)
 		if (fwrite(buf, 1, k, b) != k) { ok = false; break; }
+	if (ferror(a)) ok = false;
 	fclose(a);
 	if (fclose(b) != 0) ok = false;
-	if (!ok) { unlink(to); return false; }
-	return unlink(from) == 0;
+	if (ok && rename(tmp, to) != 0) ok = false;
+	if (!ok) unlink(tmp);
+	return ok;
 }
 
 static void keep_paths(st_undo *u, const char *dir)
@@ -75,15 +74,10 @@ static void keep_paths(st_undo *u, const char *dir)
 	snprintf(u->keep_bmp, sizeof u->keep_bmp, "%s/undo-save.bmp", dir);
 }
 
-/* While a SAVE is out, which slot the kept files came from: a crash or a
- * power cut between moving them aside and Diatom's write leaves the slot
- * empty and the only copy here, and the next game's st_undo_forget puts it
- * back rather than deleting it. Gone once the save is answered. */
-static void flight_path(const char *dir, char *out, size_t n)
-{
-	snprintf(out, n, "%s/undo-save.from", dir);
-}
-
+/* The slot is never moved or emptied to make the copy: it holds a whole
+ * state from start to end, so a crash or a power cut at any moment of a save
+ * or an undo leaves the player a save (the separate review of 2026-12-04
+ * found two moments where moving it aside first could lose both) */
 bool st_save_begin(st_undo *u, const char *dir, const char *state, const char *bmp)
 {
 	mkdir(dir, 0755);
@@ -92,24 +86,14 @@ bool st_save_begin(st_undo *u, const char *dir, const char *state, const char *b
 	snprintf(u->state, sizeof u->state, "%s", state);
 	snprintf(u->bmp, sizeof u->bmp, "%s", bmp ? bmp : "");
 	u->kept = exists(u->state);
-	if (u->kept && !move(u->state, u->keep)) {
+	if (u->kept && !copy(u->state, u->keep)) {
+		u->state[0] = u->bmp[0] = '\0';   /* this save goes on without an undo */
 		u->kept = false;
-		u->state[0] = '\0';   /* nothing to undo for this save */
+		u->pending = true;
 		return false;
 	}
-	u->kept_bmp = exists(u->bmp);
-	if (u->kept_bmp && !move(u->bmp, u->keep_bmp)) u->kept_bmp = false;
+	u->kept_bmp = exists(u->bmp) && copy(u->bmp, u->keep_bmp);
 	u->pending = true;
-	if (u->kept) {
-		char fp[1100];
-		FILE *f;
-
-		flight_path(dir, fp, sizeof fp);
-		if ((f = fopen(fp, "w"))) {
-			fprintf(f, "%s\n%s\n", u->state, u->kept_bmp ? u->bmp : "");
-			fclose(f);
-		}
-	}
 	return true;
 }
 
@@ -117,45 +101,40 @@ void st_save_end(st_undo *u, bool saved)
 {
 	if (!u->pending) return;
 	u->pending = false;
-	{
-		/* keep's own folder: the marker sits beside it */
-		char fp[1100], *sl;
-
-		snprintf(fp, sizeof fp, "%s", u->keep);
-		if ((sl = strrchr(fp, '/'))) {
-			*sl = '\0';
-			strncat(fp, "/undo-save.from", sizeof fp - strlen(fp) - 1);
-			unlink(fp);
-		}
-	}
-	if (saved) { u->live = true; return; }
+	if (saved) { u->live = u->state[0] != '\0'; return; }
 	/* Diatom writes a state whole or not at all (save.c, write_atomic), so
-	 * the slot is as it was before the save: the kept files go back */
-	if (u->kept && !exists(u->state)) move(u->keep, u->state);
+	 * the slot still holds what it had; its picture may be the paused frame
+	 * the menu copied for this save, and goes back too */
 	if (u->bmp[0]) {
-		/* the paused frame the menu copied for this save, then the old one */
-		unlink(u->bmp);
-		if (u->kept_bmp) move(u->keep_bmp, u->bmp);
+		if (u->kept_bmp) rename(u->keep_bmp, u->bmp);
+		else             unlink(u->bmp);
 	}
+	unlink(u->keep);
+	unlink(u->keep_bmp);
 	u->kept = u->kept_bmp = false;
 	u->live = false;
 }
 
-/* a and its kept version change places; either may be absent */
+/* The slot and its other version change places. The slot is replaced by a
+ * rename, never emptied first: a crash leaves it one version or the other,
+ * whole, and at worst the other version gone from keep (st_undo_forget never
+ * touches a slot). */
 static bool swap(const char *slot, const char *keep, bool *kept)
 {
-	char tmp[1100];
-	bool here = exists(slot), ok = true;
+	char nxt[1100];
+	bool here = exists(slot);
 
-	snprintf(tmp, sizeof tmp, "%s.swap", keep);
-	if (here && !move(slot, tmp)) return false;
-	if (*kept && !move(keep, slot)) {
-		if (here) move(tmp, slot);
+	snprintf(nxt, sizeof nxt, "%s.next", keep);
+	if (here && !copy(slot, nxt)) return false;
+	if (*kept) {
+		if (rename(keep, slot) != 0) { unlink(nxt); return false; }
+	} else if (here && unlink(slot) != 0) {
+		unlink(nxt);
 		return false;
 	}
-	if (here && !move(tmp, keep)) ok = false;
+	if (here && rename(nxt, keep) != 0) { *kept = false; return true; }
 	*kept = here;
-	return ok;
+	return true;
 }
 
 bool st_undo_swap(st_undo *u)
@@ -170,33 +149,18 @@ bool st_undo_swap(st_undo *u)
 
 void st_undo_forget(st_undo *u, const char *dir)
 {
+	static const char *const tail[] = { "", ".part", ".next", ".next.part" };
 	char p[1100];
-	FILE *f;
+	unsigned i;
 
 	keep_paths(u, dir);
-	/* a save cut short (see flight_path): its slot gets back what it had */
-	flight_path(dir, p, sizeof p);
-	if ((f = fopen(p, "r"))) {
-		char st[1100] = "", bm[1100] = "";
-
-		if (fgets(st, sizeof st, f)) st[strcspn(st, "\n")] = '\0';
-		if (fgets(bm, sizeof bm, f)) bm[strcspn(bm, "\n")] = '\0';
-		fclose(f);
-		if (st[0] && !exists(st) && exists(u->keep)) {
-			move(u->keep, st);
-			if (bm[0] && exists(u->keep_bmp)) {
-				unlink(bm);
-				move(u->keep_bmp, bm);
-			}
-		}
+	/* only the copies: a slot is never touched here */
+	for (i = 0; i < sizeof tail / sizeof tail[0]; i++) {
+		snprintf(p, sizeof p, "%s%s", u->keep, tail[i]);
+		unlink(p);
+		snprintf(p, sizeof p, "%s%s", u->keep_bmp, tail[i]);
 		unlink(p);
 	}
-	unlink(u->keep);
-	unlink(u->keep_bmp);
-	snprintf(p, sizeof p, "%s.swap", u->keep);
-	unlink(p);
-	snprintf(p, sizeof p, "%s.swap", u->keep_bmp);
-	unlink(p);
 	u->kept = u->kept_bmp = u->live = u->pending = false;
 	u->state[0] = u->bmp[0] = '\0';
 }

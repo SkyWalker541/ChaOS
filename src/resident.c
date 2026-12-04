@@ -613,6 +613,21 @@ void plat_resident_set_cheats(const char *path)
 
 /* ChaOS: cheats, mid-game. Diatom answers CHEATS with what it took; this is
  * only called paused, where nothing else can be in flight but levels. */
+/* ChaOS: the answers to SAVE, LOAD and UNDOLOAD go to main.c whoever reads
+ * them - the wait loop, or one of the readers below while the menu is open
+ * (a MENU+R1 then a quick MENU: the save's answer comes after PAUSED, and the
+ * disc question as the menu opens would have dropped it). True if it was one. */
+static bool d_note_state(const char *l)
+{
+	if (strncmp(l, "SAVED\t", 6) && strncmp(l, "LOADED\t", 7) && strcmp(l, "UNDONE") &&
+	    !(strncmp(l, "ERROR", 5) == 0 &&
+	      (strstr(l, "code=save_failed") || strstr(l, "code=state_rejected") ||
+	       strstr(l, "code=undo_failed"))))
+		return false;
+	if (d_on_state) d_on_state(l);
+	return true;
+}
+
 bool plat_resident_sync_cheats(const char *path, int timeout_ms)
 {
 	unsigned t0 = SDL_GetTicks();
@@ -624,6 +639,7 @@ bool plat_resident_sync_cheats(const char *path, int timeout_ms)
 		l = dline(timeout_ms);
 		if (!l) break;
 		if (strncmp(l, "CHEATS", 6) == 0) return true;
+		if (d_note_state(l)) continue;
 		if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 		else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
@@ -653,6 +669,7 @@ bool plat_resident_disc(int set, int *count, int *index, int timeout_ms)
 			if (i) *index = atoi(i + 6);
 			return true;
 		}
+		if (d_note_state(l)) continue;
 		if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 		else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
@@ -728,6 +745,7 @@ bool plat_resident_sync_shaded(int timeout_ms)
 		l = dline(timeout_ms);
 		if (!l) break;
 		if (strncmp(l, "SHADED", 6) == 0) { d_note_shaded(l); return true; }
+		if (d_note_state(l)) continue;
 		if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 		else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
@@ -845,6 +863,7 @@ bool plat_resident_sync_rect(int timeout_ms)
 		l = dline(timeout_ms);
 		if (!l) break;
 		if (strncmp(l, "DISPLAY\t", 8) == 0) { d_note_display(l); return true; }
+		if (d_note_state(l)) continue;
 		if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 	}
@@ -929,10 +948,7 @@ static int diatom_wait(void)
 			else if (strncmp(l, "HOTKEY\t", 7) == 0) {
 				if (d_on_hotkey) d_on_hotkey(l);
 			}
-			else if (strncmp(l, "SAVED\t", 6) == 0 || strncmp(l, "LOADED\t", 7) == 0 ||
-			         strcmp(l, "UNDONE") == 0) {
-				if (d_on_state) d_on_state(l);
-			}
+			else if (strncmp(l, "ERROR", 5) && d_note_state(l)) { }
 			/* Nobody has pressed anything for as long as the player asked.
 			 * Handled exactly as a power press: STOP the game, and the
 			 * launcher's existing after-the-game check powers the device
@@ -977,10 +993,7 @@ static int diatom_wait(void)
 				fprintf(stderr, "diatom: %s\n", l);
 				/* ChaOS: a SAVE, LOAD or UNDOLOAD that failed, for the
 				 * chords' note and Undo Save */
-				if (d_got_running && d_on_state &&
-				    (strstr(l, "code=save_failed") || strstr(l, "code=state_rejected") ||
-				     strstr(l, "code=undo_failed")))
-					d_on_state(l);
+				if (d_got_running) d_note_state(l);
 				/* Before RUNNING it means the game never started and the
 				 * display is still ours. After, it is a failed menu op the
 				 * menu already showed; the game is still going.

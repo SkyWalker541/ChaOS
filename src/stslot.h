@@ -26,9 +26,10 @@ int st_slot_step(int cur, int dir, int slots);
  * A time ahead of `now` (a clock set back) is "just now". */
 void st_age(time_t then, time_t now, char *out, size_t n);
 
-/* Undo Save. One slot's state and picture kept aside in `dir` (one card, so a
- * move is a rename): the files a save replaced, or nothing when the slot was
- * empty, so putting them back empties it again. Swapping is its own undo:
+/* Undo Save. One slot's state and picture copied aside in `dir` before a
+ * save: the files the save replaced, or nothing when the slot was empty, so
+ * putting them back empties it again. Copied, never moved: the slot holds a
+ * whole state at every moment, whatever is cut short. Swapping is its own undo:
  * pressed again, the save comes back. One at a time; a new save forgets the
  * last. */
 typedef struct {
@@ -39,20 +40,18 @@ typedef struct {
 	bool pending;                  /* a SAVE sent, its answer not yet in */
 } st_undo;
 
-/* Before a SAVE to the slot whose files are state and bmp: move what is
- * there into dir. False, with the slot as it was, if it can't be moved - the
- * save goes on without an undo then. */
+/* Before a SAVE to the slot whose files are state and bmp: copy what is
+ * there into dir. False if it can't be copied - the save goes on without an
+ * undo then (still answered with st_save_end). */
 bool st_save_begin(st_undo *u, const char *dir, const char *state, const char *bmp);
 /* The SAVE's answer: SAVED makes it undoable; a failed save puts the slot
  * back as it was. */
 void st_save_end(st_undo *u, bool saved);
 /* Undo Save, and Undo Save again: the slot and the kept version change
- * places. False if a file couldn't be moved (the slot is then as close to
- * either version as the moves left it, and nothing is deleted). */
+ * places. False, with the slot as it was, if they couldn't. */
 bool st_undo_swap(st_undo *u);
-/* The game is over: what was kept goes, and nothing is undoable. Answer a
- * pending save first (st_save_end). Also at a game's start, where it puts
- * back a slot whose save a crash or a power cut cut short. */
+/* The game is over: the copies go, and nothing is undoable. Never touches a
+ * slot. Also at a game's start, for copies a crash left. */
 void st_undo_forget(st_undo *u, const char *dir);
 
 #endif

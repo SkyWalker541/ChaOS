@@ -151,21 +151,31 @@ int main(void)
 	CHECK(files_in(keep) == 0, "nothing kept aside on the card (%d left)", files_in(keep));
 	CHECK(!strcmp(got(slot), "b"), "and the slot keeps the last save");
 
-	printf("stslot: a save cut short by a crash or a power cut\n");
+	printf("stslot: cut short by a crash or a power cut\n");
 	put(slot, "precious"); put(bmp, "preciouspic");
 	memset(&u, 0, sizeof u);
-	st_save_begin(&u, keep, slot, bmp);   /* moved aside; Diatom never writes */
+	st_save_begin(&u, keep, slot, bmp);   /* Diatom never writes */
+	CHECK(!strcmp(got(slot), "precious"), "the slot keeps its save while one is out");
 	memset(&u, 0, sizeof u);              /* the launcher is gone too */
 	st_undo_forget(&u, keep);             /* the next game starts */
 	CHECK(!strcmp(got(slot), "precious") && !strcmp(got(bmp), "preciouspic"),
-	      "the slot gets its save back, not deleted (\"%s\")", got(slot));
-	CHECK(files_in(keep) == 0, "and nothing is left aside (%d)", files_in(keep));
-	st_save_begin(&u, keep, slot, bmp);
-	put(slot, "newer");
-	st_save_end(&u, true);
-	memset(&u, 0, sizeof u);
-	st_undo_forget(&u, keep);
-	CHECK(!strcmp(got(slot), "newer"), "an answered save is left as it is");
+	      "and the next game leaves it be (\"%s\")", got(slot));
+	CHECK(files_in(keep) == 0, "nothing left aside (%d)", files_in(keep));
+	/* an undo cut short at each of its steps: the slot is a whole version */
+	{
+		char nxt[700], kp[700];
+
+		snprintf(kp, sizeof kp, "%s/undo-save.state", keep);
+		snprintf(nxt, sizeof nxt, "%s.next", kp);
+		put(slot, "new"); put(kp, "old"); put(nxt, "new");   /* copied, then cut */
+		memset(&u, 0, sizeof u);
+		st_undo_forget(&u, keep);
+		CHECK(!strcmp(got(slot), "new"), "an undo cut after its copy: the slot as it was");
+		put(slot, "old"); put(nxt, "new");                   /* swapped in, then cut */
+		st_undo_forget(&u, keep);
+		CHECK(!strcmp(got(slot), "old") && files_in(keep) == 0,
+		      "cut after the swap: the slot holds what the undo put there");
+	}
 
 	{
 		char cmd[700];

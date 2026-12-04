@@ -3575,6 +3575,7 @@ static struct {
 	bool pending_note;         /* the chords' (and undo's), said over the game */
 	int  pending_slot;
 	unsigned pending_at;
+	time_t pending_wall;       /* the clock as it was sent, for a late answer */
 	int  usave_slot;           /* the slot Undo Save puts back */
 	bool usave_undone;
 	st_undo usave;
@@ -3616,6 +3617,7 @@ static void st_pend(char what, bool note, int slot)
 	g_st.pending_note = note;
 	g_st.pending_slot = slot;
 	g_st.pending_at = plat_now_ms();
+	g_st.pending_wall = time(NULL);
 }
 
 /* A game starts: its slots, its current slot - the one it had, or where Save
@@ -3639,20 +3641,6 @@ static void st_begin(app *a, int o, const game_entry *g)
 	g_st.slot = kept >= 1 && kept <= GM_SLOTS ? kept : gm_save_slot(have);
 }
 
-/* The game is over: Undo Save's copy goes, the current slot is kept */
-static void st_end(void)
-{
-	char d[CFG_STR * 2];
-
-	/* a save never answered (the emulator died): the slot as the card has it */
-	if (g_st.pending == 'S') st_save_end(&g_st.usave, st_has(g_st.pending_slot));
-	st_undo_dir(d, sizeof d);
-	st_undo_forget(&g_st.usave, d);
-	if (g_st.slot_moved && g_st.key[0]) db_set_int(db_lib(), g_st.key, g_st.slot);
-	g_st.base[0] = '\0';
-	g_st.pending = 0;
-}
-
 /* Nothing awaiting an answer, or an answer five seconds late taken as lost:
  * a save is then whatever the card holds */
 static bool st_settled(void)
@@ -3660,9 +3648,31 @@ static bool st_settled(void)
 	if (!g_st.pending) return true;
 	if (plat_now_ms() - g_st.pending_at < 5000) return false;
 	fprintf(stderr, "states: no answer from the emulator; going on\n");
-	if (g_st.pending == 'S') st_save_end(&g_st.usave, st_has(g_st.pending_slot));
+	if (g_st.pending == 'S') {
+		/* saved if the slot's state is from since it was asked */
+		char sp[LIB_PATH * 2 + 16];
+		struct stat st;
+
+		st_path(g_st.pending_slot, "state", sp, sizeof sp);
+		st_save_end(&g_st.usave, stat(sp, &st) == 0 && st.st_size > 0 &&
+		                         st.st_mtime >= g_st.pending_wall - 1);
+	}
 	g_st.pending = 0;
 	return true;
+}
+
+/* The game is over: Undo Save's copy goes, the current slot is kept */
+static void st_end(void)
+{
+	char d[CFG_STR * 2];
+
+	/* a save never answered (the emulator died): the slot as the card has it */
+	if (g_st.pending) { g_st.pending_at -= 5000; st_settled(); }
+	st_undo_dir(d, sizeof d);
+	st_undo_forget(&g_st.usave, d);
+	if (g_st.slot_moved && g_st.key[0]) db_set_int(db_lib(), g_st.key, g_st.slot);
+	g_st.base[0] = '\0';
+	g_st.pending = 0;
 }
 
 /* The menu's Save, and MENU+R1: the slot's old files kept for Undo Save */
@@ -3709,7 +3719,10 @@ static void on_hotkey(const char *l)
 		st_note("Save State", body, pv[0] ? pv : NULL, 1500);
 		return;
 	}
-	if (!st_settled()) return;   /* one at a time: the last one's answer first */
+	if (!st_settled()) {        /* one at a time: the last one's answer first */
+		st_note("Save State", "Still saving, try again", NULL, 1200);
+		return;
+	}
 	if (!strncmp(k, "save", 4)) {
 		st_save_to(g_st.slot, true, true);
 	} else if (!strncmp(k, "load", 4)) {
@@ -17043,7 +17056,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 				                  slot, pp, sizeof pp);
 				copy_file(plat_resident_last_preview(), pp);
 			} else {
-				st_pend('L', false, slot);
+				/* a save still out keeps its place: its answer comes first */
+				if (!g_st.pending) st_pend('L', false, slot);
 				plat_resident_line("LOAD\tpath=%s", sp);
 			}
 			c->resume = true;
@@ -17057,7 +17071,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	case GM_UNDO_LOAD:
 		/* ChaOS: Diatom keeps the moment before the load; said over the
 		 * game when it answers */
-		st_pend('U', true, 0);
+		if (!g_st.pending) st_pend('U', true, 0);
 		plat_resident_line("UNDOLOAD");
 		c->resume = true;
 		return MENU_DONE;
@@ -24473,8 +24487,6 @@ static void launch_game(app *a)
 		/* ChaOS: where its screenshots go (MENU+X, and the in-game menu) */
 		shots_dir(P_CARD, a->sys.systems[o].folder, v->list.items[v->cursor].file,
 		          g_shots_dir, sizeof g_shots_dir);
-		/* ChaOS: its save slots, for the state chords and the menu */
-		st_begin(a, o, &v->list.items[v->cursor]);
 		/* ChaOS: its buttons, and rewind, both by the console it belongs to */
 		{
 			char spec[512];
@@ -24571,6 +24583,10 @@ static void launch_game(app *a)
 			 * may not have meant to resume. Ordered on the same socket, so it
 			 * lands before the first frame the player could act on. */
 			if (want_menu) plat_resident_line("PAUSE");
+			/* ChaOS: its save slots, for the state chords and the menu:
+			 * after RUN, so its few looks at the card don't hold up the
+			 * game's start, and only for a game that is running */
+			st_begin(a, o, &v->list.items[v->cursor]);
 			/* No launch animation, and it is a display-safety rule, not a
 			 * taste call: Diatom presents through fbdev, this process
 			 * through GL, and the handoff spike's one invariant is that
