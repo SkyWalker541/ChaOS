@@ -9,14 +9,29 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-04.*
+*Updated 2026-12-04 (evening).*
 
 ## Released
 
-- **Next Pre-Release version: 2.8.6-test** (no number; each raises X.Y.Z:
-  CLAUDE.md, Versions).
-- **2.8.5-test is a draft** (`testing`, cfec7f3, 2026-12-04, on the
-  maintainer's word): 2.8.4-test plus the six items of 2026-12-03 and the
+- **Public 2.8.5 is a draft** (`main`, dcff4e5, 2026-12-04, on the
+  maintainer's word): 2.8.5-test's tree less Pro Detect, the Hardware Test
+  kit and the battery log lines (wip/pub-2.8.5; "Approved next, first"
+  below). Card base plain 2.3.0. The website waits for it: pages.yml's
+  hold now also holds while main's version has no published release
+  (b0b8d10), and on the push it did (publish skipped).
+- **2.8.6-test is a draft** (`testing`, d20a379): 2.8.5-test plus the
+  battery boot line (12ec797). Base 2.3.0+p3, a small update from
+  2.8.5-test. **Open, the maintainer's call (asked 2026-12-04):** it seeds
+  a card as 2.8.5, the same as Public 2.8.5 (a test build counts as X.Y.Z
+  less one), so a Public 2.8.5 Brick switched to Pre-Release takes
+  2.8.6-test's system by the whole-system update but keeps 2.8.5's ChaOS
+  files (init.d/tortos copies only on a higher seed; image_update_screen
+  doesn't clear ChaOS/VERSION) until a second update. Options: draft
+  2.8.7-test instead (2.8.6-test left unpublished), keep 2.8.6-test, or
+  make the image copy on a different ChaOS name too. release.yml's seed
+  check compares test builds only with other test builds, not Public.
+- **2.8.5-test is published** (by the maintainer, 2026-12-04 16:44; was a
+  draft, `testing` cfec7f3): 2.8.4-test plus the six items of 2026-12-03 and the
   save and load state hotkeys (both below); wip/next-2.8.5's tree whole
   (cherry-picked, conflicts only in STATE.md and the launcher
   binary). A full update (PLASTRON_REV p3; see "A release on another
@@ -72,14 +87,15 @@ is true now, not a history (the log keeps that).
   ChaOS's survey of what ports lack (tools/ports-survey.py, 2026-11-13;
   not re-run); its LÖVE 11.5 is
   PortMaster's own runtime, which ports fetch on ChaOS too.
-- **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
+- **Public:** 2.7.7 (`main`); 2.8.5 drafted (above). Public 2.8.0 never
+  shipped: wip/pub-2.8.0 is superseded by 2.8.5.
 - **Diatom:** 0.9.26 in 2.8.5-test, on `chaos-diatom` **wip/state-hotkeys**
   (800ae54); its `main` is still 0.9.25: pushing main waits for the
   maintainer's word. **Installer:** 1.1.0.
 
 ## Staged, waiting for the maintainer
 
-- **Public 2.8.0**, pushed as `wip/pub-2.8.0` (90a5527, with the drafts
+- (Superseded by Public 2.8.5, drafted.) **Public 2.8.0**, pushed as `wip/pub-2.8.0` (90a5527, with the drafts
   commit): Pre-Release's tree minus Pro Detect (`PLASTRON_REV`,
   `dist/brick/plastron`) and minus the Hardware Test kit, with main's
   `pages.yml` and the website's 2.8.0 additions (headphones, Turbo Speed,
@@ -307,9 +323,30 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
   it); init.d/tortos only ever adds. Removed by the launcher from
   2.8.5-test's work.
 
-## Approved next, first (the maintainer, 2026-12-04): 2.8.6-test and Public 2.8.5
+## Approved next, first (the maintainer, 2026-12-04): 2.8.6-test and Public 2.8.5 - DRAFTED
 
-Before the headphones work below, in a new chat:
+Done 2026-12-04 (evening), both drafts on GitHub (engineering log, same day):
+- 2.8.6-test: testing d20a379; make check, check-asan, check-pro-detect
+  passed; GitHub's build matched the committed launcher.
+- Public 2.8.5: main dcff4e5, from wip/pub-2.8.5 (28753dd the tree,
+  b0b8d10 pages.yml, 6d96d33 + 506e5d2 the website). make check,
+  check-asan, check-pro-detect (Public passes without Pro Detect), 0
+  warnings. Notes: everything since 2.7.7 in 3.4 KB (the Brick reads 4 KB).
+  Website: every screenshot retaken (tools/webshots.py, on wip/next-2.8.6),
+  Lore, read-along, places kept, Sound with USB-C, Home, time zones, the
+  2.8.5 release entry; MENU+SELECT and Search LaunchBox restored to the
+  site and the guide (they still work; Lore's guide text had dropped them).
+- Separate review (one agent, both): finding 1 is the seed clash above;
+  2: nothing stops a Brick Pro on Pre-Release that switches to Public, or
+  a Pre-Release Pro if Public 2.8.5 is published before 2.8.6-test, from
+  taking Public 2.8.5 by the whole-system update (no Pro Detect: a white
+  screen). Proposed for the next Pre-Release: refuse a whole-system update
+  on a Pro to a base without "+p". Until then, publish the Pre-Release
+  first. 5: the battery boot line can come during a game resumed at boot
+  (one log line) and is lost if the Brick powers off within 5 s.
+- The maintainer's Brick tests before publishing are item 3 below.
+
+As planned:
 
 1. **2.8.6-test** (Pre-Release, `testing`): 2.8.5-test plus the battery
    line at boot (item 3 below, done here instead), Brick Pro parts as now.
@@ -355,8 +392,9 @@ Before the headphones work below, in a new chat:
 
 ## Approved next, then (the maintainer, 2026-12-04): headphones (the battery line goes in 2.8.6-test above)
 
-In a new chat, on a new `wip/next-2.8.6` from wip/next-2.8.5 (2.8.5-test's
-tree), with every check, review and report CLAUDE.md asks for. Not drafted
+In a new chat, on `wip/next-2.8.6` (2.8.6-test's tree, plus the website
+and guide of Public 2.8.5 and Lore's --shot screens, 734fd1f), with every
+check, review and report CLAUDE.md asks for. Not drafted
 until the maintainer says.
 
 1. **Ports and PICO-8 follow the headphones mid-run.** Found on a Brick
@@ -379,7 +417,7 @@ until the maintainer says.
    distortion there. Ask the maintainer first whether it is still heard,
    and where; then fade games (Diatom) and ports in and out on a headset
    as Muse does. Check by ear on a Brick.
-3. **Battery line at boot:** `battery: at boot` said `?%` on three boots
+3. **Battery line at boot (done in 2.8.6-test, 12ec797):** `battery: at boot` said `?%` on three boots
    of four (2026-12-04): it is written about half a second before the
    gauge has a percent (`battery: 78%` follows at about +1.3 s); the mV is
    always there. Write it once the percent is known (the first reading
@@ -535,9 +573,14 @@ couldn't be attached).
   maintainer's computer for the card when it is mounted.
 - Work in progress is on GitHub, not only in a container: `wip/next` (the
   next Pre-Release's work), `wip/base-2.3.0` and `wip/lore` (above) and
-  `wip/pub-2.8.0` (Public 2.8.0, staged), and `wip/next-2.8.5` (2.8.5-test's
-  work, on wip/lore). Start from those branches, never from a local copy
-  that may be stale. The newest STATE.md is wip/next-2.8.5's.
+  `wip/pub-2.8.0` (superseded), `wip/next-2.8.5` (2.8.5-test's work),
+  `wip/pub-2.8.5` (Public 2.8.5, = main) and `wip/next-2.8.6` (the next
+  Pre-Release's work). Start from those branches, never from a local copy
+  that may be stale. The newest STATE.md is wip/next-2.8.6's.
+- **Website screenshots:** `tools/webshots.py` (after `make native`) retakes
+  every one on an invented stage (tools/webstage.py); needs faketime, cwebp
+  and Chrome. GitHub has an old tag named `testing` (2.7.0-test1): push to
+  `refs/heads/testing` by its full name.
 - The Brick Pro's kernel: `scripts/build-brick-kernel.sh`'s way (plastron),
   in its paths (/work/brick-kernel), with Ubuntu's gcc-10-aarch64-linux-gnu
   (10.5; Debian's 10.2.1 is out of reach from a cloud session), then
