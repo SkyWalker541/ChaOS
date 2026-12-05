@@ -26808,6 +26808,7 @@ static int shot_jump;               /* letter-jumps to apply before drawing */
 static int shot_sys = -1;           /* ChaOS: --sys N */
 /* --nowplaying ALBUM [TRACK [SECONDS]], and --paused with it. */
 static int   shot_np = -1, shot_np_track, shot_np_paused;
+static bool  shot_rd;              /* ChaOS: --readalong, with --nowplaying */
 static float shot_np_at = 83.0f;
 /* --mode NAME plays whatever the shot shows in that play mode: the mark beside
  * the track count is drawn from it. */
@@ -26885,6 +26886,33 @@ static void np_shot(app *a)
 	mn.count = al->n;
 	if (t + 1 < al->n)
 		snprintf(next, sizeof next, "%s", g_muse.tracks[al->first + t + 1].name);
+	/* ChaOS: a book is queued as START brings one back, paused where it was
+	 * (no daemon: nothing plays), so Now Playing draws it as Lore's - its
+	 * accent, its author and title, its speed - and not as an album */
+	if (al->book) {
+		const char **paths = calloc((size_t)al->n, sizeof *paths);
+		int i;
+
+		for (i = 0; paths && i < al->n; i++) paths[i] = g_muse.tracks[al->first + i].path;
+		if (paths) musec_cue(paths, al->n, t, shot_np_at, true, 1.0, mn.artist, mn.album);
+		free(paths);
+		mn.state = MU_PAUSED;
+	}
+	/* ChaOS: --readalong, the book's words as X shows them, at that place */
+	if (shot_rd && al->read_along) {
+		const ml_book_names *bn = book_names(shot_np);
+		const char *audio = strstr(g_muse.tracks[al->first + t].path, ".epub/");
+		int c, cur = -1, page = -1;
+
+		if (audio && rd_open(shot_np)) {
+			audio += 6;
+			if ((c = rd_chapter_at(audio, shot_np_at)) >= 0 && rd_chapter(c))
+				cur = rd_piece_at(audio, shot_np_at, -1, &page);
+			rd_draw(a, &mn, bn && bn->title[0] ? bn->title : g_rd.book.title, cur, page);
+			rd_close();
+		}
+		return;
+	}
 
 	{
 		char base[LIB_PATH * 2], path[LIB_PATH * 2 + 8];
@@ -28366,6 +28394,9 @@ int main(int argc, char *argv[])
 				shot_np_at = (float)atof(argv[++i]);
 		}
 		else if (!strcmp(argv[i], "--paused")) shot_np_paused = 1;
+		/* ChaOS: --readalong, with --nowplaying BOOK FILE SECONDS: the words of
+		 * a read-along book at that place, as X on its Now Playing shows them */
+		else if (!strcmp(argv[i], "--readalong")) shot_rd = true;
 		else if (!strcmp(argv[i], "--shader")) {
 			shot_shader = -1;
 			if (i + 1 < argc && (argv[i + 1][0] == '-' ? argv[i + 1][1] >= '0' && argv[i + 1][1] <= '9'
