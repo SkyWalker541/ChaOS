@@ -55,13 +55,16 @@ jobs:
             # N.N.N, one less for a test build, whatever follows "test"). So
             # 2.8.1-test2 after 2.8.1-test1 was never copied on: the
             # installer's Update left the card on test1 (2026-12-02). Each
-            # Pre-Release raises N.N.N, as CLAUDE.md says.
+            # Pre-Release raises N.N.N, as CLAUDE.md says. Public releases too:
+            # 2.8.6-test seeded as 2.8.5, the same as Public 2.8.5, so a Public
+            # card switched to Pre-Release would have kept 2.8.5's files after
+            # the whole-system update (2026-12-04; 2.8.7-test instead).
             seed() { n=${1%%-*}; IFS=. read -r a b c <<EOF
           $n
           EOF
               s=$(( a * 1000000 + b * 1000 + ${c:-0} )); case "$1" in *-*) s=$((s - 1)) ;; esac; echo $s; }
             new=$(seed "$V")
-            for t in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | sed -n 's/^v\(.*-test.*\)$/\1/p'); do
+            for t in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | sed -n 's/^v\([0-9][0-9.]*\(-test[0-9]*\)\{0,1\}\)$/\1/p'); do
               [ "$t" = "$V" ] && continue
               if [ "$(seed "$t")" -ge "$new" ]; then
                 echo "$V wouldn't be copied onto a card that has $t: raise N.N.N (CLAUDE.md, Versions)" >&2; exit 1
