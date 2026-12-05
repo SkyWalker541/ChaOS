@@ -19,17 +19,16 @@ is true now, not a history (the log keeps that).
   below). Card base plain 2.3.0. The website waits for it: pages.yml's
   hold now also holds while main's version has no published release
   (b0b8d10), and on the push it did (publish skipped).
-- **2.8.6-test is a draft** (`testing`, d20a379): 2.8.5-test plus the
-  battery boot line (12ec797). Base 2.3.0+p3, a small update from
-  2.8.5-test. **Open, the maintainer's call (asked 2026-12-04):** it seeds
-  a card as 2.8.5, the same as Public 2.8.5 (a test build counts as X.Y.Z
-  less one), so a Public 2.8.5 Brick switched to Pre-Release takes
-  2.8.6-test's system by the whole-system update but keeps 2.8.5's ChaOS
-  files (init.d/tortos copies only on a higher seed; image_update_screen
-  doesn't clear ChaOS/VERSION) until a second update. Options: draft
-  2.8.7-test instead (2.8.6-test left unpublished), keep 2.8.6-test, or
-  make the image copy on a different ChaOS name too. release.yml's seed
-  check compares test builds only with other test builds, not Public.
+- **2.8.7-test is a draft** (`testing`, b00598e, the maintainer's choice
+  2026-12-04): 2.8.5-test plus the battery boot line (12ec797). Base
+  2.3.0+p3, a small update from 2.8.5-test. It seeds a card as 2.8.6, ahead
+  of Public 2.8.5's 2.8.5: 2.8.6-test (testing d20a379, a draft, **never
+  to publish**) seeded as 2.8.5, a tie with Public 2.8.5, so a Public 2.8.5
+  Brick switched to Pre-Release would have kept 2.8.5's ChaOS files after
+  the whole-system update (init.d/tortos copies only on a higher seed;
+  image_update_screen doesn't clear ChaOS/VERSION). release.yml's seed check
+  compares test builds with test builds only, not with Public: worth
+  extending. **Next Pre-Release version: 2.8.8-test.**
 - **2.8.5-test is published** (by the maintainer, 2026-12-04 16:44; was a
   draft, `testing` cfec7f3): 2.8.4-test plus the six items of 2026-12-03 and the
   save and load state hotkeys (both below); wip/next-2.8.5's tree whole
@@ -323,11 +322,12 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
   it); init.d/tortos only ever adds. Removed by the launcher from
   2.8.5-test's work.
 
-## Approved next, first (the maintainer, 2026-12-04): 2.8.6-test and Public 2.8.5 - DRAFTED
+## Approved next, first (the maintainer, 2026-12-04): 2.8.7-test (planned as 2.8.6-test) and Public 2.8.5 - DRAFTED
 
 Done 2026-12-04 (evening), both drafts on GitHub (engineering log, same day):
-- 2.8.6-test: testing d20a379; make check, check-asan, check-pro-detect
-  passed; GitHub's build matched the committed launcher.
+- 2.8.7-test: testing b00598e (2.8.6-test, d20a379, renumbered for the seed
+  clash above); make check, check-asan, check-pro-detect passed; GitHub's
+  build matched 2.8.6-test's committed launcher.
 - Public 2.8.5: main dcff4e5, from wip/pub-2.8.5 (28753dd the tree,
   b0b8d10 pages.yml, 6d96d33 + 506e5d2 the website). make check,
   check-asan, check-pro-detect (Public passes without Pro Detect), 0
@@ -338,11 +338,10 @@ Done 2026-12-04 (evening), both drafts on GitHub (engineering log, same day):
   site and the guide (they still work; Lore's guide text had dropped them).
 - Separate review (one agent, both): finding 1 is the seed clash above;
   2: nothing stops a Brick Pro on Pre-Release that switches to Public, or
-  a Pre-Release Pro if Public 2.8.5 is published before 2.8.6-test, from
+  a Pre-Release Pro if Public 2.8.5 is published before 2.8.7-test, from
   taking Public 2.8.5 by the whole-system update (no Pro Detect: a white
   screen). Proposed for the next Pre-Release: refuse a whole-system update
-  on a Pro to a base without "+p". Until then, publish the Pre-Release
-  first. 5: the battery boot line can come during a game resumed at boot
+  on a Pro to a base without "+p". Until then, publish 2.8.7-test first. 5: the battery boot line can come during a game resumed at boot
   (one log line) and is lost if the Brick powers off within 5 s.
 - The maintainer's Brick tests before publishing are item 3 below.
 
@@ -386,13 +385,13 @@ As planned:
 3. **The maintainer tests both on a Brick before publishing:** Public 2.8.5
    by ChaOS Installer; the update over Wi-Fi from a Public 2.7.7 card (the
    whole-system update across a base change, 2.2.0 to 2.3.0, first time on
-   a Brick); a Pre-Release card offered 2.8.6-test and not Public 2.8.5.
-   Then 2.8.6-test is published first, or with Public 2.8.5, never after.
+   a Brick); a Pre-Release card offered 2.8.7-test and not Public 2.8.5.
+   Then 2.8.7-test is published first, or with Public 2.8.5, never after.
    Give the CHAOS_IMAGE install lines (below) for each draft.
 
-## Approved next, then (the maintainer, 2026-12-04): headphones (the battery line goes in 2.8.6-test above)
+## Approved next, then (the maintainer, 2026-12-04): headphones (the battery line goes in 2.8.7-test above)
 
-In a new chat, on `wip/next-2.8.6` (2.8.6-test's tree, plus the website
+In a new chat, on `wip/next-2.8.6` (2.8.7-test's tree, plus the website
 and guide of Public 2.8.5 and Lore's --shot screens, 734fd1f), with every
 check, review and report CLAUDE.md asks for. Not drafted
 until the maintainer says.
@@ -417,7 +416,7 @@ until the maintainer says.
    distortion there. Ask the maintainer first whether it is still heard,
    and where; then fade games (Diatom) and ports in and out on a headset
    as Muse does. Check by ear on a Brick.
-3. **Battery line at boot (done in 2.8.6-test, 12ec797):** `battery: at boot` said `?%` on three boots
+3. **Battery line at boot (done in 2.8.7-test, 12ec797):** `battery: at boot` said `?%` on three boots
    of four (2026-12-04): it is written about half a second before the
    gauge has a percent (`battery: 78%` follows at about +1.3 s); the mV is
    always there. Write it once the percent is known (the first reading
