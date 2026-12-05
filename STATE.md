@@ -402,6 +402,34 @@ As planned:
    Then 2.8.7-test is published first, or with Public 2.8.5, never after.
    Give the CHAOS_IMAGE install lines (below) for each draft.
 
+## Approved next, first (the maintainer, 2026-12-05): 2.8.8-test, on `wip/next-2.8.8`
+
+1. **Brick Pro guard:** a Pro refuses a whole-system update to a release
+   without Pro Detect (a base with no "+p"), with a message: Public 2.8.5
+   offered to a Pro on the Public channel leaves a white screen.
+2. **release.yml:** a test build's seed must beat the newest Public
+   release's, not only other test builds' (2.8.6-test tied Public 2.8.5).
+3. **Offset overlays:** an overlay whose window is the game's size at the
+   Display Mode but elsewhere on the screen is offered, and Diatom draws the
+   picture there (a protocol change: launcher and Diatom). Test cases:
+   KrutzOtrem's GBA "(20 Y)" designs (Integer, 20 px up), drkhrse's
+   Perfect_GBA (Aspect, at the top; not shipped, no licence).
+4. **Overlays that draw over the game** (grids: LCD Grid, DMG Grid, STN,
+   PixelPop; filters: a colour or texture over the picture) are offered
+   again, but clash with PT, which draws its own: the maintainer's option A
+   (2026-12-05): with PT on, picking one doesn't take and a notice says to
+   turn the shader off; with one on, PT doesn't turn on and a notice says to
+   turn the overlay off. The same in the in-game menu. STN and PixelPop
+   stop being retired. Detected by what the overlay draws inside its window,
+   so a player's own is covered too.
+5. **Overlays shipped:** KrutzOtrem's four GBA "(20 Y)" Special E. designs
+   (MIT) and his Grid versions; SkyWalker541's STN and PixelPop again, and
+   his PICO-8 overlay (P8/768p/SkyWalker541/Native/Pico8.png: CC0, the
+   maintainer, 2026-12-05). Not shippable (no licence): drkhrse,
+   mugwomp93, ourigen's perfect_overlays, LazaroFilm.
+
+Then the headphones work below.
+
 ## Approved next, then (the maintainer, 2026-12-04): headphones (the battery line goes in 2.8.7-test above)
 
 In a new chat, on `wip/next-2.8.6` (2.8.7-test's tree, plus the website
