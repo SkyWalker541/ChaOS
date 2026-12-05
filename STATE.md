@@ -336,7 +336,14 @@ Before the headphones work below, in a new chat:
    invented books (Lore's shelf, Now Playing, a read-along page); the
    maintainer reviews wording and pictures. Staged already: 2.8.0's
    additions, the hotkeys, NGP sorting, the Bluetooth delay note, the
-   gb-sort and gmenu shots. Cherry-picked, never merged (CLAUDE.md).
+   gb-sort and gmenu shots. **Then read the whole staged website
+   against 2.8.5 (never done):** every section, table, tile and release
+   entry checked against the code (menu paths, row names, buttons, what a
+   feature does), in the native build where a screen is described, and
+   each image checked for still showing the screen as it is; nothing
+   Brick Pro presented as Public. Text written for 2.7.7 that 2.8.x made
+   untrue is the likely kind (Muse with Lore, Bluetooth and ports). Give
+   the maintainer the list of what changed and anything uncertain. Cherry-picked, never merged (CLAUDE.md).
    A separate reviewer looks for anything Pro-only left in, and at the
    update paths. Drafted; the website deploys when it is published.
 3. **The maintainer tests both on a Brick before publishing:** Public 2.8.5
