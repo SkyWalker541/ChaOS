@@ -360,9 +360,9 @@ whole-system update: image_update_screen downloads the release's
 `ChaOS-v<version>-brick.img.xz`, checks it, and the updater in the root
 writes the whole card, boot partition included, at the restart; games,
 saves and settings stay. Blocked only for no Wi-Fi, a low battery or too
-little free space (up_blocked). Public 2.7.7 (base 2.2.0) has it too.
-ChaOS Installer is needed only by a card from before TortOS 2.2.0's
-updater. So release notes for a base change say: "Over Wi-Fi, MENU >
+little free space (up_blocked). Public 2.7.7 (base 2.2.0) has it too,
+and every ChaOS card does: ChaOS began on TortOS 2.2.0 (the maintainer,
+2026-12-04), so no card ever needs ChaOS Installer for a base change. So release notes for a base change say: "Over Wi-Fi, MENU >
 Updates downloads the whole system and installs it, keeping your games,
 saves and settings; ChaOS Installer works too." Not yet tried across a
 base change on a Brick: try it when 2.8.5-test is published (2.8.4-test
