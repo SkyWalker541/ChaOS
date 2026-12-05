@@ -78,7 +78,8 @@ that adds a feature and breaks another is not done.
   when its version is higher, and a test build counts as its X.Y.Z less
   one whatever follows "test": two Pre-Releases with the same X.Y.Z never
   reach a card through ChaOS Installer (2.8.1-test2 didn't), and
-  release.yml refuses one. Bricks on Public 2.7.7 read only `-testN`, so a
+  release.yml refuses one, or one that ties a Public release (2.8.6-test
+  tied 2.8.5). Bricks on Public 2.7.7 read only `-testN`, so a
   2.7.7 Brick switched to Pre-Release sees plain `-test` builds over Wi-Fi
   once Public 2.8.0 (which reads both) is out.
 - **Pro Detect is in every Pre-Release**, from 2.7.9-test1 on: `PLASTRON_REV`
