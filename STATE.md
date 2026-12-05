@@ -348,8 +348,8 @@ battery lines, ports with sound and Bluetooth off and on, nothing wrong but
 items 1 and 3 above. Still untried: everything on a Brick Pro (it arrives
 in a few days) and the update over Wi-Fi from 2.8.4-test, which needs
 2.8.5-test published. The release notes' "2.8.4-test cards must use ChaOS
-Installer" was wrong (below); both drafts' notes to be corrected on GitHub
-by the maintainer (a session can't edit releases: 403).
+Installer" was wrong (below); both drafts' notes corrected on GitHub by
+the maintainer, 2026-12-04 (a session can't edit releases: 403).
 
 ## A release on another base: over Wi-Fi too (settled 2026-12-04)
 
