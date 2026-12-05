@@ -3,9 +3,12 @@
 #
 # A test build: its update info (ChaOS-ota.txt, ChaOS-notes.txt) goes onto the
 # one prerelease tagged "testing", which every Brick on the testing channel
-# asks (src/update.h), so they see it now and not before. A Public release
-# needs nothing here: the Brick asks for the latest release, which a draft
-# never is, and pages.yml deploys the website on publishing itself.
+# asks (src/update.h), so they see it now and not before. A Public release:
+# the Brick asks for the latest release, which a draft never is, so it sees
+# it now; and the website is deployed, by starting pages.yml on main. Not by
+# pages.yml's own release trigger: a release event runs on its tag, and the
+# github-pages environment takes main only, so it refused v2.8.5
+# (2026-12-04); main holds the published release's site by then.
 #
 # Publishing on GitHub, as the maintainer, starts this; a release published
 # with a workflow's own token would not.
@@ -17,6 +20,7 @@ on:
 
 permissions:
   contents: write
+  actions: write     # to start pages.yml (workflow_dispatch)
 
 jobs:
   testing-channel:
@@ -39,3 +43,16 @@ jobs:
               --title "Testing channel" --notes "The newest test build's update info, for Bricks on the testing channel. The builds themselves are the releases named (test)."
           gh release upload testing info/ChaOS-ota.txt info/ChaOS-notes.txt --clobber --repo "$GITHUB_REPOSITORY"
           echo "Bricks on the testing channel now see ${TAG#v}" >> "$GITHUB_STEP_SUMMARY"
+
+  website:
+    if: ${{ !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy the website, from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          case "$TAG" in v*-*) echo "$TAG is not a Public release"; exit 0 ;; esac
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "The website deploys from main for ${TAG#v} (Release files to Pages)" >> "$GITHUB_STEP_SUMMARY"

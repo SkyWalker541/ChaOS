@@ -8,7 +8,9 @@
 # the SHA-256 GitHub's API gives, never against this copy.
 #
 # From TortOS 2.2.0. A ChaOS release is made a draft by release.yml; the
-# maintainer publishing it on GitHub starts this (release: published).
+# maintainer publishing a Public one starts this, through
+# release-published.yml, on main (not on the release's tag, which the
+# github-pages environment refuses).
 #
 # ChaOS: and the cheat lists (cheats/, src/cheats.h, tools/cheat-index.py),
 # made from libretro-database's newest commit on each run, and weekly so they
@@ -19,8 +21,6 @@
 name: Release files to Pages
 
 on:
-  release:
-    types: [published]
   push:
     branches: [main]
     paths: ['web/**', '.github/workflows/pages.yml', 'tools/cheat-index.py']
