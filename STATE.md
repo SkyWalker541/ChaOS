@@ -328,7 +328,15 @@ Before the headphones work below, in a new chat:
    them. `main`'s own pages.yml kept; the website's changes since 2.7.7
    (wip/pub-2.8.0's and 2.8.x's) and a 2.8.5 release-list entry; README;
    notes merged from everything since 2.7.7 (Public 2.8.0 never shipped:
-   wip/pub-2.8.0 is superseded). Cherry-picked, never merged (CLAUDE.md).
+   wip/pub-2.8.0 is superseded). **The website is missing (checked
+   2026-12-04):** Lore (no section or screenshots; the Muse tile still
+   says "Music and audiobooks"), read-along books, music and books coming
+   back where they were left, USB-C headphone adapters, and a 2.8.5
+   release-list entry. Write them; screenshots from the native build with
+   invented books (Lore's shelf, Now Playing, a read-along page); the
+   maintainer reviews wording and pictures. Staged already: 2.8.0's
+   additions, the hotkeys, NGP sorting, the Bluetooth delay note, the
+   gb-sort and gmenu shots. Cherry-picked, never merged (CLAUDE.md).
    A separate reviewer looks for anything Pro-only left in, and at the
    update paths. Drafted; the website deploys when it is published.
 3. **The maintainer tests both on a Brick before publishing:** Public 2.8.5
