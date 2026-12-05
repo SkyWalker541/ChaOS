@@ -120,6 +120,7 @@
       ["chaos-shader", "CRT, LCD and PT shaders you can tune"],
       ["pm-list", "PC games through PortMaster"],
       ["pico8-shelf", "PICO-8, with your own copy"],
+      ["lore-read", "Audiobooks in Lore, read along"],
       ["cheats", "Cheats, chosen from a list"],
       ["romm", "Your RomM library, on the Brick"],
       ["sync", "Saves in step with Syncthing"],

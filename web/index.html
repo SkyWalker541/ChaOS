@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ChaOS for the TrimUI Brick</title>
-<meta name="description" content="ChaOS: custom firmware for the TrimUI Brick. Classic consoles with shader and overlay support, PortMaster ports, RomM, music and audiobooks, all from the handheld.">
+<meta name="description" content="ChaOS: custom firmware for the TrimUI Brick. Classic consoles with shader and overlay support, PortMaster ports, RomM, music and audiobooks with read-along books, all from the handheld.">
 <meta name="theme-color" content="#17151c">
 <link rel="icon" type="image/png" href="img/mark-64.png">
 <link rel="stylesheet" href="style.css?v=4">
@@ -34,7 +34,7 @@
 <section class="hero">
   <div class="hero-text">
     <img class="lockup" id="lockup" src="img/lockup.png" alt="ChaOS" width="588" height="192">
-    <p class="lede">Custom firmware for the <b>TrimUI Brick</b>. Twelve classic consoles, PlayStation included, with shader and overlay support, PC games through PortMaster, PICO-8 with your own copy, your games and saves on all your devices with RomM and Syncthing, and your music, all from the handheld.</p>
+    <p class="lede">Custom firmware for the <b>TrimUI Brick</b>. Twelve classic consoles, PlayStation included, with shader and overlay support, PC games through PortMaster, PICO-8 with your own copy, your games and saves on all your devices with RomM and Syncthing, and your music and audiobooks, all from the handheld.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/SkyWalker541/ChaOS-Installer/releases/latest">Get ChaOS Installer</a>
       <a class="btn" href="https://github.com/SkyWalker541/ChaOS/releases/latest">Latest release</a>
@@ -53,7 +53,7 @@
   <div class="tile"><h3>Shaders and overlays</h3><p>CRT, LCD and PT SkyWalker541 looks you can tune, frames around the picture, and a check that says if the game keeps its speed.</p></div>
   <div class="tile"><h3>Ports from the Brick</h3><p>Browse PortMaster's catalog and install ports, with their runtimes and libraries.</p></div>
   <div class="tile"><h3>Your games, everywhere</h3><p>Your own RomM library, and Syncthing to keep saves, games and BIOS the same on your other devices.</p></div>
-  <div class="tile"><h3>Music and audiobooks</h3><p>Muse plays from anywhere, with Bluetooth headphones and a pocket lock screen.</p></div>
+  <div class="tile"><h3>Music and audiobooks</h3><p>Muse for music and Lore for audiobooks, read-along books included, from anywhere, picking up where you left off.</p></div>
   <div class="tile"><h3>Your Brick stays yours</h3><p>ChaOS runs from the SD card. Take it out and the Brick boots its own system.</p></div>
 </section>
 
@@ -81,7 +81,7 @@
     <li class="with-screen">
       <div class="step-text">
         <h3>Set the clock</h3>
-        <p>Press <kbd>MENU</kbd> on the systems row, then <b>Date &amp; Time</b>. Left and right change each row; set your time zone. Wi-Fi keeps the clock right after that.</p>
+        <p>Press <kbd>MENU</kbd> on the systems row, then <b>System Settings</b> &gt; <b>Date &amp; Time</b>. Left and right change each row; <kbd>A</kbd> on <b>Time Zone</b> lists the offsets, then their cities. Wi-Fi keeps the clock right after that.</p>
       </div>
       <figure class="device small"><div class="bezel"><img src="img/datetime.webp" alt="The Date and Time screen" loading="lazy" width="1024" height="768"></div></figure>
     </li>
@@ -118,14 +118,15 @@
     <button role="tab" aria-selected="false" data-tab="b-shelf">Shelves</button>
     <button role="tab" aria-selected="false" data-tab="b-game">In a game</button>
     <button role="tab" aria-selected="false" data-tab="b-port">In a port</button>
-    <button role="tab" aria-selected="false" data-tab="b-muse">In Muse</button>
+    <button role="tab" aria-selected="false" data-tab="b-muse">In Muse and Lore</button>
   </div>
   <div class="panel" id="b-any" role="tabpanel">
     <table class="keys">
       <tr><td><kbd>Volume</kbd></td><td>Volume, in games too</td></tr>
       <tr><td><kbd>MENU</kbd>+<kbd>Volume</kbd></td><td>Brightness, in games too</td></tr>
-      <tr><td><kbd>F1</kbd> or <kbd>F2</kbd></td><td>Home: out of every menu, back to the shelves (not in a game or Muse)</td></tr>
-      <tr><td><kbd>SELECT</kbd></td><td>Open or close Muse (everywhere but a running game; the in-game menu counts)</td></tr>
+      <tr><td><kbd>F1</kbd> or <kbd>F2</kbd></td><td>Home: out of every menu, back to the shelves (not in a game, Muse or Lore)</td></tr>
+      <tr><td><kbd>SELECT</kbd></td><td>Open or close Muse, the music player (everywhere but a running game; the in-game menu counts)</td></tr>
+      <tr><td><kbd>START</kbd></td><td>Open or close Lore, the audiobook player, the same way. Inside either, the other button switches to the other</td></tr>
       <tr><td><kbd>MENU</kbd></td><td>Settings for what you're looking at. Inside a menu, closes the whole menu at once</td></tr>
       <tr><td><kbd>B</kbd></td><td>Back one screen</td></tr>
       <tr><td><kbd>POWER</kbd></td><td>Save and turn off</td></tr>
@@ -151,6 +152,7 @@
       <tr><td><kbd>MENU</kbd> + <kbd>←</kbd> <kbd>→</kbd></td><td>Change the current slot</td></tr>
       <tr><td><kbd>F2</kbd></td><td>Fast forward: 2×, 3×, 4×, then normal</td></tr>
       <tr><td><kbd>F1</kbd> (hold)</td><td>Rewind, when it's on for the console</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>SELECT</kbd></td><td>Save and quit, back to the shelf</td></tr>
       <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot</td></tr>
       <tr><td><kbd>X</kbd> <kbd>Y</kbd></td><td>Turbo A and turbo B, on consoles with two face buttons</td></tr>
       <tr><td><kbd>L2</kbd> <kbd>R2</kbd></td><td>Turbo L and turbo R, on Game Boy Advance</td></tr>
@@ -170,6 +172,8 @@
       <tr><td><kbd>L1</kbd> <kbd>R1</kbd></td><td>Previous or next track (or chapter)</td></tr>
       <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Back or ahead ten seconds; hold to go faster</td></tr>
       <tr><td><kbd>Y</kbd></td><td>Play mode: in order, repeat all, repeat one, shuffle. For a book, its speed</td></tr>
+      <tr><td><kbd>X</kbd></td><td>On a read-along book: the words as they're read</td></tr>
+      <tr><td><kbd>SELECT</kbd> / <kbd>START</kbd></td><td>Its own button closes it; the other switches between Muse and Lore</td></tr>
       <tr><td><kbd>F1</kbd> + <kbd>F2</kbd> (hold)</td><td>Lock the screen, and unlock it</td></tr>
     </table>
   </div>
@@ -180,7 +184,7 @@
   <h2>Features</h2>
   <p class="intro">Everything ChaOS adds to TortOS, grouped the way you'll use it. <span class="tag">ChaOS</span> marks what ChaOS brings; the rest comes from TortOS. The pictures are the Brick's own screens: tap the labels under one to see more.</p>
   <nav class="subnav" aria-label="Feature groups">
-    <a href="#playing">Playing</a><a href="#cheats">Cheats</a><a href="#shaders">Shaders</a><a href="#speed">Speed check</a><a href="#display">Display &amp; overlays</a><a href="#shelves">Shelves &amp; themes</a><a href="#boxart">Box art</a><a href="#transfer">Transfer &amp; Wire</a><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#romm">RomM</a><a href="#homebrew">Homebrew</a><a href="#muse">Muse &amp; sound</a><a href="#look">Look &amp; settings</a>
+    <a href="#playing">Playing</a><a href="#cheats">Cheats</a><a href="#shaders">Shaders</a><a href="#performance">Performance</a><a href="#speed">Speed check</a><a href="#display">Display &amp; overlays</a><a href="#shelves">Shelves &amp; themes</a><a href="#boxart">Box art</a><a href="#transfer">Transfer &amp; Wire</a><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#romm">RomM</a><a href="#homebrew">Homebrew</a><a href="#muse">Muse &amp; Lore</a><a href="#sound">Sound</a><a href="#look">Look &amp; settings</a>
   </nav>
 
   <!-- Playing -->
@@ -258,6 +262,25 @@
     </figure>
   </article>
 
+  <!-- Performance -->
+  <article class="feature" id="performance">
+    <div class="feature-text">
+      <h3>Performance <span class="tag">ChaOS</span></h3>
+      <p>How fast the Brick's CPU runs while a game or a port plays: more for a game that needs it, less to save battery.</p>
+      <ul>
+        <li><b>A console's</b>: <b>Performance</b> in its shelf's menu (<kbd>MENU</kbd> on the shelf). <b>Ports</b> has its own.</li>
+        <li><b>A game's or port's own</b>: <kbd>X</kbd> on it. <b>Default</b> follows its shelf.</li>
+        <li><b>Auto</b>, the default, is ChaOS as it always ran. <b>Powersave</b> (up to 1488 MHz) saves battery, <b>Balanced</b> runs from 1008 to 1800 MHz, <b>Performance</b> holds 1800 MHz and <b>Max</b> 2000 MHz.</li>
+        <li>Set as the game starts and put back as it ends: nothing runs while you play. Fast forward still goes as fast as the mode allows.</li>
+      </ul>
+      <p class="small">The modes follow <a href="https://github.com/spruceUI/spruceOS">spruceOS</a>'s for the Brick.</p>
+    </div>
+    <figure class="device" data-screens='[["performance","A console&#39;s"],["info","A game&#39;s own"]]'>
+      <div class="bezel"><img src="img/performance.webp" alt="" loading="lazy" width="1024" height="768"></div>
+      <figcaption class="chips"></figcaption>
+    </figure>
+  </article>
+
   <div class="table-wrap">
   <table class="data">
     <thead><tr><th>Consoles</th><th>Styles</th><th>What you can set</th></tr></thead>
@@ -328,7 +351,7 @@
     <div class="feature-text">
       <h3>Display Mode and overlays <span class="tag">ChaOS</span></h3>
       <ul>
-        <li><b>Display Mode</b> per console: <b>Integer</b> (whole-number scaling, every pixel the same size), <b>Aspect</b> (as large as the game's shape allows) or <b>Stretch</b> (the whole screen). Every shader works in all three. Changed in a game, it changes as you press.</li>
+        <li><b>Display Mode</b> per console: <b>Integer</b> (whole-number scaling, every pixel the same size), <b>Aspect</b> (as large as the game's shape allows) or <b>Stretch</b> (the whole screen). TV consoles start in Aspect. Every shader works in all three. Changed in a game, it changes as you press.</li>
         <li><b>Overlays</b>: frames drawn around the picture. Included for Game Boy, Game Boy Color and Game Boy Advance (by SkyWalker541 and KrutzOtrem), Game Gear and Neo Geo Pocket Color (by KrutzOtrem).</li>
         <li><b>Add your own</b>: every console has a folder in <code>Overlays/</code>. Use <b>1024×768</b> PNGs with a transparent window for the game. The <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a> has many more.</li>
         <li>The included overlays are framed for Integer, and come back after an update if missing. Yours are never touched.</li>
@@ -350,7 +373,7 @@
         <li><b>Pixel animation</b> <span class="tag">ChaOS</span>: the name you land on flies together pixel by pixel. <b>Transition Speed</b> sets how fast (Slow, Normal, Fast, or <b>Static</b> for none), separately for each direction.</li>
         <li><b>Three UI Directions</b>: Horizontal, Vertical, or <b>Cubic</b>, a cube where up and down change console and left and right change game. Pixel Cards has no Cubic; Pixel Names is Horizontal only.</li>
         <li><b>Game List View</b> <span class="tag">ChaOS</span>: a console's games as a scrolling list in the menus' style instead of cards, or <b>List + Art Left</b> or <b>List + Art Right</b>: the list beside the selected game's cover, sized to fit whatever shape the art is.</li>
-        <li><b>Favorites</b> (<kbd>Y</kbd> on a game, and it says so) and <b>Recently Played</b> <span class="tag">ChaOS</span> (your last twelve games, every console) are shelves at the front, either one hideable. Up to 20 shelves.</li>
+        <li><b>Favorites</b> (<kbd>Y</kbd> on a game, and it says so) and <b>Recently Played</b> <span class="tag">ChaOS</span> (your last twelve games, every console) are shelves at the front, either one hideable. Up to 30 consoles, with Favorites, Recently Played, Muse and Lore beside them.</li>
         <li><b>Letter scrubbing</b> <span class="tag">ChaOS</span>: <kbd>L2</kbd>/<kbd>R2</kbd> jump to the previous or next letter on any game shelf, in every theme, list and Cubic, with the letter shown big. Hold the d-pad and after two seconds it shows the letter you're passing.</li>
         <li><b>Sort By</b> per console: Name, Play Time, Last Played or Recently Added. <b>Game info</b> on <kbd>X</kbd>: synopsis, year, genre and achievements.</li>
       </ul>
@@ -367,8 +390,8 @@
       <h3>Box art</h3>
       <ul>
         <li><b>MENU &gt; Box Art</b> fetches every missing cover over Wi-Fi from libretro's collection, by file name or, where none matches, by the ROM's checksum. A console's menu does just that console.</li>
-        <li><b>For one game</b> <span class="tag">ChaOS</span>: <kbd>X</kbd> on it, then <b>Get Box Art</b> or <b>Replace Box Art</b>: <b>Find Automatically</b>, <b>Search itch.io</b> (where most new homebrew lives), or <b>Use a Screenshot</b> of your own. Left and right look through them; <kbd>A</kbd> uses one.</li>
-        <li><b>From your phone</b> <span class="tag">ChaOS</span>: in ChaOS Transfer, open a console's folder and press <b>Cover</b> beside a game. Send a photo or saved picture, or give a link: a picture, an itch.io page, or a Google Images result.</li>
+        <li><b>For one game</b> <span class="tag">ChaOS</span>: <kbd>X</kbd> on it, then <b>Get Box Art</b> or <b>Replace Box Art</b>: <b>Find Automatically</b>, <b>Search LaunchBox</b> (type a name, then pick its box, cartridge or title screen; romhacks too), <b>Search itch.io</b> (where most new homebrew lives), or <b>Use a Screenshot</b> of your own. Left and right look through them; <kbd>A</kbd> uses one.</li>
+        <li><b>From your phone</b> <span class="tag">ChaOS</span>: in ChaOS Transfer, open a console's folder and press <b>Cover</b> beside a game. Send a photo or saved picture, give a link (a picture, an itch.io page, or a Google Images result), or search LaunchBox.</li>
         <li>Covers you put in <code>Roms/&lt;console&gt;/.media/&lt;game&gt;.png</code> yourself are never touched. A game without one shows its last moment of play, or a card with its name.</li>
       </ul>
     </div>
@@ -383,10 +406,11 @@
     <div class="feature-text">
       <h3>ChaOS Transfer and ChaOS Wire <span class="tag">ChaOS</span></h3>
       <ul>
-        <li><b>ChaOS Transfer</b>, over Wi-Fi: <b>MENU &gt; ChaOS Transfer</b>, open the address it shows in any browser, and type the PIN (new every time).</li>
+        <li><b>ChaOS Transfer</b>, over Wi-Fi: <b>MENU &gt; ChaOS Transfer</b>, open the address it shows in a web browser on your phone or computer, and type the PIN (new every time).</li>
         <li>Drag in games, music, audiobooks, BIOS files and overlays; get at your saves, save states and screenshots; set covers from your phone.</li>
         <li>The folder you're in is at the top: <b>Back</b> goes up one, <b>Device</b> goes home, and a deep path folds its middle into <b>…</b> (click it for the rest).</li>
-        <li>New games are on the shelf when you leave the Transfer screen.</li>
+        <li>New games are on the shelf when you leave the Transfer screen. A file the Brick turns down says why.</li>
+        <li><b>Tidy names</b>, in any folder in <code>Music/</code> or <code>Audiobooks/</code>: dots and underscores become spaces, and a start every file shares (like <code>Artist - Album - </code>) comes off. Every rename is listed first; nothing changes until you press <b>Rename all</b>.</li>
         <li><b>ChaOS Wire</b>: the same page over the USB cable, no Wi-Fi needed (Mac, Linux, Windows 11). Plug in, <b>MENU &gt; ChaOS Wire</b>, open <code>http://10.55.0.2</code>. It can also update ChaOS from the computer.</li>
         <li><b>Download logs</b> at the bottom of the first page gives one file with the last ten boots, Wi-Fi, headset and account names masked.</li>
       </ul>
@@ -404,31 +428,33 @@
       <p>PC games rebuilt for handhelds, packaged by <a href="https://portmaster.games">PortMaster</a>: Cave Story, Doom, OpenTyrian, Spelunky Classic and over a thousand more, most of them free.</p>
       <ol>
         <li><b>MENU &gt; Get PortMaster</b> downloads it over Wi-Fi. Nothing about ports is on the card until you choose this.</li>
-        <li>A <b>Ports</b> shelf appears. Its first card, <b>PortMaster</b>, opens the catalog.</li>
-        <li><kbd>A</kbd> on a port installs it, checked against PortMaster's checksum. Its screenshot becomes its cover.</li>
+        <li>A <b>Ports</b> shelf appears. Its first card, <b>PortMaster</b>, opens PortMaster's own app, in ChaOS's colors, with its whole catalog, its options and its themes. <kbd>A</kbd> chooses and <kbd>B</kbd> goes back, as in ChaOS's menus.</li>
+        <li>Install a port, and it's on the shelf with its screenshot as its cover.</li>
       </ol>
       <ul>
-        <li><b>May Run on ChaOS</b> lists what the Brick can run, as PortMaster's own site filters it: no second analog stick, 2 GB of memory or OpenGL needed. <b>Show All</b> lists everything. Also <b>Genres</b>, <b>Installed</b>, <b>Updates</b> and <b>Ready to Run Only</b>.</li>
-        <li>Each port shows its screenshot, genre, size, porter, needs, and description (<kbd>Y</kbd> reads it all). <kbd>L2</kbd>/<kbd>R2</kbd> jump by letter.</li>
-        <li><b>Runtimes and libraries come with it</b>: Godot, .NET, Java, Pyxel and the rest are fetched and unpacked with the port, and any library it needs that the Brick hasn't got comes from ChaOS's library pack.</li>
+        <li><b>What ports need comes with them</b>: Godot, .NET, Java, Pyxel and the rest are fetched with the port, and ChaOS brings what ports ask of the Brick that it hasn't got: Python, zip, libraries, and a GPU setup that gets ports drawing in OpenGL onto the Brick's graphics chip.</li>
+        <li><b>Saves sync</b>: a port's saves and settings live in <code>Saves/Ports</code>, beside every other game's, so Syncthing carries them too.</li>
+        <li><b>Controls Layout</b>, in the Ports shelf's menu: <b>Xbox</b> (by position, as PortMaster lays a pad out) or <b>Nintendo</b> (<kbd>A</kbd> is A). <kbd>X</kbd> on a port sets its own. Following spruceOS's Controller Mode.</li>
+        <li><b>Performance</b> for all ports, or one, as for <a href="#performance">games</a>.</li>
+        <li><b>Bluetooth headphones</b>: ports play through them when they're connected, and the volume buttons reach them.</li>
+        <li>PortMaster keeps itself and your ports up to date, from its own app.</li>
       </ul>
-      <p><b>On <a href="#updates">Pre-Release</a>: PortMaster's own app.</b> The <b>PortMaster</b> card opens PortMaster itself, in ChaOS's colors, with its whole catalog, nothing filtered, and its own options and themes. ChaOS brings the Python it runs on, and what ports ask of the Brick that it hasn't got (zip, Python, libudev for Weston ports). Ports installed before keep working; only the old screens' picture cache is cleared, once each port's picture is its cover.</p>
     </div>
-    <figure class="device" data-screens='[["pm-home","PortMaster"],["pm-list","Browsing"],["power","Power in a port"]]'>
+    <figure class="device" data-screens='[["pm-home","PortMaster"],["pm-list","The Ports shelf"],["ports-layout","Controls Layout"],["power","Power in a port"]]'>
       <div class="bezel"><img src="img/pm-home.webp" alt="" loading="lazy" width="1024" height="768"></div>
       <figcaption class="chips"></figcaption>
     </figure>
   </article>
   <div class="cards3">
-    <div class="mini"><h4>Playing a port</h4><p><kbd>SELECT</kbd>+<kbd>START</kbd> quits at once. <kbd>POWER</kbd> freezes the port and asks <b>Resume</b> (exactly where it was), <b>Close Port</b> or <b>Power Off</b>. The d-pad works as the left stick too.</p></div>
-    <div class="mini"><h4>Removing</h4><p><kbd>X</kbd> on a port's page: <b>Keep Saves and Settings</b> (they wait for a reinstall) or <b>Remove Everything</b>. <b>Uninstall PortMaster</b> does the same for all of it.</p></div>
-    <div class="mini"><h4>Updates keep your saves</h4><p>A port's update unpacks over the old one, so its saves and any game files you copied in stay. <b>Update PortMaster</b> keeps its runtimes and settings.</p></div>
+    <div class="mini"><h4>Playing a port</h4><p><kbd>SELECT</kbd>+<kbd>START</kbd> quits at once. <kbd>POWER</kbd> freezes the port and asks <b>Resume</b> (exactly where it was), <b>Close Port</b> or <b>Power Off</b>, and the port's sound comes back when it resumes. Buttons are the port's own, as PortMaster sets them.</p></div>
+    <div class="mini"><h4>Removing</h4><p>Uninstall a port from PortMaster's app. Its saves stay in <code>Saves/Ports</code>, waiting for a reinstall.</p></div>
+    <div class="mini"><h4>Updates keep your saves</h4><p>A port's update, from PortMaster's app, unpacks over the old one, so any game files you copied in stay, and its saves are in <code>Saves/Ports</code>.</p></div>
   </div>
   <div class="callout">
     <div class="callout-icon" aria-hidden="true">i</div>
     <div>
       <h4>Ports that need your files</h4>
-      <p>Some ports need data from a game you own, like Doom's WAD files. After installing, the port says which files and where they go. <b>Ready to Run Only</b> hides those. If a port stops on a library ChaOS doesn't have, it says which, and each port's last run is logged in <code>.userdata/brick/ports/logs/</code>.</p>
+      <p>Some ports need data from a game you own, like Doom's WAD files. After installing, the port says which files and where they go. PortMaster's <b>Ready to Run</b> filter hides those. If a port stops on a library ChaOS doesn't have, it says which, and each port's last run is logged in <code>.userdata/brick/ports/logs/</code>.</p>
     </div>
   </div>
 
@@ -446,6 +472,7 @@
       <ul>
         <li>Your own carts, <code>.p8</code> and <code>.p8.png</code>, go in <code>Roms/PICO-8</code>. A <code>.p8.png</code> cart is its own cover.</li>
         <li><kbd>B</kbd> and <kbd>A</kbd> are PICO-8's <b>O</b> and <b>X</b>; <kbd>Y</kbd>/<kbd>X</kbd> and <kbd>L1</kbd>/<kbd>R1</kbd> are the same two again. <kbd>START</kbd> or <kbd>MENU</kbd> opens PICO-8's pause menu. Hold <kbd>SELECT</kbd>+<kbd>START</kbd> to quit; <kbd>POWER</kbd> works as it does in a port.</li>
+        <li>Sound plays through Bluetooth headphones when they're connected, and the volume buttons reach them.</li>
         <li>Its settings, cart saves and Splore favourites are kept in ChaOS's userdata and stay through updates. Play time counts as it does for any game.</li>
         <li>Splore's downloads go through <code>curl</code>, as spruceUI does it, since the Brick's own <code>wget</code> can't reach https.</li>
       </ul>
@@ -597,40 +624,43 @@
     </figure>
   </article>
 
-  <!-- Muse -->
+  <!-- Muse and Lore -->
   <article class="feature" id="muse">
     <div class="feature-text">
-      <h3>Muse: music and audiobooks</h3>
+      <h3>Muse and Lore: music and audiobooks</h3>
       <ul>
-        <li><kbd>SELECT</kbd> opens Muse from anywhere but a running game (the in-game menu counts), and closes it again. Music keeps playing everywhere; a game goes quiet while it plays and comes back when you pause.</li>
-        <li><b>Music</b> in <code>Music/&lt;artist&gt;/&lt;album&gt;/</code>. Loose album folders are filed by their tags; loose songs go to <b>Singles</b>.</li>
-        <li><b>Audiobooks</b> in <code>Audiobooks/</code>, one M4B or a folder of files per book. A book remembers its place and its own speed (0.75× to 2×), and says Finished at the end.</li>
+        <li><b>Muse</b> plays your music, <b>Lore</b> your audiobooks, each with its own card on the shelf. <kbd>SELECT</kbd> opens Muse and <kbd>START</kbd> opens Lore from anywhere but a running game (the in-game menu counts); the same button closes it, and the other switches between the two. Music and books keep playing everywhere; a game goes quiet while they play and comes back when you pause.</li>
+        <li><b>Back where you left off</b>, even after turning off: <kbd>SELECT</kbd> opens the last song and <kbd>START</kbd> the last book, paused where they stopped. <kbd>A</kbd> plays on.</li>
+        <li><b>Music</b> in <code>Music/&lt;artist&gt;/&lt;album&gt;/</code>. Loose album folders are filed by their tags; loose songs go to <b>Singles</b>. A start every track shares, like <code>Artist - Album - </code>, is left off the names.</li>
+        <li><b>Audiobooks</b> in <code>Audiobooks/</code>, one M4B or a folder of files per book, in an author's folder or on their own. Each book is named by its author and title, from its tags, with its cover shown whole. A book keeps its place and its own speed (0.75× to 2×), and says Finished at the end.</li>
+        <li><b>Read-along books</b>: an EPUB 3 with its narration inside (as <a href="https://storyteller-platform.dev/">Storyteller</a> makes them) plays in Lore like any book. On its Now Playing, <kbd>X</kbd> shows the words as they're read, the spoken words bright, turning the page as it goes; <kbd>L1</kbd>/<kbd>R1</kbd> move by sentence.</li>
         <li>MP3, M4A, M4B, MP4, AAC, FLAC, Ogg, Opus and WAV. Play modes: in order, repeat all, repeat one, shuffle.</li>
         <li><b>Album Art</b> in Muse's menu fetches covers from MusicBrainz for albums without one.</li>
-        <li><b>Lock Screen</b>: hold <kbd>F1</kbd>+<kbd>F2</kbd> to switch the screen off and lock the buttons while it plays: about 10 hours of listening instead of 6. Volume, power and headset buttons still work.</li>
+        <li><b>Lock Screen</b>: hold <kbd>F1</kbd>+<kbd>F2</kbd> to switch the screen off and lock the buttons while something plays: about 10 hours of listening instead of 6. Volume, power and headset buttons still work.</li>
+        <li><b>Show Muse</b> and <b>Show Lore</b> (Appearance &gt; Shelves) put their cards on the row or take them off; the buttons open them either way.</li>
       </ul>
     </div>
-    <div class="aside-card">
-      <h4>Sound and Bluetooth</h4>
-      <ul>
-        <li><b>Bluetooth headphones</b>: <b>MENU &gt; Wi-Fi &amp; Bluetooth &gt; Bluetooth</b>, <kbd>Y</kbd> to search, <kbd>A</kbd> to pair, <kbd>X</kbd> to forget. They reconnect by themselves, even mid-game. The volume buttons reach them, and their play, pause and skip buttons control Muse. Sound over Bluetooth always arrives a moment after the picture. That's Bluetooth, not ChaOS, and you may notice it in games, most of all in PICO-8 and ports. For sound right on time, use wired headphones or the speaker, or your headphones' gaming mode if they have one.</li>
-        <li><b>Audio Output</b> (<b>MENU &gt; System Settings</b>, with Audio Channels and Night Mode): Auto (cable, then Bluetooth, then speaker) or Speaker.</li>
-        <li><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear.</li>
-        <li><b>Night Mode</b> <span class="tag">ChaOS</span>: eight volume steps below the quietest, for playing in bed. Turning it on or off keeps the loudness you have.</li>
-        <li>Wired headphones get their own volume range, so plugging in never jumps loud.</li>
-      </ul>
-    </div>
+    <figure class="device" data-screens='[["lore-card","Lore&#39;s card"],["lore-shelf","Lore&#39;s shelf"],["lore-np","A book playing"],["lore-read","Read-along"],["muse-np","Muse"],["shelves","Show Lore"]]'>
+      <div class="bezel"><img src="img/lore-card.webp" alt="" loading="lazy" width="1024" height="768"></div>
+      <figcaption class="chips"></figcaption>
+    </figure>
   </article>
+  <div class="cards3" id="sound">
+    <div class="mini"><h4>Bluetooth headphones</h4><p><b>MENU &gt; Wi-Fi &amp; Bluetooth &gt; Bluetooth</b>, <kbd>Y</kbd> to search, <kbd>A</kbd> to pair, <kbd>X</kbd> to forget. They reconnect by themselves, even mid-game, and play games, Muse, Lore, ports and PICO-8. The volume buttons reach them, and their play, pause and skip buttons control Muse and Lore. Bluetooth sound always arrives a moment after the picture, most noticeably in PICO-8 and ports: for sound right on time, use wired headphones or the speaker.</p></div>
+    <div class="mini"><h4>USB-C and wired headphones</h4><p>A <b>USB-C headphone adapter</b> works the moment it's plugged in, in games, Muse and Lore, with the volume keys and the mute switch; the power button lights green while one is in. Wired headphones get their own volume range, so plugging in never jumps loud. <b>Audio Output</b> (<b>MENU &gt; System Settings</b>): Auto (USB-C, then wired, then Bluetooth, then the speaker) or Speaker.</p></div>
+    <div class="mini"><h4>Channels and Night Mode</h4><p><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear. <b>Night Mode</b> <span class="tag">ChaOS</span>: eight volume steps below the quietest, for playing in bed. Turning it on or off keeps the loudness you have.</p></div>
+  </div>
 
   <!-- Look & settings -->
   <article class="feature flip" id="look">
     <div class="feature-text">
       <h3>Look and settings</h3>
       <ul>
-        <li><b>Appearance</b> <span class="tag">ChaOS</span> on one page: UI Theme, UI Direction, Transition Speed, Menu Color, and <b>Shelves</b>, a page of its own: Game List View, <b>Show Shelf Name</b>, <b>Shelf Order</b> (the consoles by release date, A to Z, or by maker, with the Game Boys side by side, or your own, set in <b>Arrange Shelves</b>), and <b>Show Favorites</b>, <b>Show Recently Played</b> and <b>Show Muse</b>.</li>
+        <li><b>Appearance</b> <span class="tag">ChaOS</span> on one page: UI Theme, UI Direction, Transition Speed, Menu Color, and <b>Shelves</b>, a page of its own: Game List View, <b>Show Shelf Name</b>, <b>Shelf Order</b> (the consoles by release date, A to Z, or by maker, with the Game Boys side by side, or your own, set in <b>Arrange Shelves</b>), <b>Show Favorites</b>, <b>Show Recently Played</b>, <b>Show Muse</b> and <b>Show Lore</b>.</li>
+        <li><b>Home</b> <span class="tag">ChaOS</span>: <kbd>F1</kbd> or <kbd>F2</kbd> on its own leaves every menu, back to the shelves.</li>
         <li><b>Every menu says what its rows do</b> <span class="tag">ChaOS</span>, in a line at the bottom.</li>
-        <li><b>The clock and battery</b> <span class="tag">ChaOS</span> in every menu's heading. <b>MENU &gt; System Settings</b> has Date &amp; Time (the zone, 12- or 24-hour), <b>Show Clock</b>, and <b>Show Battery</b> as an icon, a percent or both. Wi-Fi keeps the clock right.</li>
-        <li><b>Boot and power-off</b> <span class="tag">ChaOS</span>: the logo's pixels fly in, and fly out again, like the little logo at the top of this page.</li>
+        <li><b>The clock and battery</b> <span class="tag">ChaOS</span> in every menu's heading. <b>MENU &gt; System Settings</b> has Date &amp; Time (12- or 24-hour, and every time zone: <kbd>A</kbd> on Time Zone lists the offsets, then their cities), <b>Show Clock</b>, and <b>Show Battery</b> as an icon, a percent or both. Wi-Fi keeps the clock right.</li>
+        <li><b>Boot and power-off</b> <span class="tag">ChaOS</span>: the logo's pixels fly in at the start, and the logo stays on the screen until the power goes.</li>
         <li><b>Auto Off</b> after a while without a button (not while music plays or it's charging).</li>
         <li><b>About ChaOS</b>: version, the TortOS it's built on, free space on the card, address, battery, time awake.</li>
       </ul>
@@ -682,7 +712,7 @@
       <ul>
         <li><kbd>MENU</kbd> &gt; <b>Updates</b>, over Wi-Fi. Your games, music, saves, settings and ports always stay.</li>
         <li>When the Brick joins Wi-Fi it checks once and says if there's a newer ChaOS. It never installs by itself.</li>
-        <li><b>What's New</b> shows what a release changes. <b>Update</b> downloads only what changed when it can.</li>
+        <li><b>What's New</b> shows what a release changes. <b>Update</b> downloads only what changed when it can. A release built on a newer TortOS, like 2.8.5, is a whole-system update: <b>Update</b> downloads the whole system and installs it at the restart, keeping your games, saves and settings.</li>
         <li><b>Full Install</b> is always offered, and repairs a card whose files have gone wrong.</li>
         <li>Needs the charger or a quarter charge. If the power goes out, the Brick finishes on the next start.</li>
         <li>Or update over the cable with ChaOS Wire, or with ChaOS Installer on a computer.</li>
@@ -697,6 +727,7 @@
   </div>
   <div class="releases">
     <h3>Recent releases</h3>
+    <div class="rel"><span class="ver">2.8.5</span><p>Everything since 2.7.7, now built on TortOS 2.3.0. <a href="#muse">Lore</a>, an audiobook player of its own: <kbd>START</kbd> opens it as <kbd>SELECT</kbd> opens Muse, books named by author and title with their covers whole, and <b>read-along books</b> (an EPUB 3 with its narration, <kbd>X</kbd> for the words). Music and books come back where you left them, even after turning off. <a href="#playing">Save states from the game</a>: <kbd>MENU</kbd>+<kbd>R1</kbd> saves, <kbd>MENU</kbd>+<kbd>L1</kbd> loads, <kbd>MENU</kbd>+<kbd>←</kbd>/<kbd>→</kbd> picks the slot, with <b>Undo Load</b> and <b>Undo Save</b>. <b>Home</b>: <kbd>F1</kbd> or <kbd>F2</kbd> alone, back to the shelves. <a href="#ports">PortMaster's own app</a> on the Ports shelf, with its whole catalog (ChaOS's own browser is retired); ports get the GPU, <b>Controls Layout</b>, saves in <code>Saves/Ports</code> so they sync, and Python, zip and libraries. <a href="#performance">Performance</a>, per console, game and port. <b>Turbo Speed</b>, Trebuchet's idea. <a href="#sound">USB-C headphone adapters</a>, and Bluetooth headphones in ports and PICO-8. Neo Geo Pocket games <a href="#gbsort">sorted</a> as Game Boy games are (the row is now <b>Mono and Color Games</b>). Every time zone, by offset then city. <b>Logging</b> in About ChaOS. Up to 30 consoles. Tidy names in ChaOS Transfer. Fixed: Muse kept on Bluetooth headphones after a game or port, as loud as games, with no crackle; sound in PICO-8 and ports on time with headphones, and back after the power menu; Bluetooth from the menu reconnects without a restart; Master System, Game Gear, Neo Geo Pocket and PC Engine games in Zstandard zips start; menus act on the row you press; the logo stays on screen at power off.</p></div>
     <div class="rel"><span class="ver">2.7.7</span><p><b>Favorites</b> is a matte red heart and <b>Recently Played</b> a mid-century wall clock: photographs in Fancy Pants, drawn to match in Plain Jane. Fixed: <b>RomM</b> pairing failed with "422" on RomM 5.4; when RomM turns something down, ChaOS now shows its reason. Fixed: after an update with the ChaOS Installer, the next start could offer the same version again.</p></div>
     <div class="rel"><span class="ver">2.7.6</span><p><b>Muse</b> is a first-generation iPod: a photograph in Fancy Pants, drawn to match in Plain Jane. <b>Splore</b> has its own box art on the PICO-8 shelf. Fixed: <b>Box Art</b> skipped every game, as libretro's thumbnail server went empty; covers now come from libretro's own collection on GitHub. A big music library no longer slows startup.</p></div>
     <div class="rel"><span class="ver">2.7.5</span><p><b>Ports</b> is an early-90s all-in-one computer: a photograph in Fancy Pants, drawn to match in Plain Jane. Fancy Pants' rendered cards (Favorites, Recently Played, Muse, PICO-8) are lit like the console photographs beside them.</p></div>
@@ -740,7 +771,7 @@
         <tr><td>Wi-Fi is off</td><td>Wi-Fi is turned off.</td><td>Turn it on under <b>MENU &gt; Wi-Fi &amp; Bluetooth</b>, then <b>Try Again</b>.</td></tr>
         <tr><td>Wi-Fi isn't connected</td><td>No network, or no internet address yet.</td><td>Connect, wait a moment, then <b>Try Again</b>.</td></tr>
         <tr><td>charge to 25%</td><td>The battery is too low to install safely.</td><td>Charge to 25%, or plug in the charger.</td></tr>
-        <tr><td>This one needs ChaOS Installer</td><td>The new version changes parts of the card the Brick can't update by itself.</td><td>Update with ChaOS Installer on a computer.</td></tr>
+        <tr><td>The whole system, then a restart</td><td>The new version is built on a newer TortOS, so the whole system is updated.</td><td><b>Update</b>. Games, saves and settings stay. ChaOS Installer works too.</td></tr>
         <tr><td>Couldn't reach GitHub</td><td>No internet on this network, or GitHub is down.</td><td>Check the network, then <b>Try Again</b>.</td></tr>
         <tr><td>Couldn't start the check</td><td>The check couldn't start at all.</td><td>Restart the Brick. If it keeps happening, send the logs.</td></tr>
         <tr><td>Update info unreadable</td><td>The release's update information is damaged or missing.</td><td>Try again later.</td></tr>
@@ -775,7 +806,7 @@
     <details><summary>Will an update or reinstall lose my saves?</summary>
       <p>No. Updates over Wi-Fi, ChaOS Wire and ChaOS Installer's <b>Update</b> all keep your games, music, saves, settings, ports and port saves. Only writing the image by hand erases the card.</p></details>
     <details><summary>A port won't start, or shows a black screen.</summary>
-      <p>Check it's under <b>May Run on ChaOS</b>. If ChaOS names a missing library, it may come in a later library pack. Otherwise send the port's log from <code>.userdata/brick/ports/logs/</code>.</p></details>
+      <p>Some ports aren't made for a device like the Brick: PortMaster lists what each needs. If ChaOS names a missing library, it may come in a later library pack. Otherwise send the port's log from <code>.userdata/brick/ports/logs/</code>.</p></details>
     <details><summary>Something went wrong. How do I send the logs?</summary>
       <p>Open <b>MENU &gt; ChaOS Transfer</b>, open its address in a browser, and click <b>Download logs</b>. Then post it in <b>#bugs</b> on the <a href="https://discord.gg/axxyBSS2me">ChaOS Control Discord</a>, with what you were doing and roughly when it happened.</p></details>
     <details><summary>I have an idea for a feature. Where do I suggest it?</summary>
@@ -798,7 +829,7 @@
   <div class="credits">
     <div class="credit lead">
       <h4>TortOS, Diatom and plastron</h4>
-      <p>by <b>Eric Reinsmidt</b>. ChaOS is a fork of <a href="https://github.com/ericreinsmidt/TortOS">TortOS</a>: the launcher, menus, Muse, file transfer, box art, RetroAchievements and the rest of what makes it work on the Brick are Eric's. Games run in <a href="https://github.com/SkyWalker541/ChaOS-diatom">ChaOS-diatom</a>, a fork of his <a href="https://github.com/ericreinsmidt/diatom">Diatom</a>, on his <a href="https://github.com/ericreinsmidt/plastron">plastron</a> system.</p>
+      <p>by <b>Eric Reinsmidt</b>. ChaOS is a fork of <a href="https://github.com/ericreinsmidt/TortOS">TortOS</a>: the launcher, menus, Muse and Lore, file transfer, box art, RetroAchievements and the rest of what makes it work on the Brick are Eric's. Games run in <a href="https://github.com/SkyWalker541/ChaOS-diatom">ChaOS-diatom</a>, a fork of his <a href="https://github.com/ericreinsmidt/diatom">Diatom</a>, on his <a href="https://github.com/ericreinsmidt/plastron">plastron</a> system.</p>
     </div>
     <div class="credit">
       <h4>ChaOS</h4>
@@ -822,7 +853,7 @@
     </div>
     <div class="credit">
       <h4>Ports and services</h4>
-      <p><a href="https://portmaster.games">PortMaster</a> and its porters; <b>minui-portmaster</b> by ben16w. Performance's CPU modes follow <a href="https://github.com/spruceUI/spruceOS">spruceOS</a>'s for the Brick. <a href="https://romm.app">RomM</a> and its client Grout. <a href="https://syncthing.net">Syncthing</a> (MPL-2.0), downloaded from its own releases, not part of ChaOS. <a href="https://www.lexaloffle.com/pico-8.php">PICO-8</a> by Lexaloffle Games, not included; the way its Splore downloads with curl is <a href="https://github.com/spruceUI/spruceOS">spruceUI</a>'s. <a href="https://retroachievements.org">RetroAchievements</a>, libretro thumbnails, <a href="https://github.com/libretro/libretro-database">libretro's cheat database</a> (CC BY-SA 4.0), MusicBrainz and the Cover Art Archive, and itch.io (with NextUI-Itchio-Pak by Christophe Vanlancker).</p>
+      <p><a href="https://portmaster.games">PortMaster</a> and its porters; <b>minui-portmaster</b> by ben16w. For ports, ChaOS brings <a href="https://www.python.org">Python</a>, Info-ZIP's <b>zip</b> and <b>libudev-zero</b> by illiliti. Controls Layout follows <a href="https://github.com/spruceUI/spruceOS">spruceOS</a>'s Controller Mode, and ports' buttons, as PortMaster sets them, NextUI's lead. Performance's CPU modes follow <a href="https://github.com/spruceUI/spruceOS">spruceOS</a>'s for the Brick. <a href="https://romm.app">RomM</a> and its client Grout. <a href="https://syncthing.net">Syncthing</a> (MPL-2.0), downloaded from its own releases, not part of ChaOS. <a href="https://www.lexaloffle.com/pico-8.php">PICO-8</a> by Lexaloffle Games, not included; the way its Splore downloads with curl is <a href="https://github.com/spruceUI/spruceOS">spruceUI</a>'s. <a href="https://retroachievements.org">RetroAchievements</a>, libretro thumbnails, <a href="https://github.com/libretro/libretro-database">libretro's cheat database</a> (CC BY-SA 4.0), MusicBrainz and the Cover Art Archive, and itch.io (with NextUI-Itchio-Pak by Christophe Vanlancker).</p>
     </div>
     <div class="credit">
       <h4>Ideas from players</h4>
@@ -841,6 +872,6 @@
 </footer>
 
 <script src="boot.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
