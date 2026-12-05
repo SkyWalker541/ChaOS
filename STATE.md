@@ -17,9 +17,14 @@ is true now, not a history (the log keeps that).
   The site's deploy on publishing was refused: the github-pages environment
   allows main only, and a release event runs on its tag (never run before:
   2.7.7 predates drafts). Deployed by hand (pages.yml on main, run
-  47476451982). **To fix before the next Public release:** a tag rule `v*`
-  on the github-pages environment (repository settings, the maintainer's),
-  or release-published.yml starting pages.yml on main.
+  47476451982). Fixed on main (5896269, the maintainer's choice):
+  release-published.yml starts pages.yml on main for a Public release;
+  pages.yml has no release trigger. **The next Public release keeps main's
+  pages.yml and release-published.yml** (Pre-Release's are older).
+- The site's download line (main 78a728d, also here): the release, the one
+  before it and the Pre-Release, from every release (the old script read
+  the newest 20, all test builds, and had no release before). Saved counts
+  renamed (chaos-counts-3) so every browser asked again; hourly as before.
 
 - **Public 2.8.5 is a draft** (`main`, dcff4e5, 2026-12-04, on the
   maintainer's word): 2.8.5-test's tree less Pro Detect, the Hardware Test
