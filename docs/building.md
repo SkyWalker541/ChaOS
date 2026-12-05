@@ -34,6 +34,7 @@ exists because something once broke in a way nothing noticed:
 | `check-menu-hints` | every hint written in the source fits the widest panel, measured in the menu font and Pixel Burst's (`tools/menu-hints.py`, the launcher's `--fit-hints`) |
 | `check-audioout` | where sound goes given a cable, a headset and a setting - all eight combinations |
 | `check-idle` | the Auto Off clock, including the charger case and the counter wrapping |
+| `check-battlog` | the battery audit's boot line waits for the gauge's first percent, written once, with a give-up after 30 s |
 | `check-cheevos` | the achievement half: parsing and filtering |
 | `check-rahash` | the C and Python ROM hashers agree, over the whole library |
 | `check-raset` | the C and Python set converters agree (needs `RA_USER`/`RA_PASS`) |

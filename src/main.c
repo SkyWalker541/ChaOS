@@ -34,6 +34,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "favorites.h"
 #include "hare.h"
 #include "hareart.h"
+#include "battlog.h"
 #include "idle.h"
 #include "notice.h"
 #include "rafetch.h"
@@ -3995,16 +3996,39 @@ static void draw_chaos_mark(SDL_Renderer *r, float out, Uint8 alpha, float k,
  * tells a Brick drawing power while off (the mV falls between a power off and
  * the next boot, with the percent) from the gauge guessing again at boot (the
  * mV held, the percent moved). Only those two numbers and whether it is on
- * the charger: two sysfs reads, nothing that slows the boot. */
+ * the charger. The boot line waits for the gauge's first percent, read by
+ * battery_empty anyway (battlog.h), so nothing slows the boot. */
+static battlog_boot g_batt_boot;
+
+static void battery_log_with(const char *when, int pct, bool charging)
+{
+	char line[96];
+	int mv = -1;
+
+	if (!plat_battery_mv(&mv)) mv = -1;
+	battlog_format(line, sizeof line, when, pct, mv, charging);
+	fputs(line, stderr);
+}
+
 static void battery_log(const char *when)
 {
-	int pct = -1, mv = -1;
+	int pct = -1;
 	bool charging = false;
-	char p[16] = "?%", m[16] = "? mV";
 
-	if (plat_battery(&pct, &charging) && pct >= 0) snprintf(p, sizeof p, "%d%%", pct);
-	if (plat_battery_mv(&mv) && mv > 0) snprintf(m, sizeof m, "%d mV", mv);
-	fprintf(stderr, "battery: %s, %s, %s%s\n", when, p, m, charging ? ", charging" : "");
+	if (!plat_battery(&pct, &charging)) pct = -1;
+	battery_log_with(when, pct, charging);
+}
+
+/* At boot: written now if the gauge has a percent, else at battery_empty's
+ * first reading that has one. */
+static void battery_log_boot(void)
+{
+	int pct = -1;
+	bool charging = false;
+	bool known = plat_battery(&pct, &charging) && pct >= 0;
+
+	if (battlog_boot_start(&g_batt_boot, plat_now_ms(), known))
+		battery_log_with("at boot", pct, charging);
 }
 
 /* Whether a reading off the charger is at or below a point: by voltage where
@@ -4085,12 +4109,19 @@ static bool battery_empty(void)
 	unsigned now = plat_now_ms();
 
 	if (!primed || now - last >= 5000) {
-		int  pct, mv = 0;
-		bool charging;
+		int  pct = -1, mv = 0;
+		bool charging = false;
+		bool readable;
 
 		primed = true;
 		last = now;
-		if (plat_battery(&pct, &charging) && !charging &&
+		readable = plat_battery(&pct, &charging);
+		/* ChaOS: the audit's boot line, if the gauge had no percent at boot
+		 * (battlog.h). Here because every screen's loop and the game's wait
+		 * loop ask this every five seconds, drawn or not. */
+		if (battlog_boot_poll(&g_batt_boot, now, readable && pct >= 0))
+			battery_log_with("at boot", readable ? pct : -1, readable && charging);
+		if (readable && !charging &&
 		    battery_at_or_below(pct, g_bw_off > 0 ? g_bw_off : BATT_EMPTY_PCT,
 		                        g_bw_off > 0 ? 0 : plat_battery_empty_mv(), &mv))
 			seen++;
@@ -28703,7 +28734,7 @@ int main(int argc, char *argv[])
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
 	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
-	battery_log("at boot");
+	battery_log_boot();
 
 	/* Before anything reads a setting. Two databases, because the files this
 	 * replaced kept per-device and per-card data apart on purpose - see db.h.
