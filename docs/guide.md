@@ -85,6 +85,7 @@ card is the thing to wipe before it goes to anyone else.
 | **MENU+R1** / **MENU+L1** (in game) | save a state to the current slot / load it (below) |
 | **MENU+Left/Right** (in game) | change the current slot |
 | **F2** / **F1** (in game) | fast forward: 2x, 3x, 4x, then back to normal / rewind, held, when it's on |
+| **MENU+SELECT** (in game) | save and quit, back to the shelf |
 | **MENU** (inside any menu) | closes the whole menu, however deep in it you are. B goes back one screen |
 | **SELECT** | Muse, the music player, from anywhere but a running game - the in-game menu included. Again to close it |
 | **START** | Lore, the audiobook player, the same way. Inside either, the other button switches to the other |
@@ -844,6 +845,9 @@ out by position as an Xbox pad is. What a port prints is in
 
 **Choosing a cover (ChaOS).** X on a game, then **Get Box Art** or **Replace
 Box Art**, offers **Find Automatically** (the fetch above, for that game),
+**Search LaunchBox** (the LaunchBox Games Database: type a name, choose the
+game, then its box front, 3D box, cartridge or title screen; it has romhacks
+and homebrew, and ChaOS Transfer has the same search under **Cover**),
 **Search itch.io** (most new homebrew is published there, and libretro's
 No-Intro-based collection has little of it: the console's itch.io list is read
 onto the card the first time, from its tag feeds, and caught up once a day) and
