@@ -19,13 +19,13 @@ is true now, not a history (the log keeps that).
   maintainer's word): 2.8.4-test plus the six items of 2026-12-03 and the
   save and load state hotkeys (both below); wip/next-2.8.5's tree whole
   (cherry-picked, conflicts only in STATE.md and the launcher
-  binary). A full update by ChaOS Installer (PLASTRON_REV p3). make check,
+  binary). A full update (PLASTRON_REV p3; see "A release on another
+  base" below). make check,
   check-asan and check-pro-detect passed; GitHub green. **Publishing waits
   for the maintainer**, after the hardware lists below.
 - **2.8.4-test is a draft** (`testing`, c458db2, 2026-12-03): base TortOS
   2.3.0 and Lore, wip/lore's tree whole (below), on the maintainer's word.
-  A full update by ChaOS Installer (its ChaOS-ota.txt says base
-  2.3.0+p2). make check, check-asan and check-pro-detect passed. Needs a
+  A full update (its ChaOS-ota.txt says base 2.3.0+p2). make check, check-asan and check-pro-detect passed. Needs a
   Brick, and a Brick Pro, before publishing (the list below). It replaces
   2.8.3-test, which stays an unpublished draft.
 - **Pre-Release:** 2.8.0-test6 published. **2.8.3-test is a draft**
@@ -258,8 +258,9 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
 
 - **`wip/base-2.3.0`** (f51bae0, from wip/next 03e16f7): the card image on
   TortOS 2.3.0 (TORTOS_BASE, VERSION). A card says 2.3.0+p2, so a 2.2.0
-  card is sent to ChaOS Installer: a full update, which writes the new
-  kernel too (update.c refuses another base over Wi-Fi).
+  card gets a full update, which writes the new kernel too: the small
+  and root updates refuse another base (update.c), the whole-system one
+  takes it (below).
   - Bluetooth: Eric's ead491b loop (launch.sh's bt_loop, asleep on
     /tmp/tortos_bton, the launcher's bt_loop_wake) in place of ChaOS's
     bt-reconnect.sh; check-btloop runs his loop.
@@ -346,11 +347,26 @@ on a Brick tested; the logs show the hotkeys, Undo Load both ways, the
 battery lines, ports with sound and Bluetooth off and on, nothing wrong but
 items 1 and 3 above. Still untried: everything on a Brick Pro (it arrives
 in a few days) and the update over Wi-Fi from 2.8.4-test, which needs
-2.8.5-test published. Open before publishing: the release notes say a
-2.8.4-test card must use ChaOS Installer, but the Updates screen offers a
-whole-system update over Wi-Fi for a release on another base
-(image_update_screen); read its `blocked` cases and correct the notes or
-the screen.
+2.8.5-test published. The release notes' "2.8.4-test cards must use ChaOS
+Installer" was wrong (below); both drafts' notes to be corrected on GitHub
+by the maintainer (a session can't edit releases: 403).
+
+## A release on another base: over Wi-Fi too (settled 2026-12-04)
+
+A card whose base (ChaOS-ota.txt's `base`, TortOS version + PLASTRON_REV)
+differs from a newer release's can't take its small or root update
+(update.c: UPD_INSTALLER), but Updates then offers **Update**, a
+whole-system update: image_update_screen downloads the release's
+`ChaOS-v<version>-brick.img.xz`, checks it, and the updater in the root
+writes the whole card, boot partition included, at the restart; games,
+saves and settings stay. Blocked only for no Wi-Fi, a low battery or too
+little free space (up_blocked). Public 2.7.7 (base 2.2.0) has it too.
+ChaOS Installer is needed only by a card from before TortOS 2.2.0's
+updater. So release notes for a base change say: "Over Wi-Fi, MENU >
+Updates downloads the whole system and installs it, keeping your games,
+saves and settings; ChaOS Installer works too." Not yet tried across a
+base change on a Brick: try it when 2.8.5-test is published (2.8.4-test
+card, Pre-Release channel).
 
 ## Save and load state hotkeys, in 2.8.5-test (2026-12-04)
 
@@ -417,8 +433,9 @@ branch is still wip/lore's (CHAOS_VERSION 2.8.0-test6), testing's is 2.8.5-test.
    Ubuntu gcc 10.5 in plastron's paths, lz4 -9), brickpro.dtb (2.3.0's
    Brick tree + the Pro's changes: the old Pro tree plus ehci0/ohci0),
    brick-pad.ko (in-tree), boot.scr (comment only), PLASTRON_REV **p3**:
-   2.8.4-test cards (2.3.0+p2), Bricks too, go through ChaOS Installer for
-   2.8.5-test, since only it writes the boot partition. Recipe proven:
+   2.8.4-test cards (2.3.0+p2), Bricks too, take 2.8.5-test as a
+   whole-system update (over Wi-Fi or by ChaOS Installer), which writes
+   the boot partition. Recipe proven:
    the same build of 2.2.0 gives the committed 2.2.0 Pro kernel's every
    byte but its build ID. A card image built from TortOS 2.3.0 as
    release.yml does passed every guard. usbrole now runs on a Pro
@@ -450,8 +467,8 @@ branch is still wip/lore's (CHAOS_VERSION 2.8.0-test6), testing's is 2.8.5-test.
 above, which it carries): a Brick Pro booting it (panel, buttons, sticks,
 no kernel line every 10 s, sleep, Wi-Fi, Bluetooth, sound, a game, a port,
 a USB-C adapter: Muse and a game, volume, pulled mid-game); a Brick
-booting as before; an update from 2.8.4-test and 2.8.3-test by ChaOS
-Installer (BASE 2.3.0+p3 after), saves and settings kept, and
+booting as before; an update from 2.8.4-test and 2.8.3-test, by ChaOS
+Installer and over Wi-Fi once published (BASE 2.3.0+p3 after), saves and settings kept, and
 ChaOS/bt-reconnect.sh gone after its first boot; Bluetooth off and on
 quickly from the menu (the headset comes back); the Neo Geo Pocket
 prompt with real cartridges (a mono .ngc in the Color folder, a color
