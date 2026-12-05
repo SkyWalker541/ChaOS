@@ -147,7 +147,7 @@ static void check_loose(void)
 	do {                                                                      \
 		char got[256] = "";                                                   \
 		bool hit = art_match_subtitle((base), (names), got, sizeof got);      \
-		if ((want) ? !hit || strcmp(got, (want)) : hit) {                     \
+		if ((want) ? !hit || strcmp(got, (want) ? (want) : "") : hit) {       \
 			fprintf(stderr, "  FAIL: %s by its title alone gave \"%s\","     \
 			        " wanted \"%s\"\n", (base), hit ? got : "(none)",        \
 			        (want) ? (want) : "(none)");                              \

@@ -68,6 +68,16 @@ unsigned plat_now_ms(void);
  * whose panel is another size or turned draws into a texture of this size
  * instead, and fits it to the panel at present. */
 void plat_present(void);
+/* ChaOS: the frame on show now kept there: every plat_present after does
+ * nothing. Power off's logo, which a screen still running under it (a menu
+ * returning, the shelf's next frame) drew over again for a moment before
+ * the power went (Aquilus, 2.7.9-test5). */
+void plat_present_freeze(void);
+extern bool plat_frozen;
+/* ChaOS: power off's last frame shown, kept on the panel after the launcher
+ * has gone, and frozen as plat_present_freeze. On the Brick the frame goes
+ * into every page of the framebuffer (src/fbhold.h says why). */
+void plat_present_hold(void);
 void plat_draw_to_screen(void);
 
 bool plat_input_init(void);
@@ -107,6 +117,10 @@ void plat_child_grab(bool on);   /* the buttons kept from the port while it asks
 bool plat_power_event(bool *down);
 int  plat_run_port(char *const argv[], const char *const envkv[], const char *workdir,
                    int *how, int (*on_power)(void *ctx), void *ctx);
+/* ChaOS: called after the volume keys move the level while a port runs, when
+ * set - the port's sound on a Bluetooth headset, whose volume the codec's
+ * level doesn't reach (main.c port_launch) */
+extern void (*plat_port_volume_hook)(void);
 /* Say that something equivalent to a power press has happened, for the paths
  * the evdev watchdog cannot see: a screen the launcher is drawing over a
  * paused game, where plat_resident_wait is not running and so nothing is
@@ -177,6 +191,12 @@ void plat_resident_on_rewind(void (*fn)(void));
  * control that always has to work stops working for as long as anything here
  * takes. NULL to stop. */
 void plat_resident_on_tick(void (*fn)(void));
+/* ChaOS: the state chords - HOTKEY lines - and every answer to SAVE, LOAD and
+ * UNDOLOAD (SAVED, LOADED, UNDONE, or their ERROR), each line whole; and the
+ * protocol number Diatom's READY gave */
+void plat_resident_on_hotkey(void (*fn)(const char *line));
+void plat_resident_on_state(void (*fn)(const char *line));
+int  plat_resident_proto(void);
 /* Asked from the same loop: whether the battery is too low to go on. When it
  * says so the game is ended exactly as by the power button: STOP, so it saves
  * on its way out, and the launcher's after-the-game check powers the device
@@ -214,6 +234,10 @@ int  plat_resident_volume(int *count);
 unsigned plat_resident_generation(void);
 /* Path from the most recent PREVIEW message, or "" - the menu's backdrop. */
 const char *plat_resident_last_preview(void);
+/* ChaOS: why the last game sent didn't start, as Diatom said it ("" if it
+ * started or said nothing). A game it couldn't open fails the same way when
+ * run again, so the launcher says so rather than retrying. */
+const char *plat_resident_error(void);
 
 /* ChaOS: the panel as it stood at the last pause - the game with its
  * shader and overlay, no menu - or "" when Diatom sent none. */
@@ -235,6 +259,18 @@ bool plat_resident_sync_cheats(const char *path, int timeout_ms);
  * 0), -1 only asks. count 0 for a game on one disc, or a Diatom without discs.
  * False when Diatom did not answer. */
 bool plat_resident_disc(int set, int *count, int *index, int timeout_ms);
+/* ChaOS: the Brick Pro's Left Stick as D-Pad for the next game: 1, 0, or -1
+ * for a device without sticks */
+void plat_resident_set_stick(int on);
+/* ChaOS: Logging > Emulator Details: every game's RUN carries corelog=1, and
+ * ChaOS-diatom 0.9.24 on keeps the core's own messages for it */
+void plat_resident_set_corelog(bool on);
+/* ChaOS: Logging > Performance: Diatom's RAM and CPU written at each game's
+ * RUN and EXIT (perf.h), never during it */
+void plat_resident_set_perf(bool on);
+/* ChaOS: the last port's peak RAM, average CPU (% of one core) and run time,
+ * as the kernel counted them when it ended; false if there is none */
+bool plat_port_usage(long *maxrss_kb, int *cpu_pct, unsigned *secs);
 void plat_resident_set_zone(const char *tz);
 /* The paused frame as the shader draws it, the size of the game's rect, or
  * NULL when the game is not shaded. Written by Diatom on the way into its
@@ -411,6 +447,25 @@ bool plat_brightness_on_volume(void);
  * flashing the level there outside a game (the Pixel 2's four side lights,
  * which plastron's gauge drives). What MENU > Controls says. */
 bool plat_battery_lights(void);
+
+/* ChaOS: the Brick Pro's sticks. Raw (0 to 4095) as ABS_X, ABS_Y, ABS_RX,
+ * ABS_RY; false on a device without. A direction's calibration, lx, ly, rx,
+ * ry: which raw axis it reads, and its raw value at the negative end (left
+ * or up), at rest, and at the positive end - sticks.cfg's lines, which
+ * Diatom reads too. plat_stick_axis gives a direction, -1 to 1. */
+typedef struct { int idx, neg, mid, pos; } plat_stick_cal;
+bool  plat_sticks(int raw[4]);
+
+/* ChaOS: every button press written to the log ("[in] ..."), for Logging >
+ * Button Presses; TORTOS_INPUT_DEBUG and the .input_debug marker still work */
+void  plat_input_debug(bool on);
+bool  plat_sticks_cal(plat_stick_cal out[4]);
+void  plat_sticks_reload(void);
+float plat_stick_axis(const plat_stick_cal *c, const int raw[4]);
+/* ChaOS: the sticks for a port, as PortMaster expects them (portsticks.h):
+ * on, the SDL mapping's stick fields ("leftx:a0,..."), the axes' ranges set
+ * for the port; off, the ranges put back. NULL with no sticks. */
+const char *plat_port_sticks(bool on);
 
 /* Date & Time (src/clock.h). Set the clock to `t`, and the hardware clock with
  * it, which keeps the time while the device is off: the Pixel 2 has nothing

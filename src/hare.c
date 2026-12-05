@@ -15,6 +15,7 @@
 #include "hare.h"
 #include "muselib.h"
 #include "xfer.h"
+#include "fits.h"
 
 #define PIN_LEN        4
 #define TOKEN_LEN     32           /* hex characters */
@@ -341,19 +342,32 @@ static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int ma
 	char path[XFER_PATH_MAX], artist[XFER_NAME_MAX + 1] = "";
 	struct stat st;
 	struct dirent *e;
+	const char *files[TIDY_MAX];
+	size_t shared;
 	DIR *d;
-	int n = 0, i, k;
+	int n = 0, all = 0, i, k;
 
 	if (!(d = opendir(abs))) return -1;
-	while ((e = readdir(d)) && n < max - 1) {
+	/* Every track first, since what they all start with is left off each
+	 * (#93) and the shelf has to agree: the same files the scan reads */
+	while ((e = readdir(d)) && all < max - 1 && all < TIDY_MAX) {
 		if (e->d_name[0] == '.' || !ml_is_audio(e->d_name)) continue;
-		if (!ml_tidy_file(e->d_name, it[n].to, sizeof it[n].to) || !xfer_name_ok(it[n].to))
+		snprintf(it[all].from, sizeof it[all].from, "%s", e->d_name);
+		files[all] = it[all].from;
+		all++;
+	}
+	closedir(d);
+	shared = ml_shared_prefix(files, all);
+	for (i = 0; i < all; i++) {
+		char to[XFER_NAME_MAX + 1];
+
+		if (!ml_tidy_file_in(it[i].from, shared, to, sizeof to) || !xfer_name_ok(to))
 			continue;
-		snprintf(it[n].from, sizeof it[n].from, "%s", e->d_name);
+		if (n != i) memcpy(it[n].from, it[i].from, sizeof it[n].from);
+		snprintf(it[n].to, sizeof it[n].to, "%s", to);
 		it[n].folder = false;
 		n++;
 	}
-	closedir(d);
 	qsort(it, (size_t)n, sizeof *it, tidy_by_from);
 	for (i = 0; i < n; i++) {
 		/* A name too long for the card's paths is skipped, like one taken */
@@ -989,9 +1003,11 @@ static void route_list(httpd_req *r)
 				char *dot;
 				struct stat cs;
 
-				snprintf(stem, sizeof stem, "%s", e->d_name);
+				/* a cut name would draw some other game's cover */
+				bool named = fits(snprintf(stem, sizeof stem, "%s", e->d_name), sizeof stem);
+
 				if ((dot = strrchr(stem, '.'))) *dot = '\0';
-				if (snprintf(have, sizeof have, "%s/.media/%s.png", abs, stem)
+				if (named && snprintf(have, sizeof have, "%s/.media/%s.png", abs, stem)
 				    < (int)sizeof have &&
 				    snprintf(cover, sizeof cover, "%s/.media/%s.png", req, stem)
 				    < (int)sizeof cover &&
@@ -1001,12 +1017,14 @@ static void route_list(httpd_req *r)
 				}
 			}
 			/* And an album's or a book's, for a folder in Music or
-			 * Audiobooks. An artist's folder has none, and shows none. */
+			 * Audiobooks, a read-along book's EPUB (#102) making one a
+			 * book's too. An artist's folder has none, and shows none. */
 			if (S_ISDIR(st.st_mode) && e->d_name[0] != '.' &&
 			    (!strncmp(req, "music", 5) || !strncmp(req, "books", 5))) {
 				char cover[XFER_PATH_MAX];
 
-				if (holds_songs(full)) {
+				if (holds_songs(full) ||
+				    (!strncmp(req, "books", 5) && ml_read_along_in(full))) {
 					JLIT(&j, ",\"album\":true");
 					if (album_cover(abs, req, e->d_name, cover, sizeof cover)) {
 						JLIT(&j, ",\"cover\":");

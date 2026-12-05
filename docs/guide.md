@@ -69,23 +69,25 @@ card is the thing to wipe before it goes to anyone else.
 |---|---|
 | **Left/Right** | move along the row, when the shelf runs horizontally. In `Cubic`, always the games |
 | **Up/Down** | move along the shelf when it runs vertically - **up advances**. In `Cubic`, always the systems |
-| **the other axis** | on a game shelf, the shelf before or after, panned across (Muse is passed over); in card view its name comes up for a moment (Appearance > Shelves > Show Shelf Name turns it off). Not in `Cubic`, where both axes are taken; L2 and R2 jump by letter |
+| **the other axis** | on a game shelf, the shelf before or after, panned across (Muse and Lore are passed over); in card view its name comes up for a moment (Appearance > Shelves > Show Shelf Name turns it off). Not in `Cubic`, where both axes are taken; L2 and R2 jump by letter |
 | **L1/R1** | jump a screenful (games) |
 | **A** | open a system, or start a game. In `Cubic`, start it |
 | **B** | back to the systems row. In `Cubic`, this system's menu |
 | **X** | game info for the card under the cursor |
-| **Y** | favorite it - Favorites is a shelf of its own. Nothing on Muse's shelf |
+| **Y** | favorite it - Favorites is a shelf of its own. Nothing on Muse's or Lore's shelf |
 | **Volume rocker** | volume, everywhere, including in game |
-| **MENU+Volume** | brightness, everywhere, including in games and ports |
+| **F1 or F2** (alone) | Home: out of every menu, back to the shelves. Inside a system, back to the systems row. Not in a game, where they rewind and fast forward, nor in Muse or Lore, where both held lock the screen |
+| **MENU+volume up/down** | brighter / dimmer, everywhere, including in game |
 | **MENU** (on the systems row) | the main menu - settings that are about the firmware |
 | **MENU** (inside a system) | that system's menu, below |
 | **MENU** (in `Cubic`) | always the main menu; B is the system's |
-| **MENU** (in game) | the in-game menu: Continue, Save, Load, Display, Cheats, RetroAchievements, Reset, Quit. It opens when you let go, so MENU can be held for its chords |
-| **F2** (in game) | fast forward: 2x, 3x, 4x, then back to normal |
-| **F1** (in game, held) | rewind, when it's on for the console |
-| **MENU+SELECT** (in game) | save and quit, back to the shelf |
+| **MENU** (in game) | the in-game menu: Continue, Save, Load, Display, Cheats, RetroAchievements, Reset, Quit. It opens when you let go, so MENU can be held for the chords below |
+| **MENU+R1** / **MENU+L1** (in game) | save a state to the current slot / load it (below) |
+| **MENU+Left/Right** (in game) | change the current slot |
+| **F2** / **F1** (in game) | fast forward: 2x, 3x, 4x, then back to normal / rewind, held, when it's on |
 | **MENU** (inside any menu) | closes the whole menu, however deep in it you are. B goes back one screen |
-| **SELECT** | Muse, the music and audiobook player, from anywhere but a running game - the in-game menu included. Again to close it |
+| **SELECT** | Muse, the music player, from anywhere but a running game - the in-game menu included. Again to close it |
+| **START** | Lore, the audiobook player, the same way. Inside either, the other button switches to the other |
 | **POWER** | powers off. In a game, the game is saved first |
 
 **On the Pixel 2:**
@@ -94,7 +96,7 @@ card is the thing to wipe before it goes to anyone else.
 |---|---|
 | **FUNCTION** | MENU: opens the menu when pressed, and works as a modifier when held |
 | **FUNCTION+volume up/down** | brighter / dimmer, everywhere, including in game: the Pixel 2 has no brightness keys of its own |
-| **FUNCTION+both volume keys**, held a second | Muse's lock, while music plays |
+| **FUNCTION+both volume keys**, held a second | the lock in Muse and Lore, while something plays |
 | **L2+R2** (outside a game) | flash the battery level on the side lights, below |
 
 **The Pixel 2's four side lights show the battery:**
@@ -140,18 +142,20 @@ than any one console:
 | **Date & Time** (System Settings) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
 | **Show Clock** (System Settings) | `On` or `Off` - the time at the top of every menu |
 | **Show Battery** (System Settings) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
-| **Battery Warnings** (System Settings) | when the low battery dot shows (5% to 30%, 10% to start) and when it starts to blink (Auto, which goes by the battery itself, or a percentage under the first), and whether each shows over your games too, and when ChaOS saves your game and turns off: Auto (when the battery says it's empty, about the gauge's 2%) or 3% to 10% |
+| **Battery Warnings** (System Settings) | when the low battery dot shows (5% to 30%, 10% to start) and when it starts to blink (Auto, which goes by the battery itself, or a percentage under the first), and whether each shows over your games too. At 2% ChaOS saves your game and turns off, whatever these say |
 | **Update Available Dot** (System Settings) | `On` or `Off` - a dot beside **Updates** while a newer ChaOS is waiting |
-| **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - Pre-Release is the same as Public Release, plus the Brick Pro support still being tested, in builds numbered like `2.7.0-test13`. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
+| **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
+| **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down |
 | **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, and Shelves |
-| **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played and Show Muse |
+| **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
 | **UI Theme** | `Plain Jane`, `Fancy Pants`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
 | **Show Favorites** (Shelves) | `On` or `Off` - whether the Favorites shelf appears on the systems row. Off, Y still marks favorites, and they come back when it's on |
 | **Show Recently Played** (Shelves) | `On` or `Off` - whether the Recently Played shelf appears on the systems row. It lists the last twelve games played, across every system, and is hidden until something has been played |
 | **Show Muse** (Shelves) | `On` or `Off` - whether Muse's shelf appears on the systems row. SELECT opens Muse either way |
-| **Shelf Order** (Shelves) | `Release Date` (as `systems.cfg` lists them), `A to Z`, or `By Maker` (NEC, Nintendo, Sega, SNK, Sony; each maker's home consoles, then its handhelds, so the Game Boys sit together), or `Custom`. Favorites, Recently Played and Muse keep their places, and Ports is last unless Custom puts it elsewhere |
+| **Show Lore** (Shelves) | `On` or `Off` - whether Lore's shelf appears on the systems row. START opens Lore either way |
+| **Shelf Order** (Shelves) | `Release Date` (as `systems.cfg` lists them), `A to Z`, or `By Maker` (NEC, Nintendo, Sega, SNK, Sony; each maker's home consoles, then its handhelds, so the Game Boys sit together), or `Custom`. Favorites, Recently Played, Lore and Muse keep their places, and Ports is last unless Custom puts it elsewhere |
 | **Game List View** (Shelves) | `Normal` (the cards), `List`, `List + Art Left` or `List + Art Right`: the list beside the selected game's cover, as big as the list's height allows and at most 42% of the screen wide, keeping its shape; the names take the rest, with a gap before the art. A name too long for its room is cut with an ellipsis, and the selected one slides |
 | **Show Shelf Name** (Shelves, under Game List View, with Normal only) | On: in card view, the console's name comes up for a moment after the other axis turns to its shelf. Off: just the pan |
 | **Arrange Shelves** (Shelves) | Your own order: A picks a console up, up and down move it, A puts it down. Leaving sets Shelf Order to `Custom`. A console that gets its first games later goes at the end |
@@ -169,17 +173,21 @@ is never there.
 
 Date & Time has a row for each part of the clock and one for the time zone,
 each changed with left and right and set the moment it changes, so the time
-holds through a power-off. The zones are one or two cities per hour of offset,
-west to east. Wi-Fi sets the clock again whenever it connects, so with it the
-screen is mostly for the zone; a Pixel 2 without an adapter has no network to
-take the time from, so set it there once.
+holds through a power-off. The time zone row shows the offset and a city,
+**UTC-8 · Los Angeles**. Press **A** on it for the list: pick the offset, then
+the city, from the few on it. Left and right on the row still step city by
+city. Every offset anyone lives in is there, half and quarter hours included,
+listed by standard time; daylight saving changes by itself.
+Wi-Fi sets the clock again whenever it connects, so with it the screen is
+mostly for the zone; a Pixel 2 without an adapter has no network to take the
+time from, so set it there once.
 
 Under the clock rows, three more set the **status bar**: **Clock** (on or off,
 top left), **12h/24h Clock** (12h or 24h) and **Battery** (Off, Icon,
 Percent, or Icon and percent, top right). The status bar sits over every menu
 and shelf, so you can see the time and the charge without opening anything.
-The low-battery dot is still drawn when the charge runs low; with the battery
-shown it moves in beside it, so the two don't overlap.
+They show on the main menus and the in-game menu, not on popups. When the
+charge runs low, the shelf shows a low-battery warning of its own.
 
 ChaOS Transfer and Box Art need a network, and go quiet without one rather than
 disappearing - a row that vanishes teaches nobody why. RetroAchievements stays reachable
@@ -232,7 +240,7 @@ never while a game plays (it remembers what it has read, so a look reads
 only new files). When it finds some, the shelf asks *"N Game Boy games are
 in the wrong folder for their cartridge. Move them, saves and all?"*, with
 **Move Them** and **Not Now**. Not Now is remembered, and those games aren't
-asked about again. **MENU > ROM Management > Sort Game Boy Games** lists every
+asked about again. **MENU > ROM Management > Mono and Color Games** lists every
 one, whether asked about or not: A on a game moves it, **Move All** moves them
 all. A game moves with its box art, save states, cheats, favorite, play time,
 Recently Played place, scraped info and RomM record; its saves are already in
@@ -326,6 +334,19 @@ on all nine rather than only on the one core that happens to implement turbo.
 emulator's own turbo rather than ChaOS's, so it is only there on Game Boy
 Advance; on Game Boy and Game Boy Color, which have no L and R, they do nothing.
 
+**Save states** are six slots per game, from Save and Load in the in-game
+menu, or without opening it: **MENU+R1** saves to the current slot and
+**MENU+L1** loads it, and **MENU+Left/Right** changes slot. The current slot
+is the one Save and Load show in the menu, so the two always agree, and each
+game keeps its own. A note at the bottom of the screen says what happened:
+"Saved to slot 3", "Slot 4 · empty", or a slot's age and picture as you
+change. Loading a state puts the game, its own save included, back to the
+moment the state was made, so two rows appear in the in-game menu once there
+is something to take back: **Undo Load** goes back to just before the last
+load (and again, forward to it), and **Undo Save** puts back the save the
+last save replaced. Both last until the game ends. Not in PICO-8 or ports,
+which are their own programs.
+
 **Fast forward** is F2 in a game. Each press steps the speed to 2x, 3x,
 4x and back to normal, and says so at the bottom of the screen. The game is
 silent while it's fast, and the picture moves in steps rather than smoothly,
@@ -349,9 +370,9 @@ Sound can come out of four places, and ChaOS picks in a fixed order:
 **a USB-C headphone adapter, then wired headphones, then Bluetooth, then the
 speaker.**
 
-The adapter is the Pixel 2's, whose USB-C port takes one the moment it is
-plugged in; the Brick's port does not. Bluetooth is the Brick's; the Pixel 2
-has none.
+The adapter works on both: the USB-C port takes one the moment it is plugged
+in. The Brick's power button lights green while one is in. Bluetooth is the
+Brick's; the Pixel 2 has none.
 
 A cable wins outright, in every setting. Someone who physically plugged
 something in has said what they want more plainly than any menu can, and a
@@ -432,31 +453,29 @@ to the speaker within a second or two and the game keeps running. It never ends
 a game to report an audio problem. That fallback is the emulator's own - it
 does not wait for the launcher to notice the headset is gone.
 
-## Muse
+## Muse and Lore
 
-Muse plays the music and the audiobooks on the card. Its card at the end of
-the shelf opens Muse,
-the same as SELECT does: Now Playing when something is playing or paused, and
-otherwise a shelf of album covers, the way a console's opens onto its games -
-in all three layouts, with the other axis jumping from one initial to the
-next. A on an
-album opens its tracks. MENU, anywhere in Muse, has the album count, Show,
-Sort By, Album Art (below), and Rescan Folder for music copied on while the
-Brick was running.
-
-**Show** switches the shelf between music and audiobooks, and is there only
-when the card has both. Muse opens on whichever you left it on, except that
-SELECT with a book playing lands on the books, on that book.
+Muse plays the music on the card and Lore the audiobooks, each with a card of
+its own at the end of the shelf, Lore's before Muse's. A card is there when the
+card has music, or books, and its Show switch (Appearance > Shelves) is on.
+Muse's card opens Muse the same as SELECT does, and Lore's opens Lore the same
+as START does: Now Playing when something of its kind is playing or paused,
+and otherwise a shelf of covers, the way a console's opens onto its games - in
+all three layouts, with the other axis jumping from one initial to the next. A
+on an album opens its tracks. MENU, anywhere in either, has the count, Sort By,
+Lock Screen, Album Art (in Muse, below), and Rescan Folder for music or books
+copied on while the Brick was running.
 
 **Sort By** puts the shelf in order by artist, the way the folders are, or by
 album title, two of the same title going in their artists' order. The jump
 goes by the initial of whichever it is: an artist's, or an album's.
 
-**SELECT** opens Muse from anywhere that is not a running game: the
-shelf, every menu, and the in-game menu, where the game waits paused
-underneath. SELECT again closes it from any screen in Muse, and the music keeps
-playing. B goes back one screen: Now Playing to the album's tracks, the tracks
-to the shelf, and the shelf out of Muse. The exceptions are ChaOS Transfer and a
+**SELECT** opens Muse and **START** opens Lore from anywhere that is not a
+running game: the shelf, every menu, and the in-game menu, where the game
+waits paused underneath. The same button again closes it from any screen
+inside, and the music or the book keeps playing; the other button switches to
+the other. B goes back one screen: Now Playing to the album's tracks, the tracks
+to the shelf, and the shelf out of Muse or Lore. The exceptions are ChaOS Transfer and a
 Box Art fetch, which only keep working while they are on screen.
 
 Albums go in `Music/`, a folder per artist and one inside it per album:
@@ -482,14 +501,42 @@ seconds while it plays, whenever it pauses or moves to the next file, and when
 the Brick turns off. B from there is the book's files, and A on one starts it
 from its beginning. A book played to its end says Finished under its cover,
 and A on it starts it over. Books always play in order, so on their Now
-Playing Y changes the speed instead of the play mode, and on books Sort By is
-by author or by title and there is no Album Art. A book's cover is the one its files carry, or the picture in its
-folder: one named cover or folder, or the only one there.
+Playing Y changes the speed instead of the play mode, and Lore's Sort By is
+by author or by title. A book's cover is the one its files carry, or the
+picture in its folder: one named cover or folder, or the only one there. It
+shows whole, on the shelf and on Now Playing, however tall it is.
+
+A book's name is its author and its title, from its files' tags when they have
+them: the author over the title on its card, "author - title" under it, and the
+title alone at the top of Now Playing. An author's folder wins over the tags,
+and a book with no tags is named by its folder, `Author - Title` or just the
+title. An author tagged "Banks, Iain M" shows as Iain M. Banks and sorts under
+B. In a book's files and on its Now Playing, the title comes off the front of a
+file's name, so "The Hobbit 01-03" is "01-03".
+
+**A read-along book** is an EPUB 3 with its narration inside and a media
+overlay, the timing that ties each sentence or word to its place in the audio.
+Its one `.epub` file goes in a folder in `Audiobooks/` and is a book like any
+other: its name, author and cover come from the EPUB, it plays where it sits
+without being unpacked, and it keeps its place. On its Now Playing, **X** opens
+the text of the chapter being read, with the words being spoken bright and the
+rest dim, turning the page as the reading goes on, at any speed. There, L1 and
+R1 move by sentence, and past a chapter's first or last one into the chapter or
+file before or after; Left and Right seek; A pauses; B, or X again, goes back
+to Now Playing. A part of the book with no text, such as a spoken introduction,
+says "No text for this part". An EPUB with no narration is left off the shelf,
+and so is one whose audio is compressed inside it. It is tested with a book
+made by [Storyteller](https://storyteller-platform.dev/) at its default
+setting, which marks the text sentence by sentence and stores the audio as it
+is.
 
 **Tidy names** puts the names the shelf shows on the card itself. It is a
 button on ChaOS Transfer's and ChaOS Wire's page, in any folder inside
 `Music/` or `Audiobooks/`. Dots and underscores between words become spaces,
-so `03.Used.To.Be.mp3` becomes `03 Used To Be.mp3`, and the folder's own name
+so `03.Used.To.Be.mp3` becomes `03 Used To Be.mp3`. A start every file in the
+folder shares and that ends in a dash, like `Artist - Album - ` in front of
+each title, comes off too, on the shelf and in the rename, unless a name would
+be left with only its number. The folder's own name
 loses an artist's name at its front, a release year and anything after it,
 and words like FLAC, WEB or 320kbps. Every rename is listed first, the old name
 above the new, and nothing changes until you press Rename all. A name that
@@ -498,18 +545,27 @@ its cover and a book its place. It doesn't shorten a long name: one too long
 for the screen scrolls there instead.
 
 **Lock Screen**, for the Brick in a pocket: hold **F1+F2** together for a
-second anywhere in Muse while music is playing - the two front function keys,
-which some other firmwares call L3 and R3 - or pick Lock Screen in Muse's
-menu. The screen goes dark, which on a book playing measured about 6 hours of
+second anywhere in Muse or Lore while something is playing - the two front
+function keys, which some other firmwares call L3 and R3 - or pick Lock Screen
+in its menu. The screen goes dark, which on a book playing measured about 6 hours of
 listening becoming 10, and every button is ignored except the volume keys,
 power, and a Bluetooth headset's play, pause and skip. Hold F1+F2 again to
 unlock. On the Pixel 2, which has no F1 or F2, it is FUNCTION with both volume
 keys, held for a second, to lock and to unlock. Power still turns the Brick
-off, with a book's place saved, and if the music stays paused past Auto Off
-the Brick turns itself off the same way.
+off, with the music's place or a book's saved, and if the music stays paused
+past Auto Off the Brick turns itself off the same way.
 
-With something playing or paused, SELECT goes straight to **Now Playing**: the
-cover, the track, where in it you are, and what comes next.
+With something playing or paused, SELECT - or START, for a book - goes
+straight to **Now Playing**: the cover, the track, where in it you are, and
+what comes next.
+
+Music and books pick up where they were left, even after the device is turned
+off: SELECT opens Now Playing on the last song and START on the last book, each
+paused where it stopped, and A plays it from there. Switching from a paused
+song to a book, or back, keeps both places, so the other button brings each
+back the same way; while something is playing, the other button opens the
+other's shelf and it plays on. An album played to its end, or a finished book,
+opens the shelf instead.
 
 | | |
 |---|---|
@@ -518,8 +574,8 @@ cover, the track, where in it you are, and what comes next.
 | **Left/Right** | back or ahead ten seconds; held, a minute a step after a second and five minutes after three |
 | **Y** | the play mode for music; the speed for a book, 1x to 2x and 0.75x, kept for each book |
 | **B** | the album's tracks |
-| **MENU** | Muse's menu |
-| **SELECT** | close Muse |
+| **MENU** | Muse's menu, or Lore's |
+| **SELECT/START** | its own button closes it - SELECT in Muse, START in Lore - and the other switches to the other |
 
 **Y changes the play mode on Now Playing**, and only there: in order, then
 repeat all, then repeat one, then shuffle, and round again. Its mark sits
@@ -532,10 +588,10 @@ with the song that ended the last. The mode is kept across restarts.
 **While music plays, a running game is silent.** Only the game's own sound:
 the music, the volume keys and the mute switch all carry on as before. Pause
 the music, or let the album end, and the game is heard again within a tenth of
-a second. SELECT in the in-game menu is how to switch between them mid-game.
+a second. SELECT or START in the in-game menu is how to switch between them mid-game.
 
-An album's tracks are a list over its shelf, with what is playing under a rule
-at the foot. A on a track plays the album from there and opens Now Playing; on
+An album's tracks are a list over its shelf, the one playing or paused marked
+so. A on a track plays the album from there and opens Now Playing; on
 the track already playing it just opens Now Playing. The shoulders and the
 d-pad's sides do what they do on Now Playing. Auto Off waits while music plays,
 the way it does on the charger.
@@ -788,9 +844,6 @@ out by position as an Xbox pad is. What a port prints is in
 
 **Choosing a cover (ChaOS).** X on a game, then **Get Box Art** or **Replace
 Box Art**, offers **Find Automatically** (the fetch above, for that game),
-**Search LaunchBox** (the LaunchBox Games Database: type a name, choose the
-game, then its box front, 3D box, cartridge or title screen; it has romhacks
-and homebrew, and ChaOS Transfer has the same search under **Cover**),
 **Search itch.io** (most new homebrew is published there, and libretro's
 No-Intro-based collection has little of it: the console's itch.io list is read
 onto the card the first time, from its tag feeds, and caught up once a day) and

@@ -1,0 +1,16 @@
+# ChaOS: the screenshots .github/workflows/shots.yml takes by default, on a
+# stage from tools/mkstage.sh. One a line: a file name, then the build's
+# --shot flags (tools/shot.sh). A run can take others instead (its "shots"
+# input, the same form, lines separated by ";").
+shelves
+shelves-game   --screen games
+system-menu    --menu 0
+system-page    --syspage 0
+network-page   --netpage 1
+bluetooth      --bluetooth
+bluetooth-up   --bluetooth starting
+controls       --controls
+remap-game     --remap GBA 13
+remap-shelf    --remap-shelf SFC 11
+appearance     --appearance
+about          --about

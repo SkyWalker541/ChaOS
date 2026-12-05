@@ -2,6 +2,7 @@
 /* ChaOS: a port's libraries, and ChaOS's pack of them - see libpack.h */
 #include "libpack.h"
 #include "rajson.h"
+#include "fits.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -151,7 +152,9 @@ static void add_name(walk *w, const char *n)
 		w->names = nn;
 		w->capnames = cap;
 	}
-	snprintf(w->names[w->nnames++], LIBPACK_NAME, "%s", n);
+	/* A name too long for the list is no library's: cut, it could pass for
+	 * one the port needs and is missing. */
+	if (fits(snprintf(w->names[w->nnames], LIBPACK_NAME, "%s", n), LIBPACK_NAME)) w->nnames++;
 }
 
 static void scan_dir(walk *w, const char *dir, int depth)
@@ -191,7 +194,9 @@ static void scan_dir(walk *w, const char *dir, int depth)
 			}
 			x = &w->e[w->ne];
 			memset(x, 0, sizeof *x);
-			snprintf(x->base, sizeof x->base, "%s", e->d_name);
+			/* as above; its needs still count, under no name */
+			if (!fits(snprintf(x->base, sizeof x->base, "%s", e->d_name), sizeof x->base))
+				x->base[0] = '\0';
 			snprintf(x->soname, sizeof x->soname, "%s", so);
 			x->lib = so[0] || strstr(e->d_name, ".so") != NULL;
 			if (nn) {
@@ -238,13 +243,23 @@ static bool on_device(const char *const *dirs, const char *n, char *path, size_t
 int libpack_missing(const char *port_dir, const char *const *have_dirs,
                     char out[][LIBPACK_NAME], int max)
 {
+	const char *roots[2];
+
+	roots[0] = port_dir;
+	roots[1] = NULL;
+	return libpack_missing_in(roots, have_dirs, out, max);
+}
+
+int libpack_missing_in(const char *const *roots, const char *const *have_dirs,
+                       char out[][LIBPACK_NAME], int max)
+{
 	walk w;
 	char (*seen)[LIBPACK_NAME] = NULL, (*todo)[LIBPACK_NAME] = NULL;
 	int nseen = 0, nmiss = 0, i;
 	const int cap = 2048;
 
 	memset(&w, 0, sizeof w);
-	scan_dir(&w, port_dir, 0);
+	for (i = 0; roots && roots[i]; i++) scan_dir(&w, roots[i], 0);
 	seen = malloc((size_t)cap * LIBPACK_NAME);
 	todo = malloc((size_t)cap * LIBPACK_NAME);
 	if (!seen || !todo) goto done;
@@ -280,7 +295,7 @@ int libpack_missing(const char *port_dir, const char *const *have_dirs,
 				if (on_device(have_dirs, n, path, sizeof path)) {
 					if (libpack_elf(path, more, 64, &nm, NULL, 0))
 						for (k = 0; k < nm && nt < cap; k++)
-							snprintf(todo[nt++], LIBPACK_NAME, "%s", more[k]);
+							if (fits(snprintf(todo[nt], LIBPACK_NAME, "%s", more[k]), LIBPACK_NAME)) nt++;
 					continue;
 				}
 			}

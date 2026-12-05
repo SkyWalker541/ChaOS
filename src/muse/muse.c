@@ -15,6 +15,7 @@
  * THE PROTOCOL, one line each way, tab-separated key=value after a verb:
  *
  *   in   PLAY    path=  [at=]  [speed=]   open and play, from `at` seconds
+ *                [paused=1]                 or open there paused, heard on RESUME
  *        PAUSE | RESUME | STOP
  *        SEEK    at=
  *        SPEED   x=                          0.5-2.0, pitch preserved
@@ -23,7 +24,8 @@
  *        STATUS
  *        COVER   path=  base=                write path's picture to base.jpg|png
  *        ARTIST  dir=                        who a folder of tracks is by
- *   out  READY   proto=3                     3 added CHANNELS
+ *   out  READY   proto=5                     3 added CHANNELS, 4 LETGO (ChaOS),
+ *                                              5 PLAY's paused (TortOS 2.3.0)
  *        CHANNELS mode=                      the mix in force, after each CHANNELS
  *        STATE   state=playing|paused|stopped  path=
  *        META    title= artist= album= len= chapters=
@@ -34,6 +36,8 @@
  *                                              and on STATUS; "default" when a
  *                                              device would not open
  *        ERROR   why=
+ *        LETGO                                 the sound device closed: a
+ *                                              headset is free for another
  *        COVER   base=  file=                  what was written; "" if nothing
  *        ARTIST  dir=  name=                   from the tags; "" if no clear
  *                                              answer (tags.h)
@@ -58,7 +62,9 @@
 #include "pcm.h"
 #include "tags.h"
 
+#ifndef SOCK_PATH                      /* tools/musesink-check.c sets its own */
 #define SOCK_PATH "/tmp/muse.sock"
+#endif
 #define PATH_MAX_ 1024
 #define CHUNK     1024                   /* frames per write: ~21 ms */
 
@@ -84,6 +90,8 @@ static struct {
 	double ch_at[256];
 	char   ch_title[256][96];
 	int    ev_meta, ev_end, ev_state, ev_sink;   /* for the main thread to announce */
+	int    ev_letgo;
+
 	char   ev_err[160];
 	char   sink[128];                 /* g_dev, for the main thread to report */
 } S = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER,
@@ -100,7 +108,9 @@ static struct {
  * So repeats of the SAME verb still merge, where the newest is the only one
  * that means anything - SEEK, SPEED, SINK - and everything else waits its turn. */
 #define QCAP 16
-typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; double at, speed; } qcmd;
+typedef struct {
+	cmd c; char path[PATH_MAX_]; char dev[128]; double at, speed; bool paused;
+} qcmd;
 static qcmd Q[QCAP];
 static int  q_head, q_len;               /* under S.mu */
 
@@ -202,6 +212,90 @@ static void fail(const char *why)
 	wake();
 }
 
+/* Open `dev` for a handover: tried for up to a second when it is busy,
+ * because a headset is handed over rather than shared. bluealsa 3.1 gives an
+ * A2DP PCM to one client at a time - measured 2026-09-25, a second open fails
+ * in hw_params - so Muse can only have it once Diatom has let go, and the
+ * launcher tells Diatom first but cannot see when it has. `default` is dmix
+ * and always opens, so it is tried once. Called with the lock held; unlocked
+ * while it waits, so the socket thread can still take commands and answer
+ * STATUS. Commands are handled on this thread, so nothing they change moves
+ * under it. Says how many tries it took in *tries. */
+static bool open_handed(const char *dev, int *tries)
+{
+	int most = strcmp(dev, "default") ? 10 : 1, i;
+
+	for (i = 0; i < most; i++) {
+		if (pcm_open(dev)) { *tries = i + 1; return true; }
+		/* Only busy is worth a wait - Diatom letting go. Anything else
+		 * fails the same way ten times: a rate the device would not take
+		 * spent the whole second before falling back, 2026-09-25. */
+		if (!pcm_busy()) break;
+		if (i + 1 < most) {
+			pthread_mutex_unlock(&S.mu);
+			usleep(100000);
+			pthread_mutex_lock(&S.mu);
+		}
+	}
+	*tries = i + 1;
+	return false;
+}
+
+/* ChaOS: how sound starts and stops on a Bluetooth headset. Cut off at full
+ * level, or started that way, a headset turned the edge into a burst of
+ * distortion - at every pause, a quick resume and a power-off with a song
+ * playing (2.8.2-test1, the maintainer's headphones); the speaker never
+ * showed it. bluealsa keeps the link 5 s after a close (--keep-alive) with
+ * nothing sent, and a stream that stops or starts mid-note on a link that
+ * is still up is what the headset garbles. So on a headset only, and the
+ * speaker exactly as before:
+ *   - a start (PLAY, RESUME, SEEK, SPEED, a new device) is LEAD of silence
+ *     and then FADE of fade-in, so the headset settles on nothing;
+ *   - a pause plays out what is queued, then FADE of fade-out and HUSH of
+ *     silence, and waits for those to be heard before it lets go, so the
+ *     stream ends on silence; LETGO then tells the launcher the headset is
+ *     free (it waits for it before a port or PICO-8 opens the headset, and
+ *     before powering off);
+ *   - a SINK to another device while playing does the same before moving.
+ * 15 ms is too short to hear as a fade: it only takes the edge off. */
+#define LEAD  (DEC_RATE / 10)              /* 100 ms */
+#define FADE  (DEC_RATE * 15 / 1000)       /* 15 ms */
+#define HUSH  (DEC_RATE * 15 / 100)        /* 150 ms */
+#define DRAIN_MAX_MS 500   /* a SINK waits on it: the launcher allows 2.2 s */
+
+typedef enum { T_NONE, T_FADE, T_HUSH, T_DRAIN } tailst;
+static tailst g_tail;                  /* player thread only, under S.mu */
+static long   g_tail_until;            /* T_DRAIN: when it has been heard */
+static long   g_tail_t0, g_tail_drain; /* for the log: when it began, its wait */
+static int    g_lead;                  /* frames of silence still to lead with */
+static int    g_in = FADE;             /* frames of fade-in done */
+static double g_floor;                 /* `heard` never before the start */
+static int16_t g_zeros[LEAD * DEC_CHANNELS > HUSH * DEC_CHANNELS
+                       ? LEAD * DEC_CHANNELS : HUSH * DEC_CHANNELS];   /* never written: zero */
+
+static bool on_headset(void) { return !strncmp(g_dev, "bt_", 3); }
+
+static long mono_ms(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* `n` frames of `buf` faded in from where the fade-in has got to */
+static void fade_in(int16_t *buf, int n)
+{
+	int i;
+
+	for (i = 0; i < n && g_in < FADE; i++, g_in++) {
+		float k = (float)g_in / FADE;
+
+		buf[i * 2]     = (int16_t)(buf[i * 2] * k);
+		buf[i * 2 + 1] = (int16_t)(buf[i * 2 + 1] * k);
+	}
+}
+
 /* Open S.path at `at`, replacing whatever is open. Called with the lock held;
  * opening is a few milliseconds and nothing else is waiting on it. */
 static int reopen(double at)
@@ -212,7 +306,11 @@ static int reopen(double at)
 	g_dec = dec_open(S.path, at, S.speed, err, sizeof err);
 	if (!g_dec) { fail(err); return 0; }
 	S.len = dec_len(g_dec);
-	S.heard = at;
+	S.heard = g_floor = at;
+	/* a start: led in with silence and faded in, on a headset (above) */
+	g_tail = T_NONE;
+	g_lead = LEAD;
+	g_in = 0;
 	return 1;
 }
 
@@ -259,19 +357,34 @@ static void handle(const qcmd *q)
 		pcm_drop();
 		if (reopen(q->at)) {
 			snapshot();
-			S.state = ST_PLAYING;
+			/* Paused, it is open and placed and says what it is, and nothing
+			 * is heard until RESUME: music's place after power-on (#92). */
+			S.state = q->paused ? ST_PAUSED : ST_PLAYING;
 			S.ev_meta = S.ev_state = 1;
 			wake();
 		}
 		break;
 	case C_PAUSE:
 		if (S.state != ST_PLAYING) break;
+		/* On a headset, faded out and ended on silence before it lets go
+		 * (above); `heard` is then where the fade ended. Already ending for
+		 * a SINK: that goes on. */
+		if (g_tail != T_NONE || (on_headset() && pcm_is_open() && g_dec)) {
+			if (g_tail == T_NONE) { g_tail = T_FADE; g_tail_t0 = mono_ms(); }
+			S.state = ST_PAUSED;
+			S.ev_state = 1;
+			wake();
+			break;
+		}
 		/* What has been HEARD, not what the decoder reached: the queue is
 		 * thrown away, so resuming from the decoder's position would skip
 		 * the 200 ms that never played - a word, in an audiobook. */
 		pcm_drop();
 		S.state = ST_PAUSED;
 		S.ev_state = 1;
+		/* nothing open (a PLAY taken but not yet opened): already free,
+		 * and the loop's close, which says LETGO, has nothing to close */
+		if (!pcm_is_open()) S.ev_letgo = 1;
 		wake();
 		break;
 	case C_RESUME:
@@ -292,15 +405,19 @@ static void handle(const qcmd *q)
 		reopen(S.heard);
 		break;
 	case C_SINK: {
-		/* Tried for up to a second before falling back, because a headset
-		 * is handed over rather than shared. bluealsa 3.1 gives an A2DP PCM
-		 * to one client at a time - measured 2026-09-25, a second open fails
-		 * in hw_params - so Muse can only have it once Diatom has let go,
-		 * and the launcher tells Diatom first but cannot see when it has.
-		 * `default` is dmix and always opens, so it is tried once. */
-		int tries = strcmp(q->dev, "default") ? 10 : 1, i;
+		/* Tried for up to a second before falling back: see open_handed. */
 		struct timespec t0, t1;
+		int tries;
 
+		/* Not playing: the device is closed (player), so only where it is
+		 * to be is kept, and it is opened there when something plays */
+		if (S.state != ST_PLAYING) {
+			snprintf(g_dev, sizeof g_dev, "%s", q->dev);
+			snprintf(S.sink, sizeof S.sink, "%s", g_dev);
+			S.ev_sink = 1;
+			wake();
+			break;
+		}
 		/* Already there: reported, and nothing reopened. The launcher resends
 		 * a headset that came back under the same name, and a reopen here
 		 * would put a gap in a song that never left it. Diatom's port does
@@ -312,31 +429,17 @@ static void handle(const qcmd *q)
 		}
 		clock_gettime(CLOCK_MONOTONIC, &t0);
 		snprintf(g_dev, sizeof g_dev, "%s", q->dev);
-		for (i = 0; i < tries; i++) {
-			if (pcm_open(g_dev)) break;
-			/* Only busy is worth a wait - Diatom letting go. Anything else
-			 * fails the same way ten times: a rate the device would not take
-			 * spent the whole second before falling back, 2026-09-25. */
-			if (!pcm_busy()) { i = tries; break; }
-			if (i + 1 < tries) {
-				/* Unlocked while it waits, so the socket thread can still
-				 * take commands and answer STATUS. */
-				pthread_mutex_unlock(&S.mu);
-				usleep(100000);
-				pthread_mutex_lock(&S.mu);
-			}
-		}
-		clock_gettime(CLOCK_MONOTONIC, &t1);
-		if (i == tries) {
+		if (!open_handed(g_dev, &tries)) {
 			say("%s; falling back to default", pcm_error());
 			snprintf(g_dev, sizeof g_dev, "default");
 			pcm_open(g_dev);
 		} else {
+			clock_gettime(CLOCK_MONOTONIC, &t1);
 			/* Logged every time: it happens only at a handover, and how long
 			 * the other side took to let go is the number worth having. */
 			say("sink %s after %ld ms, %d tr%s", g_dev,
 			    (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000,
-			    i + 1, i ? "ies" : "y");
+			    tries, tries > 1 ? "ies" : "y");
 		}
 		snprintf(S.sink, sizeof S.sink, "%s", g_dev);
 		S.ev_sink = 1;
@@ -345,6 +448,7 @@ static void handle(const qcmd *q)
 		break;
 	}
 	case C_STOP:
+		g_tail = T_NONE;
 		pcm_drop();
 		dec_close(g_dec);
 		g_dec = NULL;
@@ -360,23 +464,148 @@ static void *player(void *arg)
 	static int16_t buf[CHUNK * DEC_CHANNELS];
 
 	(void)arg;
-	if (!pcm_open(g_dev)) say("%s", pcm_error());
+	/* ChaOS: the sound device is open only while something plays. Paused,
+	 * stopped or idle, Muse lets go of it, so nothing of Muse's holds the
+	 * sound while a port plays, and a port's log can tell from the hardware
+	 * whether the port's own sound is playing (res/ports/run.sh). Muse held
+	 * the shared mixer for good once it had played (2.7.9). A pause
+	 * already drops what was queued and resumes from what was heard
+	 * (C_PAUSE, C_RESUME), so closing loses nothing; reopening takes a few
+	 * ms, a little more on a headset. */
 	pthread_mutex_lock(&S.mu);
 	while (!g_quit) {
 		int n;
 		bool lost = false;
 
-		while (q_len == 0 && S.state != ST_PLAYING && !g_quit)
+		if (q_len == 0 && S.state != ST_PLAYING && pcm_is_open() && g_tail == T_NONE) {
+			pcm_close();
+			say("sound device let go (%s)", S.state == ST_PAUSED ? "paused" : "stopped");
+			S.ev_letgo = 1;
+			wake();
+		}
+		while (q_len == 0 && S.state != ST_PLAYING && g_tail == T_NONE && !g_quit)
 			pthread_cond_wait(&S.cv, &S.mu);
 		if (q_len > 0) {
-			qcmd q = Q[q_head];
+			qcmd *h = &Q[q_head];
 
-			q_head = (q_head + 1) % QCAP;
-			q_len--;
-			handle(&q);
+			/* A SINK elsewhere while playing on a headset: ended first
+			 * (above), and taken once the device is closed. Any SINK waits
+			 * for an ending already under way, so its answer - which the
+			 * launcher waits for before Diatom opens the headset - comes
+			 * once the headset is free. */
+			if (h->c == C_SINK && g_tail == T_NONE && S.state == ST_PLAYING &&
+			    pcm_is_open() && on_headset() && g_dec && strcmp(h->dev, g_dev)) {
+				g_tail = T_FADE;
+				g_tail_t0 = mono_ms();
+			}
+			/* And a cue (PLAY paused=1: a player's place, TortOS 2.3.0)
+			 * waits as a SINK does: it came, say, from START just after a
+			 * pause, and taken at once it cut that pause's fade off on the
+			 * headset (found in review) */
+			if (!((h->c == C_SINK || (h->c == C_PLAY && h->paused)) && g_tail != T_NONE)) {
+				qcmd q = *h;
+
+				q_head = (q_head + 1) % QCAP;
+				q_len--;
+				handle(&q);
+				continue;
+			}
+		}
+		if (g_tail != T_NONE) {
+			bool ok = true;
+			int n = 0;
+
+			if (g_tail == T_FADE) {
+				/* the next FADE of the song, faded out; `heard` its end */
+				pthread_mutex_unlock(&S.mu);
+				if (g_dec && (n = dec_read(g_dec, buf, FADE)) > 0) {
+					int i;
+
+					mix_channels(buf, n);
+					for (i = 0; i < n; i++) {
+						float k = (float)(FADE - i) / FADE;
+
+						buf[i * 2]     = (int16_t)(buf[i * 2] * k);
+						buf[i * 2 + 1] = (int16_t)(buf[i * 2 + 1] * k);
+					}
+					ok = pcm_write(buf, n);
+				}
+				pthread_mutex_lock(&S.mu);
+				if (n > 0 && g_dec) S.heard = dec_pos(g_dec);
+				g_tail = T_HUSH;
+			} else if (g_tail == T_HUSH) {
+				long q;
+
+				pthread_mutex_unlock(&S.mu);
+				ok = pcm_write(g_zeros, HUSH);
+				q = pcm_queued();
+				pthread_mutex_lock(&S.mu);
+				/* until what is queued has been heard: the delay ALSA
+				 * reports, a headset's own included, at most DRAIN_MAX_MS */
+				q = q * 1000 / DEC_RATE;
+				g_tail_drain = q < DRAIN_MAX_MS ? q : DRAIN_MAX_MS;
+				g_tail_until = mono_ms() + g_tail_drain + 20;
+				g_tail = T_DRAIN;
+			} else if (mono_ms() >= g_tail_until) {
+				g_tail = T_NONE;
+				/* how long the ending took, and the wait in it: what the
+				 * launcher's 2.2 s for a SINK has to cover */
+				pcm_note("ended on silence after %ld ms (waited %ld ms for it to be heard)",
+				         mono_ms() - g_tail_t0, g_tail_drain);
+				/* closed here, before any SINK waiting on it is answered:
+				 * a SINK while playing then opens the new device, and the
+				 * launcher's next open of the headset finds it free */
+				if (pcm_is_open()) {
+					pcm_close();
+					say("sound device let go, ended on silence (%s)",
+					    S.state == ST_PAUSED ? "paused" : S.state == ST_PLAYING ? "moving" : "stopped");
+					S.ev_letgo = 1;
+					wake();
+				}
+			} else {
+				pthread_mutex_unlock(&S.mu);
+				usleep(10000);
+				pthread_mutex_lock(&S.mu);
+			}
+			/* the headset gone mid-ending: nothing left to end */
+			if (!ok) {
+				g_tail = T_NONE;
+				if (S.state == ST_PLAYING) pcm_close();
+			}
 			continue;
 		}
 		if (S.state != ST_PLAYING || !g_dec) continue;
+		/* Playing again: the device opened where it is to be, or the default
+		 * if that won't open now (a headset still held elsewhere).
+		 *
+		 * With the same wait as a SINK while playing (open_handed). Since
+		 * Muse lets go of the device on a pause, a SINK that comes while
+		 * paused only records the headset, and the open is here, at the
+		 * RESUME that follows it at once - while Diatom is still letting go.
+		 * This open was tried once, so it fell to the speaker every time the
+		 * headset came back to Muse from a game or a port: seen on
+		 * 2.8.0-test6, 2026-12-02, "busy" about 200 ms before Diatom let go. */
+		if (!pcm_is_open()) {
+			int tries;
+			bool ok = open_handed(g_dev, &tries);
+
+			if (ok && tries > 1)
+				say("sink %s after %d tries", g_dev, tries);
+			if (!ok && strcmp(g_dev, "default")) {
+				say("%s; falling back to default", pcm_error());
+				snprintf(g_dev, sizeof g_dev, "default");
+				snprintf(S.sink, sizeof S.sink, "%s", g_dev);
+				S.ev_sink = 1;
+				wake();
+				pcm_open(g_dev);
+			}
+			if (!pcm_is_open()) {
+				fail(pcm_error()[0] ? pcm_error() : "no sound device");
+				dec_close(g_dec);
+				g_dec = NULL;
+				continue;
+			}
+		}
 
 		/* Decode and write WITHOUT the lock: the write blocks for as long as
 		 * the device takes to drain, and a command arriving meanwhile must
@@ -384,6 +613,14 @@ static void *player(void *arg)
 		pthread_mutex_unlock(&S.mu);
 		n = dec_read(g_dec, buf, CHUNK);
 		if (n > 0) mix_channels(buf, n);
+		/* a start on a headset: silence, then the fade-in (above); the
+		 * speaker exactly as before */
+		if (!on_headset()) { g_lead = 0; g_in = FADE; }
+		if (n > 0 && g_lead > 0) {
+			if (!pcm_write(g_zeros, g_lead)) { n = -1; lost = true; }
+			g_lead = 0;
+		}
+		if (n > 0) fade_in(buf, n);
 		if (n > 0 && !pcm_write(buf, n)) { n = -1; lost = true; }
 		pthread_mutex_lock(&S.mu);
 
@@ -407,7 +644,9 @@ static void *player(void *arg)
 		if (n > 0) {
 			double h = dec_pos(g_dec) - (double)pcm_queued() * S.speed / DEC_RATE;
 
-			S.heard = h > 0 ? h : 0;
+			/* not before where it started: the silence leading in is queued
+			 * too */
+			S.heard = h > g_floor ? h : g_floor;
 			continue;
 		}
 		if (n == 0) {
@@ -510,7 +749,8 @@ static void announce(int fd, int all)
 	if (all || S.state == ST_PLAYING)
 		send_line(fd, "POS\tat=%.1f\tlen=%.1f", S.heard, S.len);
 	if (S.ev_sink || all) send_line(fd, "SINK\tdevice=%s", clean(S.sink, a, sizeof a));
-	S.ev_meta = S.ev_end = S.ev_state = S.ev_sink = 0;
+	if (S.ev_letgo) send_line(fd, "LETGO");
+	S.ev_meta = S.ev_end = S.ev_state = S.ev_sink = S.ev_letgo = 0;
 	S.ev_err[0] = '\0';
 	pthread_mutex_unlock(&S.mu);
 }
@@ -566,6 +806,7 @@ static void command(int fd, const char *line)
 		arg(line, "path", q.path, sizeof q.path);
 		arg(line, "at", v, sizeof v);    q.at = atof(v);
 		arg(line, "speed", v, sizeof v); q.speed = atof(v);
+		arg(line, "paused", v, sizeof v); q.paused = !strcmp(v, "1");
 		if (q.path[0]) q.c = C_PLAY;
 	} else if (!strncmp(line, "PAUSE", 5))  q.c = C_PAUSE;
 	else if (!strncmp(line, "RESUME", 6))   q.c = C_RESUME;
@@ -603,7 +844,7 @@ static void on_term(int sig) { (void)sig; g_quit = 1; }
 static void save_syslog(void)
 {
 	const char *dir = getenv("LOGS_PATH");
-	char path[512], cmd[600];
+	char path[512], cmd[1024];
 	time_t now = time(NULL);
 	struct tm tm;
 
@@ -611,7 +852,13 @@ static void save_syslog(void)
 	snprintf(path, sizeof path, "%s/muse-stall-%04d%02d%02d-%02d%02d%02d.txt",
 	         dir && *dir ? dir : "/tmp", tm.tm_year + 1900, tm.tm_mon + 1,
 	         tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
-	snprintf(cmd, sizeof cmd, "logread > '%s' 2>&1", path);
+	/* Masked as the log pack masks (src/logpack.c): the system log names
+	 * headsets' addresses, the network's and the router's, which a file on
+	 * the card must not hold (CLAUDE.md; found 2026-11-27) */
+	snprintf(cmd, sizeof cmd, "logread 2>&1 | sed -E "
+	         "'s/([0-9A-Fa-f]{2}[:_-]){5}[0-9A-Fa-f]{2}/xx:xx:xx:xx:xx:xx/g; "
+	         "s/[0-9]{1,3}([.][0-9]{1,3}){3}/x.x.x.x/g; "
+	         "s/(ssid|SSID)([=: ]+)('\\''[^'\\'']*'\\''|\"[^\"]*\"|[^ ,]+)/\\1\\2(network)/g' > '%s'", path);
 	if (fork() == 0) {
 		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
 		_exit(127);
@@ -753,7 +1000,7 @@ int main(void)
 				if (cfd >= 0) close(cfd);
 				cfd = n;
 				have = 0;
-				send_line(cfd, "READY\tproto=3");
+				send_line(cfd, "READY\tproto=5");
 				announce(cfd, 1);
 			}
 		}

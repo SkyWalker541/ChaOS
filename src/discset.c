@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "discset.h"
+#include "fits.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -121,15 +122,18 @@ static bool is_dir_at(const char *dir, const char *name)
 	char p[1024];
 	struct stat st;
 
-	snprintf(p, sizeof p, "%s/%s", dir, name);
-	return stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+	return fits(snprintf(p, sizeof p, "%s/%s", dir, name), sizeof p) &&
+	       stat(p, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
 static bool exists_at(const char *dir, const char *name)
 {
 	char p[1024];
 
-	snprintf(p, sizeof p, "%s/%s", dir, name);
+	/* Can't tell: as if something is there. A clash then leaves the set
+	 * alone, and a track that isn't there fails the move, which puts the
+	 * set back - both safe; "not there" could move a set onto a file. */
+	if (!fits(snprintf(p, sizeof p, "%s/%s", dir, name), sizeof p)) return true;
 	return access(p, F_OK) == 0;
 }
 
@@ -160,12 +164,18 @@ static void companions(const char *dir, const char *file, ds_set *s)
 			char c[300];
 
 			snprintf(c, sizeof c, "%s.%s", stem, more[i]);
-			if (exists_at(dir, c)) snprintf(s->files[s->nf++], sizeof s->files[0], "%s", c);
+			if (!exists_at(dir, c)) continue;
+			/* a track whose name won't fit would be left behind: leave the set */
+			if (!fits(snprintf(s->files[s->nf], sizeof s->files[0], "%s", c), sizeof s->files[0]))
+				s->clash = true;
+			else
+				s->nf++;
 		}
 		return;
 	}
 	if (strcasecmp(ext_of(file), "cue")) return;
-	snprintf(p, sizeof p, "%s/%s", dir, file);
+	/* unread tracks would be left behind when the discs move: leave the set */
+	if (!fits(snprintf(p, sizeof p, "%s/%s", dir, file), sizeof p)) { s->clash = true; return; }
 	if (!(f = fopen(p, "r"))) return;
 	while (fgets(line, sizeof line, f) && s->nf < DS_FILES) {
 		char *a = line, *q1, *q2;
@@ -179,7 +189,12 @@ static void companions(const char *dir, const char *file, ds_set *s)
 		q1++;
 		if (strchr(q1, '/') || strchr(q1, '\\') || !exists_at(dir, q1)) continue;
 		for (i = 0; i < s->nf; i++) if (!strcmp(s->files[i], q1)) dup = true;
-		if (!dup) snprintf(s->files[s->nf++], sizeof s->files[0], "%s", q1);
+		/* as the .ccd's: a track whose name won't fit would be left behind */
+		if (dup) continue;
+		if (!fits(snprintf(s->files[s->nf], sizeof s->files[0], "%s", q1), sizeof s->files[0]))
+			s->clash = true;
+		else
+			s->nf++;
 	}
 	fclose(f);
 }
@@ -263,7 +278,7 @@ int ds_scan(const char *roms, const char *folder, ds_set *out, int max)
 			ds_set s1;
 
 			if (n >= max) continue;
-			snprintf(sub, sizeof sub, "%s/%s", dir, e->d_name);
+			if (!fits(snprintf(sub, sizeof sub, "%s/%s", dir, e->d_name), sizeof sub)) continue;
 			if (!(sd = opendir(sub))) continue;
 			while ((se = readdir(sd))) {
 				if (se->d_name[0] == '.') continue;
@@ -278,7 +293,7 @@ int ds_scan(const char *roms, const char *folder, ds_set *out, int max)
 			got = group(in, ni, &s1, 1, folder);
 			if (got != 1) continue;
 			/* the folder is the game: the playlist is named for it */
-			snprintf(s1.base, sizeof s1.base, "%s", e->d_name);
+			if (!fits(snprintf(s1.base, sizeof s1.base, "%s", e->d_name), sizeof s1.base)) continue;
 			snprintf(s1.dir, sizeof s1.dir, "%s", e->d_name);
 			s1.loose = false;
 			{
@@ -287,7 +302,8 @@ int ds_scan(const char *roms, const char *folder, ds_set *out, int max)
 				launched(sub, l, sizeof l);
 				snprintf(s1.was, sizeof s1.was, "%s/%s", e->d_name, l);
 			}
-			snprintf(s1.now, sizeof s1.now, "%s/%s.m3u", e->d_name, e->d_name);
+			if (!fits(snprintf(s1.now, sizeof s1.now, "%s/%s.m3u", e->d_name, e->d_name),
+			          sizeof s1.now)) continue;
 			if (exists_at(sub, strrchr(s1.now, '/') + 1)) s1.clash = true;
 			out[n++] = s1;
 			continue;
@@ -370,7 +386,7 @@ static void mkdirs(const char *path)
 {
 	char p[1024], *s;
 
-	snprintf(p, sizeof p, "%s", path);
+	if (!fits(snprintf(p, sizeof p, "%s", path), sizeof p)) return;
 	for (s = p + 1; *s; s++)
 		if (*s == '/') { *s = '\0'; mkdir(p, 0755); *s = '/'; }
 	mkdir(p, 0755);
@@ -398,9 +414,10 @@ static void move_renamed(const char *fdir, const char *from, const char *tdir, c
 		char f[1024], t[1024];
 
 		if (strncmp(e->d_name, from, k) || e->d_name[k] != '.') continue;
+		if (!fits(snprintf(f, sizeof f, "%s/%s", fdir, e->d_name), sizeof f) ||
+		    !fits(snprintf(t, sizeof t, "%s/%s%s", tdir, to, e->d_name + k), sizeof t))
+			continue;
 		mkdirs(tdir);
-		snprintf(f, sizeof f, "%s/%s", fdir, e->d_name);
-		snprintf(t, sizeof t, "%s/%s%s", tdir, to, e->d_name + k);
 		if (access(t, F_OK) != 0) move_one(f, t);
 	}
 	closedir(d);
@@ -415,18 +432,24 @@ static void stem_of(const char *file, char *out, size_t n)
 
 bool ds_apply(const char *roms, const char *shared, const char *card, const ds_set *s)
 {
-	char cdir[1024], gdir[1024], f[1200], t[1200];
+	char cdir[1024], gdir[1024], f[1200], t[1200], m3u[1200], tmp[1210];
 	int i, moved = 0;
 
 	if (s->clash || s->n < 2) return false;
-	snprintf(cdir, sizeof cdir, "%s/%s", roms, s->folder);
-	snprintf(gdir, sizeof gdir, "%s/%s", cdir, s->dir);
+	/* Every name the playlist needs is known to fit before anything moves:
+	 * one that didn't would leave the discs moved and no playlist. */
+	if (!fits(snprintf(cdir, sizeof cdir, "%s/%s", roms, s->folder), sizeof cdir) ||
+	    !fits(snprintf(gdir, sizeof gdir, "%s/%s", cdir, s->dir), sizeof gdir) ||
+	    !fits(snprintf(m3u, sizeof m3u, "%s/%s.m3u", gdir, s->base), sizeof m3u) ||
+	    !fits(snprintf(tmp, sizeof tmp, "%s.part", m3u), sizeof tmp))
+		return false;
 	if (s->loose) {
 		if (mkdir(gdir, 0755) != 0 && errno != EEXIST) return false;
 		for (i = 0; i < s->nf; i++) {
-			snprintf(f, sizeof f, "%s/%s", cdir, s->files[i]);
-			snprintf(t, sizeof t, "%s/%s", gdir, s->files[i]);
-			if (access(t, F_OK) == 0 || !move_one(f, t)) break;
+			/* a name that won't fit fails the move, which puts the set back */
+			if (!fits(snprintf(f, sizeof f, "%s/%s", cdir, s->files[i]), sizeof f) ||
+			    !fits(snprintf(t, sizeof t, "%s/%s", gdir, s->files[i]), sizeof t) ||
+			    access(t, F_OK) == 0 || !move_one(f, t)) break;
 			moved++;
 		}
 		if (moved < s->nf) {
@@ -442,11 +465,8 @@ bool ds_apply(const char *roms, const char *shared, const char *card, const ds_s
 	}
 	/* the playlist */
 	{
-		char m3u[1200], tmp[1210];
 		FILE *o;
 
-		snprintf(m3u, sizeof m3u, "%s/%s.m3u", gdir, s->base);
-		snprintf(tmp, sizeof tmp, "%s.part", m3u);
 		if (!(o = fopen(tmp, "w"))) return false;
 		for (i = 0; i < s->n; i++) fprintf(o, "%s\n", s->discs[i]);
 		if (fclose(o) != 0 || rename(tmp, m3u) != 0) { unlink(tmp); return false; }
@@ -482,8 +502,9 @@ bool ds_apply(const char *roms, const char *shared, const char *card, const ds_s
 		stem_of(s->was, was, sizeof was);
 		snprintf(media, sizeof media, "%s/.media", cdir);
 		for (i = 0; pics[i]; i++) {
-			snprintf(f, sizeof f, "%s/%s.%s", media, was, pics[i]);
-			snprintf(t, sizeof t, "%s/%s.%s", media, s->base, pics[i]);
+			if (!fits(snprintf(f, sizeof f, "%s/%s.%s", media, was, pics[i]), sizeof f) ||
+			    !fits(snprintf(t, sizeof t, "%s/%s.%s", media, s->base, pics[i]), sizeof t))
+				break;
 			if (access(f, F_OK) == 0 && access(t, F_OK) != 0) { copy_one(f, t); break; }
 		}
 	}

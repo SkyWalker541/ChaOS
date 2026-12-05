@@ -87,6 +87,14 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	out[n++] = (menu_row){ gi->has_art ? "Replace Box Art" : "Get Box Art", NULL, true,
 	                       .hint = "A cover from libretro, itch.io or your screenshots" };
 	(void)net;
+	/* ChaOS: how fast the CPU runs for it; left and right go round */
+	if (gi->perf[0])
+		out[n++] = (menu_row){ "Performance", gi->perf, true, .cycles = true,
+		                       .hint = "CPU speed. Default follows its shelf" };
+	/* ChaOS: a port's Controls Layout, left and right going round */
+	if (gi->layout[0])
+		out[n++] = (menu_row){ "Controls Layout", gi->layout, true, .cycles = true,
+		                       .hint = "Xbox: by position. Nintendo: A is A" };
 	/* ChaOS: how to favorite it, said where people look. Still Y on the
 	 * shelf and not a row here (above); but nothing said so but the Controls
 	 * page, and the only answer to Y was a dot on the card. */
@@ -100,18 +108,22 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
-		"Continue", "Save", "Load", "Disc", "Take Screenshot", "Screenshots",
-		"Display Mode", "Shader", "Overlay", "Crop Overscan", "Controls", "Cheats", "RetroAchievements", "Reset", "Quit"
+		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc", "Take Screenshot", "Screenshots",
+		"Display Mode", "Shader", "Overlay", "Crop Overscan", "Controls", "Left Stick as D-Pad", "Cheats",
+		"RetroAchievements", "Reset", "Quit"
 	};
 	int i;
 
-	for (i = 0; i < GM_ROWS; i++) out[i] = (menu_row){ label[i], NULL, true };
+	/* each row's id is its gm_row, kept when main.c leaves rows out */
+	for (i = 0; i < GM_ROWS; i++) out[i] = (menu_row){ label[i], NULL, true, .id = MENU_ID(i) };
 	/* ChaOS: what each row does, under the menu (menu_draw) */
 	{
 		static const char *hint[GM_ROWS] = {
 			"Back to the game",
 			"Save your place in a slot",
 			"Go back to a saved place",
+			"Back to just before the last load. Again to redo it",
+			"Put back the save the last save replaced",
 			"Swap discs, or restart with another",
 			"A picture of the game, kept on the card",
 			"This game's screenshots",
@@ -120,6 +132,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 			"A frame drawn around the picture",
 			"Trim the edges an old TV hid",
 			"What each button does in this console's games",
+			"Move with the stick too, in this console's games",
 			"Codes for this game, turned on and off here",
 			"This game's achievements and how many you have",
 			"Start the game over, as if switched off and on",
@@ -144,9 +157,16 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	/* ChaOS: the rows A opens a screen from: the save slots, the shader's
 	 * settings, the achievements */
 	out[GM_SAVE].opens = out[GM_LOAD].opens = true;
+	/* ChaOS: the current slot, which MENU+R1 and MENU+L1 use too */
+	if (u->slot > 0) {
+		snprintf(b->slot, sizeof b->slot, "Slot %d", u->slot);
+		out[GM_SAVE].value = out[GM_LOAD].value = b->slot;
+	}
 	out[GM_SHADER].opens = u->shader != NULL;
 	out[GM_CHEEVOS].opens = true;
 	out[GM_BUTTONS].opens = true;   /* ChaOS: Button Mapping, for this game */
+	out[GM_STICK].value = u->stick ? u->stick : "Off";
+	out[GM_STICK].toggle = true;
 	/* ChaOS: Cheats, how many are on */
 	out[GM_CHEATS].opens = true;
 	if (u->cheats_on > 0) snprintf(b->cheats, sizeof b->cheats, "%d On", u->cheats_on);
@@ -183,4 +203,13 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_ROWS] = MENU_RULE;
 	out[GM_ROWS + 1] = MENU_NOTE("Hold " CTL_PEEK_NAME " to see the game");
 	return GM_SHOWN;
+}
+
+int gm_drop_hidden(menu_row *rows, int n, const bool *hide)
+{
+	int i, k = 0;
+
+	for (i = 0; i < n; i++)
+		if (i >= GM_ROWS || !hide[i]) rows[k++] = rows[i];
+	return k;
 }

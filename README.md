@@ -27,16 +27,17 @@ ChaOS is custom firmware for the **TrimUI Brick** and **Brick Hammer**. It runs 
 |---|---|
 | **[Shaders and overlays](https://skywalker541.github.io/ChaOS/#shaders)** | CRT, LCD and PT SkyWalker541 looks you can tune, frames around the picture, every setting explained in the menu, overscan cropping, and a [speed check](https://skywalker541.github.io/ChaOS/#speed) that says whether a game keeps full speed |
 | **[Cheats](https://skywalker541.github.io/ChaOS/#cheats)** | Game Genie, Action Replay and GameShark codes from libretro's cheat database, switched on and off in the in-game menu |
-| **[Ports](https://skywalker541.github.io/ChaOS/#ports)** | PortMaster's catalog on the Brick, with runtimes and libraries fetched for you. On Pre-Release, PortMaster's own app, whole catalog, in ChaOS's colors |
+| **[Ports](https://skywalker541.github.io/ChaOS/#ports)** | PortMaster's own app on the Brick, whole catalog, in ChaOS's colors, with runtimes, libraries and the GPU set up for you, saves that sync, and Xbox or Nintendo button layouts |
+| **[Performance](https://skywalker541.github.io/ChaOS/#performance)** | How fast the CPU runs, per console, per game and for ports: Auto, Powersave, Balanced, Performance or Max |
 | **[PICO-8](https://skywalker541.github.io/ChaOS/#pico8)** | Your own copy of PICO-8, with Splore for the carts people share |
-| **[Game Boy or Color, sorted](https://skywalker541.github.io/ChaOS/#gbsort)** | Indie games named `.gb` that are really Game Boy Color play in color, and ChaOS offers to move them to the right folder with their saves, play time and covers |
+| **[Game Boy or Color, sorted](https://skywalker541.github.io/ChaOS/#gbsort)** | Indie games named `.gb` that are really Game Boy Color play in color, and ChaOS offers to move them to the right folder with their saves, play time and covers; Neo Geo Pocket games too |
 | **[RomM and Syncthing](https://skywalker541.github.io/ChaOS/#sync)** | In ROM Management: games, saves, save states and BIOS from your own RomM server, and saves, save states, games and BIOS kept the same on all your devices |
 | **[Get Homebrew](https://skywalker541.github.io/ChaOS/#homebrew)** | New games from itch.io for ten consoles in one list you can filter, sort and search, with a page for each game, update checks, and free games and ones you bought onto their shelves with their covers |
 | **[Multi-disc games, combined](https://skywalker541.github.io/ChaOS/#multidisc)** | Discs copied in loose are found and made one game, with Disc in its menu |
 | **[A look of its own](https://skywalker541.github.io/ChaOS/#shelves)** | Pixel Names, Pixel Cards and Pixel Burst themes, Game List View (cards, a list, or a list beside the game's art), letter scrubbing, menu colors, shelves in your order (release date, A to Z, by maker or your own) and the other d-pad direction to change shelf |
-| **[Rewind, mapping, screenshots](https://skywalker541.github.io/ChaOS/#playing)** | Hold F1 to rewind, F2 for fast forward, MENU+SELECT to save and quit, alongside TortOS's instant start, resume, turbo and RetroAchievements |
+| **[Rewind, mapping, screenshots](https://skywalker541.github.io/ChaOS/#playing)** | Hold F1 to rewind, F2 for fast forward, MENU+R1 and MENU+L1 to save and load a state (with Undo in the in-game menu), MENU+SELECT to save and quit, alongside TortOS's instant start, resume, turbo and RetroAchievements |
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
-| **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable, with box art searched on LaunchBox |
+| **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first, Brick Pro support included; once tested, they're merged into Public Release |
 
 The **[ChaOS website](https://skywalker541.github.io/ChaOS/)** has the full tour: the Brick's own screens, a setup walkthrough, every button shortcut, and an FAQ.

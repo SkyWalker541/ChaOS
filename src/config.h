@@ -4,7 +4,14 @@
 
 #include <stdbool.h>
 
-#define CFG_MAX_SYSTEMS 20   /* ChaOS: twelve shipped (Ports the twelfth), plus Favorites, Recently Played and Muse - 15 - with room to grow */
+/* How many systems systems.cfg may name, and the shelf's slots: those and the
+ * shelves the launcher adds itself, which have a slot each whatever the file
+ * holds - ChaOS's four: Favorites, Recently Played, Lore and Muse. It was 20 for all of them together, so a card with systems
+ * added lost Muse, then Recently Played, then Favorites, with nothing said
+ * (TortOS 2.3.0, db7390c, as ChaOS has it). Everything walks to the count, so
+ * the systems shipped cost what they did; only these tables are longer. */
+#define CFG_MAX_LISTED  30
+#define CFG_MAX_SYSTEMS (CFG_MAX_LISTED + 4)
 #define CFG_STR 256
 
 typedef struct {

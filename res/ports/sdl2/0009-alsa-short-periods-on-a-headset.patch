@@ -1,0 +1,77 @@
+ChaOS: on a Bluetooth headset, SDL asks for short sound periods
+
+Through the Brick's mixer (dmix) a port gets the mixer's own small buffer
+whatever it asks; on a headset, bluealsa gives it what it asks, and SDL asks
+twice the app's samples (4096 at 44.1 kHz is ~186 ms) on top of Bluetooth's
+own delay: the sound came late (2.8.2-test1, on a Brick). With
+CHAOS_ALSA_PERIOD_MS set (ChaOS's ports/sound.sh, for a headset only), a
+period is the smallest power of two covering that many milliseconds, never
+more than the app asked. An app that won't take the change is still asked
+for its own size at a time, which SDL hands ALSA in those periods. The
+port's log says the period and count ALSA agreed to.
+
+--- a/src/audio/alsa/SDL_alsa_audio.c	2025-09-01 14:33:27.000000000 -0700
++++ b/src/audio/alsa/SDL_alsa_audio.c	2026-12-02 20:20:25.417994064 -0800
+@@ -20,6 +20,8 @@
+ */
+ #include "../../SDL_internal.h"
+ 
++#include <stdio.h> /* ChaOS: the period cap says so in the port's log */
++
+ #ifdef SDL_AUDIO_DRIVER_ALSA
+ 
+ #ifndef SDL_ALSA_NON_BLOCKING
+@@ -535,12 +537,42 @@
+     int status;
+     snd_pcm_hw_params_t *hwparams;
+     snd_pcm_uframes_t persize;
++    Uint16 chaos_asked = 0; /* ChaOS: the app's samples, when cut short below */
+     unsigned int periods;
+ 
+     /* Copy the hardware parameters for this setup */
+     snd_pcm_hw_params_alloca(&hwparams);
+     ALSA_snd_pcm_hw_params_copy(hwparams, params);
+ 
++    /* ChaOS: on a Bluetooth headset, short periods. Through the Brick's mixer
++     * (dmix) a port gets the mixer's own small buffer whatever it asks; on a
++     * headset, bluealsa gives it what it asks, and SDL asks twice the app's
++     * samples - 4096 at 44.1 kHz is ~186 ms - on top of Bluetooth's own
++     * delay: the sound came late (2.8.2-test1, on a Brick). ports/sound.sh
++     * sets CHAOS_ALSA_PERIOD_MS for a headset only; a period is then the
++     * smallest power of two that covers it, as the emulator's 1024 frames
++     * at 48 kHz do, never more than the app asked. An app that takes no
++     * change of samples is still asked for its own size at a time, and SDL
++     * hands ALSA that in periods. Said in the port's log once ALSA has
++     * agreed, with what it agreed to. */
++    {
++        const char *ms = SDL_getenv("CHAOS_ALSA_PERIOD_MS");
++        int m = ms ? SDL_atoi(ms) : 0;
++
++        if (m >= 5 && m <= 100 && this->spec.freq > 0) {
++            Uint32 want = (Uint32)((Uint64)this->spec.freq * (Uint64)m / 1000);
++            Uint16 p = 64;
++
++            while (p < want && p < 8192) {
++                p <<= 1;
++            }
++            if (this->spec.samples > p) {
++                chaos_asked = this->spec.samples;
++                this->spec.samples = p;
++            }
++        }
++    }
++
+     /* Attempt to match the period size to the requested buffer size */
+     persize = this->spec.samples;
+     status = ALSA_snd_pcm_hw_params_set_period_size_near(
+@@ -570,6 +602,10 @@
+     }
+ 
+     this->spec.samples = persize;
++    if (chaos_asked) {
++        fprintf(stderr, "ChaOS: SDL's sound in periods of %lu frames, %u of them, not %u (a Bluetooth headset)\n",
++                (unsigned long)persize, periods, (unsigned)chaos_asked);
++    }
+ 
+     /* This is useful for debugging */
+     if (SDL_getenv("SDL_AUDIO_ALSA_DEBUG")) {

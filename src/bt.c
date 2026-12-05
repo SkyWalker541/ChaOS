@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "bt.h"
+#include "fits.h"
 
 #define BLUETOOTHCTL "/usr/bin/bluetoothctl"
 #define BONDS        "/var/lib/bluetooth"   /* bluetoothd's own default */
@@ -169,6 +170,49 @@ int bt_mark_connected(const char *text, bt_device *list, int n)
 	return marked;
 }
 
+/* A process's cmdline, its words NUL-separated: "/bin/sh" ".../init.d/
+ * bluetooth" "start", as launch.sh's bt_on and bt_up run it */
+static bool start_cmdline(const char *cmd, size_t n)
+{
+	size_t i = 0;
+
+	while (i < n) {
+		const char *w = cmd + i;
+		size_t l = strnlen(w, n - i);
+
+		if (l >= 16 && !strcmp(w + l - 16, "init.d/bluetooth") &&
+		    i + l + 1 < n && !strcmp(cmd + i + l + 1, "start"))
+			return true;
+		i += l + 1;
+	}
+	return false;
+}
+
+bool bt_start_running(const char *proc)
+{
+	DIR *d;
+	struct dirent *e;
+	bool found = false;
+
+	if (!proc || !(d = opendir(proc))) return false;
+	while (!found && (e = readdir(d))) {
+		char path[300], cmd[512];
+		size_t n;
+		FILE *f;
+
+		if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+		if (!fits(snprintf(path, sizeof path, "%s/%s/cmdline", proc, e->d_name), sizeof path) ||
+		    !(f = fopen(path, "r")))
+			continue;
+		n = fread(cmd, 1, sizeof cmd - 1, f);
+		fclose(f);
+		cmd[n] = '\0';
+		found = start_cmdline(cmd, n);
+	}
+	closedir(d);
+	return found;
+}
+
 /* Outside the __linux__ block on purpose: this is dirent, stat and unlink,
  * which are POSIX, and it is the one function here that DELETES FILES. Inside
  * it, the check ran against a stub returning 0 and passed while proving
@@ -199,7 +243,8 @@ int bt_sweep_cache(const char *root)
 			 * is doing its job; absent means a scan put it there. */
 			snprintf(bond, sizeof bond, "%s/%s/%s", root, a->d_name, c->d_name);
 			if (stat(bond, &sb) == 0 && S_ISDIR(sb.st_mode)) continue;
-			snprintf(path, sizeof path, "%s/%s", cdir, c->d_name);
+			if (!fits(snprintf(path, sizeof path, "%s/%s", cdir, c->d_name), sizeof path))
+				continue;              /* a cut path would name another file */
 			if (unlink(path) == 0) gone++;
 		}
 		closedir(cd);
@@ -223,7 +268,7 @@ int bt_sweep_cache(const char *root)
  * -1 if it could not be run, and -2 if it had to be killed.
  *
  * The deadline is not defensive programming, it is a bug fix. On a fresh card
- * Bluetooth is off, so launch.sh never runs hciattach and there is no adapter;
+ * Bluetooth is off, so launch.sh never starts the stack and there is no hci0;
  * `bluetoothctl power on` in that state does not fail and does not exit, it
  * WAITS for a controller that is never coming. The launcher sat in waitpid
  * behind it and the screen froze on "Turning on...", needing the process
@@ -325,8 +370,8 @@ bt_state bt_status(void)
 {
 	char out[512];
 
-	if (access("/sys/class/bluetooth/hci0", F_OK) != 0) return BT_NO_ADAPTER;
-	if (btctl(out, sizeof out, BT_ASK_S, "show", NULL) != 0) return BT_NO_ADAPTER;
+	if (access("/sys/class/bluetooth/hci0", F_OK) != 0) return BT_STOPPED;
+	if (btctl(out, sizeof out, BT_ASK_S, "show", NULL) != 0) return BT_STOPPED;
 	return strstr(out, "Powered: yes") ? BT_READY : BT_POWERED_OFF;
 }
 
@@ -337,9 +382,9 @@ static bool bond_name(const char *dir, const char *mac, char *out, size_t n)
 	FILE *f;
 	bool trusted = false, named = false, keyed = false;
 
-	snprintf(path, sizeof path, "%s/%s/info", dir, mac);
+	if (!fits(snprintf(path, sizeof path, "%s/%s/info", dir, mac), sizeof path)) return false;
 	if (!(f = fopen(path, "r"))) return false;
-	snprintf(out, n, "%s", mac);
+	cut_ok(snprintf(out, n, "%s", mac));          /* a name until Name= gives one */
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\r\n")] = '\0';
 		if (!strncmp(line, "Name=", 5) && line[5]) {
@@ -383,7 +428,8 @@ int bt_bonded(bt_device *out, int max)
 			if (!bt_mac_valid(d->d_name)) continue;
 			if (!bond_name(adapter, d->d_name, out[n].name, BT_NAME_MAX))
 				continue;                     /* bonded but not trusted */
-			snprintf(out[n].mac, BT_MAC_MAX, "%s", d->d_name);
+			if (!fits(snprintf(out[n].mac, BT_MAC_MAX, "%s", d->d_name), BT_MAC_MAX))
+				continue;                     /* valid ones always fit */
 			out[n].bonded = true;
 			out[n].connected = false;
 			n++;
@@ -579,6 +625,31 @@ void bt_down(void)
 	run(argv, out, sizeof out, 15);
 }
 
+void bt_loop_wake(void)
+{
+	/* Non-blocking: with no reader waiting the open fails (ENXIO) and there
+	 * is nothing to wake. ChaOS: a line, as bt_park reads one (it holds the
+	 * pipe open, so the open alone is no longer the message); TortOS's own
+	 * bt_park, which reads the open, takes the line as well. Opened read
+	 * and write: this end then holds the pipe's reading side too, so a loop
+	 * that lets go of it between this open and the write can't make the
+	 * write a SIGPIPE, which nothing in the launcher ignores and which would
+	 * end it; a line nobody took is dropped as this closes. A write-only open
+	 * failed at once with nobody reading; this one succeeds, and the line
+	 * goes nowhere. */
+	int fd = open("/tmp/tortos_bton", O_RDWR | O_NONBLOCK);
+
+	if (fd >= 0) {
+		if (write(fd, "\n", 1) != 1) { /* a full pipe already holds a wake */ }
+		close(fd);
+	}
+}
+
+void bt_sink_withdraw(void)
+{
+	unlink("/tmp/tortos_btsink");
+}
+
 bool bt_disconnect(const char *mac)
 {
 	char out[512];
@@ -679,7 +750,7 @@ bool bt_asoundrc(const char *tortos_dir, const char *userdata_dir)
 
 #else   /* not __linux__ */
 
-bt_state bt_status(void) { return BT_NO_ADAPTER; }
+bt_state bt_status(void) { return BT_STOPPED; }
 int  bt_bonded(bt_device *out, int max) { (void)out; (void)max; return 0; }
 int  bt_visible(bt_device *out, int max) { (void)out; (void)max; return 0; }
 bool bt_scan(int secs) { (void)secs; return false; }
@@ -689,6 +760,8 @@ int  bt_mark_connected_now(bt_device *l, int n) { (void)l; (void)n; return 0; }
 bool bt_power(bool on) { (void)on; return false; }
 bool bt_up(void) { return false; }
 void bt_down(void) { }
+void bt_loop_wake(void) { }
+void bt_sink_withdraw(void) { }
 bool bt_disconnect(const char *m) { (void)m; return false; }
 int  bt_disconnect_others(const char *k) { (void)k; return 0; }
 bool bt_forget(const char *m) { (void)m; return false; }

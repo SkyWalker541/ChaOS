@@ -2,6 +2,7 @@
 /* ChaOS: multi-disc games found and made playlists, on a card made in /tmp.
  * See src/discset.h. */
 #include "../src/discset.h"
+#include "../src/fits.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,9 +69,10 @@ int main(void)
 	{
 		char cmd[1200];
 
-		snprintf(cmd, sizeof cmd, "mkdir -p '%s' '%s/roms/PlayStation/.media' '%s/card/Saves' "
-		         "'%s/card/Saves/States/PlayStation' '%s/roms/PlayStation/Done'", p, root, root, root, root);
-		if (system(cmd) != 0) return 1;
+		if (!fits(snprintf(cmd, sizeof cmd, "mkdir -p '%s' '%s/roms/PlayStation/.media' '%s/card/Saves' "
+		                   "'%s/card/Saves/States/PlayStation' '%s/roms/PlayStation/Done'",
+		                   p, root, root, root, root), sizeof cmd) ||
+		    system(cmd) != 0) return 1;
 	}
 #define R(f) (snprintf(p, sizeof p, "%s/roms/PlayStation/%s", root, f), p)
 	put(R("Final Fantasy VII (USA) (Disc 1).chd"), "1");

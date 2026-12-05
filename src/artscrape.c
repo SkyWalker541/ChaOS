@@ -21,6 +21,7 @@
 #include "net.h"
 #include "ss.h"
 #include "ssrun.h"
+#include "fits.h"
 
 /* libretro's covers, from the GitHub repositories they are kept in.
  *
@@ -1574,8 +1575,8 @@ int art_step(void)
 				/* a folder's game: the file it launches, as the shelf has it */
 				char full[ARTPATH_MAX], inside[NAME_MAX_];
 
-				snprintf(full, sizeof full, "%s/%s", dir, g_roms[g_ri]);
-				if (!folder_disc(full, g_sys[g_si].exts, inside, sizeof inside)) inside[0] = '\0';
+				if (!fits(snprintf(full, sizeof full, "%s/%s", dir, g_roms[g_ri]), sizeof full) ||
+				    !folder_disc(full, g_sys[g_si].exts, inside, sizeof inside)) inside[0] = '\0';
 				snprintf(file, sizeof file, "%s/%s", g_roms[g_ri], inside);
 			} else {
 				snprintf(file, sizeof file, "%s%s", g_roms[g_ri], g_rext[g_ri]);

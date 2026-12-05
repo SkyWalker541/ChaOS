@@ -31,6 +31,7 @@ exists because something once broke in a way nothing noticed:
 | | |
 |---|---|
 | `check-menus` | what each menu CONTAINS in a given state, with no renderer and no device |
+| `check-menu-hints` | every hint written in the source fits the widest panel, measured in the menu font and Pixel Burst's (`tools/menu-hints.py`, the launcher's `--fit-hints`) |
 | `check-audioout` | where sound goes given a cable, a headset and a setting - all eight combinations |
 | `check-idle` | the Auto Off clock, including the charger case and the counter wrapping |
 | `check-cheevos` | the achievement half: parsing and filtering |
@@ -41,10 +42,16 @@ exists because something once broke in a way nothing noticed:
 | `check-hare` | nothing on the file server is reachable without the PIN |
 | `check-httpd` | request parsing, including the malformed ones |
 | `check-xfer` | upload paths cannot escape the directory they were aimed at |
+| `check-config` | systems.cfg fills the shelf's slots: 30 named, and a slot each for the shelves the launcher adds, so none drops off a card with systems added |
 | `check-db` | a shipped default never overwrites a choice, and the two scopes stay apart |
 | `check-stats` | play time is recorded, and a LAUNCH still writes nothing |
 | `check-sort` | a shelf sorts the way it says it does, and the same shelf twice the same way |
 | `check-bt` | a device name from the air is only ever data; an address is validated |
+| `check-btloop` | Bluetooth's reconnect loop, TortOS's own in launch.sh, run with stand-ins: asleep on its pipe while Bluetooth is off, woken by the menu (bt_loop_wake), it dials a remembered headset and the sound follows; turned off, it withdraws the headset and sleeps again without spinning |
+| `check-datapart` | The games partition is called ChaOS: TortOS 2.3.0's datapart, changed as the image's is (tools/chaos-datapart.sh), run in each state a boot finds the card in, rootswitch's early mount included |
+| `check-portaudio` | ports' sound through the Brick's own ALSA, OpenAL Soft and SDL (arm64, under qemu-user) with the ALSA helper preloaded, and a port's default device is what its log says, and on a headset SDL plays in short periods; needs `gcc-aarch64-linux-gnu` and `qemu-user` |
+| `check-musec` | the launcher's side of Muse against a stand-in: a pause for a port or power-off waits for Muse's LETGO, and a track ending in that wait starts no next one until after the port |
+| `check-musedec` | Muse's decoder through FFmpeg 6.1.1 (the Brick's): a song plays at its own level, with no peak clipped, its length and position kept; needs FFmpeg's `-dev` packages |
 
 They are offline and need no device. A screen's rows are a pure function of
 its state precisely so the first two can exist.

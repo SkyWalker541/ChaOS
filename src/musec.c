@@ -15,8 +15,11 @@
 #include "muselib.h"
 #include "musequeue.h"
 #include "platform.h"
+#include "fits.h"
 
+#ifndef MUSE_SOCK                      /* tools/musec-check.c sets its own */
 #define MUSE_SOCK "/tmp/muse.sock"
+#endif
 
 static char    g_bin[256], g_root[256];
 static int     g_fd = -1;
@@ -42,9 +45,14 @@ static int     g_qn;
 static muq     g_order;             /* which of them plays when: the mode */
 static muq_mode g_mode = MUQ_IN_ORDER;
 static int     g_pending;           /* a PLAY waiting for the connection */
+static bool    g_cue;               /* the next PLAY opens paused: musec_cue */
+static bool    g_cue_out;           /* a paused PLAY sent, not yet answered */
 static bool    g_advanced;          /* the next track is asked for; see event() */
 static int     g_skips;             /* consecutive tracks that would not open */
 static char    g_artist[128], g_album[128];
+/* What every track in the queue starts with when they're one folder's, as
+ * the shelf and Tidy names leave it off (muselib's ml_shared_prefix) */
+static size_t  g_shared;
 static mu_now  g_now;
 static bool    g_book;              /* the queue is a book: in order, always */
 static double  g_start_at;          /* where the first PLAY of a queue starts */
@@ -158,6 +166,21 @@ static int connected(void)
 	return 0;
 }
 
+/* What Now Playing shows for queued track `q` before the daemon has said
+ * anything about it: the name the file has, until META says otherwise. */
+static void show_track(const char *q)
+{
+	ml_track_name_in(strrchr(q, '/') ? strrchr(q, '/') + 1 : q, g_shared,
+	                 g_now.title, sizeof g_now.title);
+	snprintf(g_now.artist, sizeof g_now.artist, "%s", g_artist);
+	snprintf(g_now.album, sizeof g_now.album, "%s", g_album);
+	g_now.at = g_start_at;
+	g_now.speed = g_speed;
+	g_now.len = 0;
+	g_now.index = g_order.pos;
+	g_now.count = g_qn;
+}
+
 static void play_current(void)
 {
 	int t = muq_current(&g_order);
@@ -172,25 +195,23 @@ static void play_current(void)
 	g_pending = 0;
 	/* Routed BEFORE the PLAY goes, so the track starts where it is heard
 	 * rather than on the speaker for however long the route takes. The
-	 * daemon runs its commands in order, so a SINK sent now lands first. */
-	g_asked = true;
-	if (g_before_heard) g_before_heard();
+	 * daemon runs its commands in order, so a SINK sent now lands first.
+	 * A cue is heard by nobody yet, so it takes no headset: its RESUME
+	 * does that, as any resume does. */
+	if (!g_cue) {
+		g_asked = true;
+		if (g_before_heard) g_before_heard();
+	}
 	/* Only the queue's first PLAY starts part way: every track after it is
 	 * one the queue moved on to, from its beginning. */
-	sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f", g_root, q, g_start_at, g_speed);
+	sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s", g_root, q, g_start_at, g_speed,
+	      g_cue ? "\tpaused=1" : "");
+	g_cue_out = g_cue;
+	g_cue = false;
 	g_nch = 0;                     /* the new file says its own */
-	/* Until META says otherwise, the name the file has. */
-	ml_track_name(strrchr(q, '/') ? strrchr(q, '/') + 1 : q,
-	              g_now.title, sizeof g_now.title);
-	snprintf(g_now.artist, sizeof g_now.artist, "%s", g_artist);
-	snprintf(g_now.album, sizeof g_now.album, "%s", g_album);
-	g_now.at = g_start_at;
-	g_now.speed = g_speed;
+	show_track(q);
 	g_start_at = 0;
 	g_seeking = false;
-	g_now.len = 0;
-	g_now.index = g_order.pos;
-	g_now.count = g_qn;
 }
 
 /* The next track the queue's mode names, or the end. `failed` is a track that
@@ -226,6 +247,10 @@ static void field(const char *line, const char *key, char *out, size_t n)
 	}
 }
 
+/* Muse said LETGO: it closed the sound device (musec_pause_let_go), which
+ * holds the queue while it waits: an END then is kept for later */
+static bool g_let_go, g_holding, g_end_held;
+
 static void event(const char *line)
 {
 	char v[256];
@@ -240,11 +265,19 @@ static void event(const char *line)
 		 * follows musec_playing to decide whether it is heard, so its sound
 		 * came up for a tenth of a second at every track change. */
 		if (g_advanced && !strcmp(v, "stopped")) { g_advanced = false; return; }
+		/* And a cue reads as paused from the moment it is asked for, so
+		 * Now Playing can open on it: the "stopped" of a daemon that has
+		 * just started, which says so before the cue reaches it, is not an
+		 * answer to the cue. */
+		if ((g_cue_out || (g_pending && g_cue)) && !strcmp(v, "stopped")) return;
+		g_cue_out = false;
 		g_advanced = false;
 		g_asked = false;
 		g_now.state = !strcmp(v, "playing") ? MU_PLAYING
 		            : !strcmp(v, "paused")  ? MU_PAUSED : MU_STOPPED;
 		if (g_now.state == MU_PLAYING) g_skips = 0;
+	} else if (!strncmp(line, "LETGO", 5)) {
+		g_let_go = true;
 	} else if (!strncmp(line, "CHAPTER", 7)) {
 		int i;
 
@@ -263,11 +296,12 @@ static void event(const char *line)
 		 * in where it does not, which on this card is the artist almost
 		 * every time - the rips carry an album tag and no artist one. */
 		field(line, "title", v, sizeof v);
-		if (v[0]) snprintf(g_now.title, sizeof g_now.title, "%s", v);
+		/* shown only: a tag longer than a row is cut on screen anyway */
+		if (v[0]) cut_ok(snprintf(g_now.title, sizeof g_now.title, "%s", v));
 		field(line, "artist", v, sizeof v);
-		if (v[0]) snprintf(g_now.artist, sizeof g_now.artist, "%s", v);
+		if (v[0]) cut_ok(snprintf(g_now.artist, sizeof g_now.artist, "%s", v));
 		field(line, "album", v, sizeof v);
-		if (v[0]) snprintf(g_now.album, sizeof g_now.album, "%s", v);
+		if (v[0]) cut_ok(snprintf(g_now.album, sizeof g_now.album, "%s", v));
 		field(line, "len", v, sizeof v);
 		g_now.len = atof(v);
 	} else if (!strncmp(line, "POS", 3)) {
@@ -296,7 +330,11 @@ static void event(const char *line)
 		}
 		g_now.at = at;
 	} else if (!strncmp(line, "END", 3)) {
-		advance(false);
+		/* Not while musec_pause_let_go waits for a port or a power-off:
+		 * the next track would take the headset back as the port opens
+		 * it. Kept, and played when music resumes (musec_toggle). */
+		if (g_holding) g_end_held = true;
+		else advance(false);
 	} else if (!strncmp(line, "SINK", 4)) {
 		field(line, "device", g_sink_said, sizeof g_sink_said);
 		g_sink_waiting = false;
@@ -335,7 +373,9 @@ static void event(const char *line)
 		/* A track that will not open is skipped rather than ending the
 		 * album - but not forever: a whole album of files that fail is a
 		 * folder problem, and walking it at a frame a track says nothing. */
-		if (++g_skips < 8) advance(true); else g_now.state = MU_STOPPED;
+		if (g_cue_out) { g_cue_out = false; g_cue = true; }   /* the next is cued too */
+		if (++g_skips < 8) advance(true);
+		else { g_cue = false; g_now.state = MU_STOPPED; }
 	}
 }
 
@@ -382,7 +422,7 @@ void musec_poll(void)
 {
 	ssize_t got;
 
-	headset_keys();
+	if (!g_holding) headset_keys();
 
 	/* Reconnect whenever there is a queue to look after, not only when a
 	 * play is waiting: a daemon that restarts mid-album would otherwise
@@ -416,8 +456,9 @@ void musec_poll(void)
 	}
 }
 
-void musec_play(const char *const *paths, int n, int start, double at, bool book,
-                double speed, const char *artist, const char *album)
+/* The queue musec_play and musec_cue both start, up to its first PLAY. */
+static void load(const char *const *paths, int n, int start, double at, bool book,
+                 double speed, const char *artist, const char *album)
 {
 	int i, k = 0;
 
@@ -435,31 +476,98 @@ void musec_play(const char *const *paths, int n, int start, double at, bool book
 		if (g_q[k]) k++;
 	}
 	g_qn = k;
+	/* One folder's tracks, as an album or a book is: its shared start, so
+	 * a name here is the one its row on the shelf has. A queue across
+	 * folders (Shuffle All) has none. */
+	g_shared = 0;
+	if (k > 1) {
+		const char **names = malloc((size_t)k * sizeof *names);
+		const char *s0 = strrchr(g_q[0], '/');
+		size_t dl = s0 ? (size_t)(s0 - g_q[0]) + 1 : 0;
+
+		for (i = 0; names && i < k; i++) {
+			if (strncmp(g_q[i], g_q[0], dl) || strchr(g_q[i] + dl, '/')) break;
+			names[i] = g_q[i] + dl;
+		}
+		if (names && i == k) g_shared = ml_shared_prefix(names, k);
+		free(names);
+	}
 	muq_free(&g_order);
 	g_book = book;
 	g_speed = speed >= 0.5 && speed <= 2.0 ? speed : 1.0;
 	muq_init(&g_order, k, start >= 0 && start < k ? start : 0,
 	         book ? MUQ_IN_ORDER : g_mode, plat_now_ms() * 2654435761u + 1);
 	g_skips = 0;
+	g_end_held = false;                 /* a new queue: nothing held over */
 	g_start_at = at > 0 ? at : 0;
 	g_ran_out = false;
 	snprintf(g_artist, sizeof g_artist, "%s", artist ? artist : "");
 	snprintf(g_album, sizeof g_album, "%s", album ? album : "");
+}
+
+void musec_play(const char *const *paths, int n, int start, double at, bool book,
+                double speed, const char *artist, const char *album)
+{
+	load(paths, n, start, at, book, speed, artist, album);
+	g_cue = g_cue_out = false;
 	play_current();
+}
+
+void musec_cue(const char *const *paths, int n, int start, double at, bool book,
+               double speed, const char *artist, const char *album)
+{
+	load(paths, n, start, at, book, speed, artist, album);
+	if (g_qn == 0) return;
+	g_cue = true;
+	g_cue_out = false;
+	play_current();
+	/* Paused from now on, as far as anyone asking can tell, even while the
+	 * daemon is still starting and the PLAY waits for it. */
+	if (g_pending) show_track(g_q[muq_current(&g_order)]);
+	g_now.state = MU_PAUSED;
 }
 
 void musec_toggle(void)
 {
 	if (g_now.state == MU_PLAYING) sendf("PAUSE");
+	else if (g_end_held) {
+		/* the track ended while a port was starting (musec_pause_let_go) */
+		g_end_held = false;
+		advance(false);
+	}
+	/* A cue still waiting for the daemon goes as a PLAY instead. */
+	else if (g_now.state == MU_PAUSED && g_pending && g_cue) g_cue = false;
 	else if (g_now.state == MU_PAUSED) {
 		g_asked = true;
 		if (g_before_heard) g_before_heard();   /* see play_current */
 		sendf("RESUME");
 	}
-	else if (g_qn > 0) play_current();
+	else if (g_qn > 0) { g_cue = false; play_current(); }
 }
 
 void musec_on_before_heard(void (*fn)(void)) { g_before_heard = fn; }
+
+void musec_pause_let_go(unsigned max_ms)
+{
+	unsigned t0;
+
+	if (g_fd < 0 || g_now.state != MU_PLAYING) return;
+	musec_poll();                       /* an older LETGO, read and done with */
+	if (g_now.state != MU_PLAYING) return;
+	g_let_go = false;
+	g_holding = true;                   /* no next track, no headset keys */
+	sendf("PAUSE");
+	t0 = plat_now_ms();
+	while (!g_let_go && g_fd >= 0 && plat_now_ms() - t0 < max_ms) {
+		usleep(10000);
+		musec_poll();
+	}
+	g_holding = false;
+	if (g_let_go)
+		fprintf(stderr, "muse: paused, sound device free after %u ms\n", plat_now_ms() - t0);
+	else
+		fprintf(stderr, "muse: paused, sound device not said free after %u ms\n", plat_now_ms() - t0);
+}
 
 bool musec_heard(void) { return g_now.state == MU_PLAYING || g_asked; }
 
@@ -498,9 +606,12 @@ void musec_sink_again(void)
 bool musec_sink_settled(void)
 {
 	/* The daemon answers a SINK after its retries, which are a second at
-	 * most; a little over that, and it is taken as done either way. */
+	 * most, and on a headset after ending on silence first (src/muse/muse.c,
+	 * under 0.75 s with a write that doesn't stall); a little over both, and
+	 * it is taken as done either way. Diatom opens the headset once only
+	 * and falls back to the speaker if Muse still holds it. */
 	if (g_fd < 0 || !g_sink_waiting) return true;
-	return plat_now_ms() - g_sink_ms > 1200;
+	return plat_now_ms() - g_sink_ms > 2200;
 }
 
 const char *musec_sink_now(void)
@@ -559,6 +670,7 @@ void musec_seek_by(double delta)
 
 void musec_stop(void)
 {
+	g_cue = g_cue_out = false;
 	sendf("STOP");
 }
 
@@ -673,3 +785,4 @@ const char *musec_path(void)
 }
 
 bool musec_playing(void) { return g_now.state == MU_PLAYING; }
+size_t musec_shared(void) { return g_shared; }

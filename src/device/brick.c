@@ -7,13 +7,18 @@
 #include "audioout.h"
 #include "db.h"
 #include "device.h"
+#include "fbhold.h"
+#include "portsticks.h"
 #include "platform.h"
+#include "fits.h"
 
 #include <dirent.h>
 #include <fcntl.h>
 #ifdef __linux__
+#include <linux/fb.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #endif
 #include <signal.h>
 #include <stdio.h>
@@ -40,6 +45,10 @@ static in_button vol_as[2] = { IN_NONE, IN_NONE };    /* "audiocodec sunxi Audio
 /* TORTOS_INPUT_DEBUG=1 logs raw evdev codes, so one press tells you exactly
  * which device a control arrives on. */
 static int dbg_input;
+static bool dbg_input_env;   /* TORTOS_INPUT_DEBUG or the .input_debug marker */
+
+/* ChaOS: About ChaOS > Logging > Button Presses, on top of the old ways */
+void plat_input_debug(bool on) { dbg_input = on || dbg_input_env; }
 
 #ifdef __linux__
 /* Every button by its key code, as the Pixel 2 reads its own. brick-pad sends
@@ -55,6 +64,8 @@ static const struct { int code; in_button b; } keymap[] = {
 	{ BTN_TL, IN_L1 },            { BTN_TR, IN_R1 },
 	{ BTN_SELECT, IN_SELECT },    { BTN_START, IN_START },
 	{ BTN_MODE, IN_MENU },
+	/* ChaOS: on the Brick Pro these are M1 and M2 (ChaOS's plastron patch 0056
+	 * sends them as the Brick's); a player reads F1 and F2 on both */
 	{ BTN_THUMBL, IN_F1 },        { BTN_THUMBR, IN_F2 },
 	{ KEY_VOLUMEDOWN, IN_VOLDN }, { KEY_VOLUMEUP, IN_VOLUP },
 	{ KEY_POWER, IN_POWER },
@@ -93,7 +104,7 @@ static void signal_splash(int sig)
 		int fd;
 
 		if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
-		snprintf(path, sizeof path, "/proc/%s/comm", e->d_name);
+		if (!fits(snprintf(path, sizeof path, "/proc/%s/comm", e->d_name), sizeof path)) continue;
 		if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) continue;
 		if (read(fd, comm, sizeof comm - 1) > 0 && !strcmp(comm, "splash\n"))
 			kill(atoi(e->d_name), sig);
@@ -109,6 +120,8 @@ static void signal_splash(int sig)
 void plat_present(void)
 {
 	static bool shown;
+
+	if (plat_frozen) return;   /* ChaOS: power off's logo stays */
 
 	if (!shown) {
 		signal_splash(SIGUSR1);
@@ -130,6 +143,61 @@ void plat_present(void)
 	SDL_RenderPresent(ren);
 }
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, NULL); }
+
+#ifdef __linux__
+/* The frame read back into every page of fb0 (fbhold.h). Only a 32-bit
+ * framebuffer the frame's own size, as the Brick's is; anything else (a
+ * desktop build, no fb0) is left alone, and the GPU's own present stands. */
+static void hold_in_fb(const SDL_Surface *s)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	uint8_t *m;
+	int fd, pages;
+
+	if ((fd = open("/dev/fb0", O_RDWR | O_CLOEXEC)) < 0) return;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0 ||
+	    v.bits_per_pixel != 32 || (int)v.xres != s->w || (int)v.yres != s->h ||
+	    !f.line_length || !f.smem_len) {
+		fprintf(stderr, "power: the framebuffer is not the frame's shape; logo left to the GPU\n");
+		close(fd);
+		return;
+	}
+	pages = (int)(f.smem_len / ((size_t)v.yres * f.line_length));
+	m = mmap(NULL, (size_t)pages * v.yres * f.line_length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (m != MAP_FAILED) {
+		if (!fbhold_fill(m, pages, f.line_length, s->pixels, (size_t)s->pitch, s->w, s->h))
+			fprintf(stderr, "power: the logo could not be copied into the framebuffer\n");
+		munmap(m, (size_t)pages * v.yres * f.line_length);
+	}
+	close(fd);
+}
+#endif
+
+void plat_present_hold(void)
+{
+	SDL_Surface *s = NULL;
+#ifdef __linux__
+	int w = 0, h = 0;
+
+	/* Read before the present: what is drawn is the back buffer, and after
+	 * the swap what it holds is undefined */
+	if (SDL_GetRendererOutputSize(ren, &w, &h) == 0 && w > 0 && h > 0 &&
+	    (s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888)) &&
+	    SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) != 0) {
+		SDL_FreeSurface(s);
+		s = NULL;
+	}
+#endif
+	plat_present();
+	plat_present_freeze();
+#ifdef __linux__
+	if (s) {
+		hold_in_fb(s);
+		SDL_FreeSurface(s);
+	}
+#endif
+}
 
 bool plat_video_init(void)
 {
@@ -226,16 +294,33 @@ static void input_scan(void)
 }
 #endif
 
+static bool g_sticks;          /* ChaOS: the Brick Pro's, below */
+#ifdef __linux__
+static const int stick_abs[4];  /* ChaOS: below, with the sticks */
+#endif
+static int g_raw[4];
+static unsigned g_stick_dirs, g_pad_dirs;
+static void sticks_load(void);
+
 bool plat_input_init(void)
 {
 	char marker[512];
 	snprintf(marker, sizeof marker, "%s/.input_debug", P_ROOT);
-	dbg_input = getenv("TORTOS_INPUT_DEBUG") != NULL || access(marker, F_OK) == 0;
+	dbg_input_env = getenv("TORTOS_INPUT_DEBUG") != NULL || access(marker, F_OK) == 0;
+	dbg_input = dbg_input || dbg_input_env;
 #ifdef __linux__
 	if (fd_pad < 0 || fd_keys < 0 || fd_power < 0) input_scan();
 	if (fd_pad < 0)   fprintf(stderr, "input: no gamepad found\n");
 	if (fd_keys < 0)  fprintf(stderr, "input: no volume keys found\n");
 	if (fd_power < 0) fprintf(stderr, "input: no power key found\n");
+	if (fd_pad >= 0 && !g_sticks) {
+		unsigned long abs[NLONGS(ABS_MAX)];
+
+		memset(abs, 0, sizeof abs);
+		ioctl(fd_pad, EVIOCGBIT(EV_ABS, sizeof abs), abs);
+		g_sticks = BIT_IS_SET(abs, ABS_X) && BIT_IS_SET(abs, ABS_RY);
+		if (g_sticks) { fprintf(stderr, "input: two sticks (Brick Pro)\n"); sticks_load(); }
+	}
 #endif
 	return true;
 }
@@ -257,6 +342,16 @@ void plat_input_flush(void)
 		/* ChaOS: a MENU held across this is not a tap on its release */
 		menu_held = menu_chorded = false;
 		vol_as[0] = vol_as[1] = IN_NONE;
+		/* ChaOS: the sticks' moves were thrown away with the rest, so read
+		 * where they are now; a stick let go of in a game would otherwise
+		 * still be held here and scroll a menu by itself (Brick Pro) */
+		g_pad_dirs = g_stick_dirs = 0;
+		if (g_sticks && fd_pad >= 0) {
+			struct input_absinfo ai;
+
+			for (i = 0; i < 4; i++)
+				if (ioctl(fd_pad, EVIOCGABS(stick_abs[i]), &ai) == 0) g_raw[i] = ai.value;
+		}
 	}
 #endif
 }
@@ -274,6 +369,166 @@ void plat_input_settle(in_state *st)
 
 /* The descriptors stay open: they are display-independent. */
 void plat_input_quit(void) { }
+
+/* ---- ChaOS: the Brick Pro's sticks ------------------------------------------
+ *
+ * brick-pad reports them raw (0 to 4095 each way) on the Brick Pro. In the
+ * menus the left stick moves as the d-pad does, pushed past half its way and
+ * let go below a third, so a stick resting near the line doesn't flicker.
+ * Calibrate Sticks (main.c) learns the device's own ends, middles and which
+ * way is which into sticks.cfg; Diatom reads the same file for the games.
+ * Without it each axis is its own, at rest where it was when ChaOS started,
+ * 900 each way. */
+#ifdef __linux__
+static const int stick_abs[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
+#endif
+static int  g_raw[4];
+static plat_stick_cal g_cal[4];
+static unsigned g_stick_dirs;          /* the d-pad directions the left stick holds */
+/* ChaOS: and the ones the d-pad itself holds, so letting go of one doesn't let
+ * go of a direction the other still holds (left, right, up, down) */
+static unsigned g_pad_dirs;
+static const in_button dir_btn[4] = { IN_LEFT, IN_RIGHT, IN_UP, IN_DOWN };
+
+static void sticks_load(void)
+{
+	static const char *const name[4] = { "lx", "ly", "rx", "ry" };
+	char path[512], line[96];
+	FILE *f;
+	int i;
+
+	for (i = 0; i < 4; i++) {
+#ifdef __linux__
+		struct input_absinfo ai;
+
+		if (fd_pad >= 0 && ioctl(fd_pad, EVIOCGABS(stick_abs[i]), &ai) == 0) g_raw[i] = ai.value;
+#endif
+		g_cal[i].idx = i;
+		g_cal[i].mid = g_raw[i];
+		/* ChaOS: a Brick Pro's stick went about 850 either way, so 1700
+		 * left the menus needing it pushed past its end before calibrating */
+		g_cal[i].neg = g_raw[i] - 900;
+		g_cal[i].pos = g_raw[i] + 900;
+	}
+	snprintf(path, sizeof path, "%s/sticks.cfg", P_USERDATA);
+	if (!(f = fopen(path, "r"))) return;
+	while (fgets(line, sizeof line, f)) {
+		char n[8];
+		int idx, neg, mid, pos;
+
+		if (sscanf(line, "%7s %d %d %d %d", n, &idx, &neg, &mid, &pos) != 5) continue;
+		if (idx < 0 || idx > 3 || neg == mid || pos == mid) continue;
+		for (i = 0; i < 4; i++)
+			if (!strcmp(n, name[i])) {
+				g_cal[i].idx = idx; g_cal[i].neg = neg; g_cal[i].mid = mid; g_cal[i].pos = pos;
+			}
+	}
+	fclose(f);
+}
+
+bool plat_sticks(int raw[4])
+{
+	int i;
+
+	for (i = 0; i < 4; i++) raw[i] = g_raw[i];
+	return g_sticks;
+}
+
+void plat_sticks_reload(void) { if (g_sticks) sticks_load(); }
+
+bool plat_sticks_cal(plat_stick_cal out[4])
+{
+	memcpy(out, g_cal, sizeof g_cal);
+	return g_sticks;
+}
+
+/* A direction, -1 to 1 */
+float plat_stick_axis(const plat_stick_cal *c, const int raw[4])
+{
+	float r = (float)raw[c->idx], mid = (float)c->mid, v;
+	bool plus = (r >= mid) == (c->pos >= c->mid);
+	float end = plus ? (float)c->pos : (float)c->neg;
+
+	v = (r - mid) / (end - mid);
+	if (v > 1) v = 1;
+	if (v < 0) v = 0;
+	return plus ? v : -v;
+}
+
+/* ChaOS: the sticks for a port (portsticks.h): the mapping's fields for
+ * SDL, and each axis's range set around its calibrated middle until the port
+ * ends. NULL with no sticks, or on the way back. */
+const char *plat_port_sticks(bool on)
+{
+	static char map[128];
+#ifdef __linux__
+	static struct input_absinfo saved[4];
+	static int was_set[4];
+	int i;
+
+	if (!on) {
+		for (i = 0; i < 4; i++)
+			if (was_set[i] && fd_pad >= 0) ioctl(fd_pad, EVIOCSABS(stick_abs[i]), &saved[i]);
+		memset(was_set, 0, sizeof was_set);
+		return NULL;
+	}
+	if (!g_sticks || fd_pad < 0) return NULL;
+	{
+		unsigned long abs_bits[NLONGS(ABS_MAX)];
+		portsticks_cal cal[4];
+		portsticks_range range[4];
+		int sdl_axis[4], set[4], code, n = 0, r;
+
+		/* SDL's numbering: every axis the device has, in ABS order, the
+		 * hats left out (SDL2's linux joystick, ConfigJoystick) */
+		memset(abs_bits, 0, sizeof abs_bits);
+		ioctl(fd_pad, EVIOCGBIT(EV_ABS, sizeof abs_bits), abs_bits);
+		for (r = 0; r < 4; r++) sdl_axis[r] = -1;
+		for (code = 0; code < ABS_MAX; code++) {
+			if (code == ABS_HAT0X) { code = ABS_HAT3Y; continue; }
+			if (!BIT_IS_SET(abs_bits, code)) continue;
+			for (r = 0; r < 4; r++) if (stick_abs[r] == code) sdl_axis[r] = n;
+			n++;
+		}
+		for (i = 0; i < 4; i++) {
+			cal[i].idx = g_cal[i].idx; cal[i].neg = g_cal[i].neg;
+			cal[i].mid = g_cal[i].mid; cal[i].pos = g_cal[i].pos;
+		}
+		if (!portsticks_build(cal, sdl_axis, map, sizeof map, range, set)) return NULL;
+		for (r = 0; r < 4; r++) {
+			struct input_absinfo ai;
+
+			if (!set[r] || ioctl(fd_pad, EVIOCGABS(stick_abs[r]), &ai) != 0) continue;
+			saved[r] = ai;
+			ai.minimum = range[r].min;
+			ai.maximum = range[r].max;
+			ai.flat = range[r].flat;
+			if (ioctl(fd_pad, EVIOCSABS(stick_abs[r]), &ai) == 0) was_set[r] = 1;
+		}
+		fprintf(stderr, "input: sticks for the port: %s\n", map);
+		return map;
+	}
+#else
+	(void)on;
+	(void)map;
+	return NULL;
+#endif
+}
+
+static void sticks_dpad(in_state *st)
+{
+	float x = plat_stick_axis(&g_cal[0], g_raw), y = plat_stick_axis(&g_cal[1], g_raw);
+	float v[4] = { -x, x, -y, y };
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		bool held = g_stick_dirs & (1u << i), want = held ? v[i] > 0.33f : v[i] > 0.5f;
+
+		if (want == held) continue;
+		g_stick_dirs ^= 1u << i;
+		plat_set_btn(st, dir_btn[i], want || (g_pad_dirs & (1u << i)));
+	}
+}
 
 #ifdef __linux__
 /* ChaOS: brightness is MENU plus the volume keys. So MENU is a modifier, and
@@ -318,6 +573,15 @@ static void key_in(in_state *st, int code, bool down)
 	}
 	for (i = 0; i < sizeof keymap / sizeof keymap[0]; i++)
 		if (keymap[i].code == code) {
+			unsigned k;
+
+			for (k = 0; k < 4; k++)
+				if (keymap[i].b == dir_btn[k]) break;
+			if (k < 4) {   /* a d-pad direction: held while either holds it */
+				if (down) g_pad_dirs |= 1u << k; else g_pad_dirs &= ~(1u << k);
+				plat_set_btn(st, keymap[i].b, down || (g_stick_dirs & (1u << k)));
+				return;
+			}
 			plat_set_btn(st, keymap[i].b, down);
 			return;
 		}
@@ -341,12 +605,20 @@ static void poll_fd(int fd, in_state *st)
 {
 #ifdef __linux__
 	struct input_event ev;
+	size_t i;
+	bool moved = false;
 
 	while (fd >= 0 && read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		if (ev.type == EV_ABS && fd == fd_pad && g_sticks) {
+			for (i = 0; i < 4; i++)
+				if (stick_abs[i] == ev.code) { g_raw[i] = ev.value; moved = true; }
+			continue;
+		}
 		if (ev.type != EV_KEY || ev.value == 2) continue;
 		if (dbg_input) fprintf(stderr, "[in] fd=%d code=%d val=%d\n", fd, ev.code, ev.value);
 		key_in(st, ev.code, ev.value == 1);
 	}
+	if (moved) sticks_dpad(st);
 #else
 	(void)fd; (void)st;
 #endif
@@ -530,6 +802,32 @@ struct pl_ctl_elem_value {
 #define PL_CTL_ELEM_READ   _IOWR('U', 0x12, struct pl_ctl_elem_value)
 #define PL_CTL_ELEM_WRITE  _IOWR('U', 0x13, struct pl_ctl_elem_value)
 
+/* And for making a control, as the Pixel 2's side does: the integer case of
+ * the info struct, its union at full size for the same reason, and the TLV
+ * header alone, since the request number holds the header's size and not the
+ * data's. */
+struct pl_ctl_elem_info {
+	struct pl_ctl_elem_id id;
+	int           type;
+	unsigned int  access;
+	unsigned int  count;
+	int           owner;
+	union {
+		struct { long min, max, step; } integer;
+		unsigned char reserved[128];
+	} value;
+	unsigned char reserved[64];
+};
+struct pl_ctl_tlv {
+	unsigned int numid;
+	unsigned int length;
+	unsigned int tlv[];
+};
+#define PL_CTL_ELEM_INFO   _IOWR('U', 0x11, struct pl_ctl_elem_info)
+#define PL_CTL_ELEM_ADD    _IOWR('U', 0x17, struct pl_ctl_elem_info)
+#define PL_CTL_TLV_WRITE   _IOWR('U', 0x1b, struct pl_ctl_tlv)
+#define PL_CTL_ELEM_UNLOCK _IOW('U', 0x15, struct pl_ctl_elem_id)
+
 #define GAIN_CTL     "digital volume"
 #define GAIN_RAW_MAX 63          /* 0 is loudest, 63 quietest */
 
@@ -691,6 +989,103 @@ static int ctl_io(const char *name, long *val, int write)
 	if (ioctl(mixer_fd, PL_CTL_ELEM_READ, &v) < 0) return -1;
 	*val = v.value.integer.value[0];
 	return 0;
+}
+
+/* A USB-C DAC's volume, as on the Pixel 2: a software one, "USB Playback
+ * Volume" on this card, which plastron's ALSA config puts in front of the DAC
+ * (its pcm.usb), with the DAC's own control set to full by the system when it
+ * appears. The DAC's own comes and goes with it; this one is always here, so
+ * it is written with every level, the codec's too, and plugging a DAC in needs
+ * nothing re-applied.
+ *
+ * The Pixel's numbers, so a level is as loud through the same DAC on either:
+ * 0-255 over -95.625 to 0 dB, 0.375 dB a step, 0 silence, and its window, set
+ * by ear there with Apple's adapter. Not inverted, unlike this codec's own
+ * controls. Diatom's Brick port writes the same control with the same numbers.
+ * Change one, change the other, and asound.conf's min_dB with them. */
+#define USB_CTL        "USB Playback Volume"
+#define USB_RAW_MAX    255
+#define USB_DB_MIN     (-9562)   /* hundredths of a dB, as alsa-lib rounds -95.625 */
+#define USB_DB_STEP    37        /* and 0.375 */
+#define USB_ATT_TOP    11
+#define USB_ATT_BOTTOM 188
+
+/* Both channels: one written alone reads as a balance problem. */
+static void usb_write(long raw)
+{
+	struct pl_ctl_elem_value v;
+
+	if (mixer_fd < 0) return;
+	memset(&v, 0, sizeof v);
+	v.id.iface = 2;                                 /* SNDRV_CTL_ELEM_IFACE_MIXER */
+	snprintf((char *)v.id.name, sizeof v.id.name, "%s", USB_CTL);
+	v.value.integer.value[0] = raw;
+	v.value.integer.value[1] = raw;
+	if (ioctl(mixer_fd, PL_CTL_ELEM_WRITE, &v) < 0)
+		fprintf(stderr, "settings: mixer rejected '%s' = %ld\n", USB_CTL, raw);
+}
+
+/* ChaOS: night mode's extra rungs reach further down at the same step
+ * width, as the speaker's do (vol_bottom); off, upstream's window exactly */
+static int usb_bottom(void)
+{
+	long b = USB_ATT_TOP + ((long)(USB_ATT_BOTTOM - USB_ATT_TOP) * vol_top() +
+	                        PLAT_VOL_MAX / 2) / PLAT_VOL_MAX;
+
+	return b > USB_RAW_MAX ? USB_RAW_MAX : (int)b;
+}
+
+/* Silence at level 0 and with the mute switch down, as for the codec. */
+static long usb_raw(int v, bool cut)
+{
+	return cut ? 0
+	     : USB_RAW_MAX - aout_level_to_raw(v, vol_top(), USB_ATT_TOP, usb_bottom());
+}
+
+/* alsa-lib makes the USB control itself the first time something plays
+ * through a DAC, at 0 dB, the loudest there is, and whoever made it is the
+ * only one who may write it while they have it open (seen on the Brick
+ * 2026-11-30: a second handle was refused). Made here first, before Muse or a
+ * game can play, it is kept as it is, at the player's level. It has to be the
+ * shape alsa-lib checks for, or it is replaced: two channels, 0-255, and a dB
+ * scale. A control added by hand stays until the next boot, so a restart finds
+ * it there. Unlocked, as this holds the card open for good and Diatom writes
+ * the level during a game. */
+static void usb_volume_create(void)
+{
+	struct pl_ctl_elem_info info;
+	unsigned int tlv[6];
+
+	if (mixer_fd < 0) return;
+	memset(&info, 0, sizeof info);
+	info.id.iface = 2;                              /* SNDRV_CTL_ELEM_IFACE_MIXER */
+	snprintf((char *)info.id.name, sizeof info.id.name, "%s", USB_CTL);
+	if (ioctl(mixer_fd, PL_CTL_ELEM_INFO, &info) == 0) return;
+	info.type   = 2;                                /* SNDRV_CTL_ELEM_TYPE_INTEGER */
+	/* The dB scale readable as well as writable: this kernel doesn't mark
+	 * it readable once written, as newer ones do, and alsa-lib's softvol
+	 * removes a control whose scale it can't read and adds its own, at
+	 * full level and locked to whichever player has the DAC open. */
+	info.access = 0x3 | 0x30;                       /* READWRITE, TLV_READWRITE */
+	info.count  = 2;
+	info.owner  = 1;                                /* one element, on adding */
+	info.value.integer.max = USB_RAW_MAX;
+	if (ioctl(mixer_fd, PL_CTL_ELEM_ADD, &info) < 0) {
+		fprintf(stderr, "settings: could not add '%s'\n", USB_CTL);
+		return;
+	}
+	tlv[0] = info.id.numid;
+	tlv[1] = 4 * sizeof tlv[0];
+	tlv[2] = 1;                                     /* SNDRV_CTL_TLVT_DB_SCALE */
+	tlv[3] = 2 * sizeof tlv[0];
+	tlv[4] = (unsigned int)USB_DB_MIN;
+	tlv[5] = USB_DB_STEP;
+	if (ioctl(mixer_fd, PL_CTL_TLV_WRITE, tlv) < 0)
+		fprintf(stderr, "settings: no dB scale for '%s'\n", USB_CTL);
+	if (ioctl(mixer_fd, PL_CTL_ELEM_UNLOCK, &info.id) < 0)
+		fprintf(stderr, "settings: could not unlock '%s'\n", USB_CTL);
+	/* Added at 0, silence: the middle until a level is known. */
+	usb_write(usb_raw(vol_top() / 2, false));
 }
 
 /* Every nudge of the rocker lands here, including while a game is running, so
@@ -865,6 +1260,8 @@ static void apply_volume(int v)
 	ctl_io(GAIN_CTL, &raw, 1);
 	ctl_io(HP_CTL, &quiet, 1);
 	ctl_io(SPEAKER_CTL, &on, 1);
+	/* And a USB-C DAC, which the switch mutes with the rest */
+	usb_write(usb_raw(v, cut));
 }
 
 /* Re-apply if the plug went in or came out since the last time.
@@ -876,10 +1273,15 @@ static void apply_volume(int v)
  * nothing unless the state actually changed. */
 bool plat_headphones_present(void) { return jack_present() != 0; }
 
-/* The Brick's port can play through a USB-C DAC once it is a host, but nothing
- * on the board tells it a device is plugged in, and switching it to host by
- * hand risks supplying power into a charger: not worth a board. 2026-10-05. */
-bool plat_usb_audio_present(void) { return false; }
+/* The codec is card 0, so a card 1 that has a USB id is a USB-C DAC, as on the
+ * Pixel 2: plastron's usbrole makes the port a host when the power chip says
+ * something that wants power is plugged in, and its kernel keeps the port's
+ * 5 V from anything else, a charger above all, which is what held this back
+ * until 2026-11-30. */
+bool plat_usb_audio_present(void)
+{
+	return access("/proc/asound/card1/usbid", F_OK) == 0;
+}
 
 /* Files over the USB cable while a computer has the Brick on it, Down To The
  * Wire as on the Pixel 2, and over Wi-Fi by Over The Hare otherwise. A
@@ -1093,6 +1495,7 @@ void plat_settings_init(void)
 	if (mixer_fd < 0) fprintf(stderr, "settings: no /dev/snd/controlC0\n");
 	if (disp_fd  < 0) fprintf(stderr, "settings: no /dev/disp\n");
 	mixer_defaults();
+	usb_volume_create();
 	if (jack_fd < 0) input_scan();
 	if (jack_fd < 0) fprintf(stderr, "settings: no headphone jack input node; "
 	                                 "volume will use the speaker ladder\n");

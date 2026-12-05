@@ -63,6 +63,11 @@ static int cc_shortcuts(const ctl_console *cc, menu_row *out)
 	if (cc->rewind)
 		out[n++] = (menu_row){ "F1",      "Rewind, held",      false };
 	out[n++] = (menu_row){ "MENU+X",      "Screenshot",        false };
+	/* ChaOS: the state chords (2.8.5-test), to and from the slot the in-game
+	 * menu's Save and Load show */
+	out[n++] = (menu_row){ "MENU+R1",     "Save state",        false };
+	out[n++] = (menu_row){ "MENU+L1",     "Load state",        false };
+	out[n++] = (menu_row){ "MENU+Left/Right", "State slot",    false };
 	out[n++] = (menu_row){ "POWER",       "Save and turn off", false };
 	return n;
 }
@@ -70,7 +75,7 @@ static int cc_shortcuts(const ctl_console *cc, menu_row *out)
 int ctl_console_pages(const ctl_console *cc)
 {
 	int idx[CTL_CC_BUTTONS], nb = cc_buttons(cc, idx);
-	menu_row sc[8];
+	menu_row sc[12];
 	int ns = cc_shortcuts(cc, sc);
 	return (nb + CC_PER_PAGE - 1) / CC_PER_PAGE + (ns + CC_PER_PAGE - 1) / CC_PER_PAGE;
 }
@@ -80,7 +85,7 @@ int ctl_console_rows(const ctl_console *cc, int page, menu_row *out)
 	int idx[CTL_CC_BUTTONS], nb = cc_buttons(cc, idx);
 	int bpages = (nb + CC_PER_PAGE - 1) / CC_PER_PAGE;
 	int pages = ctl_console_pages(cc), n = 0, i;
-	menu_row sc[8];
+	menu_row sc[12];
 	int ns = cc_shortcuts(cc, sc);
 	const char *name;
 
@@ -103,6 +108,23 @@ int ctl_console_rows(const ctl_console *cc, int page, menu_row *out)
 	}
 	out[n++] = MENU_RULE;
 	out[n++] = MENU_NOTE(ctl_pager(name, page, pages));
+	return n;
+}
+
+/* ChaOS: the Ports shelf's Controls. A port reads the buttons itself, as its
+ * porter laid them out (most can be changed in the game's own settings);
+ * ChaOS keeps only these. No Button Mapping row: nothing of it reaches a
+ * port, and the console pages said MENU+SELECT saved and F2 fast forwarded,
+ * which no port does (Aquilus, 2026-11-26). */
+int ctl_ports_rows(menu_row *out)
+{
+	int n = 0;
+
+	out[n++] = (menu_row){ "SELECT+START", "Quit the port", false };
+	out[n++] = (menu_row){ "POWER",        "Resume, close or turn off", false };
+	out[n++] = (menu_row){ "Other buttons", "The port's own", false };
+	out[n++] = MENU_RULE;
+	out[n++] = MENU_NOTE("Most ports let you change them in their own settings");
 	return n;
 }
 
@@ -188,8 +210,12 @@ static int menus(menu_row *out)
 	out[n++] = (menu_row){ "A",          "Choose or open",   false };
 	out[n++] = (menu_row){ "B",          "Back",             false };
 	out[n++] = (menu_row){ "Left/Right", "Change a setting", false };
-	out[n++] = (menu_row){ CTL_PEEK_NAME, "Held: see the game *", false };
-	out[n++] = MENU_NOTE("* in the in-game menu");
+	/* Only the in-game menu has a game behind it, so it needs no footnote;
+	 * the footnote it had gave its line to Home (six lines is the page) */
+	out[n++] = (menu_row){ CTL_PEEK_NAME, "Held: see the game", false };
+	/* Home: either one alone, out of every menu (not a game's, not Muse's).
+	 * The Pixel 2 has no F1 or F2; MENU does the same there */
+	if (!fn_volume) out[n++] = (menu_row){ "F1 or F2", "Home: the shelves", false };
 	return n;
 }
 
@@ -224,7 +250,10 @@ static int anywhere(menu_row *out)
 {
 	int n = 0;
 
-	out[n++] = (menu_row){ "SELECT",        "Muse",       false };
+	/* One row for the two, as the page is full (PAGE_MAX, its pager line
+	 * counted): START has been Lore's own button since TortOS 2.3.0, as
+	 * SELECT is Muse's (Eric, 2026-11-12). */
+	out[n++] = (menu_row){ "SELECT/START",  "Muse/Lore",  false };
 	/* MENU is here rather than on a shelf page because it is the same promise
 	 * wherever you are: the settings for whatever is in front of you. In a
 	 * game it is a different menu, and that page says so. */

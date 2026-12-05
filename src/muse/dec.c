@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavfilter/avfilter.h>
@@ -12,6 +13,9 @@
 #include <libavfilter/buffersrc.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/dict.h>
+
+#include "../epub.h"
 
 /* The resampler, and the only part of this chain anyone would hear go wrong.
  *
@@ -23,18 +27,25 @@
  * more than FFmpeg's 32-tap default, which is the cheapest audible gain there
  * is. atempo, when the speed is not 1, goes in front of it.
  *
- * And 2 dB of headroom ahead of the resampler, in floating point. Loud masters
- * decode past full scale, and the drop to 16 bits cut those peaks off flat:
- * heard as a crackle on the GKD Pixel 2 at the same moments of a song every
- * time, found 2026-10-02 in a recording of what Muse handed the mixer. Through
- * this chain, 55 of the 69 tracks on the test card peaked over full scale, the
- * worst at +1.54 dB (Raphael Saadiq, "Let's Take A Walk"). 2 dB clears them
- * all, and costs 2 dB at the top of the volume scale and nothing else - a
- * limiter would keep the loudness, for CPU, latency and a changed sound on
- * exactly the loud songs this is about. */
+ * Loud masters decode past full scale, and the drop to 16 bits cut those
+ * peaks off flat: heard as a crackle on the GKD Pixel 2 at the same moments of
+ * a song every time, found 2026-10-02 in a recording of what Muse handed the
+ * mixer. Through this chain, 55 of the 69 tracks on the test card peaked over
+ * full scale, the worst at +1.54 dB (Raphael Saadiq, "Let's Take A Walk").
+ * Until ChaOS 2.8.3 that was 2 dB off everything, which left Muse 2 dB quieter
+ * than games, ports and PICO-8, which play at full scale - heard on a headset
+ * (2.8.2-test1). Now a limiter, after the resampler so that the resampler's
+ * own overshoot is caught too, holds peaks at -0.2 dB (0.977) and leaves the
+ * rest as it was: level=0, or it would raise quiet songs to full scale;
+ * latency=1, so that its 5 ms look-ahead doesn't move the position or cut a
+ * song's end. Then the drop to 16 bits, with the dither. Measured on a PC's
+ * FFmpeg 6.1.1, the Brick's version (not yet on the Brick itself): a sixth to
+ * a third more than the chain without it, no sample at full scale from noise
+ * peaking at +0.66 dB, and 2 dB louder than before. */
 #define GRAPH_TAIL \
-	"volume=-2dB:precision=float," \
-	"aresample=48000:filter_size=64:cutoff=0.97:dither_method=triangular," \
+	"aresample=48000:filter_size=64:cutoff=0.97," \
+	"alimiter=limit=0.977:level=0:attack=5:release=50:latency=1," \
+	"aresample=dither_method=triangular," \
 	"aformat=sample_fmts=s16:channel_layouts=stereo"
 
 struct dec {
@@ -94,6 +105,58 @@ done:
 	return ok;
 }
 
+/* A read-along book's audio (#102) is a file inside its EPUB, and its path
+ * runs through it: "/.../Book/Book.epub/OEBPS/Audio/00001-00001.mp4", the
+ * .epub a file on the card, the rest the part's name in it. Such a part is
+ * played where it sits: FFmpeg's subfile protocol reads a stretch of a file
+ * as if it were one, seeking included, and the EPUB says where the stretch
+ * is. Only a part stored as it is, which is how Storyteller writes audio; one
+ * that is packed is no file to seek in, and is refused.
+ *
+ * 1 with `fmt` open, 0 when `path` is not such a path (a file of its own, or
+ * a folder that happens to be named like an EPUB), -1 with `err` when it is
+ * and cannot be played. */
+static int open_in_epub(AVFormatContext **fmt, const char *path, char *err, size_t errn)
+{
+	const char *p = path;
+	char book[1024], url[1040], n[32];
+	AVDictionary *opts = NULL;
+	long long at, size;
+	struct stat st;
+	bool stored;
+	epub *e;
+	int r;
+
+	for (;;) {
+		const char *hit = strstr(p, ".epub/");
+
+		if (!hit) return 0;
+		p = hit + 5;                        /* the '/' after ".epub" */
+		if ((size_t)(p - path) >= sizeof book) return 0;
+		memcpy(book, path, (size_t)(p - path));
+		book[p - path] = '\0';
+		if (!stat(book, &st) && S_ISREG(st.st_mode)) break;
+	}
+	if (!(e = epub_open(book))) {
+		snprintf(err, errn, "cannot read the book's EPUB");
+		return -1;
+	}
+	r = epub_where(e, p + 1, &at, &size, &stored);
+	epub_close(e);
+	if (!r) { snprintf(err, errn, "the book's EPUB has no such audio"); return -1; }
+	if (!stored) { snprintf(err, errn, "the audio is packed inside the book's EPUB"); return -1; }
+
+	snprintf(n, sizeof n, "%lld", at);
+	av_dict_set(&opts, "start", n, 0);
+	snprintf(n, sizeof n, "%lld", at + size);
+	av_dict_set(&opts, "end", n, 0);
+	snprintf(url, sizeof url, "subfile:%s", book);
+	r = avformat_open_input(fmt, url, NULL, &opts);
+	av_dict_free(&opts);
+	if (r < 0) { snprintf(err, errn, "cannot open the audio in the book's EPUB"); return -1; }
+	return 1;
+}
+
 dec *dec_open(const char *path, double at, double speed, char *err, size_t errn)
 {
 	dec *d = calloc(1, sizeof *d);
@@ -103,9 +166,14 @@ dec *dec_open(const char *path, double at, double speed, char *err, size_t errn)
 	d->speed = speed > 0.1 ? speed : 1.0;
 	d->at = at > 0 ? at : 0;
 
-	if (avformat_open_input(&d->fmt, path, NULL, NULL) < 0) {
-		snprintf(err, errn, "cannot open the file");
-		goto fail;
+	switch (open_in_epub(&d->fmt, path, err, errn)) {
+	case 1: break;
+	case -1: goto fail;
+	default:
+		if (avformat_open_input(&d->fmt, path, NULL, NULL) < 0) {
+			snprintf(err, errn, "cannot open the file");
+			goto fail;
+		}
 	}
 	if (avformat_find_stream_info(d->fmt, NULL) < 0) {
 		snprintf(err, errn, "cannot read the file's streams");

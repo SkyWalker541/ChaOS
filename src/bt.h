@@ -36,7 +36,16 @@ typedef struct {
 	bool connected;
 } bt_device;
 
-typedef enum { BT_NO_ADAPTER, BT_POWERED_OFF, BT_READY } bt_state;
+/* BT_STOPPED: the stack isn't running (Bluetooth was off at boot, or turned
+ * off since), so the kernel shows no hci0. Every device ChaOS runs on - the
+ * Brick, the Brick Hammer, the Brick Pro - has the radio, so to a player
+ * this is simply "off"; bt_up starts the stack. It was "no adapter" on
+ * screen until 2.8.0, from TortOS's devices without one. */
+/* BT_STARTING (ChaOS 2.8.1): not running yet, the system's start script on
+ * its way (boot's bt_on, a few seconds after the shelf). It read "off", and
+ * A then ran a second start beside the first. Last, so the others keep
+ * their values. */
+typedef enum { BT_STOPPED, BT_POWERED_OFF, BT_READY, BT_STARTING } bt_state;
 
 /* --- pure, and checked on the host ---------------------------------------
  * An address is the one thing here that is ever handed back to bluetoothctl as
@@ -74,7 +83,15 @@ void bt_label(const bt_device *d, char *out, size_t n);
  * they did, when each had its own source. */
 int bt_mark_connected_now(bt_device *list, int n);
 
+/* BT_STOPPED, BT_POWERED_OFF or BT_READY; never BT_STARTING, which costs a
+ * look through /proc: the launcher asks bt_start_running only when Bluetooth
+ * is meant to be on (bt_status_now in main.c), so off stays one access() */
 bt_state bt_status(void);
+
+/* Whether the system's Bluetooth start script (/etc/init.d/bluetooth start)
+ * is running, by the processes in `proc` ("/proc"; a check's stand-in
+ * otherwise). POSIX, so the check runs the real one. */
+bool bt_start_running(const char *proc);
 
 /* Bonded devices, read from the bond directories - no fork. */
 int bt_bonded(bt_device *out, int max);
@@ -106,6 +123,22 @@ bool bt_power(bool on);
  * stops them and powers the radio off. */
 bool bt_up(void);
 void bt_down(void);
+
+/* Tell launch.sh's reconnect loop that Bluetooth has been turned on, after
+ * bt_up: with Bluetooth off at boot the loop sleeps on a named pipe
+ * (bt_park, launch.sh), and until it runs nothing publishes a headset for the
+ * sound to go to. A line written to the pipe wakes it (ChaOS: bt_park holds
+ * the pipe open, read and write, so the open alone no longer does); no
+ * process is started. With the loop already running there is nobody on the
+ * pipe and the line is dropped. Never waits, never raises SIGPIPE. */
+void bt_loop_wake(void);
+
+/* ChaOS: Bluetooth being turned off: the headset is no longer where the sound
+ * goes, from now (/tmp/tortos_btsink removed), rather than from when the
+ * reconnect loop next looks and sees the adapter gone, up to a second later.
+ * Called before the radio goes off, so the sound is on the speaker before the
+ * headset is. */
+void bt_sink_withdraw(void);
 
 bool bt_disconnect(const char *mac);
 /* Disconnect every connected bonded device but `keep`, and return how many.

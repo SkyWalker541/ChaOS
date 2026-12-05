@@ -9,10 +9,16 @@ SRC := $(wildcard src/*.c) src/device/$(DEVICE).c
 SRC += tools/tortos-update/sha256.c
 CC ?= aarch64-linux-gnu-gcc
 
-VERSION ?= 0.0
+# TortOS's version, the Makefile's one number (not ChaOS's, which is
+# CHAOS_VERSION): About read a ChaOS version beside "TortOS" while builds
+# passed ChaOS's here (2.7.x to 2.8.0-test1)
+VERSION ?= $(shell sed -n 's/^VERSION ?= //p' Makefile)
 CHAOS_VERSION ?= $(shell cat CHAOS_VERSION 2>/dev/null || echo 0.0)
 CFLAGS := -DTORTOS_VERSION='"$(VERSION)"' -DCHAOS_VERSION='"$(CHAOS_VERSION)"' -O2 -mcpu=cortex-a53 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -std=gnu11 \
-          -I$(SYSROOT)/usr/include/SDL2 -D_GNU_SOURCE
+          -I$(SYSROOT)/usr/include/SDL2 -I$(SYSROOT)/usr/include -D_GNU_SOURCE
+# SYSROOT's own headers (ALSA, SQLite, zlib) ahead of the build machine's: the
+# compiler also searches the machine's /usr/include, which held a build
+# machine's x86 ALSA and SQLite headers and nothing on GitHub's (2026-12-01)
 # No undefined symbols allowed, in this code or in the libraries it links:
 # SYSROOT has SDL and everything SDL needs, so the link checks that TortOS uses
 # no function the system's libraries lack, and that those libraries resolve.
@@ -76,13 +82,14 @@ $(BUILD)/tortos.elf: $(SRC) $(CREDS) $(NOTES) $(wildcard src/*.h) $(BUILD)/chd.o
 
 # Muse, the audio player's engine: a second binary, not part of tortos.elf -
 # SRC above is src/*.c, which does not descend into src/muse/. Linked against
-# the FFmpeg and ALSA in SYSROOT.
-MUSE_SRC := $(wildcard src/muse/*.c)
-$(BUILD)/muse: $(MUSE_SRC) $(wildcard src/muse/*.h)
+# the FFmpeg and ALSA in SYSROOT. And the launcher's EPUB reader, with zlib:
+# a read-along book's audio is played where it sits in its EPUB (#102).
+MUSE_SRC := $(wildcard src/muse/*.c) src/epub.c
+$(BUILD)/muse: $(MUSE_SRC) $(wildcard src/muse/*.h) src/epub.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 -mcpu=cortex-a53 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -std=gnu11 \
 	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(MUSE_SRC) \
-	      -lavformat -lavcodec -lavfilter -lswresample -lavutil -lasound -lpthread
+	      -lavformat -lavcodec -lavfilter -lswresample -lavutil -lasound -lpthread -lz
 
 # The updater (tools/tortos-update/, TortOS#69): one static program, as it runs
 # after the root it was started from is gone and no library is left to load.

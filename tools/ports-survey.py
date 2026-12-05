@@ -12,7 +12,8 @@ name a line. Each --have-dir is a folder of those libraries themselves
 (the root's lib folders, ChaOS's port libraries unpacked), read for what
 they need in turn - a port's own copy of a library, on its library path
 first, can need what the Brick's doesn't (Doom Engines' libsndfile wants
-an older FLAC). For every port that may run on ChaOS (src/pmcat.c's rule)
+an older FLAC). For every port that may run on ChaOS (the rule ChaOS's own catalog
+reader, pmcat.c, used until 2.8.0, kept below)
 it reads the zip's central directory with an HTTP range request, then
 fetches only the members that look like programs or libraries, again by
 range, and reads each ELF's DT_NEEDED. A library is had if the Brick has

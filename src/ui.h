@@ -87,6 +87,10 @@ TTF_Font *ui_font_for(TTF_Font *f, const char *s);
 /* The font file for text that opens its own size (a heading-like one if
  * `head`): the theme's pixel fonts while it's on, else the menu font. */
 const char *ui_font_path(bool head);
+/* The font a book's words are read in on Lore's reading screen (#102), bigger
+ * than any role's: a page of it is read at arm's length for an hour. Opened
+ * the first time it is asked for. NULL if it cannot be. */
+TTF_Font *ui_font_reading(void);
 /* Baseline-to-baseline distance for a role, the unit menu rows are laid out in. */
 int ui_font_line(ui_font_role role);
 
@@ -239,6 +243,10 @@ SDL_Texture *ui_make_card(SDL_Renderer *r, const char *title, unsigned rgb,
 /* The same, square and square-cornered, for an album with no cover. */
 SDL_Texture *ui_make_cover(SDL_Renderer *r, const char *title, unsigned rgb,
                            int *w, int *h);
+/* A book's cover card: its author, smaller, over its title (#103). Without
+ * an author it is ui_make_cover. */
+SDL_Texture *ui_make_book_cover(SDL_Renderer *r, const char *author, const char *title,
+                                unsigned rgb, int *w, int *h);
 
 /* The same cards as surfaces, for the loader's workers (src/texload.c) to draw
  * off the main thread. Each worker draws with fonts of its own, opened after

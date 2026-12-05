@@ -48,6 +48,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 		/* ChaOS: the shelf's name is for the cards; the List says it */
 		if (r == PM_SHELF_NAME && (!u->list_view || strcmp(u->list_view, "Normal"))) continue;
 		if (!u->night_ok && r == PM_NIGHT) continue;
+		if (!u->sticks && r == PM_STICKS) continue;
 		/* ChaOS: the Wi-Fi & Bluetooth page only where there is a radio */
 		if (r == PM_NETPAGE && u->no_wifi && u->no_bt) continue;
 		/* The look rows live on the Appearance page, the shelf rows on Shelves, and ChaOS's RomM and
@@ -59,14 +60,14 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			            r == PM_SHELVES;   /* Shelves opens from Appearance */
 			bool shelf = r == PM_LISTVIEW || r == PM_SHELF_NAME || r == PM_SHELF_ORDER ||
 			             r == PM_SHELF_ARRANGE || r == PM_SHELF_FAV || r == PM_RECENT ||
-			             r == PM_SHELF_MUSE;
+			             r == PM_SHELF_MUSE || r == PM_SHELF_LORE;
 			bool roms = r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC || r == PM_GBSORT ||
 			            r == PM_DISCSETS;
 			bool net  = r == PM_WIFI || r == PM_BT;
 			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_NIGHT ||
 			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_BATTWARN ||
 			            r == PM_UPDDOT ||
-			            r == PM_SLEEP;
+			            r == PM_SLEEP || r == PM_STICKS;
 			int page = look ? 1 : roms ? 2 : net ? 3 : sys ? 4 : shelf ? 5 : 0;
 			/* Shelves first: it opens from Appearance, which is still open */
 			int want = u->shelf_page ? 5 : u->appearance ? 1 : u->rom_page ? 2
@@ -89,19 +90,22 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 		if (!u->overscan && r == SM_OVERSCAN) continue;
 		/* ChaOS: Overlay stays: one is drawn over PICO-8 too (res/pico8) */
 		if (u->native && (r == SM_DISPLAY || r == SM_BUTTONS ||
-		                  r == SM_REWIND || r == SM_BOXART))
+		                  r == SM_REWIND || r == SM_PERF || r == SM_BOXART))
+			continue;
+		if (!u->ports && r == SM_LAYOUT) continue;
+		if (u->ports && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
+		                 r == SM_OVERSCAN || r == SM_REWIND || r == SM_BOXART))
 			continue;
 		out[n++] = (sm_row)r;
 	}
 	return n;
 }
 
-int sys_menu_muse_rows(bool books, bool both, bool no_wifi, sm_muse_row *out)
+int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out)
 {
 	int n = 0;
 
 	out[n++] = SMM_COUNT;
-	if (both) out[n++] = SMM_SHOW;
 	out[n++] = SMM_SORT;
 	out[n++] = SMM_LOCK;
 	if (!books && !no_wifi) out[n++] = SMM_ART;
@@ -122,26 +126,20 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * nothing else - not even the enum's order, since Core sits between
 		 * them and it has none. See SM_FAV_ROWS. */
 		if (u->fav) {
-			out[0] = (menu_row){ "Games",   b->a,                      false };
+			out[0] = (menu_row){ "Games",   b->a,                      false, .id = MENU_ID(SM_GAMES) };
 			out[1] = (menu_row){ "Sort By", u->sort ? u->sort : "Name", true, .cycles = true,
-			                     .hint = "The order of the games on this shelf" };
+			                     .hint = "The order of the games on this shelf", .id = MENU_ID(SM_SORT) };
 			return SM_FAV_ROWS;
 		}
 		if (u->muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int k, n = sys_menu_muse_rows(u->muse_books, u->muse_both,
-			                              u->no_wifi, ids);
+			int k, n = sys_menu_muse_rows(u->muse_books, u->no_wifi, ids);
 
 			for (k = 0; k < n; k++)
 				switch (ids[k]) {
 				case SMM_COUNT:
 					out[k] = (menu_row){ u->muse_books ? "Books" : "Albums",
 					                     b->a, false };
-					break;
-				case SMM_SHOW:
-					out[k] = (menu_row){ "Show",
-					                     u->muse_books ? "Audiobooks" : "Music", true,
-					                     .cycles = true, .hint = "Music or audiobooks" };
 					break;
 				case SMM_SORT:
 					out[k] = (menu_row){ "Sort By", u->sort ? u->sort
@@ -163,6 +161,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					                     .hint = "Look for music and books added to the card" };
 					break;
 				}
+			/* each row's id is what it is (sm_muse_row): the key handler
+			 * reads it rather than counting rows */
+			for (k = 0; k < n; k++) out[k].id = MENU_ID(ids[k]);
 			return n;
 		}
 		menu_row full[SM_ROWS];
@@ -195,6 +196,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * other thing about how a game is played here. */
 		full[SM_BUTTONS] = (menu_row){ "Controls", NULL, true, true };
 		full[SM_REWIND]  = (menu_row){ "Rewind", u->rewind ? "On" : "Off", true };
+		full[SM_PERF]    = (menu_row){ "Performance", u->perf ? u->perf : "Auto", true };
+		full[SM_LAYOUT]  = (menu_row){ "Controls Layout", u->layout ? u->layout : "Xbox", true };
 		/* Just this system. Needs the network like its counterpart in the
 		 * TortOS menu, and says so rather than opening a screen that can only
 		 * report the same thing. */
@@ -212,14 +215,20 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		full[SM_SHADER].hint  = "A screen effect, like a CRT's or a Game Boy's LCD";
 		full[SM_OVERLAY].hint = "A frame drawn around the picture";
 		full[SM_OVERSCAN].hint = "Trim the edges an old TV hid";
-		full[SM_BUTTONS].hint = "What each button does in this console's games";
+		full[SM_BUTTONS].hint = u->ports ? "What ChaOS's buttons do in a port"
+		                                 : "What each button does in this console's games";
 		full[SM_REWIND].hint  = "Hold F1 to rewind. Costs a little speed";
+		full[SM_LAYOUT].hint  = "Xbox: by position. Nintendo: A is A";
+		full[SM_PERF].hint    = u->ports ? "CPU speed for ports. X on one sets its own"
+		                                 : "CPU speed for these games. X on one sets its own";
 		full[SM_BOXART].hint  = "Download box art for this console's games";
 		full[SM_RESCAN].hint  = "Look for games added to the card";
 		/* ChaOS: what left and right do (menu.h): go round the choices, or
 		 * flip a switch */
 		full[SM_SORT].cycles = full[SM_DISPLAY].cycles = full[SM_OVERLAY].cycles = true;
 		full[SM_OVERSCAN].cycles = true;
+		full[SM_PERF].cycles = true;
+		full[SM_LAYOUT].cycles = true;
 		/* no overlay fits this Display Mode (Stretch, say): nothing to
 		 * choose, and the row says so by being dim */
 		if (u->no_overlays) full[SM_OVERLAY].live = full[SM_OVERLAY].cycles = false;
@@ -231,7 +240,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 			sm_row ids[SM_ROWS];
 			int k, n = sys_menu_system_rows(u, ids);
 
-			for (k = 0; k < n; k++) out[k] = full[ids[k]];
+			for (k = 0; k < n; k++) { out[k] = full[ids[k]]; out[k].id = MENU_ID(ids[k]); }
 			return n;
 		}
 	}
@@ -264,8 +273,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	                              u->update_dot ? u->update_dot : "On", true };
 	full[PM_SHOWCLOCK].toggle = full[PM_UPDDOT].toggle = true;
 	full[PM_SHOWBATT].cycles = true;
+	/* ChaOS: "off" when it is, rather than "not connected", which read as
+	 * on and looking (2026-11-27) */
 	full[PM_BT]           = (menu_row){ "Bluetooth",
-	                                   u->bt_name ? u->bt_name : "not connected",
+	                                   u->bt_off ? (u->bt_starting ? "starting" : "off")
+	                                   : u->bt_name ? u->bt_name : "not connected",
 	                                   true  };
 	/* Where the system's sound goes - not Diatom's, which is why the label says
 	 * neither "game" nor "emulator": the audiobook and music player will read
@@ -305,6 +317,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * is chosen here on both. */
 	full[PM_CLOCK]        = (menu_row){ "Date & Time", u->clock,  true  };
 	full[PM_SLEEP]        = (menu_row){ "Auto Off",  b->c,      true  };
+	full[PM_STICKS]       = (menu_row){ "Calibrate Sticks", NULL, true, true };
 	/* Both change how the shelf looks and nothing about what is on it. They
 	 * are what is left of that group: Text Size stood here until the band it
 	 * offered turned out to be too narrow to matter - src/ui.c. */
@@ -321,7 +334,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_FAV]    = (menu_row){ "Show Favorites", u->fav_shelf, true };
 	full[PM_RECENT]       = (menu_row){ "Show Recently Played", u->recent, true };
 	full[PM_SHELF_MUSE]   = (menu_row){ "Show Muse", u->muse_shelf, true };
-	full[PM_SHELF_FAV].toggle = full[PM_RECENT].toggle = full[PM_SHELF_MUSE].toggle = true;
+	full[PM_SHELF_LORE]   = (menu_row){ "Show Lore", u->lore_shelf, true };
+	full[PM_SHELF_FAV].toggle = full[PM_RECENT].toggle = full[PM_SHELF_MUSE].toggle =
+		full[PM_SHELF_LORE].toggle = true;
 	/* ChaOS: the consoles' order on the systems row */
 	full[PM_SHELF_ORDER]  = (menu_row){ "Shelf Order", u->shelf_order ? u->shelf_order : "Release Date", true };
 	full[PM_SHELF_ORDER].cycles = true;
@@ -359,7 +374,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_ROMM]         = (menu_row){ "RomM", u->romm ? u->romm : "sign in", true };
 	full[PM_HOMEBREW]     = (menu_row){ "Get Homebrew", NULL, true };
 	full[PM_SYNC]         = (menu_row){ "Syncthing", u->sync ? u->sync : "Off", true };
-	full[PM_GBSORT]       = (menu_row){ "Sort Game Boy Games", NULL, true };
+	full[PM_GBSORT]       = (menu_row){ "Mono and Color Games", NULL, true };
 	full[PM_DISCSETS]     = (menu_row){ "Multi-Disc Games", NULL, true };
 	full[PM_UPDATE]       = (menu_row){ "Updates", u->update, true };
 	/* ChaOS: a dot while one waits, unless the player turned it off */
@@ -384,6 +399,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_BATTWARN].hint     = "When the low battery dot shows, and in games";
 	full[PM_UPDDOT].hint       = "A dot on Updates when a new ChaOS is out";
 	full[PM_SLEEP].hint        = "Power off after this long with no buttons pressed";
+	full[PM_STICKS].hint       = "Their middles, their ends, which way is up";
 	full[PM_APPEARANCE].hint   = "Theme, layout, menu color and the shelves";
 	full[PM_SHELVES].hint      = "Which shelves show, their order and their games";
 	full[PM_THEME].hint        = "The look of the cards on the shelf";
@@ -394,6 +410,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_FAV].hint    = "Favorites on the systems row. Y still marks games";
 	full[PM_RECENT].hint       = "Your last 12 games, as a shelf on the systems row";
 	full[PM_SHELF_MUSE].hint   = "Muse on the systems row. SELECT always opens it";
+	full[PM_SHELF_LORE].hint   = "Lore on the systems row. START always opens it";
 	full[PM_SHELF_ORDER].hint  = "By release date, by name, by maker, or your own";
 	full[PM_SHELF_ARRANGE].hint = "Move the consoles into your own order";
 	full[PM_SHELF_NAME].hint   = "The console's name, briefly, on changing shelf";
@@ -402,10 +419,10 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SS].hint           = "Sign in for more box art and game info";
 	full[PM_PORTS].hint        = "Add the Ports shelf: PC games rebuilt for handhelds";
 	full[PM_ROMMGMT].hint      = "RomM, itch.io, Syncthing, and tidying games";
-	full[PM_ROMM].hint         = "Your own RomM server: download games, sync saves, get BIOS";
+	full[PM_ROMM].hint         = "Your RomM server: games, saves and BIOS";
 	full[PM_HOMEBREW].hint     = "Games from itch.io: free, and ones you bought";
 	full[PM_SYNC].hint         = "Saves, games and BIOS on all your devices";
-	full[PM_GBSORT].hint       = "Each into Game Boy or Color, by its cartridge";
+	full[PM_GBSORT].hint       = "Game Boy and Neo Geo Pocket, by cartridge";
 	full[PM_DISCSETS].hint     = "Combine games split across discs";
 	full[PM_UPDATE].hint       = "Check for a newer ChaOS and install it";
 	full[PM_CONTROLS].hint     = "What every button does";
@@ -428,7 +445,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		pm_row ids[PM_ROWS];
 		int k, n = sys_menu_tortos_rows(u, ids);
 
-		for (k = 0; k < n; k++) out[k] = full[ids[k]];
+		for (k = 0; k < n; k++) { out[k] = full[ids[k]]; out[k].id = MENU_ID(ids[k]); }
 		return n;
 	}
 }

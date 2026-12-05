@@ -9,7 +9,7 @@
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
-        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-pmcat check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox
+        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
 
 all: check
 
@@ -17,12 +17,12 @@ all: check
 # had to be remembered by name, which is a suite in the same sense that a list
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
-CHECKS = check-cheevos check-hare check-httpd check-idle check-rahash \
+CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-ss \
-         check-muselib check-musequeue check-museart check-controls check-logpack \
+         check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-pmcat check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-menu-keys
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-stslot
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -44,8 +44,10 @@ check-asan:
 	@$(MAKE) --no-print-directory check CC="$(CC) $(SANITIZE)"
 
 # One version number: plastron reads it from here for the card and the About
-# page (its package/tortos/tortos.mk).
-VERSION ?= 2.2.0
+# page (its package/tortos/tortos.mk). ChaOS: the TortOS release ChaOS's code
+# has taken in, which About shows as "Built on TortOS"; ChaOS's own version
+# is CHAOS_VERSION. 2.2.1, upstream's newest (2026-11-26).
+VERSION ?= 2.3.0
 
 # The ScreenScraper developer pair, from .screenscraper.env in this directory
 # (gitignored, never committed). A value already in the environment wins, and
@@ -88,12 +90,12 @@ check-hare: build-native/hare-check
 	@./build-native/hare-check
 
 build-native/hare-check: tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-                         src/release.c src/rajson.c src/net.c src/atomic.c FORCE
+                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -DTORTOS_VERSION='"check"' -DUPDATE_IMAGE_PREFIX='"TortOS"' \
 	      -o $@ tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-	      src/release.c src/rajson.c src/net.c src/atomic.c
+	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c -lz
 
 # Hare's transport, driven by a real client over a real socket. An HTTP parser
 # is where "looks right" and "is right" part company: every browser sends the
@@ -119,6 +121,11 @@ check-xfer: build-native/xfer-check
 #
 # It links the pure halves of the screens and NOT SDL. If it ever needs SDL to
 # link, the menu design has failed - reopen it rather than adding the flag.
+# A menu's key handler acts on what a row is (menu_row.id), never on where it
+# is: the regression of 0.10.2, 2.7.0 and 2026-11-25 (tools/menu-lint.py)
+check-menu-lint:
+	@python3 tools/menu-lint.py src/*.c
+
 check-menus: build-native/menu-check
 	@./build-native/menu-check
 
@@ -151,6 +158,18 @@ build-native/pixfont-check: tools/pixfont-check.c src/pixfont.c src/pixfont.h FO
 # Direction, built and keyed by the launcher itself: a key must land on the
 # row drawn (2.7.0's Shelves page didn't). Needs the native build; an empty
 # card in a scratch folder.
+# Every menu hint written in the source fits the widest panel, in the menu
+# font and in Pixel Burst's: a wider one slides instead of being read. Nothing
+# measured hints; the Controls Layout hint overflowed in 2.8.0-test3 and was
+# found by eye (tools/menu-hints.py, the launcher's --fit-hints).
+check-menu-hints: native
+	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/card $$t/ud && cp config/systems.cfg $$t/root/ && \
+	python3 tools/menu-hints.py src/*.c > $$t/hints && \
+	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
+	TORTOS_SHARED=$$t/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
+	./build-native/tortos --shot $$t/x.png --fit-hints $$t/hints 2>/dev/null > $$t/out; r=$$?; \
+	cat $$t/out; rm -rf $$t; if [ $$r -ne 0 ]; then echo "menu hints: FAILED" >&2; exit 1; fi
+
 check-menu-keys: native
 	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/card $$t/ud && cp config/systems.cfg $$t/root/ && \
 	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
@@ -158,6 +177,33 @@ check-menu-keys: native
 	./build-native/tortos --shot $$t/x.png --menu-ids 2>/dev/null > $$t/out; r=$$?; \
 	grep -c "ok " $$t/out | sed 's/^/menu keys: pages checked: /'; grep FAIL $$t/out; rm -rf $$t; \
 	if [ $$r -ne 0 ]; then echo "menu keys: FAILED" >&2; exit 1; fi; echo "ok: every key lands on its row"
+
+# Show Lore and Show Muse, each pressed as the menu presses a row, moving
+# its own card on the systems row and nothing else (shelf_switch_check in
+# src/main.c), on a card with music and books.
+check-shelf-switch: native
+	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/ud "$$t/card/Music/An Artist/An Album" \
+		"$$t/card/Audiobooks/An Author/A Book" && cp config/systems.cfg $$t/root/ && \
+	for i in 01 02; do : > "$$t/card/Music/An Artist/An Album/$$i Song.mp3"; \
+		: > "$$t/card/Audiobooks/An Author/A Book/A Book $$i.mp3"; done && \
+	grep '^sys|' config/systems.cfg | while IFS='|' read -r _ _ dir _ _ _ _ ext; do \
+		mkdir -p "$$t/roms/$$dir" && : > "$$t/roms/$$dir/Game.$${ext%%,*}"; done && \
+	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
+	TORTOS_SHARED=$$t/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
+	./build-native/tortos --shot $$t/x.png --shelf-switch-check 2>/dev/null > $$t/out; r=$$?; \
+	grep FAIL $$t/out; rm -rf $$t; \
+	if [ $$r -ne 0 ]; then echo "shelf switches: FAILED" >&2; exit 1; fi; echo "ok: Show Lore and Show Muse each move their own card"
+
+# Each console's Display Mode before a choice (TV consoles Aspect, handhelds
+# Integer, since 2026-11-25), and a choice kept or forgotten as it should be.
+check-display: native
+	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/card $$t/ud && cp config/systems.cfg $$t/root/ && \
+	grep '^sys|' config/systems.cfg | while IFS='|' read -r _ _ dir _ _ _ _ ext; do \
+		mkdir -p "$$t/roms/$$dir" && : > "$$t/roms/$$dir/Game.$${ext%%,*}"; done && \
+	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
+	TORTOS_SHARED=$$t/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
+	./build-native/tortos --shot $$t/x.png --display-check 2>/dev/null; r=$$?; rm -rf $$t; \
+	if [ $$r -ne 0 ]; then echo "display modes: FAILED" >&2; exit 1; fi
 
 check-shots: build-native/shots-check
 	@./build-native/shots-check
@@ -187,6 +233,11 @@ build-native/update-check: tools/update-check.c src/update.c src/update.h src/ne
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/update-check.c src/update.c src/net.c
+
+# ChaOS: every Pre-Release carries Pro Detect and the Brick Pro's boot files
+# (the maintainer's rule, 2026-11-25): tools/pro-detect-check.sh says why.
+check-pro-detect: FORCE
+	@sh tools/pro-detect-check.sh .
 
 check-controls: build-native/controls-check
 	@./build-native/controls-check
@@ -294,7 +345,7 @@ check-chaos-names: FORCE
 	      src/net.c src/atomic.c
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' -Isrc \
 	      -o $(CHAOS_NAMES)/hare-check $(CHAOS_NAMES)/hare-check.c src/hare.c src/httpd.c src/xfer.c \
-	      src/muselib.c src/release.c src/rajson.c src/net.c src/atomic.c
+	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c -lz
 	@./$(CHAOS_NAMES)/release-check
 	@./$(CHAOS_NAMES)/hare-check
 
@@ -355,16 +406,6 @@ build-native/ports-check: tools/ports-check.c src/ports.c src/ports.h src/librar
 	      -DCHAOS_VERSION='"check"' -Isrc -o $@ tools/ports-check.c src/ports.c src/library.c src/pico8.c \
 	      src/net.c src/urlenc.c
 
-# ChaOS: PortMaster's catalog (src/pmcat.h): a small one of its own, and
-# PMCAT_JSON=/path/to/ports.json for the real one
-check-pmcat: build-native/pmcat-check
-	@./build-native/pmcat-check $(PMCAT_JSON)
-
-build-native/pmcat-check: tools/pmcat-check.c src/pmcat.c src/pmcat.h src/rajson.c FORCE
-	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/pmcat-check.c \
-	      src/pmcat.c src/rajson.c
-
 # ChaOS: what a port's programs need that the device hasn't (src/libpack.h)
 check-libpack: build-native/libpack-check
 	@LIBPACK_PORT=$(LIBPACK_PORT) LIBPACK_HAVE=$(LIBPACK_HAVE) ./build-native/libpack-check
@@ -406,6 +447,13 @@ check-gamecore: build-native/7z.o
 	@mkdir -p build-native
 	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -Isrc -o build-native/gamecore-check tools/gamecore-check.c src/gamecore.c build-native/7z.o -lz
 	@./build-native/gamecore-check
+
+# systems.cfg into the shelf's slots: 30 named, the added shelves a slot each
+# beyond (tools/config-check.c says what broke)
+check-config:
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -o build-native/config-check tools/config-check.c src/config.c
+	@./build-native/config-check
 
 check-pico8:
 	@mkdir -p build-native
@@ -591,18 +639,104 @@ build-native/bt-check: tools/bt-check.c src/bt.c src/bt.h src/bt_menu.c src/bt_m
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/bt-check.c src/bt.c src/bt_menu.c
 
+# Muse taking the Bluetooth headset back from Diatom, through src/muse/muse.c
+# itself with a fake sound device: 2.8.0-test6 put Muse on the speaker every
+# time it came back from a game or a port (tools/musesink-check.c).
+check-musesink: build-native/musesink-check
+	@./build-native/musesink-check
+
+build-native/musesink-check: tools/musesink-check.c src/muse/muse.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
+	      -D_GNU_SOURCE -O1 -g -c -o build-native/musesink-muse.o src/muse/muse.c \
+	      -Dmain=muse_main '-DSOCK_PATH=muse_sock_path' \
+	      -include tools/musesink-check.h
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/musesink-check.c \
+	      build-native/musesink-muse.o -lpthread
+
+# The launcher's side of Muse (src/musec.c) against a stand-in Muse: a
+# pause for a port waits for LETGO, and a track ending in that wait starts
+# no next one until after the port (tools/musec-check.c; found in review).
+check-musec: build-native/musec-check
+	@./build-native/musec-check /tmp/musec-check-$$$$.sock
+
+build-native/musec-check: tools/musec-check.c src/musec.c src/musec.h src/muselib.c src/epub.c src/musequeue.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
+	      $$(pkg-config --cflags sdl2) '-DMUSE_SOCK=getenv("MUSEC_SOCK")' \
+	      -o $@ tools/musec-check.c src/musec.c src/muselib.c src/epub.c src/musequeue.c -lpthread -lz
+
+# Muse's decoder, src/muse/dec.c itself, through FFmpeg 6.1.1 (the Brick's;
+# Ubuntu 24.04's here and in CI): a song at its own level, no peak clipped,
+# its length and position kept. Until 2.8.3 Muse played 2 dB under games,
+# ports and PICO-8 (tools/musedec-check.c).
+check-musedec: build-native/musedec-check
+	@d=$$(mktemp -d) && ./build-native/musedec-check "$$d"; r=$$?; rm -rf "$$d"; exit $$r
+
+build-native/musedec-check: tools/musedec-check.c src/muse/dec.c src/muse/dec.h src/epub.c src/epub.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
+	      -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags libavformat libavcodec libavfilter libavutil) \
+	      -o $@ tools/musedec-check.c src/muse/dec.c src/epub.c \
+	      $$(pkg-config --libs libavformat libavcodec libavfilter libswresample libavutil) -lz -lm
+
 # Muse's view of the Music folder: the two shapes it reads, the litter a Mac
 # leaves beside every track, and where an album's cover is kept.
+check-tags: build-native/tags-check
+	@./build-native/tags-check
+
+build-native/tags-check: tools/tags-check.c src/tags.c src/tags.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/tags-check.c src/tags.c
+
+# Lore's read-along books (#102): an EPUB 3's chapters, its overlays' timings
+# and its words, from books built here. EPUB=path also reads a real one.
+check-epub: build-native/epub-check
+	@./build-native/epub-check $(EPUB)
+
+build-native/epub-check: tools/epub-check.c src/epub.c src/epub.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/epub-check.c src/epub.c -lz
+
+# Lore's reading pages (#102): a chapter's words broken into lines and pages
+check-readpage: build-native/readpage-check
+	@./build-native/readpage-check
+
+build-native/readpage-check: tools/readpage-check.c src/readpage.c src/readpage.h src/epub.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/readpage-check.c src/readpage.c
+
 check-muselib: build-native/muselib-check
 	@./build-native/muselib-check
 
-build-native/muselib-check: tools/muselib-check.c src/muselib.c src/muselib.h FORCE
+build-native/muselib-check: tools/muselib-check.c src/muselib.c src/muselib.h src/tags.h src/epub.c src/epub.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/muselib-check.c src/muselib.c
+	      -o $@ tools/muselib-check.c src/muselib.c src/epub.c -lz
 
 # The logs pack: names and Bluetooth addresses masked, and a whole pack
 # unpacked with the same tar and read back.
+# ChaOS: About ChaOS > Logging's groups, with every kind of line the launcher
+# writes sorted into one (tools/logcat-check.c)
+# ChaOS: Logging > Performance's readings, on this machine's /proc
+check-perf: FORCE
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -D_GNU_SOURCE -o build-native/perf-check tools/perf-check.c src/perf.c
+	@./build-native/perf-check
+
+# ChaOS: art for ports PortMaster's own app installed (main.c pm_gui_art)
+check-pm-gui-art: native
+	@sh tools/pm-gui-art-check.sh
+
+check-logcat: FORCE
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -o build-native/logcat-check tools/logcat-check.c src/logcat.c
+	@grep -ohE 'fprintf\(stderr, "[a-zA-Z0-9 _-]+:' src/*.c src/device/*.c | sed -E 's/.*"//; s/:$$//' | sort -u | \
+		./build-native/logcat-check
+
 check-logpack: build-native/logpack-check
 	@./build-native/logpack-check
 
@@ -641,3 +775,74 @@ checkmark:
 
 clean:
 	rm -rf build build-native out
+
+# ChaOS: Bluetooth's reconnect loop as the card has it (the script says why)
+check-btloop: FORCE
+	@sh tools/btloop-check.sh $(CURDIR)/build-native/btloop
+	@# and in the card's shell, busybox ash, where there is one (checks.yml installs it)
+	@if command -v busybox > /dev/null; then SH="busybox sh" sh tools/btloop-check.sh $(CURDIR)/build-native/btloop-ash; \
+	 else echo "btloop-check: no busybox here, run in sh only"; fi
+
+check-datapart: FORCE
+	@sh tools/datapart-check.sh $(CURDIR)/build-native/datapart
+
+# ChaOS: ports' sound through the Brick's own ALSA, OpenAL and SDL, under
+# qemu-user, and what a port's default device really is (the script says why)
+check-portaudio: FORCE
+	@sh tools/portaudio-check.sh $(CURDIR)/build-native/portaudio
+
+# ChaOS: the ports' ALSA helper, preloaded before a stand-in ALSA
+check-alsafix: build-native/alsafix-check
+	@LD_PRELOAD=$(CURDIR)/build-native/chaos-alsafix.so LD_LIBRARY_PATH=$(CURDIR)/build-native ./build-native/alsafix-check
+	@LD_PRELOAD=$(CURDIR)/build-native/chaos-alsafix.so LD_LIBRARY_PATH=$(CURDIR)/build-native/fakealsa ./build-native/alsafix-dlopen-check
+
+build-native/alsafix-check: tools/alsafix-check.c tools/alsafix/chaos-alsafix.c FORCE
+# The compiler alone, never the sanitizers check-asan adds: a preloaded
+# library ahead of their runtime stops the program before it starts
+	@mkdir -p build-native
+	$(firstword $(CC)) -std=gnu11 -Wall -Wextra -O1 -shared -fPIC -DFAKE_ALSA -o build-native/libfakealsa.so tools/alsafix-check.c
+	$(firstword $(CC)) -std=gnu11 -Wall -Wextra -O1 -shared -fPIC -o build-native/chaos-alsafix.so tools/alsafix/chaos-alsafix.c -ldl
+	$(firstword $(CC)) -std=gnu11 -Wall -Wextra -O1 -o $@ tools/alsafix-check.c -Lbuild-native -lfakealsa
+	@mkdir -p build-native/fakealsa
+	$(firstword $(CC)) -std=gnu11 -Wall -Wextra -O1 -shared -fPIC -DFAKE_ALSA -Wl,-soname,libasound.so.2 -o build-native/fakealsa/libasound.so.2 tools/alsafix-check.c
+	$(firstword $(CC)) -std=gnu11 -Wall -Wextra -O1 -DDLOPEN_CHECK -o build-native/alsafix-dlopen-check tools/alsafix-check.c -ldl
+
+# ChaOS: Performance's modes (src/cpumode.h)
+check-cpumode: build-native/cpumode-check
+	@./build-native/cpumode-check
+
+build-native/cpumode-check: tools/cpumode-check.c src/cpumode.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/cpumode-check.c
+
+# ChaOS: the Brick Pro's sticks for ports (src/portsticks.h)
+check-portsticks: build-native/portsticks-check
+	@./build-native/portsticks-check
+
+build-native/portsticks-check: tools/portsticks-check.c src/portsticks.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/portsticks-check.c
+
+# ChaOS: power off's logo in every framebuffer page (src/fbhold.h)
+check-fbhold: build-native/fbhold-check
+	@./build-native/fbhold-check
+
+build-native/fbhold-check: tools/fbhold-check.c src/fbhold.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/fbhold-check.c
+
+# ChaOS: what old releases left on a card, removed once per version (src/cleanup.h)
+# ChaOS: the state chords' slots and Undo Save (src/stslot.c)
+check-stslot: build-native/stslot-check
+	@./build-native/stslot-check
+
+build-native/stslot-check: tools/stslot-check.c src/stslot.c src/stslot.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/stslot-check.c src/stslot.c
+
+check-cleanup: build-native/cleanup-check
+	@./build-native/cleanup-check
+
+build-native/cleanup-check: tools/cleanup-check.c src/cleanup.c src/cleanup.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/cleanup-check.c src/cleanup.c

@@ -31,6 +31,7 @@
 
 #include "../src/hare.h"
 #include "../src/xfer.h"
+#include "../src/fits.h"
 
 static int failures;
 
@@ -856,8 +857,8 @@ int main(void)
 		int i, last = 0;
 
 		/* A PIN that is definitely not the right one. */
-		snprintf(wrong, sizeof wrong, "%04d",
-		         (atoi(pin) + 1) % 10000);
+		cut_ok(snprintf(wrong, sizeof wrong, "%04d",          /* 0 to 9999: fits */
+		                (atoi(pin) + 1) % 10000));
 		for (i = 0; i < 6; i++)
 			last = req("POST", "/api/auth", NULL, wrong, 4, NULL, 0);
 		CHECK(last == 429, "after six wrong PINs the answer was %d, wanted 429",

@@ -64,7 +64,7 @@ static inline int gm_save_slot(const bool *have)
 	return GM_SLOTS;
 }
 
-#define GI_MAX 7          /* four facts at most, one action, ChaOS's favorite note */
+#define GI_MAX 9          /* four facts at most, one action, ChaOS's Performance, its favorite note (a rule and a line) */
 
 /* The genre line, from the scrape. Sized from the card rather than guessed:
  * measured 2026-09-17 over 1,704 rows, the whole comma-separated value has a
@@ -86,6 +86,11 @@ typedef struct {
 	bool  has_cheevos;     /* there is a set to open, not just a count to read */
 	bool  has_art;         /* chooses the action's label; no longer a row */
 	bool  is_fav;          /* ChaOS: which way the footer says Y goes */
+	/* ChaOS: its Performance (cpumode.h) - its own, or "Default" for its
+	 * console's - empty for no row (PICO-8, PortMaster's card) */
+	char  perf[16];
+	/* ChaOS: a port's Controls Layout (padlayout.h), empty for no row */
+	char  layout[16];
 	/* Whether this game has a row in the card's games table at all, and
 	 * whether that row carries a synopsis. Two flags rather than one, because
 	 * they answer different questions: a game nobody has scraped shows neither
@@ -102,8 +107,16 @@ int gi_rows(menu_row *out, const game_info *gi, bool net);
 /* ---------- the in-game menu ---------------------------------------------- */
 
 typedef enum {
-	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
-	GM_BUTTONS, GM_CHEATS,
+	GM_CONTINUE, GM_SAVE, GM_LOAD,
+	/* ChaOS: shown only when there is something to undo this game, by the
+	 * state chords or the rows above (main.c leaves them out otherwise) */
+	GM_UNDO_LOAD, GM_UNDO_SAVE,
+	GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
+	GM_BUTTONS,
+	/* ChaOS: on a device with sticks (the Brick Pro), the left one as the
+	 * d-pad too, for the console */
+	GM_STICK,
+	GM_CHEATS,
 	GM_CHEEVOS, GM_RESET,
 	GM_QUIT,
 	GM_ROWS
@@ -138,12 +151,23 @@ typedef struct {
 	/* ChaOS: the disc that is in, "Disc 1 loaded", for a game on more than one; the
 	 * caller leaves the row out for the rest */
 	const char *disc;
+	const char *stick;    /* ChaOS: Left Stick as D-Pad, "On" or "Off" */
+	/* ChaOS: the current state slot, 1..GM_SLOTS, shown on Save and Load
+	 * (the slot MENU+R1 and MENU+L1 use); 0 shows none */
+	int         slot;
 } gm_ui;
 
 /* Where the Cheevos row's text lives; the caller owns it, because a row holds
  * a pointer rather than a copy. */
-typedef struct { char cheevos[24]; char shots[16]; char cheats[16]; } gm_bufs;
+typedef struct { char cheevos[24]; char shots[16]; char cheats[16]; char slot[16]; } gm_bufs;
 
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b);
+
+/* ChaOS: gm_rows' rows with those `hide` (indexed by gm_row) left out, in
+ * place; returns how many are left. Rows past GM_ROWS (the rule and the
+ * note) always stay. Each kept row carries its gm_row as its id, so the menu
+ * acts on what a row is, never where it landed. The one way rows are left
+ * out, for the menu and its screenshots alike. */
+int gm_drop_hidden(menu_row *rows, int n, const bool *hide);
 
 #endif

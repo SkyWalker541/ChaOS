@@ -6,6 +6,7 @@
 #include "itch.h"
 #include "artscrape.h"
 #include "net.h"
+#include "fits.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -478,7 +479,9 @@ itch_game *itch_index_load(const char *path, int *count, time_t *when, bool *who
 			if (!(ng = realloc(g, (size_t)cap * sizeof *g))) break;
 			g = ng;
 		}
-		snprintf(g[n].title, sizeof g[n].title, "%s", line);
+		/* shown, and the download's file name (hb_file_name), which a cut
+		 * title names as before: neither needs the whole of it */
+		cut_ok(snprintf(g[n].title, sizeof g[n].title, "%s", line));
 		snprintf(g[n].link, sizeof g[n].link, "%s", t1 + 1);
 		snprintf(g[n].image, sizeof g[n].image, "%s", t2 + 1);
 		snprintf(g[n].price, sizeof g[n].price, "%s", t3 ? t3 : "");

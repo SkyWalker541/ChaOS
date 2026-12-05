@@ -28,10 +28,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config \
-            libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsqlite3-dev zlib1g-dev
+            libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsqlite3-dev zlib1g-dev \
+            gcc-aarch64-linux-gnu qemu-user busybox \
+            libavformat-dev libavcodec-dev libavfilter-dev libswresample-dev libavutil-dev
+          # gcc-aarch64-linux-gnu and qemu-user: check-portaudio runs the
+          # Brick's own ALSA, OpenAL and SDL, as arm64. FFmpeg: 24.04's is
+          # 6.1.1, the Brick's, for check-musedec
 
       - name: make check
-        run: make check
+        run: |
+          # pipefail: without it the step's status was tee's, always 0, and
+          # a failed check went green (d8c47e0 to here; found in review)
+          set -o pipefail
+          make check 2>&1 | tee check.log
+          # No compiler warnings: 2.8.0 had 79, each a place nobody had
+          # looked (src/fits.h). A new one fails here, not months later.
+          if grep -n 'warning:' check.log; then echo "compiler warnings: fix them" >&2; exit 1; fi
 
       - name: The committed launcher is this version's
         run: |

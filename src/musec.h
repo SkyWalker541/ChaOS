@@ -49,6 +49,12 @@ void musec_poll(void);
 void musec_play(const char *const *paths, int n, int start, double at, bool book,
                 double speed, const char *artist, const char *album);
 
+/* The same queue, opened paused at `at` instead of played: the daemon says
+ * what the track is and where, and nothing is heard, nor any headset taken,
+ * until musec_toggle resumes it. Music's place after power-on (#92). */
+void musec_cue(const char *const *paths, int n, int start, double at, bool book,
+               double speed, const char *artist, const char *album);
+
 /* Whether the queue is a book. */
 bool musec_is_book(void);
 
@@ -72,6 +78,14 @@ int         musec_chapter_now(void);
 bool musec_take_ran_out(void);
 
 void musec_toggle(void);       /* pause or resume */
+/* Pauses what plays and waits, `max_ms` at most, for Muse to say it has let
+ * go of the sound device (LETGO). On a Bluetooth headset Muse fades out and
+ * ends on silence first, about a third of a second: a port, PICO-8 or a
+ * power-off waits for it, so the headset is free and the song isn't cut
+ * off mid-note (2.8.3). Nothing when nothing plays. While it waits, a
+ * track's END starts no next track (musec_toggle plays it on resume) and
+ * the headset's buttons are not read. */
+void musec_pause_let_go(unsigned max_ms);
 /* The next and previous track - or, in a book whose file has chapters, the
  * next chapter and the start of this one (or the one before, within three
  * seconds of its start), falling back to the files at either end. */
@@ -89,6 +103,9 @@ const char *musec_path(void);
 /* Playing right now, for Auto Off: music is somebody using the device with
  * nobody touching it, the same as the charger. */
 bool musec_playing(void);
+/* What every track in the queue starts with when they're one folder's (0
+ * otherwise), for naming one as its row does: ml_track_name_in */
+size_t musec_shared(void);
 
 /* Playing, or asked to and not yet answered. What decides who holds a
  * Bluetooth headset, which has to be true from the moment a PLAY is sent:

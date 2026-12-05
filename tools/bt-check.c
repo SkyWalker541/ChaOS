@@ -21,6 +21,8 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 static int fails;
 static void ck(int cond, const char *what)
@@ -235,6 +237,59 @@ static void rows_are_shaped_like_the_others(void)
 	ck(!strcmp(r[0].value, "off"), "the toggle says off");
 	ck(!strcmp(bt_menu_footer(&u), "A: turn on"),
 	   "and the footer says how to fix it");
+
+	/* The stack not running (off at boot) said "no adapter", with the switch
+	 * drawn dead and the footer pointing at the next boot - on devices that
+	 * all have the radio, where A starts it at once (2026-11-27) */
+	u.state = BT_STOPPED;
+	n = bt_menu_build(&u, r, 16, 7);
+	ck(!strcmp(r[0].value, "off") && r[0].toggle && r[0].live,
+	   "stopped is off, a live switch, not \"no adapter\"");
+	ck(!strcmp(bt_menu_footer(&u), "A: turn on"), "and A turns it on now");
+
+	/* Coming up at boot read "off", and A then ran a second start beside
+	 * the first (ChaOS 2.8.1) */
+	u.state = BT_STARTING;
+	n = bt_menu_build(&u, r, 16, 7);
+	ck(!strcmp(r[0].value, "starting") && !r[0].toggle && !r[0].live,
+	   "starting says so, with no switch to press");
+	ck(!strcmp(bt_menu_footer(&u), "Starting..."), "and the footer offers no A");
+	u.state = BT_STOPPED;
+}
+
+/* Starting is the system's start script running: found by its cmdline in a
+ * /proc built here, as the real one has it ("/bin/sh", the script, "start") */
+static void put_proc(const char *root, const char *pid, const char *cmd, size_t n)
+{
+	char p[256];
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/%s", root, pid);
+	mkdir(p, 0755);
+	snprintf(p, sizeof p, "%s/%s/cmdline", root, pid);
+	if ((f = fopen(p, "w"))) { fwrite(cmd, 1, n, f); fclose(f); }
+}
+
+#define PROC(pid, lit) put_proc(P, (pid), (lit), sizeof (lit) - 1)   /* its NULs, not the last */
+
+static void starting(void)
+{
+	const char *P = "/tmp/tortos-bt-proc";
+
+	printf("starting is the start script running:\n");
+	if (system("rm -rf /tmp/tortos-bt-proc") != 0) { }
+	mkdir(P, 0755);
+	ck(!bt_start_running(P), "nothing running: not starting");
+	PROC("12", "/usr/sbin/bluetoothd\0-n\0");
+	PROC("40", "/bin/sh\0/etc/init.d/bluetooth\0stop\0");
+	PROC("41", "/bin/sh\0/etc/init.d/bluetoothd-helper\0start\0");
+	PROC("42", "grep\0init.d/bluetooth start\0");
+	mkdir("/tmp/tortos-bt-proc/self", 0755);
+	ck(!bt_start_running(P), "the daemon, a stop, another script, a search: not starting");
+	PROC("77", "/bin/sh\0/etc/init.d/bluetooth\0start\0");
+	ck(bt_start_running(P), "the system's start script: starting");
+	ck(!bt_start_running("/tmp/tortos-bt-noproc"), "no /proc: not starting, not a crash");
+	if (system("rm -rf /tmp/tortos-bt-proc") != 0) { }
 }
 
 /* The sweep DELETES FILES, so it is checked against a tree built here rather
@@ -255,7 +310,7 @@ static void sweep(void)
 {
 	printf("scanning leaves a cache entry for everything in range:\n");
 
-	system("rm -rf " SWEEPROOT);
+	if (system("rm -rf " SWEEPROOT) != 0) { }   /* none there yet is fine */
 	mk(SWEEPROOT); mk(ADAPTER); mk(ADAPTER "/cache");
 	/* One bonded device, two that a scan merely saw. */
 	mk(ADAPTER "/A8:F5:E1:4A:93:71");
@@ -276,8 +331,108 @@ static void sweep(void)
 	ck(bt_sweep_cache(SWEEPROOT) == 0, "running it again removes nothing");
 	ck(bt_sweep_cache("/tmp/tortos-bt-nosuchdir") == 0, "no bonds root is not a crash");
 
-	system("rm -rf " SWEEPROOT);
+	if (system("rm -rf " SWEEPROOT) != 0) { }   /* a leftover only */
 }
+
+/* bt_loop_wake: the menu turning Bluetooth on wakes launch.sh's reconnect
+ * loop, asleep on /tmp/tortos_bton since a boot with Bluetooth off or since
+ * it was turned off (bt_park, TortOS's ead491b, which ChaOS takes in place of
+ * its own loop script). Without it a headset connected after turning
+ * Bluetooth on said Connected and played on the speaker (2026-11-27). It
+ * never waits: with no loop on the pipe, or no pipe, it returns at once. */
+#ifdef __linux__
+#include <fcntl.h>
+#include <time.h>
+static void loop_wake(void)
+{
+	const char *pipe = "/tmp/tortos_bton";
+	struct timespec t0, t1;
+	pid_t p;
+	int st;
+
+	printf("the reconnect loop, woken:\n");
+	unlink(pipe);
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	bt_loop_wake();
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ck(t1.tv_sec - t0.tv_sec < 1, "no pipe: returns at once");
+	ck(access(pipe, F_OK) != 0, "and makes none");
+
+	if (mkfifo(pipe, 0600) != 0) { ck(0, "a pipe to wake on"); return; }
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	bt_loop_wake();
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ck(t1.tv_sec - t0.tv_sec < 1, "no loop on the pipe: returns at once");
+	/* ChaOS: and never with SIGPIPE, which nothing in the launcher ignores:
+	 * a loop that let go of the pipe between bt_loop_wake's open and its
+	 * write ended the launcher (review of 2.8.5-test). Opened read and
+	 * write, this end always holds a reader; here the default action is
+	 * left on, so a SIGPIPE would end this check. */
+	signal(SIGPIPE, SIG_DFL);
+	bt_loop_wake();
+	bt_loop_wake();
+	ck(1, "no loop on the pipe: no SIGPIPE");
+	{
+		char c;
+		int fd = open(pipe, O_RDONLY | O_NONBLOCK);
+
+		ck(fd >= 0 && read(fd, &c, 1) <= 0, "and no line left behind for a loop to come");
+		if (fd >= 0) close(fd);
+	}
+
+	/* the loop, as bt_park has it: blocked opening the pipe to read */
+	p = fork();
+	if (p == 0) {
+		int fd = open(pipe, O_RDONLY);
+
+		_exit(fd >= 0 ? 0 : 1);
+	}
+	usleep(200000);
+	ck(waitpid(p, &st, WNOHANG) == 0, "the loop waits on the pipe");
+	bt_loop_wake();
+	usleep(200000);
+	ck(waitpid(p, &st, WNOHANG) == p && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+	   "and bt_loop_wake wakes it");
+	if (waitpid(p, &st, WNOHANG) == 0) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+
+	/* ChaOS's bt_park: the pipe held open read and write, then a line read.
+	 * TortOS's open-only wake left it asleep with Bluetooth on when it came
+	 * in the instant before the loop's open (2.8.4-test); a line waits in the
+	 * pipe for it */
+	p = fork();
+	if (p == 0) {
+		char c;
+		int fd = open(pipe, O_RDWR);
+
+		_exit(fd >= 0 && read(fd, &c, 1) == 1 && c == '\n' ? 0 : 1);
+	}
+	usleep(200000);
+	ck(waitpid(p, &st, WNOHANG) == 0, "ChaOS's loop waits on the pipe, held open");
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	bt_loop_wake();
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ck(t1.tv_sec - t0.tv_sec < 1, "and bt_loop_wake returns at once");
+	usleep(200000);
+	ck(waitpid(p, &st, WNOHANG) == p && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+	   "and wakes it with a line");
+	if (waitpid(p, &st, WNOHANG) == 0) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+	unlink(pipe);
+}
+
+/* bt_sink_withdraw: turned off, the headset stops being where the sound goes
+ * at once, not up to a second later when the loop sees the adapter gone */
+static void sink_withdraw(void)
+{
+	FILE *f = fopen("/tmp/tortos_btsink", "w");
+
+	printf("the headset, withdrawn:\n");
+	if (f) { fputs("bt_A8_F5_E1_4A_93_71\n7\n", f); fclose(f); }
+	bt_sink_withdraw();
+	ck(access("/tmp/tortos_btsink", F_OK) != 0, "the sink is gone at once");
+	bt_sink_withdraw();
+	ck(access("/tmp/tortos_btsink", F_OK) != 0, "and again with none there");
+}
+#endif
 
 int main(void)
 {
@@ -287,6 +442,11 @@ int main(void)
 	labels();
 	rows_are_shaped_like_the_others();
 	sweep();
+	starting();
+#ifdef __linux__
+	loop_wake();
+	sink_withdraw();
+#endif
 	if (fails) { printf("\n%d FAILED\n", fails); return 1; }
 	printf("\nok: addresses are validated and names are only ever data\n");
 	return 0;

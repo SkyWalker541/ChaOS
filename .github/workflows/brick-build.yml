@@ -1,0 +1,63 @@
+# The Brick's launcher, built here from a work branch, so a change can be
+# built and tried without a developer's machine building it: the build is
+# the run's artifact, to download and commit as dist/brick/tortos.elf.
+#
+# Built as on that machine: Ubuntu 24.04's aarch64 GCC 13.3 against the
+# sysroot in tools/fixtures/brick-sysroot (the libraries the Brick's launcher
+# links, as plastron's Buildroot built them). The same source gives the same
+# bytes here and there (checked 2026-12-01), so the run says whether the
+# committed dist/brick/tortos.elf is this source's.
+#
+# It never releases: release.yml ships the committed launcher, after
+# checks.yml passes.
+name: brick build
+
+on:
+  push:
+    branches: ['wip/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          aarch64-linux-gnu-gcc --version | head -1
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/sysroot"
+          tar -C "$RUNNER_TEMP/sysroot" -xJf tools/fixtures/brick-sysroot/sysroot.tar.xz
+          make -f mk/cross.mk DEVICE=brick SYSROOT="$RUNNER_TEMP/sysroot" CC=aarch64-linux-gnu-gcc creds
+          set -o pipefail   # the build's status, not tee's
+          make -f mk/cross.mk DEVICE=brick SYSROOT="$RUNNER_TEMP/sysroot" CC=aarch64-linux-gnu-gcc build/tortos.elf 2>&1 | tee build.log
+          test -s build/tortos.elf
+      - name: Compare with the committed launcher
+        run: |
+          v=$(tr -d ' \n' < CHAOS_VERSION)
+          strings build/tortos.elf | grep -qx "$v" || { echo "the build does not carry $v" >&2; exit 1; }
+          new=$(sha256sum build/tortos.elf | cut -d' ' -f1)
+          old=$(sha256sum dist/brick/tortos.elf | cut -d' ' -f1)
+          {
+            echo "### Brick launcher, ChaOS $v"
+            echo "- built: \`$new\`"
+            echo "- committed dist/brick/tortos.elf: \`$old\`"
+            if [ "$new" = "$old" ]; then echo "- the committed launcher is this source's"
+            else echo "- the committed launcher is **not** this source's: commit the artifact"; fi
+            echo "- compiler warnings: $(grep -c 'warning:' build.log || true)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          # and in the log: a session reads the verdict there, as the API
+          # gives no job's summary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tortos-elf
+          path: |
+            build/tortos.elf
+            build.log
+          retention-days: 14
