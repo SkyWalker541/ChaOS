@@ -307,7 +307,38 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
   it); init.d/tortos only ever adds. Removed by the launcher from
   2.8.5-test's work.
 
-## Approved next (the maintainer, 2026-12-04): headphones, then the battery line
+## Approved next, first (the maintainer, 2026-12-04): 2.8.6-test and Public 2.8.5
+
+Before the headphones work below, in a new chat:
+
+1. **2.8.6-test** (Pre-Release, `testing`): 2.8.5-test plus the battery
+   line at boot (item 3 below, done here instead), Brick Pro parts as now.
+   Full checks, launcher rebuilt, notes plain and short, drafted. Needed so
+   Pre-Release stays ahead of Public: a test build counts as its X.Y.Z less
+   one, so Public 2.8.5 alone would outrank 2.8.5-test and every
+   Pre-Release Brick would be offered it as a whole-system update (base
+   2.3.0 against 2.3.0+p3), a Brick Pro an image with no Pro Detect and no
+   Pro kernel.
+2. **Public 2.8.5** (`main`): 2.8.5-test's tree with the Brick Pro parts
+   out (Pro Detect, `PLASTRON_REV`, `dist/brick/plastron`, the Hardware
+   Test kit: what wip/pub-2.8.0 left out of 2.8.0) and **the battery
+   logging out** (revert f8839d2's lines on the Public side only: they are
+   for the battery audit, not players; the maintainer). Card base plain
+   2.3.0; `make check-pro-detect` must not fail a Public version without
+   them. `main`'s own pages.yml kept; the website's changes since 2.7.7
+   (wip/pub-2.8.0's and 2.8.x's) and a 2.8.5 release-list entry; README;
+   notes merged from everything since 2.7.7 (Public 2.8.0 never shipped:
+   wip/pub-2.8.0 is superseded). Cherry-picked, never merged (CLAUDE.md).
+   A separate reviewer looks for anything Pro-only left in, and at the
+   update paths. Drafted; the website deploys when it is published.
+3. **The maintainer tests both on a Brick before publishing:** Public 2.8.5
+   by ChaOS Installer; the update over Wi-Fi from a Public 2.7.7 card (the
+   whole-system update across a base change, 2.2.0 to 2.3.0, first time on
+   a Brick); a Pre-Release card offered 2.8.6-test and not Public 2.8.5.
+   Then 2.8.6-test is published first, or with Public 2.8.5, never after.
+   Give the CHAOS_IMAGE install lines (below) for each draft.
+
+## Approved next, then (the maintainer, 2026-12-04): headphones (the battery line goes in 2.8.6-test above)
 
 In a new chat, on a new `wip/next-2.8.6` from wip/next-2.8.5 (2.8.5-test's
 tree), with every check, review and report CLAUDE.md asks for. Not drafted
