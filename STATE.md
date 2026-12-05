@@ -306,6 +306,52 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
   it); init.d/tortos only ever adds. Removed by the launcher from
   2.8.5-test's work.
 
+## Approved next (the maintainer, 2026-12-04): headphones, then the battery line
+
+In a new chat, on a new `wip/next-2.8.6` from wip/next-2.8.5 (2.8.5-test's
+tree), with every check, review and report CLAUDE.md asks for. Not drafted
+until the maintainer says.
+
+1. **Ports and PICO-8 follow the headphones mid-run.** Found on a Brick
+   (2026-12-04, 2.8.5-test's log): Doukutsu-rs started on a Bluetooth
+   headset, the headset went into its case (disconnected) and the port
+   kept sending its sound to it, silent until quit. Every port and PICO-8
+   picks its output at start (sound.sh, the ALSA helper, ports' SDL) and
+   keeps it; games through Diatom and Muse already move. Make the sound
+   move to the speaker or jack when the headset drops, and to the headset
+   when it connects, while the port or PICO-8 runs. Nothing extra may run
+   during a game (CLAUDE.md), and Bluetooth's reconnect loop stays as it
+   is. Ports' sound paths are the riskiest thing here (2.8.0-test3 lost
+   every port's sound): CLAUDE.md's Ports test on a Brick, the four ports
+   with and without a headset, plus dropping and reconnecting it
+   mid-port in each kind (LÖVE/OpenAL, SDL_mixer, linked ALSA, Godot) and
+   in PICO-8. A separate reviewer.
+2. **Fades on a headset for games and ports** starting and stopping (the
+   headphones aim of 2026-12-02): Muse fades and ends on silence on a
+   headset (LETGO); games and ports don't, and the maintainer heard
+   distortion there. Ask the maintainer first whether it is still heard,
+   and where; then fade games (Diatom) and ports in and out on a headset
+   as Muse does. Check by ear on a Brick.
+3. **Battery line at boot:** `battery: at boot` said `?%` on three boots
+   of four (2026-12-04): it is written about half a second before the
+   gauge has a percent (`battery: 78%` follows at about +1.3 s); the mV is
+   always there. Write it once the percent is known (the first reading
+   the launcher takes anyway), never holding up the boot.
+
+Left as it is (the maintainer, 2026-12-04): Home (F1 or F2 alone) stays off
+in Muse and Lore, where F1+F2 lock the screen.
+
+**2.8.5-test on a Brick (the maintainer, 2026-12-04):** everything testable
+on a Brick tested; the logs show the hotkeys, Undo Load both ways, the
+battery lines, ports with sound and Bluetooth off and on, nothing wrong but
+items 1 and 3 above. Still untried: everything on a Brick Pro (it arrives
+in a few days) and the update over Wi-Fi from 2.8.4-test, which needs
+2.8.5-test published. Open before publishing: the release notes say a
+2.8.4-test card must use ChaOS Installer, but the Updates screen offers a
+whole-system update over Wi-Fi for a release on another base
+(image_update_screen); read its `blocked` cases and correct the notes or
+the screen.
+
 ## Save and load state hotkeys, in 2.8.5-test (2026-12-04)
 
 As settled in chat (STATE.md's design of 2026-12-04), with these decisions
