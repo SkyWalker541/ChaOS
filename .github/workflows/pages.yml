@@ -51,6 +51,10 @@ jobs:
     outputs:
       draft: ${{ steps.d.outputs.draft }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: CHAOS_VERSION
+          sparse-checkout-cone-mode: false
       - id: d
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
@@ -58,9 +62,20 @@ jobs:
           if [ "${{ github.event_name }}" != release ]; then
             n=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" \
               --jq '[.[] | select(.draft and (.prerelease | not))] | length')
+            # ChaOS: and while main's own version isn't published. Pushing a
+            # Public release's commit starts this at once (web/ changed),
+            # minutes before release.yml has made its draft, when there was
+            # no draft to count yet: the site would have described a release
+            # nobody could get. A draft has no tag, so the lookup by tag
+            # finds only a published release; any failure holds too.
+            V=$(tr -d ' \n' < CHAOS_VERSION)
+            if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$V" --jq '.draft' 2>/dev/null | grep -qx false; then
+              n=$((n + 1))
+              echo "ChaOS $V isn't published yet: the site waits for it." >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
           echo "draft=$n" >> "$GITHUB_OUTPUT"
-          [ "$n" = 0 ] || echo "A Public release is waiting as a draft: the site waits with it." >> "$GITHUB_STEP_SUMMARY"
+          [ "$n" = 0 ] || echo "A Public release is waiting: the site waits with it." >> "$GITHUB_STEP_SUMMARY"
   publish:
     needs: hold
     # A prerelease stays off Pages: the page offers only the latest release.

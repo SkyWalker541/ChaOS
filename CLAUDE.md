@@ -98,7 +98,8 @@ that adds a feature and breaks another is not done.
   <version>" in chat (`gh release edit v<version> --draft=false`). Publishing
   is the release: the testing channel's pointer moves then
   (`release-published.yml`), and the website deploys then (`pages.yml`,
-  which holds while a Public draft waits).
+  which holds while a Public draft waits, and while main's own version
+  has no published release).
 - Commits are authored `SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>`,
   committed with `GIT_COMMITTER_NAME=Claude GIT_COMMITTER_EMAIL=noreply@anthropic.com`,
   and end with the session's attribution trailers.
