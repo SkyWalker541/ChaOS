@@ -13,6 +13,14 @@ is true now, not a history (the log keeps that).
 
 ## Released
 
+- **Published 2026-12-04 (the maintainer): 2.8.7-test and Public 2.8.5.**
+  The site's deploy on publishing was refused: the github-pages environment
+  allows main only, and a release event runs on its tag (never run before:
+  2.7.7 predates drafts). Deployed by hand (pages.yml on main, run
+  47476451982). **To fix before the next Public release:** a tag rule `v*`
+  on the github-pages environment (repository settings, the maintainer's),
+  or release-published.yml starting pages.yml on main.
+
 - **Public 2.8.5 is a draft** (`main`, dcff4e5, 2026-12-04, on the
   maintainer's word): 2.8.5-test's tree less Pro Detect, the Hardware Test
   kit and the battery log lines (wip/pub-2.8.5; "Approved next, first"
