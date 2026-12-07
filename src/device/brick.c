@@ -428,6 +428,21 @@ static void sticks_load(void)
 	fclose(f);
 }
 
+bool plat_is_brick_pro(void)
+{
+	char model[64] = { 0 };
+	FILE *f = fopen("/proc/device-tree/model", "r");
+
+	if (f) {
+		size_t n = fread(model, 1, sizeof model - 1, f);
+
+		fclose(f);
+		model[n] = '\0';
+		return strstr(model, "Brick Pro") != NULL;
+	}
+	return g_sticks;
+}
+
 bool plat_sticks(int raw[4])
 {
 	int i;

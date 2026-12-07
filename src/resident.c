@@ -93,6 +93,7 @@ static bool     d_rect_known;
 static char     d_look_cfg[512], d_look_dtov[512];
 static int      d_look_dx, d_look_dy;   /* ChaOS: the overlay's window, off centre */
 static bool     d_look_over;            /* ChaOS: laid over the picture too */
+static int      d_sent_dx, d_sent_dy;   /* ChaOS: the offset Diatom has now */
 static char     d_shaded[1024];
 static plat_shade_speed d_speed;
 static bool     d_speed_known;
@@ -421,6 +422,8 @@ bool plat_resident_send(const char *tag, const char *core, const char *rom,
 		dsend("SETSHADER\tpath=%s", d_look_cfg);
 		dsend("SETBEZEL\tpath=%s\tdx=%d\tdy=%d\tover=%d", d_look_dtov, d_look_dx, d_look_dy,
 		      d_look_over ? 1 : 0);
+		d_sent_dx = d_look_dx;
+		d_sent_dy = d_look_dy;
 
 		/* console and cheevos on RUN rather than after it, so a set is
 		 * watched from the first frame - an achievement can fire in the
@@ -874,6 +877,24 @@ bool plat_resident_sync_rect(int timeout_ms)
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 	}
 	return false;
+}
+
+/* ChaOS: the overlay, to the paused game: SETBEZEL with its offset and
+ * whether it lies over the picture (Diatom's proto=12). A changed offset moves
+ * the picture, and Diatom says where (DISPLAY): read here, so the in-game
+ * menu draws the paused frame there and the next sync_rect isn't answered by
+ * this one's line. */
+void plat_resident_set_bezel(const char *path, int dx, int dy, bool over)
+{
+	bool moved;
+
+	if (!path || !*path) dx = dy = 0, over = false;
+	moved = dx != d_sent_dx || dy != d_sent_dy;
+	if (!dsend("SETBEZEL\tpath=%s\tdx=%d\tdy=%d\tover=%d", path ? path : "", dx, dy, over ? 1 : 0))
+		return;
+	d_sent_dx = dx;
+	d_sent_dy = dy;
+	if (moved) plat_resident_sync_rect(1000);
 }
 
 static void d_apply_levels(void)

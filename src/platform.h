@@ -319,6 +319,8 @@ bool plat_resident_rect(SDL_Rect *out);
  * game is about to be, rather than on the next wait after resuming. A missed
  * reply costs a stale backdrop, never a hang. */
 bool plat_resident_sync_rect(int timeout_ms);
+/* ChaOS: the overlay to the paused game, its rect read back if it moved */
+void plat_resident_set_bezel(const char *path, int dx, int dy, bool over);
 
 void plat_request_poweroff(void);
 
@@ -460,6 +462,12 @@ bool plat_battery_lights(void);
  * Diatom reads too. plat_stick_axis gives a direction, -1 to 1. */
 typedef struct { int idx, neg, mid, pos; } plat_stick_cal;
 bool  plat_sticks(int raw[4]);
+/* ChaOS: this is a Brick Pro, as Pro Detect booted it: the device tree's
+ * model ("TrimUI Brick Pro", dist/brick/plastron), and only where there is
+ * no device tree to read, two sticks on the pad. Decides whether a release
+ * without Pro Detect may be installed (update.h), so not the pad alone: one
+ * not found at boot, or another controller found first, would answer wrong. */
+bool  plat_is_brick_pro(void);
 
 /* ChaOS: every button press written to the log ("[in] ..."), for Logging >
  * Button Presses; TORTOS_INPUT_DEBUG and the .input_debug marker still work */
