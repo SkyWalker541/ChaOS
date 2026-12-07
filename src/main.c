@@ -10929,7 +10929,10 @@ static int upd_build(void *ctx, menu_row *rows, int max, const char **heading)
 		snprintf(c->latest, sizeof c->latest, "checking%.*s",
 		         (int)((plat_now_ms() / 400) % 4), "...");
 		break;
-	case UPD_CURRENT:  snprintf(c->latest, sizeof c->latest, "%s, up to date", o->version); break;
+	case UPD_CURRENT:
+		snprintf(c->latest, sizeof c->latest, upd_latest_not_here() ? "%s, not for Pro" :
+		         "%s, up to date", o->version);
+		break;
 	case UPD_FAILED:   snprintf(c->latest, sizeof c->latest, "%s", o->version[0] ? o->version : "unknown"); break;
 	default:           snprintf(c->latest, sizeof c->latest, "%s", o->version); break;
 	}
@@ -10986,12 +10989,17 @@ static int upd_build(void *ctx, menu_row *rows, int max, const char **heading)
 		/* Up to date: Full Install puts this version back whole, to repair
 		 * a card whose ChaOS files have gone wrong */
 		snprintf(c->full, sizeof c->full, "%.0f MB", (double)upd_size_of(false) / 1e6);
-		c->ids[n] = UP_FULL;
-		rows[n++] = (menu_row){ "Full Install", c->online ? c->full : "needs Wi-Fi",
-		                        o->root[0] != '\0' };
+		if (!upd_latest_not_here()) {   /* ChaOS: nothing it could install */
+			c->ids[n] = UP_FULL;
+			rows[n++] = (menu_row){ "Full Install", c->online ? c->full : "needs Wi-Fi",
+			                        o->root[0] != '\0' };
+		}
 		c->ids[n] = UP_CHECK;
 		rows[n++] = (menu_row){ "Check Now", c->online ? NULL : "needs Wi-Fi", true };
-		c->ids[n] = UP_NONE; rows[n++] = MENU_NOTE("Full Install reinstalls this one");
+		c->ids[n] = UP_NONE;
+		rows[n++] = MENU_NOTE(upd_latest_not_here() ? "It can't start a Brick Pro"
+		                                            : "Full Install reinstalls this one");
+		if (upd_latest_not_here()) { c->ids[n] = UP_NONE; rows[n++] = MENU_NOTE("Stay on Pre-Release"); }
 		break;
 	case UPD_INSTALLER:
 		/* A release on a newer TortOS base: not ChaOS's root alone but the
@@ -11172,6 +11180,14 @@ static const char *up_blocked(bool net, char *buf, size_t n)
 	bool charging = false, readable;
 	int pct = 0;
 
+	/* ChaOS: a Brick Pro takes no release without Pro Detect (update.h): the
+	 * base Updates' own check found when it is this release, else none */
+	{
+		const ota_info *o = upd_latest();
+		const char *base = o && !strcmp(o->version, g_up_rel.version) ? o->base : NULL;
+
+		if (upd_not_for_this_device(g_up_rel.version, base)) return "Can't start a Brick Pro";
+	}
 	if (!net) return "Needs Wi-Fi";
 	readable = plat_battery(&pct, &charging);
 	if (!update_battery_ok(readable, charging, pct)) {
@@ -28076,6 +28092,7 @@ shot_done:
 		c.wifi = c.online ? WIFI_CONNECTED : WIFI_OFF;
 		upd_demo((upd_state)(shot_updates % 100), "1.1.0",
 		         shot_updates % 100 == UPD_FAILED ? "Wi-Fi is off" : NULL);
+		if (shot_updates >= 200) upd_demo_not_here();   /* a Brick Pro's view */
 		n = upd_build(&c, rows, 16, &head);
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
@@ -29028,6 +29045,12 @@ int main(int argc, char *argv[])
 	t_mark("renderer");
 	plat_input_init();
 	t_mark("input");
+	/* ChaOS: a Brick Pro takes no release without Pro Detect (update.h) */
+	{
+		int raw[4];
+
+		upd_set_pro(plat_sticks(raw));
+	}
 	/* Nothing is handed in any more. The two-tier lookup this replaces - a
 	 * shipped default and the player's saved level - is one key each in the
 	 * database, seeded once and overwritten by a nudge. That is also the end
