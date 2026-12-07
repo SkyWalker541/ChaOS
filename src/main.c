@@ -671,7 +671,43 @@ static int overlay_name_cmp(const void *x, const void *y)
 /* The PNGs in a console's folder that it can use now (overlay_usable), by
  * name. Returns how many. `grids_left_out` (may be NULL): how many fit but
  * are grids left out for the shader. */
+static int overlay_list_read(const app *a, int sys, char (*out)[256], int max,
+                             int *grids_left_out);
+
+/* The menus rebuild every frame, and each asks for this list (the count, the
+ * hint): one read of the folder serves them for a second, while the console,
+ * its Display Mode, its shader switch and the folder stay the same. */
 static int overlay_list_ex(const app *a, int sys, char (*out)[256], int max, int *grids_left_out)
+{
+	static char names[OVERLAY_MAX][256];
+	static int n = -1, grids, at_sys, at_mode, at_max;
+	static bool at_shader;
+	static long long at_mt;
+	static unsigned at_ms;
+	char d[LIB_PATH * 2];
+	struct stat st;
+	long long mt;
+	int i;
+
+	overlay_dir(a, sys, d, sizeof d);
+	mt = stat(d, &st) == 0 ? (long long)st.st_mtime : -1;
+	if (n < 0 || sys != at_sys || a->view[sys].dmode != at_mode || max != at_max ||
+	    overlay_shader_on(a, sys) != at_shader || mt != at_mt || plat_now_ms() - at_ms > 1000) {
+		n = overlay_list_read(a, sys, names, max < OVERLAY_MAX ? max : OVERLAY_MAX, &grids);
+		at_sys = sys;
+		at_mode = a->view[sys].dmode;
+		at_max = max;
+		at_shader = overlay_shader_on(a, sys);
+		at_mt = mt;
+		at_ms = plat_now_ms();
+	}
+	for (i = 0; i < n && i < max; i++) memcpy(out[i], names[i], sizeof names[i]);
+	if (grids_left_out) *grids_left_out = grids;
+	return n < max ? n : max;
+}
+
+static int overlay_list_read(const app *a, int sys, char (*out)[256], int max,
+                             int *grids_left_out)
 {
 	char d[LIB_PATH * 2];
 	struct dirent *e;
@@ -702,13 +738,6 @@ static int overlay_list_ex(const app *a, int sys, char (*out)[256], int max, int
 static int overlay_list(const app *a, int sys, char (*out)[256], int max)
 {
 	return overlay_list_ex(a, sys, out, max, NULL);
-}
-
-/* How many overlays the console can use now. */
-static int overlay_count(const app *a, int sys)
-{
-	static char names[OVERLAY_MAX][256];
-	return overlay_list(a, sys, names, OVERLAY_MAX);
 }
 
 /* The console's overlay as its row says it: its name, or NULL for none - and
@@ -771,10 +800,23 @@ static const char *overlay_hint(const app *a, int sys)
 	int grids = 0;
 	ovl_kind k = overlay_chosen_kind(a, sys);
 
-	if (k == OVL_GRID) return "A grid over the picture: no shader with it";
+	if (k == OVL_GRID)
+		return look_console_of(a->sys.systems[sys].tag) != LOOK_NONE
+		     ? "A grid over the picture: no shader with it" : "A grid laid over the picture";
 	if (k == OVL_TINT) return "A colour laid over the picture";
 	overlay_list_ex(a, sys, names, OVERLAY_MAX, &grids);
 	return grids ? "Grid overlays show with the shader off" : NULL;
+}
+
+/* Overlays to choose from or to know about: none usable, and none left out
+ * for the shader, dims the row; with grids left out it stays, so its hint
+ * (overlay_hint) can say where they are. */
+static bool overlay_none_at_all(const app *a, int sys)
+{
+	static char names[OVERLAY_MAX][256];
+	int grids = 0;
+
+	return overlay_list_ex(a, sys, names, OVERLAY_MAX, &grids) == 0 && grids == 0;
 }
 
 /* What the Shader row says under the menu when it can't be turned on */
@@ -6939,7 +6981,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 			          : a->view[sys].look.on ? "On" : "Off";
 			u.overlay = u.fav || u.muse ? NULL : overlay_label(a, sys, ovl, sizeof ovl);
 			u.dmode   = DMODES[a->view[sys].dmode].label;
-			u.no_overlays = !u.fav && !u.muse && !overlay_count(a, sys);
+			u.no_overlays = !u.fav && !u.muse && overlay_none_at_all(a, sys);
 			u.overlay_hint = u.fav || u.muse ? NULL : overlay_hint(a, sys);
 			u.shader_blocked = !u.fav && !u.muse && overlay_blocks_shader(a, sys);
 		}
@@ -13573,7 +13615,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 		          : a->view[o].look.on ? "On" : "Off";
 		u.overlay = overlay_label(a, o, ovl, sizeof ovl);
 		u.dmode   = DMODES[a->view[o].dmode].label;
-		u.no_overlays = !overlay_count(a, o);
+		u.no_overlays = overlay_none_at_all(a, o);
 		u.overlay_hint = overlay_hint(a, o);
 		u.shader_blocked = overlay_blocks_shader(a, o);
 	}
