@@ -50,8 +50,8 @@ rbk_result rbk_replace(const char *bdir, const char *path, const char *head, con
 
 /* The server's own, kept in `bdir`, before `mine` goes over it. `when` is the
  * server's date for it and `id` its number there, which name the backup: one
- * kept already isn't fetched or kept again, however often the upload after it
- * fails. */
+ * kept already, by its content, isn't kept again, however often the upload
+ * after it fails. */
 rbk_result rbk_keep_server(const char *bdir, const char *mine, const char *head, const char *tail,
                            time_t when, int id, long size, rbk_fetch get, void *ctx);
 

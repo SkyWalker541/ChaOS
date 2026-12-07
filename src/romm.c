@@ -921,7 +921,56 @@ int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *ses
 	return k;
 }
 
-bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *why, size_t wn)
+/* "2026-11-21T08:32:30.646Z", or with +00:00: as UTC seconds, 0 if not */
+static time_t iso_time(const char *s)
+{
+	struct tm tm;
+	int y, mo, d, h, mi, se;
+
+	if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
+	memset(&tm, 0, sizeof tm);
+	tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d;
+	tm.tm_hour = h; tm.tm_min = mi; tm.tm_sec = se;
+	return timegm(&tm);
+}
+
+/* What an upload's answer says of the save or state it made */
+static void answered(const char *buf, long n, int http, romm_state *now)
+{
+	char when[48];
+	jsv root;
+
+	if (!now) return;
+	memset(now, 0, sizeof *now);
+	if (n <= 0 || http < 200 || http >= 300) return;
+	root = js_root(buf, (size_t)n);
+	now->id = (int)jint(root, "id");
+	jstr(root, "updated_at", when, sizeof when);
+	now->updated = iso_time(when);
+}
+
+/* A whole list. One a dropped connection cut short read as "nothing there",
+ * and what was there was then written over (the review of 2026-12-06). */
+static bool whole_list(const char *b, size_t n)
+{
+	bool str = false;
+	int depth = 0;
+	size_t i;
+
+	while (n && isspace((unsigned char)b[n - 1])) n--;
+	while (n && isspace((unsigned char)*b)) { b++; n--; }
+	if (!n || *b != '[') return false;
+	for (i = 0; i < n; i++) {
+		if (str) { if (b[i] == '\\') i++; else if (b[i] == '"') str = false; continue; }
+		if (b[i] == '"') str = true;
+		else if (b[i] == '[' || b[i] == '{') depth++;
+		else if ((b[i] == ']' || b[i] == '}') && --depth == 0) return i == n - 1;
+	}
+	return false;
+}
+
+bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, bool over, romm_state *now,
+                      int *code, char *why, size_t wn)
 {
 	char url[600], *buf = reply_buf(), dev[200];
 	net_req r;
@@ -930,8 +979,8 @@ bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *wh
 
 	if (!buf) return false;
 	seg(dev, sizeof dev, c->device_id);
-	snprintf(url, sizeof url, "%s/api/saves?rom_id=%d%s%s", c->url, rom_id,
-	         c->device_id[0] ? "&device_id=" : "", c->device_id[0] ? dev : "");
+	snprintf(url, sizeof url, "%s/api/saves?rom_id=%d%s%s%s", c->url, rom_id,
+	         c->device_id[0] ? "&device_id=" : "", c->device_id[0] ? dev : "", over ? "&overwrite=true" : "");
 	memset(&r, 0, sizeof r);
 	r.method = "POST";
 	r.url = url;
@@ -940,6 +989,8 @@ bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *wh
 	r.form_file = path;
 	r.timeout_s = 120;
 	n = net_request(&r, buf, ROMM_REPLY, &http);
+	answered(buf, n, http, now);
+	if (code) *code = http;
 	free(buf);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); return false; }
 	return true;
@@ -1005,22 +1056,10 @@ bool romm_sync_complete(const romm_conn *c, int session, int done, int failed)
  * plan is for saves only, so ChaOS plans states itself (main.c's Sync Saves)
  * from these three: the list, up (new or over one), and down. */
 
-/* "2026-11-21T08:32:30.646Z", or with +00:00: as UTC seconds, 0 if not */
-static time_t iso_time(const char *s)
-{
-	struct tm tm;
-	int y, mo, d, h, mi, se;
-
-	if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
-	memset(&tm, 0, sizeof tm);
-	tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d;
-	tm.tm_hour = h; tm.tm_min = mi; tm.tm_sec = se;
-	return timegm(&tm);
-}
-
 static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
-	char path[64], *buf = reply_buf(), when[48];
+	char path[64], *buf = reply_buf(), when[48], slot[64];
+	bool saves = !strcmp(kind, "saves");
 	int http = 0, k = 0;
 	long got;
 	jsv root, it = { 0 }, e;
@@ -1029,9 +1068,12 @@ static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state 
 	snprintf(path, sizeof path, "/api/%s?rom_id=%d", kind, rom_id);
 	got = call(c, NULL, path, NULL, buf, ROMM_REPLY, &http, 30);
 	if (got < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return -1; }
+	if (!whole_list(buf, (size_t)got)) { say(why, wn, "RomM's answer was cut short"); free(buf); return -1; }
 	root = js_root(buf, (size_t)got);
-	while (k < max && js_next(root, &it, &e)) {
+	while (js_next(root, &it, &e)) {
 		romm_state *st = &out[k];
+
+		if (k == max) { if (saves) k = -1; break; }
 
 		memset(st, 0, sizeof *st);
 		st->id = (int)jint(e, "id");
@@ -1039,6 +1081,8 @@ static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state 
 		jstr(e, "updated_at", when, sizeof when);
 		st->updated = iso_time(when);
 		st->size = jint(e, "file_size_bytes");
+		jstr(e, "slot", slot, sizeof slot);
+		st->slot = slot[0] != '\0';
 		/* the name becomes a file beside the game's states: a plain one
 		 * only, never a folder or a way out of it */
 		if (st->id && romm_name_ok(st->file_name)) k++;
@@ -1083,7 +1127,7 @@ bool romm_content_gone(const romm_conn *c, const char *kind, int id)
 bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, romm_state *now,
                        char *why, size_t wn)
 {
-	char url[600], *buf = reply_buf(), dev[200], when[48];
+	char url[600], *buf = reply_buf(), dev[200];
 	net_req r;
 	int http = 0;
 	long n;
@@ -1102,16 +1146,7 @@ bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path,
 	r.form_file = path;
 	r.timeout_s = 180;
 	n = net_request(&r, buf, ROMM_REPLY, &http);
-	if (now) {
-		memset(now, 0, sizeof *now);
-		if (n > 0 && http >= 200 && http < 300) {
-			jsv root = js_root(buf, (size_t)n);
-
-			now->id = (int)jint(root, "id");
-			jstr(root, "updated_at", when, sizeof when);
-			now->updated = iso_time(when);
-		}
-	}
+	answered(buf, n, http, now);
 	free(buf);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); return false; }
 	return true;

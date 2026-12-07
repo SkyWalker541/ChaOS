@@ -170,6 +170,15 @@ int  romm_map_find(const char *dir, const char *folder, const char *file);
 typedef bool (*romm_map_fn)(int rom_id, const char *folder, const char *file, void *ctx);
 void romm_map_each(const char *dir, romm_map_fn fn, void *ctx);
 
+/* A save or a state, as the server lists it */
+typedef struct {
+	int    id;
+	char   file_name[ROMM_STR];  /* "Zelda.gba.1.state" */
+	time_t updated;              /* the server's updated_at */
+	long   size;
+	bool   slot;                 /* a save in one of RomM's slots: ChaOS's have none */
+} romm_state;
+
 /* ---- saves ------------------------------------------------------------- */
 
 typedef struct {
@@ -190,7 +199,10 @@ typedef struct {
 /* The sync's plan, for these saves: its session, and up to `max` ops */
 int  romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *session,
                     romm_sync_op *ops, int max, char *why, size_t wn);
-bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *why, size_t wn);
+/* `over`: over the server's though this Brick hasn't had it (RomM refuses it
+ * otherwise, `http` 409): only for one kept first. `now`: as below. */
+bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, bool over, romm_state *now,
+                      int *http, char *why, size_t wn);
 /* A save's content into `path` (through path.part) */
 bool romm_save_download(const romm_conn *c, int save_id, const char *path, char *why, size_t wn);
 /* Told it is here, so the next sync knows this Brick has it: once it is in
@@ -199,13 +211,6 @@ bool romm_save_got(const romm_conn *c, int save_id);
 bool romm_sync_complete(const romm_conn *c, int session, int done, int failed);
 
 /* ---- save states (ChaOS 2.7.3) ------------------------------------------ */
-
-typedef struct {
-	int    id;
-	char   file_name[ROMM_STR];  /* "Zelda.gba.1.state" */
-	time_t updated;              /* the server's updated_at */
-	long   size;
-} romm_state;
 
 /* A game's states on the server, up to `max`; -1 on failure */
 int  romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn);
@@ -217,7 +222,8 @@ bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path,
 /* A save's or state's content is gone from the server (404 or 410), asked
  * after a download failed: there is nothing to keep */
 bool romm_content_gone(const romm_conn *c, const char *kind, int id);
-/* A game's saves on the server, up to `max`; -1 on failure */
+/* A game's saves on the server, up to `max`; -1 on failure, an answer cut
+ * short or more than `max` */
 int  romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn);
 /* Whether the server would keep these two under one name: it cleans names, so
  * letters and digits are compared, and any letter outside ASCII */

@@ -323,7 +323,7 @@ int main(void)
 		      ops[1].save_id == 41, "upload one, download one");
 		snprintf(save, sizeof save, "%s/Zelda (USA).srm", dir);
 		put(save, "LOCAL-SAVE");
-		CHECK(romm_save_upload(&c, 1, save, why, sizeof why), "uploaded: %s", why);
+		CHECK(romm_save_upload(&c, 1, save, false, NULL, NULL, why, sizeof why), "uploaded: %s", why);
 		snprintf(save, sizeof save, "%s/Tetris.srm", dir);
 		CHECK(romm_save_download(&c, 41, save, why, sizeof why), "downloaded: %s", why);
 		CHECK(romm_save_got(&c, 41), "and said so");

@@ -21491,14 +21491,15 @@ static const char *romm_stem_of(const romm_scan *sc, int rom_id)
  * it and the player deleted it since. */
 typedef struct { int rom_id, id; time_t srv, loc; char name[ROMM_STR]; } rstate_seen;
 
-static int rstate_load(const char *rdir, rstate_seen **out)
+/* `what`: states-sync, or saves-sync for the saves this card has sent */
+static int rstate_load(const char *rdir, const char *what, rstate_seen **out)
 {
 	char p[LIB_PATH + 16], line[ROMM_STR + 96];
 	FILE *f;
 	int n = 0, cap = 0;
 
 	*out = NULL;
-	snprintf(p, sizeof p, "%s/states-sync", rdir);
+	snprintf(p, sizeof p, "%s/%s", rdir, what);
 	if (!(f = fopen(p, "r"))) return 0;
 	while (fgets(line, sizeof line, f)) {
 		rstate_seen r;
@@ -21521,13 +21522,13 @@ static int rstate_load(const char *rdir, rstate_seen **out)
 	return n;
 }
 
-static void rstate_save(const char *rdir, const rstate_seen *r, int n)
+static void rstate_save(const char *rdir, const char *what, const rstate_seen *r, int n)
 {
 	char p[LIB_PATH + 16], t[LIB_PATH + 24];
 	FILE *f;
 	int i;
 
-	snprintf(p, sizeof p, "%s/states-sync", rdir);
+	snprintf(p, sizeof p, "%s/%s", rdir, what);
 	snprintf(t, sizeof t, "%s.part", p);
 	if (!(f = fopen(t, "w"))) return;
 	for (i = 0; i < n; i++)
@@ -21572,42 +21573,91 @@ static bool romm_kept(rbk_result r, bool *full)
 	return false;
 }
 
+/* The saves this card and the server last agreed on, noted */
+typedef struct { rstate_seen *r; int n; } romm_agreed;
+
+static void romm_agree(romm_agreed *ag, int rom_id, const char *name, const romm_state *srv, time_t loc)
+{
+	rstate_seen *was = rstate_find(ag->r, ag->n, rom_id, name), add;
+
+	memset(&add, 0, sizeof add);
+	add.rom_id = rom_id; add.id = srv->id; add.srv = srv->updated; add.loc = loc;
+	if (!srv->id || !srv->updated || !fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) return;
+	if (!was) {
+		void *m = realloc(ag->r, (size_t)(ag->n + 1) * sizeof *ag->r);
+
+		if (!m) return;
+		ag->r = m;
+		was = &ag->r[ag->n++];
+	}
+	*was = add;
+}
+
 /* A save up to the server, which plans it without looking at what it has:
  * RomM pairs saves by slot, ChaOS's have none, and one without is written over
  * the server's of the same name (read in RomM 4.9's source, 2026-12-06). So
- * that one is kept here first, and one newer than this card's, with something
- * else in it, isn't written over at all. True when the two sides agree;
- * `sent` when something went. */
-static bool romm_send_save(int rom_id, const char *stem, const char *path, bool *sent, bool *full)
+ * that one is kept here first, and one that is newer and that this card has
+ * never had isn't written over at all. Nothing is sent that hasn't changed.
+ * True when the two sides agree; `sent` when something went. */
+static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_agreed *ag, bool *sent, bool *full)
 {
+	enum { MOST = 1024 };
 	char bdir[LIB_PATH + 32], name[ROMM_STR], why[160];
-	romm_state *srv = calloc(256, sizeof *srv);
-	bool newer = false, same = false, ok = false;
+	romm_state *srv = calloc(MOST, sizeof *srv), now, *mine = NULL;
+	bool newer = false, ok = false, plain = true;
+	rstate_seen *was;
 	struct stat st;
-	int n, k;
+	const char *c;
+	int n, k, http = 0;
 
 	*sent = false;
 	if (!srv) return false;
 	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
 	if (stat(path, &st) != 0 || st.st_size <= 0 ||
 	    !fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) goto out;
-	if ((n = romm_saves(&g_romm, rom_id, srv, 256, why, sizeof why)) < 0) {
+	if ((n = romm_saves(&g_romm, rom_id, srv, MOST, why, sizeof why)) < 0) {
 		fprintf(stderr, "romm: a save not sent: the server's couldn't be listed\n");
 		goto out;
 	}
+	was = rstate_find(ag->r, ag->n, rom_id, name);
+	/* RomM cleans names; what it makes of an accented letter isn't known, so
+	 * with one any of the game's saves without a slot may be this one */
+	for (c = name; *c; c++) if (*c & 0x80) plain = false;
 	for (k = 0; k < n; k++) {
+		bool had = was && was->id == srv[k].id && was->srv == srv[k].updated;
 		rbk_result r;
 
-		if (!romm_same_name(srv[k].file_name, name)) continue;
+		if (srv[k].slot || (plain && !romm_same_name(srv[k].file_name, name))) { srv[k].id = 0; continue; }
+		if (had && was->loc == st.st_mtime) { ok = true; goto out; }      /* neither has changed */
+		if (srv[k].size == 0) continue;                                   /* empty: nothing to keep */
 		r = rbk_keep_server(bdir, path, stem, ".server.srm", srv[k].updated, srv[k].id, srv[k].size,
 		                    romm_get_save, &srv[k].id);
-		if (r == RBK_SAME) { same = true; continue; }
+		if (r == RBK_SAME) { mine = &srv[k]; continue; }
 		if (r == RBK_NET && romm_content_gone(&g_romm, "saves", srv[k].id)) continue;
 		if (!romm_kept(r, full)) goto out;
-		if (srv[k].updated > st.st_mtime) newer = true;
+		/* the server's date is when it arrived there, this card's when the game
+		 * wrote it: no use between a save and this card's own last upload */
+		if (!had && srv[k].updated > st.st_mtime) newer = true;
 	}
+	if (mine) { romm_agree(ag, rom_id, name, mine, st.st_mtime); ok = true; goto out; }
 	if (newer) { fprintf(stderr, "romm: a save not sent: the server's is newer\n"); goto out; }
-	ok = same || (*sent = romm_save_upload(&g_romm, rom_id, path, why, sizeof why));
+	ok = romm_save_upload(&g_romm, rom_id, path, false, &now, &http, why, sizeof why);
+	if (!ok && http == 409) {
+		/* Another device's since this one's last sync. It is older, and kept:
+		 * if it is still that one, this goes over it. */
+		romm_state *again = calloc(MOST, sizeof *again);
+		int m = again ? romm_saves(&g_romm, rom_id, again, MOST, why, sizeof why) : -1, i;
+		bool still = m >= 0;
+
+		for (i = 0; still && i < m; i++) {
+			if (again[i].slot || (plain && !romm_same_name(again[i].file_name, name))) continue;
+			for (k = 0; k < n; k++) if (srv[k].id == again[i].id && srv[k].updated == again[i].updated) break;
+			still = k < n;
+		}
+		free(again);
+		if (still) ok = romm_save_upload(&g_romm, rom_id, path, true, &now, &http, why, sizeof why);
+	}
+	if (ok) { *sent = true; romm_agree(ag, rom_id, name, &now, st.st_mtime); }
 out:
 	free(srv);
 	return ok;
@@ -21618,7 +21668,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 {
 	char bdir[LIB_PATH + 32];
 	rstate_seen *seen = NULL;
-	int nseen = rstate_load(rdir, &seen), g;
+	int nseen = rstate_load(rdir, "states-sync", &seen), g;
 	char why[160], msg[200];
 
 	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
@@ -21737,7 +21787,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 			}
 		}
 	}
-	rstate_save(rdir, seen, nseen);
+	rstate_save(rdir, "states-sync", seen, nseen);
 	free(seen);
 }
 
@@ -21928,6 +21978,7 @@ static void romm_sync_screen(app *a)
 	char rdir[LIB_PATH], why[160], msg[200];
 	int n, session = 0, i, up = 0, down = 0, failed = 0, matched, looked;
 	bool full = false;
+	romm_agreed agreed = { 0 };
 
 	if (!g_pm_shot && !net_online()) { pick_say(a, "Sync Saves", "Connect to Wi-Fi first", MENU_ACCENT); return; }
 	memset(&sc, 0, sizeof sc);
@@ -21986,6 +22037,7 @@ static void romm_sync_screen(app *a)
 	romm_busy(a, "Asking RomM what to sync");
 	n = romm_negotiate(&g_romm, sc.s, sc.n, &session, ops, 256, why, sizeof why);
 	if (n < 0) { pick_say(a, "Sync Saves", why, MENU_ACCENT); free(sc.s); free(sc.games); return; }
+	agreed.n = rstate_load(rdir, "saves-sync", &agreed.r);
 	for (i = 0; i < n; i++) {
 		const char *stem = romm_stem_of(&sc, ops[i].rom_id);
 		char path[LIB_PATH * 2];
@@ -21998,7 +22050,7 @@ static void romm_sync_screen(app *a)
 			{
 				bool sent;
 
-				if (!romm_send_save(ops[i].rom_id, stem, path, &sent, &full)) failed++;
+				if (!romm_send_save(ops[i].rom_id, stem, path, &agreed, &sent, &full)) failed++;
 				else if (sent) up++;
 			}
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
@@ -22013,6 +22065,8 @@ static void romm_sync_screen(app *a)
 			down++;
 		}
 	}
+	rstate_save(rdir, "saves-sync", agreed.r, agreed.n);
+	free(agreed.r);
 	romm_sync_complete(&g_romm, session, up + down, failed);
 	/* ChaOS 2.7.3: and their states */
 	{

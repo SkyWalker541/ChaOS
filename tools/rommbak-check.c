@@ -206,7 +206,7 @@ int main(void)
 	stage(false);
 	CK(rbk_keep_server(B, P, "Game.gb.1.state", ".server", 5, 7, 0, get, NULL) == RBK_OK && kept(theirs, sizeof theirs, &whole) == 1 && whole, "the server's kept");
 	g_asked = 0;
-	CK(rbk_keep_server(B, P, "Game.gb.1.state", ".server", 5, 7, sizeof theirs, get, NULL) == RBK_OK && !g_asked, "kept once, not fetched again");
+	CK(rbk_keep_server(B, P, "Game.gb.1.state", ".server", 5, 7, sizeof theirs, get, NULL) == RBK_OK && kept(theirs, sizeof theirs, &whole) == 1, "kept once, however often it is asked");
 	stage(true); rbk_ready(S); g_fail = 99; go(); g_asked = 0;
 	CK(rbk_replace(B, P, "Game", ".srm", 1, 0, get, NULL) == RBK_NET && g_asked == 1, "a server that failed twice gets one try from then on");
 	g_fail = 0; rbk_ready(S);

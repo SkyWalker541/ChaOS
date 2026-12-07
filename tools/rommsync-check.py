@@ -63,7 +63,7 @@ def kept(sub=''):
 
 
 def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=None, name='Tetris', plan=None,
-          race=None, save_when=OLD):
+          race=None, save_when=OLD, save_more=None):
     subprocess.run(['sh', 'tools/mkstage.sh', S], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     shutil.rmtree(S + '/roms')
     put(S + '/roms/Game Boy/%s.gb' % name, 'ROM')
@@ -78,7 +78,7 @@ def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=No
     if server:
         st = {60: {'rom_id': 2, 'file_name': '%s.gb.1.state' % name, 'content': server[0], 'updated_at': server[1]}}
     post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris.srm', 'content': server_save,
-                                         'updated_at': save_when}},
+                                         'updated_at': save_when, **(save_more or {})}},
                     'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race})
 
 
@@ -189,6 +189,34 @@ def main():
     stage(save=('MY-SAVE', now), plan=up, fail={'/api/saves/41/content': 99})
     sync()
     ck(srv() == 'SERVER-SAVE', 'nor one that could not be kept')
+
+    # a list that came half is not an empty list
+    stage(save=('MY-SAVE', now), plan=up, fail={'/api/saves': 'cut'})
+    sync()
+    ck(srv() == 'SERVER-SAVE', "half a list of saves: RomM's not written over")
+    stage(state=('MY-STATE', now), server=('SERVER-STATE', NEW), plan=[], fail={'/api/states': 'cut'})
+    sync()
+    ck(list(server_state().values()) == ['SERVER-STATE'] and read(st) == 'MY-STATE', 'half a list of states: nothing sent')
+    stage(save=('MY-SAVE', now), plan=up, server_save='')
+    sync()
+    ck(srv() == 'MY-SAVE', 'an empty save on the server blocks nothing')
+    # RomM refuses one over another device's: older than mine, and kept
+    stage(save=('MY-SAVE', now), plan=up, save_more={'stale': True})
+    sync()
+    ck(srv() == 'MY-SAVE' and kept() == ['SERVER-SAVE'], 'a 409 is settled once the other is kept: %r' % srv())
+    # this card's own upload, dated later than the game's next save: still mine to send
+    stage(save=('FIRST', now), plan=up, save_more={'next': NEW})
+    sync()
+    ck(srv() == 'FIRST', 'the first goes up')
+    put(sv, 'SECOND', now + 5)
+    sync()
+    ck(srv() == 'SECOND', "and the next, though RomM's date for the first is later: %r" % srv())
+    b, out = kept(), sync()
+    ck('sync sent 0, got 0, 0 failed' in out and kept() == b, 'then nothing to do')
+    # a save in one of RomM's slots is another save
+    stage(save=('MY-SAVE', now - 9000), plan=up, save_when=NEW, save_more={'slot': 'autosave', 'file_name': 'Tetris.srm'})
+    sync()
+    ck(kept() == [], 'a slot is left alone')
 
     # names so long that the date, or the download's own ending, won't fit
     for name in ('L' * 244, 'テ' * 81):

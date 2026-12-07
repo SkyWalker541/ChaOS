@@ -156,9 +156,17 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, [])
         if p.startswith('/api/firmware/') and '/content/' in p:
             return self.send(200, raw=b'BIOS', ctype='application/octet-stream')
+        if state.get('fail', {}).get(p) == 'cut':
+            # a connection that drops twelve bytes in
+            self.send_response(200)
+            self.send_header('Content-Length', '500')
+            self.end_headers()
+            self.wfile.write(b'[{"id": 41, ')
+            self.close_connection = True
+            return
         if p == '/api/saves':
             rid = int(q.get('rom_id', ['0'])[0])
-            return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'], 'slot': None,
+            return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'], 'slot': v.get('slot'),
                                     'updated_at': v.get('updated_at', '2026-11-20T10:00:00+00:00'),
                                     'file_size_bytes': len(v['content'])}
                                    for v in state['saves'].values() if v['rom_id'] == rid])
@@ -171,7 +179,7 @@ class H(BaseHTTPRequestHandler):
         if gone and p == '/api/states/%d/content' % gone:
             return self.send(404, {'detail': 'Not Found'})
         for k in state.get('fail', {}):
-            if p == k and state['fail'][k] > 0:
+            if p == k and isinstance(state['fail'][k], int) and state['fail'][k] > 0:
                 state['fail'][k] -= 1
                 return self.send(500, {'detail': 'made to fail'})
         if p.startswith('/api/states/') and p.endswith('/content'):
@@ -267,8 +275,13 @@ class H(BaseHTTPRequestHandler):
             fn = raw.split(b'filename="', 1)[1].split(b'"', 1)[0].decode() if b'filename="' in raw else ''
             rid = int(q.get('rom_id', ['0'])[0])
             for v in state['saves'].values():
-                if ok and v['rom_id'] == rid and v['file_name'] == fn:
-                    v.update(content=part_of(raw, b'saveFile'), updated_at='2026-12-06T00:00:00+00:00')
+                if ok and v['rom_id'] == rid and v['file_name'] == fn and not v.get('slot'):
+                    # RomM's: one changed since this device last had it
+                    if v.get('stale') and q.get('overwrite') != ['true']:
+                        return self.send(409, {'detail': 'Save has been updated since your last sync'})
+                    when = v.get('next', '2026-12-06T00:00:00+00:00')
+                    v.update(content=part_of(raw, b'saveFile'), updated_at=when, stale=False)
+                    return self.send(201, {'id': v['id'], 'updated_at': when})
             state['uploads'].append({'rom_id': q.get('rom_id', [''])[0], 'device_id': q.get('device_id', [''])[0],
                                      'ok': ok, 'has': raw.count(b'LOCAL-SAVE') > 0})
             return self.send(201 if ok else 400, {'id': 50})

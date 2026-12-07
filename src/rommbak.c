@@ -192,7 +192,7 @@ static rbk_result fetch(const char *dir, const char *head, char *at, size_t n, r
 {
 	struct timespec a, b;
 	struct stat st;
-	int go;
+	int go, no = 0;
 
 	if (!fits(snprintf(at, n, "%s/" COMING "%08x", dir, (unsigned)code_of(head)), n)) return RBK_CARD;
 	clock_gettime(CLOCK_MONOTONIC, &a);
@@ -200,14 +200,14 @@ static rbk_result fetch(const char *dir, const char *head, char *at, size_t n, r
 		clock_gettime(CLOCK_MONOTONIC, &b);
 		if (go && (g_once || b.tv_sec - a.tv_sec > QUICK_S)) break;
 		unlink(at);
-		if (!get(ctx, at)) continue;
+		if (!get(ctx, at)) { no++; continue; }
 		if (stat(at, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || is_page(at)) continue;
 		if (synced(at)) return RBK_OK;
 		unlink(at);
 		return RBK_CARD;
 	}
 	unlink(at);
-	g_once = true;
+	if (no) g_once = true;
 	return room(dir, 0, 0) ? RBK_NET : RBK_FULL;
 }
 
@@ -266,12 +266,10 @@ rbk_result rbk_keep_server(const char *bdir, const char *mine, const char *head,
 	if (!is_dir(bdir)) return RBK_CARD;
 	if (!fits(snprintf(end, sizeof end, "-%d%s", id, tail), sizeof end) ||
 	    !name_at(bdir, head, end, when, 1, had, sizeof had)) return RBK_CARD;
-	/* put there by the rename below, so whole if it is there */
-	if (lstat(had, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && (size <= 0 || st.st_size == size))
-		return same(had, mine) ? RBK_SAME : RBK_OK;
 	if (!room(bdir, size, 0)) return RBK_FULL;
 	if ((r = fetch(bdir, head, tmp, sizeof tmp, get, ctx)) != RBK_OK) return r;
 	if (same(tmp, mine)) { unlink(tmp); return RBK_SAME; }
+	if (lstat(had, &st) == 0 && same(tmp, had)) { unlink(tmp); return RBK_OK; }   /* kept already */
 	if (!rbk_name(bdir, head, end, when, bk, sizeof bk) || rename(tmp, bk) != 0) { unlink(tmp); return RBK_CARD; }
 	settle(bdir);
 	return RBK_OK;
