@@ -8,9 +8,11 @@
  *   fit with the picture moved up 20 (Diatom's SETBEZEL dy=, proto=12).
  * - KrutzOtrem's DMG Grid designs have no window under half opaque (a green
  *   at alpha 128 all over it), so they measured as having none at all.
- * - A grid or a filter (STN, PixelPop, LCD Grid, DMG Grid) is told from a
- *   frame by what is inside its window, rounded corners not counting: with
- *   PT on it isn't drawn (the maintainer's option A).
+ * - What an overlay draws is told by what is inside its window, rounded
+ *   corners not counting: a frame, a tint (a colour over the game, no
+ *   pattern) or a grid (STN, PixelPop, LCD Grid, DMG Grid). A grid clashes
+ *   with every shader and is never offered with one (the maintainer,
+ *   2026-12-06); a frame or a tint goes with any.
  * - Every overlay shipped fits its console at one mode, so none sits in a
  *   folder never offered. */
 #include <dirent.h>
@@ -67,26 +69,37 @@ static void rules(void)
 	   "Stretch fills the screen: only a whole-screen window");
 
 	{
-		/* A frame with rounded corners, a grid, and a filter at alpha 128 */
+		/* A frame with rounded corners, a grid, tints, and a fine grid */
 		static uint32_t px[H][W];
-		bool over;
+		ovl_kind k;
 		int x, y;
 
 		for (y = 0; y < H; y++) for (x = 0; x < W; x++)
 			px[y][x] = (x >= 32 && x < 992 && y >= 64 && y < 704) ? 0 : 0xff000000u;
 		for (y = 0; y < 6; y++) for (x = 0; x < 6 - y; x++) px[64 + y][32 + x] = 0xff000000u;
-		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &over) && !over &&
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_FRAME &&
 		   w.x == 32 && w.y == 64 && w.w == 960 && w.h == 640, "a frame, rounded corners and all");
 		for (y = 64; y < 704; y++) for (x = 32; x < 992; x++)
 			if (!(x % 4) || !(y % 4)) px[y][x] = 0x60000000u;
-		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &over) && over &&
-		   w.w == 960 && w.h == 640, "a grid draws over the game");
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_GRID &&
+		   w.w == 960 && w.h == 640, "grid lines are a grid");
+		for (y = 64; y < 704; y++) for (x = 32; x < 992; x++) px[y][x] = 0x40224411u;
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_TINT,
+		   "an even colour over the game is a tint");
+		for (y = 64; y < 704; y++) for (x = 32; x < 992; x++)
+			px[y][x] = (uint32_t)(0x30 + (y - 64) * 0x50 / 640) << 24 | 0x00402010u;
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_TINT,
+		   "and so is one that fades down the screen");
 		for (y = 64; y < 704; y++) for (x = 32; x < 992; x++) px[y][x] = 0x80224411u;
-		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &over) && over &&
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_TINT &&
 		   w.x == 32 && w.y == 64 && w.w == 960 && w.h == 640,
-		   "a filter at alpha 128 all over: its window found, and over");
+		   "a tint at alpha 128 all over: its window found");
+		for (y = 64; y < 704; y++) for (x = 32; x < 992; x++)
+			px[y][x] = 0x33000000u | (x % 3 == 0 ? 0xbc0000u : x % 3 == 1 ? 0x00bc00u : 0x0000bcu);
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_GRID,
+		   "faint red, green and blue stripes, as KrutzOtrem's Next Pixel, a grid");
 		for (y = 0; y < H; y++) for (x = 0; x < W; x++) px[y][x] = 0xff000000u;
-		ck(!ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &over), "no window, none");
+		ck(!ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k), "no window, none");
 	}
 }
 
@@ -97,7 +110,8 @@ static void shipped(const char *dir, const char *tag, const char *name)
 	char path[1024], what[1200];
 	SDL_Surface *raw, *img;
 	ovl_rect win, g;
-	bool over = false, fit_i, fit_a;
+	ovl_kind kind = OVL_FRAME;
+	bool fit_i, fit_a;
 	int dxi = 0, dyi = 0, dxa = 0, dya = 0;
 	bool movable = strcmp(tag, "PICO8") != 0;
 	bool aspect = has(name, "(Aspect)"), y20 = has(name, "Special E.") && !strcmp(tag, "GBA") &&
@@ -113,18 +127,18 @@ static void shipped(const char *dir, const char *tag, const char *name)
 	}
 	SDL_FreeSurface(raw);
 	SDL_LockSurface(img);
-	ck(ovl_measure(img->pixels, img->w, img->h, (size_t)img->pitch, W, H, &win, &over), path);
+	ck(ovl_measure(img->pixels, img->w, img->h, (size_t)img->pitch, W, H, &win, &kind), path);
 	SDL_UnlockSurface(img);
 	SDL_FreeSurface(img);
 	fit_i = ovl_game_rect(tag, OVL_INTEGER, W, H, &g) && ovl_place(g, win, W, H, movable, &dxi, &dyi);
 	fit_a = ovl_game_rect(tag, OVL_ASPECT, W, H, &g) && ovl_place(g, win, W, H, movable, &dxa, &dya);
-	snprintf(what, sizeof what, "%s/%s: window %dx%d+%d+%d, Integer %d (%d,%d), Aspect %d (%d,%d), over %d",
-	         tag, name, win.w, win.h, win.x, win.y, fit_i, dxi, dyi, fit_a, dxa, dya, over);
+	snprintf(what, sizeof what, "%s/%s: window %dx%d+%d+%d, Integer %d (%d,%d), Aspect %d (%d,%d), kind %d",
+	         tag, name, win.w, win.h, win.x, win.y, fit_i, dxi, dyi, fit_a, dxa, dya, (int)kind);
 	if (!strcmp(tag, "PICO8")) ck(fit_i && !dxi && !dyi, what);
 	else if (aspect) ck(fit_a && !dxa && !dya, what);
 	else if (y20) ck(fit_i && dxi == 0 && dyi == -20, what);
 	else ck(fit_i && !dxi && !dyi, what);
-	ck(over == grid, what);
+	ck(kind == (grid ? OVL_GRID : OVL_FRAME), what);
 	if (getenv("OVLFIT_SAY")) printf("  %s\n", what);
 }
 

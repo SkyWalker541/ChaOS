@@ -152,6 +152,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_SHADER].toggle = false;   /* ChaOS: switched on its page (A) */
 	out[GM_SHADER].value = u->shader ? u->shader : "none";
 	out[GM_SHADER].live = u->shader != NULL;
+	if (u->shader_blocked)   /* ChaOS: a grid overlay in use: A opens nothing */
+		out[GM_SHADER].hint = "Not with a grid overlay: choose another first";
 	out[GM_OVERLAY].value = u->overlay ? u->overlay : "None";
 	if (u->overlay_hint) out[GM_OVERLAY].hint = u->overlay_hint;
 	if (u->no_overlays) out[GM_OVERLAY].live = out[GM_OVERLAY].cycles = false;
@@ -163,7 +165,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 		snprintf(b->slot, sizeof b->slot, "Slot %d", u->slot);
 		out[GM_SAVE].value = out[GM_LOAD].value = b->slot;
 	}
-	out[GM_SHADER].opens = u->shader != NULL;
+	out[GM_SHADER].opens = u->shader != NULL && !u->shader_blocked;
 	out[GM_CHEEVOS].opens = true;
 	out[GM_BUTTONS].opens = true;   /* ChaOS: Button Mapping, for this game */
 	out[GM_STICK].value = u->stick ? u->stick : "Off";

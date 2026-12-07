@@ -558,28 +558,29 @@ static ovl_mode overlay_mode(int mode)
 	     : !strcmp(DMODES[mode].name, "aspect")  ? OVL_ASPECT : OVL_STRETCH;
 }
 
-/* An overlay's window, and whether it draws over the game (ovl_measure). False
- * for one with no window, or that will not load. Kept in the library database
- * by file, size and time, so a PNG is read once, not at every menu. */
-static bool overlay_window(const char *path, SDL_Rect *win, bool *over)
+/* An overlay's window, and what it draws (ovl_measure: a frame, a tint or a
+ * grid). False for one with no window, or that will not load. Kept in the
+ * library database by file, size and time, so a PNG is read once, not at
+ * every menu. */
+static bool overlay_window(const char *path, SDL_Rect *win, ovl_kind *kind)
 {
 	struct stat st;
 	char key[LIB_PATH * 3 + 32], val[96];
 	long long mt, sz;
 	SDL_Surface *raw, *img;
 	ovl_rect r = { 0, 0, 0, 0 };
-	int ov = 0;
-	bool o = false;
+	ovl_kind k = OVL_FRAME;
+	int kv = 0;
 
-	if (over) *over = false;
+	if (kind) *kind = OVL_FRAME;
 	if (stat(path, &st) != 0) return false;
-	/* "win2": 2.8.8-test's, with `over`; an older entry is measured again */
-	snprintf(key, sizeof key, "overlay.win2.%s", path);
+	/* "win3": 2.8.9-test's, with the kind; an older entry is measured again */
+	snprintf(key, sizeof key, "overlay.win3.%s", path);
 	if (db_get_str(db_lib(), key, val, sizeof val, NULL) &&
 	    sscanf(val, "%lld %lld %d %d %d %d %d", &mt, &sz, &win->x, &win->y, &win->w, &win->h,
-	           &ov) == 7 &&
+	           &kv) == 7 &&
 	    mt == (long long)st.st_mtime && sz == (long long)st.st_size) {
-		if (over) *over = ov != 0;
+		if (kind) *kind = kv == OVL_GRID ? OVL_GRID : kv == OVL_TINT ? OVL_TINT : OVL_FRAME;
 		return win->w > 0 && win->h > 0;
 	}
 	if ((raw = IMG_Load(path))) {
@@ -588,25 +589,25 @@ static bool overlay_window(const char *path, SDL_Rect *win, bool *over)
 		if (img) {
 			SDL_LockSurface(img);
 			ovl_measure(img->pixels, img->w, img->h, (size_t)img->pitch,
-			            TORTOS_SCREEN_W, TORTOS_SCREEN_H, &r, &o);
+			            TORTOS_SCREEN_W, TORTOS_SCREEN_H, &r, &k);
 			SDL_UnlockSurface(img);
 			SDL_FreeSurface(img);
 		}
 	}
 	win->x = r.x; win->y = r.y; win->w = r.w; win->h = r.h;
 	snprintf(val, sizeof val, "%lld %lld %d %d %d %d %d", (long long)st.st_mtime,
-	         (long long)st.st_size, win->x, win->y, win->w, win->h, o ? 1 : 0);
+	         (long long)st.st_size, win->x, win->y, win->w, win->h, (int)k);
 	db_set_str(db_lib(), key, val);
-	if (over) *over = o;
+	if (kind) *kind = k;
 	return win->w > 0 && win->h > 0;
 }
 
 /* Does the overlay `file` (in the console's folder) frame the console's
  * picture at Display Mode `mode`, and where (ovl_place): `dx`, `dy` (may be
- * NULL) are how far Diatom moves the picture into its window, `over` whether
- * it draws over the game too. */
+ * NULL) are how far Diatom moves the picture into its window, `kind` what it
+ * draws (may be NULL). */
 static bool overlay_place(const app *a, int sys, int mode, const char *file, int *dx, int *dy,
-                          bool *over)
+                          ovl_kind *kind)
 {
 	char path[LIB_PATH * 3];
 	const char *tag = a->sys.systems[sys].tag;
@@ -615,24 +616,51 @@ static bool overlay_place(const app *a, int sys, int mode, const char *file, int
 
 	if (dx) *dx = 0;
 	if (dy) *dy = 0;
-	if (over) *over = false;
+	if (kind) *kind = OVL_FRAME;
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", file);
 	if (!ovl_game_rect(tag, overlay_mode(mode), TORTOS_SCREEN_W, TORTOS_SCREEN_H, &g)) {
 		/* No one picture size: every overlay offered, as before; still told
-		 * whether it draws over the game */
-		if (over) overlay_window(path, &w, over);
+		 * what it draws */
+		if (kind) overlay_window(path, &w, kind);
 		return true;
 	}
-	if (!overlay_window(path, &w, over)) return false;
+	if (!overlay_window(path, &w, kind)) return false;
 	/* PICO-8 draws itself, always centred (res/pico8): it can't be moved */
 	return ovl_place(g, (ovl_rect){ w.x, w.y, w.w, w.h }, TORTOS_SCREEN_W, TORTOS_SCREEN_H,
 	                 strcmp(tag, "PICO8") != 0, dx, dy);
 }
 
+/* The overlay frames the picture at `mode`, whatever the shader (a choice
+ * kept while the shader is on: see overlay_usable) */
 static bool overlay_fits(const app *a, int sys, int mode, const char *file)
 {
 	return overlay_place(a, sys, mode, file, NULL, NULL, NULL);
+}
+
+/* ChaOS: the console's shader is on. Every one draws a pattern of its own
+ * (PT's and lcd3x's LCD grid, CRT's mask, Scanlines' lines), so a grid
+ * overlay clashes with each of them; a frame or a tint goes with any. The
+ * maintainer's rule (2026-12-06): a clashing pair is never offered - the
+ * Overlay list leaves out grids while the shader is on, and the Shader row
+ * can't be turned on while a grid is chosen. */
+static bool overlay_shader_on(const app *a, int sys)
+{
+	return look_console_of(a->sys.systems[sys].tag) != LOOK_NONE && a->view[sys].look.on;
+}
+
+/* Fits the Display Mode, and doesn't clash with the shader: what the list
+ * offers and what is drawn. A grid saved while the shader is on (2.8.8-test
+ * could) reads as None, and comes back with the shader off. */
+static bool overlay_usable(const app *a, int sys, const char *file, ovl_kind *kind)
+{
+	ovl_kind k = OVL_FRAME;
+
+	if (kind) *kind = OVL_FRAME;
+	if (!overlay_place(a, sys, a->view[sys].dmode, file, NULL, NULL, &k)) return false;
+	if (k == OVL_GRID && overlay_shader_on(a, sys)) return false;
+	if (kind) *kind = k;
+	return true;
 }
 
 static int overlay_name_cmp(const void *x, const void *y)
@@ -640,23 +668,30 @@ static int overlay_name_cmp(const void *x, const void *y)
 	return strcasecmp((const char *)x, (const char *)y);
 }
 
-/* The PNGs in a console's folder that fit its Display Mode (overlay_fits),
- * by name. Returns how many. */
-static int overlay_list(const app *a, int sys, char (*out)[256], int max)
+/* The PNGs in a console's folder that it can use now (overlay_usable), by
+ * name. Returns how many. `grids_left_out` (may be NULL): how many fit but
+ * are grids left out for the shader. */
+static int overlay_list_ex(const app *a, int sys, char (*out)[256], int max, int *grids_left_out)
 {
 	char d[LIB_PATH * 2];
 	struct dirent *e;
 	DIR *dir;
 	int n = 0;
 
+	if (grids_left_out) *grids_left_out = 0;
 	overlay_dir(a, sys, d, sizeof d);
 	if (!(dir = opendir(d))) return 0;
 	while ((e = readdir(dir)) && n < max) {
 		const char *dot = strrchr(e->d_name, '.');
+		ovl_kind k;
 
 		if (e->d_name[0] == '.' || !dot || strcasecmp(dot, ".png")) continue;
 		if (strlen(e->d_name) >= 256) continue;
-		if (!overlay_fits(a, sys, a->view[sys].dmode, e->d_name)) continue;
+		if (!overlay_place(a, sys, a->view[sys].dmode, e->d_name, NULL, NULL, &k)) continue;
+		if (k == OVL_GRID && overlay_shader_on(a, sys)) {
+			if (grids_left_out) (*grids_left_out)++;
+			continue;
+		}
 		snprintf(out[n++], 256, "%s", e->d_name);
 	}
 	closedir(dir);
@@ -664,7 +699,12 @@ static int overlay_list(const app *a, int sys, char (*out)[256], int max)
 	return n;
 }
 
-/* How many overlays fit the console's Display Mode. */
+static int overlay_list(const app *a, int sys, char (*out)[256], int max)
+{
+	return overlay_list_ex(a, sys, out, max, NULL);
+}
+
+/* How many overlays the console can use now. */
 static int overlay_count(const app *a, int sys)
 {
 	static char names[OVERLAY_MAX][256];
@@ -672,8 +712,8 @@ static int overlay_count(const app *a, int sys)
 }
 
 /* The console's overlay as its row says it: its name, or NULL for none - and
- * for one whose file has gone from the card, or that does not fit the
- * Display Mode, which draw as none. */
+ * for one whose file has gone from the card, that does not fit the Display
+ * Mode, or that is a grid while the shader is on, which draw as none. */
 static const char *overlay_label(const app *a, int sys, char *buf, size_t n)
 {
 	const sysview *v = &a->view[sys];
@@ -683,7 +723,7 @@ static const char *overlay_label(const app *a, int sys, char *buf, size_t n)
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", v->overlay);
 	if (!file_nonempty(path)) return NULL;
-	if (!overlay_fits(a, sys, v->dmode, v->overlay)) return NULL;
+	if (!overlay_usable(a, sys, v->overlay, NULL)) return NULL;
 	look_overlay_label(v->overlay, buf, n);
 	return buf;
 }
@@ -706,51 +746,45 @@ static void overlay_cycle(app *a, int sys, int d)
 	look_save(a, sys);
 }
 
-/* ChaOS: PT SkyWalker541's shader is on for the console: it draws its own
- * LCD grid and colour, and an overlay that draws over the game (a grid, a
- * filter) fights it. The maintainer's rule (2026-12-05): never both. */
-static bool overlay_pt_on(const app *a, int sys)
-{
-	look_console c = look_console_of(a->sys.systems[sys].tag);
-	const look_settings *l = &a->view[sys].look;
-
-	return c != LOOK_NONE && l->on && look_active_shader(c, l) == LS_PT;
-}
-
-/* ChaOS: any shader on for the console. An overlay that draws over the game
- * is laid over the picture only with none: the Brick then blends every pixel
- * of the picture each frame, and on top of a shader that is the cost that
- * once broke up the sound. With one, it is drawn around the picture, as every
- * overlay was before 2.8.8-test. */
-static bool overlay_shader_on(const app *a, int sys)
-{
-	return look_console_of(a->sys.systems[sys].tag) != LOOK_NONE && a->view[sys].look.on;
-}
-
-/* The console's chosen overlay draws over the game (overlay_window) */
-static bool overlay_chosen_over(const app *a, int sys)
+/* What the console's chosen overlay draws, as it is used now: a grid only
+ * with the shader off (overlay_usable); OVL_FRAME for none. */
+static ovl_kind overlay_chosen_kind(const app *a, int sys)
 {
 	const sysview *v = &a->view[sys];
-	bool over = false;
+	ovl_kind k = OVL_FRAME;
 
-	return v->overlay[0] && overlay_place(a, sys, v->dmode, v->overlay, NULL, NULL, &over) && over;
+	if (!v->overlay[0] || !overlay_usable(a, sys, v->overlay, &k)) return OVL_FRAME;
+	return k;
 }
 
-/* What the Overlay row says under the menu on one that draws over the game:
- * that it does, or with PT on, why it isn't drawn. NULL otherwise. */
+/* The shader can't be turned on: a grid overlay is in use */
+static bool overlay_blocks_shader(const app *a, int sys)
+{
+	return overlay_chosen_kind(a, sys) == OVL_GRID;
+}
+
+/* What the Overlay row says under the menu, or NULL for its own: grids left
+ * out while the shader is on, or what the one chosen does over the game. */
 static const char *overlay_hint(const app *a, int sys)
 {
-	if (!overlay_chosen_over(a, sys)) return NULL;
-	return overlay_pt_on(a, sys)     ? "Turn the PT shader off to use this one"
-	     : overlay_shader_on(a, sys) ? "Its grid shows with the shader off"
-	                                 : "A grid or colour laid over the picture";
+	static char names[OVERLAY_MAX][256];
+	int grids = 0;
+	ovl_kind k = overlay_chosen_kind(a, sys);
+
+	if (k == OVL_GRID) return "A grid over the picture: no shader with it";
+	if (k == OVL_TINT) return "A colour laid over the picture";
+	overlay_list_ex(a, sys, names, OVERLAY_MAX, &grids);
+	return grids ? "Grid overlays show with the shader off" : NULL;
 }
+
+/* What the Shader row says under the menu when it can't be turned on */
+#define SHADER_BLOCKED_HINT "Not with a grid overlay: choose another first"
 
 /* The overlay as Diatom's SETBEZEL takes it: the screen's size, straight
  * alpha, as bytes B, G, R, A after an 8-byte DTOV header. Written to /tmp,
  * which is memory. Returns false for no overlay, or one that will not load.
  * `dx`, `dy`: where Diatom draws the picture, from centred (overlay_place);
- * `over`: it is laid over the picture too, a grid or a filter. */
+ * `over`: it is laid over the picture too, a tint or a grid. */
 static bool overlay_write_dtov(const app *a, int sys, const char *out, int *dx, int *dy,
                                bool *over)
 {
@@ -764,17 +798,16 @@ static bool overlay_write_dtov(const app *a, int sys, const char *out, int *dx, 
 	FILE *f;
 	int y;
 
+	ovl_kind k = OVL_FRAME;
+
 	*dx = *dy = 0;
 	*over = false;
-	if (!v->overlay[0] || !overlay_place(a, sys, v->dmode, v->overlay, dx, dy, over)) return false;
-	/* One that draws over the game, with PT on: chosen, but not drawn
-	 * (overlay_hint says why) */
-	if (*over && overlay_pt_on(a, sys)) {
-		*dx = *dy = 0;
-		*over = false;
+	/* A grid with the shader on isn't drawn: the lists never pair them, but
+	 * a card can hold the pair from 2.8.8-test (overlay_usable) */
+	if (!v->overlay[0] || !overlay_usable(a, sys, v->overlay, &k) ||
+	    !overlay_place(a, sys, v->dmode, v->overlay, dx, dy, NULL))
 		return false;
-	}
-	if (*over && overlay_shader_on(a, sys)) *over = false;   /* around it only */
+	*over = k != OVL_FRAME;   /* a tint or a grid: laid over the picture too */
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", v->overlay);
 	if (!(raw = IMG_Load(path))) {
@@ -6908,6 +6941,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.dmode   = DMODES[a->view[sys].dmode].label;
 			u.no_overlays = !u.fav && !u.muse && !overlay_count(a, sys);
 			u.overlay_hint = u.fav || u.muse ? NULL : overlay_hint(a, sys);
+			u.shader_blocked = !u.fav && !u.muse && overlay_blocks_shader(a, sys);
 		}
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
@@ -12688,7 +12722,9 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		 * through None and the console's PNGs, saved the moment they change,
 		 * as there is no confirm step to hang the write off. */
 		if (sel == SM_SHADER) {
-			if (key == IN_ACCEPT) shader_screen(a, a->sys_cursor, NULL);
+			/* ChaOS: not with a grid overlay in use; the row's hint says so */
+			if (key == IN_ACCEPT && !overlay_blocks_shader(a, a->sys_cursor))
+				shader_screen(a, a->sys_cursor, NULL);
 			return MENU_STAY;
 		}
 		if (sel == SM_OVERLAY) {
@@ -13539,6 +13575,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 		u.dmode   = DMODES[a->view[o].dmode].label;
 		u.no_overlays = !overlay_count(a, o);
 		u.overlay_hint = overlay_hint(a, o);
+		u.shader_blocked = overlay_blocks_shader(a, o);
 	}
 	u.earned = chv_earned();
 	u.total  = chv_count();
@@ -16296,7 +16333,7 @@ typedef struct {
 	app         *a;
 	SDL_Texture *bg;       /* the paused frame, as Diatom last wrote it */
 	SDL_Texture *ov;       /* ChaOS: the overlay, drawn over it, or NULL */
-	bool         ov_over;  /* ChaOS: a grid or filter, over the picture too */
+	bool         ov_over;  /* ChaOS: a tint or a grid, over the picture too */
 	gm_bufs      bufs;
 	menu_style   st;
 	bool         resume;
@@ -16359,14 +16396,13 @@ static void gm_load_overlay(gm_ctx *c)
 
 	if (c->ov) { SDL_DestroyTexture(c->ov); c->ov = NULL; }
 	if (!overlay_label(a, o, buf, sizeof buf)) return;
-	if (overlay_pt_on(a, o) && overlay_chosen_over(a, o)) return;   /* chosen, not drawn */
 	overlay_dir(a, o, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", a->view[o].overlay);
 	if (!(sf = IMG_Load(path))) return;
 	c->ov = SDL_CreateTextureFromSurface(a->r, sf);
 	SDL_FreeSurface(sf);
 	if (c->ov) SDL_SetTextureBlendMode(c->ov, SDL_BLENDMODE_BLEND);
-	c->ov_over = overlay_chosen_over(a, o) && !overlay_shader_on(a, o);
+	c->ov_over = overlay_chosen_kind(a, o) != OVL_FRAME;
 }
 
 /* The console's shader settings, to the paused game at once: Diatom draws the
@@ -17136,7 +17172,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		c->shots = gm_count_shots();
 		break;
 	case GM_SHADER:
-		shader_screen(a, gm_owner(a), c);
+		/* ChaOS: not with a grid overlay in use; the row's hint says so */
+		if (!overlay_blocks_shader(a, gm_owner(a))) shader_screen(a, gm_owner(a), c);
 		break;
 	case GM_BUTTONS: {
 		sysview *sv = &a->view[a->sys_cursor];
@@ -17199,8 +17236,9 @@ typedef struct {
 	in_button   last_key;
 	Uint32      last_ms;
 	/* ChaOS: the settings before this key, and whether it was refused:
-	 * PT can't come on over an overlay that draws over the game */
+	 * no shader comes on with a grid overlay in use */
 	look_settings before;
+	bool        blocked;   /* a grid overlay in use as the key came */
 	bool        refused;
 } shader_ctx;
 
@@ -17225,16 +17263,16 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		snprintf(c->heading, sizeof c->heading, "%s Shader", c->a->sys.systems[c->sys].name);
 		c->ids[n] = SH_SWITCH;
 		rows[n++] = (menu_row){ "Shader", ls->on ? "On" : "Off", true, .toggle = true,
-		                        .hint = c->refused ? "Turn the grid or filter overlay off first"
-		                                           : "A screen effect: a CRT, or a handheld's LCD" };
+		                        .hint = c->refused || (!ls->on && overlay_blocks_shader(c->a, c->sys))
+		                              ? SHADER_BLOCKED_HINT
+		                              : "A screen effect: a CRT, or a handheld's LCD" };
 		if (ls->on) {
 			/* A CRT console chooses between two, and so does a Game Boy
 			 * console; the others have one. */
 			if (own == LS_CRT || own == LS_PT) {
 				c->ids[n] = SH_NONE + 1 + (int)(own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE);
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true, .cycles = true,
-				                        .hint = c->refused ? "Turn the grid or filter overlay off first" :
-				                                look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
+				                        .hint = look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
 			} else {
 				c->ids[n] = SH_NAME;
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), false,
@@ -17342,14 +17380,11 @@ static int shader_speed_rows(shader_ctx *c, menu_row *rows, int n)
 /* Kept, and in a game shown at once. */
 static void shader_changed(shader_ctx *c)
 {
-	/* ChaOS: option A (the maintainer, 2026-12-05): with an overlay that
-	 * draws over the game in use, PT doesn't come on; the row says why */
-	look_console lc = look_console_of(c->a->sys.systems[c->sys].tag);
-	bool was_pt = c->before.on && look_active_shader(lc, &c->before) == LS_PT;
-
-	/* Only the change that turns PT on: one made with PT on already (a grid
-	 * chosen while it was, not drawn) goes ahead */
-	if (!was_pt && overlay_pt_on(c->a, c->sys) && overlay_chosen_over(c->a, c->sys)) {
+	/* ChaOS: never on with a grid overlay in use (overlay_shader_on). The
+	 * Shader row is dim then and its page can't be opened, so this is the
+	 * guard behind it: a change that turns the shader on is undone, and the
+	 * row says why. */
+	if (c->blocked && c->a->view[c->sys].look.on) {
 		c->a->view[c->sys].look = c->before;
 		c->refused = true;
 		return;
@@ -17357,8 +17392,8 @@ static void shader_changed(shader_ctx *c)
 	look_save(c->a, c->sys);
 	if (c->game) {
 		gm_apply_shader(c->game);
-		/* PT off: such an overlay, chosen while it was on, is drawn now */
-		if (overlay_chosen_over(c->a, c->sys)) gm_apply_overlay(c->game);
+		/* On or off: a grid kept from before shows again, or leaves */
+		if (c->before.on != c->a->view[c->sys].look.on) gm_apply_overlay(c->game);
 	}
 }
 
@@ -17376,6 +17411,7 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 	int id = sel >= 0 && sel < MENU_RUN_ROWS ? c->ids[sel] : SH_NONE;
 
 	c->before = *ls;
+	c->blocked = overlay_blocks_shader(a, c->sys);
 	c->refused = false;
 	if (id == SH_SWITCH && (d || key == IN_ACCEPT)) {
 		ls->on = !ls->on;

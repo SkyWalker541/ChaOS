@@ -7,6 +7,8 @@
 
 #define OVL_OVER_INSET 8
 #define OVL_OVER_PCT   10
+#define OVL_GRID_PCT   10
+#define OVL_GRID_STEP  8
 
 static const struct { const char *tag; int w, h; double aspect; } SCREENS[] = {
 	{ "GB",   160, 144, 10.0 / 9.0 },
@@ -51,13 +53,35 @@ static const uint32_t *row_of(const uint32_t *px, size_t pitch, int y)
 	return (const uint32_t *)((const uint8_t *)px + (size_t)y * pitch);
 }
 
+/* A pixel's colour times its alpha, and its alpha: what it adds over a game */
+static void premul(uint32_t p, int out[4])
+{
+	unsigned a = p >> 24;
+
+	out[0] = (int)(((p >> 16) & 255) * a / 255);
+	out[1] = (int)(((p >> 8) & 255) * a / 255);
+	out[2] = (int)((p & 255) * a / 255);
+	out[3] = (int)a;
+}
+
+static bool differs(uint32_t p, uint32_t q)
+{
+	int a[4], b[4], k;
+
+	premul(p, a);
+	premul(q, b);
+	for (k = 0; k < 4; k++)
+		if (abs(a[k] - b[k]) >= OVL_GRID_STEP) return true;
+	return false;
+}
+
 bool ovl_measure(const uint32_t *px, int w, int h, size_t pitch, int W, int H,
-                 ovl_rect *win, bool *over)
+                 ovl_rect *win, ovl_kind *kind)
 {
 	int x, y, x0 = w, y0 = h, x1 = -1, y1 = -1, pass;
 
 	win->x = win->y = win->w = win->h = 0;
-	if (over) *over = false;
+	if (kind) *kind = OVL_FRAME;
 	if (!px || w <= 0 || h <= 0) return false;
 	for (pass = 0; pass < 2 && x1 < 0; pass++) {
 		unsigned lim = pass ? 200 : 128;
@@ -75,19 +99,22 @@ bool ovl_measure(const uint32_t *px, int w, int h, size_t pitch, int W, int H,
 		}
 	}
 	if (x1 < x0 || y1 < y0) return false;
-	if (over) {
-		long inside = 0, drawn = 0;
+	if (kind) {
+		long inside = 0, drawn = 0, edges = 0;
 		int ix = OVL_OVER_INSET * w / W, iy = OVL_OVER_INSET * h / H;
 
-		for (y = y0 + iy; y <= y1 - iy; y++) {
-			const uint32_t *row = row_of(px, pitch, y);
+		/* one short of the far edge, for the neighbour beside and below */
+		for (y = y0 + iy; y < y1 - iy; y++) {
+			const uint32_t *row = row_of(px, pitch, y), *next = row_of(px, pitch, y + 1);
 
-			for (x = x0 + ix; x <= x1 - ix; x++) {
+			for (x = x0 + ix; x < x1 - ix; x++) {
 				inside++;
 				if ((row[x] >> 24) >= 16) drawn++;
+				if (differs(row[x], row[x + 1]) || differs(row[x], next[x])) edges++;
 			}
 		}
-		*over = inside > 0 && drawn * 100 >= inside * OVL_OVER_PCT;
+		if (inside > 0 && drawn * 100 >= inside * OVL_OVER_PCT)
+			*kind = edges * 100 >= inside * OVL_GRID_PCT ? OVL_GRID : OVL_TINT;
 	}
 	win->x = x0 * W / w;
 	win->y = y0 * H / h;
