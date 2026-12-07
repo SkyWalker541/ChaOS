@@ -8,8 +8,8 @@
  * then draws the picture in the window (an "offset" overlay: KrutzOtrem's GBA
  * "(20 Y)" designs, 20 px above the middle).
  *
- * And it either frames the picture or draws over it too (a grid, a colour
- * filter): told by what is inside the window, away from its corners.
+ * And it frames the picture, or lays a tint or a grid over it too: told by
+ * what is inside the window, away from its corners (ovl_kind).
  *
  * SDL-free, so tools/ovlfit-check.c can run it on the overlays as shipped;
  * src/main.c reads the PNGs and keeps the answers. */
@@ -31,15 +31,25 @@ typedef enum { OVL_INTEGER, OVL_ASPECT, OVL_STRETCH } ovl_mode;
  * picture size (NES, SNES and the rest: every overlay is offered for them). */
 bool ovl_game_rect(const char *tag, ovl_mode mode, int W, int H, ovl_rect *r);
 
+/* What an overlay draws: around the picture only (a frame), a plain colour
+ * over it (a tint), or a pattern over it (a grid: LCD cells, lines, a
+ * screen texture). A grid clashes with every shader, which draws its own
+ * pattern; a frame and a tint go with any (the maintainer, 2026-12-06). */
+typedef enum { OVL_FRAME, OVL_TINT, OVL_GRID } ovl_kind;
+
 /* An overlay's window in screen pixels, from its pixels (ARGB8888, w x h,
  * `pitch` bytes a row), scaled to a W x H screen: the box round every pixel
  * less than half opaque, or with none, under 200 (KrutzOtrem's DMG Grid
  * designs: a green at alpha 128 over all the window). False with neither.
- * `over`: whether it draws over the game too - 10% or more of the window, 8 px
- * in from its edges so a rounded corner doesn't count, at alpha 16 or more
- * (as shipped: frames 3%, grids and filters 36% to all). */
+ * `kind` (may be NULL), looked at 8 px in from the window's edges so a
+ * rounded corner doesn't count:
+ * - over the picture when 10% or more is at alpha 16 or more (as shipped,
+ *   frames 3%, the rest 36% to all);
+ * - a grid when, of that, 10% or more of the pixels differ by 8 or more in a
+ *   colour or alpha (premultiplied) from the one beside or below (as shipped,
+ *   every grid 60% or more; an even or slowly changing tint none). */
 bool ovl_measure(const uint32_t *px, int w, int h, size_t pitch, int W, int H,
-                 ovl_rect *win, bool *over);
+                 ovl_rect *win, ovl_kind *kind);
 
 /* Does a window `win` frame the picture `g`? `dx`, `dy` (may be NULL): how far
  * the window's middle is from the picture's, 0, 0 when it frames it centred.

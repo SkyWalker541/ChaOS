@@ -3,8 +3,8 @@
 All for the TrimUI Brick (1024x768). An overlay is offered at the Display Mode
 whose picture its window matches in size; one whose window is off centre has
 the picture moved into it (src/ovlfit.h). Most frame the picture; the grids
-and filters (STN, PixelPop, LCD Grid, DMG Grid) are laid over it too, and are
-not drawn while the PT shader is on, which draws its own.
+(STN, PixelPop, LCD Grid, DMG Grid) are laid over it too, and are offered only
+with the shader off, as every shader draws a pattern of its own.
 
 ## SkyWalker541
 

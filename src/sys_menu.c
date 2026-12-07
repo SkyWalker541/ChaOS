@@ -174,7 +174,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		                              u->sort ? u->sort : "Name", true  };
 		full[SM_DISPLAY] = (menu_row){ "Display Mode",
 		                              u->dmode ? u->dmode : "Integer", true };
-		full[SM_SHADER]  = (menu_row){ "Shader",        u->shader,   true, true };
+		full[SM_SHADER]  = (menu_row){ "Shader",        u->shader,   true, !u->shader_blocked };
 		full[SM_OVERLAY] = (menu_row){ "Overlay",
 		                              u->overlay ? u->overlay : "None", true };
 		full[SM_OVERSCAN] = (menu_row){ "Crop Overscan",
@@ -212,7 +212,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		/* ChaOS: what each row does, under the menu (menu_draw) */
 		full[SM_SORT].hint    = "The order of the games on this shelf";
 		full[SM_DISPLAY].hint = "How the picture fills the screen";
-		full[SM_SHADER].hint  = "A screen effect, like a CRT's or a Game Boy's LCD";
+		full[SM_SHADER].hint  = u->shader_blocked ? "Not with a grid overlay: choose another first"
+		                                          : "A screen effect, like a CRT's or a Game Boy's LCD";
 		full[SM_OVERLAY].hint = u->overlay_hint ? u->overlay_hint : "A frame drawn around the picture";
 		full[SM_OVERSCAN].hint = "Trim the edges an old TV hid";
 		full[SM_BUTTONS].hint = u->ports ? "What ChaOS's buttons do in a port"

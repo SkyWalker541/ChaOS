@@ -35,7 +35,7 @@ exists because something once broke in a way nothing noticed:
 | `check-audioout` | where sound goes given a cable, a headset and a setting - all eight combinations |
 | `check-idle` | the Auto Off clock, including the charger case and the counter wrapping |
 | `check-battlog` | the battery audit's boot line waits for the gauge's first percent, written once, with a give-up after 30 s |
-| `check-ovlfit` | which overlays fit a console at which Display Mode and where (an offset window moves the picture into it), which draw over the game (a grid or filter, refused with PT on), and every overlay shipped measured with those rules |
+| `check-ovlfit` | which overlays fit a console at which Display Mode and where (an offset window moves the picture into it), what each draws (a frame, a tint, or a grid, which is never offered with a shader on), and every overlay shipped measured with those rules |
 | `check-cheevos` | the achievement half: parsing and filtering |
 | `check-rahash` | the C and Python ROM hashers agree, over the whole library |
 | `check-raset` | the C and Python set converters agree (needs `RA_USER`/`RA_PASS`) |
