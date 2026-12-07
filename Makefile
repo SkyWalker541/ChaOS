@@ -90,12 +90,12 @@ check-hare: build-native/hare-check
 	@./build-native/hare-check
 
 build-native/hare-check: tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c FORCE
+                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -DTORTOS_VERSION='"check"' -DUPDATE_IMAGE_PREFIX='"TortOS"' \
 	      -o $@ tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c -lz
+	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c -lz
 
 # Hare's transport, driven by a real client over a real socket. An HTTP parser
 # is where "looks right" and "is right" part company: every browser sends the
@@ -366,7 +366,7 @@ check-chaos-names: FORCE
 	      src/net.c src/atomic.c
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' -Isrc \
 	      -o $(CHAOS_NAMES)/hare-check $(CHAOS_NAMES)/hare-check.c src/hare.c src/httpd.c src/xfer.c \
-	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c -lz
+	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c -lz
 	@./$(CHAOS_NAMES)/release-check
 	@./$(CHAOS_NAMES)/hare-check
 
