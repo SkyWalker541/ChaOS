@@ -1018,7 +1018,7 @@ static time_t iso_time(const char *s)
 	return timegm(&tm);
 }
 
-int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn)
+static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
 	char path[64], *buf = reply_buf(), when[48];
 	int http = 0, k = 0;
@@ -1026,7 +1026,7 @@ int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *
 	jsv root, it = { 0 }, e;
 
 	if (!buf) return -1;
-	snprintf(path, sizeof path, "/api/states?rom_id=%d", rom_id);
+	snprintf(path, sizeof path, "/api/%s?rom_id=%d", kind, rom_id);
 	got = call(c, NULL, path, NULL, buf, ROMM_REPLY, &http, 30);
 	if (got < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return -1; }
 	root = js_root(buf, (size_t)got);
@@ -1047,9 +1047,43 @@ int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *
 	return k;
 }
 
-bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, char *why, size_t wn)
+int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
-	char url[600], *buf = reply_buf(), dev[200];
+	return list_of(c, "states", rom_id, out, max, why, wn);
+}
+
+int romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn)
+{
+	return list_of(c, "saves", rom_id, out, max, why, wn);
+}
+
+bool romm_same_name(const char *a, const char *b)
+{
+	for (;;) {
+		while (*a && !(*a & 0x80) && !isalnum((unsigned char)*a)) a++;
+		while (*b && !(*b & 0x80) && !isalnum((unsigned char)*b)) b++;
+		if (!*a || !*b) return *a == *b;
+		if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+		a++; b++;
+	}
+}
+
+bool romm_content_gone(const romm_conn *c, const char *kind, int id)
+{
+	char path[80], *buf = reply_buf();
+	int http = 0;
+
+	if (!buf) return false;
+	snprintf(path, sizeof path, "/api/%s/%d/content", kind, id);
+	call(c, NULL, path, NULL, buf, ROMM_REPLY, &http, 20);
+	free(buf);
+	return http == 404 || http == 410;
+}
+
+bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, romm_state *now,
+                       char *why, size_t wn)
+{
+	char url[600], *buf = reply_buf(), dev[200], when[48];
 	net_req r;
 	int http = 0;
 	long n;
@@ -1068,6 +1102,16 @@ bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path,
 	r.form_file = path;
 	r.timeout_s = 180;
 	n = net_request(&r, buf, ROMM_REPLY, &http);
+	if (now) {
+		memset(now, 0, sizeof *now);
+		if (n > 0 && http >= 200 && http < 300) {
+			jsv root = js_root(buf, (size_t)n);
+
+			now->id = (int)jint(root, "id");
+			jstr(root, "updated_at", when, sizeof when);
+			now->updated = iso_time(when);
+		}
+	}
 	free(buf);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); return false; }
 	return true;

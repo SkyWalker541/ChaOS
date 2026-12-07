@@ -210,7 +210,18 @@ typedef struct {
 /* A game's states on the server, up to `max`; -1 on failure */
 int  romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn);
 /* Up as a new state (id 0) or over the server's state `id` */
-bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, char *why, size_t wn);
+/* `now`, if given: its id and time on the server from the answer itself, 0
+ * where the server doesn't say */
+bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, romm_state *now,
+                       char *why, size_t wn);
+/* A save's or state's content is gone from the server (404 or 410), asked
+ * after a download failed: there is nothing to keep */
+bool romm_content_gone(const romm_conn *c, const char *kind, int id);
+/* A game's saves on the server, up to `max`; -1 on failure */
+int  romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn);
+/* Whether the server would keep these two under one name: it cleans names, so
+ * letters and digits are compared, and any letter outside ASCII */
+bool romm_same_name(const char *a, const char *b);
 /* A state's content into `path`, through path.part */
 bool romm_state_download(const romm_conn *c, int id, const char *path, char *why, size_t wn);
 

@@ -17,6 +17,7 @@ STATES = SAVES + '/States/Game Boy'
 BAK = SAVES + '/.romm-backup'
 STATE = 'Tetris.gb.1.state'
 NEW, OLD = '2030-01-01T00:00:00+00:00', '2020-01-01T00:00:00+00:00'
+DOWN = [{'action': 'download', 'rom_id': 2, 'save_id': 41, 'file_name': 'Tetris.srm'}]
 bad = good = 0
 
 with socket.socket() as k:
@@ -61,7 +62,8 @@ def kept(sub=''):
     return sorted(read(d + '/' + n) for n in os.listdir(d) if os.path.isfile(d + '/' + n)) if os.path.isdir(d) else []
 
 
-def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=None, name='Tetris'):
+def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=None, name='Tetris', plan=None,
+          race=None, save_when=OLD):
     subprocess.run(['sh', 'tools/mkstage.sh', S], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     shutil.rmtree(S + '/roms')
     put(S + '/roms/Game Boy/%s.gb' % name, 'ROM')
@@ -75,8 +77,9 @@ def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=No
     st = {}
     if server:
         st = {60: {'rom_id': 2, 'file_name': '%s.gb.1.state' % name, 'content': server[0], 'updated_at': server[1]}}
-    post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris.srm', 'content': server_save}},
-                    'states': st, 'fail': fail or {}})
+    post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris.srm', 'content': server_save,
+                                         'updated_at': save_when}},
+                    'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race})
 
 
 def sync():
@@ -144,6 +147,48 @@ def main():
     stage(save=('MY-SAVE', now - 9000), server_save='')
     sync()
     ck(read(sv) == 'MY-SAVE' and kept() == [], 'an empty save from the server replaces nothing')
+
+    # a state the server refuses every time: its copy is kept once, not at each sync
+    stage(state=('MY-STATE', now), server=('SERVER-STATE', OLD), fail={'PUT': 1}, plan=[])
+    sync(); sync(); sync()
+    ck(kept('/States') == ['SERVER-STATE'], 'three refused uploads, one backup: %r' % kept('/States'))
+    # an empty state on the server, or one whose file is gone, is nothing to keep
+    stage(state=('MY-STATE', now), server=('', OLD), plan=[])
+    sync()
+    ck(server_state().get(STATE) == 'MY-STATE', 'an empty state on the server blocks nothing')
+    stage(state=('MY-STATE', now), server=('GONE', OLD), fail={'gone': 60}, plan=[])
+    sync()
+    ck(server_state().get(STATE) == 'MY-STATE', 'nor one whose file is gone')
+    # the same on both sides, with no record of it: nothing to do
+    stage(state=('SAME', now), server=('SAME', OLD), plan=[])
+    sync()
+    ck(kept('/States') == [], 'the same state makes no backup')
+    # another device's arrives just after ours came down: it comes next time,
+    # and isn't taken for one this card has had and written over
+    stage(state=('MY-STATE', now - 9000), server=('V1', NEW), race='V2', plan=[])
+    sync()
+    ck(read(st) == 'V1', 'the one planned comes down')
+    sync()
+    ck(read(st) == 'V2' and 'V1' in kept('/States'), 'and the one that came meanwhile, next time: %r' % read(st))
+    # nothing more to do means nothing is done
+    b = kept('/States')
+    out = sync()
+    ck('sync sent 0, got 0, 0 failed' in out and kept('/States') == b, 'a third sync has nothing to do')
+
+    # a save going up over the server's, which RomM does without looking
+    up = [{'action': 'upload', 'rom_id': 2, 'save_id': None, 'file_name': 'Tetris.srm'}]
+    srv = lambda: post('/__state', {})['saves']['41']['content']
+    stage(save=('MY-SAVE', now), plan=up)
+    sync()
+    ck(srv() == 'MY-SAVE' and kept() == ['SERVER-SAVE'], "my newer save goes up, RomM's kept: %r %r" % (srv(), kept()))
+    sync()
+    ck(kept() == ['SERVER-SAVE'], 'and again, nothing more')
+    stage(save=('MY-SAVE', now - 9000), plan=up, save_when=NEW)
+    sync()
+    ck(srv() == 'SERVER-SAVE' and read(sv) == 'MY-SAVE', "RomM's newer save isn't written over: %r" % srv())
+    stage(save=('MY-SAVE', now), plan=up, fail={'/api/saves/41/content': 99})
+    sync()
+    ck(srv() == 'SERVER-SAVE', 'nor one that could not be kept')
 
     # names so long that the date, or the download's own ending, won't fit
     for name in ('L' * 244, 'テ' * 81):

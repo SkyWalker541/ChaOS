@@ -198,15 +198,38 @@ int main(void)
 	g_fail = 0;
 	stage(true); g_asked = 0;
 	CK(rbk_replace(B, P, "Game", ".srm", 1, 1L << 60, get, NULL) == RBK_FULL && !g_asked && is(P, mine, sizeof mine), "no room: said, and nothing fetched");
-	CK(rbk_keep_server(B, "Game", ".server", 1, 1L << 60, get, NULL) == RBK_FULL, "nor for the server's");
+	CK(rbk_keep_server(B, P, "Game", ".server", 1, 7, 1L << 60, get, NULL) == RBK_FULL, "nor for the server's");
 	stage(true); g_meddle = 1;
 	CK(go() == RBK_CHANGED && is(P, "SYNCED", 6), "one that came meanwhile is left"); g_meddle = 0;
 	stage(false); g_meddle = 1;
 	CK(go() == RBK_CHANGED && is(P, "SYNCED", 6), "also where there was none"); g_meddle = 0;
 	stage(false);
-	CK(rbk_keep_server(B, "Game.gb.1.state", ".server", 5, 0, get, NULL) == RBK_OK && kept(theirs, sizeof theirs, &whole) == 1 && whole, "the server's kept");
+	CK(rbk_keep_server(B, P, "Game.gb.1.state", ".server", 5, 7, 0, get, NULL) == RBK_OK && kept(theirs, sizeof theirs, &whole) == 1 && whole, "the server's kept");
+	g_asked = 0;
+	CK(rbk_keep_server(B, P, "Game.gb.1.state", ".server", 5, 7, sizeof theirs, get, NULL) == RBK_OK && !g_asked, "kept once, not fetched again");
+	stage(true); rbk_ready(S); g_fail = 99; go(); g_asked = 0;
+	CK(rbk_replace(B, P, "Game", ".srm", 1, 0, get, NULL) == RBK_NET && g_asked == 1, "a server that failed twice gets one try from then on");
+	g_fail = 0; rbk_ready(S);
 	sweep(true);
 	sweep(false);
+	/* the server's, the same: OK only with the backup whole */
+	{
+		int at, st, e;
+		pid_t pid;
+
+		for (e = 0; e < 2; e++) for (at = 0; at < 60; at++) {
+			stage(true);
+			fflush(stdout);
+			if (!(pid = fork())) {
+				g_at = at; g_err = e ? EIO : 0; g_call = 0;
+				_exit((int)rbk_keep_server(B, P, "Game", ".server", 5, 7, sizeof theirs, get, NULL));
+			}
+			waitpid(pid, &st, 0);
+			if (kept(theirs, sizeof theirs, &whole)) CK(whole, "server's, call %d: whole or not there", at);
+			else CK(WEXITSTATUS(st) != RBK_OK, "server's, call %d: never said kept and not", at);
+			CK(is(P, mine, sizeof mine), "server's, call %d: mine untouched", at);
+		}
+	}
 	{
 		char c[300];
 

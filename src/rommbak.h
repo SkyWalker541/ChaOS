@@ -28,13 +28,14 @@ typedef enum {
 	RBK_FULL,      /* no room on the card */
 	RBK_NET,       /* the server's didn't come, twice */
 	RBK_CARD,      /* the card wouldn't keep it or put it in place */
-	RBK_CHANGED    /* the one here changed meanwhile (Syncthing): left */
+	RBK_CHANGED,   /* the one here changed meanwhile (Syncthing): left */
+	RBK_SAME       /* rbk_keep_server: the server has the same one already */
 } rbk_result;
 
 /* The server's file into `to`; false if it didn't come */
 typedef bool (*rbk_fetch)(void *ctx, const char *to);
 
-/* .romm-backup and its States made, and there */
+/* At the start of a sync: .romm-backup and its States made, and there */
 bool rbk_ready(const char *saves);
 
 /* A free path in `dir` for "<head>.<time><tail>", `head` cut between letters
@@ -47,8 +48,11 @@ bool rbk_name(const char *dir, const char *head, const char *tail, time_t when, 
 rbk_result rbk_replace(const char *bdir, const char *path, const char *head, const char *tail,
                        time_t when, long size, rbk_fetch get, void *ctx);
 
-/* The server's own, kept in `bdir`, before one from here goes over it */
-rbk_result rbk_keep_server(const char *bdir, const char *head, const char *tail,
-                           time_t when, long size, rbk_fetch get, void *ctx);
+/* The server's own, kept in `bdir`, before `mine` goes over it. `when` is the
+ * server's date for it and `id` its number there, which name the backup: one
+ * kept already isn't fetched or kept again, however often the upload after it
+ * fails. */
+rbk_result rbk_keep_server(const char *bdir, const char *mine, const char *head, const char *tail,
+                           time_t when, int id, long size, rbk_fetch get, void *ctx);
 
 #endif

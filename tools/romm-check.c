@@ -352,12 +352,12 @@ int main(void)
 		CHECK(!strcmp(got, "SERVER-STATE"), "its content: %s", got);
 		snprintf(sp, sizeof sp, "%s/Tetris.gb.auto.state", dir);
 		if ((f = fopen(sp, "w"))) { fputs("LOCAL-STATE", f); fclose(f); }
-		CHECK(romm_state_upload(&c, 2, 0, sp, why, sizeof why), "up, new: %s", why);
+		CHECK(romm_state_upload(&c, 2, 0, sp, NULL, why, sizeof why), "up, new: %s", why);
 		n = romm_states(&c, 2, st, 8, why, sizeof why);
 		for (k = 0; k < n; k++) if (!strcmp(st[k].file_name, "Tetris.gb.auto.state")) mine = st[k].id;
 		CHECK(n == 2 && mine == 61, "listed with its name: %d, %d", n, mine);
 		if ((f = fopen(sp, "w"))) { fputs("NEWER-STATE", f); fclose(f); }
-		CHECK(romm_state_upload(&c, 2, 61, sp, why, sizeof why), "up, over it: %s", why);
+		CHECK(romm_state_upload(&c, 2, 61, sp, NULL, why, sizeof why), "up, over it: %s", why);
 		snprintf(sp, sizeof sp, "%s/back.state", dir);
 		CHECK(romm_state_download(&c, 61, sp, why, sizeof why), "and back: %s", why);
 		got[0] = 0;

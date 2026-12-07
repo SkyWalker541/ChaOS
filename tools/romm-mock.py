@@ -156,11 +156,20 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, [])
         if p.startswith('/api/firmware/') and '/content/' in p:
             return self.send(200, raw=b'BIOS', ctype='application/octet-stream')
+        if p == '/api/saves':
+            rid = int(q.get('rom_id', ['0'])[0])
+            return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'], 'slot': None,
+                                    'updated_at': v.get('updated_at', '2026-11-20T10:00:00+00:00'),
+                                    'file_size_bytes': len(v['content'])}
+                                   for v in state['saves'].values() if v['rom_id'] == rid])
         if p == '/api/states':
             rid = int(q.get('rom_id', ['0'])[0])
             return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'],
                                     'updated_at': v['updated_at'], 'file_size_bytes': len(v['content'])}
                                    for v in state['states'].values() if v['rom_id'] == rid])
+        gone = state.get('fail', {}).get('gone')
+        if gone and p == '/api/states/%d/content' % gone:
+            return self.send(404, {'detail': 'Not Found'})
         for k in state.get('fail', {}):
             if p == k and state['fail'][k] > 0:
                 state['fail'][k] -= 1
@@ -169,7 +178,11 @@ class H(BaseHTTPRequestHandler):
             v = state['states'].get(int(p.split('/')[3]))
             if not v:
                 return self.send(404, {'detail': 'Not Found'})
-            return self.send(200, raw=v['content'], ctype='application/octet-stream')
+            self.send(200, raw=v['content'], ctype='application/octet-stream')
+            if state.get('race'):      # another device's, the moment after
+                v.update(content=state['race'].encode(), updated_at='2031-01-01T00:00:00+00:00')
+                state['race'] = None
+            return
         if p.startswith('/api/saves/') and p.endswith('/content'):
             sid = int(p.split('/')[3])
             return self.send(200, raw=state['saves'][sid]['content'], ctype='application/octet-stream')
@@ -188,6 +201,8 @@ class H(BaseHTTPRequestHandler):
                 if k in j:
                     state[k] = {int(i): dict(v, id=int(i), content=v['content'].encode()) for i, v in j[k].items()}
             state['fail'] = j.get('fail', {})
+            state['plan'] = j.get('plan')
+            state['race'] = j.get('race')
             state['downloaded'], state['completed'] = [], []
             return self.send(200, {})
         if p == '/__state':
@@ -241,11 +256,19 @@ class H(BaseHTTPRequestHandler):
             ops.append({'action': 'download', 'rom_id': 999, 'save_id': 42, 'file_name': 'Other.srm',
                         'reason': 'not here'})
             state['negotiated'] = req
+            if state.get('plan') is not None:
+                ops = state['plan']
             return self.send(200, {'session_id': 77, 'operations': ops, 'total_upload': len(req['saves']),
                                    'total_download': 2, 'total_conflict': 0, 'total_no_op': 0})
         if p == '/api/saves':
             ctype = self.headers.get('Content-Type', '')
             ok = 'multipart/form-data' in ctype and b'name="saveFile"' in raw
+            # no slot: written over the one of that name, as RomM does
+            fn = raw.split(b'filename="', 1)[1].split(b'"', 1)[0].decode() if b'filename="' in raw else ''
+            rid = int(q.get('rom_id', ['0'])[0])
+            for v in state['saves'].values():
+                if ok and v['rom_id'] == rid and v['file_name'] == fn:
+                    v.update(content=part_of(raw, b'saveFile'), updated_at='2026-12-06T00:00:00+00:00')
             state['uploads'].append({'rom_id': q.get('rom_id', [''])[0], 'device_id': q.get('device_id', [''])[0],
                                      'ok': ok, 'has': raw.count(b'LOCAL-SAVE') > 0})
             return self.send(201 if ok else 400, {'id': 50})
@@ -274,6 +297,8 @@ class H(BaseHTTPRequestHandler):
         raw = self.body()
         if not self.authed():
             return
+        if state.get('fail', {}).get('PUT'):
+            return self.send(413, {'detail': 'made to fail'})
         if p.startswith('/api/states/'):
             v = state['states'].get(int(p.split('/')[3]))
             data = part_of(raw, b'stateFile')

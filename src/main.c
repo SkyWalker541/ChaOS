@@ -21564,12 +21564,53 @@ static bool romm_get_state(void *id, const char *to)
 static bool romm_kept(rbk_result r, bool *full)
 {
 	static const char *const why[] = { "", "no room on the card", "the server's didn't arrive",
-		"the card couldn't keep a backup or put it in place", "the one here changed meanwhile" };
+		"the card couldn't keep a backup or put it in place", "the one here changed meanwhile", "" };
 
 	if (r == RBK_OK) return true;
 	if (r == RBK_FULL) *full = true;
 	fprintf(stderr, "romm: a save or state left as it was: %s\n", why[r]);
 	return false;
+}
+
+/* A save up to the server, which plans it without looking at what it has:
+ * RomM pairs saves by slot, ChaOS's have none, and one without is written over
+ * the server's of the same name (read in RomM 4.9's source, 2026-12-06). So
+ * that one is kept here first, and one newer than this card's, with something
+ * else in it, isn't written over at all. True when the two sides agree;
+ * `sent` when something went. */
+static bool romm_send_save(int rom_id, const char *stem, const char *path, bool *sent, bool *full)
+{
+	char bdir[LIB_PATH + 32], name[ROMM_STR], why[160];
+	romm_state *srv = calloc(256, sizeof *srv);
+	bool newer = false, same = false, ok = false;
+	struct stat st;
+	int n, k;
+
+	*sent = false;
+	if (!srv) return false;
+	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
+	if (stat(path, &st) != 0 || st.st_size <= 0 ||
+	    !fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) goto out;
+	if ((n = romm_saves(&g_romm, rom_id, srv, 256, why, sizeof why)) < 0) {
+		fprintf(stderr, "romm: a save not sent: the server's couldn't be listed\n");
+		goto out;
+	}
+	for (k = 0; k < n; k++) {
+		rbk_result r;
+
+		if (!romm_same_name(srv[k].file_name, name)) continue;
+		r = rbk_keep_server(bdir, path, stem, ".server.srm", srv[k].updated, srv[k].id, srv[k].size,
+		                    romm_get_save, &srv[k].id);
+		if (r == RBK_SAME) { same = true; continue; }
+		if (r == RBK_NET && romm_content_gone(&g_romm, "saves", srv[k].id)) continue;
+		if (!romm_kept(r, full)) goto out;
+		if (srv[k].updated > st.st_mtime) newer = true;
+	}
+	if (newer) { fprintf(stderr, "romm: a save not sent: the server's is newer\n"); goto out; }
+	ok = same || (*sent = romm_save_upload(&g_romm, rom_id, path, why, sizeof why));
+out:
+	free(srv);
+	return ok;
 }
 
 static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
@@ -21613,6 +21654,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 			const char *name = i < nl ? local[i] : srv[i - nl].file_name;
 			romm_state *sv = NULL;
 			rstate_seen *was, add;
+			romm_state ag;       /* the server's, as both sides agree on it */
 			char path[LIB_PATH * 3];
 			struct stat st;
 			bool here, lch, sch, send = false, get = false;
@@ -21624,6 +21666,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 			for (j = 0; j < ns; j++) if (!strcmp(srv[j].file_name, name)) { sv = &srv[j]; break; }
 			/* a state whose path won't fit is left alone, on both sides */
 			if (!fits(snprintf(path, sizeof path, "%s/%s", dir, name), sizeof path)) continue;
+			memset(&ag, 0, sizeof ag);
 			here = stat(path, &st) == 0 && st.st_size > 0;
 			was = rstate_find(seen, nseen, sc->games[g].rom_id, name);
 			if (here && !sv) send = true;
@@ -21641,31 +21684,46 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				if (sv && (!was || was->srv != sv->updated || was->id != sv->id)) {
 					/* the server's isn't one this card has had: kept here
 					 * before it goes, or it doesn't go */
-					if (!romm_kept(rbk_keep_server(bdir, name, ".server", time(NULL), sv->size,
-					                               romm_get_state, &sv->id), full)) { (*failed)++; continue; }
+					rbk_result r = sv->size == 0 ? RBK_OK   /* empty: nothing to keep */
+					             : rbk_keep_server(bdir, path, name, ".server", sv->updated, sv->id, sv->size,
+					                               romm_get_state, &sv->id);
+
+					if (r == RBK_NET && romm_content_gone(&g_romm, "states", sv->id)) r = RBK_OK;
+					if (r == RBK_SAME) { ag = *sv; send = false; }
+					else if (!romm_kept(r, full)) { (*failed)++; continue; }
 				}
-				if (!romm_state_upload(&g_romm, sc->games[g].rom_id, sv ? sv->id : 0, path,
-				                       why, sizeof why)) { (*failed)++; continue; }
-				(*up)++;
+				/* st, from before it goes, is what the record says went: a
+				 * file that changed on the way is a change next time */
+				if (send) {
+					if (!romm_state_upload(&g_romm, sc->games[g].rom_id, sv ? sv->id : 0, path, &ag,
+					                       why, sizeof why)) { (*failed)++; continue; }
+					(*up)++;
+				}
 			} else if (get) {
+				mkdir(states_root(), 0755);
 				mkdir(dir, 0755);
 				if (!romm_kept(rbk_replace(bdir, path, name, "", time(NULL), sv->size,
 				                           romm_get_state, &sv->id), full)) { (*failed)++; continue; }
 				(*down)++;
+				/* what came is the one the plan saw. Asked for again here, a
+				 * newer one another device had just sent was noted as had,
+				 * never fetched, and written over the next time. */
+				ag = *sv;
+				if (stat(path, &st) != 0) continue;
 			} else if (was || !(here && sv)) {
 				continue;
 			}
-			/* as both sides are now: the server's time is asked for again on
-			 * the next sync, so an upload's new time counts as agreed then */
-			if (stat(path, &st) != 0) continue;
 			{
 				romm_state now[64];
-				int k, nn = romm_states(&g_romm, sc->games[g].rom_id, now, 64, why, sizeof why);
+				int k, nn = 0;
 
+				/* a server whose answer to an upload gives no time is asked */
+				if (!ag.id || !ag.updated) nn = romm_states(&g_romm, sc->games[g].rom_id, now, 64, why, sizeof why);
 				memset(&add, 0, sizeof add);
 				add.rom_id = sc->games[g].rom_id;
 				if (!fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) continue;
 				add.loc = st.st_mtime;
+				if (ag.id && ag.updated) { add.id = ag.id; add.srv = ag.updated; }
 				for (k = 0; k < nn; k++)
 					if (!strcmp(now[k].file_name, name)) { add.id = now[k].id; add.srv = now[k].updated; }
 				if (!add.id) continue;
@@ -21861,8 +21919,8 @@ static int romm_match_card(app *a, const char *rdir, int *looked)
 }
 
 /* Sync: what the server's plan says, for the games that came from RomM. A
- * save replaced is kept first, in Saves/.romm-backup; a conflict is sent up
- * as a new save beside the server's, so both are kept. */
+ * save replaced, here or there, is kept first, in Saves/.romm-backup
+ * (rommbak.h, romm_send_save). */
 static void romm_sync_screen(app *a)
 {
 	romm_scan sc;
@@ -21937,8 +21995,12 @@ static void romm_sync_screen(app *a)
 		if (!strcmp(ops[i].action, "upload") || !strcmp(ops[i].action, "conflict")) {
 			cut_ok(snprintf(msg, sizeof msg, "Sending %s's save", stem));
 			romm_busy(a, msg);
-			if (access(path, R_OK) == 0 && romm_save_upload(&g_romm, ops[i].rom_id, path, why, sizeof why)) up++;
-			else failed++;
+			{
+				bool sent;
+
+				if (!romm_send_save(ops[i].rom_id, stem, path, &sent, &full)) failed++;
+				else if (sent) up++;
+			}
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
 			char bdir[LIB_PATH + 32];
 

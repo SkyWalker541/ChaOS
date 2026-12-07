@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
@@ -15,9 +16,21 @@
 #define PATH_N 2048
 #define NAME_LONGEST 255                /* bytes; exFAT's and Linux's */
 #define SPARE (1024 * 1024)             /* left free on the card */
-/* A short name of its own for what is on its way: "<name>.romm.part" didn't
- * fit for a long name, which then never synced */
-#define COMING ".romm-get"
+/* A short name of its own for what is on its way, by the game's:
+ * "<name>.romm.part" didn't fit for a long name, which then never synced */
+#define COMING ".romm-get-"
+/* A first try that took longer than this wasn't a dropped connection */
+#define QUICK_S 20
+
+static bool g_once;      /* this sync has seen the server fail twice: no more second tries */
+
+static uint32_t code_of(const char *s)      /* FNV-1a */
+{
+	uint32_t h = 2166136261u;
+
+	for (; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
+	return h;
+}
 
 static bool is_dir(const char *p)
 {
@@ -30,6 +43,7 @@ bool rbk_ready(const char *saves)
 {
 	char p[PATH_N];
 
+	g_once = false;
 	if (!fits(snprintf(p, sizeof p, "%s/.romm-backup", saves), sizeof p)) return false;
 	mkdir(p, 0755);
 	if (!is_dir(p) || !fits(snprintf(p, sizeof p, "%s/.romm-backup/States", saves), sizeof p)) return false;
@@ -37,30 +51,31 @@ bool rbk_ready(const char *saves)
 	return is_dir(p);
 }
 
-bool rbk_name(const char *dir, const char *head, const char *tail, time_t when, char *out, size_t n)
+/* The i-th name there could be */
+static bool name_at(const char *dir, const char *head, const char *tail, time_t when, int i, char *out, size_t n)
 {
-	size_t len = strlen(head);
+	size_t len = strlen(head), keep = len;
 	char end[64], code[16] = "";
-	int i;
 
 	if (strlen(tail) > 32) return false;
+	if (i == 1) snprintf(end, sizeof end, ".%lld%s", (long long)when, tail);
+	else        snprintf(end, sizeof end, ".%lld-%d%s", (long long)when, i, tail);
+	if (len + strlen(end) > NAME_LONGEST) {
+		snprintf(code, sizeof code, "~%08x", (unsigned)code_of(head));
+		keep = NAME_LONGEST - strlen(end) - strlen(code);
+		/* not inside a UTF-8 letter: back to where one starts */
+		while (keep && ((unsigned char)head[keep] & 0xc0) == 0x80) keep--;
+	}
+	return fits(snprintf(out, n, "%s/%.*s%s%s", dir, (int)keep, head, code, end), n);
+}
+
+bool rbk_name(const char *dir, const char *head, const char *tail, time_t when, char *out, size_t n)
+{
+	struct stat st;
+	int i;
+
 	for (i = 1; i < 100; i++) {
-		struct stat st;
-		size_t keep = len;
-
-		if (i == 1) snprintf(end, sizeof end, ".%lld%s", (long long)when, tail);
-		else        snprintf(end, sizeof end, ".%lld-%d%s", (long long)when, i, tail);
-		if (len + strlen(end) > NAME_LONGEST) {
-			uint32_t h = 2166136261u;        /* FNV-1a, of the whole name */
-			const char *s;
-
-			for (s = head; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
-			snprintf(code, sizeof code, "~%08x", (unsigned)h);
-			keep = NAME_LONGEST - strlen(end) - strlen(code);
-			/* not inside a UTF-8 letter: back to where one starts */
-			while (keep && ((unsigned char)head[keep] & 0xc0) == 0x80) keep--;
-		}
-		if (!fits(snprintf(out, n, "%s/%.*s%s%s", dir, (int)keep, head, code, end), n)) return false;
+		if (!name_at(dir, head, tail, when, i, out, n)) return false;
 		if (lstat(out, &st) != 0) return errno == ENOENT;
 	}
 	return false;
@@ -158,23 +173,41 @@ static bool room(const char *dir, long long a, long long b)
 	return (unsigned long long)v.f_bavail * v.f_frsize >= (unsigned long long)(a > 0 ? a : 0) + (b > 0 ? b : 0) + SPARE;
 }
 
+/* A web page where a save should be: a proxy's sign-in, say */
+static bool is_page(const char *p)
+{
+	int fd = open(p, O_RDONLY | O_CLOEXEC);
+	bool err = false;
+	char b[16] = "";
+
+	if (fd < 0) return false;
+	fill(fd, b, sizeof b - 1, &err);
+	close(fd);
+	return !strncasecmp(b, "<!doctype html", 14) || !strncasecmp(b, "<html", 5);
+}
+
 /* The server's file into dir's COMING, with another go for a connection that
  * dropped. Empty is no save. */
-static rbk_result fetch(const char *dir, char *at, size_t n, rbk_fetch get, void *ctx)
+static rbk_result fetch(const char *dir, const char *head, char *at, size_t n, rbk_fetch get, void *ctx)
 {
+	struct timespec a, b;
 	struct stat st;
 	int go;
 
-	if (!fits(snprintf(at, n, "%s/" COMING, dir), n)) return RBK_CARD;
+	if (!fits(snprintf(at, n, "%s/" COMING "%08x", dir, (unsigned)code_of(head)), n)) return RBK_CARD;
+	clock_gettime(CLOCK_MONOTONIC, &a);
 	for (go = 0; go < 2; go++) {
+		clock_gettime(CLOCK_MONOTONIC, &b);
+		if (go && (g_once || b.tv_sec - a.tv_sec > QUICK_S)) break;
 		unlink(at);
 		if (!get(ctx, at)) continue;
-		if (stat(at, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) continue;
+		if (stat(at, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || is_page(at)) continue;
 		if (synced(at)) return RBK_OK;
 		unlink(at);
 		return RBK_CARD;
 	}
 	unlink(at);
+	g_once = true;
 	return room(dir, 0, 0) ? RBK_NET : RBK_FULL;
 }
 
@@ -203,7 +236,7 @@ rbk_result rbk_replace(const char *bdir, const char *path, const char *head, con
 	/* before anything is fetched: with nowhere to keep it, nothing comes */
 	if (here && st.st_size > 0 && !is_dir(bdir)) return RBK_CARD;
 	if (!room(dir, here ? st.st_size : 0, size)) return RBK_FULL;
-	if ((r = fetch(dir, tmp, sizeof tmp, get, ctx)) != RBK_OK) return r;
+	if ((r = fetch(dir, head, tmp, sizeof tmp, get, ctx)) != RBK_OK) return r;
 	if (here && st.st_size > 0) {
 		if (same(tmp, path)) { unlink(tmp); return RBK_OK; }       /* the same one */
 		if (!rbk_name(bdir, head, tail, when, bk, sizeof bk)) r = RBK_CARD;
@@ -223,16 +256,23 @@ rbk_result rbk_replace(const char *bdir, const char *path, const char *head, con
 	return RBK_OK;
 }
 
-rbk_result rbk_keep_server(const char *bdir, const char *head, const char *tail,
-                           time_t when, long size, rbk_fetch get, void *ctx)
+rbk_result rbk_keep_server(const char *bdir, const char *mine, const char *head, const char *tail,
+                           time_t when, int id, long size, rbk_fetch get, void *ctx)
 {
-	char tmp[PATH_N], bk[PATH_N];
+	char tmp[PATH_N], bk[PATH_N], had[PATH_N], end[32];
+	struct stat st;
 	rbk_result r;
 
 	if (!is_dir(bdir)) return RBK_CARD;
+	if (!fits(snprintf(end, sizeof end, "-%d%s", id, tail), sizeof end) ||
+	    !name_at(bdir, head, end, when, 1, had, sizeof had)) return RBK_CARD;
+	/* put there by the rename below, so whole if it is there */
+	if (lstat(had, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && (size <= 0 || st.st_size == size))
+		return same(had, mine) ? RBK_SAME : RBK_OK;
 	if (!room(bdir, size, 0)) return RBK_FULL;
-	if ((r = fetch(bdir, tmp, sizeof tmp, get, ctx)) != RBK_OK) return r;
-	if (!rbk_name(bdir, head, tail, when, bk, sizeof bk) || rename(tmp, bk) != 0) { unlink(tmp); return RBK_CARD; }
+	if ((r = fetch(bdir, head, tmp, sizeof tmp, get, ctx)) != RBK_OK) return r;
+	if (same(tmp, mine)) { unlink(tmp); return RBK_SAME; }
+	if (!rbk_name(bdir, head, end, when, bk, sizeof bk) || rename(tmp, bk) != 0) { unlink(tmp); return RBK_CARD; }
 	settle(bdir);
 	return RBK_OK;
 }
