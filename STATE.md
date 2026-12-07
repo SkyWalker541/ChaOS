@@ -449,7 +449,27 @@ As planned:
    Then 2.8.7-test is published first, or with Public 2.8.5, never after.
    Give the CHAOS_IMAGE install lines (below) for each draft.
 
-## Approved next, first (the maintainer, 2026-12-05): 2.8.8-test, on `wip/next-2.8.8` - DRAFTED
+## Approved next, first (the maintainer, 2026-12-05): 2.8.8-test, on `wip/next-2.8.8` - DRAFTED AS 2.8.9-test
+
+**2.8.9-test drafted 2026-12-06** (`testing`, 465c8c4; the maintainer: "Make
+it test 2.8.9"). **2.8.8-test stays a draft, never to publish:** its overlay
+rule was replaced. The maintainer's rule (2026-12-06): an overlay that lays a
+pattern over the game (a grid) never goes with a shader, any shader (PT,
+lcd3x, CRT, Scanlines each draw a pattern); a frame or a tint (a colour, no
+pattern) goes with any. The lists are dynamic: with the shader on, grids
+aren't in the Overlay list ("Grid overlays show with the shader off"); with
+a grid chosen, the Shader row opens nothing ("Not with a grid overlay:
+choose another first"). Players' own overlays measured the same way
+(ovl_measure: a grid by its pattern, 4% of the window's pixels differing
+from a neighbour; a tint by 10% drawn on). A card holding a grid with the
+shader on (the maintainer's option 1): the shader wins quietly, the overlay
+reads None and comes back with the shader off, unless the Overlay row is
+changed meanwhile. A second separate review's findings fixed (e66d143):
+sparse and faint grids, the folder read twice a frame. Needs on a Brick, as
+well as the list below: a tint with a shader on (the shaded path's blend,
+sound); each console's menu opened first after the update (every PNG is
+measured once again: a few seconds' stall is possible).
+
 
 **Drafted 2026-12-06** (`testing`, c8092a4, "ChaOS 2.8.8-test", the
 maintainer's "continue the 2.8.8-test ... to release that"): all five below,
