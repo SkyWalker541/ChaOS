@@ -161,6 +161,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'],
                                     'updated_at': v['updated_at'], 'file_size_bytes': len(v['content'])}
                                    for v in state['states'].values() if v['rom_id'] == rid])
+        for k in state.get('fail', {}):
+            if p == k and state['fail'][k] > 0:
+                state['fail'][k] -= 1
+                return self.send(500, {'detail': 'made to fail'})
         if p.startswith('/api/states/') and p.endswith('/content'):
             v = state['states'].get(int(p.split('/')[3]))
             if not v:
@@ -176,6 +180,16 @@ class H(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         p = u.path
         raw = self.body()
+        if p == '/__set':
+            # tools/rommsync-check.py: this server's saves and states, and how
+            # many times each path (its start) answers 500 first
+            j = json.loads(raw)
+            for k in ('saves', 'states'):
+                if k in j:
+                    state[k] = {int(i): dict(v, id=int(i), content=v['content'].encode()) for i, v in j[k].items()}
+            state['fail'] = j.get('fail', {})
+            state['downloaded'], state['completed'] = [], []
+            return self.send(200, {})
         if p == '/__state':
             s = dict(state)
             s['saves'] = {k: {kk: (vv.decode() if isinstance(vv, bytes) else vv) for kk, vv in v.items()}

@@ -79,6 +79,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "discset.h"
 #include "libpack.h"
 #include "romm.h"
+#include "rommbak.h"
 #include "cover.h"
 #include "pixname.h"
 
@@ -21485,7 +21486,7 @@ static const char *romm_stem_of(const romm_scan *sc, int rom_id)
  * plans it. states-sync in RomM's folder remembers, per state, the server's
  * id and time and this card's time as they were the last time they agreed:
  * whichever side changed since goes to the other. Both changed, the newer
- * wins and the other is kept first, in Saves/.romm-backup/States. A state
+ * wins and the other is kept first, in Saves/.romm-backup/States (rommbak.h). A state
  * only here goes up; one only on the server comes down, unless this card had
  * it and the player deleted it since. */
 typedef struct { int rom_id, id; time_t srv, loc; char name[ROMM_STR]; } rstate_seen;
@@ -21544,12 +21545,42 @@ static rstate_seen *rstate_find(rstate_seen *r, int n, int rom_id, const char *n
 	return NULL;
 }
 
-static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
-                             int *up, int *down, int *failed)
+/* The server's files, for rommbak.h */
+static bool romm_get_save(void *id, const char *to)
 {
+	char why[160];
+
+	return romm_save_download(&g_romm, *(int *)id, to, why, sizeof why);
+}
+
+static bool romm_get_state(void *id, const char *to)
+{
+	char why[160];
+
+	return romm_state_download(&g_romm, *(int *)id, to, why, sizeof why);
+}
+
+/* Whether it went, saying why not in the log */
+static bool romm_kept(rbk_result r, bool *full)
+{
+	static const char *const why[] = { "", "no room on the card", "the server's didn't arrive",
+		"the card couldn't keep a backup or put it in place", "the one here changed meanwhile" };
+
+	if (r == RBK_OK) return true;
+	if (r == RBK_FULL) *full = true;
+	fprintf(stderr, "romm: a save or state left as it was: %s\n", why[r]);
+	return false;
+}
+
+static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
+                             int *up, int *down, int *failed, bool *full)
+{
+	char bdir[LIB_PATH + 32];
 	rstate_seen *seen = NULL;
 	int nseen = rstate_load(rdir, &seen), g;
 	char why[160], msg[200];
+
+	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
 
 	for (g = 0; g < sc->ng; g++) {
 		romm_state srv[64];
@@ -21607,38 +21638,19 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				}
 			}
 			if (send) {
-				if (sv && was && was->srv != sv->updated) {
-					/* the server's changed too: kept here before it goes */
-					char bdir[LIB_PATH * 2], bk[LIB_PATH * 3];
-
-					snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
-					mkdir(bdir, 0755);
-					/* no backup name, no upload (a backup that fails to
-					 * download doesn't stop it: as before) */
-					if (!fits(snprintf(bk, sizeof bk, "%s/%s.%ld.server", bdir, name, (long)time(NULL)),
-					          sizeof bk)) { (*failed)++; continue; }
-					romm_state_download(&g_romm, sv->id, bk, why, sizeof why);
+				if (sv && (!was || was->srv != sv->updated || was->id != sv->id)) {
+					/* the server's isn't one this card has had: kept here
+					 * before it goes, or it doesn't go */
+					if (!romm_kept(rbk_keep_server(bdir, name, ".server", time(NULL), sv->size,
+					                               romm_get_state, &sv->id), full)) { (*failed)++; continue; }
 				}
 				if (!romm_state_upload(&g_romm, sc->games[g].rom_id, sv ? sv->id : 0, path,
 				                       why, sizeof why)) { (*failed)++; continue; }
 				(*up)++;
 			} else if (get) {
-				char tmp[LIB_PATH * 3 + 8];
-
 				mkdir(dir, 0755);
-				snprintf(tmp, sizeof tmp, "%s.romm", path);
-				if (!romm_state_download(&g_romm, sv->id, tmp, why, sizeof why)) { (*failed)++; continue; }
-				if (here) {
-					char bdir[LIB_PATH * 2], bk[LIB_PATH * 3];
-
-					snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
-					mkdir(bdir, 0755);
-					/* never replaced unkept: no backup name, no download */
-					if (!fits(snprintf(bk, sizeof bk, "%s/%s.%ld", bdir, name, (long)time(NULL)),
-					          sizeof bk)) { unlink(tmp); (*failed)++; continue; }
-					rename(path, bk);
-				}
-				if (rename(tmp, path) != 0) { (*failed)++; continue; }
+				if (!romm_kept(rbk_replace(bdir, path, name, "", time(NULL), sv->size,
+				                           romm_get_state, &sv->id), full)) { (*failed)++; continue; }
 				(*down)++;
 			} else if (was || !(here && sv)) {
 				continue;
@@ -21857,8 +21869,9 @@ static void romm_sync_screen(app *a)
 	romm_sync_op ops[256];
 	char rdir[LIB_PATH], why[160], msg[200];
 	int n, session = 0, i, up = 0, down = 0, failed = 0, matched, looked;
+	bool full = false;
 
-	if (!net_online()) { pick_say(a, "Sync Saves", "Connect to Wi-Fi first", MENU_ACCENT); return; }
+	if (!g_pm_shot && !net_online()) { pick_say(a, "Sync Saves", "Connect to Wi-Fi first", MENU_ACCENT); return; }
 	memset(&sc, 0, sizeof sc);
 	romm_dir(rdir, sizeof rdir);
 	/* ChaOS: the clocks first. Sync keeps whichever save is newer by time,
@@ -21904,6 +21917,14 @@ static void romm_sync_screen(app *a)
 		}
 		romm_keep();
 	}
+	/* where what is replaced goes; without it nothing is replaced */
+	{
+		char saves[LIB_PATH];
+
+		snprintf(saves, sizeof saves, "%s/Saves", P_CARD);
+		mkdir(saves, 0755);
+		if (!rbk_ready(saves)) fprintf(stderr, "romm: no folder for backups: nothing here is replaced\n");
+	}
 	romm_busy(a, "Asking RomM what to sync");
 	n = romm_negotiate(&g_romm, sc.s, sc.n, &session, ops, 256, why, sizeof why);
 	if (n < 0) { pick_say(a, "Sync Saves", why, MENU_ACCENT); free(sc.s); free(sc.games); return; }
@@ -21919,22 +21940,15 @@ static void romm_sync_screen(app *a)
 			if (access(path, R_OK) == 0 && romm_save_upload(&g_romm, ops[i].rom_id, path, why, sizeof why)) up++;
 			else failed++;
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
-			char tmp[LIB_PATH * 2 + 16];
+			char bdir[LIB_PATH + 32];
 
 			cut_ok(snprintf(msg, sizeof msg, "Getting %s's save", stem));
 			romm_busy(a, msg);
-			snprintf(tmp, sizeof tmp, "%s.romm", path);
-			if (!romm_save_download(&g_romm, ops[i].save_id, tmp, why, sizeof why)) { failed++; continue; }
-			if (access(path, F_OK) == 0) {
-				/* the one here, kept */
-				char bdir[LIB_PATH], bk[LIB_PATH * 2 + 40];
-
-				snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
-				mkdir(bdir, 0755);
-				snprintf(bk, sizeof bk, "%s/%s.%ld.srm", bdir, stem, (long)time(NULL));
-				rename(path, bk);
-			}
-			if (rename(tmp, path) == 0) down++; else failed++;
+			snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
+			if (!romm_kept(rbk_replace(bdir, path, stem, ".srm", time(NULL), 0,
+			                           romm_get_save, &ops[i].save_id), &full)) { failed++; continue; }
+			romm_save_got(&g_romm, ops[i].save_id);
+			down++;
 		}
 	}
 	romm_sync_complete(&g_romm, session, up + down, failed);
@@ -21942,7 +21956,7 @@ static void romm_sync_screen(app *a)
 	{
 		int sup = 0, sdown = 0;
 
-		romm_sync_states(a, &sc, rdir, &sup, &sdown, &failed);
+		romm_sync_states(a, &sc, rdir, &sup, &sdown, &failed, &full);
 		up += sup;
 		down += sdown;
 	}
@@ -21950,7 +21964,7 @@ static void romm_sync_screen(app *a)
 	fprintf(stderr, "romm: sync sent %d, got %d, %d failed\n", up, down, failed);
 	if (up + down + failed == 0) snprintf(msg, sizeof msg, "Everything is in sync");
 	else snprintf(msg, sizeof msg, "Saves and states: sent %d, got %d%s", up, down,
-	              failed ? "\nSome couldn't be synced" : "");
+	              full ? "\nNot enough room on the card" : failed ? "\nSome couldn't be synced" : "");
 	if (looked) {
 		size_t L = strlen(msg);
 
@@ -27210,6 +27224,10 @@ static void romm_shot(app *a)
 {
 	g_pm_shot = true;
 	romm_get();
+	if (!strcmp(shot_romm, "sync")) {
+		romm_sync_screen(a);   /* the sync itself, for tools/rommsync-check.py */
+		return;
+	}
 	if (!strcmp(shot_romm, "home")) {
 		romm_home_ctx c;
 		menu_row rows[16];

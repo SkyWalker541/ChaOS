@@ -191,8 +191,11 @@ typedef struct {
 int  romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *session,
                     romm_sync_op *ops, int max, char *why, size_t wn);
 bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *why, size_t wn);
-/* A save's content into `path` (through path.part), and marked downloaded */
+/* A save's content into `path` (through path.part) */
 bool romm_save_download(const romm_conn *c, int save_id, const char *path, char *why, size_t wn);
+/* Told it is here, so the next sync knows this Brick has it: once it is in
+ * its place, never before (2.8.10-test) */
+bool romm_save_got(const romm_conn *c, int save_id);
 bool romm_sync_complete(const romm_conn *c, int session, int done, int failed);
 
 /* ---- save states (ChaOS 2.7.3) ------------------------------------------ */

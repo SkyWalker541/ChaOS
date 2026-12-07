@@ -326,6 +326,7 @@ int main(void)
 		CHECK(romm_save_upload(&c, 1, save, why, sizeof why), "uploaded: %s", why);
 		snprintf(save, sizeof save, "%s/Tetris.srm", dir);
 		CHECK(romm_save_download(&c, 41, save, why, sizeof why), "downloaded: %s", why);
+		CHECK(romm_save_got(&c, 41), "and said so");
 		{
 			FILE *f = fopen(save, "r");
 			char b[32] = "";

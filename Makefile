@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-hwtest check-stslot check-battlog check-ovlfit
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-hwtest check-stslot check-battlog check-ovlfit check-rommbak check-rommsync
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -498,6 +498,19 @@ build-native/romm-check: tools/romm-check.c src/romm.c src/romm.h src/net.c src/
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -DCHAOS_VERSION='"check"' -Isrc -o $@ \
 	      tools/romm-check.c src/romm.c src/net.c src/urlenc.c src/rajson.c
+
+# ChaOS: what RomM's sync replaces, kept first (src/rommbak.h): every file
+# call cut short or failed; then the sync itself, on the launcher, against
+# the stand-in server
+check-rommbak:
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc \
+	      -Wl,--wrap=rename,--wrap=unlink,--wrap=fsync,--wrap=read,--wrap=write \
+	      -o build-native/rommbak-check tools/rommbak-check.c src/rommbak.c
+	@./build-native/rommbak-check
+
+check-rommsync: native
+	@python3 tools/rommsync-check.py
 
 # ChaOS: a game's cover from ChaOS Transfer's page (src/cover.c), on a card
 # in /tmp; CHAOS_NET_CHECKS=1 make check-cover follows real links too.

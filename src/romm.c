@@ -947,10 +947,10 @@ bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *wh
 
 bool romm_save_download(const romm_conn *c, int save_id, const char *path, char *why, size_t wn)
 {
-	char url[400], part[600], dev[200], *buf;
+	char url[400], part[600];
 	net_req r;
 	pid_t pid;
-	int st = 0, http = 0;
+	int st = 0;
 
 	snprintf(url, sizeof url, "%s/api/saves/%d/content", c->url, save_id);
 	snprintf(part, sizeof part, "%s.part", path);
@@ -969,17 +969,21 @@ bool romm_save_download(const romm_conn *c, int save_id, const char *path, char 
 		return false;
 	}
 	if (rename(part, path) != 0) { unlink(part); say(why, wn, "Couldn't write the save"); return false; }
-	/* told it arrived, so the next sync knows this Brick has it */
-	if ((buf = reply_buf())) {
-		char p[300];
-
-		seg(dev, sizeof dev, c->device_id);
-		snprintf(p, sizeof p, "/api/saves/%d/downloaded%s%s", save_id,
-		         c->device_id[0] ? "?device_id=" : "", c->device_id[0] ? dev : "");
-		call(c, "POST", p, "{}", buf, ROMM_REPLY, &http, 20);
-		free(buf);
-	}
 	return true;
+}
+
+bool romm_save_got(const romm_conn *c, int save_id)
+{
+	char p[300], dev[200], *buf = reply_buf();
+	int http = 0;
+
+	if (!buf) return false;
+	seg(dev, sizeof dev, c->device_id);
+	snprintf(p, sizeof p, "/api/saves/%d/downloaded%s%s", save_id,
+	         c->device_id[0] ? "?device_id=" : "", c->device_id[0] ? dev : "");
+	call(c, "POST", p, "{}", buf, ROMM_REPLY, &http, 20);
+	free(buf);
+	return http >= 200 && http < 300;
 }
 
 bool romm_sync_complete(const romm_conn *c, int session, int done, int failed)
