@@ -7,7 +7,7 @@
 
 #define OVL_OVER_INSET 8
 #define OVL_OVER_PCT   10
-#define OVL_GRID_PCT   10
+#define OVL_GRID_PCT   4
 #define OVL_GRID_STEP  8
 
 static const struct { const char *tag; int w, h; double aspect; } SCREENS[] = {
@@ -113,8 +113,10 @@ bool ovl_measure(const uint32_t *px, int w, int h, size_t pitch, int W, int H,
 				if (differs(row[x], row[x + 1]) || differs(row[x], next[x])) edges++;
 			}
 		}
-		if (inside > 0 && drawn * 100 >= inside * OVL_OVER_PCT)
-			*kind = edges * 100 >= inside * OVL_GRID_PCT ? OVL_GRID : OVL_TINT;
+		/* A pattern first, however little of the window it covers: a thin
+		 * line every 12 px or a dot every 5 is a grid, faint or not */
+		if (inside > 0 && edges * 100 >= inside * OVL_GRID_PCT) *kind = OVL_GRID;
+		else if (inside > 0 && drawn * 100 >= inside * OVL_OVER_PCT) *kind = OVL_TINT;
 	}
 	win->x = x0 * W / w;
 	win->y = y0 * H / h;

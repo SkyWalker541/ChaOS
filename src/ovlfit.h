@@ -43,11 +43,13 @@ typedef enum { OVL_FRAME, OVL_TINT, OVL_GRID } ovl_kind;
  * designs: a green at alpha 128 over all the window). False with neither.
  * `kind` (may be NULL), looked at 8 px in from the window's edges so a
  * rounded corner doesn't count:
- * - over the picture when 10% or more is at alpha 16 or more (as shipped,
- *   frames 3%, the rest 36% to all);
- * - a grid when, of that, 10% or more of the pixels differ by 8 or more in a
- *   colour or alpha (premultiplied) from the one beside or below (as shipped,
- *   every grid 60% or more; an even or slowly changing tint none). */
+ * - a grid when 4% or more of its pixels differ by 8 or more in a colour or
+ *   alpha (premultiplied) from the one beside or below, however little of
+ *   it is drawn on (as shipped, every grid 60% or more, a frame none; a
+ *   line every 12 px is 16%, a dot every 5 px 12%);
+ * - else a tint when 10% or more is at alpha 16 or more (an even or slowly
+ *   changing colour; as shipped, frames 3%);
+ * - else a frame. A tint with noise in it reads as a grid: the safe way. */
 bool ovl_measure(const uint32_t *px, int w, int h, size_t pitch, int W, int H,
                  ovl_rect *win, ovl_kind *kind);
 

@@ -98,6 +98,20 @@ static void rules(void)
 			px[y][x] = 0x33000000u | (x % 3 == 0 ? 0xbc0000u : x % 3 == 1 ? 0x00bc00u : 0x0000bcu);
 		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_GRID,
 		   "faint red, green and blue stripes, as KrutzOtrem's Next Pixel, a grid");
+		/* 2.8.9-test's review: sparse and faint grids read as frames when the
+		 * pattern was only looked for in a window 10% drawn on */
+		for (y = 64; y < 704; y++) for (x = 32; x < 992; x++)
+			px[y][x] = !((x - 32) % 12) ? 0xa0000000u : 0;
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_GRID,
+		   "a dark line every 12 px is a grid");
+		for (y = 64; y < 704; y++) for (x = 32; x < 992; x++)
+			px[y][x] = !((x - 32) % 5) && !((y - 64) % 5) ? 0xff000000u : 0;
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_GRID,
+		   "an opaque dot every 5 px is a grid");
+		for (y = 64; y < 704; y++) for (x = 32; x < 992; x++)
+			px[y][x] = !((x - 32) % 4) || !((y - 64) % 4) ? 0x0e000000u : 0;
+		ck(ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k) && k == OVL_GRID,
+		   "an LCD grid at alpha 14 is a grid");
 		for (y = 0; y < H; y++) for (x = 0; x < W; x++) px[y][x] = 0xff000000u;
 		ck(!ovl_measure(&px[0][0], W, H, W * 4, W, H, &w, &k), "no window, none");
 	}
