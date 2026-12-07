@@ -281,6 +281,9 @@ typedef struct {
 	const char *overlay;
 	const char *dmode;      /* ChaOS: Display Mode's label, "Integer" */
 	bool no_overlays;       /* ChaOS: none fits the Display Mode: Overlay dims */
+	/* ChaOS: said under the Overlay row in place of its own hint, or NULL:
+	 * why the overlay chosen isn't drawn (a grid with PT on) */
+	const char *overlay_hint;
 	/* The label of the shelf's sort order. A label rather than an index: this
 	 * file must not know the table, or a check that links it would have to
 	 * link the table too. */

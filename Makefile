@@ -6,7 +6,7 @@
 # docs/building.md says how to work on a device.
 
 .PHONY: all clean native vendor boot chaosboot checkmark \
-        check check-cheevos check-hare check-httpd check-idle check-battlog check-rahash \
+        check check-cheevos check-hare check-httpd check-idle check-battlog check-ovlfit check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-hwtest check-stslot check-battlog
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-hwtest check-stslot check-battlog check-ovlfit
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -273,6 +273,16 @@ build-native/idle-check: tools/idle-check.c src/idle.c src/idle.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/idle-check.c src/idle.c
+
+# ChaOS: which overlays fit and where, and every overlay shipped measured
+# with the rules (src/ovlfit.c, tools/ovlfit-check.c). OVLFIT_SAY=1 lists each.
+check-ovlfit: build-native/ovlfit-check
+	@./build-native/ovlfit-check 2>/dev/null   # libpng says each sRGB profile it dislikes
+
+build-native/ovlfit-check: tools/ovlfit-check.c src/ovlfit.c src/ovlfit.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(shell pkg-config --cflags sdl2) \
+	      -o $@ tools/ovlfit-check.c src/ovlfit.c -lSDL2_image $(shell pkg-config --libs sdl2)
 
 # The battery audit's boot line: waits for the gauge's first percent, once,
 # with a give-up (2.8.5-test logged "?%" on three boots of four) - see

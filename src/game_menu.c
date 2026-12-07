@@ -153,6 +153,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_SHADER].value = u->shader ? u->shader : "none";
 	out[GM_SHADER].live = u->shader != NULL;
 	out[GM_OVERLAY].value = u->overlay ? u->overlay : "None";
+	if (u->overlay_hint) out[GM_OVERLAY].hint = u->overlay_hint;
 	if (u->no_overlays) out[GM_OVERLAY].live = out[GM_OVERLAY].cycles = false;
 	/* ChaOS: the rows A opens a screen from: the save slots, the shader's
 	 * settings, the achievements */

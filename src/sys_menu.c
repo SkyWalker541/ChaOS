@@ -213,7 +213,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		full[SM_SORT].hint    = "The order of the games on this shelf";
 		full[SM_DISPLAY].hint = "How the picture fills the screen";
 		full[SM_SHADER].hint  = "A screen effect, like a CRT's or a Game Boy's LCD";
-		full[SM_OVERLAY].hint = "A frame drawn around the picture";
+		full[SM_OVERLAY].hint = u->overlay_hint ? u->overlay_hint : "A frame drawn around the picture";
 		full[SM_OVERSCAN].hint = "Trim the edges an old TV hid";
 		full[SM_BUTTONS].hint = u->ports ? "What ChaOS's buttons do in a port"
 		                                 : "What each button does in this console's games";

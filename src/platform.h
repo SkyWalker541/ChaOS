@@ -246,7 +246,10 @@ const char *plat_resident_error(void);
 const char *plat_resident_last_glass(void);
 /* ChaOS. The shader settings file and the overlay file the next game is sent
  * before its RUN (SETSHADER and SETBEZEL), "" or NULL for none. */
-void plat_resident_set_look(const char *shader_cfg, const char *bezel);
+/* `dx`, `dy`: an off-centre overlay's window, the picture drawn there;
+ * `over`: the overlay is laid over the picture too (a grid, a filter).
+ * Diatom's proto=12; 0, 0, false for none */
+void plat_resident_set_look(const char *shader_cfg, const char *bezel, int dx, int dy, bool over);
 /* ChaOS: the next RUN's button map (a SETMAP line, NULL for the console's
  * turbo default) and whether it keeps states to rewind to */
 void plat_resident_set_play(const char *map, bool rewind);

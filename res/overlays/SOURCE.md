@@ -1,8 +1,10 @@
 # Overlays shipped with ChaOS
 
-All for the TrimUI Brick (1024x768). The game is drawn over the overlay, so an
-overlay's window only has to be at least the game's size where ChaOS centres
-it.
+All for the TrimUI Brick (1024x768). An overlay is offered at the Display Mode
+whose picture its window matches in size; one whose window is off centre has
+the picture moved into it (src/ovlfit.h). Most frame the picture; the grids
+and filters (STN, PixelPop, LCD Grid, DMG Grid) are laid over it too, and are
+not drawn while the PT shader is on, which draws its own.
 
 ## SkyWalker541
 
@@ -13,9 +15,9 @@ https://github.com/LoveRetro/nextui-community-overlays
 
 The TrimUI Brick's (768p) overlays, "native" ones for Display Mode Integer
 and "aspect" ones (named "... (Aspect)") for Aspect. ChaOS offers each only
-at the mode whose picture it frames (src/main.c, overlay_fits). Left out:
-the STN and PixelPop designs, which lay a grid over the game. Renamed for the
-menu, the pictures unchanged:
+at the mode whose picture it frames (src/ovlfit.h). The STN and PixelPop
+designs, which lay a grid over the game, were left out until 2.8.8-test and
+are back (below). Renamed for the menu, the pictures unchanged:
 
 | Console | Name in ChaOS | File in the collection |
 | :--- | :--- | :--- |
@@ -40,6 +42,21 @@ menu, the pictures unchanged:
 | Game Boy Advance | Holographic (Aspect) | GBA/768p/SkyWalker541/aspect/BRICK_GBA_ASPECT_HOLOGRAPHIC.png |
 | Game Boy Advance | OG (Aspect) | GBA/768p/SkyWalker541/aspect/BRICK_GBA_ASPECT_OG.png |
 
+From 2.8.8-test, his grids again (laid over the game), and his PICO-8 overlay
+(CC0, the maintainer, 2026-12-05):
+
+| Console | Name in ChaOS | File in the collection |
+| :--- | :--- | :--- |
+| Game Boy | DMG STN | GB/768p/SkyWalker541/native/BRICK_DMG_NATIVE_STN.png |
+| Game Boy Color | DMGBC STN | GBC/768p/SkyWalker541/native/BRICK_DMGBC_NATIVE_STN.png |
+| Game Boy Color | Cool STN | GBC/768p/SkyWalker541/native/BRICK_GBC_NATIVE_COOL_STN.png |
+| Game Boy Color | Warm STN | GBC/768p/SkyWalker541/native/BRICK_GBC_NATIVE_WARM_STN.png |
+| Game Boy Color | Pokemon STN | GBC/768p/SkyWalker541/native/BRICK_GBC_NATIVE_POKEMON_STN.png |
+| Game Boy Color | Cool PixelPop | GBC/768p/SkyWalker541/native/BRICK_GBC_NATIVE_COOL_PIXELPOP.png |
+| Game Boy Color | Warm PixelPop | GBC/768p/SkyWalker541/native/BRICK_GBC_NATIVE_WARM_PIXELPOP.png |
+| Game Boy Color | OG Warm PixelPop | GBC/768p/SkyWalker541/native/BRICK_NATIVE_GBC_OG_WARM_PIXELPOP.png |
+| PICO-8 | Fantasy Console | P8/768p/SkyWalker541/Native/Pico8.png |
+
 ## KrutzOtrem
 
 By KrutzOtrem, under the MIT License (LICENSE-KrutzOtrem.txt, the copy in each
@@ -48,11 +65,11 @@ Overlays collection (https://github.com/LoveRetro/nextui-community-overlays;
 originally https://github.com/KrutzOtrem/Trimui-Brick-Overlays).
 
 His Brick (768p) "native" designs, and his "aspect" ones (named "...
-(Aspect)"), Blank only: ChaOS draws the game over the
-overlay, so his Grid and Background versions of each look the same as its
-Blank one there. His GBA "(20 Y)" designs frame the game 20 pixels higher than
-ChaOS centres it, and are left out. Renamed "KrutzOtrem - <design>" for the
-menu, the pictures unchanged:
+(Aspect)"): Blank, and from 2.8.8-test his LCD Grid and DMG Grid versions
+(named "... LCD Grid", "... DMG Grid"), laid over the game. His GBA "(20 Y)"
+designs frame the game 20 pixels higher than the middle; from 2.8.8-test ChaOS
+moves the picture up into them. Not his Background versions. Renamed
+"KrutzOtrem - <design>" for the menu, the pictures unchanged:
 
 | Console | Name in ChaOS | File in the collection |
 | :--- | :--- | :--- |
@@ -102,3 +119,38 @@ menu, the pictures unchanged:
 | Game Gear | KrutzOtrem - Deep Space (Aspect) | GG/768p/KrutzOtrem/aspect/Aspect - Deep Space - Blank.png |
 | Game Gear | KrutzOtrem - Pearly Gate (Aspect) | GG/768p/KrutzOtrem/aspect/Aspect - Pearly Gate - Blank.png |
 | Game Gear | KrutzOtrem - Vanilla (Aspect) | GG/768p/KrutzOtrem/aspect/Aspect - Vanilla - Blank.png |
+| Game Boy Advance | KrutzOtrem - Celebi Special E. | GBA/768p/KrutzOtrem/native/Native - Celebi Special E. - Blank (20 Y).png |
+| Game Boy Advance | KrutzOtrem - Celebi Special E. LCD Grid | GBA/768p/KrutzOtrem/native/Native - Celebi Special E. - LCD Grid (20 Y).png |
+| Game Boy Advance | KrutzOtrem - Latios and Latias Special E. | GBA/768p/KrutzOtrem/native/Native - Latios and Latias Special E. - Blank (20 Y).png |
+| Game Boy Advance | KrutzOtrem - Latios and Latias Special E. LCD Grid | GBA/768p/KrutzOtrem/native/Native - Latios and Latias Special E. - LCD Grid (20 Y).png |
+| Game Boy Advance | KrutzOtrem - Latios and Latias Vanilla Special E. | GBA/768p/KrutzOtrem/native/Native - Latios and Latias Vanilla Special E. - Blank (20 Y).png |
+| Game Boy Advance | KrutzOtrem - Latios and Latias Vanilla Special E. LCD Grid | GBA/768p/KrutzOtrem/native/Native - Latios and Latias Vanilla Special E. - LCD Grid (20 Y).png |
+| Game Boy Advance | KrutzOtrem - Mario & Luigi Special E. | GBA/768p/KrutzOtrem/native/Native - Mario & Luigi Special E. - Blank (20 Y).png |
+| Game Boy Advance | KrutzOtrem - Mario & Luigi Special E. LCD Grid | GBA/768p/KrutzOtrem/native/Native - Mario & Luigi Special E. - LCD Grid (20 Y).png |
+| Game Boy Advance | KrutzOtrem - Bottomless Ocean LCD Grid | GBA/768p/KrutzOtrem/native/Native - Bottomless Ocean - LCD Grid.png |
+| Game Boy Advance | KrutzOtrem - Deep Space LCD Grid | GBA/768p/KrutzOtrem/native/Native - Deep Space - LCD Grid.png |
+| Game Boy Advance | KrutzOtrem - Next Pixel LCD Grid | GBA/768p/KrutzOtrem/native/Native - Next Pixel - LCD Grid.png |
+| Game Boy Advance | KrutzOtrem - Pearly Gate LCD Grid | GBA/768p/KrutzOtrem/native/Native - Pearly Gate - LCD Grid.png |
+| Game Boy Advance | KrutzOtrem - Vanilla LCD Grid | GBA/768p/KrutzOtrem/native/Native - Vanilla - LCD Grid.png |
+| Game Boy Advance | KrutzOtrem - Deep Space LCD Grid (Aspect) | GBA/768p/KrutzOtrem/aspect/Aspect - Deep Space - LCD Grid.png |
+| Game Boy Advance | KrutzOtrem - Vanilla LCD Grid (Aspect) | GBA/768p/KrutzOtrem/aspect/Aspect - Vanilla - LCD Grid.png |
+| Game Boy | KrutzOtrem - Bottomless Ocean DMG Grid | GB/768p/KrutzOtrem/native/Native - Bottomless Ocean - DMG Grid.png |
+| Game Boy | KrutzOtrem - Deep Space DMG Grid | GB/768p/KrutzOtrem/native/Native - Deep Space - DMG Grid.png |
+| Game Boy | KrutzOtrem - Jusco Mario Special E. DMG Grid | GB/768p/KrutzOtrem/native/Native - Jusco Mario Special E. - DMG Grid.png |
+| Game Boy | KrutzOtrem - Next Pixel DMG Grid | GB/768p/KrutzOtrem/native/Native - Next Pixel - DMG Grid.png |
+| Game Boy | KrutzOtrem - Pearly Gate DMG Grid | GB/768p/KrutzOtrem/native/Native - Pearly Gate - DMG Grid.png |
+| Game Boy | KrutzOtrem - Special Pokemon E. DMG Grid | GB/768p/KrutzOtrem/native/Native - Special Pokemon E. - DMG Grid.png |
+| Game Boy | KrutzOtrem - Vanilla DMG Grid | GB/768p/KrutzOtrem/native/Native - Vanilla - DMG Grid.png |
+| Game Boy | KrutzOtrem - Special Pokemon E. Light DMG Grid | GB/768p/KrutzOtrem/native/Native - Special Pokemon E. Light - DMG Gridd.png |
+| Game Boy Color | KrutzOtrem - Bottomless Ocean LCD Grid | GBC/768p/KrutzOtrem/native/Native - Bottomless Ocean - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Deep Space LCD Grid | GBC/768p/KrutzOtrem/native/Native - Deep Space - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Jusco Mario Special E. LCD Grid | GBC/768p/KrutzOtrem/native/Native - Jusco Mario Special E. - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Next Pixel LCD Grid | GBC/768p/KrutzOtrem/native/Native - Next Pixel - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Pearly Gate LCD Grid | GBC/768p/KrutzOtrem/native/Native - Pearly Gate - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Pokémon GS Special E. LCD Grid | GBC/768p/KrutzOtrem/native/Native - Pokémon GS Special E. - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Pokémon Special E. LCD Grid | GBC/768p/KrutzOtrem/native/Native - Pokémon Special E. - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Pokémon Third Anniversary Special E. LCD Grid | GBC/768p/KrutzOtrem/native/Native - Pokémon Third Anniversary Special E. - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Vanilla LCD Grid | GBC/768p/KrutzOtrem/native/Native - Vanilla - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Pokémon Yellow Special E. LCD Grid | GBC/768p/KrutzOtrem/native/Native - Pokémon Yellow Special E. - LCD Grids.png |
+| Game Boy Color | KrutzOtrem - Deep Space LCD Grid (Aspect) | GBC/768p/KrutzOtrem/aspect/Aspect - Deep Space - LCD Grid.png |
+| Game Boy Color | KrutzOtrem - Vanilla LCD Grid (Aspect) | GBC/768p/KrutzOtrem/aspect/Aspect - Vanilla - LCD Grid.png |

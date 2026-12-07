@@ -37,6 +37,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "battlog.h"
 #include "idle.h"
 #include "notice.h"
+#include "ovlfit.h"
 #include "rafetch.h"
 #include "rahash.h"
 #include "net.h"
@@ -491,39 +492,6 @@ static int overlay_seed(const app *a, int sys, const char *dest)
 	return n;
 }
 
-/* Overlays an older ChaOS shipped and this one does not: the STN and
- * PixelPop designs, which lay a grid over the game. Taken off the card, and
- * out of ChaOS's own folder, where an update leaves them - but only a file
- * of the very size ChaOS shipped, so a player's own of the same name stays. */
-static const struct { const char *folder, *file; long size; } OVERLAYS_RETIRED[] = {
-	{ "Game Boy",       "DMG STN.png",             378765 },
-	{ "Game Boy Color", "DMGBC STN.png",           377916 },
-	{ "Game Boy Color", "Cool STN.png",             74586 },
-	{ "Game Boy Color", "Warm STN.png",             75144 },
-	{ "Game Boy Color", "Pokemon STN.png",         130648 },
-	{ "Game Boy Color", "Cool PixelPop.png",        65239 },
-	{ "Game Boy Color", "Warm PixelPop.png",        64650 },
-	{ "Game Boy Color", "OG Warm PixelPop.png",    411025 },
-};
-
-static void overlays_retire(void)
-{
-	char p[LIB_PATH * 3];
-	struct stat st;
-	size_t i;
-	int k;
-
-	for (i = 0; i < sizeof OVERLAYS_RETIRED / sizeof OVERLAYS_RETIRED[0]; i++)
-		for (k = 0; k < 2; k++) {
-			snprintf(p, sizeof p, "%s/%s/%s/%s", k ? P_CARD : P_ROOT,
-			         k ? OVERLAYS_DIR : "overlays",
-			         OVERLAYS_RETIRED[i].folder, OVERLAYS_RETIRED[i].file);
-			if (stat(p, &st) == 0 && (long)st.st_size == OVERLAYS_RETIRED[i].size &&
-			    unlink(p) == 0)
-				fprintf(stderr, "overlays: %s retired\n", p);
-		}
-}
-
 static void overlay_dirs_ensure(const app *a)
 {
 	char d[LIB_PATH * 2];
@@ -537,7 +505,6 @@ static void overlay_dirs_ensure(const app *a)
 	/* Once a version (see overlay_seed) */
 	seed = !db_get_str(db_lib(), "overlays.seeded.version", was, sizeof was, NULL) ||
 	       strcmp(was, CHAOS_VERSION) != 0;
-	if (seed) overlays_retire();
 	for (i = 0; i < a->sys.count; i++) {
 		/* ChaOS: PICO-8's too, for overlays of the player's own
 		 * (res/pico8/overlay.c) */
@@ -583,138 +550,89 @@ static void overlay_reload(app *a, int i)
 		a->view[i].overlay[0] = '\0';
 }
 
-/* ---- which overlays fit (ChaOS) ---------------------------------------------
- *
- * An overlay frames one picture: its window - where it is see-through - is the
- * size and place of the game at one Display Mode. An overlay is offered, and
- * drawn, only at a mode whose picture its window frames to within OVL_TOL px on
- * every side, in either direction. A window much smaller than the picture
- * hides the game's edges under the frame; one much larger leaves a gap of
- * nothing between the frame and the picture. Both are wrong, so both are out.
- *
- * Measured against the collection as it ships: every Integer overlay frames
- * the Integer picture exactly, every Aspect overlay frames Aspect's to within
- * 3 px, and none fits Stretch.
- *
- * The picture's size is known for the handhelds, whose screens are one size
- * whatever the game. A console whose picture changes with the game (NES, SNES
- * and the rest) has no one size to measure against, and every overlay is
- * offered for it, as before. */
-#define OVL_TOL 4
+/* ---- which overlays fit (ChaOS): src/ovlfit.h --------------------------- */
 
-static const struct { const char *tag; int w, h; double aspect; } OVL_SCREENS[] = {
-	{ "GB",   160, 144, 10.0 / 9.0 },
-	{ "GBC",  160, 144, 10.0 / 9.0 },
-	{ "GBA",  240, 160, 3.0 / 2.0 },
-	{ "GG",   160, 144, 10.0 / 9.0 },
-	{ "NGP",  160, 152, 160.0 / 152.0 },
-	{ "NGPC", 160, 152, 160.0 / 152.0 },
-	/* ChaOS: PICO-8, which draws itself, always at a whole multiple
-	 * (768x768 on the Brick) whatever the Display Mode (res/pico8) */
-	{ "PICO8", 128, 128, 1.0 },
-};
-
-/* Where the game is drawn at `mode`, as ChaOS-diatom works it out
- * (src/scale.c). False for a console with no one picture size. */
-static bool overlay_game_rect(const app *a, int sys, int mode, SDL_Rect *r)
+static ovl_mode overlay_mode(int mode)
 {
-	const int W = TORTOS_SCREEN_W, H = TORTOS_SCREEN_H;
-	size_t i;
-
-	for (i = 0; i < sizeof OVL_SCREENS / sizeof OVL_SCREENS[0]; i++) {
-		int w = OVL_SCREENS[i].w, h = OVL_SCREENS[i].h, f;
-		double asp = OVL_SCREENS[i].aspect;
-
-		if (strcmp(OVL_SCREENS[i].tag, a->sys.systems[sys].tag)) continue;
-		if (!strcmp(DMODES[mode].name, "integer") || !strcmp(a->sys.systems[sys].tag, "PICO8")) {
-			f = W / w < H / h ? W / w : H / h;
-			if (f < 1) f = 1;
-			r->w = w * f; r->h = h * f;
-		} else if (!strcmp(DMODES[mode].name, "aspect")) {
-			if ((double)W / asp <= (double)H) { r->w = W; r->h = (int)((double)W / asp + 0.5); }
-			else                              { r->w = (int)((double)H * asp + 0.5); r->h = H; }
-		} else {
-			r->w = W; r->h = H;
-		}
-		r->x = (W - r->w) / 2;
-		r->y = (H - r->h) / 2;
-		return true;
-	}
-	return false;
+	return !strcmp(DMODES[mode].name, "integer") ? OVL_INTEGER
+	     : !strcmp(DMODES[mode].name, "aspect")  ? OVL_ASPECT : OVL_STRETCH;
 }
 
-/* An overlay's window: the box round every pixel less than half opaque, in
- * screen pixels (an overlay of another size is scaled to the screen). False
- * for one with none, or that will not load. Kept in the library database by
- * file, size and time, so a PNG is read once, not at every menu. */
-static bool overlay_window(const char *path, SDL_Rect *win)
+/* An overlay's window, and whether it draws over the game (ovl_measure). False
+ * for one with no window, or that will not load. Kept in the library database
+ * by file, size and time, so a PNG is read once, not at every menu. */
+static bool overlay_window(const char *path, SDL_Rect *win, bool *over)
 {
 	struct stat st;
 	char key[LIB_PATH * 3 + 32], val[96];
 	long long mt, sz;
 	SDL_Surface *raw, *img;
-	int x, y, x0, y0, x1, y1;
+	ovl_rect r = { 0, 0, 0, 0 };
+	int ov = 0;
+	bool o = false;
 
+	if (over) *over = false;
 	if (stat(path, &st) != 0) return false;
-	snprintf(key, sizeof key, "overlay.window.%s", path);
+	/* "win2": 2.8.8-test's, with `over`; an older entry is measured again */
+	snprintf(key, sizeof key, "overlay.win2.%s", path);
 	if (db_get_str(db_lib(), key, val, sizeof val, NULL) &&
-	    sscanf(val, "%lld %lld %d %d %d %d", &mt, &sz, &win->x, &win->y, &win->w, &win->h) == 6 &&
-	    mt == (long long)st.st_mtime && sz == (long long)st.st_size)
+	    sscanf(val, "%lld %lld %d %d %d %d %d", &mt, &sz, &win->x, &win->y, &win->w, &win->h,
+	           &ov) == 7 &&
+	    mt == (long long)st.st_mtime && sz == (long long)st.st_size) {
+		if (over) *over = ov != 0;
 		return win->w > 0 && win->h > 0;
-
-	win->x = win->y = win->w = win->h = 0;
+	}
 	if ((raw = IMG_Load(path))) {
 		img = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
 		SDL_FreeSurface(raw);
 		if (img) {
-			x0 = img->w; y0 = img->h; x1 = y1 = -1;
 			SDL_LockSurface(img);
-			for (y = 0; y < img->h; y++) {
-				const uint32_t *row = (const uint32_t *)((const uint8_t *)img->pixels +
-				                                         (size_t)y * img->pitch);
-				for (x = 0; x < img->w; x++)
-					if ((row[x] >> 24) < 128) {
-						if (x < x0) x0 = x;
-						if (x > x1) x1 = x;
-						if (y < y0) y0 = y;
-						if (y > y1) y1 = y;
-					}
-			}
+			ovl_measure(img->pixels, img->w, img->h, (size_t)img->pitch,
+			            TORTOS_SCREEN_W, TORTOS_SCREEN_H, &r, &o);
 			SDL_UnlockSurface(img);
-			if (x1 >= x0 && y1 >= y0) {
-				win->x = x0 * TORTOS_SCREEN_W / img->w;
-				win->y = y0 * TORTOS_SCREEN_H / img->h;
-				win->w = (x1 + 1) * TORTOS_SCREEN_W / img->w - win->x;
-				win->h = (y1 + 1) * TORTOS_SCREEN_H / img->h - win->y;
-			}
 			SDL_FreeSurface(img);
 		}
 	}
-	snprintf(val, sizeof val, "%lld %lld %d %d %d %d", (long long)st.st_mtime,
-	         (long long)st.st_size, win->x, win->y, win->w, win->h);
+	win->x = r.x; win->y = r.y; win->w = r.w; win->h = r.h;
+	snprintf(val, sizeof val, "%lld %lld %d %d %d %d %d", (long long)st.st_mtime,
+	         (long long)st.st_size, win->x, win->y, win->w, win->h, o ? 1 : 0);
 	db_set_str(db_lib(), key, val);
+	if (over) *over = o;
 	return win->w > 0 && win->h > 0;
 }
 
 /* Does the overlay `file` (in the console's folder) frame the console's
- * picture at Display Mode `mode`? */
-static bool overlay_fits(const app *a, int sys, int mode, const char *file)
+ * picture at Display Mode `mode`, and where (ovl_place): `dx`, `dy` (may be
+ * NULL) are how far Diatom moves the picture into its window, `over` whether
+ * it draws over the game too. */
+static bool overlay_place(const app *a, int sys, int mode, const char *file, int *dx, int *dy,
+                          bool *over)
 {
 	char path[LIB_PATH * 3];
-	SDL_Rect g, w;
-	int d[4], k;
+	const char *tag = a->sys.systems[sys].tag;
+	ovl_rect g;
+	SDL_Rect w;
 
-	if (!overlay_game_rect(a, sys, mode, &g)) return true;
+	if (dx) *dx = 0;
+	if (dy) *dy = 0;
+	if (over) *over = false;
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", file);
-	if (!overlay_window(path, &w)) return false;
-	d[0] = w.x - g.x;
-	d[1] = w.y - g.y;
-	d[2] = (g.x + g.w) - (w.x + w.w);
-	d[3] = (g.y + g.h) - (w.y + w.h);
-	for (k = 0; k < 4; k++)
-		if (d[k] < -OVL_TOL || d[k] > OVL_TOL) return false;
-	return true;
+	if (!ovl_game_rect(tag, overlay_mode(mode), TORTOS_SCREEN_W, TORTOS_SCREEN_H, &g)) {
+		/* No one picture size: every overlay offered, as before; still told
+		 * whether it draws over the game */
+		if (over) overlay_window(path, &w, over);
+		return true;
+	}
+	if (!overlay_window(path, &w, over)) return false;
+	/* PICO-8 draws itself, always centred (res/pico8): it can't be moved */
+	return ovl_place(g, (ovl_rect){ w.x, w.y, w.w, w.h }, TORTOS_SCREEN_W, TORTOS_SCREEN_H,
+	                 strcmp(tag, "PICO8") != 0, dx, dy);
+}
+
+static bool overlay_fits(const app *a, int sys, int mode, const char *file)
+{
+	return overlay_place(a, sys, mode, file, NULL, NULL, NULL);
 }
 
 static int overlay_name_cmp(const void *x, const void *y)
@@ -788,10 +706,42 @@ static void overlay_cycle(app *a, int sys, int d)
 	look_save(a, sys);
 }
 
+/* ChaOS: PT SkyWalker541's shader is on for the console: it draws its own
+ * LCD grid and colour, and an overlay that draws over the game (a grid, a
+ * filter) fights it. The maintainer's rule (2026-12-05): never both. */
+static bool overlay_pt_on(const app *a, int sys)
+{
+	look_console c = look_console_of(a->sys.systems[sys].tag);
+	const look_settings *l = &a->view[sys].look;
+
+	return c != LOOK_NONE && l->on && look_active_shader(c, l) == LS_PT;
+}
+
+/* The console's chosen overlay draws over the game (overlay_window) */
+static bool overlay_chosen_over(const app *a, int sys)
+{
+	const sysview *v = &a->view[sys];
+	bool over = false;
+
+	return v->overlay[0] && overlay_place(a, sys, v->dmode, v->overlay, NULL, NULL, &over) && over;
+}
+
+/* What the Overlay row says under the menu on one that draws over the game:
+ * that it does, or with PT on, why it isn't drawn. NULL otherwise. */
+static const char *overlay_hint(const app *a, int sys)
+{
+	if (!overlay_chosen_over(a, sys)) return NULL;
+	return overlay_pt_on(a, sys) ? "Turn the PT shader off to use this one"
+	                             : "A grid or colour laid over the picture";
+}
+
 /* The overlay as Diatom's SETBEZEL takes it: the screen's size, straight
  * alpha, as bytes B, G, R, A after an 8-byte DTOV header. Written to /tmp,
- * which is memory. Returns false for no overlay, or one that will not load. */
-static bool overlay_write_dtov(const app *a, int sys, const char *out)
+ * which is memory. Returns false for no overlay, or one that will not load.
+ * `dx`, `dy`: where Diatom draws the picture, from centred (overlay_place);
+ * `over`: it is laid over the picture too, a grid or a filter. */
+static bool overlay_write_dtov(const app *a, int sys, const char *out, int *dx, int *dy,
+                               bool *over)
 {
 	const sysview *v = &a->view[sys];
 	char path[LIB_PATH * 3];
@@ -803,7 +753,16 @@ static bool overlay_write_dtov(const app *a, int sys, const char *out)
 	FILE *f;
 	int y;
 
-	if (!v->overlay[0] || !overlay_fits(a, sys, v->dmode, v->overlay)) return false;
+	*dx = *dy = 0;
+	*over = false;
+	if (!v->overlay[0] || !overlay_place(a, sys, v->dmode, v->overlay, dx, dy, over)) return false;
+	/* One that draws over the game, with PT on: chosen, but not drawn
+	 * (overlay_hint says why) */
+	if (*over && overlay_pt_on(a, sys)) {
+		*dx = *dy = 0;
+		*over = false;
+		return false;
+	}
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", v->overlay);
 	if (!(raw = IMG_Load(path))) {
@@ -863,13 +822,14 @@ static int pt_system_of(const app *a, int sys)
 
 /* What Diatom is told about a console's look: the shader file, or "" for no
  * shader, and the overlay file, or "" for none. */
-static void look_files(const app *a, int sys, const char **cfg, const char **dtov)
+static void look_files(const app *a, int sys, const char **cfg, const char **dtov,
+                       int *dx, int *dy, bool *over)
 {
 	look_console c = look_console_of(a->sys.systems[sys].tag);
 
 	*cfg = c != LOOK_NONE && look_write_cfg(LOOK_CFG_PATH, c, &a->view[sys].look)
 	     ? LOOK_CFG_PATH : "";
-	*dtov = overlay_write_dtov(a, sys, LOOK_DTOV_PATH) ? LOOK_DTOV_PATH : "";
+	*dtov = overlay_write_dtov(a, sys, LOOK_DTOV_PATH, dx, dy, over) ? LOOK_DTOV_PATH : "";
 }
 
 /* ---------- per-system sort order ----------------------------------------- */
@@ -6935,6 +6895,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.overlay = u.fav || u.muse ? NULL : overlay_label(a, sys, ovl, sizeof ovl);
 			u.dmode   = DMODES[a->view[sys].dmode].label;
 			u.no_overlays = !u.fav && !u.muse && !overlay_count(a, sys);
+			u.overlay_hint = u.fav || u.muse ? NULL : overlay_hint(a, sys);
 		}
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
@@ -13563,6 +13524,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 		u.overlay = overlay_label(a, o, ovl, sizeof ovl);
 		u.dmode   = DMODES[a->view[o].dmode].label;
 		u.no_overlays = !overlay_count(a, o);
+		u.overlay_hint = overlay_hint(a, o);
 	}
 	u.earned = chv_earned();
 	u.total  = chv_count();
@@ -16320,6 +16282,7 @@ typedef struct {
 	app         *a;
 	SDL_Texture *bg;       /* the paused frame, as Diatom last wrote it */
 	SDL_Texture *ov;       /* ChaOS: the overlay, drawn over it, or NULL */
+	bool         ov_over;  /* ChaOS: a grid or filter, over the picture too */
 	gm_bufs      bufs;
 	menu_style   st;
 	bool         resume;
@@ -16382,12 +16345,14 @@ static void gm_load_overlay(gm_ctx *c)
 
 	if (c->ov) { SDL_DestroyTexture(c->ov); c->ov = NULL; }
 	if (!overlay_label(a, o, buf, sizeof buf)) return;
+	if (overlay_pt_on(a, o) && overlay_chosen_over(a, o)) return;   /* chosen, not drawn */
 	overlay_dir(a, o, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", a->view[o].overlay);
 	if (!(sf = IMG_Load(path))) return;
 	c->ov = SDL_CreateTextureFromSurface(a->r, sf);
 	SDL_FreeSurface(sf);
 	if (c->ov) SDL_SetTextureBlendMode(c->ov, SDL_BLENDMODE_BLEND);
+	c->ov_over = overlay_chosen_over(a, o);
 }
 
 /* The console's shader settings, to the paused game at once: Diatom draws the
@@ -16452,8 +16417,13 @@ static void gm_apply_overlay(gm_ctx *c)
 {
 	app *a = c->a;
 
-	plat_resident_line("SETBEZEL\tpath=%s",
-	                   overlay_write_dtov(a, gm_owner(a), LOOK_DTOV_PATH) ? LOOK_DTOV_PATH : "");
+	int dx, dy;
+	bool over, on = overlay_write_dtov(a, gm_owner(a), LOOK_DTOV_PATH, &dx, &dy, &over);
+
+	/* dx, dy: an off-centre overlay's window, the picture moved into it;
+	 * over: laid over the picture too (Diatom's proto=12) */
+	plat_resident_line("SETBEZEL\tpath=%s\tdx=%d\tdy=%d\tover=%d", on ? LOOK_DTOV_PATH : "",
+	                   dx, dy, over ? 1 : 0);
 	gm_load_overlay(c);
 }
 
@@ -16486,7 +16456,8 @@ static void gm_backdrop(app *a, void *ctx)
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
 	SDL_RenderClear(a->r);
 	draw_paused_frame(a, c->bg);
-	if (c->ov) draw_overlay_around(a, c->ov);
+	if (c->ov && c->ov_over) SDL_RenderCopy(a->r, c->ov, NULL, NULL);   /* as Diatom lays it */
+	else if (c->ov) draw_overlay_around(a, c->ov);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	/* Y held: the game as it will look, undimmed (menu_style.peek). */
 	if (a->in.down[IN_Y]) return;
@@ -17214,6 +17185,10 @@ typedef struct {
 	int         run, last_sel;
 	in_button   last_key;
 	Uint32      last_ms;
+	/* ChaOS: the settings before this key, and whether it was refused:
+	 * PT can't come on over an overlay that draws over the game */
+	look_settings before;
+	bool        refused;
 } shader_ctx;
 
 static int shader_speed_rows(shader_ctx *c, menu_row *rows, int n);
@@ -17237,14 +17212,16 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		snprintf(c->heading, sizeof c->heading, "%s Shader", c->a->sys.systems[c->sys].name);
 		c->ids[n] = SH_SWITCH;
 		rows[n++] = (menu_row){ "Shader", ls->on ? "On" : "Off", true, .toggle = true,
-		                        .hint = "A screen effect: a CRT, or a handheld's LCD" };
+		                        .hint = c->refused ? "Turn the grid or filter overlay off first"
+		                                           : "A screen effect: a CRT, or a handheld's LCD" };
 		if (ls->on) {
 			/* A CRT console chooses between two, and so does a Game Boy
 			 * console; the others have one. */
 			if (own == LS_CRT || own == LS_PT) {
 				c->ids[n] = SH_NONE + 1 + (int)(own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE);
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true, .cycles = true,
-				                        .hint = look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
+				                        .hint = c->refused ? "Turn the grid or filter overlay off first" :
+				                                look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
 			} else {
 				c->ids[n] = SH_NAME;
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), false,
@@ -17352,8 +17329,19 @@ static int shader_speed_rows(shader_ctx *c, menu_row *rows, int n)
 /* Kept, and in a game shown at once. */
 static void shader_changed(shader_ctx *c)
 {
+	/* ChaOS: option A (the maintainer, 2026-12-05): with an overlay that
+	 * draws over the game in use, PT doesn't come on; the row says why */
+	if (overlay_pt_on(c->a, c->sys) && overlay_chosen_over(c->a, c->sys)) {
+		c->a->view[c->sys].look = c->before;
+		c->refused = true;
+		return;
+	}
 	look_save(c->a, c->sys);
-	if (c->game) gm_apply_shader(c->game);
+	if (c->game) {
+		gm_apply_shader(c->game);
+		/* PT off: such an overlay, chosen while it was on, is drawn now */
+		if (overlay_chosen_over(c->a, c->sys)) gm_apply_overlay(c->game);
+	}
 }
 
 static void shader_backdrop(app *a, void *ctx)
@@ -17369,6 +17357,8 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : 0;
 	int id = sel >= 0 && sel < MENU_RUN_ROWS ? c->ids[sel] : SH_NONE;
 
+	c->before = *ls;
+	c->refused = false;
 	if (id == SH_SWITCH && (d || key == IN_ACCEPT)) {
 		ls->on = !ls->on;
 		shader_changed(c);
@@ -24519,9 +24509,11 @@ static void launch_game(app *a)
 		/* ChaOS: the console's shader and overlay go with the RUN. */
 		{
 			const char *lcfg, *ldtov;
+			int ldx, ldy;
+			bool lover;
 
-			look_files(a, o, &lcfg, &ldtov);
-			plat_resident_set_look(lcfg, ldtov);
+			look_files(a, o, &lcfg, &ldtov, &ldx, &ldy, &lover);
+			plat_resident_set_look(lcfg, ldtov, ldx, ldy, lover);
 			plat_resident_set_display(DMODES[a->view[o].dmode].name);
 			{
 				char tz[64];
