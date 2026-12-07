@@ -93,6 +93,23 @@ void upd_init(const char *card, const char *root, const char *version,
  * starts the once-a-boot check. Returns true when the state changed. */
 bool upd_tick(bool online);
 
+/* ChaOS: a Brick Pro boots only a release that carries Pro Detect
+ * (dist/brick/plastron), whose base, as ChaOS-ota.txt and ChaOS/BASE give
+ * it, ends "+p<rev>" (release.yml's cardbase). Every Pre-Release does; no
+ * Public release has yet, and Public 2.8.5 on a Pro is a white screen.
+ * Told once, at start, whether this is a Pro (it has two sticks). */
+void upd_set_pro(bool pro);
+/* Whether `version` on `base` would leave this device unable to start: only
+ * ever on a Pro. With no base known (an image a computer sent through ChaOS
+ * Wire), a release that isn't a test build is refused: no Public one
+ * carries Pro Detect yet, and when one does this rule must change with it. */
+bool upd_not_for_this_device(const char *version, const char *base);
+/* The check found a newer release this device can't take (above): it is
+ * left as up to date, Latest names that release, and nothing installs it. */
+bool upd_latest_not_here(void);
+/* The state a release read from GitHub leaves this card in (update.c). */
+upd_state upd_judge(ota_info *o);
+
 upd_state   upd_get(void);
 const ota_info *upd_latest(void);   /* valid from UPD_AVAILABLE on */
 const char *upd_error(void);
@@ -138,6 +155,7 @@ bool upd_announce(char *out, int outn);
 
 /* For screenshots (--updates): the screen in a state, with made-up facts. */
 void upd_demo(upd_state s, const char *version, const char *error);
+void upd_demo_not_here(void);   /* --updates 2xx: a Brick Pro's view */
 
 /* What's new in the latest release (its ChaOS-notes.txt), once fetched;
  * NULL until then. Fetched by upd_tick whenever a newer version is known and

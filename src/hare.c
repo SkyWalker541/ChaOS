@@ -13,6 +13,7 @@
 #include <time.h>
 
 #include "hare.h"
+#include "update.h"
 #include "muselib.h"
 #include "xfer.h"
 #include "fits.h"
@@ -609,8 +610,15 @@ static bool update_offer_of(httpd_req *r, update_release *offer, char *why, size
 	httpd_query(r, "version", version, sizeof version);
 	httpd_query(r, "size", size, sizeof size);
 	httpd_query(r, "sha256", sha, sizeof sha);
-	return update_offer(file, version, size, sha, g_up_device, g_up_version,
-	                    offer, why, wn);
+	if (!update_offer(file, version, size, sha, g_up_device, g_up_version, offer, why, wn))
+		return false;
+	/* ChaOS: a Brick Pro takes no release without Pro Detect (update.h);
+	 * an image from the computer says only its version */
+	if (upd_not_for_this_device(offer->version, NULL)) {
+		snprintf(why, wn, "ChaOS %s can't start a Brick Pro: stay on Pre-Release", offer->version);
+		return false;
+	}
+	return true;
 }
 
 /* /api/update, all three ways: see hare_set_update. */
