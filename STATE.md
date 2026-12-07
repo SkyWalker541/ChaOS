@@ -278,6 +278,51 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   (rows by id). Off by default, so nothing changes for anyone who doesn't
   turn it on. Same on the Brick and the Pro.
 
+- **From the feature review** (2026-12-06, the maintainer's "ChaOS Feature
+  Review: Independent Feature Development Inspired by Other Custom
+  Firmware"; ideas only, ChaOS's own code, nothing copied). To look into,
+  none approved. Suggested order: crash notice, rumble, temperature in
+  the logs (with the battery audit), battery time left, Deadcast.
+  - **Crash notice:** Diatom already sends `EXIT reason=crash signal=`,
+    the launcher logs it and clears the resume marker (no boot loop), but
+    the player sees a plain return to the shelf. A short notice on return,
+    and the same for a port that exits abnormally. Launcher only.
+  - **Rumble:** the Brick has a motor; Diatom offers cores no rumble
+    interface, so nothing ever rumbles (Drill Dozer, Pokemon Pinball,
+    DualShock games on PCSX). Diatom drives the motor (its node on
+    plastron's kernel to find on a Brick); On/Off and strength in Controls.
+  - **Temperature:** nothing read today. First `thermal_zone*/type,temp`
+    on a Brick, added to the existing log lines; any warning from the
+    kernel's own trip points, not another firmware's numbers.
+  - **Battery time left:** after the battery audit; rate kept in the
+    launcher's memory, a rounded figure ("about 3 h") or "Measuring" on a
+    Battery Info screen; nothing extra in a game.
+  - **Updates:** sha256 before unpacking, `.part` and rename, the
+    installer's read-back already there. Gaps: a broken download starts
+    over (a resumed download, if logs show it matters); rollback is "Update
+    from the card" above, not a second system. Delta updates: no.
+  - **ChaOS Transfer resume:** progress and part-file cleanup exist;
+    resuming needs offset uploads (app.js and httpd.c). Only if players
+    report lost large transfers (ask on Discord).
+  - **Powered-off charging:** first, on a Brick, whether a charger
+    starts an off Brick at all; if so it is boot-path work.
+  - **In-game settings:** mostly there (Display Mode, Integer, Crop
+    Overscan, Shader, Overlay, Performance, Controls, Cheats, per-console
+    core options). Add named options one at a time, not a raw list.
+  - **Audio:** mono only if Diatom, Muse and ports all honour it;
+    equaliser later; no boost above maximum (distortion, the speaker).
+  - **Time zones:** checked list with DST already; no automatic
+    detection (it sends the address to a third party); a region-first
+    picker is low value.
+  - **Game Boy wireless link:** mGBA's libretro core has none; Gambatte's
+    network link (to confirm on the build we'd ship) would cost save
+    states if it replaced mGBA, so opt-in per game only. Research.
+  - **More systems:** Deadcast first (Flycast also runs NAOMI and
+    Atomiswave); N64 and PSP research as standalone like Deadcast;
+    Saturn no (too slow on this chip).
+  - Left out at the maintainer's word: video previews and screensavers,
+    a phone as NES player 2.
+
 ## Base TortOS 2.3.0 and Lore: drafted as 2.8.4-test
 
 Both pushed, every GitHub check green, the committed launcher each
