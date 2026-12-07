@@ -91,6 +91,8 @@ static bool     d_rect_known;
  * file and the overlay file, empty for none - and the shaded pause frame it
  * last wrote, empty when the game is not shaded. */
 static char     d_look_cfg[512], d_look_dtov[512];
+static int      d_look_dx, d_look_dy;   /* ChaOS: the overlay's window, off centre */
+static bool     d_look_over;            /* ChaOS: laid over the picture too */
 static char     d_shaded[1024];
 static plat_shade_speed d_speed;
 static bool     d_speed_known;
@@ -417,7 +419,8 @@ bool plat_resident_send(const char *tag, const char *core, const char *rom,
 		 * last game. An empty path is none. A Diatom without them ignores
 		 * the verbs, which its protocol promises for unknown ones. */
 		dsend("SETSHADER\tpath=%s", d_look_cfg);
-		dsend("SETBEZEL\tpath=%s", d_look_dtov);
+		dsend("SETBEZEL\tpath=%s\tdx=%d\tdy=%d\tover=%d", d_look_dtov, d_look_dx, d_look_dy,
+		      d_look_over ? 1 : 0);
 
 		/* console and cheevos on RUN rather than after it, so a set is
 		 * watched from the first frame - an achievement can fire in the
@@ -689,8 +692,11 @@ void plat_resident_set_zone(const char *tz)
 	snprintf(g_play_tz, sizeof g_play_tz, "%s", tz ? tz : "");
 }
 
-void plat_resident_set_look(const char *shader_cfg, const char *bezel)
+void plat_resident_set_look(const char *shader_cfg, const char *bezel, int dx, int dy, bool over)
 {
+	d_look_over = bezel && *bezel && over;
+	d_look_dx = bezel && *bezel ? dx : 0;
+	d_look_dy = bezel && *bezel ? dy : 0;
 	snprintf(d_look_cfg, sizeof d_look_cfg, "%s", shader_cfg ? shader_cfg : "");
 	snprintf(d_look_dtov, sizeof d_look_dtov, "%s", bezel ? bezel : "");
 }
