@@ -717,6 +717,16 @@ static bool overlay_pt_on(const app *a, int sys)
 	return c != LOOK_NONE && l->on && look_active_shader(c, l) == LS_PT;
 }
 
+/* ChaOS: any shader on for the console. An overlay that draws over the game
+ * is laid over the picture only with none: the Brick then blends every pixel
+ * of the picture each frame, and on top of a shader that is the cost that
+ * once broke up the sound. With one, it is drawn around the picture, as every
+ * overlay was before 2.8.8-test. */
+static bool overlay_shader_on(const app *a, int sys)
+{
+	return look_console_of(a->sys.systems[sys].tag) != LOOK_NONE && a->view[sys].look.on;
+}
+
 /* The console's chosen overlay draws over the game (overlay_window) */
 static bool overlay_chosen_over(const app *a, int sys)
 {
@@ -731,8 +741,9 @@ static bool overlay_chosen_over(const app *a, int sys)
 static const char *overlay_hint(const app *a, int sys)
 {
 	if (!overlay_chosen_over(a, sys)) return NULL;
-	return overlay_pt_on(a, sys) ? "Turn the PT shader off to use this one"
-	                             : "A grid or colour laid over the picture";
+	return overlay_pt_on(a, sys)     ? "Turn the PT shader off to use this one"
+	     : overlay_shader_on(a, sys) ? "Its grid shows with the shader off"
+	                                 : "A grid or colour laid over the picture";
 }
 
 /* The overlay as Diatom's SETBEZEL takes it: the screen's size, straight
@@ -763,6 +774,7 @@ static bool overlay_write_dtov(const app *a, int sys, const char *out, int *dx, 
 		*over = false;
 		return false;
 	}
+	if (*over && overlay_shader_on(a, sys)) *over = false;   /* around it only */
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", v->overlay);
 	if (!(raw = IMG_Load(path))) {
@@ -10950,7 +10962,9 @@ static int upd_build(void *ctx, menu_row *rows, int max, const char **heading)
 		/* Up to date: Full Install puts this version back whole, to repair
 		 * a card whose ChaOS files have gone wrong */
 		snprintf(c->full, sizeof c->full, "%.0f MB", (double)upd_size_of(false) / 1e6);
-		if (!upd_latest_not_here()) {   /* ChaOS: nothing it could install */
+		/* ChaOS: nothing it could install; nor an older Public release on a
+		 * Brick Pro, from Pre-Release with the channel set to Public */
+		if (!upd_latest_not_here() && !upd_not_for_this_device(o->version, o->base)) {
 			c->ids[n] = UP_FULL;
 			rows[n++] = (menu_row){ "Full Install", c->online ? c->full : "needs Wi-Fi",
 			                        o->root[0] != '\0' };
@@ -16352,7 +16366,7 @@ static void gm_load_overlay(gm_ctx *c)
 	c->ov = SDL_CreateTextureFromSurface(a->r, sf);
 	SDL_FreeSurface(sf);
 	if (c->ov) SDL_SetTextureBlendMode(c->ov, SDL_BLENDMODE_BLEND);
-	c->ov_over = overlay_chosen_over(a, o);
+	c->ov_over = overlay_chosen_over(a, o) && !overlay_shader_on(a, o);
 }
 
 /* The console's shader settings, to the paused game at once: Diatom draws the
@@ -16422,8 +16436,7 @@ static void gm_apply_overlay(gm_ctx *c)
 
 	/* dx, dy: an off-centre overlay's window, the picture moved into it;
 	 * over: laid over the picture too (Diatom's proto=12) */
-	plat_resident_line("SETBEZEL\tpath=%s\tdx=%d\tdy=%d\tover=%d", on ? LOOK_DTOV_PATH : "",
-	                   dx, dy, over ? 1 : 0);
+	plat_resident_set_bezel(on ? LOOK_DTOV_PATH : "", dx, dy, over);
 	gm_load_overlay(c);
 }
 
@@ -17331,7 +17344,12 @@ static void shader_changed(shader_ctx *c)
 {
 	/* ChaOS: option A (the maintainer, 2026-12-05): with an overlay that
 	 * draws over the game in use, PT doesn't come on; the row says why */
-	if (overlay_pt_on(c->a, c->sys) && overlay_chosen_over(c->a, c->sys)) {
+	look_console lc = look_console_of(c->a->sys.systems[c->sys].tag);
+	bool was_pt = c->before.on && look_active_shader(lc, &c->before) == LS_PT;
+
+	/* Only the change that turns PT on: one made with PT on already (a grid
+	 * chosen while it was, not drawn) goes ahead */
+	if (!was_pt && overlay_pt_on(c->a, c->sys) && overlay_chosen_over(c->a, c->sys)) {
 		c->a->view[c->sys].look = c->before;
 		c->refused = true;
 		return;
@@ -29038,11 +29056,8 @@ int main(int argc, char *argv[])
 	plat_input_init();
 	t_mark("input");
 	/* ChaOS: a Brick Pro takes no release without Pro Detect (update.h) */
-	{
-		int raw[4];
-
-		upd_set_pro(plat_sticks(raw));
-	}
+	upd_set_pro(plat_is_brick_pro());
+	if (plat_is_brick_pro()) fprintf(stderr, "update: a Brick Pro: no release without Pro Detect offered\n");
 	/* Nothing is handed in any more. The two-tier lookup this replaces - a
 	 * shipped default and the player's saved level - is one key each in the
 	 * database, seeded once and overwritten by a nudge. That is also the end

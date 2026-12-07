@@ -74,6 +74,8 @@ static char g_root_dir[256];     /* the card's ChaOS/ */
 static char g_base[32];          /* this card's TortOS base */
 static bool g_pro;               /* ChaOS: a Brick Pro (upd_set_pro) */
 static bool g_not_here;          /* the latest can't start on this device */
+static bool g_base_read;         /* g_latest.base is the release's own (checked),
+                                  * not the card's put in for a waiting download */
 
 static upd_state g_state = UPD_IDLE;
 static ota_info  g_latest;
@@ -322,6 +324,7 @@ void upd_init(const char *card, const char *root, const char *version,
 
 	g_state = UPD_IDLE;
 	memset(&g_latest, 0, sizeof g_latest);
+	g_base_read = false;
 
 	snprintf(g_dev, sizeof g_dev, "%s/.dev", card);
 	snprintf(g_dl, sizeof g_dl, "%s/chaos-update.squashfs.xz", g_dev);
@@ -465,6 +468,7 @@ static void checked(bool ok)
 	unlink(OTA_TEST_TMP);
 	g_check_failed = false;
 	g_latest = o;
+	g_base_read = true;
 	g_state = upd_judge(&g_latest);
 	o = g_latest;
 	fprintf(stderr, "update: running %s on %s (system %s), latest %s on %s (system %s): %s\n",
@@ -479,6 +483,9 @@ bool upd_download(bool small)
 
 	if (!g_latest.root[0]) return false;
 	if (strcmp(g_latest.base, g_base) != 0) return false;   /* ChaOS Installer's */
+	/* ChaOS: nothing a Brick Pro can't start, a Full Install of an older
+	 * Public release from a Pre-Release included */
+	if (upd_not_for_this_device(g_latest.version, g_base_read ? g_latest.base : NULL)) return false;
 	/* A newer one either way; the one installed, only in full (a repair) */
 	if (g_state == UPD_CURRENT) small = false;
 	else if (g_state != UPD_AVAILABLE && !(g_state == UPD_FAILED && g_latest.version[0]))
@@ -804,10 +811,11 @@ bool upd_arm(void)
 
 	if (g_state != UPD_READY) return false;
 	g_err[0] = '\0';
-	/* ChaOS: a download already waiting from before the guard (a Pro that
-	 * fetched a Public release on 2.8.7-test or earlier): its stamp has the
-	 * version only, which for a Public one is enough to know */
-	if (upd_not_for_this_device(g_latest.version, NULL)) {
+	/* ChaOS: never on a Brick Pro without Pro Detect. A download fetched
+	 * this session has the release's base; one waiting from before (a Pro
+	 * that fetched a Public release on 2.8.7-test or earlier) only its
+	 * version, the card's base standing in for the rest (look_on_card) */
+	if (upd_not_for_this_device(g_latest.version, g_base_read ? g_latest.base : NULL)) {
 		fprintf(stderr, "update: %s waiting doesn't carry Pro Detect: not installed on a Brick Pro\n",
 		        g_latest.version);
 		snprintf(g_err, sizeof g_err, "It can't start a Brick Pro");
@@ -917,6 +925,7 @@ void upd_demo(upd_state s, const char *version, const char *error)
 	snprintf(g_err, sizeof g_err, "%s", error ? error : "");
 	g_state = s;
 	g_not_here = false;
+	g_base_read = false;
 }
 
 /* For --updates 2xx: the newest release is one a Brick Pro can't take */

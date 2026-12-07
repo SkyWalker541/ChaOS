@@ -998,6 +998,7 @@ bool plat_battery_lights(void) { return true; }
 
 /* ChaOS: no sticks */
 bool  plat_sticks(int raw[4]) { raw[0] = raw[1] = raw[2] = raw[3] = 0; return false; }
+bool  plat_is_brick_pro(void) { return false; }
 bool  plat_sticks_cal(plat_stick_cal out[4]) { memset(out, 0, sizeof *out * 4); return false; }
 void  plat_sticks_reload(void) { }
 float plat_stick_axis(const plat_stick_cal *c, const int raw[4]) { (void)c; (void)raw; return 0; }
