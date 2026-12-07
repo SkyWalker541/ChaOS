@@ -309,8 +309,10 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   - **In-game settings:** mostly there (Display Mode, Integer, Crop
     Overscan, Shader, Overlay, Performance, Controls, Cheats, per-console
     core options). Add named options one at a time, not a raw list.
-  - **Audio:** mono only if Diatom, Muse and ports all honour it;
-    equaliser later; no boost above maximum (distortion, the speaker).
+  - **Audio:** Audio Channels (stereo, mono, left, right) is there
+    already, in Diatom (proto=8); whether Muse and ports honour it to
+    check. Equaliser later; no boost above maximum (distortion, the
+    speaker).
   - **Time zones:** checked list with DST already; no automatic
     detection (it sends the address to a third party); a region-first
     picker is low value.
@@ -447,7 +449,29 @@ As planned:
    Then 2.8.7-test is published first, or with Public 2.8.5, never after.
    Give the CHAOS_IMAGE install lines (below) for each draft.
 
-## Approved next, first (the maintainer, 2026-12-05): 2.8.8-test, on `wip/next-2.8.8`
+## Approved next, first (the maintainer, 2026-12-05): 2.8.8-test, on `wip/next-2.8.8` - DRAFTED
+
+**Drafted 2026-12-06** (`testing`, c8092a4, "ChaOS 2.8.8-test", the
+maintainer's "continue the 2.8.8-test ... to release that"): all five below,
+with Diatom 0.9.27 (chaos-diatom `main` 2e99052, proto=12: SETBEZEL dx=,
+dy=, over=1). A separate reviewer's findings fixed (ea09263): the Pro told
+by `/proc/device-tree/model` ("TrimUI Brick Pro"), not the pad; PT refused
+only when a change turns it on; the in-game menu reads the moved rect; a
+grid is laid over the picture only with no shader on (with one, drawn
+around, as before, keeping the per-pixel blend off the shaded path).
+Geometry in src/ovlfit.c, `make check-ovlfit` (110 overlays shipped).
+**Needs a Brick before publishing:** a GBA "(20 Y)" design at Integer (the
+picture 20 px up, in the frame, and in the in-game menu's backdrop);
+an LCD Grid with the shader off: the grid over the game, and the sound
+clean and full speed (the blend was off for years because it once broke up
+the sound; Logging > Performance shows frame times); PT on with a grid
+chosen: row says so, nothing drawn; turning PT on with a grid in use is
+refused; the PICO-8 overlay; a Pro: Updates on the Public channel says
+"not for Pro" and offers nothing. Not verified here: the Pro's device-tree
+model string as booted (taken from the dts in dist/brick/plastron).
+Open: overlay dx/dy are in 1024x768 screen pixels, as is every overlay
+(Diatom's Brick port takes only a panel-size bezel).
+
 
 1. **Brick Pro guard:** a Pro refuses a whole-system update to a release
    without Pro Detect (a base with no "+p"), with a message: Public 2.8.5
