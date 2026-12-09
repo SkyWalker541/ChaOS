@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-08 (evening).*
+*Updated 2026-12-08 (night).*
 
 ## The order of work (the maintainer, 2026-12-08)
 
@@ -17,9 +17,10 @@ is true now, not a history (the log keeps that).
 goes ahead of new features (CLAUDE.md: here on `wip/battery-2.8.10`, in
 chaos-diatom and chaos-installer on `wip/bugs-first`, not on their `main`).
 
-1. **Battery, and the RomM fix** (one new chat): "Battery" under "Proposed"
-   below, discussed with the maintainer before building; RomM's fix is done on
-   `wip/next-2.8.10` and goes in as it is.
+1. **Battery, and the RomM fix** (under way, `wip/battery-2.8.10`): "Battery"
+   under "Proposed" below, discussed with the maintainer before building.
+   RomM's fix is **not ready as it is**: the review of 19d9e36 (2026-12-08)
+   found what is under "Known bugs"; the maintainer has been asked.
 2. **Drafts for both, Pre-Release and Public**, from that work. Neither
    published without the maintainer's word. Pre-Release published first. The
    numbers: a test build seeds a card as its X.Y.Z less one and must beat
@@ -34,6 +35,23 @@ chaos-diatom and chaos-installer on `wip/bugs-first`, not on their `main`).
 **Known bugs:**
 - RomM's backups: fixed on `wip/next-2.8.10`, not released. Public 2.8.5 and
   2.8.9-test have the bug.
+- RomM, from the separate review of 19d9e36 (reproduced on the native launcher
+  against the stand-in server, not on a real RomM), to fix before a release:
+  1. New in 19d9e36: with two slots on RomM for a game, the older save can win
+     and the newer be refused for good. A save that comes down is dated now,
+     not with RomM's date (romm sync, src/main.c). With 2, not alone.
+  2. Older: RomM is never told a save arrived. romm_save_got (src/romm.c)
+     sends device_id in the address, RomM wants it in the body (422), so it
+     plans the same save down at every sync; with the Brick's clock a few
+     minutes behind, over newer progress (kept in .romm-backup).
+  3. Older: a state whose name RomM cleans (`+` in it, say) is sent over
+     another device's state of the cleaned name, with no copy kept.
+  4. New: a save with no readable date is logged as older than the one here.
+  5. Older: only the first 256 entries of RomM's plan are read, unsaid.
+  6. New, smaller: a save here dated in the future blocks downloads; the same
+     save with an older date is never acknowledged; one check tests nothing
+     (rommsync-check.py, "the same save makes no backup"); the list over 1024
+     has no check; net.c leaves its config in /tmp if malloc fails.
 - Plugged in but not charging reads as unplugged (plat_battery in
   src/device/brick.c counts only `Charging` and `Full`; the kernel's driver
   says `Discharging` whenever the charger isn't running, cable in or not):
@@ -303,9 +321,26 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
       points off. `online` with a USB-C headphone adapter in: to see.
     - A Public base with a kernel of ChaOS's must not be marked `+p`:
       upd_not_for_this_device takes `+p` for Pro Detect.
+    - **ZyperOS on the Brick** (tarikbc/ZyperOS 3c5fa97, same plastron kernel;
+      read for what it found, nothing copied): its limit (kernel patch 0047)
+      never turns the charger off. At the limit it holds the cable's input to
+      100 mA, under what the Brick draws, so the battery falls 2 points and
+      charges again; let go at shutdown, so off it charges full. Its pull
+      request (#523) says none of it was confirmed on a Brick. Its empty point
+      there, 3400 mV, is a guess by its own comment; ChaOS's are measured.
+      Nothing found on the gauge's accuracy.
+    - **So perhaps no kernel change:** ChaOS's kernels take a write to
+      `axp2202-usb/input_current_limit` already (plastron's 0045;
+      plat_cable_slow_charge uses it). The launcher could hold it itself, from
+      the reading it takes every 5 s. To settle: the limit put back at power
+      off, after a launcher crash and after ChaOS Transfer; a cable pulled at
+      the limit; a port running. Proposed, not tried.
+    - tyrannotorus's Battery Care Pak (NextUI, the Brick) turns the charger off
+      (0x19 bit 1) and says the Brick then runs on the cable, and that off it
+      charges to 100%.
     - `ChaOS Battery Test.sh`, a read-only port, was given to the maintainer
       to run; its files are the next thing to read.
-  - **Charge limit needs a kernel change.** The Brick Pro's kernel, built here
+  - **A charge limit in the kernel, if the above fails.** The Brick Pro's kernel, built here
     from plastron 2.3.0's source, has no `charge_control_end_threshold`
     (looked for in ImagePro, 2026-12-08), nor has the Brick's, TortOS's own
     2.3.0. ZyperOS's patch is GPL: a patch of ChaOS's own, or one
