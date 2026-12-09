@@ -14,8 +14,8 @@ is true now, not a history (the log keeps that).
 ## The order of work (the maintainer, 2026-12-08)
 
 **Bugs come first, always:** a bug found is added to "Known bugs" below and
-goes ahead of new features. (To add to CLAUDE.md, in all three repositories,
-by a session that has all three attached.)
+goes ahead of new features (CLAUDE.md: here on `wip/battery-2.8.10`, in
+chaos-diatom and chaos-installer on `wip/bugs-first`, not on their `main`).
 
 1. **Battery, and the RomM fix** (one new chat): "Battery" under "Proposed"
    below, discussed with the maintainer before building; RomM's fix is done on
@@ -35,9 +35,17 @@ by a session that has all three attached.)
 - RomM's backups: fixed on `wip/next-2.8.10`, not released. Public 2.8.5 and
   2.8.9-test have the bug.
 - Plugged in but not charging reads as unplugged (plat_battery in
-  src/device/brick.c counts only `Charging` and `Full`): Auto Off and the
-  low-battery handling may act as if on battery. From the code; to see on a
-  Brick. With the battery work.
+  src/device/brick.c counts only `Charging` and `Full`; the kernel's driver
+  says `Discharging` whenever the charger isn't running, cable in or not):
+  Auto Off counts down and an update can be refused with the cable in. From
+  both sources; to see on a Brick. With the battery work.
+- **Nothing watches the battery while a port or PICO-8 runs** (found
+  2026-12-08, from the code): plat_run_port (src/platform.c) never asks
+  battery_empty, so there is no low dot and no clean power off at 3270 mV; the
+  power chip cuts it, losing what the port hadn't saved, mid-write perhaps.
+  Games through Diatom are watched. Not tried on a Brick.
+- The log's battery line when the gauge can't be read prints a percent never
+  set (battery_level, src/main.c). Log only.
 - A port or PICO-8 stays on a Bluetooth headset that drops, silent until quit
   (found on a Brick, 2026-12-04; approved then, "headphones" below). Where it
   goes in the order is for the maintainer.
@@ -276,10 +284,31 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
     Missing is missing, never 0. Nothing extra runs in a game.
   - **Accuracy:** read the battery lines of real cards first (63% to 55% in a
     day off, Aquilus). The 3310/3270 mV safety points stay.
+  - **Audit, 2026-12-08 (`wip/battery-2.8.10`; nothing built, the plan is with
+    the maintainer).** Read from plastron 2af44bf's patched kernel source and
+    TortOS 2.3.0's released image; nothing yet from a Brick:
+    - The driver (axp2202_charger.c) gives percent, voltage, status, time to
+      empty and to full (the chip's own estimates, unproven), and a `temp`
+      that is always 0, by its code. No current, no charge counter. The chip
+      has a current register (0xca), whose zero point isn't documented.
+    - Neither the Brick's released kernel nor the Pro's has an end threshold.
+    - The chip stops charging at a set voltage (0x64: 4.0, 4.1 or 4.2 V; the
+      higher settings are unsafe for this battery) and has a charger switch
+      (0x19 bit 1). The driver writes 0x64 once, at boot, to 4.2 V. Off with
+      the cable in, the boot loader powers off again and the chip charges
+      alone. Whether it keeps either setting while off: not known.
+    - The fix for "plugged in" must keep two facts apart: power is in
+      (`online`: Auto Off, updates) and the battery is charging (the
+      3310/3270 mV points). Merged, a weak charger would switch the safety
+      points off. `online` with a USB-C headphone adapter in: to see.
+    - A Public base with a kernel of ChaOS's must not be marked `+p`:
+      upd_not_for_this_device takes `+p` for Pro Detect.
+    - `ChaOS Battery Test.sh`, a read-only port, was given to the maintainer
+      to run; its files are the next thing to read.
   - **Charge limit needs a kernel change.** The Brick Pro's kernel, built here
     from plastron 2.3.0's source, has no `charge_control_end_threshold`
-    (looked for in ImagePro, 2026-12-08); the Brick's is TortOS's own 2.3.0,
-    not looked at. ZyperOS's patch is GPL: a patch of ChaOS's own, or one
+    (looked for in ImagePro, 2026-12-08), nor has the Brick's, TortOS's own
+    2.3.0. ZyperOS's patch is GPL: a patch of ChaOS's own, or one
     taken with its licence and credit, the maintainer's choice. Then a new
     base: a whole-system update, a Brick kernel built by ChaOS for the first
     time, and on Public too if it goes there. Boot-path work: the full review.
@@ -816,7 +845,7 @@ couldn't be attached).
   `wip/pub-2.8.0` (superseded), `wip/next-2.8.5` (2.8.5-test's work),
   `wip/pub-2.8.5` (Public 2.8.5, = main) and `wip/next-2.8.6` (the next
   Pre-Release's work). Start from those branches, never from a local copy
-  that may be stale. The newest STATE.md is wip/next-2.8.10's.
+  that may be stale. The newest STATE.md is wip/battery-2.8.10's.
 - **Website screenshots:** `tools/webshots.py` (after `make native`) retakes
   every one on an invented stage (tools/webstage.py); needs faketime, cwebp
   and Chrome. GitHub has an old tag named `testing` (2.7.0-test1): push to
