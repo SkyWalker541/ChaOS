@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-04 (evening).*
+*Updated 2026-12-08.*
 
 ## Released
 
@@ -200,24 +200,19 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   Brick (2026-11-16), so the read-after-boot matters for big libraries.
   From a proposal the maintainer shared, "TortOS Muse: Metadata Track
   Ordering + Shuffle All".
-- **Save import, rename-style first** (Aquilus: renaming is usually enough,
-  conversions risk corruption): a `<game>.sav` (or a PS1 `.mcr`) in Saves/
-  with no `.srm` of its own, a plausible size for its system, offered as a
-  prompt like the Game Boy wrong-folder one. Accepted: copied to
-  `<game>.srm`, the copy checked, then the original MOVED out of Saves/ to
-  a backup folder outside it (say ChaOS/Backups/Saves/): left beside the
-  `.srm` it goes stale, and Syncthing would carry it to a device that reads
-  `.sav`. Never over an existing `.srm` without asking and backing it up
-  there; never while its game runs or RomM sync writes. Backups outside
-  Saves/ because Syncthing shares all of Saves/ (RomM's own backups, in
-  Saves/.romm-backup, already go to every paired device: move those too)
-  and RomM reads `.srm` there. Conversions (GBA EEPROM byte order, GB clock
-  data, one PS1 save into a card) later, only with a tested converter. A
-  PS1 save in ChaOS is one 128 KB card, `Saves/<game>.srm`, nothing beside
-  it; Aquilus mentioned an `.ldci` for PS1, which neither ChaOS nor Diatom
-  uses: ask which system it comes from. The full proposal ("ChaOS
-  Universal Save Import & Migration") stays the long-term reference: never
-  match on extension alone, never overwrite, no import mid-game.
+- **Save import: STOPPED (the maintainer, 2026-12-06: too risky).** Don't
+  bring it back unasked. Tried rename-only (`.sav`/`.mcr` to `.srm`); never
+  pushed. Why: Diatom loads what fits of a wrong-sized save and the game
+  writes over it; moving the original out of Saves/ deletes it on every
+  device Syncthing shares with; a resume state writes its own save over an
+  imported one; moves between folders aren't whole on exFAT in a power cut;
+  and progress after an import never goes back to a device that reads
+  `.sav`. Found on the way: `.ldci` is RetroArch's note of the disc last in
+  an `.m3u` game, not a save: ignored, harmless. Sizes the shipped cores
+  keep: mGBA by the Game Boy header, but 256 bytes for MBC2 and MBC7, and
+  128 KB for any GBA game; snes9x2010 by the header, 32 KB for Super FX;
+  fceumm 8 KB, 32 KB for mapper 5; Beetle PCE 2 KB; Genesis Plus GX up to 64 KB;
+  Beetle NGP uses no `.srm`.
 
 - **Battery accuracy, audit first** (the maintainer's "Battery_Plan"):
   measure before changing anything. Its first step, the log lines, is in
@@ -519,6 +514,41 @@ Open: overlay dx/dy are in 1024x768 screen pixels, as is every overlay
 
 Then the headphones work below.
 
+## RomM sync's backups, on `wip/next-2.8.10` (2026-12-08): for 2.8.10-test, NOT drafted
+
+The maintainer's "go ahead" (2026-12-06), in place of save import. Found by
+reading: `Saves/.romm-backup/States` was made without `.romm-backup`, so on a
+card where no save had been replaced yet every state's backup failed and the
+state was replaced all the same. **Public 2.8.5 and 2.8.9-test have it.**
+- src/rommbak.c: both folders made at each sync; what is here is copied and
+  read back, then the server's takes its place by one rename; the server's is
+  kept before one goes over it. Not kept, not replaced. One retry for a
+  dropped connection, a full card said, long names cut in the backup only.
+- Saves going up: RomM (4.9's source, read through summaries) pairs saves by
+  slot; ChaOS sends none, so RomM always says "upload" and writes over the
+  one of that name. Now that one is kept first, a newer one this card hasn't
+  had isn't written over, and an unchanged save isn't sent. `saves-sync` in
+  RomM's folder remembers what was agreed. A 409 is settled with
+  overwrite=true once the other is kept, older and unchanged.
+- A save planned down that is older than the one here isn't taken. A list cut
+  short isn't read as empty. Names with a comma or semicolon go up (curl's
+  form, src/net.c). Over 64 states of a game are compared.
+- check-rommbak, check-rommsync (the launcher against the stand-in server).
+  Three rounds of one separate reviewer; the last round's three fixes are
+  covered by checks, not reviewed again.
+- **Open, for the maintainer:** saves between two Bricks, or with RomM's web
+  player, don't pair on RomM without a slot, so a save made elsewhere may
+  never come down: sending a slot is a design change, to try on a real RomM.
+  `.romm-backup` is never pruned. "RomM has a newer save" isn't said on
+  screen, only "Some couldn't be synced".
+- **Needs, before publishing (a real RomM, a Brick):** with no
+  `Saves/.romm-backup` on the card, a state newer on RomM comes down and the
+  old one is in `.romm-backup/States`; a newer save here goes up, RomM's old
+  one in `.romm-backup`; a second sync says "Everything is in sync"; a game
+  with a comma in its name syncs; Wi-Fi turned off mid-sync leaves every save
+  as it was; the Brick's curl (older than the one tested here) takes the
+  quoted name.
+
 ## Approved next, then (the maintainer, 2026-12-04): headphones (the battery line goes in 2.8.7-test above)
 
 In a new chat, on `wip/next-2.8.6` (2.8.7-test's tree, plus the website
@@ -705,7 +735,7 @@ couldn't be attached).
   `wip/pub-2.8.0` (superseded), `wip/next-2.8.5` (2.8.5-test's work),
   `wip/pub-2.8.5` (Public 2.8.5, = main) and `wip/next-2.8.6` (the next
   Pre-Release's work). Start from those branches, never from a local copy
-  that may be stale. The newest STATE.md is wip/next-2.8.6's.
+  that may be stale. The newest STATE.md is wip/next-2.8.10's.
 - **Website screenshots:** `tools/webshots.py` (after `make native`) retakes
   every one on an invented stage (tools/webstage.py); needs faketime, cwebp
   and Chrome. GitHub has an old tag named `testing` (2.7.0-test1): push to
