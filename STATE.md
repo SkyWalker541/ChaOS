@@ -9,9 +9,44 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-08.*
+*Updated 2026-12-08 (evening).*
+
+## The order of work (the maintainer, 2026-12-08)
+
+**Bugs come first, always:** a bug found is added to "Known bugs" below and
+goes ahead of new features. (To add to CLAUDE.md, in all three repositories,
+by a session that has all three attached.)
+
+1. **Battery, and the RomM fix** (one new chat): "Battery" under "Proposed"
+   below, discussed with the maintainer before building; RomM's fix is done on
+   `wip/next-2.8.10` and goes in as it is.
+2. **Drafts for both, Pre-Release and Public**, from that work. Neither
+   published without the maintainer's word. Pre-Release published first. The
+   numbers: a test build seeds a card as its X.Y.Z less one and must beat
+   Public's, so Public 2.8.10 goes with 2.8.12-test, not 2.8.11-test (a tie)
+   or 2.8.10-test: to confirm with the maintainer. Public leaves out Pro
+   Detect, `PLASTRON_REV`, `dist/brick/plastron`, the Hardware Test kit and
+   STATE.md, and keeps main's pages.yml and release-published.yml, as 2.8.5 did.
+3. **Muse and Lore as an iPod Classic** (another new chat): "iPod" under
+   "Proposed" below. Its audit and plan first, no code.
+4. The rest of "Proposed", in the order the maintainer chooses.
+
+**Known bugs:**
+- RomM's backups: fixed on `wip/next-2.8.10`, not released. Public 2.8.5 and
+  2.8.9-test have the bug.
+- Plugged in but not charging reads as unplugged (plat_battery in
+  src/device/brick.c counts only `Charging` and `Full`): Auto Off and the
+  low-battery handling may act as if on battery. From the code; to see on a
+  Brick. With the battery work.
+- A port or PICO-8 stays on a Bluetooth headset that drops, silent until quit
+  (found on a Brick, 2026-12-04; approved then, "headphones" below). Where it
+  goes in the order is for the maintainer.
+- RomM: a save from another device may never come down, since ChaOS sends no
+  slot (from RomM's source, not tried on a server).
 
 ## Released
+
+- **2.8.9-test published** (2026-12-06, by the maintainer). Public is 2.8.5.
 
 - **Published 2026-12-04 (the maintainer): 2.8.7-test and Public 2.8.5.**
   The site's deploy on publishing was refused: the github-pages environment
@@ -228,6 +263,52 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   Percentage": OCV table, EMA, monotonic clamp) only if the audit shows
   the kernel's figure is wrong, and kept in the launcher's memory (it is
   resident during games), not a /tmp file; nothing extra runs in a game.
+- **Battery: the maintainer's next (2026-12-08): read it as well as ChaOS can,
+  and a charge limit with a way to force a full charge.** With the audit
+  above, and the maintainer's "ChaOS Battery, Charging, and Performance
+  Improvements" (ideas from ZyperOS; its code not copied). What is known:
+  - **On the charger:** `axp2202-usb/online` beside the battery's `status`,
+    one place that says unplugged, charging, full, or plugged in and not
+    charging. ChaOS reads `online` only for ChaOS Transfer's cable today.
+  - **Readings:** capacity, status and `voltage_now` are read. Current, its
+    average and the charge counters aren't: which the AXP2202 driver really
+    fills in is to see on a Brick (a name in the kernel isn't a reading).
+    Missing is missing, never 0. Nothing extra runs in a game.
+  - **Accuracy:** read the battery lines of real cards first (63% to 55% in a
+    day off, Aquilus). The 3310/3270 mV safety points stay.
+  - **Charge limit needs a kernel change.** The Brick Pro's kernel, built here
+    from plastron 2.3.0's source, has no `charge_control_end_threshold`
+    (looked for in ImagePro, 2026-12-08); the Brick's is TortOS's own 2.3.0,
+    not looked at. ZyperOS's patch is GPL: a patch of ChaOS's own, or one
+    taken with its licence and credit, the maintainer's choice. Then a new
+    base: a whole-system update, a Brick kernel built by ChaOS for the first
+    time, and on Public too if it goes there. Boot-path work: the full review.
+    Ask Eric whether he would take it upstream.
+  - **The row:** off (100%) by default, shown only where the kernel takes it,
+    the value read back after it is set. **Charge to Full Once** beside it:
+    until full or unplugged, then the limit again. To find out on a Brick:
+    whether the limit holds while the Brick is off, after a restart, and
+    what `status` says at the limit (the known bug above).
+  - Speed: Performance (src/cpumode.h) and fast forward's clock are there
+    already; Logging > Performance times frames. A repeatable test first, before any clock is changed.
+  - Temperature with it, as in the feature review below.
+
+- **iPod: Muse and Lore as a sixth-generation iPod Classic** (the maintainer's
+  "ChaOS Muse & Lore, Complete iPod Classic Experience", 2026-12-08). Menus in
+  two panes with the album's art, Cover Flow, Now Playing, the lyrics screen
+  as Lore's read-along; one set of UI parts for both; playback, art, read-along
+  and places kept as they are. **Phase 1 first: an audit and a plan, no code.**
+  To settle in it:
+  - The slider, wanted as an L1/R1 lock, is the mute switch (gpio243).
+  - L1/R1 are previous and next already; holding to seek, A and the rest
+    against the buttons as they are now (docs/guide.md, Muse and Lore).
+  - Genres, Composers and artists by tag need tags Muse doesn't read: "track
+    order and names from tags" and "Shuffle All" above belong to it.
+  - It parts from TortOS's Muse and Lore: what taking Eric's updates costs.
+  - ChaOS's own drawing in the iPod's spirit: no Apple artwork, icons, fonts
+    or logos, nor a pixel copy of its screens.
+  - src/coverflow.c draws tilted cards already: to reuse.
+
 - **Languages (i18n):** a language row, strings by key with English as the
   fallback, translation files on the card, completeness shown per
   language. Large: every menu string moves to keys, `make check-menus`
@@ -514,7 +595,7 @@ Open: overlay dx/dy are in 1024x768 screen pixels, as is every overlay
 
 Then the headphones work below.
 
-## RomM sync's backups, on `wip/next-2.8.10` (2026-12-08): for 2.8.10-test, NOT drafted
+## RomM sync's backups, on `wip/next-2.8.10` (2026-12-08): for the next Pre-Release and Public, NOT drafted
 
 The maintainer's "go ahead" (2026-12-06), in place of save import. Found by
 reading: `Saves/.romm-backup/States` was made without `.romm-backup`, so on a
