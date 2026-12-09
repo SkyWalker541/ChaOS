@@ -17,17 +17,21 @@ is true now, not a history (the log keeps that).
 goes ahead of new features (CLAUDE.md: here on `wip/battery-2.8.10`, in
 chaos-diatom and chaos-installer on `wip/bugs-first`, not on their `main`).
 
-1. **Battery, and the RomM fix** (under way, `wip/battery-2.8.10`): "Battery"
-   under "Proposed" below, discussed with the maintainer before building.
-   RomM's fix is **not ready as it is**: the review of 19d9e36 (2026-12-08)
-   found what is under "Known bugs"; the maintainer has been asked.
-2. **Drafts for both, Pre-Release and Public**, from that work. Neither
-   published without the maintainer's word. Pre-Release published first. The
-   numbers: a test build seeds a card as its X.Y.Z less one and must beat
-   Public's, so Public 2.8.10 goes with 2.8.12-test, not 2.8.11-test (a tie)
-   or 2.8.10-test: to confirm with the maintainer. Public leaves out Pro
-   Detect, `PLASTRON_REV`, `dist/brick/plastron`, the Hardware Test kit and
-   STATE.md, and keeps main's pages.yml and release-published.yml, as 2.8.5 did.
+1. **Battery, and the RomM fix** (under way, `wip/battery-2.8.10`). Both sets
+   of bug fixes are written there (a686f2a RomM, 2fee22c battery), `make check`
+   passes, a separate review is under way; nothing tried on a Brick or a real
+   RomM. Next: the maintainer's charge and drain tests (`ChaOS Battery Test.sh`),
+   then the corrected percentage and the charge limit ("Battery" below).
+2. **Drafts for both: Public 2.8.10 and 2.8.12-test** (the maintainer,
+   2026-12-08), from that work, once the maintainer approves the result.
+   Neither published without the maintainer's word; Pre-Release first. A test
+   build seeds a card as its X.Y.Z less one and must beat Public's: 2.8.11-test
+   would tie. **Public leaves out the charge limit and the corrected
+   percentage** until they are tested (the maintainer), and Pro Detect,
+   `PLASTRON_REV`, `dist/brick/plastron`, the Hardware Test kit and STATE.md,
+   and keeps main's pages.yml and release-published.yml, as 2.8.5 did.
+   **Then the headphones bug, in a Pre-Release of its own** (the maintainer,
+   2026-12-08), before the iPod work.
 3. **Muse and Lore as an iPod Classic** (another new chat): "iPod" under
    "Proposed" below. Its audit and plan first, no code.
 4. The rest of "Proposed", in the order the maintainer chooses.
@@ -35,38 +39,16 @@ chaos-diatom and chaos-installer on `wip/bugs-first`, not on their `main`).
 **Known bugs:**
 - RomM's backups: fixed on `wip/next-2.8.10`, not released. Public 2.8.5 and
   2.8.9-test have the bug.
-- RomM, from the separate review of 19d9e36 (reproduced on the native launcher
-  against the stand-in server, not on a real RomM), to fix before a release:
-  1. New in 19d9e36: with two slots on RomM for a game, the older save can win
-     and the newer be refused for good. A save that comes down is dated now,
-     not with RomM's date (romm sync, src/main.c). With 2, not alone.
-  2. Older: RomM is never told a save arrived. romm_save_got (src/romm.c)
-     sends device_id in the address, RomM wants it in the body (422), so it
-     plans the same save down at every sync; with the Brick's clock a few
-     minutes behind, over newer progress (kept in .romm-backup).
-  3. Older: a state whose name RomM cleans (`+` in it, say) is sent over
-     another device's state of the cleaned name, with no copy kept.
-  4. New: a save with no readable date is logged as older than the one here.
-  5. Older: only the first 256 entries of RomM's plan are read, unsaid.
-  6. New, smaller: a save here dated in the future blocks downloads; the same
-     save with an older date is never acknowledged; one check tests nothing
-     (rommsync-check.py, "the same save makes no backup"); the list over 1024
-     has no check; net.c leaves its config in /tmp if malloc fails.
-- Plugged in but not charging reads as unplugged (plat_battery in
-  src/device/brick.c counts only `Charging` and `Full`; the kernel's driver
-  says `Discharging` whenever the charger isn't running, cable in or not):
-  Auto Off counts down and an update can be refused with the cable in. From
-  both sources; to see on a Brick. With the battery work.
-- **Nothing watches the battery while a port or PICO-8 runs** (found
-  2026-12-08, from the code): plat_run_port (src/platform.c) never asks
-  battery_empty, so there is no low dot and no clean power off at 3270 mV; the
-  power chip cuts it, losing what the port hadn't saved, mid-write perhaps.
-  Games through Diatom are watched. Not tried on a Brick.
-- The log's battery line when the gauge can't be read prints a percent never
-  set (battery_level, src/main.c). Log only.
+- RomM, from the separate review of 19d9e36: **fixed on `wip/battery-2.8.10`**
+  (a686f2a), not released, not tried on a real RomM: the older of two slots
+  winning; RomM never told a save arrived; a state with a + in its name sent
+  over another device's; only 256 of the plan read; undated saves.
+- Plugged in but not charging reads as unplugged; nothing watches the battery
+  while a port or PICO-8 runs; a percent never read in the log: **fixed on
+  `wip/battery-2.8.10`** (2fee22c), not released, not tried on a Brick.
 - A port or PICO-8 stays on a Bluetooth headset that drops, silent until quit
-  (found on a Brick, 2026-12-04; approved then, "headphones" below). Where it
-  goes in the order is for the maintainer.
+  (found on a Brick, 2026-12-04; approved then, "headphones" below): in a
+  Pre-Release of its own right after 2.8.12-test (the maintainer, 2026-12-08).
 - RomM: a save from another device may never come down, since ChaOS sends no
   slot (from RomM's source, not tried on a server).
 
@@ -338,8 +320,19 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
     - tyrannotorus's Battery Care Pak (NextUI, the Brick) turns the charger off
       (0x19 bit 1) and says the Brick then runs on the cable, and that off it
       charges to 100%.
-    - `ChaOS Battery Test.sh`, a read-only port, was given to the maintainer
-      to run; its files are the next thing to read.
+    - **Measured on the maintainer's Brick, 2026-12-08** (ChaOS-Private's
+      `Battery/`, with the test, a read-only port): `online` follows the cable
+      exactly, a wall charger and a Mac both 3 A; CPU, GPU and memory
+      temperatures read, the battery's always 0; the current register never
+      moves, its sensor being off (0xc0 is 0x03, and the driver never sets
+      it): left off, as it shares that register with the voltage's. Time to
+      full settles in about two minutes. Off, 2 to 4% a day over three gaps of
+      20 to 26 h, and 3% in one of 9 h (the logs' own lines). A USB-C adapter
+      that plays on no computer either: `online` 0, USB_HOST 0.
+    - To come: the charge and the drain test.
+    - **Shown only in the menus and on the shelf** (the maintainer): nothing
+      refreshes the reading on screen in a game, as now; the safety check every
+      5 s and the dot stay.
   - **A charge limit in the kernel, if the above fails.** The Brick Pro's kernel, built here
     from plastron 2.3.0's source, has no `charge_control_end_threshold`
     (looked for in ImagePro, 2026-12-08), nor has the Brick's, TortOS's own
