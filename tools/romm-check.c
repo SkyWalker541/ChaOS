@@ -308,8 +308,9 @@ int main(void)
 	/* a sync */
 	{
 		romm_local_save s[1];
-		romm_sync_op ops[8];
+		romm_sync_op *ops = NULL;
 		char save[600];
+		bool cut = true;
 
 		memset(s, 0, sizeof s);
 		s[0].rom_id = 1;
@@ -317,10 +318,11 @@ int main(void)
 		snprintf(s[0].md5, sizeof s[0].md5, "0123456789abcdef0123456789abcdef");
 		s[0].mtime = 1700000000;
 		s[0].size = 10;
-		n = romm_negotiate(&c, s, 1, &session, ops, 8, why, sizeof why);
-		CHECK(n == 3 && session == 77, "the plan: %d ops, session %d (%s)", n, session, why);
+		n = romm_negotiate(&c, s, 1, &session, &ops, &cut, why, sizeof why);
+		CHECK(n == 3 && session == 77 && !cut, "the plan: %d ops, session %d (%s)", n, session, why);
 		CHECK(n == 3 && !strcmp(ops[0].action, "upload") && !strcmp(ops[1].action, "download") &&
 		      ops[1].save_id == 41, "upload one, download one");
+		free(ops);
 		snprintf(save, sizeof save, "%s/Zelda (USA).srm", dir);
 		put(save, "LOCAL-SAVE");
 		CHECK(romm_save_upload(&c, 1, save, false, NULL, NULL, why, sizeof why), "uploaded: %s", why);

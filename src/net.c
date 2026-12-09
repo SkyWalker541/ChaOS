@@ -331,7 +331,7 @@ static bool write_req_config(const char *path, const net_req *r, const char *bod
 		char *d = malloc(cap);
 		const char *c;
 
-		if (!d) { fclose(f); return false; }
+		if (!d) { fclose(f); unlink(path); return false; }   /* it holds the token */
 		o = (size_t)snprintf(d, cap, "%s=@%s", r->form_name, q ? "\"" : "");
 		for (c = r->form_file; *c; c++) {
 			if (q && (*c == '"' || *c == '\\')) d[o++] = '\\';

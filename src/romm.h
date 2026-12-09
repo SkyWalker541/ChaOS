@@ -194,11 +194,17 @@ typedef struct {
 	int  rom_id;
 	int  save_id;              /* 0 when none */
 	char file_name[ROMM_STR];
+	time_t updated;            /* the server's date and MD5 for it, 0 and "" */
+	char md5[40];              /* when it doesn't say */
 } romm_sync_op;
 
-/* The sync's plan, for these saves: its session, and up to `max` ops */
+/* The sync's plan, for these saves: its session, and every op that asks for
+ * something, in *ops (the caller's to free). RomM lists an upload for each
+ * save sent and then a download for each save in a slot of the whole library:
+ * 256 were read until 2.8.12-test, and the rest left out unsaid. `cut`: the
+ * answer stopped short, so there was more. -1 on failure. */
 int  romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *session,
-                    romm_sync_op *ops, int max, char *why, size_t wn);
+                    romm_sync_op **ops, bool *cut, char *why, size_t wn);
 /* `over`: over the server's though this Brick hasn't had it (RomM refuses it
  * otherwise, `http` 409): only for one kept first. `now`: as below. */
 bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, bool over, romm_state *now,
@@ -229,6 +235,10 @@ int  romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *
 /* Whether the server would keep these two under one name: it cleans names, so
  * letters and digits are compared, and any letter outside ASCII */
 bool romm_same_name(const char *a, const char *b);
+/* The name RomM 4.9 keeps a state under (its sanitize_filename): \ / : and |
+ * a hyphen, * ? " < > and + gone, no space at either end. Newer ones leave
+ * the +, so a server's name is either this or the one sent. */
+void romm_clean_name(const char *name, char *out, size_t n);
 /* A state's content into `path`, through path.part */
 bool romm_state_download(const romm_conn *c, int id, const char *path, char *why, size_t wn);
 

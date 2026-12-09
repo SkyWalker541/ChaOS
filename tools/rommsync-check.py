@@ -7,7 +7,7 @@ on the server, is kept first, and what can't be kept isn't replaced.
 Broken until 2.8.10-test: Saves/.romm-backup/States was made without
 .romm-backup, so on a card no save had been replaced on yet every state's
 backup failed, and the state was replaced all the same."""
-import json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+import hashlib, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp(prefix='rommsync')
@@ -63,7 +63,7 @@ def kept(sub=''):
 
 
 def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=None, name='Tetris', plan=None,
-          race=None, save_when=OLD, save_more=None):
+          race=None, save_when=OLD, save_more=None, plus=None):
     subprocess.run(['sh', 'tools/mkstage.sh', S], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     shutil.rmtree(S + '/roms')
     put(S + '/roms/Game Boy/%s.gb' % name, 'ROM')
@@ -79,7 +79,8 @@ def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=No
         st = {60: {'rom_id': 2, 'file_name': '%s.gb.1.state' % name, 'content': server[0], 'updated_at': server[1]}}
     post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris.srm', 'content': server_save,
                                          'updated_at': save_when, **(save_more or {})}},
-                    'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race})
+                    'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race,
+                    'plus': plus})
 
 
 def sync():
@@ -132,9 +133,63 @@ def main():
     stage()
     sync()
     ck(read(sv) == 'SERVER-SAVE' and kept() == [], 'a first save comes down with nothing to keep')
-    stage(save=('SERVER-SAVE', now - 9000))
+    stage(save=('SERVER-SAVE', now - 9000), save_when=NEW)
     sync()
     ck(kept() == [], 'the same save makes no backup')
+
+    # What the review of 19d9e36 found (2.8.12-test).
+    # RomM plans the newest of each slot, in no order: the newer save wins
+    # whichever comes first. A save that came was dated the moment it arrived,
+    # so the older one, come first, kept the newer one out for good.
+    hour = lambda h: time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(now - h * 3600))
+    slot = lambda i, c, h: {i: {'rom_id': 2, 'file_name': 'Tetris.srm', 'slot': 's%d' % i, 'content': c, 'updated_at': hour(h)}}
+    for said in (False, True):              # the plan gives the date, or the list does
+        op = lambda i, h: dict({'action': 'download', 'rom_id': 2, 'save_id': i, 'file_name': 'Tetris.srm'},
+                               **({'server_updated_at': hour(h)} if said else {}))
+        for mine in (None, ('MY-SAVE', now - 9 * 3600)):
+            for order in ((op(41, 2), op(42, 1)), (op(42, 1), op(41, 2))):
+                stage(save=mine, plan=list(order))
+                post('/__set', {'saves': {**slot(41, 'SLOT-OLD', 2), **slot(42, 'SLOT-NEW', 1)}, 'plan': list(order)})
+                sync()
+                what = 'two slots, %d first, %s, dated by the %s' % (order[0]['save_id'], 'a save here' if mine else 'none here',
+                                                                     'plan' if said else 'list')
+                ck(read(sv) == 'SLOT-NEW', '%s: the newer wins: %r' % (what, read(sv)))
+                ck(not mine or 'MY-SAVE' in kept(), what + ': mine is kept')
+                b, out = kept(), sync()
+                ck(read(sv) == 'SLOT-NEW' and kept() == b and 'sync sent 0, got 0, 0 failed' in out, what + ': then nothing to do')
+    # one that came, then played on a Brick whose clock is behind: the same
+    # one, planned again, doesn't go over what was played
+    stage(save=None, plan=[op(41, 0)])
+    post('/__set', {'saves': slot(41, 'SERVER-SAVE', 0), 'plan': [op(41, 0)]})
+    sync()
+    put(sv, 'PROGRESS', now - 240)
+    sync()
+    ck(read(sv) == 'PROGRESS', "the same save planned again isn't taken over what was played since: %r" % read(sv))
+    # but another device's, later, is
+    post('/__set', {'saves': slot(41, 'LATER', -1), 'plan': [op(41, -1)]})
+    sync()
+    ck(read(sv) == 'LATER' and 'PROGRESS' in kept(), 'a later one is: %r' % read(sv))
+    # what can't be dated isn't called older, nor the sync complete
+    stage(save=('MY-SAVE', now - 9000), save_more={'updated_at': None})
+    out = sync()
+    ck(read(sv) == 'MY-SAVE' and ', 1 failed' in out and 'is newer\n' not in out, 'no date: left, and said')
+    stage(save=('MY-SAVE', now + 300 * 86400), save_when=hour(1))
+    out = sync()
+    ck(read(sv) == 'MY-SAVE' and ', 1 failed' in out, 'a save here dated next year: left, and said')
+    # the same save, dated earlier there: RomM is told it is here
+    stage(save=('SERVER-SAVE', now), plan=[dict(DOWN[0], server_updated_at=OLD, server_content_hash=hashlib.md5(b'SERVER-SAVE').hexdigest())])
+    sync()
+    ck(post('/__state', {})['downloaded'] == [41] and kept() == [], 'the same save here already: RomM is told')
+    # a plan for a big library: 256 were read, the rest left out unsaid
+    far = [{'action': 'upload', 'rom_id': 999, 'save_id': None, 'file_name': 'x.srm'}] * 700
+    stage(save=('MY-SAVE', now - 9000), save_when=NEW, plan=far + DOWN)
+    sync()
+    ck(read(sv) == 'SERVER-SAVE', 'the 701st of the plan is done too: %r' % read(sv))
+    # a plan cut short: its last is half a one (game 23 read as game 2), not done
+    half = {'action': 'upload', 'rom_id': 23, 'save_id': None, 'file_name': 'x.srm'}
+    stage(save=('MY-SAVE', now), plan=[half], fail={'plan': 'cut'})
+    out = sync()
+    ck(post('/__state', {})['saves']['41']['content'] == 'SERVER-SAVE' and ', 1 failed' in out, 'half an op is not done, and said')
 
     # RomM plans down a save older than the one here: it stays
     stage(save=('MY-SAVE', now), save_when=OLD, save_more={'slot': 'autosave'}, plan=DOWN)
@@ -233,6 +288,39 @@ def main():
     post('/__set', {'states': many, 'plan': []})
     sync()
     ck(read(st) == 'SERVER-STATE' and server_state()[STATE] == 'SERVER-STATE', 'the 101st state is compared too: %r' % read(st))
+
+    # more than are compared: none touched, and said
+    stage(state=('MY-STATE', now), plan=[])
+    post('/__set', {'states': {i: {'rom_id': 2, 'file_name': 'Other %d.state' % i if i != 1500 else STATE, 'content': 'X',
+                                   'updated_at': OLD} for i in range(1000, 2025)}, 'plan': []})
+    out = sync()
+    ck(server_state()[STATE] == 'X' and len(server_state()) == 1025 and ', 1 failed' in out, '1025 states: left alone, and said')
+
+    # a + in a name, which RomM 4.9 takes out and newer ones leave: one state
+    # all the same. Mine went up over another device's, with no copy kept.
+    P, C = STATES + '/Zelda+.gb.1.state', 'Zelda.gb.1.state'
+    theirs = {60: {'rom_id': 2, 'file_name': C, 'content': 'THEIRS', 'updated_at': NEW}}
+    stage(state=('MINE', now - 9000), name='Zelda+', plan=[])
+    post('/__set', {'states': theirs, 'plan': []})
+    sync()
+    ck(read(P) == 'THEIRS' and kept('/States') == ['MINE'] and server_state() == {C: 'THEIRS'},
+       'a newer one under the cleaned name comes down: %r %r %r' % (read(P), kept('/States'), server_state()))
+    theirs[60]['updated_at'] = OLD
+    stage(state=('MINE', now), name='Zelda+', plan=[])
+    post('/__set', {'states': theirs, 'plan': []})
+    sync()
+    ck(server_state() == {C: 'MINE'} and kept('/States') == ['THEIRS'], 'an older one is kept before mine goes over it: %r %r' % (server_state(), kept('/States')))
+    stage(name='Zelda+', plan=[])
+    post('/__set', {'states': theirs, 'plan': []})
+    sync()
+    ck(read(P) == 'THEIRS' and os.listdir(STATES) == ['Zelda+.gb.1.state'], "with none here it comes under the game's own name: %r" % os.listdir(STATES))
+    for plus in (False, True):
+        stage(state=('MINE', now), name='Zelda+', plan=[], plus=plus)
+        sync()
+        ck(server_state() == {('Zelda+.gb.1.state' if plus else C): 'MINE'}, 'mine goes up: %r' % server_state())
+        out = sync()
+        ck('sync sent 0, got 0, 0 failed' in out and os.listdir(STATES) == ['Zelda+.gb.1.state'],
+           'and then nothing to do (%s RomM): %s' % ('a newer' if plus else "4.9's", out[out.find('romm: sync sent'):][:50]))
 
     # a comma, and the other things curl's form would trip on
     for name in ('Zelda, The (USA)', 'A; B', 'Q"uo\\te, d'):

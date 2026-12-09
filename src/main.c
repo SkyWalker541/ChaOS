@@ -21577,27 +21577,6 @@ static bool romm_kept(rbk_result r, bool *full)
  * the server is left alone */
 #define ROMM_MOST 1024
 
-/* Whether a save RomM plans to send down may replace the one here. Its plan
- * gives a save in a slot (its web player's, say) to a device that hasn't had
- * it, whatever its date: one from before the save here was written stays
- * where it is. 1 yes, 0 the one here is newer, -1 it couldn't be told. */
-static int romm_may_replace(int rom_id, int save_id, const char *path)
-{
-	romm_state *srv;
-	struct stat st;
-	char why[160];
-	int n, k, r = -1;
-
-	if (stat(path, &st) != 0) return errno == ENOENT ? 1 : -1;
-	if (st.st_size <= 0) return 1;
-	if (!(srv = calloc(ROMM_MOST, sizeof *srv))) return -1;
-	n = romm_saves(&g_romm, rom_id, srv, ROMM_MOST, why, sizeof why);
-	for (k = 0; k < n; k++)
-		if (srv[k].id == save_id) { r = srv[k].updated >= st.st_mtime; break; }
-	free(srv);
-	return r;
-}
-
 /* The saves this card and the server last agreed on, noted */
 typedef struct { rstate_seen *r; int n; } romm_agreed;
 
@@ -21616,6 +21595,87 @@ static void romm_agree(romm_agreed *ag, int rom_id, const char *name, const romm
 		was = &ag->r[ag->n++];
 	}
 	*was = add;
+}
+
+/* The server's date for a save it plans down, where the plan didn't give it */
+static time_t romm_save_date(int rom_id, int save_id)
+{
+	romm_state *srv = calloc(ROMM_MOST, sizeof *srv);
+	char why[160];
+	time_t t = 0;
+	int n, k;
+
+	if (!srv) return 0;
+	n = romm_saves(&g_romm, rom_id, srv, ROMM_MOST, why, sizeof why);
+	for (k = 0; k < n; k++) if (srv[k].id == save_id) { t = srv[k].updated; break; }
+	free(srv);
+	return t;
+}
+
+/* A save RomM plans to send down: its plan gives the newest of each slot (its
+ * web player's, say) to a device that hasn't had it, whatever its date and
+ * however many slots the game has, and all of them are this card's one .srm.
+ * `got` (saves-got in RomM's folder) remembers each that came: the server's
+ * number and date for it, and the file's time here once it was in place.
+ *
+ * So the file here has a date that can be held against the server's: while it
+ * is as it came, the server's own for it, not the moment it arrived (with two
+ * slots the older one, come first, was then "newer" than the newer one, for
+ * good: 19d9e36); once the game has written it, its own time, but never before
+ * the one it came from, as a Brick's clock can be minutes behind. */
+typedef enum {
+	ROMM_TAKE,      /* it may take the place of what is here */
+	ROMM_HAVE,      /* it is here, or was: RomM is told again */
+	ROMM_OLDER,     /* the one here is newer */
+	ROMM_UNDATED    /* it couldn't be told: left, and tried again */
+} romm_down;
+
+static romm_down romm_may_take(const romm_agreed *got, const romm_sync_op *op, const char *name, const char *path)
+{
+	time_t here, came = 0, last = 0;
+	struct stat st;
+	char md5[40];
+	int i;
+
+	if (stat(path, &st) != 0) return errno == ENOENT ? ROMM_TAKE : ROMM_UNDATED;
+	if (st.st_size <= 0) return ROMM_TAKE;
+	if (op->md5[0] && ra_md5_file(path, md5) && !strcasecmp(md5, op->md5)) return ROMM_HAVE;
+	if (!op->updated) return ROMM_UNDATED;
+	for (i = 0; i < got->n; i++) {
+		const rstate_seen *r = &got->r[i];
+
+		if (r->rom_id != op->rom_id || strcmp(r->name, name)) continue;
+		if (r->id == op->save_id && r->srv == op->updated) return ROMM_HAVE;
+		if (r->loc == st.st_mtime && r->srv > came) came = r->srv;
+		if (r->srv > last) last = r->srv;
+	}
+	if (came) here = came;
+	/* dated after now, from when the clock was wrong: no date at all */
+	else if (st.st_mtime > time(NULL) + 300) return ROMM_UNDATED;
+	else here = st.st_mtime > last ? st.st_mtime : last;
+	return op->updated >= here ? ROMM_TAKE : ROMM_OLDER;
+}
+
+/* It is in place: noted, by its number on the server, so a game's slots are
+ * each remembered */
+static void romm_took(romm_agreed *got, const romm_sync_op *op, const char *name, time_t loc)
+{
+	rstate_seen add;
+	int i;
+
+	memset(&add, 0, sizeof add);
+	add.rom_id = op->rom_id; add.id = op->save_id; add.srv = op->updated; add.loc = loc;
+	if (!op->updated || !fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) return;
+	for (i = 0; i < got->n; i++)
+		if (got->r[i].rom_id == add.rom_id && got->r[i].id == add.id && !strcmp(got->r[i].name, name)) break;
+	if (i == got->n) {
+		void *m = realloc(got->r, (size_t)(got->n + 1) * sizeof *got->r);
+
+		if (!m) return;
+		got->r = m;
+		got->n++;
+	}
+	got->r[i] = add;
 }
 
 /* A save up to the server, which plans it without looking at what it has:
@@ -21687,6 +21747,43 @@ out:
 	return ok;
 }
 
+/* Whether the server's `theirs` is this card's `mine`: RomM 4.9 takes the +
+ * out of a name (romm_clean_name), and "Mario + Zelda.sfc.1.state", matched by
+ * its exact name only, went up over another device's with no copy kept, and
+ * again at every sync (until 2.8.12-test) */
+static bool romm_is_state(const char *mine, const char *theirs)
+{
+	char clean[ROMM_STR];
+
+	if (!strcmp(mine, theirs)) return true;
+	romm_clean_name(mine, clean, sizeof clean);
+	return !strcmp(clean, theirs);
+}
+
+/* Which of the server's is this card's `name`: the exact one if it is there */
+static romm_state *romm_state_for(romm_state *srv, int n, const char *name)
+{
+	int j;
+
+	for (j = 0; j < n; j++) if (!strcmp(srv[j].file_name, name)) return &srv[j];
+	for (j = 0; j < n; j++) if (romm_is_state(name, srv[j].file_name)) return &srv[j];
+	return NULL;
+}
+
+/* The name a server's state has here: the game's own file name back in front
+ * where RomM cleaned it, or the game would never find it */
+static bool romm_state_here(const char *base, const char *theirs, char *out, size_t n)
+{
+	char clean[ROMM_STR];
+	size_t L;
+
+	romm_clean_name(base, clean, sizeof clean);
+	L = strlen(clean);
+	if (strcmp(clean, base) && L && !strncmp(theirs, clean, L) && theirs[L] == '.')
+		return fits(snprintf(out, n, "%s%s", base, theirs + L), n);
+	return fits(snprintf(out, n, "%s", theirs), n);
+}
+
 static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
                              int *up, int *down, int *failed, bool *full)
 {
@@ -21728,19 +21825,24 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 		romm_busy(a, msg);
 		/* each name either side has */
 		for (i = 0; i < nl + ns; i++) {
-			const char *name = i < nl ? local[i] : srv[i - nl].file_name;
-			romm_state *sv = NULL;
+			char name[ROMM_STR];
+			romm_state *sv;
 			rstate_seen *was, add;
 			romm_state ag;       /* the server's, as both sides agree on it */
 			char path[LIB_PATH * 3];
 			struct stat st;
 			bool here, lch, sch, send = false, get = false;
 
-			if (i >= nl) {      /* a server name already met as a local one */
+			if (i < nl) memcpy(name, local[i], sizeof name);
+			else {
+				if (!romm_state_here(sc->games[g].base, srv[i - nl].file_name, name, sizeof name)) continue;
+				/* one already met as a local one */
 				for (j = 0; j < nl; j++) if (!strcmp(local[j], name)) break;
 				if (j < nl) continue;
 			}
-			for (j = 0; j < ns; j++) if (!strcmp(srv[j].file_name, name)) { sv = &srv[j]; break; }
+			sv = romm_state_for(srv, ns, name);
+			/* two of the server's are one here: the exact one's turn is it */
+			if (i >= nl && sv != &srv[i - nl]) continue;
 			/* a state whose path won't fit is left alone, on both sides */
 			if (!fits(snprintf(path, sizeof path, "%s/%s", dir, name), sizeof path)) continue;
 			memset(&ag, 0, sizeof ag);
@@ -21791,7 +21893,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				continue;
 			}
 			{
-				int k, nn = 0;
+				int nn = 0;
 
 				/* a server whose answer to an upload gives no time is asked */
 				if (!ag.id || !ag.updated) nn = romm_states(&g_romm, sc->games[g].rom_id, now, ROMM_MOST, why, sizeof why);
@@ -21800,8 +21902,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				if (!fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) continue;
 				add.loc = st.st_mtime;
 				if (ag.id && ag.updated) { add.id = ag.id; add.srv = ag.updated; }
-				for (k = 0; k < nn; k++)
-					if (!strcmp(now[k].file_name, name)) { add.id = now[k].id; add.srv = now[k].updated; }
+				if (nn > 0 && (sv = romm_state_for(now, nn, name))) { add.id = sv->id; add.srv = sv->updated; }
 				if (!add.id) continue;
 				if (was) *was = add;
 				else {
@@ -22002,11 +22103,11 @@ static int romm_match_card(app *a, const char *rdir, int *looked)
 static void romm_sync_screen(app *a)
 {
 	romm_scan sc;
-	romm_sync_op ops[256];
+	romm_sync_op *ops = NULL;
 	char rdir[LIB_PATH], why[160], msg[200];
 	int n, session = 0, i, up = 0, down = 0, failed = 0, matched, looked;
-	bool full = false;
-	romm_agreed agreed = { 0 };
+	bool full = false, cut = false;
+	romm_agreed agreed = { 0 }, got = { 0 };
 
 	if (!g_pm_shot && !net_online()) { pick_say(a, "Sync Saves", "Connect to Wi-Fi first", MENU_ACCENT); return; }
 	memset(&sc, 0, sizeof sc);
@@ -22063,9 +22164,11 @@ static void romm_sync_screen(app *a)
 		if (!rbk_ready(saves)) fprintf(stderr, "romm: no folder for backups: nothing here is replaced\n");
 	}
 	romm_busy(a, "Asking RomM what to sync");
-	n = romm_negotiate(&g_romm, sc.s, sc.n, &session, ops, 256, why, sizeof why);
+	n = romm_negotiate(&g_romm, sc.s, sc.n, &session, &ops, &cut, why, sizeof why);
 	if (n < 0) { pick_say(a, "Sync Saves", why, MENU_ACCENT); free(sc.s); free(sc.games); return; }
+	if (cut) { fprintf(stderr, "romm: the server's plan was cut short: the rest isn't synced\n"); failed++; }
 	agreed.n = rstate_load(rdir, "saves-sync", &agreed.r);
+	got.n = rstate_load(rdir, "saves-got", &got.r);
 	for (i = 0; i < n; i++) {
 		const char *stem = romm_stem_of(&sc, ops[i].rom_id);
 		char path[LIB_PATH * 2];
@@ -22082,25 +22185,33 @@ static void romm_sync_screen(app *a)
 				else if (sent) up++;
 			}
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
-			char bdir[LIB_PATH + 32];
-
-			int may;
+			char bdir[LIB_PATH + 32], name[ROMM_STR];
+			struct stat st;
+			romm_down may;
 
 			cut_ok(snprintf(msg, sizeof msg, "Getting %s's save", stem));
 			romm_busy(a, msg);
-			may = romm_may_replace(ops[i].rom_id, ops[i].save_id, path);
-			if (may <= 0) {
-				fprintf(stderr, "romm: a save not taken: %s\n", may ? "the server's couldn't be dated" : "the one here is newer");
-				if (may) failed++;
+			if (!fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) { failed++; continue; }
+			if (!ops[i].updated) ops[i].updated = romm_save_date(ops[i].rom_id, ops[i].save_id);
+			may = romm_may_take(&got, &ops[i], name, path);
+			if (may == ROMM_HAVE) { romm_save_got(&g_romm, ops[i].save_id); continue; }
+			if (may != ROMM_TAKE) {
+				fprintf(stderr, "romm: a save not taken: %s\n",
+				        may == ROMM_OLDER ? "the one here is newer" : "which is newer couldn't be told");
+				if (may == ROMM_UNDATED) failed++;
 				continue;
 			}
 			snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
 			if (!romm_kept(rbk_replace(bdir, path, stem, ".srm", time(NULL), 0,
 			                           romm_get_save, &ops[i].save_id), &full)) { failed++; continue; }
+			if (stat(path, &st) == 0) romm_took(&got, &ops[i], name, st.st_mtime);
 			romm_save_got(&g_romm, ops[i].save_id);
 			down++;
 		}
 	}
+	free(ops);
+	rstate_save(rdir, "saves-got", got.r, got.n);
+	free(got.r);
 	rstate_save(rdir, "saves-sync", agreed.r, agreed.n);
 	free(agreed.r);
 	romm_sync_complete(&g_romm, session, up + down, failed);
