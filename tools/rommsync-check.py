@@ -169,6 +169,39 @@ def main():
     post('/__set', {'saves': slot(41, 'LATER', -1), 'plan': [op(41, -1)]})
     sync()
     ck(read(sv) == 'LATER' and 'PROGRESS' in kept(), 'a later one is: %r' % read(sv))
+    # nor does one from between the two, the clock here behind
+    stage(save=None, plan=[op(41, 0)])
+    post('/__set', {'saves': slot(41, 'SERVER-SAVE', 0), 'plan': [op(41, 0)]})
+    sync()
+    put(sv, 'PROGRESS', now - 240)
+    mid = {42: dict(slot(42, 'BETWEEN', 0)[42], updated_at=hour(1 / 30))}
+    post('/__set', {'saves': mid, 'plan': [dict(op(42, 0), server_updated_at=hour(1 / 30))]})
+    sync()
+    ck(read(sv) == 'PROGRESS', "nor an older slot's, dated after the Brick's slow clock: %r" % read(sv))
+    # a card an earlier version brought the older slot to: dated by its arrival,
+    # and no record. It is known by its content, and the newer one comes.
+    h = lambda t: hashlib.md5(t.encode()).hexdigest()
+    two = [dict(op(41, 5), server_content_hash=h('SLOT-OLD')), dict(op(42, 3), server_content_hash=h('SLOT-NEW'))]
+    for order in (two, two[::-1]):
+        stage(save=('SLOT-OLD', now - 3600), plan=order)
+        post('/__set', {'saves': {**slot(41, 'SLOT-OLD', 5), **slot(42, 'SLOT-NEW', 3)}, 'plan': order})
+        sync()
+        ck(read(sv) == 'SLOT-NEW', 'after an update, the newer slot still comes: %r' % read(sv))
+    # an old save from a slot doesn't then go up over another Brick's newer one
+    up1 = {'action': 'upload', 'rom_id': 2, 'save_id': None, 'file_name': 'Tetris.srm'}
+    other = {42: {'rom_id': 2, 'file_name': 'Tetris.srm', 'content': 'OTHER-BRICK', 'updated_at': hour(1)}}
+    web = dict(op(41, 50), server_content_hash=h('OLD-WEB'))
+    srv42 = lambda: post('/__state', {})['saves']['42']['content']
+    for mine, first in ((None, [web]), (('OLD-WEB', now - 60), [up1, web])):
+        stage(save=mine, plan=first)
+        post('/__set', {'saves': {**slot(41, 'OLD-WEB', 50), **other}, 'plan': first})
+        sync()
+        post('/__set', {'plan': [up1]})
+        out = sync()
+        ck(srv42() == 'OTHER-BRICK' and ', 0 failed' in out, "a slot's old save isn't sent over a newer one: %r" % srv42())
+    put(sv, 'PLAYED', now + 5)
+    sync()
+    ck(srv42() == 'PLAYED' and 'OTHER-BRICK' in kept(), 'played here since, it is, and the other kept: %r' % srv42())
     # what can't be dated isn't called older, nor the sync complete
     stage(save=('MY-SAVE', now - 9000), save_more={'updated_at': None})
     out = sync()

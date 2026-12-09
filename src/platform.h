@@ -113,12 +113,19 @@ bool plat_run_power_pressed(void);
  * -1 couldn't ask - then the screen goes off and the next press brings the
  * port back, and power held three seconds powers off. How it ended goes in
  * *how. */
-enum { PORT_ENDED, PORT_POWER, PORT_QUIT };
+/* PORT_BATTERY: ended for an empty battery; the Brick powers off as for
+ * PORT_POWER, and the log says which */
+enum { PORT_ENDED, PORT_POWER, PORT_QUIT, PORT_BATTERY };
 /* For on_power, which runs while the port is frozen and the launcher has no
  * window: the buttons, read without SDL, and the power key's presses */
 void plat_child_input(in_state *st);
 void plat_child_grab(bool on);   /* the buttons kept from the port while it asks */
 bool plat_power_event(bool *down);
+bool plat_child_held(void);      /* any button down now */
+/* Whether a panel nobody asked for takes buttons yet, `ms` after it opened: a
+ * second to be seen, and nothing held from the game, whose letting go the port
+ * has to see too. A stuck button holds it five seconds at most. */
+static inline bool port_panel_ready(unsigned ms, bool held) { return ms >= 5000 || (ms >= 1000 && !held); }
 int  plat_run_port(char *const argv[], const char *const envkv[], const char *workdir,
                    int *how, int (*on_power)(void *ctx), void *ctx);
 /* ChaOS: called after the volume keys move the level while a port runs, when
@@ -130,9 +137,11 @@ extern void (*plat_port_volume_hook)(void);
  * asked until 2.8.12-test: the power chip cut a port off in the middle of
  * whatever it was writing. PORT_BATT_LOW freezes the port and asks `on_power`,
  * once a port (where it can't ask, the port goes on); PORT_BATT_EMPTY ends it
- * as Power Off does, *how PORT_POWER. */
+ * as Power Off does, *how PORT_BATTERY, and so does on_power answering 3. */
 enum { PORT_BATT_OK, PORT_BATT_LOW, PORT_BATT_EMPTY };
 extern int (*plat_port_battery_hook)(void);
+/* Set while on_power is asked because the battery is low, not for a press */
+extern bool plat_port_battery_asks;
 /* Say that something equivalent to a power press has happened, for the paths
  * the evdev watchdog cannot see: a screen the launcher is drawing over a
  * paused game, where plat_resident_wait is not running and so nothing is

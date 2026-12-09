@@ -36,8 +36,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 1. **Battery, and the RomM fix** (under way, `wip/battery-2.8.10`). Both sets
    of bug fixes are written there (a686f2a RomM, 2fee22c battery), `make check`
-   passes; a first separate review was stopped before it reported, **a second
-   was started 2026-12-08, its findings to fix before a draft**; nothing tried on a Brick or a real
+   passes; the separate review (2026-12-08) found five defects, all fixed after it,
+   **that last round going back to the reviewer**; nothing tried on a Brick or a real
    RomM. Next: the maintainer's charge and drain tests (`ChaOS Battery Test.sh`),
    then the corrected percentage and the charge limit ("Battery" below).
 2. **Drafts for both: Public 2.8.10 and 2.8.12-test** (the maintainer,
@@ -67,6 +67,11 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 - A port or PICO-8 stays on a Bluetooth headset that drops, silent until quit
   (found on a Brick, 2026-12-04; approved then, "headphones" below): in a
   Pre-Release of its own right after 2.8.12-test (the maintainer, 2026-12-08).
+- The fallback emulator (plat_run, when the resident Diatom can't be used) has
+  no battery watch: no dot, no clean power off (found by the review,
+  2026-12-08; older, rare). Not fixed.
+- RomM: a plan over 1 MB (some 2,500 entries) is cut, and said; the same
+  downloads are then missed each time. Not fixed.
 - RomM: a save from another device may never come down, since ChaOS sends no
   slot (from RomM's source, not tried on a server).
 

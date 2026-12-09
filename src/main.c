@@ -4148,14 +4148,12 @@ static int battery_game_level(void)
 	return l;
 }
 
-/* Power enough to write an update at any level: charging, or the cable in with
- * the battery not at its last minutes, which a weak source can leave it at */
 static bool update_powered(power_state pw)
 {
-	int mv, point = plat_battery_critical_mv();
+	int mv = 0;
 
-	if (power_charging(pw)) return true;
-	return power_in(pw) && !(point > 0 && plat_battery_mv(&mv) && mv <= point);
+	if (!plat_battery_mv(&mv)) mv = 0;
+	return power_for_update(pw, mv);
 }
 
 /* Too low to go on, cached as battery_level is. Asked by every screen through
@@ -17896,6 +17894,13 @@ static void port_power_draw(app *a, int sel)
 	menu_draw(a, g_port_low ? "Battery Almost Empty" : "Power", rows, n, sel, 0, MENU_ACCENT);
 }
 
+/* How a port ended, for the log */
+static const char *port_how(int how)
+{
+	return how == PORT_POWER ? "power off" : how == PORT_QUIT ? "select+start or close" :
+	       how == PORT_BATTERY ? "battery empty" : "itself";
+}
+
 static int port_power_prompt(void *ctx)
 {
 #ifdef __linux__
@@ -17908,6 +17913,8 @@ static int port_power_prompt(void *ctx)
 	size_t len = 0, pg_bytes = 0;
 	int fd, sel = 0, said = -1, y, drawn = -1, pages = 0;
 	in_state in;
+	bool ready = !plat_port_battery_asks;   /* the battery's own opening waits: port_panel_ready */
+	unsigned opened;
 
 	fd = open("/dev/fb0", O_RDWR);
 	if (fd < 0) return -1;
@@ -17937,11 +17944,12 @@ static int port_power_prompt(void *ctx)
 	a->r = sw;
 	if (!ui_init(sw, P_FONT)) { ui_quit(); goto out; }
 	a->menu_w = 0;
-	fprintf(stderr, "port: power - frozen, asking\n");
+	fprintf(stderr, "port: %s - frozen, asking\n", plat_port_battery_asks ? "battery almost empty" : "power");
 
 	memset(&in, 0, sizeof in);
 	plat_backlight(true);
-	plat_child_grab(true);
+	opened = plat_now_ms();
+	if (ready) plat_child_grab(true);
 	for (;;) {
 		bool down;
 
@@ -17972,8 +17980,18 @@ static int port_power_prompt(void *ctx)
 		usleep(16 * 1000);
 		plat_child_input(&in);
 		/* left open, the battery runs down all the same */
-		if (battery_empty()) { said = 1; break; }
+		if (battery_empty()) { said = 3; break; }
 		if (plat_power_event(&down)) { said = 0; break; }   /* again: back to it */
+		if (!ready) {
+			/* what the player was pressing as it opened isn't an answer:
+			 * A dismissed the only warning, and Down and A closed the port.
+			 * The pad is the port's till then, so it sees the buttons let go. */
+			if (!port_panel_ready(plat_now_ms() - opened, plat_child_held())) continue;
+			ready = true;
+			plat_child_grab(true);
+			memset(&in, 0, sizeof in);
+			continue;
+		}
 		if (in_repeat(&in, IN_DOWN)) sel = (sel + 1) % 3;
 		if (in_repeat(&in, IN_UP)) sel = (sel + 2) % 3;
 		if (in_repeat(&in, IN_VOLUP)) plat_volume_nudge(+1);
@@ -17983,9 +18001,14 @@ static int port_power_prompt(void *ctx)
 		if (in.pressed[IN_ACCEPT]) { said = sel == 0 ? 0 : sel == 1 ? 2 : 1; break; }
 	}
 	/* the button that answered, let go before the port has the pad back */
-	while (in.down[IN_ACCEPT] || in.down[IN_BACK]) { usleep(16 * 1000); plat_child_input(&in); }
+	while (said != 3 && (in.down[IN_ACCEPT] || in.down[IN_BACK])) {
+		usleep(16 * 1000);
+		plat_child_input(&in);
+		if (battery_empty()) said = 3;
+	}
 	plat_child_grab(false);
-	fprintf(stderr, "port: power - %s\n", said == 1 ? "power off" : said == 2 ? "close" : "resume");
+	fprintf(stderr, "port: %s\n", said == 3 ? "battery empty, powering off" : said == 1 ? "asked - power off" :
+	        said == 2 ? "asked - close" : "asked - resume");
 	/* the frame back as it was, for a port that only draws when it changes */
 	if (said == 0) memcpy(mem, save, pg_bytes * (size_t)pages);
 	ui_quit();
@@ -18377,7 +18400,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	port_saves_unbind();
 	sth_hold(false);
 	fprintf(stderr, "port %s exited %d (%s)\n", romfile, rc,
-	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
+	        port_how(how));
 	perf_port(title);   /* ChaOS: Logging > Performance */
 	/* and in the port's own log, where whoever reads it about a port that
 	 * stopped looks first */
@@ -18388,8 +18411,8 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		snprintf(lp, sizeof lp, "%s/ports/last.log", P_USERDATA);
 		if ((lf = fopen(lp, "a"))) {
 			fprintf(lf, "ChaOS: the port ended %s, status %d\n",
-			        how == PORT_POWER ? "on power held" : how == PORT_QUIT ? "on Select+Start"
-			                                                     : "by itself", rc);
+			        how == PORT_POWER ? "on Power Off" : how == PORT_QUIT ? "on Select+Start or Close Port"
+			        : how == PORT_BATTERY ? "for an empty battery" : "by itself", rc);
 			fclose(lf);
 		}
 		/* and a copy kept per port, ports/logs/<script>.log: last.log is
@@ -18428,7 +18451,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	memset(&a->in, 0, sizeof a->in);
 	if (access(TORTOS_POWEROFF_FLAG, F_OK) == 0) { a->running = false; return; }
 	/* Power held through the port: off, as asked */
-	if (how == PORT_POWER) { power_off(a); return; }
+	if (how == PORT_POWER || how == PORT_BATTERY) { power_off(a); return; }
 	/* A port that stopped on a library the Brick hasn't got says so,
 	 * rather than dropping back to the shelf without a word. Looked for in
 	 * its own log too, where most ports send their output. */
@@ -18567,7 +18590,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	port_sink_end();
 	sth_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
-	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
+	        port_how(how));
 	perf_port(title);   /* ChaOS: Logging > Performance */
 	if (!splore) {
 		stats_tick(plat_now_ms());
@@ -18588,7 +18611,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	if (access(TORTOS_POWEROFF_FLAG, F_OK) == 0) { a->running = false; return; }
-	if (how == PORT_POWER) { power_off(a); return; }
+	if (how == PORT_POWER || how == PORT_BATTERY) { power_off(a); return; }
 	/* One that ended at once, before a frame: what its log says */
 	if (how == PORT_ENDED && rc != 0 && (unsigned long)time(NULL) - t0 < 3)
 		pick_say(a, title, "PICO-8 didn't start. Its log is\n.userdata/brick/pico-8/last.log", s->accent);
@@ -21666,11 +21689,32 @@ typedef enum {
 	ROMM_UNDATED    /* it couldn't be told: left, and tried again */
 } romm_down;
 
+/* That date for the file here, 0 when it has none; *came: it is as it came */
+static time_t romm_here_date(const romm_agreed *got, int rom_id, const char *name, time_t mtime, bool *came)
+{
+	time_t as_came = 0, last = 0;
+	int i;
+
+	for (i = 0; i < got->n; i++) {
+		const rstate_seen *r = &got->r[i];
+
+		if (r->rom_id != rom_id || strcmp(r->name, name)) continue;
+		if (r->loc == mtime && r->srv > as_came) as_came = r->srv;
+		if (r->srv > last) last = r->srv;
+	}
+	*came = as_came != 0;
+	if (as_came) return as_came;
+	/* dated after now, from when the clock was wrong: no date at all */
+	if (mtime > time(NULL) + 300) return 0;
+	return mtime > last ? mtime : last;
+}
+
 static romm_down romm_may_take(const romm_agreed *got, const romm_sync_op *op, const char *name, const char *path)
 {
-	time_t here, came = 0, last = 0;
 	struct stat st;
+	time_t here;
 	char md5[40];
+	bool came;
 	int i;
 
 	if (stat(path, &st) != 0) return errno == ENOENT ? ROMM_TAKE : ROMM_UNDATED;
@@ -21682,13 +21726,8 @@ static romm_down romm_may_take(const romm_agreed *got, const romm_sync_op *op, c
 
 		if (r->rom_id != op->rom_id || strcmp(r->name, name)) continue;
 		if (r->id == op->save_id && r->srv == op->updated) return ROMM_HAVE;
-		if (r->loc == st.st_mtime && r->srv > came) came = r->srv;
-		if (r->srv > last) last = r->srv;
 	}
-	if (came) here = came;
-	/* dated after now, from when the clock was wrong: no date at all */
-	else if (st.st_mtime > time(NULL) + 300) return ROMM_UNDATED;
-	else here = st.st_mtime > last ? st.st_mtime : last;
+	if (!(here = romm_here_date(got, op->rom_id, name, st.st_mtime, &came))) return ROMM_UNDATED;
 	return op->updated >= here ? ROMM_TAKE : ROMM_OLDER;
 }
 
@@ -21719,12 +21758,16 @@ static void romm_took(romm_agreed *got, const romm_sync_op *op, const char *name
  * the server's of the same name (read in RomM 4.9's source, 2026-12-06). So
  * that one is kept here first, and one that is newer and that this card has
  * never had isn't written over at all. Nothing is sent that hasn't changed.
+ * One still as it came from a slot isn't sent: RomM has it, and dated by its
+ * arrival an old one went over another Brick's newer (until 2.8.12-test).
  * True when the two sides agree; `sent` when something went. */
-static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_agreed *ag, bool *sent, bool *full)
+static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_agreed *ag,
+                           const romm_agreed *got, bool *sent, bool *full)
 {
 	char bdir[LIB_PATH + 32], name[ROMM_STR], why[160];
 	romm_state *srv = calloc(ROMM_MOST, sizeof *srv), now, *mine = NULL;
-	bool newer = false, ok = false, plain = true;
+	bool newer = false, ok = false, plain = true, came;
+	time_t here;
 	rstate_seen *was;
 	struct stat st;
 	const char *c;
@@ -21735,6 +21778,9 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
 	if (stat(path, &st) != 0 || st.st_size <= 0 ||
 	    !fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) goto out;
+	here = romm_here_date(got, rom_id, name, st.st_mtime, &came);
+	if (came) { ok = true; goto out; }
+	if (!here) here = st.st_mtime;
 	if ((n = romm_saves(&g_romm, rom_id, srv, ROMM_MOST, why, sizeof why)) < 0) {
 		fprintf(stderr, "romm: a save not sent: the server's couldn't be listed\n");
 		goto out;
@@ -21757,7 +21803,7 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 		if (!romm_kept(r, full)) goto out;
 		/* the server's date is when it arrived there, this card's when the game
 		 * wrote it: no use between a save and this card's own last upload */
-		if (!had && srv[k].updated > st.st_mtime) newer = true;
+		if (!had && srv[k].updated > here) newer = true;
 	}
 	if (mine) { romm_agree(ag, rom_id, name, mine, st.st_mtime); ok = true; goto out; }
 	if (newer) { fprintf(stderr, "romm: a save not sent: the server's is newer\n"); goto out; }
@@ -22205,6 +22251,20 @@ static void romm_sync_screen(app *a)
 	if (cut) { fprintf(stderr, "romm: the server's plan was cut short: the rest isn't synced\n"); failed++; }
 	agreed.n = rstate_load(rdir, "saves-sync", &agreed.r);
 	got.n = rstate_load(rdir, "saves-got", &got.r);
+	/* A save here that is one of the server's came from there, if nothing says
+	 * so: brought by a version before 2.8.12-test, or the power went before it
+	 * was noted. Noted now, before anything is sent: the plan has its uploads
+	 * first. */
+	for (i = 0; i < n; i++) {
+		const char *stem = strcmp(ops[i].action, "download") ? NULL : romm_stem_of(&sc, ops[i].rom_id);
+		char path[LIB_PATH * 2], name[ROMM_STR], md5[40];
+		struct stat st;
+
+		if (!stem || !ops[i].md5[0] || !fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) continue;
+		snprintf(path, sizeof path, "%s/Saves/%s.srm", P_CARD, stem);
+		if (stat(path, &st) == 0 && st.st_size > 0 && ra_md5_file(path, md5) && !strcasecmp(md5, ops[i].md5))
+			romm_took(&got, &ops[i], name, st.st_mtime);
+	}
 	for (i = 0; i < n; i++) {
 		const char *stem = romm_stem_of(&sc, ops[i].rom_id);
 		char path[LIB_PATH * 2];
@@ -22217,7 +22277,7 @@ static void romm_sync_screen(app *a)
 			{
 				bool sent;
 
-				if (!romm_send_save(ops[i].rom_id, stem, path, &agreed, &sent, &full)) failed++;
+				if (!romm_send_save(ops[i].rom_id, stem, path, &agreed, &got, &sent, &full)) failed++;
 				else if (sent) up++;
 			}
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
@@ -22241,6 +22301,8 @@ static void romm_sync_screen(app *a)
 			if (!romm_kept(rbk_replace(bdir, path, stem, ".srm", time(NULL), 0,
 			                           romm_get_save, &ops[i].save_id), &full)) { failed++; continue; }
 			if (stat(path, &st) == 0) romm_took(&got, &ops[i], name, st.st_mtime);
+			/* noted before RomM is told: told, it won't plan it again */
+			rstate_save(rdir, "saves-got", got.r, got.n);
 			romm_save_got(&g_romm, ops[i].save_id);
 			down++;
 		}
@@ -27157,6 +27219,7 @@ static int shot_chtpick = -1;         /* ChaOS: --cheatpick ROW INDEX GAME, choo
 static const char *shot_chtpick_index, *shot_chtpick_game;
 /* ChaOS: --pm home ROW | list SECTION ROW | detail ZIP: PortMaster's browser,
  * from the catalog in .userdata/ports */
+static bool g_battery_say;   /* ChaOS: --battery-say */
 static int shot_port_power = -1;   /* ChaOS: --port-power ROW, power during a port */
 /* ChaOS: --romm home ROW | games PLATFORM ROW, against .userdata/romm's server */
 static const char *shot_romm;
@@ -28691,6 +28754,7 @@ int main(int argc, char *argv[])
 			shot_chtpick_game = argv[++i];
 		}
 		else if (!strcmp(argv[i], "--port-power") && i + 1 < argc) shot_port_power = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--battery-say")) g_battery_say = true;
 		else if (!strcmp(argv[i], "--port-low")) g_port_low = true;   /* with it: the battery's panel */
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
 		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
@@ -29272,6 +29336,16 @@ int main(int argc, char *argv[])
 		plat_resident_on_tick(on_game_tick);
 		plat_resident_on_battery_empty(battery_empty);
 		plat_port_battery_hook = port_battery;
+		/* tools/battery-check.py: what the launcher makes of the battery */
+		if (g_battery_say) {
+			power_state pw = POWER_BATTERY;
+			int pct = -1;
+
+			plat_battery(&pct, &pw);
+			printf("battery-say auto-off=%d warning=%d update=%d port=%d\n", !on_charger(), battery_level(),
+			       update_powered(pw), plat_port_battery_hook ? plat_port_battery_hook() : -1);
+			exit(0);
+		}
 
 		/* Without this every HTTPS request fails verification, because the
 		 * device has no trust store of its own - res/ssl/README.md. */

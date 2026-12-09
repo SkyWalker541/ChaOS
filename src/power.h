@@ -28,6 +28,13 @@ static inline bool power_in(power_state p) { return p != POWER_BATTERY; }
 /* ...and the battery isn't running down */
 static inline bool power_charging(power_state p) { return p == POWER_CHARGING || p == POWER_FULL; }
 
+/* Power enough to write an update, whatever the percent: charging, or plugged
+ * in with the battery well clear of empty. Not charging, it may be running
+ * down on a weak source, and writing pulls the voltage down: 3.5 V, where the
+ * low and empty points are 3.31 and 3.27. `mv` 0 when it can't be read: no. */
+#define POWER_UPDATE_MV 3500
+static inline bool power_for_update(power_state p, int mv) { return power_charging(p) || (power_in(p) && mv >= POWER_UPDATE_MV); }
+
 /* For a line that says it after the percent: "", "charging", "plugged in" */
 const char *power_word(power_state p);
 

@@ -97,6 +97,10 @@ int main(void)
 	CHECK(!power_in(POWER_BATTERY) && power_in(POWER_CHARGING) && power_in(POWER_FULL) && power_in(POWER_PLUGGED), "power_in");
 	CHECK(power_charging(POWER_CHARGING) && power_charging(POWER_FULL), "charging: the battery isn't running down");
 	CHECK(!power_charging(POWER_PLUGGED) && !power_charging(POWER_BATTERY), "plugged in and not charging: still watched");
+	CHECK(power_for_update(POWER_CHARGING, 3300) && power_for_update(POWER_FULL, 0), "an update: charging is enough");
+	CHECK(power_for_update(POWER_PLUGGED, 3500) && !power_for_update(POWER_PLUGGED, 3499) && !power_for_update(POWER_PLUGGED, 0),
+	      "an update: plugged in and not charging needs a margin, and a reading");
+	CHECK(!power_for_update(POWER_BATTERY, 4200), "an update: on the battery it goes by the percent");
 	CHECK(!strcmp(power_word(POWER_BATTERY), "") && !strcmp(power_word(POWER_FULL), "charging") &&
 	      !strcmp(power_word(POWER_PLUGGED), "plugged in"), "the words");
 

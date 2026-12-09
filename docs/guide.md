@@ -895,6 +895,11 @@ got from it (a state either side changed goes to the other; when both did, the
 newer wins and the other is kept in `Saves/.romm-backup/States`), and
 fetch BIOS files. It runs only when you choose something.
 
+With saves of a game in more than one of RomM's slots, the newest comes down.
+A save deleted from the card stays deleted: RomM knows it was here, and sends it
+again only once it changes there. To get one back, download it from RomM's own
+page into `Saves/`, or look in `Saves/.romm-backup`.
+
 ### Get Homebrew
 
 New games for old consoles, from itch.io: NES, Master System, Game Boy,

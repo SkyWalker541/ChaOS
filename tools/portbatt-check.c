@@ -26,6 +26,7 @@ bool device_power_pressed(void) { return false; }
 bool device_power_event(bool *down) { if (down) *down = false; return down && press_at && polls == press_at; }
 void device_child_poll(in_state *st) { (void)st; }
 void device_child_grab(bool on) { (void)on; }
+bool device_child_held(void) { return false; }
 void plat_backlight(bool on) { light = on; }
 void plat_volume_nudge(int d) { (void)d; }
 void plat_brightness_nudge(int d) { (void)d; }
@@ -36,7 +37,8 @@ static int battery(void)
 	return empty_at && polls >= empty_at ? PORT_BATT_EMPTY : low_at && polls >= low_at ? PORT_BATT_LOW : PORT_BATT_OK;
 }
 
-static int on_power(void *ctx) { (void)ctx; asked++; return answer; }
+static bool by_battery;
+static int on_power(void *ctx) { (void)ctx; asked++; by_battery = plat_port_battery_asks; return answer; }
 
 /* One port, lasting `secs` if let be; what it wrote on the way out in *end:
  * 'D' done by itself, 'S' it was asked to end and saved, 0 neither */
@@ -69,7 +71,7 @@ int main(void)
 	how = run("8", 0, 0, 0, 0, &end);
 	CHECK(how == PORT_ENDED && end == 'D' && asked == 0, "a good battery changes nothing (%d %c %d)", how, end, asked);
 	how = run("100", 0, 8, 0, 0, &end);
-	CHECK(how == PORT_POWER && end == 'S' && asked == 0, "empty: asked to end, it saves, then power off (%d %c %d)", how, end, asked);
+	CHECK(how == PORT_BATTERY && end == 'S' && asked == 0, "empty: asked to end, it saves, then power off (%d %c %d)", how, end, asked);
 	how = run("15", 4, 0, 0, 0, &end);
 	CHECK(how == PORT_ENDED && end == 'D' && asked == 1, "low: asked once, then it goes on (%d %c %d)", how, end, asked);
 	how = run("15", 4, 0, 0, -1, &end);
@@ -77,13 +79,22 @@ int main(void)
 	      "low with no panel to ask in: it goes on, its screen on (%d %c %d, light %d)", how, end, asked, light);
 	how = run("100", 4, 0, 0, 1, &end);
 	CHECK(how == PORT_POWER && end == 'S', "low, Power Off (%d %c)", how, end);
+	CHECK(by_battery, "and the panel is told the battery opened it");
+	how = run("100", 4, 0, 0, 3, &end);
+	CHECK(how == PORT_BATTERY && end == 'S', "empty with the panel open (%d %c)", how, end);
+	/* power pressed, frozen with its screen off; low after: left as it is */
+	how = run("100", 9, 20, 5, -1, &end);
+	CHECK(how == PORT_BATTERY && asked == 1 && !by_battery, "low while frozen: no panel over it (%d, asked %d)", how, asked);
+	/* a panel nobody asked for, and the buttons */
+	CHECK(!port_panel_ready(0, false) && !port_panel_ready(999, false) && port_panel_ready(1000, false), "a second to be seen");
+	CHECK(!port_panel_ready(1000, true) && !port_panel_ready(4999, true) && port_panel_ready(5000, true), "what is held let go first");
 	how = run("100", 4, 0, 0, 2, &end);
 	CHECK(how == PORT_QUIT && end == 'S', "low, Close Port (%d %c)", how, end);
 	/* frozen with its screen off (power pressed, no panel), then empty */
 	how = run("100", 0, 14, 5, -1, &end);
-	CHECK(how == PORT_POWER && end == 'S' && light == 1, "empty while frozen: woken, saved, power off (%d %c)", how, end);
+	CHECK(how == PORT_BATTERY && end == 'S' && light == 1, "empty while frozen: woken, saved, power off (%d %c)", how, end);
 	how = run("100", 5, 12, 0, 0, &end);
-	CHECK(how == PORT_POWER && end == 'S' && asked == 1, "low, gone on with, then empty (%d %c %d)", how, end, asked);
+	CHECK(how == PORT_BATTERY && end == 'S' && asked == 1, "low, gone on with, then empty (%d %c %d)", how, end, asked);
 	unlink(out);
 	if (!fails) printf("ok: a port is warned of a low battery once, and ended cleanly at empty\n");
 	return fails != 0;

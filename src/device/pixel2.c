@@ -484,6 +484,24 @@ void device_child_poll(in_state *st)
 	poll_fd(fd_keys, st);
 }
 
+/* ChaOS: whether any button is down now, asked of the kernel: for a panel that
+ * opens by itself, over whatever was being pressed */
+bool device_child_held(void)
+{
+#ifdef __linux__
+	int fds[2] = { fd_pad, fd_keys }, i;
+	size_t k;
+
+	for (i = 0; i < 2; i++) {
+		unsigned char b[KEY_MAX / 8 + 1] = { 0 };
+
+		if (fds[i] < 0 || ioctl(fds[i], EVIOCGKEY(sizeof b), b) < 0) continue;
+		for (k = 0; k < sizeof b; k++) if (b[k]) return true;
+	}
+#endif
+	return false;
+}
+
 /* ChaOS: the pad and keys to the launcher alone, or back: while it asks
  * something over a frozen port, so the answer isn't also a press the port
  * finds waiting when it goes on */
