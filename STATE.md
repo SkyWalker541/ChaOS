@@ -19,7 +19,8 @@ chaos-diatom and chaos-installer on `wip/bugs-first`, not on their `main`).
 
 1. **Battery, and the RomM fix** (under way, `wip/battery-2.8.10`). Both sets
    of bug fixes are written there (a686f2a RomM, 2fee22c battery), `make check`
-   passes, a separate review is under way; nothing tried on a Brick or a real
+   passes; **the separate review was stopped before it reported and is still
+   needed** (CLAUDE.md, step 5) before a draft; nothing tried on a Brick or a real
    RomM. Next: the maintainer's charge and drain tests (`ChaOS Battery Test.sh`),
    then the corrected percentage and the charge limit ("Battery" below).
 2. **Drafts for both: Public 2.8.10 and 2.8.12-test** (the maintainer,
