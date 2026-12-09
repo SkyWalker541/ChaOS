@@ -1008,29 +1008,20 @@ float plat_stick_axis(const plat_stick_cal *c, const int raw[4]) { (void)c; (voi
 /* A level written to /tmp/tortos_fake_batt stands in for the gauge, off the
  * charger, for testing the low and empty battery: written from a shell, so it
  * can change while a game runs, and gone at power-off. */
-bool plat_battery(int *pct, bool *charging)
+bool plat_battery(int *pct, power_state *pw)
 {
 	int fake = read_int("/tmp/tortos_fake_batt");
-	char st[32] = { 0 };
-	FILE *s;
 	int v;
 
 	if (fake >= 0) {
 		if (pct) *pct = fake;
-		if (charging) *charging = false;
+		if (pw) *pw = POWER_BATTERY;
 		return true;
 	}
 	if ((v = read_int("/sys/class/power_supply/battery/capacity")) < 0) return false;
 	if (pct) *pct = v;
-	if (charging) {
-		*charging = false;
-		if ((s = fopen("/sys/class/power_supply/battery/status", "r"))) {
-			if (fgets(st, sizeof st, s) &&
-			    (strncmp(st, "Charging", 8) == 0 || strncmp(st, "Full", 4) == 0))
-				*charging = true;
-			fclose(s);
-		}
-	}
+	/* by the battery's status alone, as it always was here */
+	if (pw) *pw = power_read("/sys/class/power_supply/battery", NULL, NULL);
 	return true;
 }
 

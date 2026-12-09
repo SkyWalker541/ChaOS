@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* check-portbatt: the battery while a port runs (plat_run_port, src/platform.c,
+ * as it is), on a real child: a shell script that saves when it is asked to end.
+ *
+ * What broke: nothing asked about the battery while a port or PICO-8 ran, so
+ * it got no warning and no clean end, and the power chip cut it off
+ * (found 2026-12-08). */
+#include "../src/device.h"
+#include "../src/platform.h"
+
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int fails, asked, answer, polls, low_at, empty_at, press_at, light = -1;
+static char out[] = "/tmp/portbattXXXXXX";
+
+#define CHECK(cond, ...) do { \
+	if (!(cond)) { fprintf(stderr, "FAIL: " __VA_ARGS__); fputc('\n', stderr); fails++; } \
+} while (0)
+
+/* the device: no buttons, one press of power at `press_at` */
+bool device_power_pressed(void) { return false; }
+bool device_power_event(bool *down) { if (down) *down = false; return down && press_at && polls == press_at; }
+void device_child_poll(in_state *st) { (void)st; }
+void device_child_grab(bool on) { (void)on; }
+void plat_backlight(bool on) { light = on; }
+void plat_volume_nudge(int d) { (void)d; }
+void plat_brightness_nudge(int d) { (void)d; }
+
+static int battery(void)
+{
+	polls++;
+	return empty_at && polls >= empty_at ? PORT_BATT_EMPTY : low_at && polls >= low_at ? PORT_BATT_LOW : PORT_BATT_OK;
+}
+
+static int on_power(void *ctx) { (void)ctx; asked++; return answer; }
+
+/* One port, lasting `secs` if let be; what it wrote on the way out in *end:
+ * 'D' done by itself, 'S' it was asked to end and saved, 0 neither */
+static int run(const char *secs, int low, int empty, int press, int ans, char *end)
+{
+	char script[300];
+	char *argv[] = { "/bin/sh", "-c", script, NULL };
+	const char *env[] = { NULL };
+	int how = -1;
+	FILE *f;
+
+	low_at = low; empty_at = empty; press_at = press; answer = ans;
+	asked = polls = 0; light = -1;
+	unlink(out);
+	snprintf(script, sizeof script, "trap 'echo S > %s; exit 0' TERM; i=0; while [ $i -lt %s ]; do sleep 0.1; i=$((i+1)); done; echo D > %s",
+	         out, secs, out);
+	plat_run_port(argv, env, NULL, &how, on_power, NULL);
+	*end = 0;
+	if ((f = fopen(out, "r"))) { *end = (char)fgetc(f); fclose(f); }
+	return how;
+}
+
+int main(void)
+{
+	char end;
+	int how;
+
+	close(mkstemp(out));
+	plat_port_battery_hook = battery;
+	how = run("8", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && asked == 0, "a good battery changes nothing (%d %c %d)", how, end, asked);
+	how = run("100", 0, 8, 0, 0, &end);
+	CHECK(how == PORT_POWER && end == 'S' && asked == 0, "empty: asked to end, it saves, then power off (%d %c %d)", how, end, asked);
+	how = run("15", 4, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && asked == 1, "low: asked once, then it goes on (%d %c %d)", how, end, asked);
+	how = run("15", 4, 0, 0, -1, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && asked == 1 && light != 0,
+	      "low with no panel to ask in: it goes on, its screen on (%d %c %d, light %d)", how, end, asked, light);
+	how = run("100", 4, 0, 0, 1, &end);
+	CHECK(how == PORT_POWER && end == 'S', "low, Power Off (%d %c)", how, end);
+	how = run("100", 4, 0, 0, 2, &end);
+	CHECK(how == PORT_QUIT && end == 'S', "low, Close Port (%d %c)", how, end);
+	/* frozen with its screen off (power pressed, no panel), then empty */
+	how = run("100", 0, 14, 5, -1, &end);
+	CHECK(how == PORT_POWER && end == 'S' && light == 1, "empty while frozen: woken, saved, power off (%d %c)", how, end);
+	how = run("100", 5, 12, 0, 0, &end);
+	CHECK(how == PORT_POWER && end == 'S' && asked == 1, "low, gone on with, then empty (%d %c %d)", how, end, asked);
+	unlink(out);
+	if (!fails) printf("ok: a port is warned of a low battery once, and ended cleanly at empty\n");
+	return fails != 0;
+}

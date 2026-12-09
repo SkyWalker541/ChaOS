@@ -147,7 +147,7 @@ than any one console:
 | **Update Available Dot** (System Settings) | `On` or `Off` - a dot beside **Updates** while a newer ChaOS is waiting |
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
-| **Auto Off** (System Settings) | how long without a button before the device powers itself down |
+| **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
 | **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, and Shelves |
 | **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
 | **UI Theme** | `Plain Jane`, `Fancy Pants`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
@@ -829,6 +829,13 @@ drawn by SDL's software renderer into the framebuffer page on show
 port. Where that can't be drawn, the screen goes off instead, the next press
 resumes, and power held three seconds powers off. A port that stops on a
 library the Brick hasn't got says which.
+
+The battery is watched while a port or PICO-8 runs, as it is in a game. Where
+the dot would blink over a game, the port is frozen once and the same panel,
+**Battery Almost Empty**, asks (with **Blinking Dot in Games** off it doesn't);
+where a game would be saved and the Brick turned off, the port is asked to end
+(SIGTERM, three seconds) and the Brick turns off. A port keeps its own saves:
+what it hasn't saved by then is lost.
 
 PortMaster's own files say what device a port is on and how to run it.
 **MENU > Get PortMaster** downloads them into `Roms/Ports/PortMaster/`, and

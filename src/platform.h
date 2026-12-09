@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <time.h>
 
+#include "power.h"
+
 /* Everything that knows which device it is running on sits behind this file:
  * the display, the buttons, the panel backlight, the codec, the battery, and
  * the pipe to the resident emulator. The rest of TortOS talks to this file and
@@ -123,6 +125,14 @@ int  plat_run_port(char *const argv[], const char *const envkv[], const char *wo
  * set - the port's sound on a Bluetooth headset, whose volume the codec's
  * level doesn't reach (main.c port_launch) */
 extern void (*plat_port_volume_hook)(void);
+/* ChaOS: the battery while a port or PICO-8 runs, asked in the wait loop and
+ * answered from a reading at most every five seconds, as for a game. Nothing
+ * asked until 2.8.12-test: the power chip cut a port off in the middle of
+ * whatever it was writing. PORT_BATT_LOW freezes the port and asks `on_power`,
+ * once a port (where it can't ask, the port goes on); PORT_BATT_EMPTY ends it
+ * as Power Off does, *how PORT_POWER. */
+enum { PORT_BATT_OK, PORT_BATT_LOW, PORT_BATT_EMPTY };
+extern int (*plat_port_battery_hook)(void);
 /* Say that something equivalent to a power press has happened, for the paths
  * the evdev watchdog cannot see: a screen the launcher is drawing over a
  * paused game, where plat_resident_wait is not running and so nothing is
@@ -426,7 +436,9 @@ void plat_draw_osd(SDL_Renderer *r);
  * stay on screen until the next unrelated redraw. */
 Uint32 plat_osd_until(void);
 
-bool plat_battery(int *pct, bool *charging);
+/* The battery's percent, and where the power comes from (power.h); false, and
+ * both left alone, if the gauge can't be read. */
+bool plat_battery(int *pct, power_state *pw);
 
 /* The battery's voltage in mV, false if it can't be read. A voltage written
  * to /tmp/tortos_fake_batt_mv stands in for it, as /tmp/tortos_fake_batt does

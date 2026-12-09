@@ -385,6 +385,7 @@ bool plat_port_usage(long *maxrss_kb, int *cpu_pct, unsigned *secs)
 }
 
 void (*plat_port_volume_hook)(void);
+int (*plat_port_battery_hook)(void);
 
 int plat_run_port(char *const argv[], const char *const envkv[], const char *workdir,
                   int *how, int (*on_power)(void *ctx), void *ctx)
@@ -421,7 +422,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 	{
 		in_state in;
 		Uint32 power_since = 0;
-		bool paused = false, power_down = false;
+		bool paused = false, power_down = false, warned = false;
 
 		memset(&in, 0, sizeof in);
 		device_power_pressed();
@@ -429,11 +430,23 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 		for (;;) {
 			pid_t r = wait4(pid, &status, WNOHANG, &g_port_ru);
 			bool press;
+			int batt;
 
 			if (r == pid) break;
 			if (r < 0) return -1;
 			usleep(50 * 1000);
 			device_child_poll(&in);
+			/* Before anything else, frozen with its screen off too: the
+			 * battery runs down all the same */
+			batt = plat_port_battery_hook ? plat_port_battery_hook() : PORT_BATT_OK;
+			if (batt == PORT_BATT_EMPTY) {
+				fprintf(stderr, "battery: empty, ending the port and powering off\n");
+				*how = PORT_POWER;
+				kill(-pid, SIGCONT);
+				plat_backlight(true);
+				port_group_end(pid, &status);
+				break;
+			}
 			/* ChaOS: power never ends a port outright - a port keeps its
 			 * own saves, and a slip of the thumb would lose everything
 			 * since the last one. A press freezes the whole port where it
@@ -461,11 +474,13 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				memset(&in, 0, sizeof in);
 				continue;
 			}
-			if (press) {
+			if (press || (batt == PORT_BATT_LOW && !warned && !paused)) {
 				int said;
 
+				warned = warned || batt == PORT_BATT_LOW;
 				kill(-pid, SIGSTOP);
 				said = on_power ? on_power(ctx) : -1;
+				if (!press && said < 0) said = 0;   /* nobody pressed: it goes on */
 				device_power_event(&power_down);    /* the presses that answered it */
 				power_since = 0;
 				memset(&in, 0, sizeof in);

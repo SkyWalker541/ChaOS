@@ -1701,43 +1701,35 @@ bool plat_battery_lights(void) { return false; }
 
 /* A level written to /tmp/tortos_fake_batt stands in for the gauge, off the
  * charger, for testing the low and empty battery: written from a shell, so it
- * can change while a game runs, and gone at power-off. */
-bool plat_battery(int *pct, bool *charging)
+ * can change while a game runs, and gone at power-off. "8 plugged" is plugged
+ * in and not charging. */
+bool plat_battery(int *pct, power_state *pw)
 {
-	FILE *fake = fopen("/tmp/tortos_fake_batt", "r");
-	if (fake) {
-		int v = -1;
-		if (fscanf(fake, "%d", &v) != 1) v = -1;
-		fclose(fake);
+	FILE *f = fopen("/tmp/tortos_fake_batt", "r");
+	int v = -1;
+
+	if (f) {
+		char w[16] = "";
+
+		if (fscanf(f, "%d %15s", &v, w) < 1) v = -1;
+		fclose(f);
 		if (v >= 0) {
 			if (pct) *pct = v;
-			if (charging) *charging = false;
+			if (pw) *pw = strcmp(w, "plugged") ? POWER_BATTERY : POWER_PLUGGED;
 			return true;
 		}
 	}
 #ifdef __linux__
-	FILE *f = fopen("/sys/class/power_supply/axp2202-battery/capacity", "r");
-	if (!f) return false;
-	int v = -1;
+#define AXP "/sys/class/power_supply/axp2202-"
+	if (!(f = fopen(AXP "battery/capacity", "r"))) return false;
 	if (fscanf(f, "%d", &v) != 1) v = -1;
 	fclose(f);
 	if (v < 0) return false;
 	if (pct) *pct = v;
-	if (charging) {
-		*charging = false;
-		FILE *s = fopen("/sys/class/power_supply/axp2202-battery/status", "r");
-		if (s) {
-			char st[32] = { 0 };
-			if (fgets(st, sizeof st, s) &&
-			    (strncmp(st, "Charging", 8) == 0 || strncmp(st, "Full", 4) == 0))
-				*charging = true;
-			fclose(s);
-		}
-	}
+	if (pw) *pw = power_read(AXP "battery", AXP "usb", "/sys/class/extcon");
+#undef AXP
 	return true;
 #else
-	(void)pct;
-	(void)charging;
 	return false;
 #endif
 }

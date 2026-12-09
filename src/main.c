@@ -4048,23 +4048,23 @@ static void draw_chaos_mark(SDL_Renderer *r, float out, Uint8 alpha, float k,
  * battery_empty anyway (battlog.h), so nothing slows the boot. */
 static battlog_boot g_batt_boot;
 
-static void battery_log_with(const char *when, int pct, bool charging)
+static void battery_log_with(const char *when, int pct, power_state pw)
 {
 	char line[96];
 	int mv = -1;
 
 	if (!plat_battery_mv(&mv)) mv = -1;
-	battlog_format(line, sizeof line, when, pct, mv, charging);
+	battlog_format(line, sizeof line, when, pct, mv, pw);
 	fputs(line, stderr);
 }
 
 static void battery_log(const char *when)
 {
 	int pct = -1;
-	bool charging = false;
+	power_state pw = POWER_BATTERY;
 
-	if (!plat_battery(&pct, &charging)) pct = -1;
-	battery_log_with(when, pct, charging);
+	if (!plat_battery(&pct, &pw)) pct = -1;
+	battery_log_with(when, pct, pw);
 }
 
 /* At boot: written now if the gauge has a percent, else at battery_empty's
@@ -4072,11 +4072,11 @@ static void battery_log(const char *when)
 static void battery_log_boot(void)
 {
 	int pct = -1;
-	bool charging = false;
-	bool known = plat_battery(&pct, &charging) && pct >= 0;
+	power_state pw = POWER_BATTERY;
+	bool known = plat_battery(&pct, &pw) && pct >= 0;
 
 	if (battlog_boot_start(&g_batt_boot, plat_now_ms(), known))
-		battery_log_with("at boot", pct, charging);
+		battery_log_with("at boot", pct, pw);
 }
 
 /* Whether a reading off the charger is at or below a point: by voltage where
@@ -4098,8 +4098,9 @@ static int battery_level(void)
 	Uint32 now = SDL_GetTicks();
 	if (next_check == 0 || now >= next_check) {
 		next_check = now + 5000;
-		int pct, mv;
-		bool charging;
+		int pct = -1, mv;
+		power_state pw = POWER_BATTERY;
+		bool known = plat_battery(&pct, &pw);
 		int was = level, point = plat_battery_critical_mv();
 
 		level = 0;
@@ -4108,7 +4109,8 @@ static int battery_level(void)
 		/* ChaOS: a percentage chosen in Battery Warnings goes by the
 		 * percentage, Auto by the device's own reading */
 		if (g_bw_crit > 0) point = 0;
-		if (plat_battery(&pct, &charging) && !charging) {
+		/* not charging, the cable in or not: a weak source runs down too */
+		if (known && !power_charging(pw)) {
 			if ((was == 2 && point > 0) ||
 			    battery_at_or_below(pct, g_bw_crit > 0 ? g_bw_crit : BATT_CRITICAL_PCT, point, &mv))
 				level = 2;
@@ -4119,13 +4121,15 @@ static int battery_level(void)
 		 * battery gone or back */
 		{
 			static int last_tenth = -1;
-			int tenth = plat_battery(&pct, &charging) ? pct / 10 : -1;
+			int tenth = known ? pct / 10 : -1;
+			const char *sp = power_in(pw) ? " " : "";
 
-			if (level != was)
-				fprintf(stderr, "battery: %d%%%s, %s\n", pct, charging ? " charging" : "",
+			if (!known) { if (level != was) fprintf(stderr, "battery: not readable, no warning\n"); }
+			else if (level != was)
+				fprintf(stderr, "battery: %d%%%s%s, %s\n", pct, sp, power_word(pw),
 				        level == 2 ? "blinking warning" : level == 1 ? "low warning" : "no warning");
 			else if (tenth >= 0 && tenth != last_tenth)
-				fprintf(stderr, "battery: %d%%%s\n", pct, charging ? " charging" : "");
+				fprintf(stderr, "battery: %d%%%s%s\n", pct, sp, power_word(pw));
 			last_tenth = tenth;
 		}
 	}
@@ -4144,6 +4148,16 @@ static int battery_game_level(void)
 	return l;
 }
 
+/* Power enough to write an update at any level: charging, or the cable in with
+ * the battery not at its last minutes, which a weak source can leave it at */
+static bool update_powered(power_state pw)
+{
+	int mv, point = plat_battery_critical_mv();
+
+	if (power_charging(pw)) return true;
+	return power_in(pw) && !(point > 0 && plat_battery_mv(&mv) && mv <= point);
+}
+
 /* Too low to go on, cached as battery_level is. Asked by every screen through
  * idle_due, and by the game's wait loop (plat_resident_on_battery_empty), so
  * an empty battery ends things the way the power button does: a game saves
@@ -4158,18 +4172,19 @@ static bool battery_empty(void)
 
 	if (!primed || now - last >= 5000) {
 		int  pct = -1, mv = 0;
-		bool charging = false;
+		power_state pw = POWER_BATTERY;
 		bool readable;
 
 		primed = true;
 		last = now;
-		readable = plat_battery(&pct, &charging);
+		readable = plat_battery(&pct, &pw);
 		/* ChaOS: the audit's boot line, if the gauge had no percent at boot
 		 * (battlog.h). Here because every screen's loop and the game's wait
 		 * loop ask this every five seconds, drawn or not. */
 		if (battlog_boot_poll(&g_batt_boot, now, readable && pct >= 0))
-			battery_log_with("at boot", readable ? pct : -1, readable && charging);
-		if (readable && !charging &&
+			battery_log_with("at boot", readable ? pct : -1, pw);
+		/* not charging, the cable in or not, as battery_level */
+		if (readable && !power_charging(pw) &&
 		    battery_at_or_below(pct, g_bw_off > 0 ? g_bw_off : BATT_EMPTY_PCT,
 		                        g_bw_off > 0 ? 0 : plat_battery_empty_mv(), &mv))
 			seen++;
@@ -4183,7 +4198,7 @@ static bool battery_empty(void)
 	return seen >= 2;
 }
 
-/* On the charger, cached. Both halves of Auto Off ask this - the shelf every
+/* Plugged in, charging or not, cached. Both halves of Auto Off ask this - the shelf every
  * frame, the in-game tick ten times a second - and every call is two sysfs
  * files opened, read and closed. Two seconds is well inside the shortest
  * timeout anyone can set, so the lag is not observable. Same trick and the
@@ -4194,7 +4209,7 @@ static bool battery_empty(void)
 static bool on_charger(void)
 {
 	static unsigned last;
-	static bool     charging, primed;
+	static bool     in, primed;
 	unsigned now = plat_now_ms();
 
 	/* Elapsed, not a deadline compare: unsigned subtraction is right across
@@ -4202,10 +4217,14 @@ static bool on_charger(void)
 	if (!primed || now - last >= 2000) {
 		primed = true;
 		last = now;
-		charging = false;
-		plat_battery(NULL, &charging);
+		{
+			power_state pw = POWER_BATTERY;
+
+			plat_battery(NULL, &pw);
+			in = power_in(pw);
+		}
 	}
-	return charging;
+	return in;
 }
 
 /* Has the player been away long enough to power the device off?
@@ -4269,11 +4288,11 @@ static bool battery_state(int *pct, bool *charging)
 
 	if (next_check == 0 || now >= next_check) {
 		int p = -1;
-		bool c = false;
+		power_state pw = POWER_BATTERY;
 
 		next_check = now + 5000;
-		got_pct = plat_battery(&p, &c) ? p : -1;
-		got_chg = c;
+		got_pct = plat_battery(&p, &pw) ? p : -1;
+		got_chg = power_charging(pw);
 	}
 	*pct = got_pct;
 	*charging = got_chg;
@@ -8535,13 +8554,14 @@ static void xfer_screen_over(app *a, bool over_cable)
 			if (got <= 0) {
 				uint8_t digest[32];
 				char hex[65], why[64];
-				bool charging = false, readable;
+				bool readable;
+				power_state pw = POWER_BATTERY;
 				int pct = 0;
 
 				close(wu_fd);
 				wu_fd = -1;
 				sha256_finish(&wu_h, digest, hex);
-				readable = plat_battery(&pct, &charging);
+				readable = plat_battery(&pct, &pw);
 				g_wu = WU_NONE;
 				if (got < 0 || wu_hashed != g_wu_offer.size || strcmp(hex, g_wu_offer.sha256)) {
 					fprintf(stderr, "update: what the page sent doesn't match: %lld bytes, %s\n",
@@ -8549,7 +8569,7 @@ static void xfer_screen_over(app *a, bool over_cable)
 					unlink(wu_path);
 					hare_update_state("refused", "it didn't match GitHub's SHA-256");
 					snprintf(wu_now, sizeof wu_now, "update didn't match");
-				} else if (!update_battery_ok(readable, charging, pct)) {
+				} else if (!update_battery_ok(readable, update_powered(pw), pct)) {
 					snprintf(why, sizeof why, "Plug in or charge above %d%%",
 					         UPDATE_BATTERY_MIN_PCT);
 					hare_update_state("refused", why);
@@ -10912,9 +10932,9 @@ typedef struct {
 static bool upd_battery_ok(char *why, size_t n)
 {
 	int pct = 100;
-	bool charging = false;
+	power_state pw = POWER_BATTERY;
 
-	if (!plat_battery(&pct, &charging) || charging || pct >= UPD_MIN_BATTERY) return true;
+	if (!plat_battery(&pct, &pw) || update_powered(pw) || pct >= UPD_MIN_BATTERY) return true;
 	snprintf(why, n, "charge to %d%%", UPD_MIN_BATTERY);
 	return false;
 }
@@ -11229,7 +11249,8 @@ static const char *up_blocked(bool net, char *buf, size_t n)
 {
 	char path[CFG_STR * 3];
 	struct statvfs vf;
-	bool charging = false, readable;
+	bool readable;
+	power_state pw = POWER_BATTERY;
 	int pct = 0;
 
 	/* ChaOS: a Brick Pro takes no release without Pro Detect (update.h): the
@@ -11241,8 +11262,8 @@ static const char *up_blocked(bool net, char *buf, size_t n)
 		if (upd_not_for_this_device(g_up_rel.version, base)) return "Can't start a Brick Pro";
 	}
 	if (!net) return "Needs Wi-Fi";
-	readable = plat_battery(&pct, &charging);
-	if (!update_battery_ok(readable, charging, pct)) {
+	readable = plat_battery(&pct, &pw);
+	if (!update_battery_ok(readable, update_powered(pw), pct)) {
 		snprintf(buf, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
 		return buf;
 	}
@@ -11305,12 +11326,13 @@ static void up_handoff(app *a, const char *heading, char *note, size_t n)
 		MENU_NOTE("Don't turn the device off"),
 	};
 	char path[CFG_STR * 3];
-	bool charging = false, readable;
+	bool readable;
+	power_state pw = POWER_BATTERY;
 	int pct = 0;
 	unsigned t0;
 
-	readable = plat_battery(&pct, &charging);
-	if (!update_battery_ok(readable, charging, pct)) {
+	readable = plat_battery(&pct, &pw);
+	if (!update_battery_ok(readable, update_powered(pw), pct)) {
 		snprintf(note, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
 		return;
 	}
@@ -12143,7 +12165,7 @@ static void about_screen(app *a)
 	menu_row rows[9];
 	char ssid[WIFI_SSID_MAX], ip[64];
 	int pct = 0, sel = 6;   /* ChaOS: the two rows that open, by id below */
-	bool charging = false;
+	power_state pw = POWER_BATTERY;
 	unsigned secs;
 	bool done = false;
 
@@ -12178,9 +12200,8 @@ static void about_screen(app *a)
 				snprintf(addr, sizeof addr, "no address yet");
 			else
 				snprintf(addr, sizeof addr, "not connected");
-			if (plat_battery(&pct, &charging))
-				snprintf(batt, sizeof batt, "%d%%%s", pct,
-				         charging ? " charging" : "");
+			if (plat_battery(&pct, &pw))
+				snprintf(batt, sizeof batt, "%d%%%s%s", pct, power_in(pw) ? " " : "", power_word(pw));
 			else
 				snprintf(batt, sizeof batt, "unknown");
 		}
@@ -17834,6 +17855,8 @@ static void port_libs_before(app *a, const char *script, const char *romfile,
  * its renderer go - so the panel is drawn by SDL's software renderer into a
  * picture of the frozen frame and written straight to the framebuffer page
  * on show, then the frame put back as it was before the port goes on. */
+static bool g_port_low;   /* the panel says the battery is nearly empty */
+
 static const menu_row *port_power_rows(int *n)
 {
 	static menu_row rows[3];
@@ -17841,13 +17864,24 @@ static const menu_row *port_power_rows(int *n)
 	/* in the order plat_run_port reads the answer: 0 go on, 1 power off,
 	 * 2 out to ChaOS - drawn Resume, Close Port, Power Off */
 	rows[0] = (menu_row){ "Resume", NULL, true };
-	rows[0].hint = "Back to the game, just as it was";
+	rows[0].hint = g_port_low ? "Go back and save: a few minutes are left" : "Back to the game, just as it was";
 	rows[1] = (menu_row){ "Close Port", NULL, true };
 	rows[1].hint = "Back to ChaOS. What the port hasn't saved is lost";
 	rows[2] = (menu_row){ "Power Off", NULL, true };
 	rows[2].hint = "Turn the Brick off. What the port hasn't saved is lost";
 	*n = 3;
 	return rows;
+}
+
+/* The battery for plat_run_port, on the points games have: the blinking dot's,
+ * which can't be drawn over a port, asks in the panel below once, if Blinking
+ * Dot in Games is on; at empty the port ends and the Brick powers off */
+
+static int port_battery(void)
+{
+	if (battery_empty()) return PORT_BATT_EMPTY;
+	g_port_low = battery_game_level() == 2;
+	return g_port_low ? PORT_BATT_LOW : PORT_BATT_OK;
 }
 
 /* One frame of it, over whatever a->r holds: the device's and --port-power's */
@@ -17859,7 +17893,7 @@ static void port_power_draw(app *a, int sel)
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 150);
 	SDL_RenderFillRect(a->r, NULL);
-	menu_draw(a, "Power", rows, n, sel, 0, MENU_ACCENT);
+	menu_draw(a, g_port_low ? "Battery Almost Empty" : "Power", rows, n, sel, 0, MENU_ACCENT);
 }
 
 static int port_power_prompt(void *ctx)
@@ -17937,6 +17971,8 @@ static int port_power_prompt(void *ctx)
 		}
 		usleep(16 * 1000);
 		plat_child_input(&in);
+		/* left open, the battery runs down all the same */
+		if (battery_empty()) { said = 1; break; }
 		if (plat_power_event(&down)) { said = 0; break; }   /* again: back to it */
 		if (in_repeat(&in, IN_DOWN)) sel = (sel + 1) % 3;
 		if (in_repeat(&in, IN_UP)) sel = (sel + 2) % 3;
@@ -28655,6 +28691,7 @@ int main(int argc, char *argv[])
 			shot_chtpick_game = argv[++i];
 		}
 		else if (!strcmp(argv[i], "--port-power") && i + 1 < argc) shot_port_power = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--port-low")) g_port_low = true;   /* with it: the battery's panel */
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
 		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
 		/* ChaOS: Hardware Test, --btntest SEEN (that many ticked), --scrtest PATTERN */
@@ -29234,6 +29271,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_state(on_state);
 		plat_resident_on_tick(on_game_tick);
 		plat_resident_on_battery_empty(battery_empty);
+		plat_port_battery_hook = port_battery;
 
 		/* Without this every HTTPS request fails verification, because the
 		 * device has no trust store of its own - res/ssl/README.md. */
@@ -29556,9 +29594,9 @@ int main(int argc, char *argv[])
 	 * cleanly a few seconds later if the battery really is empty. */
 	if (a.resume_menu && a.running) {
 		int  pct, mv;
-		bool charging;
+		power_state pw;
 
-		if (plat_battery(&pct, &charging) && !charging &&
+		if (plat_battery(&pct, &pw) && !power_charging(pw) &&
 		    battery_at_or_below(pct, g_bw_off > 0 ? g_bw_off : BATT_EMPTY_PCT,
 		                        g_bw_off > 0 ? 0 : plat_battery_empty_mv(), &mv)) {
 			if (mv > 0)

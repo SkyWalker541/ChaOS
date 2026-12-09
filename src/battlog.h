@@ -2,6 +2,8 @@
 #ifndef CHAOS_BATTLOG_H
 #define CHAOS_BATTLOG_H
 
+#include "power.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -10,7 +12,7 @@
  *   battery: at boot, 63%, 3812 mV
  *   battery: at power off, 55%, 3790 mV, charging
  *
- * Only the percent, the mV and whether it is on the charger: no names, no IDs.
+ * Only the percent, the mV and whether it is charging or plugged in: no names, no IDs.
  *
  * The boot line used to be written the moment the launcher started, about
  * half a second before the gauge has a percent: three boots of four said
@@ -42,6 +44,6 @@ bool battlog_boot_poll(battlog_boot *b, unsigned now_ms, bool pct_known);
 
 /* The line, newline included: pct < 0 is "?%", mv <= 0 is "? mV". */
 void battlog_format(char *out, size_t n, const char *when, int pct, int mv,
-                    bool charging);
+                    power_state pw);
 
 #endif
