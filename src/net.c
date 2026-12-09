@@ -323,10 +323,24 @@ static bool write_req_config(const char *path, const net_req *r, const char *bod
 		fprintf(f, "data-binary = "); cfg_quote(f, d); fputc('\n', f);
 	}
 	if (r->form_name && r->form_file) {
-		char d[700];
+		/* ChaOS: a comma or semicolon ends a file's name for curl's form, so
+		 * "Zelda, The.srm" wasn't found and never went up (until 2.8.10-test):
+		 * such a path in quotes of its own, inside the config's */
+		bool q = strpbrk(r->form_file, ",;\"\\") != NULL;
+		size_t o, cap = strlen(r->form_name) + 2 * strlen(r->form_file) + 8;
+		char *d = malloc(cap);
+		const char *c;
 
-		snprintf(d, sizeof d, "%s=@%s", r->form_name, r->form_file);
+		if (!d) { fclose(f); return false; }
+		o = (size_t)snprintf(d, cap, "%s=@%s", r->form_name, q ? "\"" : "");
+		for (c = r->form_file; *c; c++) {
+			if (q && (*c == '"' || *c == '\\')) d[o++] = '\\';
+			d[o++] = *c;
+		}
+		if (q) d[o++] = '"';
+		d[o] = '\0';
 		fprintf(f, "form = "); cfg_quote(f, d); fputc('\n', f);
+		free(d);
 	}
 	fprintf(f, "url = "); cfg_quote(f, r->url); fputc('\n', f);
 	fclose(f);

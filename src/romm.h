@@ -212,7 +212,8 @@ bool romm_sync_complete(const romm_conn *c, int session, int done, int failed);
 
 /* ---- save states (ChaOS 2.7.3) ------------------------------------------ */
 
-/* A game's states on the server, up to `max`; -1 on failure */
+/* A game's states on the server, up to `max`; -1 on failure, an answer cut
+ * short or more than `max` */
 int  romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn);
 /* Up as a new state (id 0) or over the server's state `id` */
 /* `now`, if given: its id and time on the server from the answer itself, 0

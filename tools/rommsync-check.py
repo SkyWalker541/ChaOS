@@ -124,7 +124,7 @@ def main():
     ck(server_state().get(STATE) == 'MY-STATE' and kept('/States') == ['SERVER-STATE'], 'a fetch that fails once is tried again')
 
     # a save coming down
-    stage(save=('MY-SAVE', now - 9000))
+    stage(save=('MY-SAVE', now - 9000), save_when=NEW)
     sync()
     ck(read(sv) == 'SERVER-SAVE' and kept() == ['MY-SAVE'], 'a save replaced is kept: %r' % kept())
     ck(post('/__state', {})['downloaded'] == [41], 'and RomM told it is here')
@@ -136,15 +136,23 @@ def main():
     sync()
     ck(kept() == [], 'the same save makes no backup')
 
+    # RomM plans down a save older than the one here: it stays
+    stage(save=('MY-SAVE', now), save_when=OLD, save_more={'slot': 'autosave'}, plan=DOWN)
+    sync()
+    ck(read(sv) == 'MY-SAVE' and post('/__state', {})['downloaded'] == [], "an older save from RomM doesn't replace a newer one: %r" % read(sv))
+    stage(save=('MY-SAVE', now - 9000), save_when=NEW, fail={'/api/saves': 'cut'})
+    sync()
+    ck(read(sv) == 'MY-SAVE', 'nor one whose date could not be had')
+
     # no place for a backup: a file where the folder goes
-    stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), server=('SERVER-STATE', NEW))
+    stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), server=('SERVER-STATE', NEW), save_when=NEW)
     put(BAK, 'in the way')
     sync()
     ck(read(sv) == 'MY-SAVE' and read(st) == 'MY-STATE', 'no backup, nothing replaced: %r %r' % (read(sv), read(st)))
     ck(post('/__state', {})['downloaded'] == [], "and RomM isn't told the save is here")
 
     # an empty answer is no save
-    stage(save=('MY-SAVE', now - 9000), server_save='')
+    stage(save=('MY-SAVE', now - 9000), server_save='', save_when=NEW)
     sync()
     ck(read(sv) == 'MY-SAVE' and kept() == [], 'an empty save from the server replaces nothing')
 
@@ -218,9 +226,24 @@ def main():
     sync()
     ck(kept() == [], 'a slot is left alone')
 
+    # more states on RomM than were once looked at: this one's still found
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    many = {i: {'rom_id': 2, 'file_name': 'Other %d.state' % i, 'content': 'X', 'updated_at': OLD} for i in range(100, 200)}
+    many[300] = {'rom_id': 2, 'file_name': STATE, 'content': 'SERVER-STATE', 'updated_at': NEW}
+    post('/__set', {'states': many, 'plan': []})
+    sync()
+    ck(read(st) == 'SERVER-STATE' and server_state()[STATE] == 'SERVER-STATE', 'the 101st state is compared too: %r' % read(st))
+
+    # a comma, and the other things curl's form would trip on
+    for name in ('Zelda, The (USA)', 'A; B', 'Q"uo\\te, d'):
+        stage(save=('MY-SAVE', now), state=('MY-STATE', now), plan=up, name=name,
+              save_more={'file_name': name + '.srm'})
+        out = sync()
+        ck('sync sent 2, got 0, 0 failed' in out, '%s: its save and state go up: %s' % (name, out[out.find('romm: sync sent'):][:50]))
+
     # names so long that the date, or the download's own ending, won't fit
     for name in ('L' * 244, 'テ' * 81):
-        stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), server=('SERVER-STATE', NEW), name=name)
+        stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), server=('SERVER-STATE', NEW), name=name, save_when=NEW)
         sync()
         ck(read(SAVES + '/%s.srm' % name) == 'SERVER-SAVE' and kept() == ['MY-SAVE'], 'a %d-byte name, its save' % len(name.encode()))
         ck(read(STATES + '/%s.gb.1.state' % name) == 'SERVER-STATE' and kept('/States') == ['MY-STATE'], 'and its state')

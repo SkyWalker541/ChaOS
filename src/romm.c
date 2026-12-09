@@ -1059,7 +1059,6 @@ bool romm_sync_complete(const romm_conn *c, int session, int done, int failed)
 static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
 	char path[64], *buf = reply_buf(), when[48], slot[64];
-	bool saves = !strcmp(kind, "saves");
 	int http = 0, k = 0;
 	long got;
 	jsv root, it = { 0 }, e;
@@ -1073,7 +1072,8 @@ static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state 
 	while (js_next(root, &it, &e)) {
 		romm_state *st = &out[k];
 
-		if (k == max) { if (saves) k = -1; break; }
+		/* the rest unseen would be taken for not there, and written over */
+		if (k == max) { say(why, wn, "Too many on RomM to compare"); k = -1; break; }
 
 		memset(st, 0, sizeof *st);
 		st->id = (int)jint(e, "id");

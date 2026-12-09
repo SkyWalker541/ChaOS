@@ -21573,6 +21573,31 @@ static bool romm_kept(rbk_result r, bool *full)
 	return false;
 }
 
+/* As many of one game's saves or states as are compared; a game with more on
+ * the server is left alone */
+#define ROMM_MOST 1024
+
+/* Whether a save RomM plans to send down may replace the one here. Its plan
+ * gives a save in a slot (its web player's, say) to a device that hasn't had
+ * it, whatever its date: one from before the save here was written stays
+ * where it is. 1 yes, 0 the one here is newer, -1 it couldn't be told. */
+static int romm_may_replace(int rom_id, int save_id, const char *path)
+{
+	romm_state *srv;
+	struct stat st;
+	char why[160];
+	int n, k, r = -1;
+
+	if (stat(path, &st) != 0) return errno == ENOENT ? 1 : -1;
+	if (st.st_size <= 0) return 1;
+	if (!(srv = calloc(ROMM_MOST, sizeof *srv))) return -1;
+	n = romm_saves(&g_romm, rom_id, srv, ROMM_MOST, why, sizeof why);
+	for (k = 0; k < n; k++)
+		if (srv[k].id == save_id) { r = srv[k].updated >= st.st_mtime; break; }
+	free(srv);
+	return r;
+}
+
 /* The saves this card and the server last agreed on, noted */
 typedef struct { rstate_seen *r; int n; } romm_agreed;
 
@@ -21601,9 +21626,8 @@ static void romm_agree(romm_agreed *ag, int rom_id, const char *name, const romm
  * True when the two sides agree; `sent` when something went. */
 static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_agreed *ag, bool *sent, bool *full)
 {
-	enum { MOST = 1024 };
 	char bdir[LIB_PATH + 32], name[ROMM_STR], why[160];
-	romm_state *srv = calloc(MOST, sizeof *srv), now, *mine = NULL;
+	romm_state *srv = calloc(ROMM_MOST, sizeof *srv), now, *mine = NULL;
 	bool newer = false, ok = false, plain = true;
 	rstate_seen *was;
 	struct stat st;
@@ -21615,7 +21639,7 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
 	if (stat(path, &st) != 0 || st.st_size <= 0 ||
 	    !fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) goto out;
-	if ((n = romm_saves(&g_romm, rom_id, srv, MOST, why, sizeof why)) < 0) {
+	if ((n = romm_saves(&g_romm, rom_id, srv, ROMM_MOST, why, sizeof why)) < 0) {
 		fprintf(stderr, "romm: a save not sent: the server's couldn't be listed\n");
 		goto out;
 	}
@@ -21645,8 +21669,8 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 	if (!ok && http == 409) {
 		/* Another device's since this one's last sync. It is older, and kept:
 		 * if it is still that one, this goes over it. */
-		romm_state *again = calloc(MOST, sizeof *again);
-		int m = again ? romm_saves(&g_romm, rom_id, again, MOST, why, sizeof why) : -1, i;
+		romm_state *again = calloc(ROMM_MOST, sizeof *again);
+		int m = again ? romm_saves(&g_romm, rom_id, again, ROMM_MOST, why, sizeof why) : -1, i;
 		bool still = m >= 0;
 
 		for (i = 0; still && i < m; i++) {
@@ -21668,13 +21692,16 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 {
 	char bdir[LIB_PATH + 32];
 	rstate_seen *seen = NULL;
+	romm_state *srv, *now;
 	int nseen = rstate_load(rdir, "states-sync", &seen), g;
 	char why[160], msg[200];
 
 	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
+	srv = calloc(ROMM_MOST, sizeof *srv);
+	now = calloc(ROMM_MOST, sizeof *now);
+	if (!srv || !now) { free(srv); free(now); free(seen); (*failed)++; return; }
 
 	for (g = 0; g < sc->ng; g++) {
-		romm_state srv[64];
 		char dir[LIB_PATH * 2], local[64][ROMM_STR];
 		int ns, nl = 0, i, j;
 		size_t bl = strlen(sc->games[g].base);
@@ -21694,7 +21721,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 			}
 			closedir(d);
 		}
-		ns = romm_states(&g_romm, sc->games[g].rom_id, srv, 64, why, sizeof why);
+		ns = romm_states(&g_romm, sc->games[g].rom_id, srv, ROMM_MOST, why, sizeof why);
 		if (ns < 0) { (*failed)++; continue; }
 		if (!nl && !ns) continue;
 		cut_ok(snprintf(msg, sizeof msg, "Syncing %s's states", sc->games[g].stem));
@@ -21764,11 +21791,10 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				continue;
 			}
 			{
-				romm_state now[64];
 				int k, nn = 0;
 
 				/* a server whose answer to an upload gives no time is asked */
-				if (!ag.id || !ag.updated) nn = romm_states(&g_romm, sc->games[g].rom_id, now, 64, why, sizeof why);
+				if (!ag.id || !ag.updated) nn = romm_states(&g_romm, sc->games[g].rom_id, now, ROMM_MOST, why, sizeof why);
 				memset(&add, 0, sizeof add);
 				add.rom_id = sc->games[g].rom_id;
 				if (!fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) continue;
@@ -21789,6 +21815,8 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 	}
 	rstate_save(rdir, "states-sync", seen, nseen);
 	free(seen);
+	free(srv);
+	free(now);
 }
 
 /* Games put on the card without RomM (copied from its folders, say), matched
@@ -22056,8 +22084,16 @@ static void romm_sync_screen(app *a)
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
 			char bdir[LIB_PATH + 32];
 
+			int may;
+
 			cut_ok(snprintf(msg, sizeof msg, "Getting %s's save", stem));
 			romm_busy(a, msg);
+			may = romm_may_replace(ops[i].rom_id, ops[i].save_id, path);
+			if (may <= 0) {
+				fprintf(stderr, "romm: a save not taken: %s\n", may ? "the server's couldn't be dated" : "the one here is newer");
+				if (may) failed++;
+				continue;
+			}
 			snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
 			if (!romm_kept(rbk_replace(bdir, path, stem, ".srm", time(NULL), 0,
 			                           romm_get_save, &ops[i].save_id), &full)) { failed++; continue; }
