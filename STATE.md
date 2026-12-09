@@ -11,6 +11,23 @@ is true now, not a history (the log keeps that).
 
 *Updated 2026-12-08 (night).*
 
+## On track
+
+Say this at the start of a chat, and come back to it when the talk wanders
+(CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
+new features after. Kept short and true: change it as each step is done.
+
+1. **Now: 2.8.12-test and Public 2.8.10.** The RomM and battery bug fixes are
+   written (`wip/battery-2.8.10`). Left, in order:
+   - the separate review of both, and its findings fixed;
+   - the maintainer's charge and drain tests on a Brick;
+   - the corrected percentage and the charge limit (Pre-Release only);
+   - the maintainer approves; both drafted; the Brick and RomM tests; published
+     on the maintainer's word, Pre-Release first.
+2. **Next: the headphones bug**, in a Pre-Release of its own.
+3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
+4. **Waiting, not started:** everything under "Proposed".
+
 ## The order of work (the maintainer, 2026-12-08)
 
 **Bugs come first, always:** a bug found is added to "Known bugs" below and
