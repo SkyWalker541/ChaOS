@@ -508,6 +508,9 @@ bool plat_panel_info(char *out, size_t n, double *hz);
  * it, which keeps the time while the device is off: the Pixel 2 has nothing
  * else to set it from. False if the system clock would not take it. */
 bool plat_clock_set(time_t t);
+/* ChaOS: true only on the device itself, where the launcher may set the
+ * clock at boot (main.c's clock_keep_floor): never on a desktop build */
+bool plat_clock_settable(void);
 
 /* Times read as local time in zone `id` from now on, in this process: a zone
  * database name such as "America/New_York". The setting itself is the

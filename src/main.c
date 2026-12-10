@@ -5484,6 +5484,63 @@ static void draw_off_note(app *a, bool restart)
 	draw_chaos_mark(a->r, 0.0f, 255, 1.0f, 0.0f, 0.0f);
 }
 
+/* ChaOS: the time this card last saw, noted on it after the boot's first
+ * frame and at power off, so a hardware clock that lost its time starts from
+ * there (clock.h). One small file, written twice a session, never during a
+ * game. */
+static void clock_keep_path(char *out, size_t n)
+{
+	snprintf(out, n, "%s/clock.last", P_USERDATA);
+}
+
+static void clock_keep_note(void)
+{
+	char path[512];
+	time_t now = time(NULL);
+	FILE *f;
+
+	if (now < CLOCK_KEPT_MIN || now >= CLOCK_KEPT_MAX) return;   /* a reset clock isn't noted */
+	clock_keep_path(path, sizeof path);
+	/* Written in place, not atomic_open's write, flush and rename: that
+	 * flush waits on the card, and this runs just after the boot's first
+	 * frame. A note cut short by a power cut reads as no note
+	 * (clock_kept_parse), which only means the clock isn't helped once. */
+	if (!(f = fopen(path, "w"))) return;
+	fprintf(f, "%lld\n", (long long)now);
+	if (fclose(f) != 0) fprintf(stderr, "clock: couldn't note the time on the card\n");
+}
+
+/* At boot, before anything is dated: a clock behind the noted time is moved
+ * up to it, and the hardware clock with it. Only on the device itself
+ * (plat_clock_settable): a desktop build never sets its machine's clock. */
+static void clock_keep_floor(void)
+{
+	char path[512], text[64] = { 0 };
+	time_t now = time(NULL), kept, t;
+	FILE *f;
+
+	clock_keep_path(path, sizeof path);
+	if ((f = fopen(path, "r"))) {
+		size_t n = fread(text, 1, sizeof text - 1, f);
+
+		fclose(f);
+		text[n] = '\0';
+		if (clock_kept_parse(text, &kept) && (t = clock_floor(now, kept)) != now &&
+		    plat_clock_settable()) {
+			char was[32], to[32];
+			struct tm tm;
+
+			gmtime_r(&now, &tm);
+			strftime(was, sizeof was, "%Y-%m-%d %H:%M UTC", &tm);
+			gmtime_r(&t, &tm);
+			strftime(to, sizeof to, "%Y-%m-%d %H:%M UTC", &tm);
+			if (plat_clock_set(t))
+				fprintf(stderr, "clock: read %s at boot; set to %s, the last time this card "
+				        "saw, until Wi-Fi sets it\n", was, to);
+		}
+	}
+}
+
 static void power_off(app *a)
 {
 	/* Once: a press handled by a menu and then by the screen under it
@@ -5493,6 +5550,7 @@ static void power_off(app *a)
 	if (going) { a->running = false; return; }
 	going = true;
 	fprintf(stderr, "power: turning off\n");
+	clock_keep_note();
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
 	remember_place(a);
@@ -12659,7 +12717,9 @@ static menu_result clock_key(app *a, void *ctx, in_button key, int row)
 	/* The switches also take A, as the rest of the menus do */
 	if (!d && key != IN_ACCEPT) return MENU_STAY;
 	if (sel >= 0 && sel < CLK_FIELDS) {
-		if (d) plat_clock_set(clock_step(time(NULL), (clock_field)sel, d));
+		/* ChaOS: and noted, so the time set here is the one a reset clock
+		 * starts from (clock_keep_floor), not the one before it */
+		if (d && plat_clock_set(clock_step(time(NULL), (clock_field)sel, d))) clock_keep_note();
 	} else if (sel == CLK_FIELDS) {
 		char id[64];
 		int z;
@@ -29311,6 +29371,7 @@ int main(int argc, char *argv[])
 		db_get_str(db_lib(), "timezone", tz, sizeof tz, "America/New_York");
 		zone_set(tz);
 	}
+	clock_keep_floor();   /* ChaOS: before the session's start is dated */
 	{	/* ChaOS: the session's start, in the card's zone, for the log pack's file names
 		 * (logpack.c). "logs:" lines are always written (logcat.h) */
 		time_t t0 = time(NULL);
@@ -29853,6 +29914,9 @@ int main(int argc, char *argv[])
 					t_mark("first frame");
 					plat_resident_line("PREMAP");
 					sth_boot();
+					/* ChaOS: the boot's own note of the time, after
+					 * the first frame rather than in the way of it */
+					clock_keep_note();
 				}
 				last_render = plat_now_ms();
 			} else {

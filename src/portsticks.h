@@ -32,6 +32,27 @@ typedef struct { int min, max, flat; } portsticks_range;
 /* An axis that travels less than this from rest is not taken as a stick */
 #define PORTSTICKS_MIN_SPAN 100
 
+/* Before Calibrate Sticks has been run: each raw axis is its own, at rest
+ * where it reads now, and - as a Brick Pro wires them - its value FALLS
+ * toward the right and toward down, PORTSTICKS_DEFAULT_REACH each way. What
+ * broke: the defaults had it rising, so every direction was the wrong way
+ * round until the sticks were calibrated (the maintainer's Brick Pro,
+ * 2026-12-09; its calibration: left X 2834 at the left, 2005 at rest, 1272 at
+ * the right, and the other three the same way). The shortest way any
+ * of its four went from rest was 696 (left Y, down); 650, a little under it,
+ * leaves room for another Pro's stick going less far, so a stick pushed to
+ * its end reaches the end; past it is held there. Diatom's port/brick.c has the
+ * same two for games; keep them in step. */
+#define PORTSTICKS_DEFAULT_REACH 650
+
+static inline void portsticks_default(portsticks_cal *c, int axis, int rest)
+{
+	c->idx = axis;
+	c->mid = rest;
+	c->neg = rest + PORTSTICKS_DEFAULT_REACH;   /* the left or up end */
+	c->pos = rest - PORTSTICKS_DEFAULT_REACH;   /* the right or down end */
+}
+
 /* For the four sticks' calibrations (lx, ly, rx, ry, as sticks.cfg), with
  * sdl_axis[r] SDL's number for raw axis r (-1 when SDL won't have it): the
  * mapping's fields into `out` ("leftx:a0,lefty:a1~," and so on, each ending

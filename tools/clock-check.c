@@ -201,6 +201,38 @@ int main(void)
 		CHECK(!nofile, "and every id is a zone the database has");
 	}
 
+	/* ChaOS: the time noted on the card. What broke: a Brick Pro whose
+	 * hardware clock had lost its time booted at 2020-01-29 (2026-12-09), and
+	 * stayed there for two hours until Wi-Fi set it; its log, and anything
+	 * dated in that time, said 2020. */
+	{
+		const time_t pro_rtc = 1580301685;   /* 2020-01-29 12:41:25, that boot's */
+		const time_t noted = 1796857925;     /* 2026-12-09 23:12:05 */
+		time_t t;
+
+		CHECK(clock_kept_parse("1796857925\n", &t) && t == noted, "a note reads back as its time");
+		CHECK(clock_kept_parse("  1796857925  ", &t) && t == noted, "white space around it is fine");
+		CHECK(!clock_kept_parse("", &t) && !clock_kept_parse("\n", &t), "an empty note is no time");
+		CHECK(!clock_kept_parse("-1796857925", &t) && !clock_kept_parse("+1796857925", &t),
+		      "a signed number is no time");
+		CHECK(!clock_kept_parse("1796857925x", &t) && !clock_kept_parse("17968 57925", &t),
+		      "a note with anything else in it is ignored");
+		CHECK(!clock_kept_parse("1580301685", &t), "a time before 2026 is not believed (the reset clock's)");
+		CHECK(!clock_kept_parse("4102444800", &t), "nor one from 2100 on");
+		CHECK(!clock_kept_parse("99999999999999999999999", &t), "nor one that overflows");
+		CHECK(clock_floor(pro_rtc, noted) == noted, "a clock behind the note is moved up to it");
+		CHECK(clock_floor(noted + 3600, noted) == noted + 3600, "a clock ahead of the note is left alone");
+		/* the separate review (2026-12-09): a clock that reads a believable
+		 * time is never moved back up to a note, so a date set a year ahead
+		 * by mistake and corrected doesn't come back at the next boot */
+		CHECK(clock_floor(noted - 86400 * 30, noted) == noted - 86400 * 30,
+		      "a believable clock behind the note is left alone");
+		CHECK(clock_floor(CLOCK_KEPT_MIN - 1, noted) == noted, "one second short of believable is moved");
+		CHECK(clock_floor(noted, noted) == noted, "and one at the note");
+		CHECK(clock_floor(pro_rtc, 0) == pro_rtc, "no note: the clock is left alone");
+		CHECK(clock_floor(pro_rtc, CLOCK_KEPT_MAX) == pro_rtc, "a note out of range moves nothing");
+	}
+
 	if (failures) { printf("\n%d check(s) failed\n", failures); return 1; }
 	printf("\nok: every check passed\n");
 	return 0;

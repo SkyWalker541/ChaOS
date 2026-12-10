@@ -33,6 +33,12 @@ fi
 # the Pro's M1/M2 as the Brick's F1/F2, and its sticks and L3/R3
 [ -s "$P/source/0054-ChaOS-brick-pad-reads-the-Brick-Pro-s-L3-R3-and-sticks.patch" ] || fail "no stick patch"
 [ -s "$P/source/0056-ChaOS-brick-pad-the-Brick-Pro-s-keys-as-the-Brick-s.patch" ] || fail "no Pro keys patch"
+# the Pro's panel, and quick: without 0057 the boot animation showed 5 or 6
+# frames of 32 (2026-12-09)
+[ -s "$P/source/0055-ChaOS-the-Brick-Pro-s-panel-a-gh7003.patch" ] || fail "no Pro panel patch"
+grep -q '{ "gh7003", gh7003_init, true },' \
+	"$P/source/0057-ChaOS-the-Brick-Pro-s-panel-lights-sooner-the-gh7003-is-quick.patch" 2>/dev/null ||
+	fail "the Pro's panel isn't marked quick (patch 0057)"
 grep -q 'dist/brick/plastron' "$ROOT/tools/chaos-image.sh" || fail "chaos-image.sh no longer writes the Pro's files"
 
 [ $bad -eq 0 ] || { echo "pro detect: FAILED" >&2; exit 1; }

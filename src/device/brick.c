@@ -379,8 +379,8 @@ void plat_input_quit(void) { }
  * let go below a third, so a stick resting near the line doesn't flicker.
  * Calibrate Sticks (main.c) learns the device's own ends, middles and which
  * way is which into sticks.cfg; Diatom reads the same file for the games.
- * Without it each axis is its own, at rest where it was when ChaOS started,
- * 900 each way. */
+ * Without it, portsticks_default: each axis its own, at rest where it was
+ * when ChaOS started, falling toward right and down as a Brick Pro's do. */
 #ifdef __linux__
 static const int stick_abs[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
 #endif
@@ -405,12 +405,12 @@ static void sticks_load(void)
 
 		if (fd_pad >= 0 && ioctl(fd_pad, EVIOCGABS(stick_abs[i]), &ai) == 0) g_raw[i] = ai.value;
 #endif
-		g_cal[i].idx = i;
-		g_cal[i].mid = g_raw[i];
-		/* ChaOS: a Brick Pro's stick went about 850 either way, so 1700
-		 * left the menus needing it pushed past its end before calibrating */
-		g_cal[i].neg = g_raw[i] - 900;
-		g_cal[i].pos = g_raw[i] + 900;
+		{
+			portsticks_cal d;
+
+			portsticks_default(&d, i, g_raw[i]);
+			g_cal[i].idx = d.idx; g_cal[i].neg = d.neg; g_cal[i].mid = d.mid; g_cal[i].pos = d.pos;
+		}
 	}
 	snprintf(path, sizeof path, "%s/sticks.cfg", P_USERDATA);
 	if (!(f = fopen(path, "r"))) return;
@@ -426,6 +426,24 @@ static void sticks_load(void)
 			}
 	}
 	fclose(f);
+}
+
+/* ChaOS: a Brick or a Brick Pro: the A133 its device tree says it is, in
+ * its compatible list ("allwinner,a133" on both; the Brick's model reads
+ * only "sun50iw10"). A desktop, even an Arm one, is no A133. */
+bool plat_clock_settable(void)
+{
+	char list[256];
+	FILE *f = fopen("/proc/device-tree/compatible", "r");
+	size_t n, i;
+
+	if (!f) return false;
+	n = fread(list, 1, sizeof list - 1, f);
+	fclose(f);
+	list[n] = '\0';
+	for (i = 0; i < n; i += strlen(list + i) + 1)   /* NUL-separated entries */
+		if (!strcmp(list + i, "allwinner,a133")) return true;
+	return false;
 }
 
 bool plat_is_brick_pro(void)

@@ -54,6 +54,37 @@ int main(void)
 	/* Too little room: nothing half written */
 	CHECK(portsticks_build(cal, sdl, map, 12, rg, set) <= 1 && strlen(map) < 12, "the mapping overran");
 
+	/* Uncalibrated, the defaults run each direction the way a Brick Pro's
+	 * do. What broke: they had the raw value rising toward right and down,
+	 * and every direction was backwards until Calibrate Sticks was run. The
+	 * maintainer's Pro's calibration (2026-12-09) is the reference: the
+	 * defaults must agree with it on which end is which, and reach no further
+	 * than it does, so a stick pushed to its end reaches the end. */
+	{
+		static const portsticks_cal pro[4] = {
+			{ 0, 2834, 2005, 1272 }, { 1, 2961, 2027, 1331 },
+			{ 2, 3118, 2070, 1010 }, { 3, 3153, 2054, 1101 },
+		};
+		portsticks_cal d[4];
+		int i, same = 1, reach = 1;
+
+		for (i = 0; i < 4; i++) {
+			portsticks_default(&d[i], i, pro[i].mid);
+			if (d[i].idx != pro[i].idx || (d[i].pos < d[i].mid) != (pro[i].pos < pro[i].mid) ||
+			    (d[i].neg > d[i].mid) != (pro[i].neg > pro[i].mid)) same = 0;
+			if (abs(d[i].pos - d[i].mid) > abs(pro[i].pos - pro[i].mid) ||
+			    abs(d[i].neg - d[i].mid) > abs(pro[i].neg - pro[i].mid)) reach = 0;
+		}
+		CHECK(same, "uncalibrated, a stick runs the other way from a Brick Pro's");
+		CHECK(reach, "uncalibrated, a stick's end is past where a Brick Pro's goes");
+		/* and for a port: every axis reversed, as the calibration has it */
+		CHECK(portsticks_build(d, sdl, map, sizeof map, rg, set) == 4, "uncalibrated, not every axis mapped");
+		CHECK(!strcmp(map, "leftx:a0~,lefty:a1~,rightx:a3~,righty:a4~,"), map);
+		CHECK(portsticks_build(pro, sdl, map, sizeof map, rg, set) == 4 &&
+		      !strcmp(map, "leftx:a0~,lefty:a1~,rightx:a3~,righty:a4~,"),
+		      "the calibration's own mapping differs from the defaults'");
+	}
+
 	if (fails) return 1;
 	printf("ok: the Brick Pro's sticks reach ports, calibrated\n");
 	return 0;
