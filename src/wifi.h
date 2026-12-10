@@ -81,6 +81,9 @@ int  wifi_scan_take(wifi_net *out, int max);
 typedef struct { int last, stable, ticks; } wifi_settle;
 int wifi_scan_networks(const char *results);
 int wifi_scan_settle(wifi_settle *s, int networks);
+/* ChaOS: scan_results' text into networks, one per name, the strongest
+ * `max` (it destroys `text`), for tools/menu-check.c */
+int wifi_parse_results(char *text, wifi_net *out, int max);
 
 /* Associate, and on success write the credential to wpa_supplicant.conf and
  * take a DHCP lease. `psk` may be NULL or empty for an open network. Blocking,

@@ -58,3 +58,45 @@ int bt_menu_build(const bt_ui *u, menu_row *out, int max, int visible)
 	out[nrows++] = MENU_NOTE(bt_menu_footer(u));
 	return nrows;
 }
+
+/* ChaOS: the window over the list, kept on the cursor and never past the end */
+static void bt_menu_window(bt_ui *u, int visible)
+{
+	int last_top = u->n > visible ? u->n - visible : 0;
+
+	if (visible < 1) visible = 1;
+	if (u->cursor >= 0) {
+		if (u->cursor < u->top) u->top = u->cursor;
+		if (u->cursor >= u->top + visible) u->top = u->cursor - visible + 1;
+	}
+	if (u->top > last_top) u->top = last_top;
+	if (u->top < 0) u->top = 0;
+}
+
+void bt_menu_move(bt_ui *u, int d, int visible)
+{
+	if (!u) return;
+	u->cursor += d < 0 ? -1 : d > 0 ? 1 : 0;
+	if (u->cursor > u->n - 1) u->cursor = u->n - 1;
+	if (u->cursor < -1) u->cursor = -1;
+	bt_menu_window(u, visible);
+}
+
+void bt_menu_follow(bt_ui *u, const char *mac, int visible)
+{
+	int i;
+
+	if (!u) return;
+	if (mac && mac[0])
+		for (i = 0; i < u->n; i++)
+			if (!strcmp(u->dev[i].mac, mac)) { u->cursor = i; break; }
+	if (u->cursor > u->n - 1) u->cursor = u->n - 1;
+	if (u->cursor < -1) u->cursor = -1;
+	bt_menu_window(u, visible);
+}
+
+int bt_menu_row(const bt_ui *u)
+{
+	if (!u || u->cursor < 0) return 0;
+	return 1 + u->cursor - u->top;
+}

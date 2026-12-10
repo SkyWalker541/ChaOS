@@ -1801,6 +1801,79 @@ static void look_rows(void)
 	ck(!strcmp(name, "Clean Frame"), "an overlay is called by its file's name");
 }
 
+/* ChaOS: more networks than the list holds: the strongest are kept, in the
+ * order of strength, whatever order scan_results gave them (the separate
+ * review, 2026-12-10: the first 24 were kept, and the player's own could be
+ * left out) */
+static void parse_keeps_strongest(void)
+{
+	static char text[8192];
+	wifi_net got[WIFI_MAX_NETS];
+	int i, n, len = 0, own = 0;
+
+	len += snprintf(text + len, sizeof text - len, "bssid / frequency / signal level / flags / ssid\n");
+	for (i = 0; i < 30; i++)          /* 30 weak ones first */
+		len += snprintf(text + len, sizeof text - len,
+		                "00:00:00:00:01:%02d\t2412\t-%d\t[WPA2-PSK-CCMP][ESS]\tweak%d\n", i, 80 + i % 10, i);
+	len += snprintf(text + len, sizeof text - len,
+	                "00:00:00:00:02:00\t2437\t-40\t[WPA2-PSK-CCMP][ESS]\tours\n");
+	n = wifi_parse_results(text, got, WIFI_MAX_NETS);
+	ck(n == WIFI_MAX_NETS, "the list isn't full");
+	for (i = 0; i < n; i++) if (!strcmp(got[i].ssid, "ours")) own = 1;
+	ck(own, "the strongest network, heard last, was left out");
+	ck(n > 0 && !strcmp(got[0].ssid, "ours"), "the strongest isn't first");
+	for (i = 1; i < n; i++) ck(got[i - 1].signal >= got[i].signal, "the list isn't strongest first");
+}
+
+/* ChaOS: menu.h's cursor hooks, as main.c's menu runner keeps them: the test
+ * says where the cursor is and reads where a build put it */
+static int t_cursor_id = -1, t_goto = -99;
+int  menu_cursor_id(void) { return t_cursor_id; }
+void menu_cursor_to(int id) { t_goto = id; }
+
+/* ChaOS: the Wi-Fi list landing in another order kept the cursor's row, so
+ * it sat on another network, and A joined that one (the separate review,
+ * 2026-12-10): it follows its network now, or goes to the switch */
+static void wifi_cursor_follows(void)
+{
+	wifi_ui w;
+	menu_row rows[64];
+	const char *heading;
+
+	memset(&w, 0, sizeof w);
+	w.on = true;
+	w.n = 2;
+	snprintf(w.nets[0].ssid, sizeof w.nets[0].ssid, "Home");
+	snprintf(w.nets[1].ssid, sizeof w.nets[1].ssid, "Cafe");
+	t_cursor_id = 1;                       /* on Cafe */
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(!strcmp(w.cur_ssid, "Cafe"), "the cursor's network isn't noted");
+	/* the list comes back in another order, with a newcomer first */
+	w.n = 3;
+	snprintf(w.nets[0].ssid, sizeof w.nets[0].ssid, "Strong");
+	snprintf(w.nets[1].ssid, sizeof w.nets[1].ssid, "Cafe");
+	snprintf(w.nets[2].ssid, sizeof w.nets[2].ssid, "Home");
+	snprintf(w.nets[1].ssid, sizeof w.nets[1].ssid, "Home");
+	snprintf(w.nets[2].ssid, sizeof w.nets[2].ssid, "Cafe");
+	w.gen++;
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == 2, "a list in another order didn't put the cursor back on its network");
+	/* the cursor's network gone: to the switch, not its neighbour */
+	t_cursor_id = 2;
+	(void)wifi_build(&w, rows, 64, &heading);
+	w.n = 1;
+	w.gen++;
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == WIFI_ROW_SWITCH, "a network gone left the cursor on another");
+	/* nothing changed: the cursor isn't moved */
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == -99, "an unchanged list moved the cursor");
+	t_cursor_id = -1;
+}
+
 /* ChaOS: Wi-Fi switched on showed the saved networks, then an empty list
  * until the screen was left and opened again (the maintainer, 2026-12-10):
  * the supplicant's own scan had turned the screen's away busy, and
@@ -1866,6 +1939,8 @@ int main(void)
 {
 	heavy_looks();
 	scan_settles_on_networks();
+	wifi_cursor_follows();
+	parse_keeps_strongest();
 	off_state();
 	scanning_state();
 	scanned_state();

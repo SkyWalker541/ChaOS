@@ -155,6 +155,21 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     without the heading, none heard never settles before the 9 s cap, and a
     refused scan is asked again (wifi.c; check-menus). The switches
     themselves, the maintainer thinks, are fine.
+  - **The Wi-Fi and Bluetooth screens, audited** (the maintainer asked,
+    2026-12-10; a separate reviewer). Fixed (not yet tried on a device): the
+    Bluetooth cursor past 7 devices ran off its list and A acted on another
+    device (now a device, not a row: bt_menu_move/follow/row, check-bt);
+    presses made while a switch, connect, pair or forget waited were acted
+    on after it (now dropped), and Wi-Fi off had no panel; the Wi-Fi cursor
+    stayed on a row when a scan landed in another order (now on its
+    network, or the switch: menu_cursor_id/menu_cursor_to); over 24 networks
+    the first heard were kept, not the strongest; a failed read on a scan's
+    last look lost what it had heard; Wi-Fi's commands could hang the
+    launcher (now 30 s at most). Left, rare: the boot's wifi_on (up to 25 s)
+    and the Wi-Fi screen can each start a udhcpc, or the init.d start twice,
+    if the screen is opened then; bt_reconnect mid-pass can write
+    /tmp/tortos_btsink again just after Bluetooth is turned off, until its
+    next look (1-2 s).
   - **Lines across the screen at boot: fixed, confirmed** (second test image,
     2026-12-10: "brick panel: the first picture is up" 0.668 s, backlight with
     it; the maintainer saw nothing amiss). Was (2026-12-09, seen again with 0057):

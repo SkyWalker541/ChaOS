@@ -100,6 +100,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include <SDL.h>
 #include <SDL_image.h>
 #include <ctype.h>
+#include <limits.h>
 #include <dirent.h>
 #include <errno.h>
 #ifdef __linux__
@@ -7423,6 +7424,11 @@ typedef menu_result (*menu_key_fn)(app *a, void *ctx, in_button key, int sel);
  * indexes its own array with `sel`, the same array its build used. */
 static int g_menu_id = -1;
 static int menu_id(void) { return g_menu_id; }
+/* ChaOS: menu.h's menu_cursor_id and menu_cursor_to, for one build at a
+ * time; -1 for none, and INT_MIN for "nowhere asked" */
+static int g_menu_cursor_id = -1, g_menu_goto = INT_MIN;
+int  menu_cursor_id(void) { return g_menu_cursor_id; }
+void menu_cursor_to(int id) { g_menu_goto = id; }
 #define MENU_SET_ID() (g_menu_id = sel >= 0 && sel < n ? rows[sel].id - 1 : -1)
 
 /* The loop itself. Called only through menu_run below, which owns the flush on
@@ -7436,9 +7442,20 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	int sel = st->start_sel, n = 0, b;
 
 	while (a->running && !want_quit) {
+		/* ChaOS: the build is told the item the cursor is on, and may ask
+		 * for the cursor on another (menu.h) */
+		g_menu_cursor_id = sel >= 0 && sel < n ? rows[sel].id - 1 : -1;
+		g_menu_goto = INT_MIN;
 		n = build(ctx, rows, MENU_RUN_ROWS, &heading);
 		if (n > MENU_RUN_ROWS) n = MENU_RUN_ROWS;
 		if (n <= 0) return MENU_LEFT_GONE;
+		if (g_menu_goto != INT_MIN) {
+			int r;
+
+			for (r = 0; r < n; r++)
+				if (rows[r].id && rows[r].id - 1 == g_menu_goto) { sel = r; break; }
+			g_menu_goto = INT_MIN;
+		}
 
 		/* The list is rebuilt every frame and can shrink under the cursor -
 		 * a rescan finding fewer networks, a row going away. Clamp first,
@@ -7626,6 +7643,8 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			wait_panel(a, "Wi-Fi", status);
 			SDL_Delay(1400);
 			if (w->on) wifi_begin_scan(w);
+			plat_input_flush();   /* ChaOS: as for the switch, below */
+			memset(&a->in, 0, sizeof a->in);
 		}
 		return MENU_STAY;
 	}
@@ -7637,6 +7656,10 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 	(void)sel;
 	if (k == WIFI_ROW_SWITCH) {
 		if (w->on) {
+			/* ChaOS: said, as turning on is: the screen stood still on
+			 * "on" while it went down, and A pressed again then turned it
+			 * back on (the separate review, 2026-12-10) */
+			wait_panel(a, "Wi-Fi", "Turning Wi-Fi off...");
 			wifi_down();
 			wifi_pref_save(false);
 			w->on = false;
@@ -7651,6 +7674,11 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			}
 			if (w->on) wifi_begin_scan(w);
 		}
+		/* ChaOS: presses made while it waited are not acted on now: the
+		 * switch was A'd again behind the panel and flipped back (the
+		 * maintainer, "the switches take a while", 2026-12-10) */
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
 		return MENU_STAY;
 	}
 
@@ -7688,6 +7716,8 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		}
 		wait_panel(a, "Wi-Fi", status);
 		SDL_Delay(1800);
+		plat_input_flush();   /* ChaOS: as for the switch, above */
+		memset(&a->in, 0, sizeof a->in);
 		/* Out on success, because the job is done and the menu row behind this
 		 * screen already names the network - staying in the list makes you back
 		 * out by hand to see the result. On failure stay, because the next
@@ -10129,18 +10159,25 @@ static void bt_screen(app *a)
 	bt_ui u = { 0 };
 	menu_row rows[BT_VISIBLE + 4];
 	unsigned next_refresh = 0, scan_until = 0, note_until = 0;
-	int sel = 0;                  /* ROW space: 0 is the toggle, then devices */
 	bool done = false;
 
+	u.cursor = -1;                /* ChaOS: a device, -1 the switch (bt_menu.h) */
 	while (!done && !want_quit && a->running) {
 		unsigned now = plat_now_ms();
 		int nrows, i;
 
 		if (next_refresh == 0 || now >= next_refresh) {
+			char was[BT_MAC_MAX] = "";
+
+			/* the list is read again and may come back in another order:
+			 * the cursor stays on the device it was on */
+			if (u.cursor >= 0 && u.cursor < u.n)
+				snprintf(was, sizeof was, "%s", u.dev[u.cursor].mac);
 			u.state = bt_status_now();
 			u.n = u.state == BT_READY ? bt_visible(u.dev, BT_MAX) : 0;
 			for (i = 0; i < u.n; i++)
 				bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
+			bt_menu_follow(&u, was, BT_VISIBLE);
 			next_refresh = now + 2000;
 		}
 		if (scan_until && now >= scan_until) scan_until = 0;
@@ -10151,10 +10188,7 @@ static void bt_screen(app *a)
 		if (note_until && now >= note_until) { note_until = 0; u.note[0] = '\0'; }
 		u.scanning = scan_until != 0;
 
-		if (sel > u.n) sel = u.n;
-		if (sel < 0) sel = 0;
-		u.cursor = sel == 0 ? -1 : u.top + sel - 1;
-		if (u.cursor >= u.n) u.cursor = u.n - 1;
+		bt_menu_follow(&u, NULL, BT_VISIBLE);   /* held in the list as it is */
 		nrows = bt_menu_build(&u, rows, (int)(sizeof rows / sizeof rows[0]),
 		                      BT_VISIBLE);
 
@@ -10167,13 +10201,14 @@ static void bt_screen(app *a)
 		if (a->in.pressed[IN_SELECT]) muse_open(a, NULL, NULL);
 		if (a->in.pressed[IN_START]) lore_open(a, NULL, NULL);
 
-		if (in_repeat(&a->in, IN_DOWN) && sel < u.n) sel++;
-		if (in_repeat(&a->in, IN_UP)   && sel > 0)   sel--;
 		/* The window follows the cursor, so a long list scrolls a row at a
-		 * time from either end. */
-		if (u.cursor >= 0) {
-			if (u.cursor < u.top) u.top = u.cursor;
-			if (u.cursor >= u.top + BT_VISIBLE) u.top = u.cursor - BT_VISIBLE + 1;
+		 * time from either end (bt_menu_move). A press acts below on the
+		 * device the highlight was drawn on: the move comes after it. */
+		{
+			int d = (in_repeat(&a->in, IN_DOWN) ? 1 : 0) - (in_repeat(&a->in, IN_UP) ? 1 : 0);
+
+			if (d && !a->in.pressed[IN_ACCEPT] && !a->in.pressed[IN_X] && !a->in.pressed[IN_Y])
+				bt_menu_move(&u, d, BT_VISIBLE);
 		}
 
 		if (a->in.pressed[IN_Y] && u.state == BT_READY) {
@@ -10250,6 +10285,10 @@ static void bt_screen(app *a)
 				}
 				note_until = now + 4000;
 				next_refresh = 0;
+				/* ChaOS: presses made while it waited (up to 70 s) are not
+				 * acted on now (the separate review, 2026-12-10) */
+				plat_input_flush();
+				memset(&a->in, 0, sizeof a->in);
 			} else if (u.cursor < u.n) {
 				bt_device *d = &u.dev[u.cursor];
 
@@ -10301,6 +10340,8 @@ static void bt_screen(app *a)
 					}
 				}
 				next_refresh = 0;
+				plat_input_flush();   /* ChaOS: as for the switch, above */
+				memset(&a->in, 0, sizeof a->in);
 			}
 		}
 
@@ -10314,6 +10355,8 @@ static void bt_screen(app *a)
 				snprintf(u.note, sizeof u.note, "It would not unpair"); note_until = now + 4000;
 			}
 			next_refresh = 0;
+			plat_input_flush();   /* ChaOS: as for the switch, above */
+			memset(&a->in, 0, sizeof a->in);
 		}
 
 		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
@@ -10326,8 +10369,12 @@ static void bt_screen(app *a)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
+		/* the rows again, as they are after this frame's move and press,
+		 * so the highlight is drawn on the row the next press acts on */
+		bt_menu_follow(&u, NULL, BT_VISIBLE);
+		nrows = bt_menu_build(&u, rows, (int)(sizeof rows / sizeof rows[0]), BT_VISIBLE);
 		g_menu_status = true;   /* a main page: the clock and battery */
-		menu_draw(a, "Bluetooth", rows, nrows, sel, menu_std_width(a), MENU_ACCENT);
+		menu_draw(a, "Bluetooth", rows, nrows, bt_menu_row(&u), menu_std_width(a), MENU_ACCENT);
 		g_menu_status = false;
 		plat_draw_osd(a->r);
 		plat_present();
@@ -10725,13 +10772,15 @@ static int cpu_mode_for(const char *tag, const char *file)
 /* ChaOS: what a game runs at with its console's look as it is now: Auto with
  * a shader too heavy for Auto's clocks is Performance (cpumode_with_look,
  * look_heavy). The rows still say what the player chose. */
-static int cpu_mode_playing(const app *a, int o, const char *file)
+static int cpu_mode_playing(const app *a, int o, const char *file, int was)
 {
 	const char *tag = a->sys.systems[o].tag;
 	int m = cpu_mode_for(tag, file);
 	int w = cpumode_with_look(m, look_heavy(look_console_of(tag), &a->view[o].look));
 
-	if (w != m)
+	/* said when it starts so, or comes to be so, not at every slider step
+	 * (the separate review, 2026-12-10) */
+	if (w != m && w != was)
 		fprintf(stderr, "cpu: %s for %s, the game's Performance being %s\n",
 		        cpumode_name(w), look_style_name(look_console_of(tag), &a->view[o].look),
 		        cpumode_name(m));
@@ -16585,7 +16634,7 @@ static void gm_apply_shader(gm_ctx *c)
 	/* ChaOS: a shader too heavy for Auto turned on or off here moves the
 	 * game's clocks with it, while it waits in this menu */
 	if (g_game_cpu != -2) {
-		int m = cpu_mode_playing(a, o, g_running_file);
+		int m = cpu_mode_playing(a, o, g_running_file, g_game_cpu);
 
 		if (m != g_game_cpu) {
 			port_cpu_end();
@@ -25149,7 +25198,7 @@ static void launch_game(app *a)
 		 * RUNNING the panel is Diatom's. */
 		if (!strcmp(s->tag, "PS")) wait_panel(a, s->name, "Loading...");
 		/* ChaOS: Performance, before RUN, put back when the game ends */
-		g_game_cpu = cpu_mode_playing(a, o, romfile);
+		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);
 		port_cpu_begin(g_game_cpu, false);
 		if (plat_resident_send(s->tag, core, rom, st, st, pv,
 		                       console, active[0] ? active : NULL)) {
@@ -25365,7 +25414,7 @@ static void launch_game(app *a)
 		argv[n] = NULL;
 		sth_hold(true);
 		gbs_cancel();   /* and the Game Boy look, tried again later */
-		g_game_cpu = cpu_mode_playing(a, o, romfile);   /* ChaOS: Performance */
+		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);   /* ChaOS: Performance */
 		port_cpu_begin(g_game_cpu, false);
 		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
 		port_cpu_end();

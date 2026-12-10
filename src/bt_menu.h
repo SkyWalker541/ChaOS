@@ -36,4 +36,20 @@ int bt_menu_build(const bt_ui *u, menu_row *out, int max, int visible);
  * so a fixed legend would be wrong two rows out of three. */
 const char *bt_menu_footer(const bt_ui *u);
 
+/* ChaOS: the cursor is a device (u->cursor, -1 for the switch), never a row.
+ * What broke (the separate review, 2026-12-10): bt_screen kept a row number
+ * and added the window's top to it, so past 7 devices the highlight ran onto
+ * the rule, the window scrolled by itself, and A paired or connected a
+ * device other than the one the player had moved to.
+ *
+ *   bt_menu_move    one step (-1 up, +1 down), held between the switch and
+ *                   the last device, the window following it
+ *   bt_menu_follow  after the list is read again: the cursor back on the
+ *                   device it was on (by its address, `mac`, "" for the
+ *                   switch), or held in the list when that one is gone
+ *   bt_menu_row     the row of the built list the cursor is on */
+void bt_menu_move(bt_ui *u, int d, int visible);
+void bt_menu_follow(bt_ui *u, const char *mac, int visible);
+int  bt_menu_row(const bt_ui *u);
+
 #endif

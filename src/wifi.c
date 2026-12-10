@@ -57,6 +57,7 @@ int wifi_scan_settle(wifi_settle *s, int networks)
 #ifdef __linux__
 
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -66,12 +67,21 @@ int wifi_scan_settle(wifi_settle *s, int networks)
 #define WLAN     "wlan0"
 
 /* Run a command, capture stdout, return its exit status (-1 if it could not
- * be run at all). `out` is always NUL-terminated. */
+ * be run at all). `out` is always NUL-terminated.
+ *
+ * ChaOS: never longer than RUN_LIMIT_S, as bt.c's run: it waited for ever,
+ * so a wpa_supplicant start or stop that hung (a driver that won't unload)
+ * held the launcher's menus with it, the off switch without a word on
+ * screen (the separate review, 2026-12-10). A command killed so answers -2.
+ * The longest one here is the supplicant's start, a few seconds. */
+#define RUN_LIMIT_S 30
 static int run(char *const argv[], char *out, size_t cap)
 {
 	int fd[2], status = -1;
 	pid_t pid;
 	size_t used = 0;
+	time_t until;
+	bool killed = false;
 
 	if (out && cap) out[0] = '\0';
 	if (pipe(fd) < 0) return -1;
@@ -87,11 +97,16 @@ static int run(char *const argv[], char *out, size_t cap)
 		_exit(127);
 	}
 	close(fd[1]);
+	until = time(NULL) + RUN_LIMIT_S;
 	for (;;) {
+		struct pollfd pfd = { fd[0], POLLIN, 0 };
 		ssize_t n;
 		char scratch[256];
 		char *dst = (out && used + 1 < cap) ? out + used : scratch;
 		size_t room = (out && used + 1 < cap) ? cap - used - 1 : sizeof scratch;
+
+		if (time(NULL) >= until) { kill(pid, SIGKILL); killed = true; break; }
+		if (poll(&pfd, 1, 200) <= 0) continue;
 		n = read(fd[0], dst, room);
 		if (n <= 0) break;
 		if (dst != scratch) used += (size_t)n;
@@ -99,6 +114,7 @@ static int run(char *const argv[], char *out, size_t cap)
 	if (out && cap) out[used] = '\0';
 	close(fd[0]);
 	if (waitpid(pid, &status, 0) < 0) return -1;
+	if (killed) return -2;
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
@@ -293,7 +309,16 @@ static int parse_results(char *buf, wifi_net *out, int max)
 			if (e.signal > out[i].signal) out[i].signal = e.signal;
 			continue;
 		}
-		if (n < max) out[n++] = e;
+		if (n < max) { out[n++] = e; continue; }
+		/* ChaOS: full, the weakest gives way to a stronger one: kept in the
+		 * order scan_results gave, an apartment block's first 24 could leave
+		 * out the player's own network (the separate review, 2026-12-10) */
+		{
+			int w = 0, k;
+
+			for (k = 1; k < n; k++) if (out[k].signal < out[w].signal) w = k;
+			if (e.signal > out[w].signal) out[w] = e;
+		}
 	}
 
 	/* Strongest first. n is at most WIFI_MAX_NETS, so an insertion sort is
@@ -349,7 +374,9 @@ int wifi_known(wifi_net *out, int max)
  * heard is never "settled" before the cap (wifi.h, wifi_scan_settle). The
  * "scan" asked for is checked: "FAIL-BUSY" is a scan already running (the
  * supplicant's own, just switched on), whose results serve as well; anything
- * else but "OK" is asked again at the next look. */
+ * else but "OK" is asked again at the next look. (The supplicant also says
+ * FAIL-BUSY while it is joining, with no scan running; the looks then read
+ * what it last heard, and the cap ends them, as before.) */
 static char g_scan[8192];
 static wifi_settle g_settle;
 static int  g_scan_nets;
@@ -390,11 +417,22 @@ int wifi_scan_poll(void)
 	g_scan_next = time(NULL) + 1;
 
 	if (!g_scan_asked) g_scan_asked = scan_ask();
-	if (wpa(g_scan, sizeof g_scan, "scan_results", NULL, NULL, NULL) != 0)
-		g_scan[0] = '\0';
+	/* a read that fails keeps what the last one heard, so a failure on the
+	 * cap's look doesn't throw the scan away (the separate review) */
+	{
+		static char got[sizeof g_scan];
+
+		if (wpa(got, sizeof got, "scan_results", NULL, NULL, NULL) == 0)
+			memcpy(g_scan, got, sizeof g_scan);
+	}
 	g_scan_nets = wifi_scan_networks(g_scan);
 	if (wifi_scan_settle(&g_settle, g_scan_nets)) { g_scanning = false; return 1; }
 	return 0;
+}
+
+int wifi_parse_results(char *text, wifi_net *out, int max)
+{
+	return parse_results(text, out, max);
 }
 
 int wifi_scan_take(wifi_net *out, int max)
@@ -679,6 +717,7 @@ int wifi_known(wifi_net *out, int max) { (void)out; (void)max; return 0; }
 bool wifi_scan_start(void) { return false; }
 int wifi_scan_poll(void) { return -1; }
 int wifi_scan_take(wifi_net *out, int max) { (void)out; (void)max; return 0; }
+int wifi_parse_results(char *text, wifi_net *out, int max) { (void)text; (void)out; (void)max; return 0; }
 bool wifi_connect(const char *ssid, const char *psk)
 {
 	(void)ssid; (void)psk; return false;

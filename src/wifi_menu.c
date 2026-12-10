@@ -63,6 +63,7 @@ void wifi_label(wifi_ui *w)
 void wifi_begin_scan(wifi_ui *w)
 {
 	w->scanned = false;
+	w->gen++;
 	w->n = wifi_known(w->nets, WIFI_MAX_NETS);
 	wifi_label(w);
 	w->scanning = wifi_scan_start();
@@ -75,6 +76,16 @@ int wifi_build(void *ctx, menu_row *rows, int max, const char **heading)
 	bool any_saved = false;
 
 	*heading = "Wi-Fi";
+
+	/* ChaOS: where the cursor is, while the list is the one it was put on */
+	if (w->seen_gen == w->gen) {
+		int c = menu_cursor_id();
+
+		if (c >= 0 && c < w->n)
+			snprintf(w->cur_ssid, sizeof w->cur_ssid, "%s", w->nets[c].ssid);
+		else if (c == WIFI_ROW_SWITCH)
+			w->cur_ssid[0] = '\0';
+	}
 
 	/* The scan is driven from here because this is the function that already
 	 * runs every frame. wifi_scan_poll() does nothing until its next second is
@@ -89,7 +100,20 @@ int wifi_build(void *ctx, menu_row *rows, int max, const char **heading)
 		w->scanning = false;
 		w->scanned = true;
 		if (got >= 0) w->n = got;
+		w->gen++;
 		wifi_label(w);
+	}
+
+	/* ChaOS: the list changed under the cursor: back on its network, or on
+	 * the switch when that one isn't in the list now, never on whichever
+	 * network took its place */
+	if (w->seen_gen != w->gen) {
+		int i, to = WIFI_ROW_SWITCH;
+
+		w->seen_gen = w->gen;
+		for (i = 0; w->cur_ssid[0] && i < w->n; i++)
+			if (!strcmp(w->nets[i].ssid, w->cur_ssid)) { to = i; break; }
+		menu_cursor_to(to);
 	}
 
 	/* A saved network rejoins on its own, and the address comes a few seconds
