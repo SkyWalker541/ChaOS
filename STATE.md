@@ -26,6 +26,9 @@ new features after. Kept short and true: change it as each step is done.
      on the maintainer's word, Pre-Release first.
 2. **Next: the headphones bug**, in a Pre-Release of its own.
 3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
+   The maintainer's leads for it (2026-12-09), to read then, not yet read:
+   github.com/SchulzCode/Y2Linux and github.com/aurelian-th/ipod-things.
+   Ideas only: a licence checked before anything is taken.
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
