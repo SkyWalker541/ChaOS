@@ -21689,17 +21689,21 @@ typedef enum {
 	ROMM_UNDATED    /* it couldn't be told: left, and tried again */
 } romm_down;
 
-/* That date for the file here, 0 when it has none; *came: it is as it came */
-static time_t romm_here_date(const romm_agreed *got, int rom_id, const char *name, time_t mtime, bool *came)
+/* That date for the file here, 0 when it has none; *came: it is as it came.
+ * With `srv`, the server's list, only from a save it still has: one whose
+ * slot is gone there is the card's alone, and goes up again. */
+static time_t romm_here_date(const romm_agreed *got, int rom_id, const char *name, time_t mtime,
+                             const romm_state *srv, int ns, bool *came)
 {
 	time_t as_came = 0, last = 0;
-	int i;
+	int i, k;
 
 	for (i = 0; i < got->n; i++) {
 		const rstate_seen *r = &got->r[i];
 
 		if (r->rom_id != rom_id || strcmp(r->name, name)) continue;
-		if (r->loc == mtime && r->srv > as_came) as_came = r->srv;
+		for (k = 0; srv && k < ns && srv[k].id != r->id; k++) { }
+		if (r->loc == mtime && r->srv > as_came && (!srv || k < ns)) as_came = r->srv;
 		if (r->srv > last) last = r->srv;
 	}
 	*came = as_came != 0;
@@ -21727,7 +21731,7 @@ static romm_down romm_may_take(const romm_agreed *got, const romm_sync_op *op, c
 		if (r->rom_id != op->rom_id || strcmp(r->name, name)) continue;
 		if (r->id == op->save_id && r->srv == op->updated) return ROMM_HAVE;
 	}
-	if (!(here = romm_here_date(got, op->rom_id, name, st.st_mtime, &came))) return ROMM_UNDATED;
+	if (!(here = romm_here_date(got, op->rom_id, name, st.st_mtime, NULL, 0, &came))) return ROMM_UNDATED;
 	return op->updated >= here ? ROMM_TAKE : ROMM_OLDER;
 }
 
@@ -21778,13 +21782,13 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
 	if (stat(path, &st) != 0 || st.st_size <= 0 ||
 	    !fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) goto out;
-	here = romm_here_date(got, rom_id, name, st.st_mtime, &came);
-	if (came) { ok = true; goto out; }
-	if (!here) here = st.st_mtime;
 	if ((n = romm_saves(&g_romm, rom_id, srv, ROMM_MOST, why, sizeof why)) < 0) {
 		fprintf(stderr, "romm: a save not sent: the server's couldn't be listed\n");
 		goto out;
 	}
+	here = romm_here_date(got, rom_id, name, st.st_mtime, srv, n, &came);
+	if (came) { ok = true; goto out; }
+	if (!here) here = st.st_mtime;
 	was = rstate_find(ag->r, ag->n, rom_id, name);
 	/* RomM cleans names; what it makes of an accented letter isn't known, so
 	 * with one any of the game's saves without a slot may be this one */
@@ -22265,6 +22269,8 @@ static void romm_sync_screen(app *a)
 		if (stat(path, &st) == 0 && st.st_size > 0 && ra_md5_file(path, md5) && !strcasecmp(md5, ops[i].md5))
 			romm_took(&got, &ops[i], name, st.st_mtime);
 	}
+	/* kept now: a save found here is acknowledged below before the end */
+	rstate_save(rdir, "saves-got", got.r, got.n);
 	for (i = 0; i < n; i++) {
 		const char *stem = romm_stem_of(&sc, ops[i].rom_id);
 		char path[LIB_PATH * 2];

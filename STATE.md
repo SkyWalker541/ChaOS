@@ -39,8 +39,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 1. **Battery, and the RomM fix** (under way, `wip/battery-2.8.10`). Both sets
    of bug fixes are written there (a686f2a RomM, 2fee22c battery), `make check`
-   passes; the separate review (2026-12-08) found five defects, all fixed after it,
-   **that last round going back to the reviewer**; nothing tried on a Brick or a real
+   passes; the separate review found five defects (2026-12-08), all fixed; its
+   second look found them fixed, "ready" (2026-12-09), and one choice, taken
+   the safe way: a save from a slot since deleted on RomM goes up again; nothing tried on a Brick or a real
    RomM. Next: the maintainer's charge and drain tests (`ChaOS Battery Test.sh`),
    then the corrected percentage and the charge limit ("Battery" below).
 2. **Drafts for both: Public 2.8.10 and 2.8.12-test** (the maintainer,
@@ -73,6 +74,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 - The fallback emulator (plat_run, when the resident Diatom can't be used) has
   no battery watch: no dot, no clean power off (found by the review,
   2026-12-08; older, rare). Not fixed.
+- An update refused plugged in on a weak charger, at 10% or less, still says
+  "Plug in or charge above 10%" (the review, 2026-12-09). Text only.
 - RomM: a plan over 1 MB (some 2,500 entries) is cut, and said; the same
   downloads are then missed each time. Not fixed.
 - RomM: a save from another device may never come down, since ChaOS sends no
