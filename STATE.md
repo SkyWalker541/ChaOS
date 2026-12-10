@@ -123,6 +123,14 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     shader** (the maintainer's test, 2026-12-09: Colin McRae Rally 2.0
     flashed with it, switching shaders in the menu). Not the game, not the
     Pro. Not looked into yet (Diatom's shader).
+  - **The sticks do nothing in PlayStation games** (the maintainer, 2026-12-09,
+    Colin McRae Rally 2.0, SLES02605). Diatom gives PCSX a DualShock and the
+    sticks; PCSX's DualShock starts in DIGITAL mode, turns ANALOG by itself
+    only for a game that asks for it (its "Auto-enabling dualshock analog
+    mode", not in that log), and its ANALOG toggle combo is off by default,
+    so a player can't turn it on as the real pad's ANALOG button would. Lead:
+    pcsx_rearmed_analog_combo "l1+r1+l3" in src/db.c (the Pro alone has L3).
+    Not fixed.
   - **Lines across the screen at boot** (2026-12-09, seen again with 0057):
     just before the animation a black screen with horizontal lines all the
     way down, like a CRT's, and perhaps a black screen with a white line at
