@@ -29,6 +29,7 @@ ChaOS is custom firmware for the **TrimUI Brick** and **Brick Hammer**. It runs 
 | **[Cheats](https://skywalker541.github.io/ChaOS/#cheats)** | Game Genie, Action Replay and GameShark codes from libretro's cheat database, switched on and off in the in-game menu |
 | **[Ports](https://skywalker541.github.io/ChaOS/#ports)** | PortMaster's own app on the Brick, whole catalog, in ChaOS's colors, with runtimes, libraries and the GPU set up for you, saves that sync, and Xbox or Nintendo button layouts |
 | **[Performance](https://skywalker541.github.io/ChaOS/#performance)** | How fast the CPU runs, per console, per game and for ports: Auto, Powersave, Balanced, Performance or Max |
+| **[Music and audiobooks](https://skywalker541.github.io/ChaOS/#muse)** | Muse for music (SELECT) and Lore for audiobooks (START), from anywhere, picking up where you left off even after turning off; read-along books with the words on screen; Bluetooth and USB-C headphones |
 | **[PICO-8](https://skywalker541.github.io/ChaOS/#pico8)** | Your own copy of PICO-8, with Splore for the carts people share |
 | **[Game Boy or Color, sorted](https://skywalker541.github.io/ChaOS/#gbsort)** | Indie games named `.gb` that are really Game Boy Color play in color, and ChaOS offers to move them to the right folder with their saves, play time and covers; Neo Geo Pocket games too |
 | **[RomM and Syncthing](https://skywalker541.github.io/ChaOS/#sync)** | In ROM Management: games, saves, save states and BIOS from your own RomM server, and saves, save states, games and BIOS kept the same on all your devices |
@@ -39,6 +40,25 @@ ChaOS is custom firmware for the **TrimUI Brick** and **Brick Hammer**. It runs 
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first, Brick Pro support included; once tested, they're merged into Public Release |
+
+## New in 2.8.10
+
+- **Overlays** that sit off centre now fit, and overlays can lay an LCD grid or a colour over the game: STN, PixelPop, LCD Grid and DMG Grid designs, Game Boy Advance "Special E." frames and a PICO-8 overlay are included. A grid overlay and a shader never go together, and the rows say so.
+- **RomM Sync Saves** keeps a copy of anything it replaces, never writes an older save over a newer one, and takes the newest of a game's slots.
+- **Battery**: plugged in, Auto Off waits and updates go ahead even when the battery isn't charging; ports and PICO-8 get the low battery warning and a clean power off, as games do.
+
+## New in 2.8.5
+
+Everything since 2.7.7, now built on TortOS 2.3.0. Over Wi-Fi, MENU > Updates downloads the whole system and installs it, keeping your games, saves and settings; ChaOS Installer works too.
+
+- **Lore**, an audiobook player of its own: START opens it as SELECT opens Muse, and the other button switches between them. Books are named by author and title, covers show whole, and **read-along books** (an EPUB 3 with its narration) show their words with X.
+- **Back where you left off**: SELECT opens the last song and START the last book, paused there, even after turning off.
+- **Save states from the game**: MENU+R1 saves to the current slot, MENU+L1 loads it, MENU+Left/Right picks the slot, and **Undo Load** and **Undo Save** take them back.
+- **Home**: F1 or F2 on its own goes back to the shelves from any menu.
+- **PortMaster's own app** on the Ports shelf, with its whole catalog (ChaOS's own PortMaster screens are retired); ports get the GPU, **Controls Layout**, saves in `Saves/Ports` so they sync, and Bluetooth headphones.
+- **Performance** per console, game and port; **Turbo Speed** in Button Mapping; **USB-C headphone adapters**; Neo Geo Pocket games sorted like Game Boy games (ROM Management's row is now **Mono and Color Games**); every time zone; **Logging** in About ChaOS; up to 30 consoles.
+
+The [website's release list](https://skywalker541.github.io/ChaOS/#updates) and the [release notes](https://github.com/SkyWalker541/ChaOS/releases/latest) have the rest, fixes included.
 
 The **[ChaOS website](https://skywalker541.github.io/ChaOS/)** has the full tour: the Brick's own screens, a setup walkthrough, every button shortcut, and an FAQ.
 

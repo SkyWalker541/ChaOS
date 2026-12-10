@@ -21,13 +21,12 @@ bool battlog_boot_poll(battlog_boot *b, unsigned now_ms, bool pct_known)
 }
 
 void battlog_format(char *out, size_t n, const char *when, int pct, int mv,
-                    bool charging)
+                    power_state pw)
 {
 	char p[16] = "?%", m[16] = "? mV";
 
 	if (!n) return;
 	if (pct >= 0) snprintf(p, sizeof p, "%d%%", pct);
 	if (mv > 0) snprintf(m, sizeof m, "%d mV", mv);
-	snprintf(out, n, "battery: %s, %s, %s%s\n", when, p, m,
-	         charging ? ", charging" : "");
+	snprintf(out, n, "battery: %s, %s, %s%s%s\n", when, p, m, power_in(pw) ? ", " : "", power_word(pw));
 }

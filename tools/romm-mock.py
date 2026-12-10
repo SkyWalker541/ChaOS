@@ -9,7 +9,7 @@ with --old as RomM 4 does (no device pairing, a pairing code instead): a
 user, two platforms with games (one of them in several files), firmware, and
 save sync with the server's plan. Pairing is approved on the second poll.
 State lives for the life of the process; POST /__state shows it."""
-import io, json, sys, zipfile
+import io, json, re, sys, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -38,6 +38,14 @@ def part_of(raw, name):
     j = raw.find(b'\r\n\r\n', i)
     k = raw.find(b'\r\n--', j)
     return raw[j + 4:k] if j >= 0 and k >= 0 else None
+
+
+def cleaned(name):
+    """RomM's sanitize_filename (backend/utils/filesystem.py): 4.9 takes a + out
+    of a name, newer ones leave it ('plus' set)"""
+    name = re.sub(r'[\\/:|]', '-', name.replace('%22', '"'))
+    return re.sub(r'[*?"<>]' if state.get('plus') else r'[*?"<>+]', '', name).strip()
+
 
 PLATFORMS = [
     {'id': 1, 'slug': 'gb', 'fs_slug': 'gb', 'name': 'Game Boy', 'custom_name': '', 'rom_count': 2, 'firmware_count': 1},
@@ -156,16 +164,41 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, [])
         if p.startswith('/api/firmware/') and '/content/' in p:
             return self.send(200, raw=b'BIOS', ctype='application/octet-stream')
+        if state.get('fail', {}).get(p) == 'cut':
+            # a connection that drops twelve bytes in
+            self.send_response(200)
+            self.send_header('Content-Length', '500')
+            self.end_headers()
+            self.wfile.write(b'[{"id": 41, ')
+            self.close_connection = True
+            return
+        if p == '/api/saves':
+            rid = int(q.get('rom_id', ['0'])[0])
+            return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'], 'slot': v.get('slot'),
+                                    'updated_at': v.get('updated_at', '2026-11-20T10:00:00+00:00'),
+                                    'file_size_bytes': len(v['content'])}
+                                   for v in state['saves'].values() if v['rom_id'] == rid])
         if p == '/api/states':
             rid = int(q.get('rom_id', ['0'])[0])
             return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'],
                                     'updated_at': v['updated_at'], 'file_size_bytes': len(v['content'])}
                                    for v in state['states'].values() if v['rom_id'] == rid])
+        gone = state.get('fail', {}).get('gone')
+        if gone and p == '/api/states/%d/content' % gone:
+            return self.send(404, {'detail': 'Not Found'})
+        for k in state.get('fail', {}):
+            if p == k and isinstance(state['fail'][k], int) and state['fail'][k] > 0:
+                state['fail'][k] -= 1
+                return self.send(500, {'detail': 'made to fail'})
         if p.startswith('/api/states/') and p.endswith('/content'):
             v = state['states'].get(int(p.split('/')[3]))
             if not v:
                 return self.send(404, {'detail': 'Not Found'})
-            return self.send(200, raw=v['content'], ctype='application/octet-stream')
+            self.send(200, raw=v['content'], ctype='application/octet-stream')
+            if state.get('race'):      # another device's, the moment after
+                v.update(content=state['race'].encode(), updated_at='2031-01-01T00:00:00+00:00')
+                state['race'] = None
+            return
         if p.startswith('/api/saves/') and p.endswith('/content'):
             sid = int(p.split('/')[3])
             return self.send(200, raw=state['saves'][sid]['content'], ctype='application/octet-stream')
@@ -176,6 +209,19 @@ class H(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         p = u.path
         raw = self.body()
+        if p == '/__set':
+            # tools/rommsync-check.py: this server's saves and states, and how
+            # many times each path (its start) answers 500 first
+            j = json.loads(raw)
+            for k in ('saves', 'states'):
+                if k in j:
+                    state[k] = {int(i): dict(v, id=int(i), content=v['content'].encode()) for i, v in j[k].items()}
+            state['fail'] = j.get('fail', {})
+            state['plan'] = j.get('plan')
+            state['race'] = j.get('race')
+            state['plus'] = j.get('plus')
+            state['downloaded'], state['completed'] = [], []
+            return self.send(200, {})
         if p == '/__state':
             s = dict(state)
             s['saves'] = {k: {kk: (vv.decode() if isinstance(vv, bytes) else vv) for kk, vv in v.items()}
@@ -227,11 +273,28 @@ class H(BaseHTTPRequestHandler):
             ops.append({'action': 'download', 'rom_id': 999, 'save_id': 42, 'file_name': 'Other.srm',
                         'reason': 'not here'})
             state['negotiated'] = req
+            if state.get('plan') is not None:
+                ops = state['plan']
+            if state.get('fail', {}).get('plan') == 'cut':
+                # as much as fitted: the last op half there, its game's number too
+                b = json.dumps({'session_id': 77, 'operations': ops}).encode()
+                return self.send(200, raw=b[:b.rfind(b'"rom_id": ') + len(b'"rom_id": 2')])
             return self.send(200, {'session_id': 77, 'operations': ops, 'total_upload': len(req['saves']),
                                    'total_download': 2, 'total_conflict': 0, 'total_no_op': 0})
         if p == '/api/saves':
             ctype = self.headers.get('Content-Type', '')
             ok = 'multipart/form-data' in ctype and b'name="saveFile"' in raw
+            # no slot: written over the one of that name, as RomM does
+            fn = raw.split(b'filename="', 1)[1].split(b'"', 1)[0].decode() if b'filename="' in raw else ''
+            rid = int(q.get('rom_id', ['0'])[0])
+            for v in state['saves'].values():
+                if ok and v['rom_id'] == rid and v['file_name'] == fn and not v.get('slot'):
+                    # RomM's: one changed since this device last had it
+                    if v.get('stale') and q.get('overwrite') != ['true']:
+                        return self.send(409, {'detail': 'Save has been updated since your last sync'})
+                    when = v.get('next', '2026-12-06T00:00:00+00:00')
+                    v.update(content=part_of(raw, b'saveFile'), updated_at=when, stale=False)
+                    return self.send(201, {'id': v['id'], 'updated_at': when})
             state['uploads'].append({'rom_id': q.get('rom_id', [''])[0], 'device_id': q.get('device_id', [''])[0],
                                      'ok': ok, 'has': raw.count(b'LOCAL-SAVE') > 0})
             return self.send(201 if ok else 400, {'id': 50})
@@ -240,12 +303,22 @@ class H(BaseHTTPRequestHandler):
             fn = raw.split(b'filename="', 1)[1].split(b'"', 1)[0].decode() if b'filename="' in raw else ''
             if data is None or not fn:
                 return self.send(400, {'detail': 'no stateFile'})
+            fn = cleaned(fn)
+            # written over one of that name, as RomM does, whoever's it was
+            for v in state['states'].values():
+                if v['rom_id'] == int(q.get('rom_id', ['0'])[0]) and v['file_name'] == fn:
+                    v.update(content=data, updated_at='2026-11-21T09:00:00+00:00')
+                    return self.send(201, {'id': v['id'], 'updated_at': v['updated_at']})
             sid = state['next_state']
             state['next_state'] += 1
             state['states'][sid] = {'id': sid, 'rom_id': int(q.get('rom_id', ['0'])[0]), 'file_name': fn,
                                     'content': data, 'updated_at': '2026-11-21T09:00:00+00:00'}
             return self.send(201, {'id': sid})
         if p.startswith('/api/saves/') and p.endswith('/downloaded'):
+            # RomM: device_id: str = Body(..., embed=True)
+            if not json.loads(raw or b'{}').get('device_id'):
+                return self.send(422, {'detail': [{'type': 'missing', 'loc': ['body', 'device_id'],
+                                                   'msg': 'Field required', 'input': None}]})
             state['downloaded'].append(int(p.split('/')[3]))
             return self.send(200, {})
         if p.startswith('/api/sync/sessions/') and p.endswith('/complete'):
@@ -260,6 +333,8 @@ class H(BaseHTTPRequestHandler):
         raw = self.body()
         if not self.authed():
             return
+        if state.get('fail', {}).get('PUT'):
+            return self.send(413, {'detail': 'made to fail'})
         if p.startswith('/api/states/'):
             v = state['states'].get(int(p.split('/')[3]))
             data = part_of(raw, b'stateFile')

@@ -35,7 +35,12 @@ exists because something once broke in a way nothing noticed:
 | `check-audioout` | where sound goes given a cable, a headset and a setting - all eight combinations |
 | `check-idle` | the Auto Off clock, including the charger case and the counter wrapping |
 | `check-battlog` | the battery audit's boot line waits for the gauge's first percent, written once, with a give-up after 30 s |
+| `check-power` | plugged in, charging and running on the battery told apart from the kernel's own files; the low and empty points still watched with the cable in and not charging |
+| `check-portbatt` | a port warned of a low battery once and ended cleanly at empty, frozen with its screen off too: the launcher's own wait loop on a real child |
+| `check-battery` | the launcher itself, on a made-up battery: Auto Off and updates by the cable, the warnings and ports by the battery |
 | `check-ovlfit` | which overlays fit a console at which Display Mode and where (an offset window moves the picture into it), what each draws (a frame, a tint, or a grid, which is never offered with a shader on), and every overlay shipped measured with those rules |
+| `check-rommbak` | what RomM's sync replaces is kept first: long and Japanese names, a full card, a dropped connection, and every file call cut short or failed, the player's save whole after each |
+| `check-rommsync` | Sync Saves on the real launcher against the stand-in server, on a card with no backup folder yet above all (until 2.8.10-test every state's backup failed there, and the state was replaced) |
 | `check-cheevos` | the achievement half: parsing and filtering |
 | `check-rahash` | the C and Python ROM hashers agree, over the whole library |
 | `check-raset` | the C and Python set converters agree (needs `RA_USER`/`RA_PASS`) |

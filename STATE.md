@@ -9,17 +9,140 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-03 (evening).*
+*Updated 2026-12-08 (night).*
+
+## On track
+
+Say this at the start of a chat, and come back to it when the talk wanders
+(CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
+new features after. Kept short and true: change it as each step is done.
+
+1. **Now: 2.8.12-test and Public 2.8.10.** The RomM and battery bug fixes are
+   written (`wip/battery-2.8.10`). Left, in order:
+   - the separate review of both, and its findings fixed;
+   - the maintainer's charge and drain tests on a Brick;
+   - the corrected percentage and the charge limit (Pre-Release only);
+   - the maintainer approves; both drafted; the Brick and RomM tests; published
+     on the maintainer's word, Pre-Release first.
+2. **Next: the Brick Pro's bugs** (below, "Known bugs"), and **the headphones
+   bug**, each in a Pre-Release of its own; which first is the maintainer's
+   to say (asked 2026-12-09). Brick Pro support is a priority (the
+   maintainer, 2026-12-09).
+3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
+   The maintainer's leads for it (2026-12-09), to read then, not yet read:
+   github.com/SchulzCode/Y2Linux and github.com/aurelian-th/ipod-things.
+   Ideas only: a licence checked before anything is taken.
+4. **Waiting, not started:** everything under "Proposed".
+
+## The order of work (the maintainer, 2026-12-08)
+
+**Bugs come first, always:** a bug found is added to "Known bugs" below and
+goes ahead of new features (CLAUDE.md: here on `wip/battery-2.8.10`; on `main`
+in chaos-diatom and chaos-installer, with "Keep the work on track").
+
+1. **Battery, and the RomM fix** (under way, `wip/battery-2.8.10`). Both sets
+   of bug fixes are written there (a686f2a RomM, 2fee22c battery), `make check`
+   passes; the separate review found five defects (2026-12-08), all fixed; its
+   second look found them fixed, "ready" (2026-12-09), and one choice, taken
+   the safe way: a save from a slot since deleted on RomM goes up again; nothing tried on a Brick or a real
+   RomM. Next: the maintainer's charge and drain tests (`ChaOS Battery Test.sh`),
+   then the corrected percentage and the charge limit ("Battery" below).
+2. **Drafts for both: Public 2.8.10 and 2.8.12-test** (the maintainer,
+   2026-12-08), from that work, once the maintainer approves the result.
+   Neither published without the maintainer's word; Pre-Release first. A test
+   build seeds a card as its X.Y.Z less one and must beat Public's: 2.8.11-test
+   would tie. **Public leaves out the charge limit and the corrected
+   percentage** until they are tested (the maintainer), and Pro Detect,
+   `PLASTRON_REV`, `dist/brick/plastron`, the Hardware Test kit and STATE.md,
+   and keeps main's pages.yml and release-published.yml, as 2.8.5 did.
+   **Then the headphones bug, in a Pre-Release of its own** (the maintainer,
+   2026-12-08), before the iPod work.
+3. **Muse and Lore as an iPod Classic** (another new chat): "iPod" under
+   "Proposed" below. Its audit and plan first, no code.
+4. The rest of "Proposed", in the order the maintainer chooses.
+
+**Known bugs:**
+- RomM's backups: fixed on `wip/next-2.8.10`, not released. Public 2.8.5 and
+  2.8.9-test have the bug.
+- RomM, from the separate review of 19d9e36: **fixed on `wip/battery-2.8.10`**
+  (a686f2a), not released, not tried on a real RomM: the older of two slots
+  winning; RomM never told a save arrived; a state with a + in its name sent
+  over another device's; only 256 of the plan read; undated saves.
+- Plugged in but not charging reads as unplugged; nothing watches the battery
+  while a port or PICO-8 runs; a percent never read in the log: **fixed on
+  `wip/battery-2.8.10`** (2fee22c), not released, not tried on a Brick.
+- A port or PICO-8 stays on a Bluetooth headset that drops, silent until quit
+  (found on a Brick, 2026-12-04; approved then, "headphones" below): in a
+  Pre-Release of its own right after 2.8.12-test (the maintainer, 2026-12-08).
+- The fallback emulator (plat_run, when the resident Diatom can't be used) has
+  no battery watch: no dot, no clean power off (found by the review,
+  2026-12-08; older, rare). Not fixed.
+- **Brick Pro, from the maintainer's first day with one (2026-12-09, 2.8.9-test,
+  the Brick's card moved into it; the logs read, nothing fixed):**
+  - **The boot animation barely shows.** The splash is ready at 0.5 s but the
+    framebuffer opens only at 1.4 s, and the launcher takes over at frame 5 or
+    6 of 32 (kernel log, "splash:"). The Brick's numbers are to compare.
+  - **Sound breaks up.** Diatom dropped 662 frames in 48 s of Game Boy Color
+    and 1193 in 162 s of PlayStation, its queue running dry ("queued min 0").
+    The maintainer heard it a little after boot too. Not seen on the Brick's
+    logs to compare yet.
+  - **PlayStation: picture faults in Colin McRae Rally 2.0's menus.** PCSX
+    runs with `gpu_thread_rendering` on and 119% of a core; one game, which
+    others show it is to see.
+  - **The sticks' directions were wrong until calibrated.** No log line says
+    which way; the default for the Pro's sticks is to check.
+  - One session was dated 2020-01-29: the clock not set at that boot.
+- An update refused plugged in on a weak charger, at 10% or less, still says
+  "Plug in or charge above 10%" (the review, 2026-12-09). Text only.
+- RomM: a plan over 1 MB (some 2,500 entries) is cut, and said; the same
+  downloads are then missed each time. Not fixed.
+- RomM: a save from another device may never come down, since ChaOS sends no
+  slot (from RomM's source, not tried on a server).
 
 ## Released
 
-- **Next Pre-Release version: 2.8.5-test** (no number; each raises X.Y.Z:
-  CLAUDE.md, Versions). Its work is done on `wip/next-2.8.5` (below), not
-  drafted: the maintainer says when.
+- **2.8.9-test published** (2026-12-06, by the maintainer). Public is 2.8.5.
+
+- **Published 2026-12-04 (the maintainer): 2.8.7-test and Public 2.8.5.**
+  The site's deploy on publishing was refused: the github-pages environment
+  allows main only, and a release event runs on its tag (never run before:
+  2.7.7 predates drafts). Deployed by hand (pages.yml on main, run
+  47476451982). Fixed on main (5896269, the maintainer's choice):
+  release-published.yml starts pages.yml on main for a Public release;
+  pages.yml has no release trigger. **The next Public release keeps main's
+  pages.yml and release-published.yml** (Pre-Release's are older).
+- The site's download line (main 78a728d, also here): the release, the one
+  before it and the Pre-Release, from every release (the old script read
+  the newest 20, all test builds, and had no release before). Saved counts
+  renamed (chaos-counts-3) so every browser asked again; hourly as before.
+
+- **Public 2.8.5 is a draft** (`main`, dcff4e5, 2026-12-04, on the
+  maintainer's word): 2.8.5-test's tree less Pro Detect, the Hardware Test
+  kit and the battery log lines (wip/pub-2.8.5; "Approved next, first"
+  below). Card base plain 2.3.0. The website waits for it: pages.yml's
+  hold now also holds while main's version has no published release
+  (b0b8d10), and on the push it did (publish skipped).
+- **2.8.7-test is a draft** (`testing`, b00598e, the maintainer's choice
+  2026-12-04): 2.8.5-test plus the battery boot line (12ec797). Base
+  2.3.0+p3, a small update from 2.8.5-test. It seeds a card as 2.8.6, ahead
+  of Public 2.8.5's 2.8.5: 2.8.6-test (testing d20a379, a draft, **never
+  to publish**) seeded as 2.8.5, a tie with Public 2.8.5, so a Public 2.8.5
+  Brick switched to Pre-Release would have kept 2.8.5's ChaOS files after
+  the whole-system update (init.d/tortos copies only on a higher seed;
+  image_update_screen doesn't clear ChaOS/VERSION). release.yml's seed check
+  compares test builds with test builds only, not with Public: worth
+  extending. **Next Pre-Release version: 2.8.8-test.**
+- **2.8.5-test is published** (by the maintainer, 2026-12-04 16:44; was a
+  draft, `testing` cfec7f3): 2.8.4-test plus the six items of 2026-12-03 and the
+  save and load state hotkeys (both below); wip/next-2.8.5's tree whole
+  (cherry-picked, conflicts only in STATE.md and the launcher
+  binary). A full update (PLASTRON_REV p3; see "A release on another
+  base" below). make check,
+  check-asan and check-pro-detect passed; GitHub green. **Publishing waits
+  for the maintainer**, after the hardware lists below.
 - **2.8.4-test is a draft** (`testing`, c458db2, 2026-12-03): base TortOS
   2.3.0 and Lore, wip/lore's tree whole (below), on the maintainer's word.
-  A full update by ChaOS Installer (its ChaOS-ota.txt says base
-  2.3.0+p2). make check, check-asan and check-pro-detect passed. Needs a
+  A full update (its ChaOS-ota.txt says base 2.3.0+p2). make check, check-asan and check-pro-detect passed. Needs a
   Brick, and a Brick Pro, before publishing (the list below). It replaces
   2.8.3-test, which stays an unpublished draft.
 - **Pre-Release:** 2.8.0-test6 published. **2.8.3-test is a draft**
@@ -66,12 +189,15 @@ is true now, not a history (the log keeps that).
   ChaOS's survey of what ports lack (tools/ports-survey.py, 2026-11-13;
   not re-run); its LÖVE 11.5 is
   PortMaster's own runtime, which ports fetch on ChaOS too.
-- **Public:** 2.7.7 (`main`). Public 2.8.0 is staged: see below.
-- **Diatom:** 0.9.25 (`chaos-diatom` main). **Installer:** 1.1.0.
+- **Public:** 2.7.7 (`main`); 2.8.5 drafted (above). Public 2.8.0 never
+  shipped: wip/pub-2.8.0 is superseded by 2.8.5.
+- **Diatom:** 0.9.26 in 2.8.5-test, on `chaos-diatom` **wip/state-hotkeys**
+  (800ae54); its `main` is still 0.9.25: pushing main waits for the
+  maintainer's word. **Installer:** 1.1.0.
 
 ## Staged, waiting for the maintainer
 
-- **Public 2.8.0**, pushed as `wip/pub-2.8.0` (90a5527, with the drafts
+- (Superseded by Public 2.8.5, drafted.) **Public 2.8.0**, pushed as `wip/pub-2.8.0` (90a5527, with the drafts
   commit): Pre-Release's tree minus Pro Detect (`PLASTRON_REV`,
   `dist/brick/plastron`) and minus the Hardware Test kit, with main's
   `pages.yml` and the website's 2.8.0 additions (headphones, Turbo Speed,
@@ -164,24 +290,19 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   Brick (2026-11-16), so the read-after-boot matters for big libraries.
   From a proposal the maintainer shared, "TortOS Muse: Metadata Track
   Ordering + Shuffle All".
-- **Save import, rename-style first** (Aquilus: renaming is usually enough,
-  conversions risk corruption): a `<game>.sav` (or a PS1 `.mcr`) in Saves/
-  with no `.srm` of its own, a plausible size for its system, offered as a
-  prompt like the Game Boy wrong-folder one. Accepted: copied to
-  `<game>.srm`, the copy checked, then the original MOVED out of Saves/ to
-  a backup folder outside it (say ChaOS/Backups/Saves/): left beside the
-  `.srm` it goes stale, and Syncthing would carry it to a device that reads
-  `.sav`. Never over an existing `.srm` without asking and backing it up
-  there; never while its game runs or RomM sync writes. Backups outside
-  Saves/ because Syncthing shares all of Saves/ (RomM's own backups, in
-  Saves/.romm-backup, already go to every paired device: move those too)
-  and RomM reads `.srm` there. Conversions (GBA EEPROM byte order, GB clock
-  data, one PS1 save into a card) later, only with a tested converter. A
-  PS1 save in ChaOS is one 128 KB card, `Saves/<game>.srm`, nothing beside
-  it; Aquilus mentioned an `.ldci` for PS1, which neither ChaOS nor Diatom
-  uses: ask which system it comes from. The full proposal ("ChaOS
-  Universal Save Import & Migration") stays the long-term reference: never
-  match on extension alone, never overwrite, no import mid-game.
+- **Save import: STOPPED (the maintainer, 2026-12-06: too risky).** Don't
+  bring it back unasked. Tried rename-only (`.sav`/`.mcr` to `.srm`); never
+  pushed. Why: Diatom loads what fits of a wrong-sized save and the game
+  writes over it; moving the original out of Saves/ deletes it on every
+  device Syncthing shares with; a resume state writes its own save over an
+  imported one; moves between folders aren't whole on exFAT in a power cut;
+  and progress after an import never goes back to a device that reads
+  `.sav`. Found on the way: `.ldci` is RetroArch's note of the disc last in
+  an `.m3u` game, not a save: ignored, harmless. Sizes the shipped cores
+  keep: mGBA by the Game Boy header, but 256 bytes for MBC2 and MBC7, and
+  128 KB for any GBA game; snes9x2010 by the header, 32 KB for Super FX;
+  fceumm 8 KB, 32 KB for mapper 5; Beetle PCE 2 KB; Genesis Plus GX up to 64 KB;
+  Beetle NGP uses no `.srm`.
 
 - **Battery accuracy, audit first** (the maintainer's "Battery_Plan"):
   measure before changing anything. Its first step, the log lines, is in
@@ -197,6 +318,101 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   Percentage": OCV table, EMA, monotonic clamp) only if the audit shows
   the kernel's figure is wrong, and kept in the launcher's memory (it is
   resident during games), not a /tmp file; nothing extra runs in a game.
+- **Battery: the maintainer's next (2026-12-08): read it as well as ChaOS can,
+  and a charge limit with a way to force a full charge.** With the audit
+  above, and the maintainer's "ChaOS Battery, Charging, and Performance
+  Improvements" (ideas from ZyperOS; its code not copied). What is known:
+  - **On the charger:** `axp2202-usb/online` beside the battery's `status`,
+    one place that says unplugged, charging, full, or plugged in and not
+    charging. ChaOS reads `online` only for ChaOS Transfer's cable today.
+  - **Readings:** capacity, status and `voltage_now` are read. Current, its
+    average and the charge counters aren't: which the AXP2202 driver really
+    fills in is to see on a Brick (a name in the kernel isn't a reading).
+    Missing is missing, never 0. Nothing extra runs in a game.
+  - **Accuracy:** read the battery lines of real cards first (63% to 55% in a
+    day off, Aquilus). The 3310/3270 mV safety points stay.
+  - **Audit, 2026-12-08 (`wip/battery-2.8.10`; nothing built, the plan is with
+    the maintainer).** Read from plastron 2af44bf's patched kernel source and
+    TortOS 2.3.0's released image; nothing yet from a Brick:
+    - The driver (axp2202_charger.c) gives percent, voltage, status, time to
+      empty and to full (the chip's own estimates, unproven), and a `temp`
+      that is always 0, by its code. No current, no charge counter. The chip
+      has a current register (0xca), whose zero point isn't documented.
+    - Neither the Brick's released kernel nor the Pro's has an end threshold.
+    - The chip stops charging at a set voltage (0x64: 4.0, 4.1 or 4.2 V; the
+      higher settings are unsafe for this battery) and has a charger switch
+      (0x19 bit 1). The driver writes 0x64 once, at boot, to 4.2 V. Off with
+      the cable in, the boot loader powers off again and the chip charges
+      alone. Whether it keeps either setting while off: not known.
+    - The fix for "plugged in" must keep two facts apart: power is in
+      (`online`: Auto Off, updates) and the battery is charging (the
+      3310/3270 mV points). Merged, a weak charger would switch the safety
+      points off. `online` with a USB-C headphone adapter in: to see.
+    - A Public base with a kernel of ChaOS's must not be marked `+p`:
+      upd_not_for_this_device takes `+p` for Pro Detect.
+    - **ZyperOS on the Brick** (tarikbc/ZyperOS 3c5fa97, same plastron kernel;
+      read for what it found, nothing copied): its limit (kernel patch 0047)
+      never turns the charger off. At the limit it holds the cable's input to
+      100 mA, under what the Brick draws, so the battery falls 2 points and
+      charges again; let go at shutdown, so off it charges full. Its pull
+      request (#523) says none of it was confirmed on a Brick. Its empty point
+      there, 3400 mV, is a guess by its own comment; ChaOS's are measured.
+      Nothing found on the gauge's accuracy.
+    - **So perhaps no kernel change:** ChaOS's kernels take a write to
+      `axp2202-usb/input_current_limit` already (plastron's 0045;
+      plat_cable_slow_charge uses it). The launcher could hold it itself, from
+      the reading it takes every 5 s. To settle: the limit put back at power
+      off, after a launcher crash and after ChaOS Transfer; a cable pulled at
+      the limit; a port running. Proposed, not tried.
+    - tyrannotorus's Battery Care Pak (NextUI, the Brick) turns the charger off
+      (0x19 bit 1) and says the Brick then runs on the cable, and that off it
+      charges to 100%.
+    - **Measured on the maintainer's Brick, 2026-12-08** (ChaOS-Private's
+      `Battery/`, with the test, a read-only port): `online` follows the cable
+      exactly, a wall charger and a Mac both 3 A; CPU, GPU and memory
+      temperatures read, the battery's always 0; the current register never
+      moves, its sensor being off (0xc0 is 0x03, and the driver never sets
+      it): left off, as it shares that register with the voltage's. Time to
+      full settles in about two minutes. Off, 2 to 4% a day over three gaps of
+      20 to 26 h, and 3% in one of 9 h (the logs' own lines). A USB-C adapter
+      that plays on no computer either: `online` 0, USB_HOST 0.
+    - To come: the charge and the drain test.
+    - **Shown only in the menus and on the shelf** (the maintainer): nothing
+      refreshes the reading on screen in a game, as now; the safety check every
+      5 s and the dot stay.
+  - **A charge limit in the kernel, if the above fails.** The Brick Pro's kernel, built here
+    from plastron 2.3.0's source, has no `charge_control_end_threshold`
+    (looked for in ImagePro, 2026-12-08), nor has the Brick's, TortOS's own
+    2.3.0. ZyperOS's patch is GPL: a patch of ChaOS's own, or one
+    taken with its licence and credit, the maintainer's choice. Then a new
+    base: a whole-system update, a Brick kernel built by ChaOS for the first
+    time, and on Public too if it goes there. Boot-path work: the full review.
+    Ask Eric whether he would take it upstream.
+  - **The row:** off (100%) by default, shown only where the kernel takes it,
+    the value read back after it is set. **Charge to Full Once** beside it:
+    until full or unplugged, then the limit again. To find out on a Brick:
+    whether the limit holds while the Brick is off, after a restart, and
+    what `status` says at the limit (the known bug above).
+  - Speed: Performance (src/cpumode.h) and fast forward's clock are there
+    already; Logging > Performance times frames. A repeatable test first, before any clock is changed.
+  - Temperature with it, as in the feature review below.
+
+- **iPod: Muse and Lore as a sixth-generation iPod Classic** (the maintainer's
+  "ChaOS Muse & Lore, Complete iPod Classic Experience", 2026-12-08). Menus in
+  two panes with the album's art, Cover Flow, Now Playing, the lyrics screen
+  as Lore's read-along; one set of UI parts for both; playback, art, read-along
+  and places kept as they are. **Phase 1 first: an audit and a plan, no code.**
+  To settle in it:
+  - The slider, wanted as an L1/R1 lock, is the mute switch (gpio243).
+  - L1/R1 are previous and next already; holding to seek, A and the rest
+    against the buttons as they are now (docs/guide.md, Muse and Lore).
+  - Genres, Composers and artists by tag need tags Muse doesn't read: "track
+    order and names from tags" and "Shuffle All" above belong to it.
+  - It parts from TortOS's Muse and Lore: what taking Eric's updates costs.
+  - ChaOS's own drawing in the iPod's spirit: no Apple artwork, icons, fonts
+    or logos, nor a pixel copy of its screens.
+  - src/coverflow.c draws tilted cards already: to reuse.
+
 - **Languages (i18n):** a language row, strings by key with English as the
   fallback, translation files on the card, completeness shown per
   language. Large: every menu string moves to keys, `make check-menus`
@@ -242,6 +458,53 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   (rows by id). Off by default, so nothing changes for anyone who doesn't
   turn it on. Same on the Brick and the Pro.
 
+- **From the feature review** (2026-12-06, the maintainer's "ChaOS Feature
+  Review: Independent Feature Development Inspired by Other Custom
+  Firmware"; ideas only, ChaOS's own code, nothing copied). To look into,
+  none approved. Suggested order: crash notice, rumble, temperature in
+  the logs (with the battery audit), battery time left, Deadcast.
+  - **Crash notice:** Diatom already sends `EXIT reason=crash signal=`,
+    the launcher logs it and clears the resume marker (no boot loop), but
+    the player sees a plain return to the shelf. A short notice on return,
+    and the same for a port that exits abnormally. Launcher only.
+  - **Rumble:** the Brick has a motor; Diatom offers cores no rumble
+    interface, so nothing ever rumbles (Drill Dozer, Pokemon Pinball,
+    DualShock games on PCSX). Diatom drives the motor (its node on
+    plastron's kernel to find on a Brick); On/Off and strength in Controls.
+  - **Temperature:** nothing read today. First `thermal_zone*/type,temp`
+    on a Brick, added to the existing log lines; any warning from the
+    kernel's own trip points, not another firmware's numbers.
+  - **Battery time left:** after the battery audit; rate kept in the
+    launcher's memory, a rounded figure ("about 3 h") or "Measuring" on a
+    Battery Info screen; nothing extra in a game.
+  - **Updates:** sha256 before unpacking, `.part` and rename, the
+    installer's read-back already there. Gaps: a broken download starts
+    over (a resumed download, if logs show it matters); rollback is "Update
+    from the card" above, not a second system. Delta updates: no.
+  - **ChaOS Transfer resume:** progress and part-file cleanup exist;
+    resuming needs offset uploads (app.js and httpd.c). Only if players
+    report lost large transfers (ask on Discord).
+  - **Powered-off charging:** first, on a Brick, whether a charger
+    starts an off Brick at all; if so it is boot-path work.
+  - **In-game settings:** mostly there (Display Mode, Integer, Crop
+    Overscan, Shader, Overlay, Performance, Controls, Cheats, per-console
+    core options). Add named options one at a time, not a raw list.
+  - **Audio:** Audio Channels (stereo, mono, left, right) is there
+    already, in Diatom (proto=8); whether Muse and ports honour it to
+    check. Equaliser later; no boost above maximum (distortion, the
+    speaker).
+  - **Time zones:** checked list with DST already; no automatic
+    detection (it sends the address to a third party); a region-first
+    picker is low value.
+  - **Game Boy wireless link:** mGBA's libretro core has none; Gambatte's
+    network link (to confirm on the build we'd ship) would cost save
+    states if it replaced mGBA, so opt-in per game only. Research.
+  - **More systems:** Deadcast first (Flycast also runs NAOMI and
+    Atomiswave); N64 and PSP research as standalone like Deadcast;
+    Saturn no (too slow on this chip).
+  - Left out at the maintainer's word: video previews and screensavers,
+    a phone as NES player 2.
+
 ## Base TortOS 2.3.0 and Lore: drafted as 2.8.4-test
 
 Both pushed, every GitHub check green, the committed launcher each
@@ -250,8 +513,9 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
 
 - **`wip/base-2.3.0`** (f51bae0, from wip/next 03e16f7): the card image on
   TortOS 2.3.0 (TORTOS_BASE, VERSION). A card says 2.3.0+p2, so a 2.2.0
-  card is sent to ChaOS Installer: a full update, which writes the new
-  kernel too (update.c refuses another base over Wi-Fi).
+  card gets a full update, which writes the new kernel too: the small
+  and root updates refuse another base (update.c), the whole-system one
+  takes it (below).
   - Bluetooth: Eric's ead491b loop (launch.sh's bt_loop, asleep on
     /tmp/tortos_bton, the launcher's bt_loop_wake) in place of ChaOS's
     bt-reconnect.sh; check-btloop runs his loop.
@@ -298,65 +562,277 @@ Engineering log, 2026-12-03. Brick Pro USB-C: held in 2.8.4-test (the maintainer
   it); init.d/tortos only ever adds. Removed by the launcher from
   2.8.5-test's work.
 
-## Approved next (the maintainer, 2026-12-04): save and load state hotkeys, then draft 2.8.5-test
+## Approved next, first (the maintainer, 2026-12-04): 2.8.7-test (planned as 2.8.6-test) and Public 2.8.5 - DRAFTED
 
-In a new chat, in this order: implement the hotkeys below on top of
-`wip/next-2.8.5` (and chaos-diatom), with every check, review and report
-CLAUDE.md asks for; then put them in 2.8.5-test with the six items below
-and **release 2.8.5-test as a draft** (raise CHAOS_VERSION, rebuild the
-launcher, README and web/index.html's release list, the two
-img/gb-sort*.webp screenshots retaken, release notes in the commit body).
-The maintainer approved the draft; **publishing** it still waits for them.
-Diatom's version is raised and its Brick build copied into
-dist/brick/diatom as its CLAUDE.md says.
+Done 2026-12-04 (evening), both drafts on GitHub (engineering log, same day):
+- 2.8.7-test: testing b00598e (2.8.6-test, d20a379, renumbered for the seed
+  clash above); make check, check-asan, check-pro-detect passed; GitHub's
+  build matched 2.8.6-test's committed launcher.
+- Public 2.8.5: main dcff4e5, from wip/pub-2.8.5 (28753dd the tree,
+  b0b8d10 pages.yml, 6d96d33 + 506e5d2 the website). make check,
+  check-asan, check-pro-detect (Public passes without Pro Detect), 0
+  warnings. Notes: everything since 2.7.7 in 3.4 KB (the Brick reads 4 KB).
+  Website: every screenshot retaken (tools/webshots.py, on wip/next-2.8.6),
+  Lore, read-along, places kept, Sound with USB-C, Home, time zones, the
+  2.8.5 release entry; MENU+SELECT and Search LaunchBox restored to the
+  site and the guide (they still work; Lore's guide text had dropped them).
+- Separate review (one agent, both): finding 1 is the seed clash above;
+  2: nothing stops a Brick Pro on Pre-Release that switches to Public, or
+  a Pre-Release Pro if Public 2.8.5 is published before 2.8.7-test, from
+  taking Public 2.8.5 by the whole-system update (no Pro Detect: a white
+  screen). Proposed for the next Pre-Release: refuse a whole-system update
+  on a Pro to a base without "+p". Until then, publish 2.8.7-test first. 5: the battery boot line can come during a game resumed at boot
+  (one log line) and is lost if the Brick powers off within 5 s.
+- The maintainer's Brick tests before publishing are item 3 below.
 
-The design, as settled in chat (looked at against RetroArch, RetroPie,
-Onion, Batocera, Knulli):
-- **MENU+R1 saves, MENU+L1 loads** in a game, to and from **one current
-  slot**: the same slot the in-game menu shows, so the two always agree.
-  Free today: Diatom gives L1 and R1 to the game since rewind and fast
-  forward moved to F1 and F2. The chords make MENU a chord (letting go
-  opens nothing) and hide L1/R1 from the game while MENU is down, as
-  MENU+X and MENU+SELECT do (Diatom's chord_hold).
-- **MENU+Left / MENU+Right** change the current slot, wrapping at the ends
-  (MENU+Up/Down left free).
-- **A short note in a corner**, drawn over the game for a second or two,
-  costing no frame time, the game running under it: on a slot change
-  "Slot 3 · 2 h ago" or "Slot 4 · empty" with the slot's own preview where
-  it has one; "Saved to slot 3", "Loaded slot 3"; on a console that can't
-  save states (PICO-8) the chords do nothing and the note says so.
-- **Undo Load** and **Undo Save** in the in-game menu, beside Save and
-  Load, shown only when there is something to undo this session (by
-  hotkey or menu). Undo Load: back to just before the load, kept in
-  memory (rewind's ring shows it's cheap); pressed again it flips back.
-  Undo Save: the state file the save overwrote in that slot, put back.
-  No hotkey for undo: a stray press is what it guards against. The
-  "Loaded" note may say "Undo in the menu". These rows show only
-  sometimes: added by id, never position, and checked in every state
-  (neither, one, both) by pressing each row.
-- **Slots stay the launcher's**: Diatom takes state paths, not numbers.
-  Diatom says which chord was pressed; the launcher answers with the
-  slot's path, preview and age. A protocol change: both sides, and
-  Diatom's test/proto.py and test/stateplane.py.
-- **To check first:** whether loading a state rewrites the game's own save
-  (.srm) in Diatom; a stray MENU+L1 then an in-game save could lose real
-  progress (RetroArch has "Don't overwrite SaveRAM on loading save state").
-  Decide with the maintainer if it does.
-- The controls page (src/controls.c cc_shortcuts) gains the rows and must
-  fit on both devices; the guide's stale "MENU+R1 fast forward" lines
-  (docs/guide.md 85, 335) are fixed with it; the website's controls too.
-- Hardware: on a Brick and a Brick Pro, save, load, slot change, undo
-  both ways, a console without states, during fast forward and rewind.
+As planned:
 
-## 2.8.5-test's work, on `wip/next-2.8.5` (2026-12-03): not drafted
+1. **2.8.6-test** (Pre-Release, `testing`): 2.8.5-test plus the battery
+   line at boot (item 3 below, done here instead), Brick Pro parts as now.
+   Full checks, launcher rebuilt, notes plain and short, drafted. Needed so
+   Pre-Release stays ahead of Public: a test build counts as its X.Y.Z less
+   one, so Public 2.8.5 alone would outrank 2.8.5-test and every
+   Pre-Release Brick would be offered it as a whole-system update (base
+   2.3.0 against 2.3.0+p3), a Brick Pro an image with no Pro Detect and no
+   Pro kernel.
+2. **Public 2.8.5** (`main`): 2.8.5-test's tree with the Brick Pro parts
+   out (Pro Detect, `PLASTRON_REV`, `dist/brick/plastron`, the Hardware
+   Test kit: what wip/pub-2.8.0 left out of 2.8.0) and **the battery
+   logging out** (revert f8839d2's lines on the Public side only: they are
+   for the battery audit, not players; the maintainer). Card base plain
+   2.3.0; `make check-pro-detect` must not fail a Public version without
+   them. `main`'s own pages.yml kept; the website's changes since 2.7.7
+   (wip/pub-2.8.0's and 2.8.x's) and a 2.8.5 release-list entry; README;
+   notes merged from everything since 2.7.7 (Public 2.8.0 never shipped:
+   wip/pub-2.8.0 is superseded). **The website is missing (checked
+   2026-12-04):** Lore (no section or screenshots; the Muse tile still
+   says "Music and audiobooks"), read-along books, music and books coming
+   back where they were left, USB-C headphone adapters, and a 2.8.5
+   release-list entry. Write them; screenshots from the native build with
+   invented books (Lore's shelf, Now Playing, a read-along page); the
+   maintainer reviews wording and pictures. Staged already: 2.8.0's
+   additions, the hotkeys, NGP sorting, the Bluetooth delay note, the
+   gb-sort and gmenu shots. **Then read the whole staged website
+   against 2.8.5 (never done):** every section, table, tile and release
+   entry checked against the code (menu paths, row names, buttons, what a
+   feature does), in the native build where a screen is described, and
+   each image checked for still showing the screen as it is; nothing
+   Brick Pro presented as Public. Text written for 2.7.7 that 2.8.x made
+   untrue is the likely kind (Muse with Lore, Bluetooth and ports). Give
+   the maintainer the list of what changed and anything uncertain. Cherry-picked, never merged (CLAUDE.md).
+   A separate reviewer looks for anything Pro-only left in, and at the
+   update paths. Drafted; the website deploys when it is published.
+3. **The maintainer tests both on a Brick before publishing:** Public 2.8.5
+   by ChaOS Installer; the update over Wi-Fi from a Public 2.7.7 card (the
+   whole-system update across a base change, 2.2.0 to 2.3.0, first time on
+   a Brick); a Pre-Release card offered 2.8.7-test and not Public 2.8.5.
+   Then 2.8.7-test is published first, or with Public 2.8.5, never after.
+   Give the CHAOS_IMAGE install lines (below) for each draft.
+
+## Approved next, first (the maintainer, 2026-12-05): 2.8.8-test, on `wip/next-2.8.8` - DRAFTED AS 2.8.9-test
+
+**2.8.9-test drafted 2026-12-06** (`testing`, 465c8c4; the maintainer: "Make
+it test 2.8.9"). **2.8.8-test stays a draft, never to publish:** its overlay
+rule was replaced. The maintainer's rule (2026-12-06): an overlay that lays a
+pattern over the game (a grid) never goes with a shader, any shader (PT,
+lcd3x, CRT, Scanlines each draw a pattern); a frame or a tint (a colour, no
+pattern) goes with any. The lists are dynamic: with the shader on, grids
+aren't in the Overlay list ("Grid overlays show with the shader off"); with
+a grid chosen, the Shader row opens nothing ("Not with a grid overlay:
+choose another first"). Players' own overlays measured the same way
+(ovl_measure: a grid by its pattern, 4% of the window's pixels differing
+from a neighbour; a tint by 10% drawn on). A card holding a grid with the
+shader on (the maintainer's option 1): the shader wins quietly, the overlay
+reads None and comes back with the shader off, unless the Overlay row is
+changed meanwhile. A second separate review's findings fixed (e66d143):
+sparse and faint grids, the folder read twice a frame. Needs on a Brick, as
+well as the list below: a tint with a shader on (the shaded path's blend,
+sound); each console's menu opened first after the update (every PNG is
+measured once again: a few seconds' stall is possible).
+
+
+**Drafted 2026-12-06** (`testing`, c8092a4, "ChaOS 2.8.8-test", the
+maintainer's "continue the 2.8.8-test ... to release that"): all five below,
+with Diatom 0.9.27 (chaos-diatom `main` 2e99052, proto=12: SETBEZEL dx=,
+dy=, over=1). A separate reviewer's findings fixed (ea09263): the Pro told
+by `/proc/device-tree/model` ("TrimUI Brick Pro"), not the pad; PT refused
+only when a change turns it on; the in-game menu reads the moved rect; a
+grid is laid over the picture only with no shader on (with one, drawn
+around, as before, keeping the per-pixel blend off the shaded path).
+Geometry in src/ovlfit.c, `make check-ovlfit` (110 overlays shipped).
+**Needs a Brick before publishing:** a GBA "(20 Y)" design at Integer (the
+picture 20 px up, in the frame, and in the in-game menu's backdrop);
+an LCD Grid with the shader off: the grid over the game, and the sound
+clean and full speed (the blend was off for years because it once broke up
+the sound; Logging > Performance shows frame times); PT on with a grid
+chosen: row says so, nothing drawn; turning PT on with a grid in use is
+refused; the PICO-8 overlay; a Pro: Updates on the Public channel says
+"not for Pro" and offers nothing. Not verified here: the Pro's device-tree
+model string as booted (taken from the dts in dist/brick/plastron).
+Open: overlay dx/dy are in 1024x768 screen pixels, as is every overlay
+(Diatom's Brick port takes only a panel-size bezel).
+
+
+1. **Brick Pro guard:** a Pro refuses a whole-system update to a release
+   without Pro Detect (a base with no "+p"), with a message: Public 2.8.5
+   offered to a Pro on the Public channel leaves a white screen.
+2. **release.yml:** a test build's seed must beat the newest Public
+   release's, not only other test builds' (2.8.6-test tied Public 2.8.5).
+3. **Offset overlays:** an overlay whose window is the game's size at the
+   Display Mode but elsewhere on the screen is offered, and Diatom draws the
+   picture there (a protocol change: launcher and Diatom). Test cases:
+   KrutzOtrem's GBA "(20 Y)" designs (Integer, 20 px up), drkhrse's
+   Perfect_GBA (Aspect, at the top; not shipped, no licence).
+4. **Overlays that draw over the game** (grids: LCD Grid, DMG Grid, STN,
+   PixelPop; filters: a colour or texture over the picture) are offered
+   again, but clash with PT, which draws its own: the maintainer's option A
+   (2026-12-05): with PT on, picking one doesn't take and a notice says to
+   turn the shader off; with one on, PT doesn't turn on and a notice says to
+   turn the overlay off. The same in the in-game menu. STN and PixelPop
+   stop being retired. Detected by what the overlay draws inside its window,
+   so a player's own is covered too.
+5. **Overlays shipped:** KrutzOtrem's four GBA "(20 Y)" Special E. designs
+   (MIT) and his Grid versions; SkyWalker541's STN and PixelPop again, and
+   his PICO-8 overlay (P8/768p/SkyWalker541/Native/Pico8.png: CC0, the
+   maintainer, 2026-12-05). Not shippable (no licence): drkhrse,
+   mugwomp93, ourigen's perfect_overlays, LazaroFilm.
+
+Then the headphones work below.
+
+## RomM sync's backups, on `wip/next-2.8.10` (2026-12-08): for the next Pre-Release and Public, NOT drafted
+
+The maintainer's "go ahead" (2026-12-06), in place of save import. Found by
+reading: `Saves/.romm-backup/States` was made without `.romm-backup`, so on a
+card where no save had been replaced yet every state's backup failed and the
+state was replaced all the same. **Public 2.8.5 and 2.8.9-test have it.**
+- src/rommbak.c: both folders made at each sync; what is here is copied and
+  read back, then the server's takes its place by one rename; the server's is
+  kept before one goes over it. Not kept, not replaced. One retry for a
+  dropped connection, a full card said, long names cut in the backup only.
+- Saves going up: RomM (4.9's source, read through summaries) pairs saves by
+  slot; ChaOS sends none, so RomM always says "upload" and writes over the
+  one of that name. Now that one is kept first, a newer one this card hasn't
+  had isn't written over, and an unchanged save isn't sent. `saves-sync` in
+  RomM's folder remembers what was agreed. A 409 is settled with
+  overwrite=true once the other is kept, older and unchanged.
+- A save planned down that is older than the one here isn't taken. A list cut
+  short isn't read as empty. Names with a comma or semicolon go up (curl's
+  form, src/net.c). Over 64 states of a game are compared.
+- check-rommbak, check-rommsync (the launcher against the stand-in server).
+  Three rounds of one separate reviewer; the last round's three fixes are
+  covered by checks, not reviewed again.
+- **Open, for the maintainer:** saves between two Bricks, or with RomM's web
+  player, don't pair on RomM without a slot, so a save made elsewhere may
+  never come down: sending a slot is a design change, to try on a real RomM.
+  `.romm-backup` is never pruned. "RomM has a newer save" isn't said on
+  screen, only "Some couldn't be synced".
+- **Needs, before publishing (a real RomM, a Brick):** with no
+  `Saves/.romm-backup` on the card, a state newer on RomM comes down and the
+  old one is in `.romm-backup/States`; a newer save here goes up, RomM's old
+  one in `.romm-backup`; a second sync says "Everything is in sync"; a game
+  with a comma in its name syncs; Wi-Fi turned off mid-sync leaves every save
+  as it was; the Brick's curl (older than the one tested here) takes the
+  quoted name.
+
+## Approved next, then (the maintainer, 2026-12-04): headphones (the battery line goes in 2.8.7-test above)
+
+In a new chat, on `wip/next-2.8.6` (2.8.7-test's tree, plus the website
+and guide of Public 2.8.5 and Lore's --shot screens, 734fd1f), with every
+check, review and report CLAUDE.md asks for. Not drafted
+until the maintainer says.
+
+1. **Ports and PICO-8 follow the headphones mid-run.** Found on a Brick
+   (2026-12-04, 2.8.5-test's log): Doukutsu-rs started on a Bluetooth
+   headset, the headset went into its case (disconnected) and the port
+   kept sending its sound to it, silent until quit. Every port and PICO-8
+   picks its output at start (sound.sh, the ALSA helper, ports' SDL) and
+   keeps it; games through Diatom and Muse already move. Make the sound
+   move to the speaker or jack when the headset drops, and to the headset
+   when it connects, while the port or PICO-8 runs. Nothing extra may run
+   during a game (CLAUDE.md), and Bluetooth's reconnect loop stays as it
+   is. Ports' sound paths are the riskiest thing here (2.8.0-test3 lost
+   every port's sound): CLAUDE.md's Ports test on a Brick, the four ports
+   with and without a headset, plus dropping and reconnecting it
+   mid-port in each kind (LÖVE/OpenAL, SDL_mixer, linked ALSA, Godot) and
+   in PICO-8. A separate reviewer.
+2. **Fades on a headset for games and ports** starting and stopping (the
+   headphones aim of 2026-12-02): Muse fades and ends on silence on a
+   headset (LETGO); games and ports don't, and the maintainer heard
+   distortion there. Ask the maintainer first whether it is still heard,
+   and where; then fade games (Diatom) and ports in and out on a headset
+   as Muse does. Check by ear on a Brick.
+3. **Battery line at boot (done in 2.8.7-test, 12ec797):** `battery: at boot` said `?%` on three boots
+   of four (2026-12-04): it is written about half a second before the
+   gauge has a percent (`battery: 78%` follows at about +1.3 s); the mV is
+   always there. Write it once the percent is known (the first reading
+   the launcher takes anyway), never holding up the boot.
+
+Left as it is (the maintainer, 2026-12-04): Home (F1 or F2 alone) stays off
+in Muse and Lore, where F1+F2 lock the screen.
+
+**2.8.5-test on a Brick (the maintainer, 2026-12-04):** everything testable
+on a Brick tested; the logs show the hotkeys, Undo Load both ways, the
+battery lines, ports with sound and Bluetooth off and on, nothing wrong but
+items 1 and 3 above. Still untried: everything on a Brick Pro (it arrives
+in a few days) and the update over Wi-Fi from 2.8.4-test, which needs
+2.8.5-test published. The release notes' "2.8.4-test cards must use ChaOS
+Installer" was wrong (below); both drafts' notes corrected on GitHub by
+the maintainer, 2026-12-04 (a session can't edit releases: 403).
+
+## A release on another base: over Wi-Fi too (settled 2026-12-04)
+
+A card whose base (ChaOS-ota.txt's `base`, TortOS version + PLASTRON_REV)
+differs from a newer release's can't take its small or root update
+(update.c: UPD_INSTALLER), but Updates then offers **Update**, a
+whole-system update: image_update_screen downloads the release's
+`ChaOS-v<version>-brick.img.xz`, checks it, and the updater in the root
+writes the whole card, boot partition included, at the restart; games,
+saves and settings stay. Blocked only for no Wi-Fi, a low battery or too
+little free space (up_blocked). Public 2.7.7 (base 2.2.0) has it too,
+and every ChaOS card does: ChaOS began on TortOS 2.2.0 (the maintainer,
+2026-12-04), so no card ever needs ChaOS Installer for a base change. So release notes for a base change say: "Over Wi-Fi, MENU >
+Updates downloads the whole system and installs it, keeping your games,
+saves and settings; ChaOS Installer works too." Not yet tried across a
+base change on a Brick: try it when 2.8.5-test is published (2.8.4-test
+card, Pre-Release channel).
+
+## Save and load state hotkeys, in 2.8.5-test (2026-12-04)
+
+As settled in chat (STATE.md's design of 2026-12-04), with these decisions
+since: a load rolls the game's own save back, as RetroArch's default does,
+and Undo Load is the way back (the maintainer); PICO-8 and ports are left
+out (the maintainer); the note sits bottom-centre with every other
+in-game note, not in a corner; no website release-list entry (Public
+releases only). Engineering log, 2026-12-04.
+- **Diatom 0.9.26, proto 11:** MENU+R1/L1/Left/Right say HOTKEY to the
+  launcher, hidden from the game while MENU is down; UNDOLOAD; SAVE's
+  preview=. check-statekeys. Also upstream's 277c7e3 (30 cores) and
+  f006ccc (volume keys reach a USB-C DAC in a game), the latter on
+  ChaOS's night-mode ladder.
+- **Launcher:** a current slot per game (db `stslot:`), on the menu's Save
+  and Load, which open on it; notes over the game (notice_render_pic);
+  Undo Load and Undo Save rows by id (gm_drop_hidden); Undo Save copies to
+  .userdata/<device>/undo (src/stslot.c, check-stslot); every reader passes
+  SAVE/LOAD answers on (resident.c d_note_state). Controls page, guide,
+  website, README; the website's gb-sort and gmenu shots retaken.
+- Separate review: nine findings, seven fixed; left: a save over 5 s then
+  another chord can drop Undo Save's copy (no player data), and nothing
+  is offered on a failed launch (harmless).
+- **Needs hardware before publishing:** on a Brick and a Brick Pro, each
+  chord; a slot change's note and picture; save then Undo Save both ways;
+  load then Undo Load both ways, the game's own save back with it; during
+  fast forward and while rewinding; MENU alone still opening the menu;
+  the volume keys on a USB-C adapter in a game, in night mode too.
+
+## 2.8.5-test's work, on `wip/next-2.8.5` (2026-12-03): in the 2.8.5-test draft
 
 From wip/lore, the six items the maintainer approved, in order; commits
 3a6f2d7 to aee846e. GitHub's full suite passed on each push through
 feffdf8 (check aee846e's). Two separate reviews: one for items 1-5 (its
 findings fixed in feffdf8: a SIGPIPE the new wake could raise in the
 launcher, a loop that could pass every 3 s, text naming the old row), one
-for item 6 (below, nothing blocking). **Not drafted until the maintainer says**; the
-version is still wip/lore's (CHAOS_VERSION 2.8.0-test6 on this branch).
+for item 6 (below, nothing blocking). Drafted as 2.8.5-test (above); the version on this
+branch is still wip/lore's (CHAOS_VERSION 2.8.0-test6), testing's is 2.8.5-test.
 
 1. **Old ChaOS/bt-reconnect.sh** removed by the launcher's once-a-version
    cleanup (src/cleanup.c, cleanup_run takes the ChaOS folder): only a
@@ -385,8 +861,9 @@ version is still wip/lore's (CHAOS_VERSION 2.8.0-test6 on this branch).
    Ubuntu gcc 10.5 in plastron's paths, lz4 -9), brickpro.dtb (2.3.0's
    Brick tree + the Pro's changes: the old Pro tree plus ehci0/ohci0),
    brick-pad.ko (in-tree), boot.scr (comment only), PLASTRON_REV **p3**:
-   2.8.4-test cards (2.3.0+p2), Bricks too, go through ChaOS Installer for
-   2.8.5-test, since only it writes the boot partition. Recipe proven:
+   2.8.4-test cards (2.3.0+p2), Bricks too, take 2.8.5-test as a
+   whole-system update (over Wi-Fi or by ChaOS Installer), which writes
+   the boot partition. Recipe proven:
    the same build of 2.2.0 gives the committed 2.2.0 Pro kernel's every
    byte but its build ID. A card image built from TortOS 2.3.0 as
    release.yml does passed every guard. usbrole now runs on a Pro
@@ -409,7 +886,8 @@ version is still wip/lore's (CHAOS_VERSION 2.8.0-test6 on this branch).
    - Low-battery points (3310/3270 mV) were measured on a Brick; the
      Pro's battery may differ: a drain to the cut on a Pro to confirm.
    - Sleep, Wi-Fi, Bluetooth, sound on a Pro on this kernel: untried.
-   - Diatom on a Pro: not reviewed this session (repository not attached).
+   - Diatom on a Pro: not reviewed for Pro differences (2026-12-04's
+     session changed Diatom but looked at the chords, not the Pro).
    - Extras the Brick has none of (Calibrate Sticks, the left stick as
      d-pad) are the Pro's own and stay.
 
@@ -417,8 +895,8 @@ version is still wip/lore's (CHAOS_VERSION 2.8.0-test6 on this branch).
 above, which it carries): a Brick Pro booting it (panel, buttons, sticks,
 no kernel line every 10 s, sleep, Wi-Fi, Bluetooth, sound, a game, a port,
 a USB-C adapter: Muse and a game, volume, pulled mid-game); a Brick
-booting as before; an update from 2.8.4-test and 2.8.3-test by ChaOS
-Installer (BASE 2.3.0+p3 after), saves and settings kept, and
+booting as before; an update from 2.8.4-test and 2.8.3-test, by ChaOS
+Installer and over Wi-Fi once published (BASE 2.3.0+p3 after), saves and settings kept, and
 ChaOS/bt-reconnect.sh gone after its first boot; Bluetooth off and on
 quickly from the menu (the headset comes back); the Neo Geo Pocket
 prompt with real cartridges (a mono .ngc in the Color folder, a color
@@ -434,15 +912,19 @@ couldn't be attached).
 ## For a new session
 
 - Attach all three repositories (chaos, chaos-diatom, chaos-installer)
-  with push access (add_repo, access "push": read-only can't take a
-  change) and
-  link the maintainer's computer: the engineering log is there, and the
-  card when it is mounted.
+  and ChaOS-Private with push access (add_repo, access "push": read-only
+  can't take a change). The engineering log is ChaOS-Private's; link the
+  maintainer's computer for the card when it is mounted.
 - Work in progress is on GitHub, not only in a container: `wip/next` (the
   next Pre-Release's work), `wip/base-2.3.0` and `wip/lore` (above) and
-  `wip/pub-2.8.0` (Public 2.8.0, staged), and `wip/next-2.8.5` (2.8.5-test's
-  work, on wip/lore). Start from those branches, never from a local copy
-  that may be stale. The newest STATE.md is wip/next-2.8.5's.
+  `wip/pub-2.8.0` (superseded), `wip/next-2.8.5` (2.8.5-test's work),
+  `wip/pub-2.8.5` (Public 2.8.5, = main) and `wip/next-2.8.6` (the next
+  Pre-Release's work). Start from those branches, never from a local copy
+  that may be stale. The newest STATE.md is wip/battery-2.8.10's.
+- **Website screenshots:** `tools/webshots.py` (after `make native`) retakes
+  every one on an invented stage (tools/webstage.py); needs faketime, cwebp
+  and Chrome. GitHub has an old tag named `testing` (2.7.0-test1): push to
+  `refs/heads/testing` by its full name.
 - The Brick Pro's kernel: `scripts/build-brick-kernel.sh`'s way (plastron),
   in its paths (/work/brick-kernel), with Ubuntu's gcc-10-aarch64-linux-gnu
   (10.5; Debian's 10.2.1 is out of reach from a cloud session), then
@@ -486,9 +968,22 @@ couldn't be attached).
   (`gh release edit v<version> --draft=false`). Publishing moves the testing
   channel (`release-published.yml`) and deploys the website (`pages.yml`,
   which waits while a Public draft does).
+- **With every new draft, give the maintainer these lines** (the
+  maintainer, 2026-12-04), the version filled in, in this form:
+  To install: download `ChaOS-v<version>-brick.img.xz` from the draft on
+  GitHub. Then, with the card in your Mac:
+  ```
+  CHAOS_IMAGE=~/Downloads/ChaOS-v<version>-brick.img.xz "/Applications/ChaOS Installer.app/Contents/MacOS/chaos-installer"
+  ```
 - **Logs from a card:** `tools/logsummary.sh <card>` first; the full logs
   only for what it points at.
 - **Separate reviewer:** for update, boot, saves, settings and shared code;
   one per batch of changes.
 - Diatom (`dist/brick/diatom`) and Muse (`dist/brick/muse`,
-  `tools/build-muse.sh`) are still built locally.
+  `tools/build-muse.sh`) are still built locally. Diatom's Brick build:
+  tools/fixtures/brick-sysroot's tarball extracted at
+  /tmp/claude-0/sysroot, then in chaos-diatom
+  `PKG_CONFIG_LIBDIR=/tmp/claude-0/sysroot/lib/pkgconfig make PORT=brick
+  CC="aarch64-linux-gnu-gcc --sysroot=/tmp/claude-0/sysroot"` (Ubuntu's
+  gcc 13.3); it rebuilt 0.9.25 byte for byte. Its source:
+  `git archive --prefix=ChaOS-diatom/ HEAD | gzip -n -9`.

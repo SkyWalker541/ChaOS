@@ -52,15 +52,17 @@ int main(void)
 	CHECK(battlog_boot_poll(&b, 0xFFFFF000u + BATTLOG_GIVE_UP_MS, false), "wrap: gives up on time");
 
 	/* The words, as 2.8.5-test wrote them. */
-	battlog_format(line, sizeof line, "at boot", 63, 3812, false);
+	battlog_format(line, sizeof line, "at boot", 63, 3812, POWER_BATTERY);
 	CHECK(!strcmp(line, "battery: at boot, 63%, 3812 mV\n"), "line: at boot");
-	battlog_format(line, sizeof line, "at power off", 55, 3790, true);
+	battlog_format(line, sizeof line, "at power off", 55, 3790, POWER_CHARGING);
 	CHECK(!strcmp(line, "battery: at power off, 55%, 3790 mV, charging\n"), "line: charging");
-	battlog_format(line, sizeof line, "at boot", -1, 3801, false);
+	battlog_format(line, sizeof line, "at power off", 80, 4010, POWER_PLUGGED);
+	CHECK(!strcmp(line, "battery: at power off, 80%, 4010 mV, plugged in\n"), "line: plugged in");
+	battlog_format(line, sizeof line, "at boot", -1, 3801, POWER_BATTERY);
 	CHECK(!strcmp(line, "battery: at boot, ?%, 3801 mV\n"), "line: no percent");
-	battlog_format(line, sizeof line, "at boot", 0, 0, false);
+	battlog_format(line, sizeof line, "at boot", 0, 0, POWER_BATTERY);
 	CHECK(!strcmp(line, "battery: at boot, 0%, ? mV\n"), "line: 0% is a percent");
-	battlog_format(line, 8, "at boot", 63, 3812, false);
+	battlog_format(line, 8, "at boot", 63, 3812, POWER_BATTERY);
 	CHECK(strlen(line) == 7, "line: cut, not overrun");
 
 	if (fails) return 1;
