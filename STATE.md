@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-08 (night).*
+*Updated 2026-12-09.*
 
 ## On track
 
@@ -17,16 +17,16 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-1. **Now: 2.8.12-test and Public 2.8.10.** The RomM and battery bug fixes are
-   written (`wip/battery-2.8.10`). Left, in order:
-   - the separate review of both, and its findings fixed;
-   - the maintainer's charge and drain tests on a Brick;
-   - the corrected percentage and the charge limit (Pre-Release only);
-   - the maintainer approves; both drafted; the Brick and RomM tests; published
-     on the maintainer's word, Pre-Release first.
-2. **Next: the Brick Pro's bugs** (below, "Known bugs"), and **the headphones
-   bug**, each in a Pre-Release of its own; which first is the maintainer's
-   to say (asked 2026-12-09). Brick Pro support is a priority (the
+1. **Now: 2.8.12-test and Public 2.8.10 are drafts** (pushed 2026-12-09,
+   testing c69d911, main ea99a4e), waiting for the maintainer's Brick and
+   RomM tests and his word to publish, Pre-Release first. Public keeps the
+   battery log lines this time (2.8.5 left them out). The battery work goes
+   on as the maintainer has time (the maintainer, 2026-12-09): his charge
+   and drain tests, then the corrected percentage and the charge limit,
+   Pre-Release only.
+2. **Next: the Brick Pro's bugs** (below, "Known bugs"), then **the headphones
+   bug**, each in a Pre-Release of its own (that order: the maintainer,
+   2026-12-09). One chat per task. Brick Pro support is a priority (the
    maintainer, 2026-12-09).
 3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
    The maintainer's leads for it (2026-12-09), to read then, not yet read:
@@ -64,8 +64,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 **Known bugs:**
 - RomM's backups: fixed on `wip/next-2.8.10`, not released. Public 2.8.5 and
   2.8.9-test have the bug.
-- RomM, from the separate review of 19d9e36: **fixed on `wip/battery-2.8.10`**
-  (a686f2a), not released, not tried on a real RomM: the older of two slots
+- RomM, from the separate review of 19d9e36: **fixed, in the 2.8.12-test and
+  2.8.10 drafts** (not yet published, not tried on a real RomM); the release
+  review's last finding too (26eb44f: an old save from a deleted slot went
+  over a newer slot): the older of two slots
   winning; RomM never told a save arrived; a state with a + in its name sent
   over another device's; only 256 of the plan read; undated saves.
 - Plugged in but not charging reads as unplugged; nothing watches the battery
