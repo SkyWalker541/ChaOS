@@ -26,15 +26,16 @@ new features after. Kept short and true: change it as each step is done.
    Pre-Release only.
 2. **Now also: the Brick Pro's bugs, on `wip/brick-pro-bugs`** (chaos, from
    testing c69d911) and chaos-diatom `wip/brick-pro-sticks` (Diatom 0.9.28):
-   the boot animation (kernel patch 0057, PLASTRON_REV p4), the clock kept
-   on the card, the sticks' defaults. Separately reviewed; nothing tried on a
-   Brick or a Pro (d4340ea; the separate review's findings fixed or
-   answered, see the log). **The Pro is tried before publishing**: a dark
-   screen from too short a panel wait can't be updated away (ChaOS
-   Installer with 2.8.12-test's image undoes it). Every Pre-Release card,
-   Bricks too, takes it by the whole-system update (p4). For **2.8.13-test**, after 2.8.12-test is published, on
-   the maintainer's word. Still open there: the clicks and pops, the
-   PlayStation picture faults, the lines across the screen (below). **Then
+   the boot animation (kernel patch 0057, PLASTRON_REV p4), the lines before
+   it (0058), the clock kept on the card, the sticks' defaults,
+   crt-lottes-fast's flashing (Diatom 0.9.28). The first three tried on the
+   maintainer's Pro (animation and sticks confirmed); 0058 and the shader
+   not yet. **The Pro is tried before publishing**: a dark screen from too
+   short a panel wait can't be updated away (ChaOS Installer with
+   2.8.12-test's image undoes it). Every Pre-Release card, Bricks too, takes
+   it by the whole-system update (p4). For **2.8.13-test**, after 2.8.12-test
+   is published, on the maintainer's word. Still open: the clicks and pops
+   (below). **Then
    the headphones bug**, in a Pre-Release of its own (the maintainer,
    2026-12-09). One chat per task. Brick Pro support is a priority.
 3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
@@ -120,17 +121,16 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     frames dropped were in sessions mostly in its menu, not comparable with
     the Brick's.
   - **PlayStation flashing in a game's menus and play: the crt-lottes-fast
-    shader** (the maintainer's test, 2026-12-09: Colin McRae Rally 2.0
-    flashed with it, switching shaders in the menu). Not the game, not the
-    Pro. Not looked into yet (Diatom's shader).
-  - **The sticks do nothing in PlayStation games** (the maintainer, 2026-12-09,
-    Colin McRae Rally 2.0, SLES02605). Diatom gives PCSX a DualShock and the
-    sticks; PCSX's DualShock starts in DIGITAL mode, turns ANALOG by itself
-    only for a game that asks for it (its "Auto-enabling dualshock analog
-    mode", not in that log), and its ANALOG toggle combo is off by default,
-    so a player can't turn it on as the real pad's ANALOG button would. Lead:
-    pcsx_rearmed_analog_combo "l1+r1+l3" in src/db.c (the Pro alone has L3).
-    Not fixed.
+    shader: fixed** (Diatom 0.9.28, fb853b5; not tried on a device). The
+    game ran at 640x512, interlaced: each line drawn as a scanline, the two
+    fields beat against them, and the shader took 19-24 ms of a 20 ms frame.
+    A frame taller than 300 lines is now half as many scanlines, each pair
+    mixed in linear light; up to 300 lines nothing changes.
+  - Not a bug: "the sticks do nothing in PlayStation games" was the game
+    menu's stick-as-d-pad turned off (the maintainer, 2026-12-09). PCSX's
+    DualShock does start in DIGITAL, with its ANALOG toggle off, so a game
+    that doesn't switch it itself never gets real analog sticks; see
+    Proposed.
   - **Lines across the screen at boot** (2026-12-09, seen again with 0057):
     just before the animation a black screen with horizontal lines all the
     way down, like a CRT's, and perhaps a black screen with a white line at
@@ -139,8 +139,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     open flow lights the panel before the display engine's layer is
     attached and before fb0 can be opened. Not caused by 0057 (seen on
     2.8.9-test too). fb0 is cleared when made (dev_fb.c), so not old memory.
-    A fix would light the backlight after the first frame; needs trying on
-    the Pro.
+    **Fixed** (kernel patch 0058; not tried on a Pro): at the first power-up
+    the Pro's backlight waits for the first pan that has passed a vertical
+    blank on a running screen (the splash's first frame), or 150 ms.
 - An update refused plugged in on a weak charger, at 10% or less, still says
   "Plug in or charge above 10%" (the review, 2026-12-09). Text only.
 - RomM: a plan over 1 MB (some 2,500 entries) is cut, and said; the same
@@ -311,6 +312,15 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 Ideas the maintainer means to come back to: bring these up when asked
 what else could go into ChaOS. Discussed 2026-12-03 unless dated.
 
+- **PICO-8: the Brick Pro's left stick as its d-pad**, beside the d-pad (the
+  maintainer, 2026-12-10). PICO-8 is the player's own binary run by the
+  launcher (src/pico8.h), reading SDL's controller; the stick would be
+  mapped onto the d-pad there.
+- **PlayStation: real analog sticks in games that don't switch the pad
+  themselves** (2026-12-09). PCSX's DualShock starts in DIGITAL, its ANALOG
+  toggle off by default; seeding pcsx_rearmed_analog_combo "l1+r1+l3" (the
+  Pro alone has L3) would be the real pad's ANALOG press. Written once and
+  taken out (cca8144's first form): not what was asked.
 - **A shell on the Brick over its USB cable, for a session to test with**
   (the maintainer asked, 2026-12-09: "ADB over USB"). The Brick isn't
   Android, and its image has no ADB, SSH or telnet server; its cable already

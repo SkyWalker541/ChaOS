@@ -39,6 +39,11 @@ fi
 grep -q '{ "gh7003", gh7003_init, true },' \
 	"$P/source/0057-ChaOS-the-Brick-Pro-s-panel-lights-sooner-the-gh7003-is-quick.patch" 2>/dev/null ||
 	fail "the Pro's panel isn't marked quick (patch 0057)"
+# and its backlight waits for the first picture: without 0058 the panel lit
+# about 40 ms early and showed lines over black (2026-12-09)
+grep -q 'brick_panel_shown();' \
+	"$P/source/0058-ChaOS-the-Brick-Pro-s-backlight-waits-for-the-first-picture.patch" 2>/dev/null ||
+	fail "the Pro's backlight doesn't wait for the first picture (patch 0058)"
 grep -q 'dist/brick/plastron' "$ROOT/tools/chaos-image.sh" || fail "chaos-image.sh no longer writes the Pro's files"
 
 [ $bad -eq 0 ] || { echo "pro detect: FAILED" >&2; exit 1; }
