@@ -1801,8 +1801,71 @@ static void look_rows(void)
 	ck(!strcmp(name, "Clean Frame"), "an overlay is called by its file's name");
 }
 
+/* ChaOS: Wi-Fi switched on showed the saved networks, then an empty list
+ * until the screen was left and opened again (the maintainer, 2026-12-10):
+ * the supplicant's own scan had turned the screen's away busy, and
+ * scan_results' heading alone was counted as a network and "settled". */
+static void scan_settles_on_networks(void)
+{
+	static const char head[] = "bssid / frequency / signal level / flags / ssid\n";
+	static const char two[] =
+		"bssid / frequency / signal level / flags / ssid\n"
+		"00:00:00:00:00:01\t2412\t-50\t[WPA2-PSK-CCMP][ESS]\tone\n"
+		"00:00:00:00:00:02\t2437\t-70\t[ESS]\ttwo\n";
+	wifi_settle st = { -1, 0, 0 };
+	int i, done = 0;
+
+	ck(wifi_scan_networks(head) == 0, "scan_results' heading is no network");
+	ck(wifi_scan_networks("") == 0, "nothing is no network");
+	ck(wifi_scan_networks(two) == 2, "two networks are two");
+	ck(wifi_scan_networks("bssid / frequency\n00:00:00:00:00:01\t2412\t-50\t[ESS]\tx") == 1,
+	   "a last line with no newline counts");
+	/* nothing heard: still scanning until the cap, the ninth look */
+	for (i = 1; i <= 9 && !done; i++) {
+		done = wifi_scan_settle(&st, wifi_scan_networks(head));
+		if (done) ck(i == 9, "a scan that heard nothing settled before the cap");
+	}
+	ck(done, "a scan that heard nothing never ended");
+	/* nothing at first, then the networks: settled on them, not on nothing */
+	memset(&st, 0, sizeof st);
+	st.last = -1;
+	ck(!wifi_scan_settle(&st, 0) && !wifi_scan_settle(&st, 0) && !wifi_scan_settle(&st, 0),
+	   "three empty looks settled");
+	ck(!wifi_scan_settle(&st, 2), "the first look with networks settled");
+	ck(!wifi_scan_settle(&st, 2), "the second settled early");
+	ck(wifi_scan_settle(&st, 2), "the same networks three looks running didn't settle");
+}
+
+/* ChaOS: which looks are too heavy for Auto's clocks (look.h, look_heavy):
+ * PlayStation's crt-lottes-fast, on; not its Scanlines, not off, and no other
+ * console yet (2026-12-10) */
+static void heavy_looks(void)
+{
+	look_settings ls;
+	look_console c;
+
+	look_recommended(LOOK_PS, &ls);
+	ls.on = true;
+	ls.v[LP_CRT_STYLE] = 0;
+	ck(look_heavy(LOOK_PS, &ls), "PlayStation's crt-lottes-fast isn't heavy");
+	ls.v[LP_CRT_STYLE] = 1;
+	ck(!look_heavy(LOOK_PS, &ls), "PlayStation's Scanlines is heavy");
+	ls.v[LP_CRT_STYLE] = 0;
+	ls.on = false;
+	ck(!look_heavy(LOOK_PS, &ls), "PlayStation with no shader is heavy");
+	for (c = LOOK_NONE; c < LOOK_CONSOLES; c++) {
+		if (c == LOOK_PS) continue;
+		look_recommended(c, &ls);
+		ls.on = true;
+		ck(!look_heavy(c, &ls), "a console other than PlayStation is heavy");
+	}
+	ck(!look_heavy(LOOK_PS, NULL), "no settings is heavy");
+}
+
 int main(void)
 {
+	heavy_looks();
+	scan_settles_on_networks();
 	off_state();
 	scanning_state();
 	scanned_state();

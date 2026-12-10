@@ -41,6 +41,13 @@ static inline const char *cpumode_name(int m)
 	return m >= 0 && m < CPU_MODES ? names[m] : names[CPU_AUTO];
 }
 
+/* ChaOS: what a game runs at with its console's look: Auto, with a look too
+ * heavy for Auto's clocks (look.h, look_heavy), is Performance. Anything the
+ * player chose is kept: Powersave stays Powersave. */
+static inline int cpumode_with_look(int m, bool heavy_look)
+{
+	return m == CPU_AUTO && heavy_look ? CPU_PERFORMANCE : m;
+}
 /* The next choice, `d` (-1 or 1) along: a console's go round the five, a
  * game's round Default and the five */
 static inline int cpumode_step(int m, int d, bool game)

@@ -26,6 +26,34 @@
 
 #include "wifi.h"
 
+/* ChaOS: the scan's settling rule, on every build (wifi.h) */
+int wifi_scan_networks(const char *results)
+{
+	const char *line = results;
+	int n = 0;
+
+	while (line && *line) {
+		const char *end = strchr(line, '\n');
+		size_t len = end ? (size_t)(end - line) : strlen(line);
+
+		if (len > 0 && strncmp(line, "bssid", 5) != 0) n++;
+		line = end ? end + 1 : NULL;
+	}
+	return n;
+}
+
+int wifi_scan_settle(wifi_settle *s, int networks)
+{
+	if (++s->ticks >= 9) return 1;                          /* cap */
+	if (networks > 0 && networks == s->last) {
+		if (++s->stable >= 2) return 1;
+	} else {
+		s->stable = 0;
+		s->last = networks;
+	}
+	return 0;
+}
+
 #ifdef __linux__
 
 #include <fcntl.h>
@@ -315,11 +343,27 @@ int wifi_known(wifi_net *out, int max)
  *
  * What changed is only WHO waits. This holds the same state across calls and
  * does at most one scan_results per second, so a screen can poll it from the
- * frame it is already drawing instead of standing still for nine. */
+ * frame it is already drawing instead of standing still for nine.
+ *
+ * ChaOS: the count is of networks, never scan_results' heading, and none
+ * heard is never "settled" before the cap (wifi.h, wifi_scan_settle). The
+ * "scan" asked for is checked: "FAIL-BUSY" is a scan already running (the
+ * supplicant's own, just switched on), whose results serve as well; anything
+ * else but "OK" is asked again at the next look. */
 static char g_scan[8192];
-static int  g_scan_last, g_scan_stable, g_scan_ticks;
-static bool g_scanning;
+static wifi_settle g_settle;
+static int  g_scan_nets;
+static bool g_scanning, g_scan_asked;
 static time_t g_scan_next;
+
+/* Ask for a scan; true once one is running, ours or the supplicant's */
+static bool scan_ask(void)
+{
+	char buf[128];
+
+	if (wpa(buf, sizeof buf, "scan", NULL, NULL, NULL) != 0) return false;
+	return !strncmp(buf, "OK", 2) || !strncmp(buf, "FAIL-BUSY", 9);
+}
 
 bool wifi_scan_start(void)
 {
@@ -327,11 +371,11 @@ bool wifi_scan_start(void)
 
 	if (wpa(buf, sizeof buf, "ping", NULL, NULL, NULL) != 0 ||
 	    !strstr(buf, "PONG")) return false;
-	wpa(buf, sizeof buf, "scan", NULL, NULL, NULL);
+	g_scan_asked = scan_ask();
 	g_scan[0] = '\0';
-	g_scan_last = -1;
-	g_scan_stable = 0;
-	g_scan_ticks = 0;
+	g_scan_nets = 0;
+	memset(&g_settle, 0, sizeof g_settle);
+	g_settle.last = -1;
 	g_scan_next = time(NULL) + 1;
 	g_scanning = true;
 	return true;
@@ -341,30 +385,21 @@ bool wifi_scan_start(void)
  * Safe to call every frame: it does nothing until its next second is due. */
 int wifi_scan_poll(void)
 {
-	const char *q;
-	int c = 0;
-
 	if (!g_scanning) return -1;
 	if (time(NULL) < g_scan_next) return 0;
 	g_scan_next = time(NULL) + 1;
 
-	if (++g_scan_ticks >= 9) { g_scanning = false; return 1; }  /* cap */
+	if (!g_scan_asked) g_scan_asked = scan_ask();
 	if (wpa(g_scan, sizeof g_scan, "scan_results", NULL, NULL, NULL) != 0)
-		return 0;
-
-	for (q = g_scan; *q; q++) if (*q == '\n') c++;
-	if (c > 0 && c == g_scan_last) {
-		if (++g_scan_stable >= 2) { g_scanning = false; return 1; }
-	} else {
-		g_scan_stable = 0;
-		g_scan_last = c;
-	}
+		g_scan[0] = '\0';
+	g_scan_nets = wifi_scan_networks(g_scan);
+	if (wifi_scan_settle(&g_settle, g_scan_nets)) { g_scanning = false; return 1; }
 	return 0;
 }
 
 int wifi_scan_take(wifi_net *out, int max)
 {
-	if (g_scan_last <= 0) return 0;           /* radio up, nothing heard */
+	if (g_scan_nets <= 0) return 0;           /* radio up, nothing heard */
 	return parse_results(g_scan, out, max);
 }
 

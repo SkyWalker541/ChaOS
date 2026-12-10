@@ -897,6 +897,13 @@ static bool overlay_write_dtov(const app *a, int sys, const char *out, int *dx, 
  * games play with - on, PT's own style rather than lcd3x - else -1
  * (gamecore.h sets the core to match it) */
 static char g_running_rom[1100];   /* the game playing, for gm_apply_shader */
+/* ChaOS: its name in its console's folder, as its Performance is kept
+ * ("cpu.<tag>:<file>"), and the mode it was started at, for a shader changed
+ * in its menu (gm_apply_shader); -2 with no game, as port_cpu_end leaves it */
+static char g_running_file[LIB_PATH];
+static int g_game_cpu = -2;
+static void port_cpu_begin(int mode, bool port);   /* with the ports */
+static void port_cpu_end(void);
 
 static int pt_system_of(const app *a, int sys)
 {
@@ -10715,6 +10722,22 @@ static int cpu_mode_for(const char *tag, const char *file)
 	return m == CPU_DEFAULT ? cpu_mode_get(tag, NULL) : m;
 }
 
+/* ChaOS: what a game runs at with its console's look as it is now: Auto with
+ * a shader too heavy for Auto's clocks is Performance (cpumode_with_look,
+ * look_heavy). The rows still say what the player chose. */
+static int cpu_mode_playing(const app *a, int o, const char *file)
+{
+	const char *tag = a->sys.systems[o].tag;
+	int m = cpu_mode_for(tag, file);
+	int w = cpumode_with_look(m, look_heavy(look_console_of(tag), &a->view[o].look));
+
+	if (w != m)
+		fprintf(stderr, "cpu: %s for %s, the game's Performance being %s\n",
+		        cpumode_name(w), look_style_name(look_console_of(tag), &a->view[o].look),
+		        cpumode_name(m));
+	return w;
+}
+
 static void rewind_save(const char *tag, bool on)
 {
 	char k[CFG_STR + 16];
@@ -16559,6 +16582,17 @@ static void gm_apply_shader(gm_ctx *c)
 		}
 	}
 	plat_resident_line("SETSHADER\tpath=%s\tpreview=%s", LOOK_CFG_PATH, LOOK_SHADED_PATH);
+	/* ChaOS: a shader too heavy for Auto turned on or off here moves the
+	 * game's clocks with it, while it waits in this menu */
+	if (g_game_cpu != -2) {
+		int m = cpu_mode_playing(a, o, g_running_file);
+
+		if (m != g_game_cpu) {
+			port_cpu_end();
+			g_game_cpu = m;
+			port_cpu_begin(m, false);
+		}
+	}
 	if (plat_resident_sync_shaded(2000)) gm_load_bg(c);
 }
 
@@ -18225,6 +18259,7 @@ static void port_cpu_end(void)
 {
 	char b[32];
 
+	g_game_cpu = -2;
 	unlink(CPU_FLOOR_FILE);
 	if (!g_port_cpu.set) return;
 	g_port_cpu.set = false;
@@ -24923,6 +24958,7 @@ static void launch_game(app *a)
 
 		plat_coreopt_game((const char (*)[64])kv, gc_options(s->tag, rom, pt_system_of(a, o), kv));
 		snprintf(g_running_rom, sizeof g_running_rom, "%s", rom);
+		snprintf(g_running_file, sizeof g_running_file, "%s", romfile);
 	}
 	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
 
@@ -25113,7 +25149,8 @@ static void launch_game(app *a)
 		 * RUNNING the panel is Diatom's. */
 		if (!strcmp(s->tag, "PS")) wait_panel(a, s->name, "Loading...");
 		/* ChaOS: Performance, before RUN, put back when the game ends */
-		port_cpu_begin(cpu_mode_for(s->tag, romfile), false);
+		g_game_cpu = cpu_mode_playing(a, o, romfile);
+		port_cpu_begin(g_game_cpu, false);
 		if (plat_resident_send(s->tag, core, rom, st, st, pv,
 		                       console, active[0] ? active : NULL)) {
 			int r;
@@ -25328,7 +25365,8 @@ static void launch_game(app *a)
 		argv[n] = NULL;
 		sth_hold(true);
 		gbs_cancel();   /* and the Game Boy look, tried again later */
-		port_cpu_begin(cpu_mode_for(s->tag, romfile), false);   /* ChaOS: Performance */
+		g_game_cpu = cpu_mode_playing(a, o, romfile);   /* ChaOS: Performance */
+		port_cpu_begin(g_game_cpu, false);
 		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
 		port_cpu_end();
 		sth_hold(false);

@@ -115,39 +115,46 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     maintainer, 2026-12-09): faint, like a squelch, **with Wi-Fi and Bluetooth
     off too** (his test, same day), so not the radios. Still there with the
     second image: squelchy static from the speakers, mostly continuous, then
-    it stops; straight after boot, and perhaps elsewhere (2026-12-10). Not
-    found. Ruled out: the refresh rate (60.18 Hz,
+    it stops; straight after boot, and perhaps elsewhere (2026-12-10). It
+    starts 3-5 s after boot and lasts 6-8 s, the volume doesn't change it, it
+    is in headphones too, and **the plain Brick doesn't do it** with the same
+    card: Pro-only, after the volume stage, so noise on the Pro's analog
+    supply more likely than a sound played. The launcher does nothing logged
+    from 2.3 s to 14 s; on boots with the radios on, Bluetooth's chip comes up
+    2.4-6.4 s and Wi-Fi joins at 4 s; usbrole logs nothing then. Next: a boot
+    with Wi-Fi and Bluetooth both off at boot, its kernel log read. Ruled out: the refresh rate (60.18 Hz,
     the Brick's 60.23), Diatom closing or pausing its device (it keeps one
     stream open), the PMU bus's "START can't sendout" (a retry within
     microseconds), the radios (above). To ask: the same card in the Brick
     (does it squelch too), and whether it comes in a rhythm. Diatom's 662 and 1193
     frames dropped were in sessions mostly in its menu, not comparable with
     the Brick's.
-  - **PlayStation flashing in a game's menus and play, with crt-lottes-fast:
-    NOT fixed** (the maintainer, second test image, 2026-12-10). His two
-    screenshots (the core's own 640x512 frame, before any shader) show the
-    flash frame as the menu's background alone: PCSX hands over a frame half
-    drawn. Not the core's frameskip (Diatom reports every 1x frame shown).
-    Lead: PCSX's threaded GPU falling behind while crt-lottes-fast's three
-    threads take the cores (19-24 ms a frame there; 6.7 ms once, unloaded).
-    Test: threaded rendering off for PlayStation. The interlace fold below
-    was built on a wrong reading; it stands only if wanted on its own.
-    Was: "fixed" (Diatom 0.9.28, fb853b5). The
-    game ran at 640x512, interlaced: each line drawn as a scanline, the two
-    fields beat against them, and the shader took 19-24 ms of a 20 ms frame.
-    A frame taller than 300 lines is now half as many scanlines, each pair
-    mixed in linear light; up to 300 lines nothing changes.
+  - **PlayStation flashing with crt-lottes-fast: fixed by running at
+    Performance** (not yet in a test image). The maintainer's screenshots
+    (the core's own 640x512 frame) show the flash frame as the menu's
+    background alone, PCSX handing over a frame half drawn; at Performance or
+    Max it didn't flash (his test, 2026-12-10). A game left on Auto now runs at
+    Performance while its console's look is too heavy for Auto (look.c,
+    look_heavy: PlayStation's crt-lottes-fast, on), from the start and when
+    the shader is turned on in the game's menu; the player's own choice wins
+    ("cpu: Performance for crt-lottes-fast" in the log). check-cpumode,
+    check-menus. The interlace fold (Diatom b56627f) was built on the wrong
+    reading and is taken back (f993598); Diatom is the first image's 0.9.28
+    byte for byte.
   - Not a bug: "the sticks do nothing in PlayStation games" was the game
     menu's stick-as-d-pad turned off (the maintainer, 2026-12-09). PCSX's
     DualShock does start in DIGITAL, with its ANALOG toggle off, so a game
     that doesn't switch it itself never gets real analog sticks; see
     Proposed.
-  - **The Wi-Fi and Bluetooth switches lag, and the network list fills
-    badly** (the maintainer, Brick Pro, 2026-12-10): a switch takes a while
-    before it will change again, and the networks found don't show
-    properly. Not logged by the launcher; the kernel shows the Wi-Fi chip
-    up in 0.35 s and joined at 3.9 s on that boot, as on a Brick. Whether a
-    Brick does the same: to ask.
+  - **The Wi-Fi list empty after Wi-Fi is switched on: fixed** (not yet in a
+    test image; any Brick, not only the Pro). The maintainer (2026-12-10): on,
+    it showed the saved networks, then cleared until the screen was left and
+    opened again. Switched on, the supplicant scans at once, so the screen's
+    "scan" came back FAIL-BUSY unchecked, and scan_results' heading alone was
+    counted as a network and "settled" as nothing. Now networks are counted
+    without the heading, none heard never settles before the 9 s cap, and a
+    refused scan is asked again (wifi.c; check-menus). The switches
+    themselves, the maintainer thinks, are fine.
   - **Lines across the screen at boot: fixed, confirmed** (second test image,
     2026-12-10: "brick panel: the first picture is up" 0.668 s, backlight with
     it; the maintainer saw nothing amiss). Was (2026-12-09, seen again with 0057):

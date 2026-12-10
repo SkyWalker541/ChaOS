@@ -64,6 +64,24 @@ bool wifi_scan_start(void);
 int  wifi_scan_poll(void);
 int  wifi_scan_take(wifi_net *out, int max);
 
+/* ChaOS: the poll's rule, apart from wpa_cli so tools/menu-check.c can test
+ * it. What broke (the maintainer, 2026-12-10): Wi-Fi switched on showed the
+ * saved networks, then an empty list until the screen was left and opened
+ * again. Switched on, the supplicant scans for its saved networks at once,
+ * so the screen's own "scan" was turned away busy; the results it then read
+ * were scan_results' heading alone, and the heading was counted as a
+ * network: two equal counts, "settled", and nothing heard replaced the saved
+ * networks.
+ *
+ *   wifi_scan_networks()  the networks in scan_results' output, its heading
+ *                         not counted
+ *   wifi_scan_settle()    one second's look: 1 when the scan has settled
+ *                         (the same count of networks, more than none, two
+ *                         looks running; or the ninth look), else 0 */
+typedef struct { int last, stable, ticks; } wifi_settle;
+int wifi_scan_networks(const char *results);
+int wifi_scan_settle(wifi_settle *s, int networks);
+
 /* Associate, and on success write the credential to wpa_supplicant.conf and
  * take a DHCP lease. `psk` may be NULL or empty for an open network. Blocking,
  * with an internal timeout. */

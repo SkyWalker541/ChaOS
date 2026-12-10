@@ -48,6 +48,13 @@ int main(void)
 	CHECK(!strcmp(cpumode_name(CPU_DEFAULT), "Default") && !strcmp(cpumode_name(CPU_MAX), "Max") &&
 	      !strcmp(cpumode_name(99), "Auto"), "the names");
 
+	/* ChaOS: a heavy shader at Auto (2026-12-10: PlayStation with
+	 * crt-lottes-fast flashed at Auto, not at Performance) */
+	CHECK(cpumode_with_look(CPU_AUTO, true) == CPU_PERFORMANCE, "Auto with a heavy shader isn't Performance");
+	CHECK(cpumode_with_look(CPU_AUTO, false) == CPU_AUTO, "Auto with no heavy shader moved");
+	for (m = CPU_POWERSAVE; m < CPU_MODES; m++)
+		CHECK(cpumode_with_look(m, true) == m, "a mode the player chose was overridden");
+
 	if (fails) return 1;
 	printf("ok: Performance's modes set what they say\n");
 	return 0;
