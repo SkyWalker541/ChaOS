@@ -133,7 +133,16 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     card): so it is in what ChaOS boots (plastron's kernel, the Pro's device
     tree, or something TortOS starts), not the hardware. Next: compare the
     Pro's tree and regulator settings with TrimUI's own (its boot partition
-    on the Pro's eMMC, read-only), then a kernel that logs the PMU bus's
+    on the Pro's eMMC, read-only). **Strong lead** (the maintainer found it,
+    2026-12-10): TrimUI's firmware_brickpro issue 5 reports the Pro's speaker
+    amp ("HpSpeaker Switch", the codec's numid 15) left on at idle, turning
+    board noise (CPU load, SD card, Wi-Fi) into hiss and chirps; TrimUI's own
+    menu switches the amp itself, which fits its having none. ChaOS's boot is
+    busy with the card at 6-12 s. Switching the amp from user space pops;
+    the fix asked for is in the codec driver: the amp on when playback
+    starts, after a settling delay, and off when it stops (NextUI did that
+    for an H700 handheld). Next: confirm by turning the amp off at idle over
+    a boot, then a kernel patch that gates it; then a kernel that logs the PMU bus's
     traffic and aldo2's voltage changes over a boot. Ruled out: the refresh rate (60.18 Hz,
     the Brick's 60.23), Diatom closing or pausing its device (it keeps one
     stream open), the PMU bus's "START can't sendout" (a retry within
