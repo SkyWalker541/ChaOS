@@ -28,7 +28,11 @@ new features after. Kept short and true: change it as each step is done.
    testing c69d911) and chaos-diatom `wip/brick-pro-sticks` (Diatom 0.9.28):
    the boot animation (kernel patch 0057, PLASTRON_REV p4), the clock kept
    on the card, the sticks' defaults. Separately reviewed; nothing tried on a
-   Brick or a Pro. For **2.8.13-test**, after 2.8.12-test is published, on
+   Brick or a Pro (d4340ea; the separate review's findings fixed or
+   answered, see the log). **The Pro is tried before publishing**: a dark
+   screen from too short a panel wait can't be updated away (ChaOS
+   Installer with 2.8.12-test's image undoes it). Every Pre-Release card,
+   Bricks too, takes it by the whole-system update (p4). For **2.8.13-test**, after 2.8.12-test is published, on
    the maintainer's word. Still open there: the clicks and pops, the
    PlayStation picture faults, the lines across the screen (below). **Then
    the headphones bug**, in a Pre-Release of its own (the maintainer,
@@ -97,8 +101,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     asks the ID). A dark or white screen at boot: a wait too short.
   - **The clock: fixed.** The Pro's hardware clock had lost its time (2020-01-29)
     and stayed so until Wi-Fi set it. The launcher notes the time on the card
-    (.userdata/brick/clock.last) after the first frame and at power off, and
-    moves a clock behind it up to it at boot ("clock:" in chaos.log).
+    (.userdata/brick/clock.last) after the first frame, when Date & Time sets
+    it, and at power off; at boot a clock reading before 2026 is set to it
+    ("clock:" in chaos.log). A believable clock is never touched.
   - **The sticks' directions: fixed.** Uncalibrated, a Pro's raw values fall
     toward right and down; the defaults had them rising (launcher 900, Diatom
     1700 each way). Now falling, 650 each way, in both (portsticks.h; Diatom
