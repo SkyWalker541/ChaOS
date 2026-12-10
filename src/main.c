@@ -10691,16 +10691,17 @@ static bool rewind_load(const char *tag)
 	return db_get_int(db_dev(), k, 0) == 1;
 }
 
-/* ChaOS: Left Stick as D-Pad, by console, on unless turned off. On the
- * PlayStation, on gives the game its DualShock with the stick as the d-pad as
- * well, and off a plain pad: the d-pad only (Diatom). It was off there, and
- * off still gave the DualShock, so a game read the stick and not the d-pad
- * (the maintainer's Brick Pro, 2026-12-10). */
+/* ChaOS: Left Stick as D-Pad, by console: off to begin with on every console,
+ * each played with its controller as the console has it - the d-pad, and on
+ * the PlayStation the DualShock, sticks as sticks - and a player who wants
+ * the stick turns it on; on, the stick presses the d-pad as well (Diatom).
+ * The maintainer's rule, 2026-12-10; it was on for every console but the
+ * PlayStation. */
 static bool stick_dpad_load(const char *tag)
 {
 	char k[CFG_STR + 16];
 	snprintf(k, sizeof k, "stickdpad.%s", tag);
-	return db_get_int(db_dev(), k, 1) == 1;
+	return db_get_int(db_dev(), k, 0) == 1;
 }
 
 static void stick_dpad_save(const char *tag, bool on)

@@ -167,13 +167,22 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     Pro wires them to each other's pins (PB2, PB4). Kernel patch 0059 adds
     them to brick-pad's Pro codes; brick-pad.ko rebuilt (in the root, not the
     boot files, so no PLASTRON_REV change). check-pro-detect. Not yet tried.
-  - **Left Stick as D-Pad off didn't hand a PlayStation game back to the
-    d-pad** (the maintainer, 2026-12-10: in Colin McRae the d-pad didn't
-    steer and the stick still did). Off still gave the game its DualShock.
-    Diatom 14aad32: off gives a plain pad, on the DualShock, at load and
-    mid-game (check-sticks); and the setting is now on by default for the
-    PlayStation too, as on every other console, so a game made for sticks
-    still gets them. Not yet tried.
+  - **Left Stick as D-Pad on the PlayStation: as it was, by the maintainer's
+    rule** (2026-12-10): every console starts with it off, played as the
+    console has it (the d-pad; the PlayStation's DualShock, sticks as
+    sticks), and a player turns the stick on; on, the stick presses the d-pad
+    too. It was on for every console but the PlayStation; a saved choice
+    stays. In Colin
+    McRae with it off the d-pad didn't steer: the game in analog mode reading
+    the stick, as with a DualShock until ANALOG is pressed (Proposed: the
+    ANALOG toggle). A plain pad for "off" (Diatom 14aad32) was tried and
+    taken back (4624e1a); its review found the setting reaches Diatom after
+    RUN, so any pad change it makes comes after the game has started.
+  - **Diatom keeps the last core's DualShock id** (review, 2026-12-10;
+    before this work): diatom_env_bind doesn't clear g_analog_device, so a
+    core that declares no controllers, loaded after a PlayStation game on a
+    Pro, would be plugged with PCSX's DualShock id. PCSX declares on every
+    bind; whether every shipped core declares isn't checked.
   - Not a bug: "the sticks do nothing in PlayStation games" was the game
     menu's stick-as-d-pad turned off (the maintainer, 2026-12-09). PCSX's
     DualShock does start in DIGITAL, with its ANALOG toggle off, so a game
