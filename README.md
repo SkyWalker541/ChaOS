@@ -41,6 +41,12 @@ ChaOS is custom firmware for the **TrimUI Brick** and **Brick Hammer**. It runs 
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first, Brick Pro support included; once tested, they're merged into Public Release |
 
+## New in 2.8.10
+
+- **Overlays** that sit off centre now fit, and overlays can lay an LCD grid or a colour over the game: STN, PixelPop, LCD Grid and DMG Grid designs, Game Boy Advance "Special E." frames and a PICO-8 overlay are included. A grid overlay and a shader never go together, and the rows say so.
+- **RomM Sync Saves** keeps a copy of anything it replaces, never writes an older save over a newer one, and takes the newest of a game's slots.
+- **Battery**: plugged in, Auto Off waits and updates go ahead even when the battery isn't charging; ports and PICO-8 get the low battery warning and a clean power off, as games do.
+
 ## New in 2.8.5
 
 Everything since 2.7.7, now built on TortOS 2.3.0. Over Wi-Fi, MENU > Updates downloads the whole system and installs it, keeping your games, saves and settings; ChaOS Installer works too.
