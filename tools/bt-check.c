@@ -450,7 +450,7 @@ static void cursor_is_a_device(void)
 	u.n = 10;
 	for (i = 0; i < u.n; i++) {
 		snprintf(u.dev[i].name, BT_NAME_MAX, "dev%d", i);
-		snprintf(u.dev[i].mac, BT_MAC_MAX, "00:00:00:00:00:%02d", i);
+		snprintf(u.dev[i].mac, BT_MAC_MAX, "00:00:00:00:00:%02x", (unsigned)i & 0xffu);
 	}
 	u.cursor = -1;
 	for (step = 0; step < 14; step++) {      /* down past the end, then more */

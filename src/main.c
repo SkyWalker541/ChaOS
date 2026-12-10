@@ -7604,6 +7604,22 @@ static void wifi_backdrop(void *ctx)
 	SDL_RenderFillRect(a->r, NULL);
 }
 
+/* ChaOS: after a wait (a switch, a connect, a pair), the presses made during
+ * it are not acted on now: A pressed again behind the panel flipped the
+ * switch back (the maintainer, "the switches take a while", 2026-12-10). All
+ * but power, which still powers off (the separate review). True when it was
+ * pressed. */
+static bool drop_waited_presses(app *a)
+{
+	bool power;
+
+	plat_input_poll(&a->in);
+	power = a->in.pressed[IN_POWER];
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return power;
+}
+
 static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 {
 	wifi_ui *w = ctx;
@@ -7643,8 +7659,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			wait_panel(a, "Wi-Fi", status);
 			SDL_Delay(1400);
 			if (w->on) wifi_begin_scan(w);
-			plat_input_flush();   /* ChaOS: as for the switch, below */
-			memset(&a->in, 0, sizeof a->in);
+			if (drop_waited_presses(a)) { power_off(a); return MENU_DONE; }
 		}
 		return MENU_STAY;
 	}
@@ -7664,6 +7679,10 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			wifi_pref_save(false);
 			w->on = false;
 			w->n = 0;
+			/* a scan running when it went down ends here: its last reading,
+			 * kept through failed reads, would put the networks back on the
+			 * screen of a radio that is off (the separate review) */
+			w->scanning = false;
 		} else {
 			wait_panel(a, "Wi-Fi", "Turning Wi-Fi on...");
 			w->on = wifi_up();
@@ -7674,11 +7693,8 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			}
 			if (w->on) wifi_begin_scan(w);
 		}
-		/* ChaOS: presses made while it waited are not acted on now: the
-		 * switch was A'd again behind the panel and flipped back (the
-		 * maintainer, "the switches take a while", 2026-12-10) */
-		plat_input_flush();
-		memset(&a->in, 0, sizeof a->in);
+		/* ChaOS: presses made while it waited are not acted on now */
+		if (drop_waited_presses(a)) { power_off(a); return MENU_DONE; }
 		return MENU_STAY;
 	}
 
@@ -7716,8 +7732,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		}
 		wait_panel(a, "Wi-Fi", status);
 		SDL_Delay(1800);
-		plat_input_flush();   /* ChaOS: as for the switch, above */
-		memset(&a->in, 0, sizeof a->in);
+		if (drop_waited_presses(a)) { power_off(a); return MENU_DONE; }   /* ChaOS */
 		/* Out on success, because the job is done and the menu row behind this
 		 * screen already names the network - staying in the list makes you back
 		 * out by hand to see the result. On failure stay, because the next
@@ -10286,9 +10301,8 @@ static void bt_screen(app *a)
 				note_until = now + 4000;
 				next_refresh = 0;
 				/* ChaOS: presses made while it waited (up to 70 s) are not
-				 * acted on now (the separate review, 2026-12-10) */
-				plat_input_flush();
-				memset(&a->in, 0, sizeof a->in);
+				 * acted on now (drop_waited_presses) */
+				if (drop_waited_presses(a)) { power_off(a); return; }
 			} else if (u.cursor < u.n) {
 				bt_device *d = &u.dev[u.cursor];
 
@@ -10340,8 +10354,7 @@ static void bt_screen(app *a)
 					}
 				}
 				next_refresh = 0;
-				plat_input_flush();   /* ChaOS: as for the switch, above */
-				memset(&a->in, 0, sizeof a->in);
+				if (drop_waited_presses(a)) { power_off(a); return; }   /* ChaOS */
 			}
 		}
 
@@ -10355,8 +10368,7 @@ static void bt_screen(app *a)
 				snprintf(u.note, sizeof u.note, "It would not unpair"); note_until = now + 4000;
 			}
 			next_refresh = 0;
-			plat_input_flush();   /* ChaOS: as for the switch, above */
-			memset(&a->in, 0, sizeof a->in);
+			if (drop_waited_presses(a)) { power_off(a); return; }   /* ChaOS */
 		}
 
 		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);

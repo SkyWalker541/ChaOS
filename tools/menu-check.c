@@ -1859,14 +1859,35 @@ static void wifi_cursor_follows(void)
 	t_goto = -99;
 	(void)wifi_build(&w, rows, 64, &heading);
 	ck(t_goto == 2, "a list in another order didn't put the cursor back on its network");
-	/* the cursor's network gone: to the switch, not its neighbour */
-	t_cursor_id = 2;
+	/* the cursor's network not listed now (a rescan lists the saved ones
+	 * first): on the nearest network, held there, never the switch, where the
+	 * next A turns Wi-Fi off (the separate review, 2026-12-10); and back on
+	 * its own when the scan lands with it */
+	t_cursor_id = 2;                       /* on Cafe */
 	(void)wifi_build(&w, rows, 64, &heading);
-	w.n = 1;
+	w.n = 1;                               /* only "Strong" listed */
 	w.gen++;
 	t_goto = -99;
 	(void)wifi_build(&w, rows, 64, &heading);
-	ck(t_goto == WIFI_ROW_SWITCH, "a network gone left the cursor on another");
+	ck(t_goto == 0, "a network not listed put the cursor anywhere but the nearest network");
+	ck(t_goto != WIFI_ROW_SWITCH, "a network not listed put the cursor on the switch");
+	t_cursor_id = 0;                       /* the runner put it there */
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(!strcmp(w.cur_ssid, "Cafe"), "held on a neighbour, its own network was forgotten");
+	w.n = 3;                               /* the scan lands: Cafe again */
+	snprintf(w.nets[1].ssid, sizeof w.nets[1].ssid, "Cafe");
+	snprintf(w.nets[2].ssid, sizeof w.nets[2].ssid, "Home");
+	w.gen++;
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == 1, "the scan landed with its network and the cursor didn't go back to it");
+	/* on the switch, it stays on the switch */
+	t_cursor_id = WIFI_ROW_SWITCH;
+	(void)wifi_build(&w, rows, 64, &heading);
+	w.gen++;
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == WIFI_ROW_SWITCH, "a cursor on the switch was moved off it");
 	/* nothing changed: the cursor isn't moved */
 	t_goto = -99;
 	(void)wifi_build(&w, rows, 64, &heading);

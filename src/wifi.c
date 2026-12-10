@@ -313,11 +313,17 @@ static int parse_results(char *buf, wifi_net *out, int max)
 		/* ChaOS: full, the weakest gives way to a stronger one: kept in the
 		 * order scan_results gave, an apartment block's first 24 could leave
 		 * out the player's own network (the separate review, 2026-12-10) */
+		/* a saved network is never the one to give way to a stranger, and
+		 * gives way first to another saved one (the separate review) */
 		{
-			int w = 0, k;
+			int w = -1, k;
 
-			for (k = 1; k < n; k++) if (out[k].signal < out[w].signal) w = k;
-			if (e.signal > out[w].signal) out[w] = e;
+			for (k = 0; k < n; k++) {
+				if (out[k].known && !e.known) continue;
+				if (w < 0 || (out[w].known && !out[k].known) ||
+				    (out[w].known == out[k].known && out[k].signal < out[w].signal)) w = k;
+			}
+			if (w >= 0 && ((!out[w].known && e.known) || e.signal > out[w].signal)) out[w] = e;
 		}
 	}
 
