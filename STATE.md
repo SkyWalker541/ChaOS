@@ -121,16 +121,29 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     card: Pro-only, after the volume stage, so noise on the Pro's analog
     supply more likely than a sound played. The launcher does nothing logged
     from 2.3 s to 14 s; on boots with the radios on, Bluetooth's chip comes up
-    2.4-6.4 s and Wi-Fi joins at 4 s; usbrole logs nothing then. Next: a boot
-    with Wi-Fi and Bluetooth both off at boot, its kernel log read. Ruled out: the refresh rate (60.18 Hz,
+    2.4-6.4 s and Wi-Fi joins at 4 s; usbrole logs nothing then. With both
+    radios off (2026-12-10): still there, 6-12 s after boot, and for a moment
+    at a power-button press; that boot's kernel log has only two "[i2c6]
+    START can't sendout" (9.6 s, 13.2 s), the PMU's bus (the AXP2202, which
+    also takes the power button). Leads, not findings: the PMU's activity
+    heard through the Pro's audio; and aldo2, which the Brick's tree gives
+    twi2 at 3.5 V (twi_vol) and the Pro's tree also gives twi3 (the sticks)
+    at 3.3 V, two voltages asked of one rail. Next: whether TrimUI's own
+    firmware squelches on the Pro; then a kernel that logs the PMU bus's
+    traffic and aldo2's voltage changes over a boot. Ruled out: the refresh rate (60.18 Hz,
     the Brick's 60.23), Diatom closing or pausing its device (it keeps one
     stream open), the PMU bus's "START can't sendout" (a retry within
     microseconds), the radios (above). To ask: the same card in the Brick
     (does it squelch too), and whether it comes in a rhythm. Diatom's 662 and 1193
     frames dropped were in sessions mostly in its menu, not comparable with
     the Brick's.
-  - **PlayStation flashing with crt-lottes-fast: fixed by running at
-    Performance** (not yet in a test image). The maintainer's screenshots
+  - **PlayStation flashing with crt-lottes-fast: Performance alone not
+    enough** (third test image, 2026-12-10: "an occasional single flash";
+    21.6 ms a frame of 20 at 1800 MHz, 30-37 ms worst). Now also PCSX's
+    threaded rendering off while that look is on (gc_look_options, sent at
+    launch and from the game's menu; check-gamecore), so a frame is whole
+    when handed over. Not yet tried. Was: "fixed by running at
+    Performance". The maintainer's screenshots
     (the core's own 640x512 frame) show the flash frame as the menu's
     background alone, PCSX handing over a frame half drawn; at Performance or
     Max it didn't flash (his test, 2026-12-10). A game left on Auto now runs at

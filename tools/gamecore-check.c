@@ -85,6 +85,19 @@ int main(void)
 	n = gc_options("NES", "x.nes", 1, kv);
 	CK(n == 0, "nothing for other consoles");
 
+	/* ChaOS: a PlayStation with crt-lottes-fast draws on PCSX's main
+	 * thread (gc_look_options; 2026-12-10, half-drawn frames flashed) */
+	n = gc_look_options("PS", 1, kv, 0);
+	CK(n == 1 && !strcmp(kv[0], "pcsx_rearmed_gpu_thread_rendering=disabled"),
+	   "a heavy look didn't turn PCSX's threaded rendering off");
+	n = gc_look_options("PS", 0, kv, 0);
+	CK(n == 1 && !strcmp(kv[0], "pcsx_rearmed_gpu_thread_rendering=enabled"),
+	   "with no heavy look it isn't put back on");
+	n = gc_look_options("SFC", 1, kv, 2);
+	CK(n == 2, "another console was given PCSX's option");
+	n = gc_look_options("PS", 1, kv, GC_MAX);
+	CK(n == GC_MAX, "a full list was overrun");
+
 	snprintf(cmd, sizeof cmd, "rm -rf %s", d);
 	if (system(cmd)) {}
 	if (fails) { printf("gamecore: %d failures\n", fails); return 1; }

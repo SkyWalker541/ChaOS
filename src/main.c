@@ -16629,6 +16629,10 @@ static void gm_apply_shader(gm_ctx *c)
 		char kv[GC_MAX][GC_LEN];
 		int i, n = gc_options(a->sys.systems[o].tag, g_running_rom, pt_system_of(a, o), kv);
 
+		/* ChaOS: and what the look asks of the core (gc_look_options) */
+		n = gc_look_options(a->sys.systems[o].tag,
+		                    look_heavy(lc, &a->view[o].look), kv, n);
+
 		for (i = 0; i < plat_coreopt_count(a->sys.systems[o].tag); i++) {
 			const char *f = plat_coreopt(a->sys.systems[o].tag, i), *eq = strchr(f, '=');
 
@@ -25017,7 +25021,9 @@ static void launch_game(app *a)
 	{
 		char kv[GC_MAX][GC_LEN];
 
-		plat_coreopt_game((const char (*)[64])kv, gc_options(s->tag, rom, pt_system_of(a, o), kv));
+		plat_coreopt_game((const char (*)[64])kv,
+		                  gc_look_options(s->tag, look_heavy(look_console_of(s->tag), &a->view[o].look), kv,
+		                                  gc_options(s->tag, rom, pt_system_of(a, o), kv)));
 		snprintf(g_running_rom, sizeof g_running_rom, "%s", rom);
 		snprintf(g_running_file, sizeof g_running_file, "%s", romfile);
 	}
