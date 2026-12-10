@@ -207,6 +207,16 @@ def main():
     gone = sync()
     ck([u['ok'] for u in post('/__state', {})['uploads']] == [True] and 'sync sent 1, got 0, 0 failed' in gone,
        'its slot gone there, the card\'s is the only one: it goes up again')
+    # but not over a newer save in another slot, from another device
+    stage(save=None, plan=[web])
+    post('/__set', {'saves': slot(41, 'OLD-WEB', 50), 'plan': [web]})
+    sync()
+    post('/__set', {'saves': slot(43, 'NEWER-SLOT', 1), 'plan': [up1]})
+    sent = len(post('/__state', {})['uploads'])
+    out = sync()
+    ck(len(post('/__state', {})['uploads']) == sent and 'sync sent 0, got 0, 0 failed' in out
+       and 'a newer one is in another slot' in out,
+       'its slot gone, a newer one in another slot: not sent over it')
     stage(save=mine, plan=first)
     post('/__set', {'saves': {**slot(41, 'OLD-WEB', 50), **other}, 'plan': first})
     sync()

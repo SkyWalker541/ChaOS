@@ -21770,8 +21770,8 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 {
 	char bdir[LIB_PATH + 32], name[ROMM_STR], why[160];
 	romm_state *srv = calloc(ROMM_MOST, sizeof *srv), now, *mine = NULL;
-	bool newer = false, ok = false, plain = true, came;
-	time_t here;
+	bool newer = false, ok = false, plain = true, came, gone;
+	time_t here, came_at;
 	rstate_seen *was;
 	struct stat st;
 	const char *c;
@@ -21786,8 +21786,14 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 		fprintf(stderr, "romm: a save not sent: the server's couldn't be listed\n");
 		goto out;
 	}
+	came_at = romm_here_date(got, rom_id, name, st.st_mtime, NULL, 0, &gone);
 	here = romm_here_date(got, rom_id, name, st.st_mtime, srv, n, &came);
 	if (came) { ok = true; goto out; }
+	/* as it came from a slot RomM no longer has: the card's may be the only
+	 * copy, so it goes up, but not over a newer save in another slot, from
+	 * another device: dated by its arrival, it would go over that one there */
+	gone = gone && !came;
+	if (gone) here = came_at;
 	if (!here) here = st.st_mtime;
 	was = rstate_find(ag->r, ag->n, rom_id, name);
 	/* RomM cleans names; what it makes of an accented letter isn't known, so
@@ -21797,6 +21803,11 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 		bool had = was && was->id == srv[k].id && was->srv == srv[k].updated;
 		rbk_result r;
 
+		if (srv[k].slot && gone && srv[k].updated > here) {
+			fprintf(stderr, "romm: a save not sent: a newer one is in another slot\n");
+			ok = true;
+			goto out;
+		}
 		if (srv[k].slot || (plain && !romm_same_name(srv[k].file_name, name))) { srv[k].id = 0; continue; }
 		if (had && was->loc == st.st_mtime) { ok = true; goto out; }      /* neither has changed */
 		if (srv[k].size == 0) continue;                                   /* empty: nothing to keep */
