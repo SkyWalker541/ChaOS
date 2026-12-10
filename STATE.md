@@ -113,15 +113,26 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     0.9.28's port_sticks.h), from the maintainer's calibration.
   - **Clicks and pops on the home screen after boot, nothing playing** (the
     maintainer, 2026-12-09): faint, like a squelch, **with Wi-Fi and Bluetooth
-    off too** (his test, same day), so not the radios. Not found. Ruled out: the refresh rate (60.18 Hz,
+    off too** (his test, same day), so not the radios. Still there with the
+    second image: squelchy static from the speakers, mostly continuous, then
+    it stops; straight after boot, and perhaps elsewhere (2026-12-10). Not
+    found. Ruled out: the refresh rate (60.18 Hz,
     the Brick's 60.23), Diatom closing or pausing its device (it keeps one
     stream open), the PMU bus's "START can't sendout" (a retry within
     microseconds), the radios (above). To ask: the same card in the Brick
     (does it squelch too), and whether it comes in a rhythm. Diatom's 662 and 1193
     frames dropped were in sessions mostly in its menu, not comparable with
     the Brick's.
-  - **PlayStation flashing in a game's menus and play: the crt-lottes-fast
-    shader: fixed** (Diatom 0.9.28, fb853b5; not tried on a device). The
+  - **PlayStation flashing in a game's menus and play, with crt-lottes-fast:
+    NOT fixed** (the maintainer, second test image, 2026-12-10). His two
+    screenshots (the core's own 640x512 frame, before any shader) show the
+    flash frame as the menu's background alone: PCSX hands over a frame half
+    drawn. Not the core's frameskip (Diatom reports every 1x frame shown).
+    Lead: PCSX's threaded GPU falling behind while crt-lottes-fast's three
+    threads take the cores (19-24 ms a frame there; 6.7 ms once, unloaded).
+    Test: threaded rendering off for PlayStation. The interlace fold below
+    was built on a wrong reading; it stands only if wanted on its own.
+    Was: "fixed" (Diatom 0.9.28, fb853b5). The
     game ran at 640x512, interlaced: each line drawn as a scanline, the two
     fields beat against them, and the shader took 19-24 ms of a 20 ms frame.
     A frame taller than 300 lines is now half as many scanlines, each pair
@@ -131,7 +142,15 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     DualShock does start in DIGITAL, with its ANALOG toggle off, so a game
     that doesn't switch it itself never gets real analog sticks; see
     Proposed.
-  - **Lines across the screen at boot** (2026-12-09, seen again with 0057):
+  - **The Wi-Fi and Bluetooth switches lag, and the network list fills
+    badly** (the maintainer, Brick Pro, 2026-12-10): a switch takes a while
+    before it will change again, and the networks found don't show
+    properly. Not logged by the launcher; the kernel shows the Wi-Fi chip
+    up in 0.35 s and joined at 3.9 s on that boot, as on a Brick. Whether a
+    Brick does the same: to ask.
+  - **Lines across the screen at boot: fixed, confirmed** (second test image,
+    2026-12-10: "brick panel: the first picture is up" 0.668 s, backlight with
+    it; the maintainer saw nothing amiss). Was (2026-12-09, seen again with 0057):
     just before the animation a black screen with horizontal lines all the
     way down, like a CRT's, and perhaps a black screen with a white line at
     the top before the animation. They fall in the ~40 ms between the
