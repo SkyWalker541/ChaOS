@@ -71,9 +71,6 @@ static void perf_at_exit(void)
 	g_perf_run0.ok = false;
 	g_perf_idle0 = now;
 }
-/* ChaOS: the DualShock's ANALOG button (Diatom's PRESSANALOG, proto=13): what
- * Diatom said it made it this game, 1 on, 0 off, -1 not pressed yet */
-static int d_analog = -1;
 static int  g_play_stick = -1;    /* ChaOS: Left Stick as D-Pad for the next game, -1 none */       /* the player's zone, an id such as "America/New_York" */
 static char g_play_cheats[1024]; /* the cheats on, as a file for Diatom, or "" */
 
@@ -477,7 +474,6 @@ bool plat_resident_send(const char *tag, const char *core, const char *rom,
 			/* ChaOS: the Brick Pro's Left Stick as D-Pad */
 			if (g_play_stick >= 0) dsend("SETSTICKDPAD\ton=%d", g_play_stick);
 			g_play_stick = -1;
-			d_analog = -1;   /* ChaOS: this game's ANALOG button not pressed */
 			g_play_map[0] = '\0';
 			g_play_rewind = false;
 			g_play_cheats[0] = '\0';
@@ -609,12 +605,11 @@ static void d_note_display(const char *l);
 
 void plat_resident_set_stick(int on) { g_play_stick = on; }
 
+/* ChaOS: the DualShock's ANALOG button (Diatom's PRESSANALOG, proto=13) */
 bool plat_resident_press_analog(void)
 {
 	return d_proto >= 13 && plat_resident_line("PRESSANALOG");
 }
-
-int plat_resident_analog(void) { return d_analog; }
 void plat_resident_set_corelog(bool on) { g_corelog = on; }
 
 void plat_resident_set_play(const char *map, bool rewind)
@@ -988,13 +983,13 @@ static int diatom_wait(void)
 			}
 			/* ChaOS: the DualShock's ANALOG button, pressed from the game
 			 * menu: what it made it, or that there was none to press */
-			else if (strncmp(l, "ANALOG\ton=", 10) == 0) {
-				d_analog = atoi(l + 10) ? 1 : 0;
+			else if (strncmp(l, "ANALOG\ton=", 10) == 0)
 				fprintf(stderr, "analog: the DualShock's ANALOG button pressed; analog %s\n",
-				        d_analog ? "on" : "off");
-			}
+				        atoi(l + 10) ? "on" : "off");
 			else if (strcmp(l, "ERROR\tcode=no_analog") == 0)
 				fprintf(stderr, "analog: no DualShock to press ANALOG on\n");
+			else if (strcmp(l, "ERROR\tcode=analog_busy") == 0)
+				fprintf(stderr, "analog: ANALOG already being pressed\n");
 			else if (strncmp(l, "ERROR", 5) && d_note_state(l)) { }
 			/* Nobody has pressed anything for as long as the player asked.
 			 * Handled exactly as a power press: STOP the game, and the

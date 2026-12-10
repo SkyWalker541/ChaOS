@@ -160,9 +160,6 @@ typedef struct {
 	 * caller leaves the row out for the rest */
 	const char *disc;
 	const char *stick;    /* ChaOS: Left Stick as D-Pad, "On" or "Off" */
-	/* ChaOS: what the DualShock's ANALOG button last made it this game, "On"
-	 * or "Off", or NULL before it is pressed */
-	const char *analog;
 	/* ChaOS: the current state slot, 1..GM_SLOTS, shown on Save and Load
 	 * (the slot MENU+R1 and MENU+L1 use); 0 shows none */
 	int         slot;

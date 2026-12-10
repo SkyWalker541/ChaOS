@@ -13800,8 +13800,6 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 
 		u.stick = stick_dpad_load(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag) ? "On" : "Off";
 	}
-	/* ChaOS: what the ANALOG button made it, once pressed this game */
-	u.analog = plat_resident_analog() < 0 ? NULL : plat_resident_analog() ? "On" : "Off";
 	u.slot = g_st.base[0] ? g_st.slot : 0;
 	u.disc = NULL;
 	if (g_disc_n > 1) {

@@ -181,8 +181,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     asked, 2026-12-10): ANALOG Button, PlayStation on a Brick Pro with
     Diatom proto=13; A goes back to the game and Diatom presses it
     (PRESSANALOG; PCSX's combo option set to L3+R3 a frame, L3+R3 held a
-    frame, put back). The row then says On or Off. Hints tell it from Left
-    Stick as D-Pad. check-analog-press, check-stateplane, check-menus (64
+    frame, put back). No On or Off on the row: a load, a reset, the game or
+    PCSX's own combo also change it, unseen. PCSX's combo was already on,
+    L1+R1+Select by default (its review, 2026-12-10), unchanged. Hints tell
+    it from Left Stick as D-Pad. check-analog-press, check-stateplane, check-menus (64
     states). Not yet tried.
   - **Left Stick as D-Pad on the PlayStation: as it was, by the maintainer's
     rule** (2026-12-10): every console starts with it off, played as the

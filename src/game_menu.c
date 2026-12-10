@@ -171,8 +171,9 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_BUTTONS].opens = true;   /* ChaOS: Button Mapping, for this game */
 	out[GM_STICK].value = u->stick ? u->stick : "Off";
 	out[GM_STICK].toggle = true;
-	/* ChaOS: pressed, back to the game, which takes it there */
-	out[GM_ANALOG].value = u->analog;
+	/* ChaOS: pressed, back to the game, which takes it there. No On or Off:
+	 * a load, a reset, the game itself or L1+R1+Select (PCSX's own combo)
+	 * change the mode too, and nothing tells the launcher */
 	/* ChaOS: Cheats, how many are on */
 	out[GM_CHEATS].opens = true;
 	if (u->cheats_on > 0) snprintf(b->cheats, sizeof b->cheats, "%d On", u->cheats_on);
