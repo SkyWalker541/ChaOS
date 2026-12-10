@@ -128,8 +128,12 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     also takes the power button). Leads, not findings: the PMU's activity
     heard through the Pro's audio; and aldo2, which the Brick's tree gives
     twi2 at 3.5 V (twi_vol) and the Pro's tree also gives twi3 (the sticks)
-    at 3.3 V, two voltages asked of one rail. Next: whether TrimUI's own
-    firmware squelches on the Pro; then a kernel that logs the PMU bus's
+    at 3.3 V, two voltages asked of one rail. **TrimUI's own firmware on the
+    Pro doesn't squelch** (the maintainer, 2026-12-10, booted without the
+    card): so it is in what ChaOS boots (plastron's kernel, the Pro's device
+    tree, or something TortOS starts), not the hardware. Next: compare the
+    Pro's tree and regulator settings with TrimUI's own (its boot partition
+    on the Pro's eMMC, read-only), then a kernel that logs the PMU bus's
     traffic and aldo2's voltage changes over a boot. Ruled out: the refresh rate (60.18 Hz,
     the Brick's 60.23), Diatom closing or pausing its device (it keeps one
     stream open), the PMU bus's "START can't sendout" (a retry within
@@ -151,9 +155,25 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     look_heavy: PlayStation's crt-lottes-fast, on), from the start and when
     the shader is turned on in the game's menu; the player's own choice wins
     ("cpu: Performance for crt-lottes-fast" in the log). check-cpumode,
-    check-menus. The interlace fold (Diatom b56627f) was built on the wrong
-    reading and is taken back (f993598); Diatom is the first image's 0.9.28
-    byte for byte.
+    check-menus. Fourth image (threaded rendering off, 2026-12-10): still a
+    flash, **in Colin McRae Rally 2.0's menus only**; its log shows why: that
+    menu is 640x512 (interlaced), where crt-lottes-fast took 21.5-22 ms of a
+    PAL frame's 20 at 1800 MHz, against 13.3 ms for the same game's 512x256
+    racing and 12.3 ms for Toy Story 2. So the interlace fold is back (Diatom
+    d109616, reverting f993598): an interlaced frame is drawn two lines a
+    scanline, halving the cost of a frame taller than 300 lines. Not yet
+    tried.
+  - **L1 and L2 swapped on the Brick Pro** (the maintainer, 2026-12-10): the
+    Pro wires them to each other's pins (PB2, PB4). Kernel patch 0059 adds
+    them to brick-pad's Pro codes; brick-pad.ko rebuilt (in the root, not the
+    boot files, so no PLASTRON_REV change). check-pro-detect. Not yet tried.
+  - **Left Stick as D-Pad off didn't hand a PlayStation game back to the
+    d-pad** (the maintainer, 2026-12-10: in Colin McRae the d-pad didn't
+    steer and the stick still did). Off still gave the game its DualShock.
+    Diatom 14aad32: off gives a plain pad, on the DualShock, at load and
+    mid-game (check-sticks); and the setting is now on by default for the
+    PlayStation too, as on every other console, so a game made for sticks
+    still gets them. Not yet tried.
   - Not a bug: "the sticks do nothing in PlayStation games" was the game
     menu's stick-as-d-pad turned off (the maintainer, 2026-12-09). PCSX's
     DualShock does start in DIGITAL, with its ANALOG toggle off, so a game

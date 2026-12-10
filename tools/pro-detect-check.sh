@@ -33,6 +33,11 @@ fi
 # the Pro's M1/M2 as the Brick's F1/F2, and its sticks and L3/R3
 [ -s "$P/source/0054-ChaOS-brick-pad-reads-the-Brick-Pro-s-L3-R3-and-sticks.patch" ] || fail "no stick patch"
 [ -s "$P/source/0056-ChaOS-brick-pad-the-Brick-Pro-s-keys-as-the-Brick-s.patch" ] || fail "no Pro keys patch"
+# the Pro's L1 and L2 on each other's pins: without 0059 they were swapped
+# (2026-12-10)
+grep -q '{ PB(2),  BTN_TL },' \
+	"$P/source/0059-ChaOS-brick-pad-the-Brick-Pro-s-L1-and-L2-the-right-way-round.patch" 2>/dev/null ||
+	fail "the Pro's L1 and L2 aren't put right (patch 0059)"
 # the Pro's panel, and quick: without 0057 the boot animation showed 5 or 6
 # frames of 32 (2026-12-09)
 [ -s "$P/source/0055-ChaOS-the-Brick-Pro-s-panel-a-gh7003.patch" ] || fail "no Pro panel patch"

@@ -64,7 +64,8 @@ For each console you play (at least NES, SNES, GBA, Genesis, PlayStation):
 2. F1 (M1) rewinds when Rewind is on; F2 (M2) fast forwards.
 3. Menu opens the in-game menu; Menu + Select saves and quits.
 4. Left stick as d-pad (in-game menu, **Left Stick as D-Pad**): on, the stick
-   moves; off, it doesn't.
+   moves; off, it doesn't, and the d-pad does. On the PlayStation, off gives
+   the game a plain pad: in Colin McRae Rally 2.0 the d-pad steers.
 5. PlayStation: a game that uses analog (Ape Escape, Gran Turismo 2's
    steering): both sticks, and L3/R3, work as a DualShock's.
 6. A free controller test ROM (the 240p Test Suite's controller test, for SNES,

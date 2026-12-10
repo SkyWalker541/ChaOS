@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 14:40:00 -0800
+Subject: [PATCH] ChaOS: brick-pad: the Brick Pro's L1 and L2 the right way
+ round
+
+On the Brick Pro L1 is wired to the pin the Brick's L2 is on, and L2 to
+L1's (PB2 and PB4), so a Pro's L1 read as L2 and its L2 as L1 (the
+maintainer, 2026-12-10). The Pro's codes (patch 0056) now give PB2 L1
+and PB4 L2; the Brick's are unchanged.
+
+---
+--- a/drivers/input/joystick/brick-pad.c	2026-12-10 14:35:01.640820957 -0800
++++ b/drivers/input/joystick/brick-pad.c	2026-12-10 14:35:01.642423002 -0800
+@@ -99,6 +99,10 @@
+ 	{ PH(14), BTN_START },    /* Start */
+ 	{ PH(15), BTN_THUMBL },   /* M1, the Brick's F1 */
+ 	{ PH(16), BTN_THUMBR },   /* M2, the Brick's F2 */
++	/* ChaOS (patch 0059): L1 and L2 are on each other's pins on the Pro, so
++	 * L1 read as L2 and L2 as L1 (the maintainer's Brick Pro, 2026-12-10) */
++	{ PB(2),  BTN_TL },       /* L1 */
++	{ PB(4),  BTN_TL2 },      /* L2 */
+ };
+ 
+ static void brick_pad_codes(bool pro)
