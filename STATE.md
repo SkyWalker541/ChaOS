@@ -24,7 +24,10 @@ new features after. Kept short and true: change it as each step is done.
    - the corrected percentage and the charge limit (Pre-Release only);
    - the maintainer approves; both drafted; the Brick and RomM tests; published
      on the maintainer's word, Pre-Release first.
-2. **Next: the headphones bug**, in a Pre-Release of its own.
+2. **Next: the Brick Pro's bugs** (below, "Known bugs"), and **the headphones
+   bug**, each in a Pre-Release of its own; which first is the maintainer's
+   to say (asked 2026-12-09). Brick Pro support is a priority (the
+   maintainer, 2026-12-09).
 3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
    The maintainer's leads for it (2026-12-09), to read then, not yet read:
    github.com/SchulzCode/Y2Linux and github.com/aurelian-th/ipod-things.
@@ -74,6 +77,21 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 - The fallback emulator (plat_run, when the resident Diatom can't be used) has
   no battery watch: no dot, no clean power off (found by the review,
   2026-12-08; older, rare). Not fixed.
+- **Brick Pro, from the maintainer's first day with one (2026-12-09, 2.8.9-test,
+  the Brick's card moved into it; the logs read, nothing fixed):**
+  - **The boot animation barely shows.** The splash is ready at 0.5 s but the
+    framebuffer opens only at 1.4 s, and the launcher takes over at frame 5 or
+    6 of 32 (kernel log, "splash:"). The Brick's numbers are to compare.
+  - **Sound breaks up.** Diatom dropped 662 frames in 48 s of Game Boy Color
+    and 1193 in 162 s of PlayStation, its queue running dry ("queued min 0").
+    The maintainer heard it a little after boot too. Not seen on the Brick's
+    logs to compare yet.
+  - **PlayStation: picture faults in Colin McRae Rally 2.0's menus.** PCSX
+    runs with `gpu_thread_rendering` on and 119% of a core; one game, which
+    others show it is to see.
+  - **The sticks' directions were wrong until calibrated.** No log line says
+    which way; the default for the Pro's sticks is to check.
+  - One session was dated 2020-01-29: the clock not set at that boot.
 - An update refused plugged in on a weak charger, at 10% or less, still says
   "Plug in or charge above 10%" (the review, 2026-12-09). Text only.
 - RomM: a plan over 1 MB (some 2,500 entries) is cut, and said; the same
