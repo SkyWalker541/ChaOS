@@ -30,6 +30,7 @@
 #include <sys/stat.h>
 
 #include "../src/hare.h"
+#include "../src/update.h"
 #include "../src/xfer.h"
 #include "../src/fits.h"
 
@@ -846,6 +847,21 @@ int main(void)
 		      (long long)st.st_size);
 		snprintf(p, sizeof p, "%s/TortOS-v2.3.0-brick.img.xz", dir);
 		CHECK(stat(p, &st) != 0, "the earlier image wasn't cleared for the new one");
+
+		/* ChaOS (2.8.8-test): a Brick Pro takes no release without Pro
+		 * Detect - Public 2.8.5 left one at a white screen - and an image
+		 * from the computer says only its version (update.h) */
+		{
+			int calls = g_up_calls;
+
+			hare_update_state("notnow", NULL);
+			upd_set_pro(true);
+			snprintf(url, sizeof url, OFFER("TortOS-v2.3.2-brick.img.xz", "2.3.2", "9") "%s", sha);
+			CHECK(req("PUT", url, g_cookie, "IMAGEDATA", 9, NULL, 0) == 400,
+			      "a Brick Pro took a release without Pro Detect");
+			CHECK(g_up_calls == calls, "and the launcher was told of it");
+			upd_set_pro(false);
+		}
 #undef OFFER
 		hare_set_update(NULL, NULL, NULL, NULL);
 		CHECK(get("/api/update", g_cookie) == 404, "updates still answered once unset");

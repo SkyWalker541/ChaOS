@@ -6,7 +6,7 @@
 # docs/building.md says how to work on a device.
 
 .PHONY: all clean native vendor boot chaosboot checkmark \
-        check check-cheevos check-hare check-httpd check-idle check-rahash \
+        check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-stslot
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -90,12 +90,12 @@ check-hare: build-native/hare-check
 	@./build-native/hare-check
 
 build-native/hare-check: tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c FORCE
+                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -DTORTOS_VERSION='"check"' -DUPDATE_IMAGE_PREFIX='"TortOS"' \
 	      -o $@ tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c -lz
+	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c -lz
 
 # Hare's transport, driven by a real client over a real socket. An HTTP parser
 # is where "looks right" and "is right" part company: every browser sends the
@@ -274,6 +274,49 @@ build-native/idle-check: tools/idle-check.c src/idle.c src/idle.h FORCE
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/idle-check.c src/idle.c
 
+# ChaOS: which overlays fit and where, and every overlay shipped measured
+# with the rules (src/ovlfit.c, tools/ovlfit-check.c). OVLFIT_SAY=1 lists each.
+check-ovlfit: build-native/ovlfit-check
+	@./build-native/ovlfit-check 2>/dev/null   # libpng says each sRGB profile it dislikes
+
+build-native/ovlfit-check: tools/ovlfit-check.c src/ovlfit.c src/ovlfit.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(shell pkg-config --cflags sdl2) \
+	      -o $@ tools/ovlfit-check.c src/ovlfit.c -lSDL2_image $(shell pkg-config --libs sdl2)
+
+# The battery audit's boot line: waits for the gauge's first percent, once,
+# with a give-up (2.8.5-test logged "?%" on three boots of four) - see
+# tools/battlog-check.c.
+check-battlog: build-native/battlog-check
+	@./build-native/battlog-check
+
+build-native/battlog-check: tools/battlog-check.c src/battlog.c src/battlog.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/battlog-check.c src/battlog.c src/power.c
+
+# where the power comes from (src/power.c)
+check-power: build-native/power-check
+	@./build-native/power-check
+
+build-native/power-check: tools/power-check.c src/power.c src/power.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/power-check.c src/power.c
+
+# the battery while a port runs: plat_run_port itself, on a real child
+check-portbatt: build-native/portbatt-check
+	@./build-native/portbatt-check
+
+build-native/portbatt-check: tools/portbatt-check.c src/platform.c src/platform.h src/power.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
+	      -ffunction-sections -Wl,--gc-sections -Isrc $$(pkg-config --cflags sdl2) \
+	      -o $@ tools/portbatt-check.c src/platform.c $$(pkg-config --libs sdl2)
+
+# what the launcher itself makes of it: Auto Off, the warnings, updates, ports
+check-battery: native
+	@python3 tools/battery-check.py
+
 # Date & Time: each row moving only itself, the 12-hour words, and the zone
 # list running west to east - see tools/clock-check.c.
 check-clock: build-native/clock-check
@@ -345,7 +388,7 @@ check-chaos-names: FORCE
 	      src/net.c src/atomic.c
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' -Isrc \
 	      -o $(CHAOS_NAMES)/hare-check $(CHAOS_NAMES)/hare-check.c src/hare.c src/httpd.c src/xfer.c \
-	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c -lz
+	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c -lz
 	@./$(CHAOS_NAMES)/release-check
 	@./$(CHAOS_NAMES)/hare-check
 
@@ -477,6 +520,19 @@ build-native/romm-check: tools/romm-check.c src/romm.c src/romm.h src/net.c src/
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -DCHAOS_VERSION='"check"' -Isrc -o $@ \
 	      tools/romm-check.c src/romm.c src/net.c src/urlenc.c src/rajson.c
+
+# ChaOS: what RomM's sync replaces, kept first (src/rommbak.h): every file
+# call cut short or failed; then the sync itself, on the launcher, against
+# the stand-in server
+check-rommbak:
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc \
+	      -Wl,--wrap=rename,--wrap=unlink,--wrap=fsync,--wrap=read,--wrap=write \
+	      -o build-native/rommbak-check tools/rommbak-check.c src/rommbak.c
+	@./build-native/rommbak-check
+
+check-rommsync: native
+	@python3 tools/rommsync-check.py
 
 # ChaOS: a game's cover from ChaOS Transfer's page (src/cover.c), on a card
 # in /tmp; CHAOS_NET_CHECKS=1 make check-cover follows real links too.

@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <time.h>
 
+#include "power.h"
+
 /* Everything that knows which device it is running on sits behind this file:
  * the display, the buttons, the panel backlight, the codec, the battery, and
  * the pipe to the resident emulator. The rest of TortOS talks to this file and
@@ -109,18 +111,35 @@ bool plat_run_power_pressed(void);
  * -1 couldn't ask - then the screen goes off and the next press brings the
  * port back, and power held three seconds powers off. How it ended goes in
  * *how. */
-enum { PORT_ENDED, PORT_POWER, PORT_QUIT };
+/* PORT_BATTERY: ended for an empty battery; the Brick powers off as for
+ * PORT_POWER, and the log says which */
+enum { PORT_ENDED, PORT_POWER, PORT_QUIT, PORT_BATTERY };
 /* For on_power, which runs while the port is frozen and the launcher has no
  * window: the buttons, read without SDL, and the power key's presses */
 void plat_child_input(in_state *st);
 void plat_child_grab(bool on);   /* the buttons kept from the port while it asks */
 bool plat_power_event(bool *down);
+bool plat_child_held(void);      /* any button down now */
+/* Whether a panel nobody asked for takes buttons yet, `ms` after it opened: a
+ * second to be seen, and nothing held from the game, whose letting go the port
+ * has to see too. A stuck button holds it five seconds at most. */
+static inline bool port_panel_ready(unsigned ms, bool held) { return ms >= 5000 || (ms >= 1000 && !held); }
 int  plat_run_port(char *const argv[], const char *const envkv[], const char *workdir,
                    int *how, int (*on_power)(void *ctx), void *ctx);
 /* ChaOS: called after the volume keys move the level while a port runs, when
  * set - the port's sound on a Bluetooth headset, whose volume the codec's
  * level doesn't reach (main.c port_launch) */
 extern void (*plat_port_volume_hook)(void);
+/* ChaOS: the battery while a port or PICO-8 runs, asked in the wait loop and
+ * answered from a reading at most every five seconds, as for a game. Nothing
+ * asked until 2.8.12-test: the power chip cut a port off in the middle of
+ * whatever it was writing. PORT_BATT_LOW freezes the port and asks `on_power`,
+ * once a port (where it can't ask, the port goes on); PORT_BATT_EMPTY ends it
+ * as Power Off does, *how PORT_BATTERY, and so does on_power answering 3. */
+enum { PORT_BATT_OK, PORT_BATT_LOW, PORT_BATT_EMPTY };
+extern int (*plat_port_battery_hook)(void);
+/* Set while on_power is asked because the battery is low, not for a press */
+extern bool plat_port_battery_asks;
 /* Say that something equivalent to a power press has happened, for the paths
  * the evdev watchdog cannot see: a screen the launcher is drawing over a
  * paused game, where plat_resident_wait is not running and so nothing is
@@ -244,7 +263,10 @@ const char *plat_resident_error(void);
 const char *plat_resident_last_glass(void);
 /* ChaOS. The shader settings file and the overlay file the next game is sent
  * before its RUN (SETSHADER and SETBEZEL), "" or NULL for none. */
-void plat_resident_set_look(const char *shader_cfg, const char *bezel);
+/* `dx`, `dy`: an off-centre overlay's window, the picture drawn there;
+ * `over`: the overlay is laid over the picture too (a grid, a filter).
+ * Diatom's proto=12; 0, 0, false for none */
+void plat_resident_set_look(const char *shader_cfg, const char *bezel, int dx, int dy, bool over);
 /* ChaOS: the next RUN's button map (a SETMAP line, NULL for the console's
  * turbo default) and whether it keeps states to rewind to */
 void plat_resident_set_play(const char *map, bool rewind);
@@ -314,6 +336,8 @@ bool plat_resident_rect(SDL_Rect *out);
  * game is about to be, rather than on the next wait after resuming. A missed
  * reply costs a stale backdrop, never a hang. */
 bool plat_resident_sync_rect(int timeout_ms);
+/* ChaOS: the overlay to the paused game, its rect read back if it moved */
+void plat_resident_set_bezel(const char *path, int dx, int dy, bool over);
 
 void plat_request_poweroff(void);
 
@@ -419,7 +443,9 @@ void plat_draw_osd(SDL_Renderer *r);
  * stay on screen until the next unrelated redraw. */
 Uint32 plat_osd_until(void);
 
-bool plat_battery(int *pct, bool *charging);
+/* The battery's percent, and where the power comes from (power.h); false, and
+ * both left alone, if the gauge can't be read. */
+bool plat_battery(int *pct, power_state *pw);
 
 /* The battery's voltage in mV, false if it can't be read. A voltage written
  * to /tmp/tortos_fake_batt_mv stands in for it, as /tmp/tortos_fake_batt does
@@ -455,6 +481,12 @@ bool plat_battery_lights(void);
  * Diatom reads too. plat_stick_axis gives a direction, -1 to 1. */
 typedef struct { int idx, neg, mid, pos; } plat_stick_cal;
 bool  plat_sticks(int raw[4]);
+/* ChaOS: this is a Brick Pro, as Pro Detect booted it: the device tree's
+ * model ("TrimUI Brick Pro", dist/brick/plastron), and only where there is
+ * no device tree to read, two sticks on the pad. Decides whether a release
+ * without Pro Detect may be installed (update.h), so not the pad alone: one
+ * not found at boot, or another controller found first, would answer wrong. */
+bool  plat_is_brick_pro(void);
 
 /* ChaOS: every button press written to the log ("[in] ..."), for Logging >
  * Button Presses; TORTOS_INPUT_DEBUG and the .input_debug marker still work */

@@ -870,16 +870,51 @@ static void iso(time_t t, char *out, size_t n)
 	strftime(out, n, "%Y-%m-%dT%H:%M:%SZ", &tm);
 }
 
+/* "2026-11-21T08:32:30.646Z", or with +00:00: as UTC seconds, 0 if not */
+static time_t iso_time(const char *s)
+{
+	struct tm tm;
+	int y, mo, d, h, mi, se;
+
+	if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
+	memset(&tm, 0, sizeof tm);
+	tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d;
+	tm.tm_hour = h; tm.tm_min = mi; tm.tm_sec = se;
+	return timegm(&tm);
+}
+
+/* A whole answer, starting with `open`, [ or {. A list a dropped connection cut short read as "nothing there",
+ * and what was there was then written over (the review of 2026-12-06). */
+static bool whole(const char *b, size_t n, char open)
+{
+	bool str = false;
+	int depth = 0;
+	size_t i;
+
+	while (n && isspace((unsigned char)b[n - 1])) n--;
+	while (n && isspace((unsigned char)*b)) { b++; n--; }
+	if (!n || *b != open) return false;
+	for (i = 0; i < n; i++) {
+		if (str) { if (b[i] == '\\') i++; else if (b[i] == '"') str = false; continue; }
+		if (b[i] == '"') str = true;
+		else if (b[i] == '[' || b[i] == '{') depth++;
+		else if ((b[i] == ']' || b[i] == '}') && --depth == 0) return i == n - 1;
+	}
+	return false;
+}
+
 int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *session,
-                   romm_sync_op *ops, int max, char *why, size_t wn)
+                   romm_sync_op **ops, bool *cut, char *why, size_t wn)
 {
 	size_t cap = 512 + (size_t)n * 700, o = 0;
 	char *body = malloc(cap), *buf, id[120];
-	int http = 0, k = 0, i;
+	int http = 0, k = 0, cap_ops = 0, i;
 	long got;
 	jsv root, arr, it = { 0 }, e;
 
 	*session = 0;
+	*ops = NULL;
+	*cut = false;
 	if (!body) return -1;
 	jesc(id, sizeof id, c->device_id);
 	o += (size_t)snprintf(body + o, cap - o, "{\"device_id\":%s,\"saves\":[", id);
@@ -906,22 +941,52 @@ int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *ses
 	root = js_root(buf, (size_t)got);
 	*session = (int)jint(root, "session_id");
 	if (js_member(root, "operations", &arr)) {
-		while (js_next(arr, &it, &e) && k < max) {
-			romm_sync_op *op = &ops[k];
+		while (js_next(arr, &it, &e)) {
+			romm_sync_op *op;
+			char when[48];
 
+			if (k == cap_ops) {
+				void *m = realloc(*ops, (size_t)(cap_ops = cap_ops ? cap_ops * 2 : 64) * sizeof **ops);
+
+				if (!m) { *cut = true; break; }
+				*ops = m;
+			}
+			op = &(*ops)[k];
 			memset(op, 0, sizeof *op);
 			jstr(e, "action", op->action, sizeof op->action);
 			op->rom_id = (int)jint(e, "rom_id");
 			op->save_id = (int)jint(e, "save_id");
 			jstr(e, "file_name", op->file_name, sizeof op->file_name);
-			if (op->action[0] && op->rom_id) k++;
+			jstr(e, "server_updated_at", when, sizeof when);
+			op->updated = iso_time(when);
+			jstr(e, "server_content_hash", op->md5, sizeof op->md5);
+			if (op->action[0] && op->rom_id && strcmp(op->action, "no_op")) k++;
 		}
 	}
+	/* cut short: what was read whole is done, but its last one may be half a
+	 * one, a game's number cut to another's */
+	if (!whole(buf, (size_t)got, '{')) { *cut = true; if (k) k--; }
 	free(buf);
 	return k;
 }
 
-bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *why, size_t wn)
+/* What an upload's answer says of the save or state it made */
+static void answered(const char *buf, long n, int http, romm_state *now)
+{
+	char when[48];
+	jsv root;
+
+	if (!now) return;
+	memset(now, 0, sizeof *now);
+	if (n <= 0 || http < 200 || http >= 300) return;
+	root = js_root(buf, (size_t)n);
+	now->id = (int)jint(root, "id");
+	jstr(root, "updated_at", when, sizeof when);
+	now->updated = iso_time(when);
+}
+
+bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, bool over, romm_state *now,
+                      int *code, char *why, size_t wn)
 {
 	char url[600], *buf = reply_buf(), dev[200];
 	net_req r;
@@ -930,8 +995,8 @@ bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *wh
 
 	if (!buf) return false;
 	seg(dev, sizeof dev, c->device_id);
-	snprintf(url, sizeof url, "%s/api/saves?rom_id=%d%s%s", c->url, rom_id,
-	         c->device_id[0] ? "&device_id=" : "", c->device_id[0] ? dev : "");
+	snprintf(url, sizeof url, "%s/api/saves?rom_id=%d%s%s%s", c->url, rom_id,
+	         c->device_id[0] ? "&device_id=" : "", c->device_id[0] ? dev : "", over ? "&overwrite=true" : "");
 	memset(&r, 0, sizeof r);
 	r.method = "POST";
 	r.url = url;
@@ -940,6 +1005,8 @@ bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *wh
 	r.form_file = path;
 	r.timeout_s = 120;
 	n = net_request(&r, buf, ROMM_REPLY, &http);
+	answered(buf, n, http, now);
+	if (code) *code = http;
 	free(buf);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); return false; }
 	return true;
@@ -947,10 +1014,10 @@ bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, char *wh
 
 bool romm_save_download(const romm_conn *c, int save_id, const char *path, char *why, size_t wn)
 {
-	char url[400], part[600], dev[200], *buf;
+	char url[400], part[600];
 	net_req r;
 	pid_t pid;
-	int st = 0, http = 0;
+	int st = 0;
 
 	snprintf(url, sizeof url, "%s/api/saves/%d/content", c->url, save_id);
 	snprintf(part, sizeof part, "%s.part", path);
@@ -969,17 +1036,26 @@ bool romm_save_download(const romm_conn *c, int save_id, const char *path, char 
 		return false;
 	}
 	if (rename(part, path) != 0) { unlink(part); say(why, wn, "Couldn't write the save"); return false; }
-	/* told it arrived, so the next sync knows this Brick has it */
-	if ((buf = reply_buf())) {
-		char p[300];
-
-		seg(dev, sizeof dev, c->device_id);
-		snprintf(p, sizeof p, "/api/saves/%d/downloaded%s%s", save_id,
-		         c->device_id[0] ? "?device_id=" : "", c->device_id[0] ? dev : "");
-		call(c, "POST", p, "{}", buf, ROMM_REPLY, &http, 20);
-		free(buf);
-	}
 	return true;
+}
+
+bool romm_save_got(const romm_conn *c, int save_id)
+{
+	char p[100], id[200], body[240], *buf = reply_buf();
+	int http = 0;
+
+	if (!buf) return false;
+	snprintf(p, sizeof p, "/api/saves/%d/downloaded", save_id);
+	/* the device in the body: RomM's confirm_download takes it nowhere else.
+	 * In the address, as it was until 2.8.12-test, RomM answered 422, never
+	 * knew the save had come, and planned it down again at every sync. */
+	jesc(id, sizeof id, c->device_id);
+	snprintf(body, sizeof body, "{\"device_id\":%s}", id);
+	call(c, "POST", p, body, buf, ROMM_REPLY, &http, 20);
+	free(buf);
+	if (http >= 200 && http < 300) return true;
+	fprintf(stderr, "romm: the server wasn't told a save arrived (%d)\n", http);
+	return false;
 }
 
 bool romm_sync_complete(const romm_conn *c, int session, int done, int failed)
@@ -1001,33 +1077,24 @@ bool romm_sync_complete(const romm_conn *c, int session, int done, int failed)
  * plan is for saves only, so ChaOS plans states itself (main.c's Sync Saves)
  * from these three: the list, up (new or over one), and down. */
 
-/* "2026-11-21T08:32:30.646Z", or with +00:00: as UTC seconds, 0 if not */
-static time_t iso_time(const char *s)
+static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
-	struct tm tm;
-	int y, mo, d, h, mi, se;
-
-	if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
-	memset(&tm, 0, sizeof tm);
-	tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d;
-	tm.tm_hour = h; tm.tm_min = mi; tm.tm_sec = se;
-	return timegm(&tm);
-}
-
-int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn)
-{
-	char path[64], *buf = reply_buf(), when[48];
+	char path[64], *buf = reply_buf(), when[48], slot[64];
 	int http = 0, k = 0;
 	long got;
 	jsv root, it = { 0 }, e;
 
 	if (!buf) return -1;
-	snprintf(path, sizeof path, "/api/states?rom_id=%d", rom_id);
+	snprintf(path, sizeof path, "/api/%s?rom_id=%d", kind, rom_id);
 	got = call(c, NULL, path, NULL, buf, ROMM_REPLY, &http, 30);
 	if (got < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return -1; }
+	if (!whole(buf, (size_t)got, '[')) { say(why, wn, "RomM's answer was cut short"); free(buf); return -1; }
 	root = js_root(buf, (size_t)got);
-	while (k < max && js_next(root, &it, &e)) {
+	while (js_next(root, &it, &e)) {
 		romm_state *st = &out[k];
+
+		/* the rest unseen would be taken for not there, and written over */
+		if (k == max) { say(why, wn, "Too many on RomM to compare"); k = -1; break; }
 
 		memset(st, 0, sizeof *st);
 		st->id = (int)jint(e, "id");
@@ -1035,6 +1102,8 @@ int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *
 		jstr(e, "updated_at", when, sizeof when);
 		st->updated = iso_time(when);
 		st->size = jint(e, "file_size_bytes");
+		jstr(e, "slot", slot, sizeof slot);
+		st->slot = slot[0] != '\0';
 		/* the name becomes a file beside the game's states: a plain one
 		 * only, never a folder or a way out of it */
 		if (st->id && romm_name_ok(st->file_name)) k++;
@@ -1043,7 +1112,58 @@ int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *
 	return k;
 }
 
-bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, char *why, size_t wn)
+int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn)
+{
+	return list_of(c, "states", rom_id, out, max, why, wn);
+}
+
+int romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn)
+{
+	return list_of(c, "saves", rom_id, out, max, why, wn);
+}
+
+bool romm_same_name(const char *a, const char *b)
+{
+	for (;;) {
+		while (*a && !(*a & 0x80) && !isalnum((unsigned char)*a)) a++;
+		while (*b && !(*b & 0x80) && !isalnum((unsigned char)*b)) b++;
+		if (!*a || !*b) return *a == *b;
+		if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+		a++; b++;
+	}
+}
+
+void romm_clean_name(const char *name, char *out, size_t n)
+{
+	size_t o = 0;
+
+	if (!n) return;
+	while (isspace((unsigned char)*name)) name++;
+	for (; *name && o + 1 < n; name++) {
+		if (strchr("*?\"<>+", *name)) continue;
+		out[o++] = strchr("\\/:|", *name) ? '-' : *name;
+	}
+	while (o && isspace((unsigned char)out[o - 1])) o--;
+	out[o] = '\0';
+	/* what was dropped at the front can leave a space there */
+	for (o = 0; isspace((unsigned char)out[o]); o++) { }
+	if (o) memmove(out, out + o, strlen(out + o) + 1);
+}
+
+bool romm_content_gone(const romm_conn *c, const char *kind, int id)
+{
+	char path[80], *buf = reply_buf();
+	int http = 0;
+
+	if (!buf) return false;
+	snprintf(path, sizeof path, "/api/%s/%d/content", kind, id);
+	call(c, NULL, path, NULL, buf, ROMM_REPLY, &http, 20);
+	free(buf);
+	return http == 404 || http == 410;
+}
+
+bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, romm_state *now,
+                       char *why, size_t wn)
 {
 	char url[600], *buf = reply_buf(), dev[200];
 	net_req r;
@@ -1064,6 +1184,7 @@ bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path,
 	r.form_file = path;
 	r.timeout_s = 180;
 	n = net_request(&r, buf, ROMM_REPLY, &http);
+	answered(buf, n, http, now);
 	free(buf);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); return false; }
 	return true;

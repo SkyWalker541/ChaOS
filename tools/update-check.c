@@ -172,6 +172,56 @@ int main(void)
 	upd_init(dir, dir, "0.8.0", "2.1.1");
 	ck(!strcmp(upd_base(), "2.2.0"), "the card's BASE says which TortOS it is on");
 
+	/* 2026-12-05: Public 2.8.5 has no Pro Detect, and a Brick Pro on the
+	 * Public channel was offered it: installed, the Pro starts to a white
+	 * screen. A Pro takes only a release whose base carries "+p". */
+	printf("a Brick Pro and a release without Pro Detect:\n");
+	{
+		ota_info r;
+
+		snprintf(p, sizeof p, "%s/BASE", dir); put(p, "2.3.0+p3\n");
+		upd_init(dir, dir, "2.8.8-test", "2.3.0");
+		upd_set_pro(false);
+		ck(!upd_not_for_this_device("2.9.0", "2.3.0"), "a Brick takes anything");
+		upd_set_pro(true);
+		ck(upd_not_for_this_device("2.9.0", "2.3.0"), "a Pro refuses a base without +p");
+		ck(!upd_not_for_this_device("2.9.0", "2.3.0+p3"), "and takes one with it, Public or not");
+		ck(upd_not_for_this_device("2.8.5", NULL) && !upd_not_for_this_device("2.8.9-test", NULL),
+		   "with no base known, a test build only");
+		ck(upd_not_for_this_device("2.8.5", ""), "an empty base is no base");
+
+		ck(ota_parse("version = 2.9.0\nbase = 2.3.0\nroot = r.squashfs.xz\nsha256 = " SHA "\nsize = 9\n"
+		             "system = s\napp = ChaOS-v2.9.0-brick-app.tar.xz\napp_sha256 = " SHA
+		             "\napp_size = 4\n", &r), "a newer Public release reads");
+		ck(upd_judge(&r) == UPD_CURRENT && upd_latest_not_here(), "on a Pro it is not offered");
+		ck(!r.root[0] && !r.app[0] && !r.small && !r.can_small, "and nothing of it can be fetched");
+		ck(!strcmp(r.version, "2.9.0"), "but it is named, so Updates can say why");
+
+		ck(ota_parse("version = 2.8.9-test\nbase = 2.3.0+p3\nroot = r.squashfs.xz\nsha256 = " SHA
+		             "\nsize = 9\n", &r), "a newer test build reads");
+		ck(upd_judge(&r) == UPD_AVAILABLE && !upd_latest_not_here() && r.root[0],
+		   "and is offered to a Pro as before");
+		ck(ota_parse("version = 2.8.5\nbase = 2.3.0\nroot = r.squashfs.xz\nsha256 = " SHA
+		             "\nsize = 9\n", &r), "an older Public release reads");
+		ck(upd_judge(&r) == UPD_CURRENT && !upd_latest_not_here(),
+		   "and is simply older: up to date, not 'not for Brick Pro'");
+
+		upd_set_pro(false);
+		ck(ota_parse("version = 2.9.0\nbase = 2.3.0\nroot = r.squashfs.xz\nsha256 = " SHA
+		             "\nsize = 9\n", &r) && upd_judge(&r) == UPD_INSTALLER && r.root[0],
+		   "on a Brick, the same Public release is offered (another base: ChaOS Installer)");
+
+		/* One waiting on the card from before, version only */
+		upd_set_pro(true);
+		snprintf(p, sizeof p, "%s/.dev/root-update.squashfs", dir); put(p, "hsqs....");
+		put(q, "2.9.0\nfull\n");
+		upd_init(dir, dir, "2.8.8-test", "2.3.0");
+		ck(upd_get() == UPD_READY && !upd_arm() && upd_error()[0],
+		   "a Public download already waiting isn't installed on a Pro, and says why");
+		upd_remove();
+		upd_set_pro(false);
+	}
+
 	snprintf(p, sizeof p, "rm -rf %s", dir);
 	if (system(p) != 0) fails++;
 	if (fails) { printf("%d FAILED\n", fails); return 1; }

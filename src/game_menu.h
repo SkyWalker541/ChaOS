@@ -135,6 +135,10 @@ typedef struct {
 	const char *overlay;
 	const char *dmode;    /* ChaOS: Display Mode's label, "Integer" */
 	bool no_overlays;     /* ChaOS: none fits the Display Mode: Overlay dims */
+	const char *overlay_hint;   /* ChaOS: as sys_ui's */
+	/* ChaOS: a grid overlay is in use, and no shader goes with it: the
+	 * Shader row says so, and A on it opens nothing */
+	bool shader_blocked;
 	int         earned;
 	int         total;    /* 0: this game has no achievement set */
 	/* ChaOS: this game's screenshots (shots.h), and what Take Screenshot

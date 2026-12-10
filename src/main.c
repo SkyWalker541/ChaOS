@@ -34,8 +34,10 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "favorites.h"
 #include "hare.h"
 #include "hareart.h"
+#include "battlog.h"
 #include "idle.h"
 #include "notice.h"
+#include "ovlfit.h"
 #include "rafetch.h"
 #include "rahash.h"
 #include "net.h"
@@ -76,6 +78,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "discset.h"
 #include "libpack.h"
 #include "romm.h"
+#include "rommbak.h"
 #include "cover.h"
 #include "pixname.h"
 
@@ -489,39 +492,6 @@ static int overlay_seed(const app *a, int sys, const char *dest)
 	return n;
 }
 
-/* Overlays an older ChaOS shipped and this one does not: the STN and
- * PixelPop designs, which lay a grid over the game. Taken off the card, and
- * out of ChaOS's own folder, where an update leaves them - but only a file
- * of the very size ChaOS shipped, so a player's own of the same name stays. */
-static const struct { const char *folder, *file; long size; } OVERLAYS_RETIRED[] = {
-	{ "Game Boy",       "DMG STN.png",             378765 },
-	{ "Game Boy Color", "DMGBC STN.png",           377916 },
-	{ "Game Boy Color", "Cool STN.png",             74586 },
-	{ "Game Boy Color", "Warm STN.png",             75144 },
-	{ "Game Boy Color", "Pokemon STN.png",         130648 },
-	{ "Game Boy Color", "Cool PixelPop.png",        65239 },
-	{ "Game Boy Color", "Warm PixelPop.png",        64650 },
-	{ "Game Boy Color", "OG Warm PixelPop.png",    411025 },
-};
-
-static void overlays_retire(void)
-{
-	char p[LIB_PATH * 3];
-	struct stat st;
-	size_t i;
-	int k;
-
-	for (i = 0; i < sizeof OVERLAYS_RETIRED / sizeof OVERLAYS_RETIRED[0]; i++)
-		for (k = 0; k < 2; k++) {
-			snprintf(p, sizeof p, "%s/%s/%s/%s", k ? P_CARD : P_ROOT,
-			         k ? OVERLAYS_DIR : "overlays",
-			         OVERLAYS_RETIRED[i].folder, OVERLAYS_RETIRED[i].file);
-			if (stat(p, &st) == 0 && (long)st.st_size == OVERLAYS_RETIRED[i].size &&
-			    unlink(p) == 0)
-				fprintf(stderr, "overlays: %s retired\n", p);
-		}
-}
-
 static void overlay_dirs_ensure(const app *a)
 {
 	char d[LIB_PATH * 2];
@@ -535,7 +505,6 @@ static void overlay_dirs_ensure(const app *a)
 	/* Once a version (see overlay_seed) */
 	seed = !db_get_str(db_lib(), "overlays.seeded.version", was, sizeof was, NULL) ||
 	       strcmp(was, CHAOS_VERSION) != 0;
-	if (seed) overlays_retire();
 	for (i = 0; i < a->sys.count; i++) {
 		/* ChaOS: PICO-8's too, for overlays of the player's own
 		 * (res/pico8/overlay.c) */
@@ -581,137 +550,116 @@ static void overlay_reload(app *a, int i)
 		a->view[i].overlay[0] = '\0';
 }
 
-/* ---- which overlays fit (ChaOS) ---------------------------------------------
- *
- * An overlay frames one picture: its window - where it is see-through - is the
- * size and place of the game at one Display Mode. An overlay is offered, and
- * drawn, only at a mode whose picture its window frames to within OVL_TOL px on
- * every side, in either direction. A window much smaller than the picture
- * hides the game's edges under the frame; one much larger leaves a gap of
- * nothing between the frame and the picture. Both are wrong, so both are out.
- *
- * Measured against the collection as it ships: every Integer overlay frames
- * the Integer picture exactly, every Aspect overlay frames Aspect's to within
- * 3 px, and none fits Stretch.
- *
- * The picture's size is known for the handhelds, whose screens are one size
- * whatever the game. A console whose picture changes with the game (NES, SNES
- * and the rest) has no one size to measure against, and every overlay is
- * offered for it, as before. */
-#define OVL_TOL 4
+/* ---- which overlays fit (ChaOS): src/ovlfit.h --------------------------- */
 
-static const struct { const char *tag; int w, h; double aspect; } OVL_SCREENS[] = {
-	{ "GB",   160, 144, 10.0 / 9.0 },
-	{ "GBC",  160, 144, 10.0 / 9.0 },
-	{ "GBA",  240, 160, 3.0 / 2.0 },
-	{ "GG",   160, 144, 10.0 / 9.0 },
-	{ "NGP",  160, 152, 160.0 / 152.0 },
-	{ "NGPC", 160, 152, 160.0 / 152.0 },
-	/* ChaOS: PICO-8, which draws itself, always at a whole multiple
-	 * (768x768 on the Brick) whatever the Display Mode (res/pico8) */
-	{ "PICO8", 128, 128, 1.0 },
-};
-
-/* Where the game is drawn at `mode`, as ChaOS-diatom works it out
- * (src/scale.c). False for a console with no one picture size. */
-static bool overlay_game_rect(const app *a, int sys, int mode, SDL_Rect *r)
+static ovl_mode overlay_mode(int mode)
 {
-	const int W = TORTOS_SCREEN_W, H = TORTOS_SCREEN_H;
-	size_t i;
-
-	for (i = 0; i < sizeof OVL_SCREENS / sizeof OVL_SCREENS[0]; i++) {
-		int w = OVL_SCREENS[i].w, h = OVL_SCREENS[i].h, f;
-		double asp = OVL_SCREENS[i].aspect;
-
-		if (strcmp(OVL_SCREENS[i].tag, a->sys.systems[sys].tag)) continue;
-		if (!strcmp(DMODES[mode].name, "integer") || !strcmp(a->sys.systems[sys].tag, "PICO8")) {
-			f = W / w < H / h ? W / w : H / h;
-			if (f < 1) f = 1;
-			r->w = w * f; r->h = h * f;
-		} else if (!strcmp(DMODES[mode].name, "aspect")) {
-			if ((double)W / asp <= (double)H) { r->w = W; r->h = (int)((double)W / asp + 0.5); }
-			else                              { r->w = (int)((double)H * asp + 0.5); r->h = H; }
-		} else {
-			r->w = W; r->h = H;
-		}
-		r->x = (W - r->w) / 2;
-		r->y = (H - r->h) / 2;
-		return true;
-	}
-	return false;
+	return !strcmp(DMODES[mode].name, "integer") ? OVL_INTEGER
+	     : !strcmp(DMODES[mode].name, "aspect")  ? OVL_ASPECT : OVL_STRETCH;
 }
 
-/* An overlay's window: the box round every pixel less than half opaque, in
- * screen pixels (an overlay of another size is scaled to the screen). False
- * for one with none, or that will not load. Kept in the library database by
- * file, size and time, so a PNG is read once, not at every menu. */
-static bool overlay_window(const char *path, SDL_Rect *win)
+/* An overlay's window, and what it draws (ovl_measure: a frame, a tint or a
+ * grid). False for one with no window, or that will not load. Kept in the
+ * library database by file, size and time, so a PNG is read once, not at
+ * every menu. */
+static bool overlay_window(const char *path, SDL_Rect *win, ovl_kind *kind)
 {
 	struct stat st;
 	char key[LIB_PATH * 3 + 32], val[96];
 	long long mt, sz;
 	SDL_Surface *raw, *img;
-	int x, y, x0, y0, x1, y1;
+	ovl_rect r = { 0, 0, 0, 0 };
+	ovl_kind k = OVL_FRAME;
+	int kv = 0;
 
+	if (kind) *kind = OVL_FRAME;
 	if (stat(path, &st) != 0) return false;
-	snprintf(key, sizeof key, "overlay.window.%s", path);
+	/* "win3": 2.8.9-test's, with the kind; an older entry is measured again */
+	snprintf(key, sizeof key, "overlay.win3.%s", path);
 	if (db_get_str(db_lib(), key, val, sizeof val, NULL) &&
-	    sscanf(val, "%lld %lld %d %d %d %d", &mt, &sz, &win->x, &win->y, &win->w, &win->h) == 6 &&
-	    mt == (long long)st.st_mtime && sz == (long long)st.st_size)
+	    sscanf(val, "%lld %lld %d %d %d %d %d", &mt, &sz, &win->x, &win->y, &win->w, &win->h,
+	           &kv) == 7 &&
+	    mt == (long long)st.st_mtime && sz == (long long)st.st_size) {
+		if (kind) *kind = kv == OVL_GRID ? OVL_GRID : kv == OVL_TINT ? OVL_TINT : OVL_FRAME;
 		return win->w > 0 && win->h > 0;
-
-	win->x = win->y = win->w = win->h = 0;
+	}
 	if ((raw = IMG_Load(path))) {
 		img = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
 		SDL_FreeSurface(raw);
 		if (img) {
-			x0 = img->w; y0 = img->h; x1 = y1 = -1;
 			SDL_LockSurface(img);
-			for (y = 0; y < img->h; y++) {
-				const uint32_t *row = (const uint32_t *)((const uint8_t *)img->pixels +
-				                                         (size_t)y * img->pitch);
-				for (x = 0; x < img->w; x++)
-					if ((row[x] >> 24) < 128) {
-						if (x < x0) x0 = x;
-						if (x > x1) x1 = x;
-						if (y < y0) y0 = y;
-						if (y > y1) y1 = y;
-					}
-			}
+			ovl_measure(img->pixels, img->w, img->h, (size_t)img->pitch,
+			            TORTOS_SCREEN_W, TORTOS_SCREEN_H, &r, &k);
 			SDL_UnlockSurface(img);
-			if (x1 >= x0 && y1 >= y0) {
-				win->x = x0 * TORTOS_SCREEN_W / img->w;
-				win->y = y0 * TORTOS_SCREEN_H / img->h;
-				win->w = (x1 + 1) * TORTOS_SCREEN_W / img->w - win->x;
-				win->h = (y1 + 1) * TORTOS_SCREEN_H / img->h - win->y;
-			}
 			SDL_FreeSurface(img);
 		}
 	}
-	snprintf(val, sizeof val, "%lld %lld %d %d %d %d", (long long)st.st_mtime,
-	         (long long)st.st_size, win->x, win->y, win->w, win->h);
+	win->x = r.x; win->y = r.y; win->w = r.w; win->h = r.h;
+	snprintf(val, sizeof val, "%lld %lld %d %d %d %d %d", (long long)st.st_mtime,
+	         (long long)st.st_size, win->x, win->y, win->w, win->h, (int)k);
 	db_set_str(db_lib(), key, val);
+	if (kind) *kind = k;
 	return win->w > 0 && win->h > 0;
 }
 
 /* Does the overlay `file` (in the console's folder) frame the console's
- * picture at Display Mode `mode`? */
-static bool overlay_fits(const app *a, int sys, int mode, const char *file)
+ * picture at Display Mode `mode`, and where (ovl_place): `dx`, `dy` (may be
+ * NULL) are how far Diatom moves the picture into its window, `kind` what it
+ * draws (may be NULL). */
+static bool overlay_place(const app *a, int sys, int mode, const char *file, int *dx, int *dy,
+                          ovl_kind *kind)
 {
 	char path[LIB_PATH * 3];
-	SDL_Rect g, w;
-	int d[4], k;
+	const char *tag = a->sys.systems[sys].tag;
+	ovl_rect g;
+	SDL_Rect w;
 
-	if (!overlay_game_rect(a, sys, mode, &g)) return true;
+	if (dx) *dx = 0;
+	if (dy) *dy = 0;
+	if (kind) *kind = OVL_FRAME;
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", file);
-	if (!overlay_window(path, &w)) return false;
-	d[0] = w.x - g.x;
-	d[1] = w.y - g.y;
-	d[2] = (g.x + g.w) - (w.x + w.w);
-	d[3] = (g.y + g.h) - (w.y + w.h);
-	for (k = 0; k < 4; k++)
-		if (d[k] < -OVL_TOL || d[k] > OVL_TOL) return false;
+	if (!ovl_game_rect(tag, overlay_mode(mode), TORTOS_SCREEN_W, TORTOS_SCREEN_H, &g)) {
+		/* No one picture size: every overlay offered, as before; still told
+		 * what it draws */
+		if (kind) overlay_window(path, &w, kind);
+		return true;
+	}
+	if (!overlay_window(path, &w, kind)) return false;
+	/* PICO-8 draws itself, always centred (res/pico8): it can't be moved */
+	return ovl_place(g, (ovl_rect){ w.x, w.y, w.w, w.h }, TORTOS_SCREEN_W, TORTOS_SCREEN_H,
+	                 strcmp(tag, "PICO8") != 0, dx, dy);
+}
+
+/* The overlay frames the picture at `mode`, whatever the shader (a choice
+ * kept while the shader is on: see overlay_usable) */
+static bool overlay_fits(const app *a, int sys, int mode, const char *file)
+{
+	return overlay_place(a, sys, mode, file, NULL, NULL, NULL);
+}
+
+/* ChaOS: the console's shader is on. Every one draws a pattern of its own
+ * (PT's and lcd3x's LCD grid, CRT's mask, Scanlines' lines), so a grid
+ * overlay clashes with each of them; a frame or a tint goes with any. The
+ * maintainer's rule (2026-12-06): a clashing pair is never offered - the
+ * Overlay list leaves out grids while the shader is on, and the Shader row
+ * can't be turned on while a grid is chosen. */
+static bool overlay_shader_on(const app *a, int sys)
+{
+	return look_console_of(a->sys.systems[sys].tag) != LOOK_NONE && a->view[sys].look.on;
+}
+
+/* Fits the Display Mode, and doesn't clash with the shader: what the list
+ * offers and what is drawn. A grid saved while the shader is on (2.8.8-test
+ * could) reads as None, and comes back with the shader off. */
+static bool overlay_usable(const app *a, int sys, const char *file, ovl_kind *kind)
+{
+	ovl_kind k = OVL_FRAME;
+
+	if (kind) *kind = OVL_FRAME;
+	if (!overlay_place(a, sys, a->view[sys].dmode, file, NULL, NULL, &k)) return false;
+	if (k == OVL_GRID && overlay_shader_on(a, sys)) return false;
+	if (kind) *kind = k;
 	return true;
 }
 
@@ -720,23 +668,66 @@ static int overlay_name_cmp(const void *x, const void *y)
 	return strcasecmp((const char *)x, (const char *)y);
 }
 
-/* The PNGs in a console's folder that fit its Display Mode (overlay_fits),
- * by name. Returns how many. */
-static int overlay_list(const app *a, int sys, char (*out)[256], int max)
+/* The PNGs in a console's folder that it can use now (overlay_usable), by
+ * name. Returns how many. `grids_left_out` (may be NULL): how many fit but
+ * are grids left out for the shader. */
+static int overlay_list_read(const app *a, int sys, char (*out)[256], int max,
+                             int *grids_left_out);
+
+/* The menus rebuild every frame, and each asks for this list (the count, the
+ * hint): one read of the folder serves them for a second, while the console,
+ * its Display Mode, its shader switch and the folder stay the same. */
+static int overlay_list_ex(const app *a, int sys, char (*out)[256], int max, int *grids_left_out)
+{
+	static char names[OVERLAY_MAX][256];
+	static int n = -1, grids, at_sys, at_mode, at_max;
+	static bool at_shader;
+	static long long at_mt;
+	static unsigned at_ms;
+	char d[LIB_PATH * 2];
+	struct stat st;
+	long long mt;
+	int i;
+
+	overlay_dir(a, sys, d, sizeof d);
+	mt = stat(d, &st) == 0 ? (long long)st.st_mtime : -1;
+	if (n < 0 || sys != at_sys || a->view[sys].dmode != at_mode || max != at_max ||
+	    overlay_shader_on(a, sys) != at_shader || mt != at_mt || plat_now_ms() - at_ms > 1000) {
+		n = overlay_list_read(a, sys, names, max < OVERLAY_MAX ? max : OVERLAY_MAX, &grids);
+		at_sys = sys;
+		at_mode = a->view[sys].dmode;
+		at_max = max;
+		at_shader = overlay_shader_on(a, sys);
+		at_mt = mt;
+		at_ms = plat_now_ms();
+	}
+	for (i = 0; i < n && i < max; i++) memcpy(out[i], names[i], sizeof names[i]);
+	if (grids_left_out) *grids_left_out = grids;
+	return n < max ? n : max;
+}
+
+static int overlay_list_read(const app *a, int sys, char (*out)[256], int max,
+                             int *grids_left_out)
 {
 	char d[LIB_PATH * 2];
 	struct dirent *e;
 	DIR *dir;
 	int n = 0;
 
+	if (grids_left_out) *grids_left_out = 0;
 	overlay_dir(a, sys, d, sizeof d);
 	if (!(dir = opendir(d))) return 0;
 	while ((e = readdir(dir)) && n < max) {
 		const char *dot = strrchr(e->d_name, '.');
+		ovl_kind k;
 
 		if (e->d_name[0] == '.' || !dot || strcasecmp(dot, ".png")) continue;
 		if (strlen(e->d_name) >= 256) continue;
-		if (!overlay_fits(a, sys, a->view[sys].dmode, e->d_name)) continue;
+		if (!overlay_place(a, sys, a->view[sys].dmode, e->d_name, NULL, NULL, &k)) continue;
+		if (k == OVL_GRID && overlay_shader_on(a, sys)) {
+			if (grids_left_out) (*grids_left_out)++;
+			continue;
+		}
 		snprintf(out[n++], 256, "%s", e->d_name);
 	}
 	closedir(dir);
@@ -744,16 +735,14 @@ static int overlay_list(const app *a, int sys, char (*out)[256], int max)
 	return n;
 }
 
-/* How many overlays fit the console's Display Mode. */
-static int overlay_count(const app *a, int sys)
+static int overlay_list(const app *a, int sys, char (*out)[256], int max)
 {
-	static char names[OVERLAY_MAX][256];
-	return overlay_list(a, sys, names, OVERLAY_MAX);
+	return overlay_list_ex(a, sys, out, max, NULL);
 }
 
 /* The console's overlay as its row says it: its name, or NULL for none - and
- * for one whose file has gone from the card, or that does not fit the
- * Display Mode, which draw as none. */
+ * for one whose file has gone from the card, that does not fit the Display
+ * Mode, or that is a grid while the shader is on, which draw as none. */
 static const char *overlay_label(const app *a, int sys, char *buf, size_t n)
 {
 	const sysview *v = &a->view[sys];
@@ -763,7 +752,7 @@ static const char *overlay_label(const app *a, int sys, char *buf, size_t n)
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", v->overlay);
 	if (!file_nonempty(path)) return NULL;
-	if (!overlay_fits(a, sys, v->dmode, v->overlay)) return NULL;
+	if (!overlay_usable(a, sys, v->overlay, NULL)) return NULL;
 	look_overlay_label(v->overlay, buf, n);
 	return buf;
 }
@@ -786,10 +775,60 @@ static void overlay_cycle(app *a, int sys, int d)
 	look_save(a, sys);
 }
 
+/* What the console's chosen overlay draws, as it is used now: a grid only
+ * with the shader off (overlay_usable); OVL_FRAME for none. */
+static ovl_kind overlay_chosen_kind(const app *a, int sys)
+{
+	const sysview *v = &a->view[sys];
+	ovl_kind k = OVL_FRAME;
+
+	if (!v->overlay[0] || !overlay_usable(a, sys, v->overlay, &k)) return OVL_FRAME;
+	return k;
+}
+
+/* The shader can't be turned on: a grid overlay is in use */
+static bool overlay_blocks_shader(const app *a, int sys)
+{
+	return overlay_chosen_kind(a, sys) == OVL_GRID;
+}
+
+/* What the Overlay row says under the menu, or NULL for its own: grids left
+ * out while the shader is on, or what the one chosen does over the game. */
+static const char *overlay_hint(const app *a, int sys)
+{
+	static char names[OVERLAY_MAX][256];
+	int grids = 0;
+	ovl_kind k = overlay_chosen_kind(a, sys);
+
+	if (k == OVL_GRID)
+		return look_console_of(a->sys.systems[sys].tag) != LOOK_NONE
+		     ? "A grid over the picture: no shader with it" : "A grid laid over the picture";
+	if (k == OVL_TINT) return "A colour laid over the picture";
+	overlay_list_ex(a, sys, names, OVERLAY_MAX, &grids);
+	return grids ? "Grid overlays show with the shader off" : NULL;
+}
+
+/* Overlays to choose from or to know about: none usable, and none left out
+ * for the shader, dims the row; with grids left out it stays, so its hint
+ * (overlay_hint) can say where they are. */
+static bool overlay_none_at_all(const app *a, int sys)
+{
+	static char names[OVERLAY_MAX][256];
+	int grids = 0;
+
+	return overlay_list_ex(a, sys, names, OVERLAY_MAX, &grids) == 0 && grids == 0;
+}
+
+/* What the Shader row says under the menu when it can't be turned on */
+#define SHADER_BLOCKED_HINT "Not with a grid overlay: choose another first"
+
 /* The overlay as Diatom's SETBEZEL takes it: the screen's size, straight
  * alpha, as bytes B, G, R, A after an 8-byte DTOV header. Written to /tmp,
- * which is memory. Returns false for no overlay, or one that will not load. */
-static bool overlay_write_dtov(const app *a, int sys, const char *out)
+ * which is memory. Returns false for no overlay, or one that will not load.
+ * `dx`, `dy`: where Diatom draws the picture, from centred (overlay_place);
+ * `over`: it is laid over the picture too, a tint or a grid. */
+static bool overlay_write_dtov(const app *a, int sys, const char *out, int *dx, int *dy,
+                               bool *over)
 {
 	const sysview *v = &a->view[sys];
 	char path[LIB_PATH * 3];
@@ -801,7 +840,16 @@ static bool overlay_write_dtov(const app *a, int sys, const char *out)
 	FILE *f;
 	int y;
 
-	if (!v->overlay[0] || !overlay_fits(a, sys, v->dmode, v->overlay)) return false;
+	ovl_kind k = OVL_FRAME;
+
+	*dx = *dy = 0;
+	*over = false;
+	/* A grid with the shader on isn't drawn: the lists never pair them, but
+	 * a card can hold the pair from 2.8.8-test (overlay_usable) */
+	if (!v->overlay[0] || !overlay_usable(a, sys, v->overlay, &k) ||
+	    !overlay_place(a, sys, v->dmode, v->overlay, dx, dy, NULL))
+		return false;
+	*over = k != OVL_FRAME;   /* a tint or a grid: laid over the picture too */
 	overlay_dir(a, sys, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", v->overlay);
 	if (!(raw = IMG_Load(path))) {
@@ -861,13 +909,14 @@ static int pt_system_of(const app *a, int sys)
 
 /* What Diatom is told about a console's look: the shader file, or "" for no
  * shader, and the overlay file, or "" for none. */
-static void look_files(const app *a, int sys, const char **cfg, const char **dtov)
+static void look_files(const app *a, int sys, const char **cfg, const char **dtov,
+                       int *dx, int *dy, bool *over)
 {
 	look_console c = look_console_of(a->sys.systems[sys].tag);
 
 	*cfg = c != LOOK_NONE && look_write_cfg(LOOK_CFG_PATH, c, &a->view[sys].look)
 	     ? LOOK_CFG_PATH : "";
-	*dtov = overlay_write_dtov(a, sys, LOOK_DTOV_PATH) ? LOOK_DTOV_PATH : "";
+	*dtov = overlay_write_dtov(a, sys, LOOK_DTOV_PATH, dx, dy, over) ? LOOK_DTOV_PATH : "";
 }
 
 /* ---------- per-system sort order ----------------------------------------- */
@@ -3989,6 +4038,46 @@ static void draw_chaos_mark(SDL_Renderer *r, float out, Uint8 alpha, float k,
 	}
 }
 
+/* ChaOS: the battery as the gauge gives it, percent and mV, at boot and at
+ * power off, the first step of the battery audit (STATE.md). A card's log then
+ * tells a Brick drawing power while off (the mV falls between a power off and
+ * the next boot, with the percent) from the gauge guessing again at boot (the
+ * mV held, the percent moved). Only those two numbers and whether it is on
+ * the charger. The boot line waits for the gauge's first percent, read by
+ * battery_empty anyway (battlog.h), so nothing slows the boot. */
+static battlog_boot g_batt_boot;
+
+static void battery_log_with(const char *when, int pct, power_state pw)
+{
+	char line[96];
+	int mv = -1;
+
+	if (!plat_battery_mv(&mv)) mv = -1;
+	battlog_format(line, sizeof line, when, pct, mv, pw);
+	fputs(line, stderr);
+}
+
+static void battery_log(const char *when)
+{
+	int pct = -1;
+	power_state pw = POWER_BATTERY;
+
+	if (!plat_battery(&pct, &pw)) pct = -1;
+	battery_log_with(when, pct, pw);
+}
+
+/* At boot: written now if the gauge has a percent, else at battery_empty's
+ * first reading that has one. */
+static void battery_log_boot(void)
+{
+	int pct = -1;
+	power_state pw = POWER_BATTERY;
+	bool known = plat_battery(&pct, &pw) && pct >= 0;
+
+	if (battlog_boot_start(&g_batt_boot, plat_now_ms(), known))
+		battery_log_with("at boot", pct, pw);
+}
+
 /* Whether a reading off the charger is at or below a point: by voltage where
  * the device has one, by the gauge's level where it doesn't or where the
  * voltage can't be read. The voltage it went by is left in *mv, 0 if none. */
@@ -4008,8 +4097,9 @@ static int battery_level(void)
 	Uint32 now = SDL_GetTicks();
 	if (next_check == 0 || now >= next_check) {
 		next_check = now + 5000;
-		int pct, mv;
-		bool charging;
+		int pct = -1, mv;
+		power_state pw = POWER_BATTERY;
+		bool known = plat_battery(&pct, &pw);
 		int was = level, point = plat_battery_critical_mv();
 
 		level = 0;
@@ -4018,7 +4108,8 @@ static int battery_level(void)
 		/* ChaOS: a percentage chosen in Battery Warnings goes by the
 		 * percentage, Auto by the device's own reading */
 		if (g_bw_crit > 0) point = 0;
-		if (plat_battery(&pct, &charging) && !charging) {
+		/* not charging, the cable in or not: a weak source runs down too */
+		if (known && !power_charging(pw)) {
 			if ((was == 2 && point > 0) ||
 			    battery_at_or_below(pct, g_bw_crit > 0 ? g_bw_crit : BATT_CRITICAL_PCT, point, &mv))
 				level = 2;
@@ -4029,13 +4120,15 @@ static int battery_level(void)
 		 * battery gone or back */
 		{
 			static int last_tenth = -1;
-			int tenth = plat_battery(&pct, &charging) ? pct / 10 : -1;
+			int tenth = known ? pct / 10 : -1;
+			const char *sp = power_in(pw) ? " " : "";
 
-			if (level != was)
-				fprintf(stderr, "battery: %d%%%s, %s\n", pct, charging ? " charging" : "",
+			if (!known) { if (level != was) fprintf(stderr, "battery: not readable, no warning\n"); }
+			else if (level != was)
+				fprintf(stderr, "battery: %d%%%s%s, %s\n", pct, sp, power_word(pw),
 				        level == 2 ? "blinking warning" : level == 1 ? "low warning" : "no warning");
 			else if (tenth >= 0 && tenth != last_tenth)
-				fprintf(stderr, "battery: %d%%%s\n", pct, charging ? " charging" : "");
+				fprintf(stderr, "battery: %d%%%s%s\n", pct, sp, power_word(pw));
 			last_tenth = tenth;
 		}
 	}
@@ -4054,6 +4147,14 @@ static int battery_game_level(void)
 	return l;
 }
 
+static bool update_powered(power_state pw)
+{
+	int mv = 0;
+
+	if (!plat_battery_mv(&mv)) mv = 0;
+	return power_for_update(pw, mv);
+}
+
 /* Too low to go on, cached as battery_level is. Asked by every screen through
  * idle_due, and by the game's wait loop (plat_resident_on_battery_empty), so
  * an empty battery ends things the way the power button does: a game saves
@@ -4067,12 +4168,20 @@ static bool battery_empty(void)
 	unsigned now = plat_now_ms();
 
 	if (!primed || now - last >= 5000) {
-		int  pct, mv = 0;
-		bool charging;
+		int  pct = -1, mv = 0;
+		power_state pw = POWER_BATTERY;
+		bool readable;
 
 		primed = true;
 		last = now;
-		if (plat_battery(&pct, &charging) && !charging &&
+		readable = plat_battery(&pct, &pw);
+		/* ChaOS: the audit's boot line, if the gauge had no percent at boot
+		 * (battlog.h). Here because every screen's loop and the game's wait
+		 * loop ask this every five seconds, drawn or not. */
+		if (battlog_boot_poll(&g_batt_boot, now, readable && pct >= 0))
+			battery_log_with("at boot", readable ? pct : -1, pw);
+		/* not charging, the cable in or not, as battery_level */
+		if (readable && !power_charging(pw) &&
 		    battery_at_or_below(pct, g_bw_off > 0 ? g_bw_off : BATT_EMPTY_PCT,
 		                        g_bw_off > 0 ? 0 : plat_battery_empty_mv(), &mv))
 			seen++;
@@ -4086,7 +4195,7 @@ static bool battery_empty(void)
 	return seen >= 2;
 }
 
-/* On the charger, cached. Both halves of Auto Off ask this - the shelf every
+/* Plugged in, charging or not, cached. Both halves of Auto Off ask this - the shelf every
  * frame, the in-game tick ten times a second - and every call is two sysfs
  * files opened, read and closed. Two seconds is well inside the shortest
  * timeout anyone can set, so the lag is not observable. Same trick and the
@@ -4097,7 +4206,7 @@ static bool battery_empty(void)
 static bool on_charger(void)
 {
 	static unsigned last;
-	static bool     charging, primed;
+	static bool     in, primed;
 	unsigned now = plat_now_ms();
 
 	/* Elapsed, not a deadline compare: unsigned subtraction is right across
@@ -4105,10 +4214,14 @@ static bool on_charger(void)
 	if (!primed || now - last >= 2000) {
 		primed = true;
 		last = now;
-		charging = false;
-		plat_battery(NULL, &charging);
+		{
+			power_state pw = POWER_BATTERY;
+
+			plat_battery(NULL, &pw);
+			in = power_in(pw);
+		}
 	}
-	return charging;
+	return in;
 }
 
 /* Has the player been away long enough to power the device off?
@@ -4172,11 +4285,11 @@ static bool battery_state(int *pct, bool *charging)
 
 	if (next_check == 0 || now >= next_check) {
 		int p = -1;
-		bool c = false;
+		power_state pw = POWER_BATTERY;
 
 		next_check = now + 5000;
-		got_pct = plat_battery(&p, &c) ? p : -1;
-		got_chg = c;
+		got_pct = plat_battery(&p, &pw) ? p : -1;
+		got_chg = power_charging(pw);
 	}
 	*pct = got_pct;
 	*charging = got_chg;
@@ -5379,6 +5492,7 @@ static void power_off(app *a)
 	if (going) { a->running = false; return; }
 	going = true;
 	fprintf(stderr, "power: turning off\n");
+	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
 	remember_place(a);
 	place_keep(true);
@@ -6884,7 +6998,9 @@ static int menu_build(app *a, screen_id screen, int sys,
 			          : a->view[sys].look.on ? "On" : "Off";
 			u.overlay = u.fav || u.muse ? NULL : overlay_label(a, sys, ovl, sizeof ovl);
 			u.dmode   = DMODES[a->view[sys].dmode].label;
-			u.no_overlays = !u.fav && !u.muse && !overlay_count(a, sys);
+			u.no_overlays = !u.fav && !u.muse && overlay_none_at_all(a, sys);
+			u.overlay_hint = u.fav || u.muse ? NULL : overlay_hint(a, sys);
+			u.shader_blocked = !u.fav && !u.muse && overlay_blocks_shader(a, sys);
 		}
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
@@ -8435,13 +8551,14 @@ static void xfer_screen_over(app *a, bool over_cable)
 			if (got <= 0) {
 				uint8_t digest[32];
 				char hex[65], why[64];
-				bool charging = false, readable;
+				bool readable;
+				power_state pw = POWER_BATTERY;
 				int pct = 0;
 
 				close(wu_fd);
 				wu_fd = -1;
 				sha256_finish(&wu_h, digest, hex);
-				readable = plat_battery(&pct, &charging);
+				readable = plat_battery(&pct, &pw);
 				g_wu = WU_NONE;
 				if (got < 0 || wu_hashed != g_wu_offer.size || strcmp(hex, g_wu_offer.sha256)) {
 					fprintf(stderr, "update: what the page sent doesn't match: %lld bytes, %s\n",
@@ -8449,7 +8566,7 @@ static void xfer_screen_over(app *a, bool over_cable)
 					unlink(wu_path);
 					hare_update_state("refused", "it didn't match GitHub's SHA-256");
 					snprintf(wu_now, sizeof wu_now, "update didn't match");
-				} else if (!update_battery_ok(readable, charging, pct)) {
+				} else if (!update_battery_ok(readable, update_powered(pw), pct)) {
 					snprintf(why, sizeof why, "Plug in or charge above %d%%",
 					         UPDATE_BATTERY_MIN_PCT);
 					hare_update_state("refused", why);
@@ -10812,9 +10929,9 @@ typedef struct {
 static bool upd_battery_ok(char *why, size_t n)
 {
 	int pct = 100;
-	bool charging = false;
+	power_state pw = POWER_BATTERY;
 
-	if (!plat_battery(&pct, &charging) || charging || pct >= UPD_MIN_BATTERY) return true;
+	if (!plat_battery(&pct, &pw) || update_powered(pw) || pct >= UPD_MIN_BATTERY) return true;
 	snprintf(why, n, "charge to %d%%", UPD_MIN_BATTERY);
 	return false;
 }
@@ -10879,7 +10996,10 @@ static int upd_build(void *ctx, menu_row *rows, int max, const char **heading)
 		snprintf(c->latest, sizeof c->latest, "checking%.*s",
 		         (int)((plat_now_ms() / 400) % 4), "...");
 		break;
-	case UPD_CURRENT:  snprintf(c->latest, sizeof c->latest, "%s, up to date", o->version); break;
+	case UPD_CURRENT:
+		snprintf(c->latest, sizeof c->latest, upd_latest_not_here() ? "%s, not for Pro" :
+		         "%s, up to date", o->version);
+		break;
 	case UPD_FAILED:   snprintf(c->latest, sizeof c->latest, "%s", o->version[0] ? o->version : "unknown"); break;
 	default:           snprintf(c->latest, sizeof c->latest, "%s", o->version); break;
 	}
@@ -10936,12 +11056,19 @@ static int upd_build(void *ctx, menu_row *rows, int max, const char **heading)
 		/* Up to date: Full Install puts this version back whole, to repair
 		 * a card whose ChaOS files have gone wrong */
 		snprintf(c->full, sizeof c->full, "%.0f MB", (double)upd_size_of(false) / 1e6);
-		c->ids[n] = UP_FULL;
-		rows[n++] = (menu_row){ "Full Install", c->online ? c->full : "needs Wi-Fi",
-		                        o->root[0] != '\0' };
+		/* ChaOS: nothing it could install; nor an older Public release on a
+		 * Brick Pro, from Pre-Release with the channel set to Public */
+		if (!upd_latest_not_here() && !upd_not_for_this_device(o->version, o->base)) {
+			c->ids[n] = UP_FULL;
+			rows[n++] = (menu_row){ "Full Install", c->online ? c->full : "needs Wi-Fi",
+			                        o->root[0] != '\0' };
+		}
 		c->ids[n] = UP_CHECK;
 		rows[n++] = (menu_row){ "Check Now", c->online ? NULL : "needs Wi-Fi", true };
-		c->ids[n] = UP_NONE; rows[n++] = MENU_NOTE("Full Install reinstalls this one");
+		c->ids[n] = UP_NONE;
+		rows[n++] = MENU_NOTE(upd_latest_not_here() ? "It can't start a Brick Pro"
+		                                            : "Full Install reinstalls this one");
+		if (upd_latest_not_here()) { c->ids[n] = UP_NONE; rows[n++] = MENU_NOTE("Stay on Pre-Release"); }
 		break;
 	case UPD_INSTALLER:
 		/* A release on a newer TortOS base: not ChaOS's root alone but the
@@ -11119,12 +11246,21 @@ static const char *up_blocked(bool net, char *buf, size_t n)
 {
 	char path[CFG_STR * 3];
 	struct statvfs vf;
-	bool charging = false, readable;
+	bool readable;
+	power_state pw = POWER_BATTERY;
 	int pct = 0;
 
+	/* ChaOS: a Brick Pro takes no release without Pro Detect (update.h): the
+	 * base Updates' own check found when it is this release, else none */
+	{
+		const ota_info *o = upd_latest();
+		const char *base = o && !strcmp(o->version, g_up_rel.version) ? o->base : NULL;
+
+		if (upd_not_for_this_device(g_up_rel.version, base)) return "Can't start a Brick Pro";
+	}
 	if (!net) return "Needs Wi-Fi";
-	readable = plat_battery(&pct, &charging);
-	if (!update_battery_ok(readable, charging, pct)) {
+	readable = plat_battery(&pct, &pw);
+	if (!update_battery_ok(readable, update_powered(pw), pct)) {
 		snprintf(buf, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
 		return buf;
 	}
@@ -11187,12 +11323,13 @@ static void up_handoff(app *a, const char *heading, char *note, size_t n)
 		MENU_NOTE("Don't turn the device off"),
 	};
 	char path[CFG_STR * 3];
-	bool charging = false, readable;
+	bool readable;
+	power_state pw = POWER_BATTERY;
 	int pct = 0;
 	unsigned t0;
 
-	readable = plat_battery(&pct, &charging);
-	if (!update_battery_ok(readable, charging, pct)) {
+	readable = plat_battery(&pct, &pw);
+	if (!update_battery_ok(readable, update_powered(pw), pct)) {
 		snprintf(note, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
 		return;
 	}
@@ -12025,7 +12162,7 @@ static void about_screen(app *a)
 	menu_row rows[9];
 	char ssid[WIFI_SSID_MAX], ip[64];
 	int pct = 0, sel = 6;   /* ChaOS: the two rows that open, by id below */
-	bool charging = false;
+	power_state pw = POWER_BATTERY;
 	unsigned secs;
 	bool done = false;
 
@@ -12060,9 +12197,8 @@ static void about_screen(app *a)
 				snprintf(addr, sizeof addr, "no address yet");
 			else
 				snprintf(addr, sizeof addr, "not connected");
-			if (plat_battery(&pct, &charging))
-				snprintf(batt, sizeof batt, "%d%%%s", pct,
-				         charging ? " charging" : "");
+			if (plat_battery(&pct, &pw))
+				snprintf(batt, sizeof batt, "%d%%%s%s", pct, power_in(pw) ? " " : "", power_word(pw));
 			else
 				snprintf(batt, sizeof batt, "unknown");
 		}
@@ -12645,7 +12781,9 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		 * through None and the console's PNGs, saved the moment they change,
 		 * as there is no confirm step to hang the write off. */
 		if (sel == SM_SHADER) {
-			if (key == IN_ACCEPT) shader_screen(a, a->sys_cursor, NULL);
+			/* ChaOS: not with a grid overlay in use; the row's hint says so */
+			if (key == IN_ACCEPT && !overlay_blocks_shader(a, a->sys_cursor))
+				shader_screen(a, a->sys_cursor, NULL);
 			return MENU_STAY;
 		}
 		if (sel == SM_OVERLAY) {
@@ -13492,7 +13630,9 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 		          : a->view[o].look.on ? "On" : "Off";
 		u.overlay = overlay_label(a, o, ovl, sizeof ovl);
 		u.dmode   = DMODES[a->view[o].dmode].label;
-		u.no_overlays = !overlay_count(a, o);
+		u.no_overlays = overlay_none_at_all(a, o);
+		u.overlay_hint = overlay_hint(a, o);
+		u.shader_blocked = overlay_blocks_shader(a, o);
 	}
 	u.earned = chv_earned();
 	u.total  = chv_count();
@@ -16250,6 +16390,7 @@ typedef struct {
 	app         *a;
 	SDL_Texture *bg;       /* the paused frame, as Diatom last wrote it */
 	SDL_Texture *ov;       /* ChaOS: the overlay, drawn over it, or NULL */
+	bool         ov_over;  /* ChaOS: a tint or a grid, over the picture too */
 	gm_bufs      bufs;
 	menu_style   st;
 	bool         resume;
@@ -16318,6 +16459,7 @@ static void gm_load_overlay(gm_ctx *c)
 	c->ov = SDL_CreateTextureFromSurface(a->r, sf);
 	SDL_FreeSurface(sf);
 	if (c->ov) SDL_SetTextureBlendMode(c->ov, SDL_BLENDMODE_BLEND);
+	c->ov_over = overlay_chosen_kind(a, o) != OVL_FRAME;
 }
 
 /* The console's shader settings, to the paused game at once: Diatom draws the
@@ -16382,8 +16524,12 @@ static void gm_apply_overlay(gm_ctx *c)
 {
 	app *a = c->a;
 
-	plat_resident_line("SETBEZEL\tpath=%s",
-	                   overlay_write_dtov(a, gm_owner(a), LOOK_DTOV_PATH) ? LOOK_DTOV_PATH : "");
+	int dx, dy;
+	bool over, on = overlay_write_dtov(a, gm_owner(a), LOOK_DTOV_PATH, &dx, &dy, &over);
+
+	/* dx, dy: an off-centre overlay's window, the picture moved into it;
+	 * over: laid over the picture too (Diatom's proto=12) */
+	plat_resident_set_bezel(on ? LOOK_DTOV_PATH : "", dx, dy, over);
 	gm_load_overlay(c);
 }
 
@@ -16416,7 +16562,8 @@ static void gm_backdrop(app *a, void *ctx)
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
 	SDL_RenderClear(a->r);
 	draw_paused_frame(a, c->bg);
-	if (c->ov) draw_overlay_around(a, c->ov);
+	if (c->ov && c->ov_over) SDL_RenderCopy(a->r, c->ov, NULL, NULL);   /* as Diatom lays it */
+	else if (c->ov) draw_overlay_around(a, c->ov);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	/* Y held: the game as it will look, undimmed (menu_style.peek). */
 	if (a->in.down[IN_Y]) return;
@@ -17082,7 +17229,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		c->shots = gm_count_shots();
 		break;
 	case GM_SHADER:
-		shader_screen(a, gm_owner(a), c);
+		/* ChaOS: not with a grid overlay in use; the row's hint says so */
+		if (!overlay_blocks_shader(a, gm_owner(a))) shader_screen(a, gm_owner(a), c);
 		break;
 	case GM_BUTTONS: {
 		sysview *sv = &a->view[a->sys_cursor];
@@ -17144,6 +17292,11 @@ typedef struct {
 	int         run, last_sel;
 	in_button   last_key;
 	Uint32      last_ms;
+	/* ChaOS: the settings before this key, and whether it was refused:
+	 * no shader comes on with a grid overlay in use */
+	look_settings before;
+	bool        blocked;   /* a grid overlay in use as the key came */
+	bool        refused;
 } shader_ctx;
 
 static int shader_speed_rows(shader_ctx *c, menu_row *rows, int n);
@@ -17167,7 +17320,9 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		snprintf(c->heading, sizeof c->heading, "%s Shader", c->a->sys.systems[c->sys].name);
 		c->ids[n] = SH_SWITCH;
 		rows[n++] = (menu_row){ "Shader", ls->on ? "On" : "Off", true, .toggle = true,
-		                        .hint = "A screen effect: a CRT, or a handheld's LCD" };
+		                        .hint = c->refused || (!ls->on && overlay_blocks_shader(c->a, c->sys))
+		                              ? SHADER_BLOCKED_HINT
+		                              : "A screen effect: a CRT, or a handheld's LCD" };
 		if (ls->on) {
 			/* A CRT console chooses between two, and so does a Game Boy
 			 * console; the others have one. */
@@ -17282,8 +17437,21 @@ static int shader_speed_rows(shader_ctx *c, menu_row *rows, int n)
 /* Kept, and in a game shown at once. */
 static void shader_changed(shader_ctx *c)
 {
+	/* ChaOS: never on with a grid overlay in use (overlay_shader_on). The
+	 * Shader row is dim then and its page can't be opened, so this is the
+	 * guard behind it: a change that turns the shader on is undone, and the
+	 * row says why. */
+	if (c->blocked && c->a->view[c->sys].look.on) {
+		c->a->view[c->sys].look = c->before;
+		c->refused = true;
+		return;
+	}
 	look_save(c->a, c->sys);
-	if (c->game) gm_apply_shader(c->game);
+	if (c->game) {
+		gm_apply_shader(c->game);
+		/* On or off: a grid kept from before shows again, or leaves */
+		if (c->before.on != c->a->view[c->sys].look.on) gm_apply_overlay(c->game);
+	}
 }
 
 static void shader_backdrop(app *a, void *ctx)
@@ -17299,6 +17467,9 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : 0;
 	int id = sel >= 0 && sel < MENU_RUN_ROWS ? c->ids[sel] : SH_NONE;
 
+	c->before = *ls;
+	c->blocked = overlay_blocks_shader(a, c->sys);
+	c->refused = false;
 	if (id == SH_SWITCH && (d || key == IN_ACCEPT)) {
 		ls->on = !ls->on;
 		shader_changed(c);
@@ -17677,6 +17848,8 @@ static void port_libs_before(app *a, const char *script, const char *romfile,
  * its renderer go - so the panel is drawn by SDL's software renderer into a
  * picture of the frozen frame and written straight to the framebuffer page
  * on show, then the frame put back as it was before the port goes on. */
+static bool g_port_low;   /* the panel says the battery is nearly empty */
+
 static const menu_row *port_power_rows(int *n)
 {
 	static menu_row rows[3];
@@ -17684,13 +17857,24 @@ static const menu_row *port_power_rows(int *n)
 	/* in the order plat_run_port reads the answer: 0 go on, 1 power off,
 	 * 2 out to ChaOS - drawn Resume, Close Port, Power Off */
 	rows[0] = (menu_row){ "Resume", NULL, true };
-	rows[0].hint = "Back to the game, just as it was";
+	rows[0].hint = g_port_low ? "Go back and save: a few minutes are left" : "Back to the game, just as it was";
 	rows[1] = (menu_row){ "Close Port", NULL, true };
 	rows[1].hint = "Back to ChaOS. What the port hasn't saved is lost";
 	rows[2] = (menu_row){ "Power Off", NULL, true };
 	rows[2].hint = "Turn the Brick off. What the port hasn't saved is lost";
 	*n = 3;
 	return rows;
+}
+
+/* The battery for plat_run_port, on the points games have: the blinking dot's,
+ * which can't be drawn over a port, asks in the panel below once, if Blinking
+ * Dot in Games is on; at empty the port ends and the Brick powers off */
+
+static int port_battery(void)
+{
+	if (battery_empty()) return PORT_BATT_EMPTY;
+	g_port_low = battery_game_level() == 2;
+	return g_port_low ? PORT_BATT_LOW : PORT_BATT_OK;
 }
 
 /* One frame of it, over whatever a->r holds: the device's and --port-power's */
@@ -17702,7 +17886,14 @@ static void port_power_draw(app *a, int sel)
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 150);
 	SDL_RenderFillRect(a->r, NULL);
-	menu_draw(a, "Power", rows, n, sel, 0, MENU_ACCENT);
+	menu_draw(a, g_port_low ? "Battery Almost Empty" : "Power", rows, n, sel, 0, MENU_ACCENT);
+}
+
+/* How a port ended, for the log */
+static const char *port_how(int how)
+{
+	return how == PORT_POWER ? "power off" : how == PORT_QUIT ? "select+start or close" :
+	       how == PORT_BATTERY ? "battery empty" : "itself";
 }
 
 static int port_power_prompt(void *ctx)
@@ -17717,6 +17908,8 @@ static int port_power_prompt(void *ctx)
 	size_t len = 0, pg_bytes = 0;
 	int fd, sel = 0, said = -1, y, drawn = -1, pages = 0;
 	in_state in;
+	bool ready = !plat_port_battery_asks;   /* the battery's own opening waits: port_panel_ready */
+	unsigned opened;
 
 	fd = open("/dev/fb0", O_RDWR);
 	if (fd < 0) return -1;
@@ -17746,11 +17939,12 @@ static int port_power_prompt(void *ctx)
 	a->r = sw;
 	if (!ui_init(sw, P_FONT)) { ui_quit(); goto out; }
 	a->menu_w = 0;
-	fprintf(stderr, "port: power - frozen, asking\n");
+	fprintf(stderr, "port: %s - frozen, asking\n", plat_port_battery_asks ? "battery almost empty" : "power");
 
 	memset(&in, 0, sizeof in);
 	plat_backlight(true);
-	plat_child_grab(true);
+	opened = plat_now_ms();
+	if (ready) plat_child_grab(true);
 	for (;;) {
 		bool down;
 
@@ -17780,7 +17974,19 @@ static int port_power_prompt(void *ctx)
 		}
 		usleep(16 * 1000);
 		plat_child_input(&in);
+		/* left open, the battery runs down all the same */
+		if (battery_empty()) { said = 3; break; }
 		if (plat_power_event(&down)) { said = 0; break; }   /* again: back to it */
+		if (!ready) {
+			/* what the player was pressing as it opened isn't an answer:
+			 * A dismissed the only warning, and Down and A closed the port.
+			 * The pad is the port's till then, so it sees the buttons let go. */
+			if (!port_panel_ready(plat_now_ms() - opened, plat_child_held())) continue;
+			ready = true;
+			plat_child_grab(true);
+			memset(&in, 0, sizeof in);
+			continue;
+		}
 		if (in_repeat(&in, IN_DOWN)) sel = (sel + 1) % 3;
 		if (in_repeat(&in, IN_UP)) sel = (sel + 2) % 3;
 		if (in_repeat(&in, IN_VOLUP)) plat_volume_nudge(+1);
@@ -17790,9 +17996,14 @@ static int port_power_prompt(void *ctx)
 		if (in.pressed[IN_ACCEPT]) { said = sel == 0 ? 0 : sel == 1 ? 2 : 1; break; }
 	}
 	/* the button that answered, let go before the port has the pad back */
-	while (in.down[IN_ACCEPT] || in.down[IN_BACK]) { usleep(16 * 1000); plat_child_input(&in); }
+	while (said != 3 && (in.down[IN_ACCEPT] || in.down[IN_BACK])) {
+		usleep(16 * 1000);
+		plat_child_input(&in);
+		if (battery_empty()) said = 3;
+	}
 	plat_child_grab(false);
-	fprintf(stderr, "port: power - %s\n", said == 1 ? "power off" : said == 2 ? "close" : "resume");
+	fprintf(stderr, "port: %s\n", said == 3 ? "battery empty, powering off" : said == 1 ? "asked - power off" :
+	        said == 2 ? "asked - close" : "asked - resume");
 	/* the frame back as it was, for a port that only draws when it changes */
 	if (said == 0) memcpy(mem, save, pg_bytes * (size_t)pages);
 	ui_quit();
@@ -18184,7 +18395,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	port_saves_unbind();
 	sth_hold(false);
 	fprintf(stderr, "port %s exited %d (%s)\n", romfile, rc,
-	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
+	        port_how(how));
 	perf_port(title);   /* ChaOS: Logging > Performance */
 	/* and in the port's own log, where whoever reads it about a port that
 	 * stopped looks first */
@@ -18195,8 +18406,8 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		snprintf(lp, sizeof lp, "%s/ports/last.log", P_USERDATA);
 		if ((lf = fopen(lp, "a"))) {
 			fprintf(lf, "ChaOS: the port ended %s, status %d\n",
-			        how == PORT_POWER ? "on power held" : how == PORT_QUIT ? "on Select+Start"
-			                                                     : "by itself", rc);
+			        how == PORT_POWER ? "on Power Off" : how == PORT_QUIT ? "on Select+Start or Close Port"
+			        : how == PORT_BATTERY ? "for an empty battery" : "by itself", rc);
 			fclose(lf);
 		}
 		/* and a copy kept per port, ports/logs/<script>.log: last.log is
@@ -18235,7 +18446,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	memset(&a->in, 0, sizeof a->in);
 	if (access(TORTOS_POWEROFF_FLAG, F_OK) == 0) { a->running = false; return; }
 	/* Power held through the port: off, as asked */
-	if (how == PORT_POWER) { power_off(a); return; }
+	if (how == PORT_POWER || how == PORT_BATTERY) { power_off(a); return; }
 	/* A port that stopped on a library the Brick hasn't got says so,
 	 * rather than dropping back to the shelf without a word. Looked for in
 	 * its own log too, where most ports send their output. */
@@ -18374,7 +18585,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	port_sink_end();
 	sth_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
-	        how == PORT_POWER ? "power held" : how == PORT_QUIT ? "select+start" : "itself");
+	        port_how(how));
 	perf_port(title);   /* ChaOS: Logging > Performance */
 	if (!splore) {
 		stats_tick(plat_now_ms());
@@ -18395,7 +18606,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	if (access(TORTOS_POWEROFF_FLAG, F_OK) == 0) { a->running = false; return; }
-	if (how == PORT_POWER) { power_off(a); return; }
+	if (how == PORT_POWER || how == PORT_BATTERY) { power_off(a); return; }
 	/* One that ended at once, before a frame: what its log says */
 	if (how == PORT_ENDED && rc != 0 && (unsigned long)time(NULL) - t0 < 3)
 		pick_say(a, title, "PICO-8 didn't start. Its log is\n.userdata/brick/pico-8/last.log", s->accent);
@@ -21082,19 +21293,20 @@ static const char *romm_stem_of(const romm_scan *sc, int rom_id)
  * plans it. states-sync in RomM's folder remembers, per state, the server's
  * id and time and this card's time as they were the last time they agreed:
  * whichever side changed since goes to the other. Both changed, the newer
- * wins and the other is kept first, in Saves/.romm-backup/States. A state
+ * wins and the other is kept first, in Saves/.romm-backup/States (rommbak.h). A state
  * only here goes up; one only on the server comes down, unless this card had
  * it and the player deleted it since. */
 typedef struct { int rom_id, id; time_t srv, loc; char name[ROMM_STR]; } rstate_seen;
 
-static int rstate_load(const char *rdir, rstate_seen **out)
+/* `what`: states-sync, or saves-sync for the saves this card has sent */
+static int rstate_load(const char *rdir, const char *what, rstate_seen **out)
 {
 	char p[LIB_PATH + 16], line[ROMM_STR + 96];
 	FILE *f;
 	int n = 0, cap = 0;
 
 	*out = NULL;
-	snprintf(p, sizeof p, "%s/states-sync", rdir);
+	snprintf(p, sizeof p, "%s/%s", rdir, what);
 	if (!(f = fopen(p, "r"))) return 0;
 	while (fgets(line, sizeof line, f)) {
 		rstate_seen r;
@@ -21117,13 +21329,13 @@ static int rstate_load(const char *rdir, rstate_seen **out)
 	return n;
 }
 
-static void rstate_save(const char *rdir, const rstate_seen *r, int n)
+static void rstate_save(const char *rdir, const char *what, const rstate_seen *r, int n)
 {
 	char p[LIB_PATH + 16], t[LIB_PATH + 24];
 	FILE *f;
 	int i;
 
-	snprintf(p, sizeof p, "%s/states-sync", rdir);
+	snprintf(p, sizeof p, "%s/%s", rdir, what);
 	snprintf(t, sizeof t, "%s.part", p);
 	if (!(f = fopen(t, "w"))) return;
 	for (i = 0; i < n; i++)
@@ -21141,15 +21353,297 @@ static rstate_seen *rstate_find(rstate_seen *r, int n, int rom_id, const char *n
 	return NULL;
 }
 
-static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
-                             int *up, int *down, int *failed)
+/* The server's files, for rommbak.h */
+static bool romm_get_save(void *id, const char *to)
 {
+	char why[160];
+
+	return romm_save_download(&g_romm, *(int *)id, to, why, sizeof why);
+}
+
+static bool romm_get_state(void *id, const char *to)
+{
+	char why[160];
+
+	return romm_state_download(&g_romm, *(int *)id, to, why, sizeof why);
+}
+
+/* Whether it went, saying why not in the log */
+static bool romm_kept(rbk_result r, bool *full)
+{
+	static const char *const why[] = { "", "no room on the card", "the server's didn't arrive",
+		"the card couldn't keep a backup or put it in place", "the one here changed meanwhile", "" };
+
+	if (r == RBK_OK) return true;
+	if (r == RBK_FULL) *full = true;
+	fprintf(stderr, "romm: a save or state left as it was: %s\n", why[r]);
+	return false;
+}
+
+/* As many of one game's saves or states as are compared; a game with more on
+ * the server is left alone */
+#define ROMM_MOST 1024
+
+/* The saves this card and the server last agreed on, noted */
+typedef struct { rstate_seen *r; int n; } romm_agreed;
+
+static void romm_agree(romm_agreed *ag, int rom_id, const char *name, const romm_state *srv, time_t loc)
+{
+	rstate_seen *was = rstate_find(ag->r, ag->n, rom_id, name), add;
+
+	memset(&add, 0, sizeof add);
+	add.rom_id = rom_id; add.id = srv->id; add.srv = srv->updated; add.loc = loc;
+	if (!srv->id || !srv->updated || !fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) return;
+	if (!was) {
+		void *m = realloc(ag->r, (size_t)(ag->n + 1) * sizeof *ag->r);
+
+		if (!m) return;
+		ag->r = m;
+		was = &ag->r[ag->n++];
+	}
+	*was = add;
+}
+
+/* The server's date for a save it plans down, where the plan didn't give it */
+static time_t romm_save_date(int rom_id, int save_id)
+{
+	romm_state *srv = calloc(ROMM_MOST, sizeof *srv);
+	char why[160];
+	time_t t = 0;
+	int n, k;
+
+	if (!srv) return 0;
+	n = romm_saves(&g_romm, rom_id, srv, ROMM_MOST, why, sizeof why);
+	for (k = 0; k < n; k++) if (srv[k].id == save_id) { t = srv[k].updated; break; }
+	free(srv);
+	return t;
+}
+
+/* A save RomM plans to send down: its plan gives the newest of each slot (its
+ * web player's, say) to a device that hasn't had it, whatever its date and
+ * however many slots the game has, and all of them are this card's one .srm.
+ * `got` (saves-got in RomM's folder) remembers each that came: the server's
+ * number and date for it, and the file's time here once it was in place.
+ *
+ * So the file here has a date that can be held against the server's: while it
+ * is as it came, the server's own for it, not the moment it arrived (with two
+ * slots the older one, come first, was then "newer" than the newer one, for
+ * good: 19d9e36); once the game has written it, its own time, but never before
+ * the one it came from, as a Brick's clock can be minutes behind. */
+typedef enum {
+	ROMM_TAKE,      /* it may take the place of what is here */
+	ROMM_HAVE,      /* it is here, or was: RomM is told again */
+	ROMM_OLDER,     /* the one here is newer */
+	ROMM_UNDATED    /* it couldn't be told: left, and tried again */
+} romm_down;
+
+/* That date for the file here, 0 when it has none; *came: it is as it came.
+ * With `srv`, the server's list, only from a save it still has: one whose
+ * slot is gone there is the card's alone, and goes up again. */
+static time_t romm_here_date(const romm_agreed *got, int rom_id, const char *name, time_t mtime,
+                             const romm_state *srv, int ns, bool *came)
+{
+	time_t as_came = 0, last = 0;
+	int i, k;
+
+	for (i = 0; i < got->n; i++) {
+		const rstate_seen *r = &got->r[i];
+
+		if (r->rom_id != rom_id || strcmp(r->name, name)) continue;
+		for (k = 0; srv && k < ns && srv[k].id != r->id; k++) { }
+		if (r->loc == mtime && r->srv > as_came && (!srv || k < ns)) as_came = r->srv;
+		if (r->srv > last) last = r->srv;
+	}
+	*came = as_came != 0;
+	if (as_came) return as_came;
+	/* dated after now, from when the clock was wrong: no date at all */
+	if (mtime > time(NULL) + 300) return 0;
+	return mtime > last ? mtime : last;
+}
+
+static romm_down romm_may_take(const romm_agreed *got, const romm_sync_op *op, const char *name, const char *path)
+{
+	struct stat st;
+	time_t here;
+	char md5[40];
+	bool came;
+	int i;
+
+	if (stat(path, &st) != 0) return errno == ENOENT ? ROMM_TAKE : ROMM_UNDATED;
+	if (st.st_size <= 0) return ROMM_TAKE;
+	if (op->md5[0] && ra_md5_file(path, md5) && !strcasecmp(md5, op->md5)) return ROMM_HAVE;
+	if (!op->updated) return ROMM_UNDATED;
+	for (i = 0; i < got->n; i++) {
+		const rstate_seen *r = &got->r[i];
+
+		if (r->rom_id != op->rom_id || strcmp(r->name, name)) continue;
+		if (r->id == op->save_id && r->srv == op->updated) return ROMM_HAVE;
+	}
+	if (!(here = romm_here_date(got, op->rom_id, name, st.st_mtime, NULL, 0, &came))) return ROMM_UNDATED;
+	return op->updated >= here ? ROMM_TAKE : ROMM_OLDER;
+}
+
+/* It is in place: noted, by its number on the server, so a game's slots are
+ * each remembered */
+static void romm_took(romm_agreed *got, const romm_sync_op *op, const char *name, time_t loc)
+{
+	rstate_seen add;
+	int i;
+
+	memset(&add, 0, sizeof add);
+	add.rom_id = op->rom_id; add.id = op->save_id; add.srv = op->updated; add.loc = loc;
+	if (!op->updated || !fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) return;
+	for (i = 0; i < got->n; i++)
+		if (got->r[i].rom_id == add.rom_id && got->r[i].id == add.id && !strcmp(got->r[i].name, name)) break;
+	if (i == got->n) {
+		void *m = realloc(got->r, (size_t)(got->n + 1) * sizeof *got->r);
+
+		if (!m) return;
+		got->r = m;
+		got->n++;
+	}
+	got->r[i] = add;
+}
+
+/* A save up to the server, which plans it without looking at what it has:
+ * RomM pairs saves by slot, ChaOS's have none, and one without is written over
+ * the server's of the same name (read in RomM 4.9's source, 2026-12-06). So
+ * that one is kept here first, and one that is newer and that this card has
+ * never had isn't written over at all. Nothing is sent that hasn't changed.
+ * One still as it came from a slot isn't sent: RomM has it, and dated by its
+ * arrival an old one went over another Brick's newer (until 2.8.12-test).
+ * True when the two sides agree; `sent` when something went. */
+static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_agreed *ag,
+                           const romm_agreed *got, bool *sent, bool *full)
+{
+	char bdir[LIB_PATH + 32], name[ROMM_STR], why[160];
+	romm_state *srv = calloc(ROMM_MOST, sizeof *srv), now, *mine = NULL;
+	bool newer = false, ok = false, plain = true, came, gone;
+	time_t here, came_at;
+	rstate_seen *was;
+	struct stat st;
+	const char *c;
+	int n, k, http = 0;
+
+	*sent = false;
+	if (!srv) return false;
+	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
+	if (stat(path, &st) != 0 || st.st_size <= 0 ||
+	    !fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) goto out;
+	if ((n = romm_saves(&g_romm, rom_id, srv, ROMM_MOST, why, sizeof why)) < 0) {
+		fprintf(stderr, "romm: a save not sent: the server's couldn't be listed\n");
+		goto out;
+	}
+	came_at = romm_here_date(got, rom_id, name, st.st_mtime, NULL, 0, &gone);
+	here = romm_here_date(got, rom_id, name, st.st_mtime, srv, n, &came);
+	if (came) { ok = true; goto out; }
+	/* as it came from a slot RomM no longer has: the card's may be the only
+	 * copy, so it goes up, but not over a newer save in another slot, from
+	 * another device: dated by its arrival, it would go over that one there */
+	gone = gone && !came;
+	if (gone) here = came_at;
+	if (!here) here = st.st_mtime;
+	was = rstate_find(ag->r, ag->n, rom_id, name);
+	/* RomM cleans names; what it makes of an accented letter isn't known, so
+	 * with one any of the game's saves without a slot may be this one */
+	for (c = name; *c; c++) if (*c & 0x80) plain = false;
+	for (k = 0; k < n; k++) {
+		bool had = was && was->id == srv[k].id && was->srv == srv[k].updated;
+		rbk_result r;
+
+		if (srv[k].slot && gone && srv[k].updated > here) {
+			fprintf(stderr, "romm: a save not sent: a newer one is in another slot\n");
+			ok = true;
+			goto out;
+		}
+		if (srv[k].slot || (plain && !romm_same_name(srv[k].file_name, name))) { srv[k].id = 0; continue; }
+		if (had && was->loc == st.st_mtime) { ok = true; goto out; }      /* neither has changed */
+		if (srv[k].size == 0) continue;                                   /* empty: nothing to keep */
+		r = rbk_keep_server(bdir, path, stem, ".server.srm", srv[k].updated, srv[k].id, srv[k].size,
+		                    romm_get_save, &srv[k].id);
+		if (r == RBK_SAME) { mine = &srv[k]; continue; }
+		if (r == RBK_NET && romm_content_gone(&g_romm, "saves", srv[k].id)) continue;
+		if (!romm_kept(r, full)) goto out;
+		/* the server's date is when it arrived there, this card's when the game
+		 * wrote it: no use between a save and this card's own last upload */
+		if (!had && srv[k].updated > here) newer = true;
+	}
+	if (mine) { romm_agree(ag, rom_id, name, mine, st.st_mtime); ok = true; goto out; }
+	if (newer) { fprintf(stderr, "romm: a save not sent: the server's is newer\n"); goto out; }
+	ok = romm_save_upload(&g_romm, rom_id, path, false, &now, &http, why, sizeof why);
+	if (!ok && http == 409) {
+		/* Another device's since this one's last sync. It is older, and kept:
+		 * if it is still that one, this goes over it. */
+		romm_state *again = calloc(ROMM_MOST, sizeof *again);
+		int m = again ? romm_saves(&g_romm, rom_id, again, ROMM_MOST, why, sizeof why) : -1, i;
+		bool still = m >= 0;
+
+		for (i = 0; still && i < m; i++) {
+			if (again[i].slot || (plain && !romm_same_name(again[i].file_name, name))) continue;
+			for (k = 0; k < n; k++) if (srv[k].id == again[i].id && srv[k].updated == again[i].updated) break;
+			still = k < n;
+		}
+		free(again);
+		if (still) ok = romm_save_upload(&g_romm, rom_id, path, true, &now, &http, why, sizeof why);
+	}
+	if (ok) { *sent = true; romm_agree(ag, rom_id, name, &now, st.st_mtime); }
+out:
+	free(srv);
+	return ok;
+}
+
+/* Whether the server's `theirs` is this card's `mine`: RomM 4.9 takes the +
+ * out of a name (romm_clean_name), and "Mario + Zelda.sfc.1.state", matched by
+ * its exact name only, went up over another device's with no copy kept, and
+ * again at every sync (until 2.8.12-test) */
+static bool romm_is_state(const char *mine, const char *theirs)
+{
+	char clean[ROMM_STR];
+
+	if (!strcmp(mine, theirs)) return true;
+	romm_clean_name(mine, clean, sizeof clean);
+	return !strcmp(clean, theirs);
+}
+
+/* Which of the server's is this card's `name`: the exact one if it is there */
+static romm_state *romm_state_for(romm_state *srv, int n, const char *name)
+{
+	int j;
+
+	for (j = 0; j < n; j++) if (!strcmp(srv[j].file_name, name)) return &srv[j];
+	for (j = 0; j < n; j++) if (romm_is_state(name, srv[j].file_name)) return &srv[j];
+	return NULL;
+}
+
+/* The name a server's state has here: the game's own file name back in front
+ * where RomM cleaned it, or the game would never find it */
+static bool romm_state_here(const char *base, const char *theirs, char *out, size_t n)
+{
+	char clean[ROMM_STR];
+	size_t L;
+
+	romm_clean_name(base, clean, sizeof clean);
+	L = strlen(clean);
+	if (strcmp(clean, base) && L && !strncmp(theirs, clean, L) && theirs[L] == '.')
+		return fits(snprintf(out, n, "%s%s", base, theirs + L), n);
+	return fits(snprintf(out, n, "%s", theirs), n);
+}
+
+static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
+                             int *up, int *down, int *failed, bool *full)
+{
+	char bdir[LIB_PATH + 32];
 	rstate_seen *seen = NULL;
-	int nseen = rstate_load(rdir, &seen), g;
+	romm_state *srv, *now;
+	int nseen = rstate_load(rdir, "states-sync", &seen), g;
 	char why[160], msg[200];
 
+	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
+	srv = calloc(ROMM_MOST, sizeof *srv);
+	now = calloc(ROMM_MOST, sizeof *now);
+	if (!srv || !now) { free(srv); free(now); free(seen); (*failed)++; return; }
+
 	for (g = 0; g < sc->ng; g++) {
-		romm_state srv[64];
 		char dir[LIB_PATH * 2], local[64][ROMM_STR];
 		int ns, nl = 0, i, j;
 		size_t bl = strlen(sc->games[g].base);
@@ -21169,27 +21663,34 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 			}
 			closedir(d);
 		}
-		ns = romm_states(&g_romm, sc->games[g].rom_id, srv, 64, why, sizeof why);
+		ns = romm_states(&g_romm, sc->games[g].rom_id, srv, ROMM_MOST, why, sizeof why);
 		if (ns < 0) { (*failed)++; continue; }
 		if (!nl && !ns) continue;
 		cut_ok(snprintf(msg, sizeof msg, "Syncing %s's states", sc->games[g].stem));
 		romm_busy(a, msg);
 		/* each name either side has */
 		for (i = 0; i < nl + ns; i++) {
-			const char *name = i < nl ? local[i] : srv[i - nl].file_name;
-			romm_state *sv = NULL;
+			char name[ROMM_STR];
+			romm_state *sv;
 			rstate_seen *was, add;
+			romm_state ag;       /* the server's, as both sides agree on it */
 			char path[LIB_PATH * 3];
 			struct stat st;
 			bool here, lch, sch, send = false, get = false;
 
-			if (i >= nl) {      /* a server name already met as a local one */
+			if (i < nl) memcpy(name, local[i], sizeof name);
+			else {
+				if (!romm_state_here(sc->games[g].base, srv[i - nl].file_name, name, sizeof name)) continue;
+				/* one already met as a local one */
 				for (j = 0; j < nl; j++) if (!strcmp(local[j], name)) break;
 				if (j < nl) continue;
 			}
-			for (j = 0; j < ns; j++) if (!strcmp(srv[j].file_name, name)) { sv = &srv[j]; break; }
+			sv = romm_state_for(srv, ns, name);
+			/* two of the server's are one here: the exact one's turn is it */
+			if (i >= nl && sv != &srv[i - nl]) continue;
 			/* a state whose path won't fit is left alone, on both sides */
 			if (!fits(snprintf(path, sizeof path, "%s/%s", dir, name), sizeof path)) continue;
+			memset(&ag, 0, sizeof ag);
 			here = stat(path, &st) == 0 && st.st_size > 0;
 			was = rstate_find(seen, nseen, sc->games[g].rom_id, name);
 			if (here && !sv) send = true;
@@ -21204,55 +21705,49 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				}
 			}
 			if (send) {
-				if (sv && was && was->srv != sv->updated) {
-					/* the server's changed too: kept here before it goes */
-					char bdir[LIB_PATH * 2], bk[LIB_PATH * 3];
+				if (sv && (!was || was->srv != sv->updated || was->id != sv->id)) {
+					/* the server's isn't one this card has had: kept here
+					 * before it goes, or it doesn't go */
+					rbk_result r = sv->size == 0 ? RBK_OK   /* empty: nothing to keep */
+					             : rbk_keep_server(bdir, path, name, ".server", sv->updated, sv->id, sv->size,
+					                               romm_get_state, &sv->id);
 
-					snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
-					mkdir(bdir, 0755);
-					/* no backup name, no upload (a backup that fails to
-					 * download doesn't stop it: as before) */
-					if (!fits(snprintf(bk, sizeof bk, "%s/%s.%ld.server", bdir, name, (long)time(NULL)),
-					          sizeof bk)) { (*failed)++; continue; }
-					romm_state_download(&g_romm, sv->id, bk, why, sizeof why);
+					if (r == RBK_NET && romm_content_gone(&g_romm, "states", sv->id)) r = RBK_OK;
+					if (r == RBK_SAME) { ag = *sv; send = false; }
+					else if (!romm_kept(r, full)) { (*failed)++; continue; }
 				}
-				if (!romm_state_upload(&g_romm, sc->games[g].rom_id, sv ? sv->id : 0, path,
-				                       why, sizeof why)) { (*failed)++; continue; }
-				(*up)++;
+				/* st, from before it goes, is what the record says went: a
+				 * file that changed on the way is a change next time */
+				if (send) {
+					if (!romm_state_upload(&g_romm, sc->games[g].rom_id, sv ? sv->id : 0, path, &ag,
+					                       why, sizeof why)) { (*failed)++; continue; }
+					(*up)++;
+				}
 			} else if (get) {
-				char tmp[LIB_PATH * 3 + 8];
-
+				mkdir(states_root(), 0755);
 				mkdir(dir, 0755);
-				snprintf(tmp, sizeof tmp, "%s.romm", path);
-				if (!romm_state_download(&g_romm, sv->id, tmp, why, sizeof why)) { (*failed)++; continue; }
-				if (here) {
-					char bdir[LIB_PATH * 2], bk[LIB_PATH * 3];
-
-					snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
-					mkdir(bdir, 0755);
-					/* never replaced unkept: no backup name, no download */
-					if (!fits(snprintf(bk, sizeof bk, "%s/%s.%ld", bdir, name, (long)time(NULL)),
-					          sizeof bk)) { unlink(tmp); (*failed)++; continue; }
-					rename(path, bk);
-				}
-				if (rename(tmp, path) != 0) { (*failed)++; continue; }
+				if (!romm_kept(rbk_replace(bdir, path, name, "", time(NULL), sv->size,
+				                           romm_get_state, &sv->id), full)) { (*failed)++; continue; }
 				(*down)++;
+				/* what came is the one the plan saw. Asked for again here, a
+				 * newer one another device had just sent was noted as had,
+				 * never fetched, and written over the next time. */
+				ag = *sv;
+				if (stat(path, &st) != 0) continue;
 			} else if (was || !(here && sv)) {
 				continue;
 			}
-			/* as both sides are now: the server's time is asked for again on
-			 * the next sync, so an upload's new time counts as agreed then */
-			if (stat(path, &st) != 0) continue;
 			{
-				romm_state now[64];
-				int k, nn = romm_states(&g_romm, sc->games[g].rom_id, now, 64, why, sizeof why);
+				int nn = 0;
 
+				/* a server whose answer to an upload gives no time is asked */
+				if (!ag.id || !ag.updated) nn = romm_states(&g_romm, sc->games[g].rom_id, now, ROMM_MOST, why, sizeof why);
 				memset(&add, 0, sizeof add);
 				add.rom_id = sc->games[g].rom_id;
 				if (!fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) continue;
 				add.loc = st.st_mtime;
-				for (k = 0; k < nn; k++)
-					if (!strcmp(now[k].file_name, name)) { add.id = now[k].id; add.srv = now[k].updated; }
+				if (ag.id && ag.updated) { add.id = ag.id; add.srv = ag.updated; }
+				if (nn > 0 && (sv = romm_state_for(now, nn, name))) { add.id = sv->id; add.srv = sv->updated; }
 				if (!add.id) continue;
 				if (was) *was = add;
 				else {
@@ -21264,8 +21759,10 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 			}
 		}
 	}
-	rstate_save(rdir, seen, nseen);
+	rstate_save(rdir, "states-sync", seen, nseen);
 	free(seen);
+	free(srv);
+	free(now);
 }
 
 /* Games put on the card without RomM (copied from its folders, say), matched
@@ -21446,16 +21943,18 @@ static int romm_match_card(app *a, const char *rdir, int *looked)
 }
 
 /* Sync: what the server's plan says, for the games that came from RomM. A
- * save replaced is kept first, in Saves/.romm-backup; a conflict is sent up
- * as a new save beside the server's, so both are kept. */
+ * save replaced, here or there, is kept first, in Saves/.romm-backup
+ * (rommbak.h, romm_send_save). */
 static void romm_sync_screen(app *a)
 {
 	romm_scan sc;
-	romm_sync_op ops[256];
+	romm_sync_op *ops = NULL;
 	char rdir[LIB_PATH], why[160], msg[200];
 	int n, session = 0, i, up = 0, down = 0, failed = 0, matched, looked;
+	bool full = false, cut = false;
+	romm_agreed agreed = { 0 }, got = { 0 };
 
-	if (!net_online()) { pick_say(a, "Sync Saves", "Connect to Wi-Fi first", MENU_ACCENT); return; }
+	if (!g_pm_shot && !net_online()) { pick_say(a, "Sync Saves", "Connect to Wi-Fi first", MENU_ACCENT); return; }
 	memset(&sc, 0, sizeof sc);
 	romm_dir(rdir, sizeof rdir);
 	/* ChaOS: the clocks first. Sync keeps whichever save is newer by time,
@@ -21501,9 +22000,36 @@ static void romm_sync_screen(app *a)
 		}
 		romm_keep();
 	}
+	/* where what is replaced goes; without it nothing is replaced */
+	{
+		char saves[LIB_PATH];
+
+		snprintf(saves, sizeof saves, "%s/Saves", P_CARD);
+		mkdir(saves, 0755);
+		if (!rbk_ready(saves)) fprintf(stderr, "romm: no folder for backups: nothing here is replaced\n");
+	}
 	romm_busy(a, "Asking RomM what to sync");
-	n = romm_negotiate(&g_romm, sc.s, sc.n, &session, ops, 256, why, sizeof why);
+	n = romm_negotiate(&g_romm, sc.s, sc.n, &session, &ops, &cut, why, sizeof why);
 	if (n < 0) { pick_say(a, "Sync Saves", why, MENU_ACCENT); free(sc.s); free(sc.games); return; }
+	if (cut) { fprintf(stderr, "romm: the server's plan was cut short: the rest isn't synced\n"); failed++; }
+	agreed.n = rstate_load(rdir, "saves-sync", &agreed.r);
+	got.n = rstate_load(rdir, "saves-got", &got.r);
+	/* A save here that is one of the server's came from there, if nothing says
+	 * so: brought by a version before 2.8.12-test, or the power went before it
+	 * was noted. Noted now, before anything is sent: the plan has its uploads
+	 * first. */
+	for (i = 0; i < n; i++) {
+		const char *stem = strcmp(ops[i].action, "download") ? NULL : romm_stem_of(&sc, ops[i].rom_id);
+		char path[LIB_PATH * 2], name[ROMM_STR], md5[40];
+		struct stat st;
+
+		if (!stem || !ops[i].md5[0] || !fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) continue;
+		snprintf(path, sizeof path, "%s/Saves/%s.srm", P_CARD, stem);
+		if (stat(path, &st) == 0 && st.st_size > 0 && ra_md5_file(path, md5) && !strcasecmp(md5, ops[i].md5))
+			romm_took(&got, &ops[i], name, st.st_mtime);
+	}
+	/* kept now: a save found here is acknowledged below before the end */
+	rstate_save(rdir, "saves-got", got.r, got.n);
 	for (i = 0; i < n; i++) {
 		const char *stem = romm_stem_of(&sc, ops[i].rom_id);
 		char path[LIB_PATH * 2];
@@ -21513,33 +22039,50 @@ static void romm_sync_screen(app *a)
 		if (!strcmp(ops[i].action, "upload") || !strcmp(ops[i].action, "conflict")) {
 			cut_ok(snprintf(msg, sizeof msg, "Sending %s's save", stem));
 			romm_busy(a, msg);
-			if (access(path, R_OK) == 0 && romm_save_upload(&g_romm, ops[i].rom_id, path, why, sizeof why)) up++;
-			else failed++;
+			{
+				bool sent;
+
+				if (!romm_send_save(ops[i].rom_id, stem, path, &agreed, &got, &sent, &full)) failed++;
+				else if (sent) up++;
+			}
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
-			char tmp[LIB_PATH * 2 + 16];
+			char bdir[LIB_PATH + 32], name[ROMM_STR];
+			struct stat st;
+			romm_down may;
 
 			cut_ok(snprintf(msg, sizeof msg, "Getting %s's save", stem));
 			romm_busy(a, msg);
-			snprintf(tmp, sizeof tmp, "%s.romm", path);
-			if (!romm_save_download(&g_romm, ops[i].save_id, tmp, why, sizeof why)) { failed++; continue; }
-			if (access(path, F_OK) == 0) {
-				/* the one here, kept */
-				char bdir[LIB_PATH], bk[LIB_PATH * 2 + 40];
-
-				snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
-				mkdir(bdir, 0755);
-				snprintf(bk, sizeof bk, "%s/%s.%ld.srm", bdir, stem, (long)time(NULL));
-				rename(path, bk);
+			if (!fits(snprintf(name, sizeof name, "%s.srm", stem), sizeof name)) { failed++; continue; }
+			if (!ops[i].updated) ops[i].updated = romm_save_date(ops[i].rom_id, ops[i].save_id);
+			may = romm_may_take(&got, &ops[i], name, path);
+			if (may == ROMM_HAVE) { romm_save_got(&g_romm, ops[i].save_id); continue; }
+			if (may != ROMM_TAKE) {
+				fprintf(stderr, "romm: a save not taken: %s\n",
+				        may == ROMM_OLDER ? "the one here is newer" : "which is newer couldn't be told");
+				if (may == ROMM_UNDATED) failed++;
+				continue;
 			}
-			if (rename(tmp, path) == 0) down++; else failed++;
+			snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
+			if (!romm_kept(rbk_replace(bdir, path, stem, ".srm", time(NULL), 0,
+			                           romm_get_save, &ops[i].save_id), &full)) { failed++; continue; }
+			if (stat(path, &st) == 0) romm_took(&got, &ops[i], name, st.st_mtime);
+			/* noted before RomM is told: told, it won't plan it again */
+			rstate_save(rdir, "saves-got", got.r, got.n);
+			romm_save_got(&g_romm, ops[i].save_id);
+			down++;
 		}
 	}
+	free(ops);
+	rstate_save(rdir, "saves-got", got.r, got.n);
+	free(got.r);
+	rstate_save(rdir, "saves-sync", agreed.r, agreed.n);
+	free(agreed.r);
 	romm_sync_complete(&g_romm, session, up + down, failed);
 	/* ChaOS 2.7.3: and their states */
 	{
 		int sup = 0, sdown = 0;
 
-		romm_sync_states(a, &sc, rdir, &sup, &sdown, &failed);
+		romm_sync_states(a, &sc, rdir, &sup, &sdown, &failed, &full);
 		up += sup;
 		down += sdown;
 	}
@@ -21547,7 +22090,7 @@ static void romm_sync_screen(app *a)
 	fprintf(stderr, "romm: sync sent %d, got %d, %d failed\n", up, down, failed);
 	if (up + down + failed == 0) snprintf(msg, sizeof msg, "Everything is in sync");
 	else snprintf(msg, sizeof msg, "Saves and states: sent %d, got %d%s", up, down,
-	              failed ? "\nSome couldn't be synced" : "");
+	              full ? "\nNot enough room on the card" : failed ? "\nSome couldn't be synced" : "");
 	if (looked) {
 		size_t L = strlen(msg);
 
@@ -24202,9 +24745,11 @@ static void launch_game(app *a)
 		/* ChaOS: the console's shader and overlay go with the RUN. */
 		{
 			const char *lcfg, *ldtov;
+			int ldx, ldy;
+			bool lover;
 
-			look_files(a, o, &lcfg, &ldtov);
-			plat_resident_set_look(lcfg, ldtov);
+			look_files(a, o, &lcfg, &ldtov, &ldx, &ldy, &lover);
+			plat_resident_set_look(lcfg, ldtov, ldx, ldy, lover);
 			plat_resident_set_display(DMODES[a->view[o].dmode].name);
 			{
 				char tz[64];
@@ -26439,6 +26984,7 @@ static int shot_chtpick = -1;         /* ChaOS: --cheatpick ROW INDEX GAME, choo
 static const char *shot_chtpick_index, *shot_chtpick_game;
 /* ChaOS: --pm home ROW | list SECTION ROW | detail ZIP: PortMaster's browser,
  * from the catalog in .userdata/ports */
+static bool g_battery_say;   /* ChaOS: --battery-say */
 static int shot_port_power = -1;   /* ChaOS: --port-power ROW, power during a port */
 /* ChaOS: --romm home ROW | games PLATFORM ROW, against .userdata/romm's server */
 static const char *shot_romm;
@@ -26507,6 +27053,7 @@ static int shot_jump;               /* letter-jumps to apply before drawing */
 static int shot_sys = -1;           /* ChaOS: --sys N */
 /* --nowplaying ALBUM [TRACK [SECONDS]], and --paused with it. */
 static int   shot_np = -1, shot_np_track, shot_np_paused;
+static bool  shot_rd;              /* ChaOS: --readalong, with --nowplaying */
 static float shot_np_at = 83.0f;
 /* --mode NAME plays whatever the shot shows in that play mode: the mark beside
  * the track count is drawn from it. */
@@ -26584,6 +27131,33 @@ static void np_shot(app *a)
 	mn.count = al->n;
 	if (t + 1 < al->n)
 		snprintf(next, sizeof next, "%s", g_muse.tracks[al->first + t + 1].name);
+	/* ChaOS: a book is queued as START brings one back, paused where it was
+	 * (no daemon: nothing plays), so Now Playing draws it as Lore's - its
+	 * accent, its author and title, its speed - and not as an album */
+	if (al->book) {
+		const char **paths = calloc((size_t)al->n, sizeof *paths);
+		int i;
+
+		for (i = 0; paths && i < al->n; i++) paths[i] = g_muse.tracks[al->first + i].path;
+		if (paths) musec_cue(paths, al->n, t, shot_np_at, true, 1.0, mn.artist, mn.album);
+		free(paths);
+		mn.state = MU_PAUSED;
+	}
+	/* ChaOS: --readalong, the book's words as X shows them, at that place */
+	if (shot_rd && al->read_along) {
+		const ml_book_names *bn = book_names(shot_np);
+		const char *audio = strstr(g_muse.tracks[al->first + t].path, ".epub/");
+		int c, cur = -1, page = -1;
+
+		if (audio && rd_open(shot_np)) {
+			audio += 6;
+			if ((c = rd_chapter_at(audio, shot_np_at)) >= 0 && rd_chapter(c))
+				cur = rd_piece_at(audio, shot_np_at, -1, &page);
+			rd_draw(a, &mn, bn && bn->title[0] ? bn->title : g_rd.book.title, cur, page);
+			rd_close();
+		}
+		return;
+	}
 
 	{
 		char base[LIB_PATH * 2], path[LIB_PATH * 2 + 8];
@@ -26777,6 +27351,10 @@ static void romm_shot(app *a)
 {
 	g_pm_shot = true;
 	romm_get();
+	if (!strcmp(shot_romm, "sync")) {
+		romm_sync_screen(a);   /* the sync itself, for tools/rommsync-check.py */
+		return;
+	}
 	if (!strcmp(shot_romm, "home")) {
 		romm_home_ctx c;
 		menu_row rows[16];
@@ -27745,6 +28323,7 @@ shot_done:
 		c.wifi = c.online ? WIFI_CONNECTED : WIFI_OFF;
 		upd_demo((upd_state)(shot_updates % 100), "1.1.0",
 		         shot_updates % 100 == UPD_FAILED ? "Wi-Fi is off" : NULL);
+		if (shot_updates >= 200) upd_demo_not_here();   /* a Brick Pro's view */
 		n = upd_build(&c, rows, 16, &head);
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
@@ -27938,6 +28517,8 @@ int main(int argc, char *argv[])
 			shot_chtpick_game = argv[++i];
 		}
 		else if (!strcmp(argv[i], "--port-power") && i + 1 < argc) shot_port_power = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--battery-say")) g_battery_say = true;
+		else if (!strcmp(argv[i], "--port-low")) g_port_low = true;   /* with it: the battery's panel */
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
 		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--chan") && i + 1 < argc) g_chan_shot = atoi(argv[++i]);
@@ -28060,6 +28641,9 @@ int main(int argc, char *argv[])
 				shot_np_at = (float)atof(argv[++i]);
 		}
 		else if (!strcmp(argv[i], "--paused")) shot_np_paused = 1;
+		/* ChaOS: --readalong, with --nowplaying BOOK FILE SECONDS: the words of
+		 * a read-along book at that place, as X on its Now Playing shows them */
+		else if (!strcmp(argv[i], "--readalong")) shot_rd = true;
 		else if (!strcmp(argv[i], "--shader")) {
 			shot_shader = -1;
 			if (i + 1 < argc && (argv[i + 1][0] == '-' ? argv[i + 1][1] >= '0' && argv[i + 1][1] <= '9'
@@ -28428,6 +29012,7 @@ int main(int argc, char *argv[])
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
 	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
+	battery_log_boot();
 
 	/* Before anything reads a setting. Two databases, because the files this
 	 * replaced kept per-device and per-card data apart on purpose - see db.h.
@@ -28510,6 +29095,17 @@ int main(int argc, char *argv[])
 		plat_resident_on_state(on_state);
 		plat_resident_on_tick(on_game_tick);
 		plat_resident_on_battery_empty(battery_empty);
+		plat_port_battery_hook = port_battery;
+		/* tools/battery-check.py: what the launcher makes of the battery */
+		if (g_battery_say) {
+			power_state pw = POWER_BATTERY;
+			int pct = -1;
+
+			plat_battery(&pct, &pw);
+			printf("battery-say auto-off=%d warning=%d update=%d port=%d\n", !on_charger(), battery_level(),
+			       update_powered(pw), plat_port_battery_hook ? plat_port_battery_hook() : -1);
+			exit(0);
+		}
 
 		/* Without this every HTTPS request fails verification, because the
 		 * device has no trust store of its own - res/ssl/README.md. */
@@ -28690,6 +29286,9 @@ int main(int argc, char *argv[])
 	t_mark("renderer");
 	plat_input_init();
 	t_mark("input");
+	/* ChaOS: a Brick Pro takes no release without Pro Detect (update.h) */
+	upd_set_pro(plat_is_brick_pro());
+	if (plat_is_brick_pro()) fprintf(stderr, "update: a Brick Pro: no release without Pro Detect offered\n");
 	/* Nothing is handed in any more. The two-tier lookup this replaces - a
 	 * shipped default and the player's saved level - is one key each in the
 	 * database, seeded once and overwritten by a nudge. That is also the end
@@ -28829,9 +29428,9 @@ int main(int argc, char *argv[])
 	 * cleanly a few seconds later if the battery really is empty. */
 	if (a.resume_menu && a.running) {
 		int  pct, mv;
-		bool charging;
+		power_state pw;
 
-		if (plat_battery(&pct, &charging) && !charging &&
+		if (plat_battery(&pct, &pw) && !power_charging(pw) &&
 		    battery_at_or_below(pct, g_bw_off > 0 ? g_bw_off : BATT_EMPTY_PCT,
 		                        g_bw_off > 0 ? 0 : plat_battery_empty_mv(), &mv)) {
 			if (mv > 0)

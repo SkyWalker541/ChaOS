@@ -308,8 +308,9 @@ int main(void)
 	/* a sync */
 	{
 		romm_local_save s[1];
-		romm_sync_op ops[8];
+		romm_sync_op *ops = NULL;
 		char save[600];
+		bool cut = true;
 
 		memset(s, 0, sizeof s);
 		s[0].rom_id = 1;
@@ -317,15 +318,17 @@ int main(void)
 		snprintf(s[0].md5, sizeof s[0].md5, "0123456789abcdef0123456789abcdef");
 		s[0].mtime = 1700000000;
 		s[0].size = 10;
-		n = romm_negotiate(&c, s, 1, &session, ops, 8, why, sizeof why);
-		CHECK(n == 3 && session == 77, "the plan: %d ops, session %d (%s)", n, session, why);
+		n = romm_negotiate(&c, s, 1, &session, &ops, &cut, why, sizeof why);
+		CHECK(n == 3 && session == 77 && !cut, "the plan: %d ops, session %d (%s)", n, session, why);
 		CHECK(n == 3 && !strcmp(ops[0].action, "upload") && !strcmp(ops[1].action, "download") &&
 		      ops[1].save_id == 41, "upload one, download one");
+		free(ops);
 		snprintf(save, sizeof save, "%s/Zelda (USA).srm", dir);
 		put(save, "LOCAL-SAVE");
-		CHECK(romm_save_upload(&c, 1, save, why, sizeof why), "uploaded: %s", why);
+		CHECK(romm_save_upload(&c, 1, save, false, NULL, NULL, why, sizeof why), "uploaded: %s", why);
 		snprintf(save, sizeof save, "%s/Tetris.srm", dir);
 		CHECK(romm_save_download(&c, 41, save, why, sizeof why), "downloaded: %s", why);
+		CHECK(romm_save_got(&c, 41), "and said so");
 		{
 			FILE *f = fopen(save, "r");
 			char b[32] = "";
@@ -351,12 +354,12 @@ int main(void)
 		CHECK(!strcmp(got, "SERVER-STATE"), "its content: %s", got);
 		snprintf(sp, sizeof sp, "%s/Tetris.gb.auto.state", dir);
 		if ((f = fopen(sp, "w"))) { fputs("LOCAL-STATE", f); fclose(f); }
-		CHECK(romm_state_upload(&c, 2, 0, sp, why, sizeof why), "up, new: %s", why);
+		CHECK(romm_state_upload(&c, 2, 0, sp, NULL, why, sizeof why), "up, new: %s", why);
 		n = romm_states(&c, 2, st, 8, why, sizeof why);
 		for (k = 0; k < n; k++) if (!strcmp(st[k].file_name, "Tetris.gb.auto.state")) mine = st[k].id;
 		CHECK(n == 2 && mine == 61, "listed with its name: %d, %d", n, mine);
 		if ((f = fopen(sp, "w"))) { fputs("NEWER-STATE", f); fclose(f); }
-		CHECK(romm_state_upload(&c, 2, 61, sp, why, sizeof why), "up, over it: %s", why);
+		CHECK(romm_state_upload(&c, 2, 61, sp, NULL, why, sizeof why), "up, over it: %s", why);
 		snprintf(sp, sizeof sp, "%s/back.state", dir);
 		CHECK(romm_state_download(&c, 61, sp, why, sizeof why), "and back: %s", why);
 		got[0] = 0;
