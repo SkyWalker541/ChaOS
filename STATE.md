@@ -170,21 +170,29 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     PAL frame's 20 at 1800 MHz, against 13.3 ms for the same game's 512x256
     racing and 12.3 ms for Toy Story 2. So the interlace fold is back (Diatom
     d109616, reverting f993598): an interlaced frame is drawn two lines a
-    scanline, halving the cost of a frame taller than 300 lines. Not yet
-    tried.
-  - **L1 and L2 swapped on the Brick Pro** (the maintainer, 2026-12-10): the
-    Pro wires them to each other's pins (PB2, PB4). Kernel patch 0059 adds
-    them to brick-pad's Pro codes; brick-pad.ko rebuilt (in the root, not the
-    boot files, so no PLASTRON_REV change). check-pro-detect. Not yet tried.
+    scanline, halving the cost of a frame taller than 300 lines. **No flash
+    with the 2.8.16-test image** (the maintainer, 2026-12-10).
+  - **L1 and L2 swapped on the Brick Pro: fixed, confirmed on the Pro**
+    (2.8.16-test image, 2026-12-10): the Pro wires them to each other's pins
+    (PB2, PB4). Kernel patch 0059 adds them to brick-pad's Pro codes;
+    brick-pad.ko rebuilt (in the root, not the boot files, so no
+    PLASTRON_REV change). check-pro-detect.
+  - **The DualShock's ANALOG button, from the game menu** (the maintainer
+    asked, 2026-12-10): ANALOG Button, PlayStation on a Brick Pro with
+    Diatom proto=13; A goes back to the game and Diatom presses it
+    (PRESSANALOG; PCSX's combo option set to L3+R3 a frame, L3+R3 held a
+    frame, put back). The row then says On or Off. Hints tell it from Left
+    Stick as D-Pad. check-analog-press, check-stateplane, check-menus (64
+    states). Not yet tried.
   - **Left Stick as D-Pad on the PlayStation: as it was, by the maintainer's
     rule** (2026-12-10): every console starts with it off, played as the
     console has it (the d-pad; the PlayStation's DualShock, sticks as
     sticks), and a player turns the stick on; on, the stick presses the d-pad
     too. It was on for every console but the PlayStation; a saved choice
-    stays. In Colin
+    stays. Confirmed on the Pro (2.8.16-test image, 2026-12-10). In Colin
     McRae with it off the d-pad didn't steer: the game in analog mode reading
-    the stick, as with a DualShock until ANALOG is pressed (Proposed: the
-    ANALOG toggle). A plain pad for "off" (Diatom 14aad32) was tried and
+    the stick, as with a DualShock until ANALOG is pressed (now the ANALOG
+    Button row, above). A plain pad for "off" (Diatom 14aad32) was tried and
     taken back (4624e1a); its review found the setting reaches Diatom after
     RUN, so any pad change it makes comes after the game has started.
   - **Diatom keeps the last core's DualShock id** (review, 2026-12-10;
@@ -408,11 +416,8 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   maintainer, 2026-12-10). PICO-8 is the player's own binary run by the
   launcher (src/pico8.h), reading SDL's controller; the stick would be
   mapped onto the d-pad there.
-- **PlayStation: real analog sticks in games that don't switch the pad
-  themselves** (2026-12-09). PCSX's DualShock starts in DIGITAL, its ANALOG
-  toggle off by default; seeding pcsx_rearmed_analog_combo "l1+r1+l3" (the
-  Pro alone has L3) would be the real pad's ANALOG press. Written once and
-  taken out (cca8144's first form): not what was asked.
+- (Done, in Known bugs: the ANALOG Button row, 2026-12-10, answers "real
+  analog sticks in games that don't switch the pad themselves".)
 - **A shell on the Brick over its USB cable, for a session to test with**
   (the maintainer asked, 2026-12-09: "ADB over USB"). The Brick isn't
   Android, and its image has no ADB, SSH or telnet server; its cable already

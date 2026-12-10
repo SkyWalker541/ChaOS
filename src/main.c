@@ -13800,6 +13800,8 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 
 		u.stick = stick_dpad_load(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag) ? "On" : "Off";
 	}
+	/* ChaOS: what the ANALOG button made it, once pressed this game */
+	u.analog = plat_resident_analog() < 0 ? NULL : plat_resident_analog() ? "On" : "Off";
 	u.slot = g_st.base[0] ? g_st.slot : 0;
 	u.disc = NULL;
 	if (g_disc_n > 1) {
@@ -17318,6 +17320,12 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	if (key != IN_ACCEPT) return MENU_STAY;
 
 	switch ((gm_row)sel) {
+	case GM_ANALOG:
+		/* ChaOS: Diatom presses it over the game's next frames, so back
+		 * to the game, where it is seen */
+		if (!plat_resident_press_analog()) return MENU_STAY;
+		c->resume = true;
+		return MENU_DONE;
 	case GM_CONTINUE:
 		c->resume = true;
 		return MENU_DONE;
@@ -17790,6 +17798,11 @@ static void game_menu(app *a)
 			int raw[4];
 
 			c.hide[GM_STICK] = !plat_sticks(raw);
+			/* ChaOS: the DualShock's ANALOG button: the PlayStation on a
+			 * device with sticks (its pad is then the DualShock), with a
+			 * Diatom that presses it */
+			c.hide[GM_ANALOG] = c.hide[GM_STICK] || plat_resident_proto() < 13 ||
+			                    strcmp(a->sys.systems[gm_owner(a)].tag, "PS");
 		}
 	}
 	/* The frame as the shader drew it, when it did: what the player was
@@ -28597,7 +28610,7 @@ static void take_shot(app *a)
 
 			hide[GM_DISC] = g_disc_n < 2;
 			hide[GM_OVERSCAN] = !os_for(a->sys.systems[gm_owner(a)].tag);
-			hide[GM_STICK] = !shot_gmstick;
+			hide[GM_STICK] = hide[GM_ANALOG] = !shot_gmstick;
 			hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = !shot_gmundo;
 			gn = gm_drop_hidden(rows, gn, hide);
 		}

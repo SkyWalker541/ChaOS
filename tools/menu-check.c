@@ -1409,8 +1409,8 @@ static void ingame_undo_rows(void)
 	static const char *const want[GM_ROWS] = {
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc",
 		"Take Screenshot", "Screenshots", "Display Mode", "Shader", "Overlay",
-		"Crop Overscan", "Controls", "Left Stick as D-Pad", "Cheats",
-		"RetroAchievements", "Reset", "Quit"
+		"Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
+		"Cheats", "RetroAchievements", "Reset", "Quit"
 	};
 	gm_ui u;
 	gm_bufs b;
@@ -1424,7 +1424,7 @@ static void ingame_undo_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(val(&rows[GM_SAVE]), "Slot 3") && !strcmp(val(&rows[GM_LOAD]), "Slot 3"),
 	   "Save and Load show the current slot, the chords' slot");
-	for (st = 0; st < 32; st++) {
+	for (st = 0; st < 64; st++) {
 		bool hide[GM_ROWS] = { false };
 		int shown = 0;
 
@@ -1434,6 +1434,9 @@ static void ingame_undo_rows(void)
 		hide[GM_CHEATS]    = st & 8;
 		hide[GM_STICK]     = st & 16;
 		hide[GM_OVERSCAN]  = st & 16;
+		/* ChaOS: the ANALOG button, the PlayStation's on a Brick Pro only,
+		 * so shown with the stick row or not at all (2026-12-10) */
+		hide[GM_ANALOG]    = (st & 16) || (st & 32);
 		n = gm_rows(&u, rows, &b);
 		n = gm_drop_hidden(rows, n, hide);
 		for (i = 0; i < n; i++) {
@@ -1453,7 +1456,7 @@ static void ingame_undo_rows(void)
 			if (shown != expect) counts_right = false;
 		}
 	}
-	ck(all_right, "in all 32 states, every row pressed is the row it says");
+	ck(all_right, "in all 64 states, every row pressed is the row it says");
 	ck(counts_right, "and every row not hidden is there, once");
 	ck(GM_UNDO_LOAD == GM_LOAD + 1 && GM_UNDO_SAVE == GM_LOAD + 2,
 	   "the Undo rows sit under Load");

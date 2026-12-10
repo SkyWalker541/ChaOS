@@ -286,6 +286,11 @@ bool plat_resident_disc(int set, int *count, int *index, int timeout_ms);
 /* ChaOS: the Brick Pro's Left Stick as D-Pad for the next game: 1, 0, or -1
  * for a device without sticks */
 void plat_resident_set_stick(int on);
+/* ChaOS: press the DualShock's ANALOG button as the game goes on (Diatom's
+ * PRESSANALOG, proto=13; false with an older one), and what it last made it
+ * this game: 1 on, 0 off, -1 not pressed */
+bool plat_resident_press_analog(void);
+int  plat_resident_analog(void);
 /* ChaOS: Logging > Emulator Details: every game's RUN carries corelog=1, and
  * ChaOS-diatom 0.9.24 on keeps the core's own messages for it */
 void plat_resident_set_corelog(bool on);

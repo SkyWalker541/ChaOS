@@ -66,6 +66,10 @@ For each console you play (at least NES, SNES, GBA, Genesis, PlayStation):
 4. Left stick as d-pad (in-game menu, **Left Stick as D-Pad**): on, the stick
    moves; off, it doesn't. It is off to begin with on every console (the
    d-pad, or the PlayStation's DualShock, as the console has it).
+   PlayStation only, **ANALOG Button**: A goes back to the game and presses
+   the DualShock's ANALOG; in a game in analog mode the d-pad then works
+   (Colin McRae Rally 2.0), and again puts it back. Opened again, the row
+   says On or Off.
 5. PlayStation: a game that uses analog (Ape Escape, Gran Turismo 2's
    steering): both sticks, and L3/R3, work as a DualShock's.
 6. A free controller test ROM (the 240p Test Suite's controller test, for SNES,

@@ -116,6 +116,10 @@ typedef enum {
 	/* ChaOS: on a device with sticks (the Brick Pro), the left one as the
 	 * d-pad too, for the console */
 	GM_STICK,
+	/* ChaOS: the DualShock's ANALOG button, pressed as the game goes on:
+	 * the PlayStation on a device with sticks, with a Diatom that has it
+	 * (proto=13) */
+	GM_ANALOG,
 	GM_CHEATS,
 	GM_CHEEVOS, GM_RESET,
 	GM_QUIT,
@@ -156,6 +160,9 @@ typedef struct {
 	 * caller leaves the row out for the rest */
 	const char *disc;
 	const char *stick;    /* ChaOS: Left Stick as D-Pad, "On" or "Off" */
+	/* ChaOS: what the DualShock's ANALOG button last made it this game, "On"
+	 * or "Off", or NULL before it is pressed */
+	const char *analog;
 	/* ChaOS: the current state slot, 1..GM_SLOTS, shown on Save and Load
 	 * (the slot MENU+R1 and MENU+L1 use); 0 shows none */
 	int         slot;
