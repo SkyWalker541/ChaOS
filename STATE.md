@@ -91,7 +91,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 - **Brick Pro, from the maintainer's first day with one (2026-12-09, 2.8.9-test,
   the Brick's card moved into it). On `wip/brick-pro-bugs`, not released, not
   tried on a Pro:**
-  - **The boot animation barely shows: fixed** (kernel patch 0057). The
+  - **The boot animation barely shows: fixed, confirmed on the Pro**
+    (2026-12-09, the test image: backlight at 0.62 s, splash at 0.66, the
+    launcher at frame 31 of 32 on two boots) (kernel patch 0057). The
     Pro's gh7003 panel wasn't "quick": its ID asked at every boot, a second
     power-up with TrimUI's waits, two 250 ms waits in its table; the
     backlight at 1.39 s, the launcher at 1.6 s, 5 or 6 frames of 32 seen.
@@ -104,26 +106,33 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     (.userdata/brick/clock.last) after the first frame, when Date & Time sets
     it, and at power off; at boot a clock reading before 2026 is set to it
     ("clock:" in chaos.log). A believable clock is never touched.
-  - **The sticks' directions: fixed.** Uncalibrated, a Pro's raw values fall
+  - **The sticks' directions: fixed, confirmed on the Pro** (2026-12-09). Uncalibrated, a Pro's raw values fall
     toward right and down; the defaults had them rising (launcher 900, Diatom
     1700 each way). Now falling, 650 each way, in both (portsticks.h; Diatom
     0.9.28's port_sticks.h), from the maintainer's calibration.
   - **Clicks and pops on the home screen after boot, nothing playing** (the
-    maintainer, 2026-12-09). Not found. Ruled out: the refresh rate (60.18 Hz,
+    maintainer, 2026-12-09): faint, like a squelch, **with Wi-Fi and Bluetooth
+    off too** (his test, same day), so not the radios. Not found. Ruled out: the refresh rate (60.18 Hz,
     the Brick's 60.23), Diatom closing or pausing its device (it keeps one
     stream open), the PMU bus's "START can't sendout" (a retry within
-    microseconds). Lead: Wi-Fi and Bluetooth come up from 1.8 s and Wi-Fi
-    joins at 4 s; a boot with both off is the test. Diatom's 662 and 1193
+    microseconds), the radios (above). To ask: the same card in the Brick
+    (does it squelch too), and whether it comes in a rhythm. Diatom's 662 and 1193
     frames dropped were in sessions mostly in its menu, not comparable with
     the Brick's.
-  - **PlayStation: picture faults in Colin McRae Rally 2.0's menus.** Not
-    found. "gpu_thread_rendering enabled" is what PCSX's own "auto" picks on
-    four cores; the Pro and the Brick draw the same way. To tell game from
-    device: the same game on a Brick, another game on the Pro. If the game:
-    threaded rendering off for that disc.
-  - **Lines across the screen at boot** (top or bottom, the maintainer
-    doesn't remember; 2026-12-09). Not looked into beyond: fb0 is cleared
-    when made, so not old memory. To see again with 0057.
+  - **PlayStation flashing in a game's menus and play: the crt-lottes-fast
+    shader** (the maintainer's test, 2026-12-09: Colin McRae Rally 2.0
+    flashed with it, switching shaders in the menu). Not the game, not the
+    Pro. Not looked into yet (Diatom's shader).
+  - **Lines across the screen at boot** (2026-12-09, seen again with 0057):
+    just before the animation a black screen with horizontal lines all the
+    way down, like a CRT's, and perhaps a black screen with a white line at
+    the top before the animation. They fall in the ~40 ms between the
+    backlight (0.616 s) and the splash's first frame (0.655): the kernel's
+    open flow lights the panel before the display engine's layer is
+    attached and before fb0 can be opened. Not caused by 0057 (seen on
+    2.8.9-test too). fb0 is cleared when made (dev_fb.c), so not old memory.
+    A fix would light the backlight after the first frame; needs trying on
+    the Pro.
 - An update refused plugged in on a weak charger, at 10% or less, still says
   "Plug in or charge above 10%" (the review, 2026-12-09). Text only.
 - RomM: a plan over 1 MB (some 2,500 entries) is cut, and said; the same
