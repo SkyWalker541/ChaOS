@@ -241,6 +241,14 @@ def main():
     stage(save=('MY-SAVE', now - 9000), save_when=NEW, plan=far + DOWN)
     sync()
     ck(read(sv) == 'SERVER-SAVE', 'the 701st of the plan is done too: %r' % read(sv))
+    # a plan over 1 MB (STATE.md, Known bugs, 2026-12-09): the reply was read
+    # into 1 MB and cut, and the same tail (here the one download, last) was
+    # missed at every sync. 3,000 entries with nothing to do, about 1.2 MB.
+    idle = [{'action': 'no_op', 'rom_id': 7, 'save_id': None, 'file_name': 'n' * 300 + '.srm'}] * 3000
+    stage(save=('MY-SAVE', now - 9000), save_when=NEW, plan=idle + DOWN)
+    out = sync()
+    ck(read(sv) == 'SERVER-SAVE' and 'cut short' not in out,
+       'a plan over 1 MB is read whole, its last done: %r' % read(sv))
     # a plan cut short: its last is half a one (game 23 read as game 2), not done
     half = {'action': 'upload', 'rom_id': 23, 'save_id': None, 'file_name': 'x.srm'}
     stage(save=('MY-SAVE', now), plan=[half], fail={'plan': 'cut'})

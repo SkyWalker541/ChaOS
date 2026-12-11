@@ -18,6 +18,11 @@
 #include <unistd.h>
 
 #define ROMM_REPLY (1 << 20)   /* a page of games, with their files, fits */
+/* ChaOS: the sync plan, which lists every save RomM knows for the device,
+ * those with nothing to do too, always in the same order: in 1 MB (some
+ * 2,500 entries) it was cut, and the same tail was missed at every sync
+ * (STATE.md, 2026-12-09). 16 MB: some 40,000; held only while it's read. */
+#define ROMM_PLAN_REPLY (16 << 20)
 #define CLIENT "ChaOS"
 
 /* The last refusal's reason, as RomM gave it, for the message on screen */
@@ -929,8 +934,8 @@ int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *ses
 		                      i ? "," : "", s[i].rom_id, name, s[i].md5, when, s[i].size);
 	}
 	snprintf(body + o, cap - o, "]}");
-	if (!(buf = reply_buf())) { free(body); return -1; }
-	got = call(c, "POST", "/api/sync/negotiate", body, buf, ROMM_REPLY, &http, 60);
+	if (!(buf = malloc(ROMM_PLAN_REPLY))) { free(body); return -1; }
+	got = call(c, "POST", "/api/sync/negotiate", body, buf, ROMM_PLAN_REPLY, &http, 60);
 	free(body);
 	if (got < 0 || http < 200 || http >= 300) {
 		if (http == 404) say(why, wn, "Save sync needs RomM 4.9 or newer");
