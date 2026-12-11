@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-11.*
+*Updated 2026-12-11 (midday).*
 
 ## On track
 
@@ -17,7 +17,30 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-0. **Next: the maintainer tries the 2.8.13-test draft, then publishes it**
+**The order now (the maintainer, 2026-12-11): every known bug fixed before
+Public 2.8.11.** So: 2.8.13-test tried and published; then the bug batch
+below, on `wip/bugs-2.8.14` from testing, drafted as **2.8.14-test** and
+tried; then Public 2.8.11 from that tree. Features wait until it's done.
+The batch, one chat per group (CLAUDE.md), each with its checks and review:
+   a. **Headphones**: a port or PICO-8 stays on a Bluetooth headset that
+      drops, silent until quit (Known bugs; "Approved next, then:
+      headphones" has the plan). Needs a Brick and a headset.
+   b. **Diatom keeps the last core's DualShock id** (diatom_env_bind
+      doesn't clear g_analog_device). Diatom 0.9.29, Pro to test.
+   c. **RomM**: a plan over 1 MB is cut, so the same downloads are missed;
+      a save from another device may never come down (no slot sent). Needs
+      a real RomM server to confirm.
+   d. **The fallback emulator** (plat_run) has no battery watch.
+   e. **Small ones**: the weak-charger update text; Wi-Fi's double udhcpc
+      or init.d start if its screen opens during boot's wifi_on; the
+      Bluetooth sink note written just after Bluetooth goes off; a
+      notice's highlight gliding once when the screen behind has as many
+      rows.
+   Bugs found in 2.8.13-test join the batch, ahead of these.
+   To confirm, not fix: the Pro's clock fix, and 2.8.12-test's battery and
+   RomM fixes, on a device and a real server.
+
+0. **Now: the maintainer tries the 2.8.13-test draft, then publishes it**
    (2026-12-11). `testing` is 14ec20d (pushed on his word, 2026-12-11; a
    fast-forward from c69d911), and release.yml built the draft (7 files;
    the update is 2.3.0+p4's whole system, its notes "ChaOS 2.8.13-test").
