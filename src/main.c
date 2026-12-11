@@ -4178,6 +4178,15 @@ static int battery_game_level(void)
 	return l;
 }
 
+/* ChaOS: why an update can't start for the battery (update_battery_ok
+ * false). Plugged in, the charger isn't charging it (update_powered: a weak
+ * source), so "Plug in" was wrong (the review, 2026-12-09). */
+static void update_battery_why(power_state pw, char *buf, size_t n)
+{
+	if (power_in(pw)) snprintf(buf, n, "Not charging: charge above %d%%", UPDATE_BATTERY_MIN_PCT);
+	else              snprintf(buf, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
+}
+
 static bool update_powered(power_state pw)
 {
 	int mv = 0;
@@ -8875,8 +8884,7 @@ static void xfer_screen_over(app *a, bool over_cable)
 					hare_update_state("refused", "it didn't match GitHub's SHA-256");
 					snprintf(wu_now, sizeof wu_now, "update didn't match");
 				} else if (!update_battery_ok(readable, update_powered(pw), pct)) {
-					snprintf(why, sizeof why, "Plug in or charge above %d%%",
-					         UPDATE_BATTERY_MIN_PCT);
+					update_battery_why(pw, why, sizeof why);
 					hare_update_state("refused", why);
 					snprintf(wu_now, sizeof wu_now, "update needs charge");
 				} else {
@@ -11605,7 +11613,7 @@ static const char *up_blocked(bool net, char *buf, size_t n)
 	if (!net) return "Needs Wi-Fi";
 	readable = plat_battery(&pct, &pw);
 	if (!update_battery_ok(readable, update_powered(pw), pct)) {
-		snprintf(buf, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
+		update_battery_why(pw, buf, n);
 		return buf;
 	}
 	up_path(path, sizeof path, g_up_rel.file);
@@ -11674,7 +11682,7 @@ static void up_handoff(app *a, const char *heading, char *note, size_t n)
 
 	readable = plat_battery(&pct, &pw);
 	if (!update_battery_ok(readable, update_powered(pw), pct)) {
-		snprintf(note, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
+		update_battery_why(pw, note, n);
 		return;
 	}
 	up_path(path, sizeof path, "request");
