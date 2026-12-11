@@ -5641,6 +5641,9 @@ static unsigned menu_accent(void) { return MENU_ACCENT; }
  * menu. A submenu shows a back chevron before its heading; a first menu does
  * not. Set around the draw by whoever draws a first menu (menu_style.root). */
 static bool g_menu_root;
+/* ChaOS: the next panel drawn starts its highlight where it is, rather than
+ * easing from the last panel's (menu_draw, notice_run) */
+static bool g_menu_snap;
 /* ChaOS: a heading with neither the status line nor the back chevron, for
  * the updater's pictures (--updater-art): drawn once, ahead of time, and shown
  * while nothing runs, so a clock would be frozen and B means nothing. */
@@ -6445,6 +6448,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		for (jj = first; jj < sel && jj < n; jj++) ty_sel += ROW_H(rows[jj]);
 		ty_sel += (int)win_off;
 
+		/* ChaOS: g_menu_snap, the next panel drawn is another menu whatever
+		 * its row count (a notice and the screen it opened over, notice_run) */
+		if (g_menu_snap) { pl_n = -1; g_menu_snap = false; }
 		if (pl_n != n) {                       /* another menu: no journey */
 			pl_y = pl_my = (float)ty_sel; pl_h = pl_mh = tgt_h;
 		} else if (pl_sel != sel) {
@@ -7797,7 +7803,9 @@ static void notice_run(app *a, const char *heading, const char *msg)
 	if (!st.fixed_w) st.fixed_w = menu_shelf_width(a);
 	if (!base->accent && !base->follow_tint) st.follow_tint = true;
 	notice_snapshot(a, &c);
+	g_menu_snap = true;   /* OK's highlight starts on OK, the screen's on its row */
 	menu_run(a, &st, notice_build, notice_key, &c);
+	g_menu_snap = true;
 	if (c.pic) SDL_DestroyTexture(c.pic);
 }
 
