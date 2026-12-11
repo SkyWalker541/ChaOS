@@ -28,9 +28,13 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
       `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
       [517, 1] now; Diatom make check passes). In 0.9.29.
-   c. **RomM**: a plan over 1 MB is cut, so the same downloads are missed;
-      a save from another device may never come down (no slot sent). Needs
-      a real RomM server to confirm.
+   c. **RomM**: the plan over 1 MB **fixed** (f2d79ff: a 16 MB buffer for
+      the plan; check-rommsync, failing before). The missing slot: **a
+      decision for the maintainer.** RomM pairs an API client's saves by
+      (rom_id, slot), and only slot-bound saves pair (its docs, 4.9);
+      ChaOS sends none, so a save from another device never pairs. The
+      fix sends a slot in the plan's request and on upload: a change to
+      how every RomM save is matched, to try on a real RomM server.
    d. **The fallback emulator's battery watch: fixed** (76e9777: plat_run
       asks the port's battery hook; at empty TERM, save, power off;
       check-portbatt fails on the code before).
