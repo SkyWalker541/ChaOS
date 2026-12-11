@@ -25,6 +25,16 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    a. **Headphones**: a port or PICO-8 stays on a Bluetooth headset that
       drops, silent until quit (Known bugs; "Approved next, then:
       headphones" has the plan). Needs a Brick and a headset.
+      **Reproduced** (the maintainer, 2026-12-11, 2.8.13-test, Pro, Gone
+      Fishing on a headset turned off mid-port): its log has the ALSA
+      helper's "snd_pcm_poll_descriptors_revents gave -19; the stream
+      started over", then OpenAL's "Invalid state detected: No such
+      device", and no sound for the rest of the port. The helper can only
+      restart the stream it was given, and a headset's stream can't
+      restart once the headset has gone. Proposed fix: ports get a ChaOS
+      ALSA device (an ALSA plugin) that plays to the headset while it is
+      there, moves to the speaker when it drops, and moves back when it
+      returns.
    b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
       `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
       [517, 1] now; Diatom make check passes). In 0.9.29.
@@ -35,6 +45,16 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       ChaOS sends none, so a save from another device never pairs. The
       fix sends a slot in the plan's request and on upload: a change to
       how every RomM save is matched, to try on a real RomM server.
+      **Checked how others do it** (2026-12-11; the maintainer has no RomM):
+      spruceOS runs Grout, RomM's own handheld client, which sends slot
+      "autosave" in the negotiate request and on upload, plus the emulator.
+      RomM's server (endpoints/sync) pairs on (rom_id, slot) only. A
+      null-slot save is archival: it always uploads and never pairs. ChaOS
+      sends none, so its saves never pair with spruce's, Argosy's or
+      decky-romm-sync's. The fix is to send "autosave" like Grout, in both
+      sync paths (negotiate, and the per-game upload with its null-slot
+      rules). It is to be tested against a real RomM server run here
+      (it needs Python 3.14, Postgres and Redis).
    d. **The fallback emulator's battery watch: fixed** (76e9777: plat_run
       asks the port's battery hook; at empty TERM, save, power off;
       check-portbatt fails on the code before).
