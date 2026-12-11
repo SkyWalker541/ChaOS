@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-10 (evening).*
+*Updated 2026-12-11.*
 
 ## On track
 
@@ -17,17 +17,14 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-0. **Next: 2.8.13-test, assembled on `wip/2.8.13-test`** (2026-12-10):
-   testing c69d911 (2.8.12-test) plus wip/brick-pro-bugs whole (a
-   fast-forward, no conflicts) and the release commit (CHAOS_VERSION, the
-   launcher built as 2.8.13-test, byte for byte GitHub's build, the README's
-   and website's 2.8.11 entries, release notes). Diatom is 677c57e (0.9.28),
-   already in dist/brick. GitHub's checks had failed on every push of
-   wip/brick-pro-bugs from b998fc7 on (the ANALOG Button's "analog:" log
-   lines in no group, check-logcat): fixed here (c8973eb). **Also in it, on the
-   maintainer's word (2026-12-10):** the shader fix below (a33ab22, 7590623). **Pushing it to `testing` (which drafts it) waits for
-   the maintainer's word**, as do chaos-diatom's main (0.9.27, a fast-forward
-   to 677c57e) and CLAUDE.md's Brick Pro wording. The maintainer's plan
+0. **Next: the maintainer tries the 2.8.13-test draft, then publishes it**
+   (2026-12-11). `testing` is 14ec20d (pushed on his word, 2026-12-11; a
+   fast-forward from c69d911), and release.yml built the draft (7 files;
+   the update is 2.3.0+p4's whole system, its notes "ChaOS 2.8.13-test").
+   chaos-diatom's `main` is 677c57e (0.9.28), on his word too. In it:
+   2.8.12-test's tree, wip/brick-pro-bugs, the ANALOG Button's log group
+   (c8973eb), the shader fix and its notices (a33ab22, 7590623). Still
+   waiting for his word: CLAUDE.md's Brick Pro wording. The maintainer's plan
    (2026-12-10): one Pre-Release (**2.8.13-test**) and one Public
    (**2.8.11**), each with the Brick Pro work, the battery fixes and the RomM
    fixes. **Brick Pro support moves to Public**: Pro-only parts stay behind
