@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-10.*
+*Updated 2026-12-10 (evening).*
 
 ## On track
 
@@ -17,28 +17,36 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-0. **The maintainer's plan for the next releases (2026-12-10):** one
-   Pre-Release (**2.8.13-test**) and one Public (**2.8.11**), each with
-   *everything*: the Brick Pro work (wip/brick-pro-bugs, Diatom
-   wip/brick-pro-sticks), the battery fixes (wip/battery-2.8.10) and the RomM
-   fixes. They **replace the 2.8.12-test and 2.8.10 drafts** (deleted then,
-   not published). **Brick Pro support moves to Public**: Pro-only parts stay
-   behind Pro Detect (the Pro's tree and kernel chosen at boot), so
-   CLAUDE.md's "Brick Pro work lives on testing only" and "Pro Detect in
-   every Pre-Release" change to say so, in all three repositories, with that
-   release. **The squelch fix is done**: Diatom 677c57e, chaos 1baa3ea (wip
-   branches), **confirmed on the Pro** with the 2.8.18-test test image (the
-   maintainer, 2026-12-10). Order: squelch fix (done) ->
-   assemble on testing (cherry-picks) -> 2.8.13-test draft -> the
-   maintainer's tests -> publish -> Public 2.8.11 from it. Each push and
-   publish on his word.
-1. **Was: 2.8.12-test and Public 2.8.10 are drafts** (pushed 2026-12-09,
-   testing c69d911, main ea99a4e), waiting for the maintainer's Brick and
-   RomM tests and his word to publish, Pre-Release first. Public keeps the
-   battery log lines this time (2.8.5 left them out). The battery work goes
-   on as the maintainer has time (the maintainer, 2026-12-09): his charge
-   and drain tests, then the corrected percentage and the charge limit,
-   Pre-Release only.
+0. **Next: 2.8.13-test, assembled on `wip/2.8.13-test`** (2026-12-10):
+   testing c69d911 (2.8.12-test) plus wip/brick-pro-bugs whole (a
+   fast-forward, no conflicts) and the release commit (CHAOS_VERSION, the
+   launcher built as 2.8.13-test, byte for byte GitHub's build, the README's
+   and website's 2.8.11 entries, release notes). Diatom is 677c57e (0.9.28),
+   already in dist/brick. GitHub's checks had failed on every push of
+   wip/brick-pro-bugs from b998fc7 on (the ANALOG Button's "analog:" log
+   lines in no group, check-logcat): fixed here (c8973eb). **Also in it, on the
+   maintainer's word (2026-12-10):** the shader fix below (a33ab22, 7590623). **Pushing it to `testing` (which drafts it) waits for
+   the maintainer's word**, as do chaos-diatom's main (0.9.27, a fast-forward
+   to 677c57e) and CLAUDE.md's Brick Pro wording. The maintainer's plan
+   (2026-12-10): one Pre-Release (**2.8.13-test**) and one Public
+   (**2.8.11**), each with the Brick Pro work, the battery fixes and the RomM
+   fixes. **Brick Pro support moves to Public**: Pro-only parts stay behind
+   Pro Detect (the Pro's tree and kernel chosen at boot), so CLAUDE.md's
+   "Brick Pro work lives on testing only" and "Pro Detect in every
+   Pre-Release" change to say so, in all three repositories, with Public
+   2.8.11. The squelch fix is **confirmed on the Pro** with the 2.8.18-test
+   test image, whose code is 2.8.13-test's but for the version. Order:
+   2.8.13-test draft -> the maintainer's tests -> publish -> Public 2.8.11
+   from it. Each push and publish on his word. A card with a test image
+   numbered above 2.8.13-test (the maintainer's Pro, 2.8.18-test) won't take
+   it as an update. Public 2.8.11 also wants the guide's Brick Pro, ANALOG
+   Button and Left Stick as D-Pad lines (docs/guide.md has none yet).
+1. **2.8.12-test and Public 2.8.10 are published** (by the maintainer,
+   2026-12-09 17:56, about 20 minutes after drafting; found 2026-12-10, this
+   file had them as drafts). So nothing is deleted. Neither was tried on a
+   Brick or a real RomM before publishing that this file records. The battery
+   work goes on as the maintainer has time: his charge and drain tests, then
+   the corrected percentage and the charge limit, Pre-Release only.
 2. **Now also: the Brick Pro's bugs, on `wip/brick-pro-bugs`** (chaos, from
    testing c69d911) and chaos-diatom `wip/brick-pro-sticks` (Diatom 0.9.28):
    the boot animation (kernel patch 0057, PLASTRON_REV p4), the lines before
@@ -51,9 +59,8 @@ new features after. Kept short and true: change it as each step is done.
    cases (below). **The Pro is tried before publishing**: a dark screen from too
    short a panel wait can't be updated away (ChaOS Installer with
    2.8.12-test's image undoes it). Every Pre-Release card, Bricks too, takes
-   it by the whole-system update (p4). For **2.8.13-test**, after 2.8.12-test
-   is published, on the maintainer's word. Still open: the clicks and pops
-   (below). **Then
+   it by the whole-system update (p4). In **2.8.13-test** (item 0). The clicks
+   and pops: fixed and confirmed (below). **Then
    the headphones bug**, in a Pre-Release of its own (the maintainer,
    2026-12-09). One chat per task. Brick Pro support is a priority.
 3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
@@ -90,10 +97,34 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **A shader that reads on but isn't drawn** (the maintainer, 2026-12-10):
+  **fixed on wip/2.8.13-test (a33ab22), for 2.8.13-test, not tried on a
+  Brick.** At Aspect or Stretch a Game Boy console's Shader read PT while
+  PT's grid draws only at Integer, so next to nothing showed. Now lcd3x is
+  drawn there and the Style row says lcd3x, PT kept for Integer; a notice
+  says so when it happens, and the grid-overlay block says why in a notice
+  too. Looked through the rest of the shaders and overlays for the same: an
+  overlay that doesn't fit, or a grid with the shader on, already reads
+  None (overlay_label); CRT, Scanlines and lcd3x draw at every mode; Diatom's
+  shaded path needs the picture wholly on the panel, which it is at all
+  three modes for every shipped console (Integer clips only a frame larger
+  than 1024x768; the largest, PlayStation's 640x512 and SNES's 512x448, fit
+  at 1x). To see on a Brick: a Game Boy game at Aspect (lcd3x's
+  grid) and at Integer (PT's).
+  Its separate review: nothing blocking; the dead Style row and the
+  untested wiring fixed. Its leftovers, fixed too on the maintainer's word
+  (7590623): a notice draws over the screen it came from, not the bare
+  shelf; power with one up in a game stops the game and the menus leave
+  after it. Its "Grayscale stays after PT" was not a bug: those are mGBA's
+  own defaults and the Game Boy shelf's DMG Green is sent again;
+  check-gamecore now guards that every PT option is put back.
+  The second separate review (of 7590623): nothing blocking; its findings
+  fixed (the notice draws the screen behind once, so the highlights don't
+  chase; the cursor stored per key; Game System 0 in the core check).
 - RomM's backups: fixed on `wip/next-2.8.10`, not released. Public 2.8.5 and
   2.8.9-test have the bug.
-- RomM, from the separate review of 19d9e36: **fixed, in the 2.8.12-test and
-  2.8.10 drafts** (not yet published, not tried on a real RomM); the release
+- RomM, from the separate review of 19d9e36: **fixed, in 2.8.12-test and
+  2.8.10** (published, not tried on a real RomM); the release
   review's last finding too (26eb44f: an old save from a deleted slot went
   over a newer slot): the older of two slots
   winning; RomM never told a save arrived; a state with a + in its name sent
@@ -289,7 +320,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 ## Released
 
-- **2.8.9-test published** (2026-12-06, by the maintainer). Public is 2.8.5.
+- **2.8.12-test and Public 2.8.10 published** (2026-12-09, by the maintainer).
+  Public is 2.8.10, Pre-Release 2.8.12-test.
+- **2.8.9-test published** (2026-12-06, by the maintainer).
 
 - **Published 2026-12-04 (the maintainer): 2.8.7-test and Public 2.8.5.**
   The site's deploy on publishing was refused: the github-pages environment
