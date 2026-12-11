@@ -430,6 +430,16 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **One repository for ChaOS, Diatom and the installer** (the maintainer,
+  2026-12-10, to discuss in its own chat, before the squelch fix or after):
+  whether folding chaos-diatom and chaos-installer into chaos would make
+  the work simpler now that ChaOS and the Pro support have a baseline.
+  Things to weigh then: Diatom's GPL source tarball and notice, its own
+  version and tag, the installer's release on a push to main (build.yml)
+  and its auto-update reading releases, the installer's lack of a
+  Pre-Release channel, CI time on every push, history kept (git subtree),
+  and links and forks pointing at the old repositories.
+
 Ideas the maintainer means to come back to: bring these up when asked
 what else could go into ChaOS. Discussed 2026-12-03 unless dated.
 
