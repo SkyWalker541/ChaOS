@@ -185,7 +185,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     PCSX's own combo also change it, unseen. PCSX's combo was already on,
     L1+R1+Select by default (its review, 2026-12-10), unchanged. Hints tell
     it from Left Stick as D-Pad. check-analog-press, check-stateplane, check-menus (64
-    states). Not yet tried.
+    states). **Works on the Pro** (2.8.17-test image, the maintainer,
+    2026-12-10: Colin McRae's d-pad steers after the press).
   - **Left Stick as D-Pad on the PlayStation: as it was, by the maintainer's
     rule** (2026-12-10): every console starts with it off, played as the
     console has it (the d-pad; the PlayStation's DualShock, sticks as
