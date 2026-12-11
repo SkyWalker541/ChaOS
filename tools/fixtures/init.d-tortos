@@ -1,4 +1,7 @@
 #!/bin/sh
+# Fixture for make check-testimage: TortOS's /etc/init.d/tortos (GPL-3.0,
+# as TortOS; ChaOS is its fork), as ChaOS 2.8.13-test's image carries it
+# (tools/chaos-image.sh's changes in), SEED_V emptied.
 # TortOS, from the card's games partition, on both devices. TortOS's own files
 # live there, so it is updated by copying files onto the card.
 #

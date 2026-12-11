@@ -206,7 +206,10 @@ to be tested.
   one another and the real draft always takes over them. Numbering test
   images past the release (2.8.14-test to 2.8.18-test while 2.8.13-test
   was made) left the maintainer's card ahead of the draft, which it then
-  refused. It is sent with the Terminal command that installs it, ready to
+  refused. A card on a test image isn't offered that version over Wi-Fi
+  once it is published (it reads as current), and seeds level with a Public
+  two below it: it goes back to releases through ChaOS Installer, with the
+  release's own image. It is sent with the Terminal command that installs it, ready to
   paste (the maintainer, 2026-12-10), for the image as named in Downloads:
   `CHAOS_IMAGE=~/Downloads/ChaOS-v<version>-image<n>-brick.img.xz "/Applications/ChaOS Installer.app/Contents/MacOS/chaos-installer"`,
   then Update in the installer.

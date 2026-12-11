@@ -60,6 +60,12 @@ ck "the real 2.8.14-test over its test image" "$(boot release)" "build 2.8.14-te
 mkinit release 2.8.13
 ck "the real one again: not copied" "$(boot release; grep -c 'copying it' "$W/kmsg" || true)" "build 2.8.14-test 
 0"
+# The same test image put back after its release: the release left the
+# old TESTIMAGE on the card (seed only adds), but the number is the
+# release's, so it is taken (the separate review, 2026-12-11)
+mkinit test 2.8.12; mkseed 2.8.14-test 2.8.12 two
+ck "the same test image put back after its release" "$(boot test)" "build 2.8.14-test two"
+ck "and not again at the next boot" "$(boot test > /dev/null; grep -c 'copying it' "$W/kmsg" || true)" "0"
 # The maintainer's case: a card left on a higher test number (2.8.18-test,
 # seeding 2.8.17) by the old way
 mkinit release 2.8.17; mkseed 2.8.18-test 2.8.17; card_from release

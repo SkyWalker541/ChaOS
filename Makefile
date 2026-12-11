@@ -854,7 +854,8 @@ check-datapart: FORCE
 # own start(), in sh and in the card's busybox ash where there is one
 check-testimage: FORCE
 	@sh tools/testimage-check.sh
-	@if command -v busybox > /dev/null; then BOOT_SH="busybox sh" sh tools/testimage-check.sh | tail -1; \
+	@if command -v busybox > /dev/null; then BOOT_SH="busybox sh" sh tools/testimage-check.sh > build-native/testimage-ash.log 2>&1 || \
+	   { cat build-native/testimage-ash.log; exit 1; }; tail -1 build-native/testimage-ash.log; \
 	 else echo "testimage-check: no busybox here, run in sh only"; fi
 
 # ChaOS: ports' sound through the Brick's own ALSA, OpenAL and SDL, under

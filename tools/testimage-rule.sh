@@ -4,7 +4,11 @@
 # onto the card whenever the card holds another build - a later test
 # image, or one over a release - whatever the numbers say. A release's
 # own rule (newer_seed: only a higher number) is unchanged, and a test
-# image seeds one below its release, so that release takes over it.
+# image seeds one below its release, so that release takes over it. The
+# card holds this build only when both its TESTIMAGE and its number are
+# this image's: a release copied over a test image leaves the old
+# TESTIMAGE behind (seed() only adds), and the same test image put back
+# after it must still be taken (the separate review, 2026-12-11).
 #
 #   tools/testimage-rule.sh INIT
 #
@@ -23,7 +27,7 @@ sed -i '/^	\[ -f "\$CARD\/ChaOS\/CHAOS" \] || return 0$/a\
 		t= ; c=\
 		read -r t < "$SEED/ChaOS/TESTIMAGE" || [ -n "$t" ]\
 		[ ! -f "$CARD/ChaOS/TESTIMAGE" ] || read -r c < "$CARD/ChaOS/TESTIMAGE" || [ -n "$c" ]\
-		[ "$t" = "$c" ] || return 0\
+		[ "$t" = "$c" ] \&\& version_of "$CARD/ChaOS/VERSION" \&\& [ "$v" = "$SEED_V" ] || return 0\
 	fi' "$INIT"
 grep -q 'ChaOS: a test image, over any other build on the card' "$INIT" ||
 	{ echo "$INIT: the test image's rule did not go in" >&2; exit 1; }
