@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -849,6 +849,13 @@ check-btloop: FORCE
 
 check-datapart: FORCE
 	@sh tools/datapart-check.sh $(CURDIR)/build-native/datapart
+
+# ChaOS: a test image's boot rule (tools/testimage-rule.sh), in the boot's
+# own start(), in sh and in the card's busybox ash where there is one
+check-testimage: FORCE
+	@sh tools/testimage-check.sh
+	@if command -v busybox > /dev/null; then BOOT_SH="busybox sh" sh tools/testimage-check.sh | tail -1; \
+	 else echo "testimage-check: no busybox here, run in sh only"; fi
 
 # ChaOS: ports' sound through the Brick's own ALSA, OpenAL and SDL, under
 # qemu-user, and what a port's default device really is (the script says why)

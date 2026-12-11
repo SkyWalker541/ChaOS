@@ -197,10 +197,18 @@ to be tested.
   launcher itself with the same sysroot and commits that) and takes
   screenshots (`shots.yml`, for the maintainer to look at on GitHub). Run locally
   only the checks for what changed; leave the full suite to GitHub.
-- **A test image for the maintainer** is sent with the Terminal command that
-  installs it, ready to paste (the maintainer, 2026-12-10), for the image as
-  named in Downloads:
-  `CHAOS_IMAGE=~/Downloads/ChaOS-v<version>-brick.img.xz "/Applications/ChaOS Installer.app/Contents/MacOS/chaos-installer"`,
+- **A test image for the maintainer never raises the version** (the
+  maintainer, 2026-12-11): `CHAOS_VERSION` stays the release it leads to,
+  and the image is built with `CHAOS_TEST_IMAGE=<n>` (1, 2, 3... per
+  release), named `ChaOS-v<version>-image<n>-brick.img.xz`. It seeds one
+  below its release and its boot takes it over any other build on the card
+  (`tools/testimage-rule.sh`, `make check-testimage`), so test images follow
+  one another and the real draft always takes over them. Numbering test
+  images past the release (2.8.14-test to 2.8.18-test while 2.8.13-test
+  was made) left the maintainer's card ahead of the draft, which it then
+  refused. It is sent with the Terminal command that installs it, ready to
+  paste (the maintainer, 2026-12-10), for the image as named in Downloads:
+  `CHAOS_IMAGE=~/Downloads/ChaOS-v<version>-image<n>-brick.img.xz "/Applications/ChaOS Installer.app/Contents/MacOS/chaos-installer"`,
   then Update in the installer.
 - A card's logs: `tools/logsummary.sh` first, the full logs only where it
   points.

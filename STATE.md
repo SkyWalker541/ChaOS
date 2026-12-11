@@ -37,6 +37,18 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       notice's highlight gliding once when the screen behind has as many
       rows.
    Bugs found in 2.8.13-test join the batch, ahead of these.
+   f. **Test images raised the version** (the maintainer, 2026-12-11,
+      "an ongoing issue"): numbered 2.8.14-test to 2.8.18-test while
+      2.8.13-test was made, they left his Pro's card ahead of the real
+      draft, which ChaOS Installer's Update then didn't take (the card
+      takes an image's files only when its number is higher). Unblocked
+      by hand: the card's ChaOS/VERSION set to 2.8.11 (2026-12-11).
+      **Fixed on `wip/bugs-2.8.14`** (tools only, no release change): a
+      test image keeps its release's version (CHAOS_TEST_IMAGE=<n>), seeds
+      one below it, and its boot takes it over any other build
+      (tools/testimage-rule.sh, check-testimage); CLAUDE.md says so. A
+      release built by the changed script has the draft's system id
+      (eef871ad09301783), so releases are as before.
    To confirm, not fix: the Pro's clock fix, and 2.8.12-test's battery and
    RomM fixes, on a device and a real server.
 
