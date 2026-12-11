@@ -17,7 +17,21 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-1. **Now: 2.8.12-test and Public 2.8.10 are drafts** (pushed 2026-12-09,
+0. **The maintainer's plan for the next releases (2026-12-10):** one
+   Pre-Release (**2.8.13-test**) and one Public (**2.8.11**), each with
+   *everything*: the Brick Pro work (wip/brick-pro-bugs, Diatom
+   wip/brick-pro-sticks), the battery fixes (wip/battery-2.8.10) and the RomM
+   fixes. They **replace the 2.8.12-test and 2.8.10 drafts** (deleted then,
+   not published). **Brick Pro support moves to Public**: Pro-only parts stay
+   behind Pro Detect (the Pro's tree and kernel chosen at boot), so
+   CLAUDE.md's "Brick Pro work lives on testing only" and "Pro Detect in
+   every Pre-Release" change to say so, in all three repositories, with that
+   release. **They wait for the squelch fix** (the Pro's speaker amp off when
+   nothing plays), built and tried on the Pro first. Order: squelch fix ->
+   assemble on testing (cherry-picks) -> 2.8.13-test draft -> the
+   maintainer's tests -> publish -> Public 2.8.11 from it. Each push and
+   publish on his word.
+1. **Was: 2.8.12-test and Public 2.8.10 are drafts** (pushed 2026-12-09,
    testing c69d911, main ea99a4e), waiting for the maintainer's Brick and
    RomM tests and his word to publish, Pre-Release first. Public keeps the
    battery log lines this time (2.8.5 left them out). The battery work goes
