@@ -25544,6 +25544,15 @@ static void launch_game(app *a)
 		                       console, active[0] ? active : NULL)) {
 			int r;
 
+			/* Coming back from a shutdown: the game loads and the menu is
+			 * already up, so nothing is handed control of a game the player
+			 * may not have meant to resume. Ordered on the same socket, so it
+			 * lands before the first frame the player could act on. ChaOS:
+			 * first after RUN, so nothing here (a first play's achievement
+			 * hash is local work on the whole ROM) lets the game run frames
+			 * before it; Diatom keeps the frame before it quiet (0.9.29). */
+			if (want_menu) plat_resident_line("PAUSE");
+
 			/* The list Diatom was just handed, for an early answer to trim. */
 			if (active[0]) {
 				g_watch_ms = plat_now_ms();
@@ -25591,11 +25600,6 @@ static void launch_game(app *a)
 					ra_fetch_begin(h, set);
 				}
 			}
-			/* Coming back from a shutdown: the game loads and the menu is
-			 * already up, so nothing is handed control of a game the player
-			 * may not have meant to resume. Ordered on the same socket, so it
-			 * lands before the first frame the player could act on. */
-			if (want_menu) plat_resident_line("PAUSE");
 			/* ChaOS: its save slots, for the state chords and the menu:
 			 * after RUN, so its few looks at the card don't hold up the
 			 * game's start, and only for a game that is running */
