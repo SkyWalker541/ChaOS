@@ -48,7 +48,10 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       one below it, and its boot takes it over any other build
       (tools/testimage-rule.sh, check-testimage); CLAUDE.md says so. A
       release built by the changed script has the draft's system id
-      (eef871ad09301783), so releases are as before.
+      (eef871ad09301783), so releases are as before. Separate review:
+      nothing blocking; fixed the same test image put back after its
+      release (not taken) and the check's ash run never failing (fa1eea1).
+      A test-image card goes back to releases through ChaOS Installer.
    To confirm, not fix: the Pro's clock fix, and 2.8.12-test's battery and
    RomM fixes, on a device and a real server.
 
