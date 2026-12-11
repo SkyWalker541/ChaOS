@@ -327,6 +327,11 @@ static void present_black(app *a)
 static void overlay_key(const app *a, int i, char *key, size_t n);
 static bool overlay_fits(const app *a, int sys, int mode, const char *file);
 static void look_load_one(app *a, int i);
+static void look_size_sync(app *a, int i);
+typedef struct menu_style menu_style;
+static bool pt_falls_back(const app *a, int sys);
+static void pt_notice(app *a, int sys, const menu_style *st, void *ctx);
+static void grid_notice(app *a, const menu_style *st, void *ctx);
 
 static bool look_load_param(const char *key, const char *value, void *ctx)
 {
@@ -376,6 +381,20 @@ static void display_load_one(app *a, int i)
 	db_get_str(db_dev(), key, name, sizeof name, DMODES[def].name);
 	for (k = 0; k < DMODE_COUNT; k++)
 		if (!strcmp(DMODES[k].name, name)) a->view[i].dmode = k;
+	look_size_sync(a, i);
+}
+
+/* ChaOS: whether the console's Display Mode draws at a whole-number scale,
+ * told to its look (look.h, any_size): PT SkyWalker541 is drawn only at
+ * Integer, and a Game Boy console at Aspect or Stretch is drawn with lcd3x
+ * (look_active_shader). Kept true wherever the mode is read or changed, and
+ * after the look is reset, so every row, the shader file Diatom is sent and
+ * the core's colours (pt_system_of) say what is drawn. Before this the
+ * Shader row read PT at Aspect and Stretch while PT drew no grid there (the
+ * maintainer, 2026-12-10). */
+static void look_size_sync(app *a, int i)
+{
+	a->view[i].look.any_size = strcmp(DMODES[a->view[i].dmode].name, "integer") != 0;
 }
 
 static void display_save(app *a, int i)
@@ -823,6 +842,8 @@ static bool overlay_none_at_all(const app *a, int sys)
 
 /* What the Shader row says under the menu when it can't be turned on */
 #define SHADER_BLOCKED_HINT "Not with a grid overlay: choose another first"
+/* ...and the Style row of a Game Boy console away from Integer */
+#define PT_AT_INTEGER_HINT "PT shows at Integer only: lcd3x here"
 
 /* The overlay as Diatom's SETBEZEL takes it: the screen's size, straight
  * alpha, as bytes B, G, R, A after an 8-byte DTOV header. Written to /tmp,
@@ -911,7 +932,8 @@ static int pt_system_of(const app *a, int sys)
 	const look_settings *l = &a->view[sys].look;
 	look_console c = look_console_of(a->sys.systems[sys].tag);
 
-	if (c == LOOK_NONE || look_shader_of(c) != LS_PT || !l->on || (int)(l->v[LP_PT_STYLE] + 0.5f) != 0)
+	/* PT as drawn: not lcd3x, chosen or at Aspect or Stretch (look_size_sync) */
+	if (c == LOOK_NONE || look_shader_of(c) != LS_PT || !l->on || look_active_shader(c, l) != LS_PT)
 		return -1;
 	return (int)(l->v[LP_GAME_SYSTEM] + 0.5f);
 }
@@ -7363,7 +7385,7 @@ typedef int (*menu_build_fn)(void *ctx, menu_row *rows, int max,
 /* How the panel is drawn, as opposed to what is in it. Everything here needs
  * the renderer or the app, which is exactly why it is not in the build
  * function. */
-typedef struct {
+typedef struct menu_style {
 	/* 0: measure these rows. The system menu passes menu_shelf_width, a width
 	 * measured once across every system and every display mode, because a
 	 * panel that resizes while you cycle a value on it reads as a glitch. */
@@ -7593,6 +7615,94 @@ static menu_exit menu_run(app *a, const menu_style *st,
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	return how;
+}
+
+/* ChaOS: a notice over the screen it is opened from: a few lines and OK, as
+ * a popup (no clock, no back chevron), over that screen's own backdrop and
+ * with its own power rule - in a game, the paused game. Used where a choice
+ * meets one it can't go with and ChaOS falls back, so the player is told
+ * what happened and why, at once, rather than finding a row that reads one
+ * thing while another is drawn (the maintainer, 2026-12-10). `msg`: lines
+ * split by "\n", each short enough for the panel. */
+typedef struct {
+	const char       *heading;
+	const char       *lines[6];
+	char              buf[320];
+	int               n;
+	const menu_style *base;
+	void             *base_ctx;
+} notice_ctx;
+
+enum { NOTICE_OK };
+
+static int notice_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	notice_ctx *c = ctx;
+	int n = 0, i;
+
+	*heading = c->heading;
+	for (i = 0; i < c->n && n < max - 1; i++) rows[n++] = (menu_row){ c->lines[i], NULL, false };
+	rows[n++] = (menu_row){ "OK", NULL, true, .id = MENU_ID(NOTICE_OK) };
+	return n;
+}
+
+static menu_result notice_key(app *a, void *ctx, in_button key, int sel)
+{
+	(void)a; (void)ctx; (void)sel;
+	return key == IN_ACCEPT && menu_id() == NOTICE_OK ? MENU_DONE : MENU_STAY;
+}
+
+static void notice_backdrop(app *a, void *ctx)
+{
+	notice_ctx *c = ctx;
+
+	c->base->backdrop(a, c->base_ctx);
+}
+
+static menu_result notice_power(app *a, void *ctx)
+{
+	notice_ctx *c = ctx;
+
+	return c->base->on_power(a, c->base_ctx);
+}
+
+/* The heading, and `msg` a line to a row (a row doesn't wrap) */
+static void notice_fill(notice_ctx *c, const char *heading, const char *msg)
+{
+	char *p;
+
+	c->heading = heading;
+	snprintf(c->buf, sizeof c->buf, "%s", msg);
+	for (p = c->buf; *p && c->n < 6; ) {
+		c->lines[c->n++] = p;
+		p += strcspn(p, "\n");
+		if (*p) *p++ = '\0';
+	}
+}
+
+static void notice_run(app *a, const menu_style *base, void *base_ctx,
+                       const char *heading, const char *msg)
+{
+	static const menu_style shelf = { 0 };
+	notice_ctx c;
+	menu_style st;
+
+	memset(&c, 0, sizeof c);
+	if (!base) base = &shelf;
+	c.base = base;
+	c.base_ctx = base_ctx;
+	notice_fill(&c, heading, msg);
+	st = *base;
+	st.backdrop  = base->backdrop ? notice_backdrop : NULL;
+	st.on_power  = base->on_power ? notice_power : NULL;
+	st.root      = false;
+	st.status    = false;       /* a popup: no clock or battery */
+	st.peek      = false;
+	st.on_step   = NULL;
+	st.start_sel = c.n;         /* on OK */
+	if (!st.fixed_w) st.fixed_w = menu_shelf_width(a);
+	if (!base->accent && !base->follow_tint) st.follow_tint = true;
+	menu_run(a, &st, notice_build, notice_key, &c);
 }
 
 static void wifi_backdrop(void *ctx)
@@ -12935,6 +13045,8 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 			/* ChaOS: not with a grid overlay in use; the row's hint says so */
 			if (key == IN_ACCEPT && !overlay_blocks_shader(a, a->sys_cursor))
 				shader_screen(a, a->sys_cursor, NULL);
+			else if (key == IN_ACCEPT)
+				grid_notice(a, NULL, NULL);
 			return MENU_STAY;
 		}
 		if (sel == SM_OVERLAY) {
@@ -12944,9 +13056,14 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		if (sel == SM_DISPLAY) {
 			sysview *v = &a->view[a->sys_cursor];
 			if (d || key == IN_ACCEPT) {
+				bool was_lcd = pt_falls_back(a, a->sys_cursor);
+
 				v->dmode = (v->dmode + (d ? d : 1) + DMODE_COUNT) % DMODE_COUNT;
+				look_size_sync(a, a->sys_cursor);
 				display_save(a, a->sys_cursor);
 				overlay_reload(a, a->sys_cursor);   /* that mode's */
+				if (pt_falls_back(a, a->sys_cursor) && !was_lcd)
+					pt_notice(a, a->sys_cursor, NULL, NULL);
 			}
 			return MENU_STAY;
 		}
@@ -16671,13 +16788,77 @@ static void gm_apply_shader(gm_ctx *c)
  * over, as the shader's cost moves with the size. */
 static void gm_apply_overlay(gm_ctx *c);
 
+/* ChaOS: PT chosen for a Game Boy console, but its Display Mode isn't
+ * Integer, so lcd3x is drawn (look_size_sync) */
+static bool pt_falls_back(const app *a, int sys)
+{
+	const look_settings *l = &a->view[sys].look;
+	look_console lc = look_console_of(a->sys.systems[sys].tag);
+
+	return lc != LOOK_NONE && look_shader_of(lc) == LS_PT && l->on && l->any_size &&
+	       (int)(l->v[LP_PT_STYLE] + 0.5f) == 0;
+}
+
+/* ChaOS: the notices for the two pairs that can't go together (the
+ * maintainer, 2026-12-10: "obvious and easy to understand") */
+static void pt_notice_text(const app *a, int sys, char *msg, size_t n)
+{
+	snprintf(msg, n,
+	         "PT draws only at Integer scale.\n"
+	         "At %s, the shader is lcd3x.\n"
+	         "Your PT settings are kept, and PT\n"
+	         "comes back at Integer.",
+	         DMODES[a->view[sys].dmode].label);
+}
+#define PT_NOTICE_HEAD   "Shader: lcd3x Here"
+#define GRID_NOTICE_HEAD "Shader Not Available"
+#define GRID_NOTICE_TEXT "A grid overlay is in use, and every\n" \
+                         "shader draws a pattern of its own.\n"  \
+                         "Choose a frame or None in Overlay\n"   \
+                         "to turn the shader on."
+
+static void pt_notice(app *a, int sys, const menu_style *st, void *ctx)
+{
+	char msg[256];
+
+	pt_notice_text(a, sys, msg, sizeof msg);
+	notice_run(a, st, ctx, PT_NOTICE_HEAD, msg);
+}
+
+static void grid_notice(app *a, const menu_style *st, void *ctx)
+{
+	notice_run(a, st, ctx, GRID_NOTICE_HEAD, GRID_NOTICE_TEXT);
+}
+
+/* For a shot: one frame of a notice over the shelf, as notice_run draws it */
+static void notice_shot(app *a, int sys, bool grid)
+{
+	notice_ctx c;
+	menu_row rows[8];
+	const char *heading;
+	char msg[256];
+	int n;
+
+	memset(&c, 0, sizeof c);
+	if (grid) snprintf(msg, sizeof msg, "%s", GRID_NOTICE_TEXT);
+	else      pt_notice_text(a, sys, msg, sizeof msg);
+	notice_fill(&c, grid ? GRID_NOTICE_HEAD : PT_NOTICE_HEAD, msg);
+	n = notice_build(&c, rows, 8, &heading);
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+	SDL_RenderFillRect(a->r, NULL);
+	menu_draw(a, heading, rows, n, n - 1, menu_shelf_width(a), a->tint);
+}
+
 static void gm_cycle_display(gm_ctx *c, int d)
 {
 	app *a = c->a;
 	int o = gm_owner(a);
 	sysview *v = &a->view[o];
+	bool was_lcd = pt_falls_back(a, o);
 
 	v->dmode = (v->dmode + d + DMODE_COUNT) % DMODE_COUNT;
+	look_size_sync(a, o);
 	display_save(a, o);
 	overlay_reload(a, o);                  /* that mode's overlay, if any */
 	plat_resident_line("SETDISPLAY\tmode=%s", DMODES[v->dmode].name);
@@ -16685,6 +16866,7 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	gm_apply_overlay(c);
 	if (look_console_of(a->sys.systems[o].tag) != LOOK_NONE && v->look.on) gm_apply_shader(c);
 	else gm_load_bg(c);
+	if (pt_falls_back(a, o) && !was_lcd) pt_notice(a, o, &c->st, c);
 }
 
 /* And the overlay: to Diatom for when the game goes on, and to the backdrop. */
@@ -17405,6 +17587,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	case GM_SHADER:
 		/* ChaOS: not with a grid overlay in use; the row's hint says so */
 		if (!overlay_blocks_shader(a, gm_owner(a))) shader_screen(a, gm_owner(a), c);
+		else grid_notice(a, &c->st, c);
 		break;
 	case GM_BUTTONS: {
 		sysview *sv = &a->view[a->sys_cursor];
@@ -17485,8 +17668,8 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 	int n = 0, g;
 
 	(void)max;
-	/* PT's Pixel Effect only at Integer, where it is drawn */
-	ls->any_size = c->a->view[c->sys].dmode != 0;
+	/* PT only at Integer, where it is drawn (look_size_sync) */
+	look_size_sync(c->a, c->sys);
 	/* a Game Boy console drawn with lcd3x has lcd3x's page */
 	sh = look_active_shader(lc, ls);
 	*heading = c->heading;
@@ -17500,7 +17683,16 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		if (ls->on) {
 			/* A CRT console chooses between two, and so does a Game Boy
 			 * console; the others have one. */
-			if (own == LS_CRT || own == LS_PT) {
+			if (own == LS_PT && ls->any_size) {
+				/* PT is drawn only at Integer: here lcd3x is, and the
+				 * row says so rather than offering PT (look_size_sync).
+				 * The choice is kept, and PT comes back at Integer.
+				 * Live, so A on it can say why (pt_notice); it
+				 * neither cycles nor toggles. */
+				c->ids[n] = SH_NAME;
+				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true,
+				                        .hint = PT_AT_INTEGER_HINT };
+			} else if (own == LS_CRT || own == LS_PT) {
 				c->ids[n] = SH_NONE + 1 + (int)(own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE);
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true, .cycles = true,
 				                        .hint = look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
@@ -17647,6 +17839,10 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 	if (id == SH_SWITCH && (d || key == IN_ACCEPT)) {
 		ls->on = !ls->on;
 		shader_changed(c);
+		if (c->refused) grid_notice(a, &c->st, c);
+		else if (pt_falls_back(a, c->sys)) pt_notice(a, c->sys, &c->st, c);
+	} else if (id == SH_NAME && key == IN_ACCEPT && pt_falls_back(a, c->sys)) {
+		pt_notice(a, c->sys, &c->st, c);
 	} else if (id == SH_SYSTEM && (d || key == IN_ACCEPT)) {
 		if (look_step(ls, LP_GAME_SYSTEM, d ? d : 1, 1)) shader_changed(c);
 	} else if (id >= SH_GROUP && id < SH_GROUP + LG_COUNT && key == IN_ACCEPT) {
@@ -17655,6 +17851,7 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 		c->group = -1;
 	} else if (id == SH_RESET && key == IN_ACCEPT) {
 		look_recommended(look_console_of(a->sys.systems[c->sys].tag), ls);
+		look_size_sync(a, c->sys);   /* the recommendation knows no mode */
 		shader_changed(c);
 	} else if (id > SH_NONE && (d || key == IN_ACCEPT)) {
 		look_param p = (look_param)(id - SH_NONE - 1);
@@ -19514,6 +19711,7 @@ static const char *const STK_SAY[] = {
 
 static int g_sticks_shot = -1;   /* --sticks STEP: one frame of a step */
 static bool shot_gmstick;         /* --gmstick: the in-game menu with the Brick Pro's row */
+static const char *shot_shnotice;  /* --shader-notice pt|grid: the shader's notices (pt_notice, grid_notice) */
 
 static void stk_draw(app *a, int step, const plat_stick_cal *cal, const int raw[4], float hold)
 {
@@ -28010,6 +28208,75 @@ static int display_check(app *a)
 			display_load_one(a, i);
 		}
 	}
+	/* ChaOS: PT only at Integer (look_size_sync), as the launcher wires it,
+	 * not only as look.c decides it: each Game Boy console read at each
+	 * mode tells its look, so the Style row, the file Diatom is sent and
+	 * mGBA's colours say lcd3x away from Integer and PT at it. A sync left
+	 * out of display_load_one failed only here (the separate review,
+	 * 2026-12-10). */
+	for (i = 0; i < a->sys.count; i++) {
+		const char *tag = a->sys.systems[i].tag;
+		look_console lc = look_console_of(tag);
+
+		if (lc == LOOK_NONE || look_shader_of(lc) != LS_PT) continue;
+		snprintf(key, sizeof key, "chaos.display.%s", tag);
+		for (int m = 0; m < DMODE_COUNT; m++) {
+			bool integer = !strcmp(DMODES[m].name, "integer"), sty = false;
+			const char *cfg, *dtov;
+			int dx, dy, n, r, style_id = -1;
+			bool over, style_live = false;
+			menu_row rows[MENU_RUN_ROWS];
+			const char *heading;
+			shader_ctx *c;
+			FILE *f;
+
+			db_set_str(db_dev(), key, DMODES[m].name);
+			a->view[i].look.on = true;
+			a->view[i].look.v[LP_PT_STYLE] = 0;      /* PT chosen */
+			display_load_one(a, i);
+			if (a->view[i].look.any_size != !integer) {
+				printf("FAIL %s at %s: any_size %d\n", tag, DMODES[m].name, a->view[i].look.any_size);
+				bad++;
+			}
+			if ((pt_system_of(a, i) >= 0) != integer || pt_falls_back(a, i) == integer) {
+				printf("FAIL %s at %s: mGBA's colours or the notice not as drawn\n", tag, DMODES[m].name);
+				bad++;
+			}
+			look_files(a, i, &cfg, &dtov, &dx, &dy, &over);
+			if (cfg[0] && (f = fopen(cfg, "r"))) {
+				char line[128];
+				while (fgets(line, sizeof line, f))
+					if (!strcmp(line, integer ? "style = pt\n" : "style = lcd3x\n")) sty = true;
+				fclose(f);
+			}
+			if (!sty) {
+				printf("FAIL %s at %s: Diatom isn't sent %s\n", tag, DMODES[m].name, integer ? "PT" : "lcd3x");
+				bad++;
+			}
+			if ((c = calloc(1, sizeof *c))) {
+				c->a = a; c->sys = i; c->group = -1;
+				n = shader_build(c, rows, MENU_RUN_ROWS, &heading);
+				for (r = 0; r < n; r++)
+					if (rows[r].label && !strcmp(rows[r].label, "Style")) {
+						style_id = c->ids[r];
+						style_live = rows[r].live;
+						if (strcmp(rows[r].value, integer ? "PT SkyWalker541" : "lcd3x")) {
+							printf("FAIL %s at %s: Style reads %s\n", tag, DMODES[m].name, rows[r].value);
+							bad++;
+						}
+					}
+				if (!style_live || style_id != (integer ? SH_NONE + 1 + (int)LP_PT_STYLE : SH_NAME)) {
+					printf("FAIL %s at %s: the Style row's id %d, live %d\n", tag, DMODES[m].name,
+					       style_id, style_live);
+					bad++;
+				}
+				free(c);
+			}
+		}
+		db_del(db_dev(), key);
+		look_load_one(a, i);
+	}
+
 	if (seen != (int)(sizeof expect / sizeof *expect)) {
 		printf("FAIL %d of %d consoles found\n", seen, (int)(sizeof expect / sizeof *expect));
 		bad++;
@@ -28650,6 +28917,7 @@ static void take_shot(app *a)
 		if (sf) SDL_FreeSurface(sf);
 	}
 	if (shot_shader > -2) shader_shot(a, shot_shader, shot_shader_sel);
+	if (shot_shnotice) notice_shot(a, a->sys_cursor, !strcmp(shot_shnotice, "grid"));
 	if (shot_ss) ss_shot(a);
 	if (shot_shots) {
 		static char names[SHOTS_MAX][SHOTS_NAME];
@@ -28935,6 +29203,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--gmundo")) shot_gmundo = 1;
 		else if (!strcmp(argv[i], "--notice-pic") && i + 1 < argc) shot_notice_pic = argv[++i];
 		else if (!strcmp(argv[i], "--gmstick")) shot_gmstick = true;
+		else if (!strcmp(argv[i], "--shader-notice") && i + 1 < argc) shot_shnotice = argv[++i];
 		/* ChaOS: --gmdisc N, the in-game menu of a game on N discs, the first in */
 		else if (!strcmp(argv[i], "--gmdisc") && i + 1 < argc) { g_disc_n = atoi(argv[++i]); g_disc_i = 0; }
 		else if (!strcmp(argv[i], "--discpage") && i + 1 < argc) {

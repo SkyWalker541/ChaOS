@@ -106,7 +106,10 @@ typedef struct {
 	/* Not kept: whether the console's Display Mode may draw at a size that
 	 * is no whole-number scale (Aspect, Stretch). PT's Pixel Effect follows
 	 * the game's pixels, which are then not all one size, so ChaOS-diatom
-	 * draws it only at Integer, and its rows are not shown otherwise. */
+	 * draws it only at Integer. So PT itself is used only at Integer: at
+	 * Aspect or Stretch a PT console is drawn with lcd3x, and says so
+	 * (look_active_shader), its choice of PT kept for Integer. The launcher
+	 * keeps this true (main.c, look_size_sync). */
 	bool  any_size;
 } look_settings;
 

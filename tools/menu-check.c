@@ -1800,6 +1800,47 @@ static void look_rows(void)
 		ok = sty && !pt;
 	}
 	ck(ok && n == 2, "Diatom gets style = lcd3x and lcd3x's two, none of PT's");
+
+	/* The bug (the maintainer, 2026-12-10): at Aspect or Stretch the Style
+	 * read PT and Diatom was sent PT, which draws its grid only at a
+	 * whole-number scale, so the shader read on and showed next to nothing.
+	 * Now lcd3x is drawn there and named, and PT comes back at Integer. */
+	printf("PT only at Integer: lcd3x at Aspect and Stretch:\n");
+	{
+		static const look_console GBS[] = { LOOK_GB, LOOK_GBC, LOOK_GBA };
+		int g;
+
+		for (g = 0, ok = true; g < 3; g++) {
+			bool sty = false, pt = false;
+
+			look_recommended(GBS[g], &st);
+			if (look_active_shader(GBS[g], &st) != LS_PT) ok = false;      /* Integer: PT */
+			st.any_size = true;
+			if (look_active_shader(GBS[g], &st) != LS_LCD ||
+			    strcmp(look_style_name(GBS[g], &st), "lcd3x")) ok = false;
+			if (look_write_cfg("/tmp/menu-check-look.cfg", GBS[g], &st) &&
+			    (f = fopen("/tmp/menu-check-look.cfg", "r"))) {
+				char line[128];
+				while (fgets(line, sizeof line, f)) {
+					if (!strcmp(line, "style = lcd3x\n")) sty = true;
+					if (!strncmp(line, "PT_", 3)) pt = true;
+				}
+				fclose(f);
+			}
+			if (!sty || pt) ok = false;
+			if ((int)(st.v[LP_PT_STYLE] + 0.5f) != 0) ok = false;           /* PT still chosen */
+			st.any_size = false;
+			if (look_active_shader(GBS[g], &st) != LS_PT ||
+			    strcmp(look_style_name(GBS[g], &st), "PT SkyWalker541")) ok = false;
+		}
+		ck(ok, "Game Boy, Color and Advance: lcd3x drawn and named away from Integer, PT kept for it");
+		look_recommended(LOOK_MD, &st);
+		st.any_size = true;
+		ck(look_active_shader(LOOK_MD, &st) == LS_CRT, "a CRT console is drawn as chosen at any size");
+		look_recommended(LOOK_NGP, &st);
+		st.any_size = true;
+		ck(look_active_shader(LOOK_NGP, &st) == LS_LCD, "and an lcd3x console too");
+	}
 	look_overlay_label("/mnt/SDCARD/Overlays/Game Boy/Clean Frame.png", name, sizeof name);
 	ck(!strcmp(name, "Clean Frame"), "an overlay is called by its file's name");
 }
