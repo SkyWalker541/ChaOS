@@ -47,7 +47,7 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    0. **The squelch while a game is paused, Brick Pro: fixed in Diatom
       0.9.29** (chaos-diatom `wip/pause-audio` 3d7b90a; check-audioidle,
       failing on the code before; on the maintainer's card beside 0.9.28
-      as ChaOS/diatom-0.9.29, his to swap in; not yet in chaos's
+      swapped in as ChaOS/diatom at his word (0.9.28 kept as diatom-0.9.28); not yet in chaos's
       dist/brick). He confirmed it in the pause menu mid-play too. Was:
       (the maintainer,
       2026-12-11, 2.8.13-test, "all working" otherwise): heard seconds
