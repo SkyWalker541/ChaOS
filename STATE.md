@@ -26,10 +26,9 @@ new features after. Kept short and true: change it as each step is done.
    behind Pro Detect (the Pro's tree and kernel chosen at boot), so
    CLAUDE.md's "Brick Pro work lives on testing only" and "Pro Detect in
    every Pre-Release" change to say so, in all three repositories, with that
-   release. **They wait for the squelch fix**: written (Diatom 677c57e,
-   chaos 1baa3ea, both pushed to their wip branches), in the **2.8.18-test test
-   image** (not committed) given to the maintainer 2026-12-10; to be heard on
-   the Pro first. Order: squelch fix ->
+   release. **The squelch fix is done**: Diatom 677c57e, chaos 1baa3ea (wip
+   branches), **confirmed on the Pro** with the 2.8.18-test test image (the
+   maintainer, 2026-12-10). Order: squelch fix (done) ->
    assemble on testing (cherry-picks) -> 2.8.13-test draft -> the
    maintainer's tests -> publish -> Public 2.8.11 from it. Each push and
    publish on his word.
@@ -130,8 +129,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     toward right and down; the defaults had them rising (launcher 900, Diatom
     1700 each way). Now falling, 650 each way, in both (portsticks.h; Diatom
     0.9.28's port_sticks.h), from the maintainer's calibration.
-  - **Clicks and pops on the home screen after boot, nothing playing: cause
-    found, fixed, not yet heard on the Pro** (2026-12-10; 2.8.18-test image).
+  - **Clicks and pops on the home screen after boot, nothing playing: fixed,
+    confirmed on the Pro** (2.8.18-test image, the maintainer, 2026-12-10:
+    "That fixed it"). Clicks at a game's start and end and at Muse play and
+    pause not yet reported either way.
     Diatom opened the codec at PREMAP and never let it go; SDL plays silence
     into an empty queue, so the codec's output stages and the speaker amp
     (PH6, which plastron's 0032 already gates on the speaker path's power)
