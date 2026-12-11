@@ -131,8 +131,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     0.9.28's port_sticks.h), from the maintainer's calibration.
   - **Clicks and pops on the home screen after boot, nothing playing: fixed,
     confirmed on the Pro** (2.8.18-test image, the maintainer, 2026-12-10:
-    "That fixed it"). Clicks at a game's start and end and at Muse play and
-    pause not yet reported either way.
+    "That fixed it"); no clicks or pops at a game's start and end or at Muse
+    play and pause (the maintainer, same evening).
     Diatom opened the codec at PREMAP and never let it go; SDL plays silence
     into an empty queue, so the codec's output stages and the speaker amp
     (PH6, which plastron's 0032 already gates on the speaker path's power)
