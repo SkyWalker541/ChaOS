@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-09.*
+*Updated 2026-12-10.*
 
 ## On track
 
@@ -26,8 +26,10 @@ new features after. Kept short and true: change it as each step is done.
    behind Pro Detect (the Pro's tree and kernel chosen at boot), so
    CLAUDE.md's "Brick Pro work lives on testing only" and "Pro Detect in
    every Pre-Release" change to say so, in all three repositories, with that
-   release. **They wait for the squelch fix** (the Pro's speaker amp off when
-   nothing plays), built and tried on the Pro first. Order: squelch fix ->
+   release. **They wait for the squelch fix**: written (Diatom 677c57e,
+   chaos 1baa3ea, both pushed to their wip branches), in the **2.8.18-test test
+   image** (not committed) given to the maintainer 2026-12-10; to be heard on
+   the Pro first. Order: squelch fix ->
    assemble on testing (cherry-picks) -> 2.8.13-test draft -> the
    maintainer's tests -> publish -> Public 2.8.11 from it. Each push and
    publish on his word.
@@ -128,8 +130,22 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     toward right and down; the defaults had them rising (launcher 900, Diatom
     1700 each way). Now falling, 650 each way, in both (portsticks.h; Diatom
     0.9.28's port_sticks.h), from the maintainer's calibration.
-  - **Clicks and pops on the home screen after boot, nothing playing** (the
-    maintainer, 2026-12-09): faint, like a squelch, **with Wi-Fi and Bluetooth
+  - **Clicks and pops on the home screen after boot, nothing playing: cause
+    found, fixed, not yet heard on the Pro** (2026-12-10; 2.8.18-test image).
+    Diatom opened the codec at PREMAP and never let it go; SDL plays silence
+    into an empty queue, so the codec's output stages and the speaker amp
+    (PH6, which plastron's 0032 already gates on the speaker path's power)
+    stayed powered from boot to power-off and carried the board's noise, in
+    headphones too. TrimUI's own Pro tree (firmware 1.1.1, unpacked) has the
+    same amp pin and codec setup as ChaOS's. Now (Diatom 677c57e, chaos
+    1baa3ea, diatom_port_audio_idle): on a Brick Pro (its tree's model), the
+    default device is let go between games and opened by each game; a
+    headset stays open; the plain Brick is as before. To hear on the Pro: the
+    shelves after boot and at a power-button press, speaker and headphones;
+    a game's start and end, and Muse play and pause, for clicks (the
+    headphone stage has no amp gate); game start perhaps ~0.1 s slower. A
+    card whose boot loader predates Pro Detect boots brick.dtb and keeps the
+    old behaviour. Before (2026-12-09): faint, like a squelch, **with Wi-Fi and Bluetooth
     off too** (his test, same day), so not the radios. Still there with the
     second image: squelchy static from the speakers, mostly continuous, then
     it stops; straight after boot, and perhaps elsewhere (2026-12-10). It
@@ -434,6 +450,13 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   2026-12-10, to discuss in its own chat, before the squelch fix or after):
   whether folding chaos-diatom and chaos-installer into chaos would make
   the work simpler now that ChaOS and the Pro support have a baseline.
+  **Discussed 2026-12-10, nothing decided:** the session's view, Diatom in
+  (git subtree into diatom/, its MPL-2.0 LICENSE and notice kept, tags
+  prefixed, its checks on diatom/ changes; one commit for a protocol change),
+  the installer out (installer releases in chaos would become GitHub's
+  "latest" and installers in the field read ChaOS's latest with no filter;
+  field installers also read ChaOS-Installer's own latest). After Public
+  2.8.11, in a chat of its own. To ask: how often upstream Diatom is taken.
   Things to weigh then: Diatom's GPL source tarball and notice, its own
   version and tag, the installer's release on a push to main (build.yml)
   and its auto-update reading releases, the installer's lack of a
