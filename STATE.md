@@ -34,12 +34,11 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    d. **The fallback emulator's battery watch: fixed** (76e9777: plat_run
       asks the port's battery hook; at empty TERM, save, power off;
       check-portbatt fails on the code before).
-   e. **Small ones**: the weak-charger update text (**fixed**, 323f80f:
-      "Not charging: charge above 10%" when plugged in); Wi-Fi's double udhcpc
-      or init.d start if its screen opens during boot's wifi_on; the
-      Bluetooth sink note written just after Bluetooth goes off; a
-      notice's highlight gliding once when the screen behind has as many
-      rows.
+   e. **Small ones: all fixed** on `wip/bugs-2.8.14`: the weak-charger
+      text (323f80f); Wi-Fi's boot start and the screen's take turns
+      under two shared locks (126b82d, check-wifilock b62f162); the
+      Bluetooth sink withdrawn when Bluetooth goes off mid-pass (7f4f6d4,
+      check-btloop); a notice's highlight starts on OK (3423c2d, visual).
    Bugs found in 2.8.13-test join the batch, ahead of these:
    0. **The squelch while a game is paused, Brick Pro: fixed in Diatom
       0.9.29** (chaos-diatom `wip/pause-audio` 3d7b90a; check-audioidle,
