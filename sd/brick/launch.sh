@@ -88,8 +88,21 @@ BOOT_ENV=$USERDATA_PATH/boot.env
 # starting a second. /etc/init.d/wpa_supplicant stops it with the radio.
 WPA_SOCK=/var/run/wpa_supplicant
 DHCP_PID=/var/run/udhcpc.wlan0.pid
+# ChaOS: the radio's start and the DHCP client's, each under a lock the
+# launcher takes too (src/wifi.c, WIFI_UP_LOCK and DHCP_LOCK): opening the
+# Wi-Fi screen during this could start the supplicant twice, or a second
+# udhcpc (the audit, 2026-12-10). The launcher only tries DHCP_LOCK: held
+# here, a client is being started, and it leaves it be.
+WIFI_UP_LOCK=/tmp/chaos-wifi-up.lock
+DHCP_LOCK=/tmp/chaos-dhcp.lock
 wifi_on() {
-	/etc/init.d/wpa_supplicant start > /dev/null 2>&1 || {
+	(
+		flock 9
+		# Up already (the launcher started it while this waited): as is
+		wpa_cli -p $WPA_SOCK -i wlan0 ping 2> /dev/null | grep -q PONG && exit 0
+		# 9>&-: the daemons it starts must not keep the lock
+		/etc/init.d/wpa_supplicant start > /dev/null 2>&1 9>&-
+	) 9> $WIFI_UP_LOCK || {
 		echo "wifi: the radio did not come up" >> "$LOG"
 		return 1
 	}
@@ -97,9 +110,12 @@ wifi_on() {
 	while [ $i -lt 25 ]; do
 		if wpa_cli -p $WPA_SOCK -i wlan0 status 2> /dev/null |
 		   grep -q '^wpa_state=COMPLETED'; then
-			p=$(cat $DHCP_PID 2> /dev/null)
-			[ -n "$p" ] && [ -d "/proc/$p" ] && return 0
-			udhcpc -i wlan0 -S -t 5 -T 7 -b -p $DHCP_PID > /dev/null 2>&1
+			(
+				flock 9
+				p=$(cat $DHCP_PID 2> /dev/null)
+				[ -n "$p" ] && [ -d "/proc/$p" ] && exit 0
+				udhcpc -i wlan0 -S -t 5 -T 7 -b -p $DHCP_PID > /dev/null 2>&1 9>&-
+			) 9> $DHCP_LOCK
 			return 0
 		fi
 		sleep 1

@@ -58,6 +58,7 @@ int wifi_scan_settle(wifi_settle *s, int networks)
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -168,19 +169,43 @@ static bool kv(const char *text, const char *key, char *out, int cap)
 	return false;
 }
 
+/* ChaOS: the locks the boot's wifi_on takes too (sd/brick/launch.sh): the
+ * radio's start, waited for (it takes seconds, and this waits for the radio
+ * anyway), and the DHCP client's, only tried (the boot holds it while its
+ * udhcpc asks for a lease, up to 35 s: it is starting one). The screen
+ * opened during the boot's start could start the supplicant twice, or a
+ * second udhcpc (the audit, 2026-12-10). */
+#define WIFI_UP_LOCK "/tmp/chaos-wifi-up.lock"
+#define DHCP_LOCK    "/tmp/chaos-dhcp.lock"
+
+static int lock_take(const char *path, bool wait)
+{
+	int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+
+	if (fd < 0) return -1;
+	if (flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) != 0) { close(fd); return -1; }
+	return fd;
+}
+
+static void lock_give(int fd) { if (fd >= 0) close(fd); }
+
 bool wifi_up(void)
 {
 	char out[128];
-	int i;
+	int i, lk;
 
 	if (wpa(out, sizeof out, "ping", NULL, NULL, NULL) == 0 &&
 	    strstr(out, "PONG")) return true;
 
-	{
+	/* Under the lock, and asked again there: the boot's wifi_on may have
+	 * started it while this waited */
+	lk = lock_take(WIFI_UP_LOCK, true);
+	if (!(wpa(out, sizeof out, "ping", NULL, NULL, NULL) == 0 && strstr(out, "PONG"))) {
 		char *argv[] = { (char *)"/etc/init.d/wpa_supplicant",
 		                 (char *)"start", NULL };
 		run(argv, NULL, 0);
 	}
+	lock_give(lk);
 	/* The stock start_service retries `ifconfig wlan0 up` five times with
 	 * usleep 500000 between, so the socket is not there the instant this
 	 * returns. Wait for the socket rather than for a guessed duration. */
@@ -490,6 +515,7 @@ static pid_t dhcp_running(void)
 static void dhcp_start(void)
 {
 	pid_t pid;
+	int lk;
 
 	/* No -q: the client stays, and renews the lease before it runs out. With
 	 * -q it took one address and left, so a session longer than the router's
@@ -499,9 +525,13 @@ static void dhcp_start(void)
 	 * /etc/init.d/wpa_supplicant stops it with the radio. */
 	pid = dhcp_running();
 	if (pid) { kill(pid, SIGUSR1); return; }
+	/* Held: the boot's wifi_on is starting one (its lock, above) */
+	lk = lock_take(DHCP_LOCK, false);
+	if (lk < 0) return;
+	if (dhcp_running()) { lock_give(lk); return; }
 
 	pid = fork();
-	if (pid < 0) return;
+	if (pid < 0) { lock_give(lk); return; }
 	if (pid == 0) {
 		if (fork() == 0) {
 			char *argv[] = { (char *)"/sbin/udhcpc", (char *)"-i", (char *)WLAN,
@@ -517,6 +547,14 @@ static void dhcp_start(void)
 		_exit(0);
 	}
 	waitpid(pid, NULL, 0);          /* the middle one, which exits at once */
+	/* Held until udhcpc has written its pid file (at its start), so the
+	 * boot's wifi_on, under the same lock, finds it running: at most 1 s */
+	{
+		int i;
+
+		for (i = 0; i < 20 && !dhcp_running(); i++) usleep(50 * 1000);
+	}
+	lock_give(lk);
 }
 
 wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap)
