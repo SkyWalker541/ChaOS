@@ -41,6 +41,13 @@ ChaOS is custom firmware for the **TrimUI Brick** and **Brick Hammer**. It runs 
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first, Brick Pro support included; once tested, they're merged into Public Release |
 
+## New in 2.8.11
+
+- **Brick Pro**: the boot animation shows whole, with no lines before it; the sticks work the right way round before calibrating; L1 and L2 are the right way round; no hiss or squelch from the speaker or headphones while nothing plays; the clock is kept on the card when the Pro's own clock loses it.
+- **PlayStation on the Brick Pro**: an **ANALOG Button** row in the game menu presses the DualShock's ANALOG button, and **Left Stick as D-Pad** starts off on every console, as the console has it. PlayStation games with crt-lottes-fast no longer flash.
+- **Shaders**: PT draws only at Integer, so at Aspect or Stretch a Game Boy console uses lcd3x, says so on the Style row and in a notice, and goes back to PT at Integer. A grid overlay that blocks the shader says why.
+- **Wi-Fi and Bluetooth**: the network list no longer empties after switching Wi-Fi on; the cursor stays on the network or device it was on, and a long Bluetooth list acts on the device you pick.
+
 ## New in 2.8.10
 
 - **Overlays** that sit off centre now fit, and overlays can lay an LCD grid or a colour over the game: STN, PixelPop, LCD Grid and DMG Grid designs, Game Boy Advance "Special E." frames and a PICO-8 overlay are included. A grid overlay and a shader never go together, and the rows say so.
