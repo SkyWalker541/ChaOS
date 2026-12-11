@@ -28,9 +28,12 @@ new features after. Kept short and true: change it as each step is done.
    testing c69d911) and chaos-diatom `wip/brick-pro-sticks` (Diatom 0.9.28):
    the boot animation (kernel patch 0057, PLASTRON_REV p4), the lines before
    it (0058), the clock kept on the card, the sticks' defaults,
-   crt-lottes-fast's flashing (Diatom 0.9.28). The first three tried on the
-   maintainer's Pro (animation and sticks confirmed); 0058 and the shader
-   not yet. **The Pro is tried before publishing**: a dark screen from too
+   crt-lottes-fast's flashing (Performance for it, PCSX's threaded rendering
+   off, the interlace fold), the Wi-Fi and Bluetooth screens, L1/L2 (0059),
+   Left Stick as D-Pad off by default, the ANALOG Button (Diatom proto=13).
+   All confirmed on the maintainer's Pro (test images up to 2.8.17-test,
+   2026-12-10) but the clock (nothing to see yet) and the audit's rarer
+   cases (below). **The Pro is tried before publishing**: a dark screen from too
    short a panel wait can't be updated away (ChaOS Installer with
    2.8.12-test's image undoes it). Every Pre-Release card, Bricks too, takes
    it by the whole-system update (p4). For **2.8.13-test**, after 2.8.12-test
@@ -155,7 +158,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     21.6 ms a frame of 20 at 1800 MHz, 30-37 ms worst). Now also PCSX's
     threaded rendering off while that look is on (gc_look_options, sent at
     launch and from the game's menu; check-gamecore), so a frame is whole
-    when handed over. Not yet tried. Was: "fixed by running at
+    when handed over. In the images since; with the interlace fold (below)
+    no flash, confirmed 2026-12-10. Was: "fixed by running at
     Performance". The maintainer's screenshots
     (the core's own 640x512 frame) show the flash frame as the menu's
     background alone, PCSX handing over a frame half drawn; at Performance or
@@ -208,8 +212,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     DualShock does start in DIGITAL, with its ANALOG toggle off, so a game
     that doesn't switch it itself never gets real analog sticks; see
     Proposed.
-  - **The Wi-Fi list empty after Wi-Fi is switched on: fixed** (not yet in a
-    test image; any Brick, not only the Pro). The maintainer (2026-12-10): on,
+  - **The Wi-Fi list empty after Wi-Fi is switched on: fixed, confirmed**
+    (third test image, 2026-12-10; any Brick, not only the Pro). The maintainer (2026-12-10): on,
     it showed the saved networks, then cleared until the screen was left and
     opened again. Switched on, the supplicant scans at once, so the screen's
     "scan" came back FAIL-BUSY unchecked, and scan_results' heading alone was
@@ -242,7 +246,7 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
     open flow lights the panel before the display engine's layer is
     attached and before fb0 can be opened. Not caused by 0057 (seen on
     2.8.9-test too). fb0 is cleared when made (dev_fb.c), so not old memory.
-    **Fixed** (kernel patch 0058; not tried on a Pro): at the first power-up
+    **Fixed** (kernel patch 0058; confirmed on the Pro): at the first power-up
     the Pro's backlight waits for the first pan that has passed a vertical
     blank on a running screen (the splash's first frame), or 150 ms.
 - An update refused plugged in on a weak charger, at 10% or less, still says
