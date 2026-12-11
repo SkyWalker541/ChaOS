@@ -175,3 +175,28 @@ rm -f "$B/hci0"
 echo "ok: and once a minute at most, so a loop with no address sleeps as TortOS's did"
 
 pkill -f "$B/park.sh" 2> /dev/null || true
+
+# Off from the menu in the middle of a pass, as the headset is published (the
+# audit, 2026-12-10): bt_reconnect alone, its hcitool turning Bluetooth off
+# when asked for the link's handle, just before the sink is written. The
+# headset is withdrawn at once, not at the loop's next look (2 s or more).
+mkdir -p "$B/mid/bin"
+cp "$B/bin/"* "$B/mid/bin/"
+printf '#!/bin/sh\necho "Connections:"\necho "	> ACL %s handle 7 state 1 lm MASTER"\n[ -f "%s/offmid" ] && rm -f "%s/hci0"\nexit 0\n' \
+	"$H" "$B" "$B" > "$B/mid/bin/hcitool"
+chmod 755 "$B/mid/bin/hcitool"
+{
+	echo 'bt_pcm_name() { echo "bt_$(echo "$1" | tr : _)"; }'
+	for f in bt_a2dp_ready bt_reconnect; do sed -n "/^$f() {\$/,/^}\$/p" "$L"; done
+	echo 'bt_reconnect'
+} | sed "s|/sys/class/bluetooth/hci0|$B/hci0|g; s|/var/lib/bluetooth/|$B/bonds/|g; s|/tmp/tortos_|$B/tortos_|g" > "$B/mid.sh"
+rm -f "$B/tortos_btsink"
+touch "$B/hci0" "$B/up" "$B/offmid"
+PATH="$B/mid/bin:$PATH" $SH "$B/mid.sh" > /dev/null 2>&1 &
+MID=$!
+until_ 30 sh -c '! test -e "$1"' sh "$B/hci0" || { kill "$MID" 2> /dev/null; fail "the pass never asked for the link"; }
+sleep 0.5
+if test -f "$B/tortos_btsink"; then kill "$MID" 2> /dev/null; fail "off mid-pass, the headset was left published"; fi
+kill "$MID" 2> /dev/null || true
+rm -f "$B/offmid" "$B/up"
+echo "ok: turned off as a pass publishes the headset, it is withdrawn at once"

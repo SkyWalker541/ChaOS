@@ -246,6 +246,10 @@ bt_reconnect() {
 				sed -n "s/.*ACL $connected handle \([0-9]*\).*/\1/p" | head -1)
 			printf '%s\n%s\n' "$(bt_pcm_name "$connected")" "$link" \
 				> /tmp/tortos_btsink.tmp && mv /tmp/tortos_btsink.tmp /tmp/tortos_btsink
+			# ChaOS: turned off from the menu while this pass ran (it can take
+			# seconds), the headset just published is gone: withdrawn at once,
+			# not at the next look (the audit, 2026-12-10)
+			[ -e /sys/class/bluetooth/hci0 ] || rm -f /tmp/tortos_btsink
 		else
 			soon=0
 			rm -f /tmp/tortos_btsink
