@@ -31,8 +31,11 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    c. **RomM**: a plan over 1 MB is cut, so the same downloads are missed;
       a save from another device may never come down (no slot sent). Needs
       a real RomM server to confirm.
-   d. **The fallback emulator** (plat_run) has no battery watch.
-   e. **Small ones**: the weak-charger update text; Wi-Fi's double udhcpc
+   d. **The fallback emulator's battery watch: fixed** (76e9777: plat_run
+      asks the port's battery hook; at empty TERM, save, power off;
+      check-portbatt fails on the code before).
+   e. **Small ones**: the weak-charger update text (**fixed**, 323f80f:
+      "Not charging: charge above 10%" when plugged in); Wi-Fi's double udhcpc
       or init.d start if its screen opens during boot's wifi_on; the
       Bluetooth sink note written just after Bluetooth goes off; a
       notice's highlight gliding once when the screen behind has as many
