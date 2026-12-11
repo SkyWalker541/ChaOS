@@ -45,7 +45,11 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       check-btloop); a notice's highlight starts on OK (3423c2d, visual).
    Bugs found in 2.8.13-test join the batch, ahead of these:
    0. **The squelch while a game is paused, Brick Pro: fixed in Diatom
-      0.9.29** (chaos-diatom `wip/pause-audio` 3d7b90a, and 3588f65: the device opens at the first frame played, so a restart into a paused game no longer pops (the maintainer heard a pop there with 3d7b90a); and 2765d4b: the frame before a waiting pause is quiet on every device (the plain Brick played a little of the game under the menu on a restart), with chaos 9c6521c sending PAUSE first after RUN; check-audioidle; check-audioidle,
+      0.9.29, confirmed on the Pro and the plain Brick** (the maintainer,
+      2026-12-11: "that fixed it on both bricks", with 6dff707: the device
+      waits until the launcher's lines sent with RUN are read, since PAUSE
+      sat behind seven of them, one read a frame; card diatom
+      876cc6bc48ef2689, the build before kept as diatom-0.9.29-b) (chaos-diatom `wip/pause-audio` 3d7b90a, and 3588f65: the device opens at the first frame played, so a restart into a paused game no longer pops (the maintainer heard a pop there with 3d7b90a); and 2765d4b: the frame before a waiting pause is quiet on every device (the plain Brick played a little of the game under the menu on a restart), with chaos 9c6521c sending PAUSE first after RUN; check-audioidle; check-audioidle,
       failing on the code before; on the maintainer's card beside 0.9.28
       swapped in as ChaOS/diatom at his word (0.9.28 kept as diatom-0.9.28); not yet in chaos's
       dist/brick). He confirmed it in the pause menu mid-play too. Was:
