@@ -36,7 +36,18 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       Bluetooth sink note written just after Bluetooth goes off; a
       notice's highlight gliding once when the screen behind has as many
       rows.
-   Bugs found in 2.8.13-test join the batch, ahead of these.
+   Bugs found in 2.8.13-test join the batch, ahead of these:
+   0. **The squelch while a game is paused, Brick Pro** (the maintainer,
+      2026-12-11, 2.8.13-test, "all working" otherwise): heard seconds
+      after the Brick restarted into a game paused in its menu (after
+      power with a notice up). Its log: the game loaded PAUSEd at 1.3 s,
+      Diatom opened the default device at 1.6 s, RESUME only at 4.9 s.
+      2.8.13-test lets the device go between games (diatom_port_audio_idle),
+      not while a game is paused, so the amp stays powered over the boot's
+      noisy seconds (6-12 s, earlier). Likely fix, Diatom, Pro only: let
+      the device go while paused, open it at RESUME (~0.15 s, the open
+      here took 163 ms); check for clicks at pause and resume. To ask:
+      does it squelch in the game's menu opened mid-play, long after boot.
    f. **Test images raised the version** (the maintainer, 2026-12-11,
       "an ongoing issue"): numbered 2.8.14-test to 2.8.18-test while
       2.8.13-test was made, they left his Pro's card ahead of the real
