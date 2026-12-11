@@ -197,6 +197,11 @@ to be tested.
   launcher itself with the same sysroot and commits that) and takes
   screenshots (`shots.yml`, for the maintainer to look at on GitHub). Run locally
   only the checks for what changed; leave the full suite to GitHub.
+- **A test image for the maintainer** is sent with the Terminal command that
+  installs it, ready to paste (the maintainer, 2026-12-10), for the image as
+  named in Downloads:
+  `CHAOS_IMAGE=~/Downloads/ChaOS-v<version>-brick.img.xz "/Applications/ChaOS Installer.app/Contents/MacOS/chaos-installer"`,
+  then Update in the installer.
 - A card's logs: `tools/logsummary.sh` first, the full logs only where it
   points.
 - Separate reviewers (step 5) for update, boot, saves, settings and shared
