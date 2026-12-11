@@ -25,8 +25,9 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    a. **Headphones**: a port or PICO-8 stays on a Bluetooth headset that
       drops, silent until quit (Known bugs; "Approved next, then:
       headphones" has the plan). Needs a Brick and a headset.
-   b. **Diatom keeps the last core's DualShock id** (diatom_env_bind
-      doesn't clear g_analog_device). Diatom 0.9.29, Pro to test.
+   b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
+      `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
+      [517, 1] now; Diatom make check passes). In 0.9.29.
    c. **RomM**: a plan over 1 MB is cut, so the same downloads are missed;
       a save from another device may never come down (no slot sent). Needs
       a real RomM server to confirm.
@@ -37,7 +38,12 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       notice's highlight gliding once when the screen behind has as many
       rows.
    Bugs found in 2.8.13-test join the batch, ahead of these:
-   0. **The squelch while a game is paused, Brick Pro** (the maintainer,
+   0. **The squelch while a game is paused, Brick Pro: fixed in Diatom
+      0.9.29** (chaos-diatom `wip/pause-audio` 3d7b90a; check-audioidle,
+      failing on the code before; on the maintainer's card beside 0.9.28
+      as ChaOS/diatom-0.9.29, his to swap in; not yet in chaos's
+      dist/brick). He confirmed it in the pause menu mid-play too. Was:
+      (the maintainer,
       2026-12-11, 2.8.13-test, "all working" otherwise): heard seconds
       after the Brick restarted into a game paused in its menu (after
       power with a notice up). Its log: the game loaded PAUSEd at 1.3 s,
