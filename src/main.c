@@ -330,8 +330,8 @@ static void look_load_one(app *a, int i);
 static void look_size_sync(app *a, int i);
 typedef struct menu_style menu_style;
 static bool pt_falls_back(const app *a, int sys);
-static void pt_notice(app *a, int sys, const menu_style *st, void *ctx);
-static void grid_notice(app *a, const menu_style *st, void *ctx);
+static void pt_notice(app *a, int sys);
+static void grid_notice(app *a);
 
 static bool look_load_param(const char *key, const char *value, void *ctx)
 {
@@ -7451,7 +7451,25 @@ static int menu_id(void) { return g_menu_id; }
 static int g_menu_cursor_id = -1, g_menu_goto = INT_MIN;
 int  menu_cursor_id(void) { return g_menu_cursor_id; }
 void menu_cursor_to(int id) { g_menu_goto = id; }
-#define MENU_SET_ID() (g_menu_id = sel >= 0 && sel < n ? rows[sel].id - 1 : -1)
+/* ChaOS: and the cursor as the key finds it, for a notice the key may open
+ * over this screen (menu_frame, below) */
+#define MENU_SET_ID() (menu_top_sel(sel), g_menu_id = sel >= 0 && sel < n ? rows[sel].id - 1 : -1)
+static void menu_top_sel(int sel);
+
+/* ChaOS: the screen the runner is showing, innermost first: what a notice
+ * opened from a key handler draws behind itself (the screen as it is,
+ * rebuilt) and whose power rule it follows (notice_run). Set and put back
+ * by menu_run; the cursor kept by the loop. */
+typedef struct menu_frame {
+	const menu_style  *st;
+	menu_build_fn      build;
+	void              *ctx;
+	int                sel;
+	struct menu_frame *up;
+} menu_frame;
+static menu_frame *g_menu_top;
+
+static void menu_top_sel(int sel) { if (g_menu_top) g_menu_top->sel = sel; }
 
 /* The loop itself. Called only through menu_run below, which owns the flush on
  * either side of it. */
@@ -7485,6 +7503,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (sel >= n) sel = n - 1;
 		if (sel < 0) sel = 0;
 		if (!rows[sel].live) sel = menu_step_sel(rows, n, sel, +1);
+		if (g_menu_top) g_menu_top->sel = sel;   /* for a notice over it */
 
 		plat_input_poll(&a->in);
 		/* Where the sound goes, followed in the menus too: a headset connected
@@ -7606,11 +7625,14 @@ static menu_exit menu_run(app *a, const menu_style *st,
                           menu_build_fn build, menu_key_fn on_key, void *ctx)
 {
 	menu_exit how;
+	menu_frame me = { st, build, ctx, st->start_sel, g_menu_top };
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 
+	g_menu_top = &me;
 	how = menu_run_body(a, st, build, on_key, ctx);
+	g_menu_top = me.up;
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -7629,8 +7651,8 @@ typedef struct {
 	const char       *lines[6];
 	char              buf[320];
 	int               n;
-	const menu_style *base;
-	void             *base_ctx;
+	const menu_frame *under;   /* the screen it was opened from, or NULL */
+	SDL_Texture      *pic;     /* that screen, drawn once as it opened */
 } notice_ctx;
 
 enum { NOTICE_OK };
@@ -7652,18 +7674,83 @@ static menu_result notice_key(app *a, void *ctx, in_button key, int sel)
 	return key == IN_ACCEPT && menu_id() == NOTICE_OK ? MENU_DONE : MENU_STAY;
 }
 
+/* The screen the notice was opened from, as that screen draws itself (its
+ * backdrop, then its panel rebuilt, so a value just changed reads as
+ * changed), dimmed. Drawn once, into c->pic, as the notice opens: menu_draw
+ * keeps its highlight and scroll in statics keyed on the row count, and two
+ * panels drawn every frame made the notice's highlight chase the screen's
+ * (the separate review, 2026-12-10). Nothing behind can change while the
+ * notice is up. Without a texture, the screen's backdrop alone, dimmed. */
+static void notice_draw_under(app *a, notice_ctx *c, bool panel)
+{
+	static menu_row rows[MENU_RUN_ROWS];
+	const menu_frame *u = c->under;
+
+	if (u && u->st->backdrop) {
+		u->st->backdrop(a, u->ctx);
+	} else {
+		draw_shelf(a);
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+	}
+	if (u && panel) {
+		const char *heading = NULL;
+		int keep_id = g_menu_cursor_id, keep_goto = g_menu_goto, n;
+
+		n = u->build(u->ctx, rows, MENU_RUN_ROWS, &heading);
+		g_menu_cursor_id = keep_id;
+		g_menu_goto = keep_goto;
+		if (n > MENU_RUN_ROWS) n = MENU_RUN_ROWS;
+		if (n > 0) {
+			g_menu_root = u->st->root;
+			g_menu_status = u->st->status;
+			menu_draw(a, heading, rows, n, u->sel < n ? u->sel : 0, u->st->fixed_w,
+			          u->st->follow_tint ? a->tint : u->st->accent);
+			g_menu_root = false;
+			g_menu_status = false;
+		}
+	}
+	if (u) {
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+	}
+}
+
+/* The screen behind, drawn once into c->pic; none if the renderer can't */
+static void notice_snapshot(app *a, notice_ctx *c)
+{
+	c->pic = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET,
+	                           TORTOS_SCREEN_W, TORTOS_SCREEN_H);
+	if (c->pic && SDL_SetRenderTarget(a->r, c->pic) == 0) {
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_NONE);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+		SDL_RenderClear(a->r);
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		notice_draw_under(a, c, true);
+		plat_draw_to_screen();
+	} else if (c->pic) {
+		SDL_DestroyTexture(c->pic);
+		c->pic = NULL;
+	}
+}
+
 static void notice_backdrop(app *a, void *ctx)
 {
 	notice_ctx *c = ctx;
 
-	c->base->backdrop(a, c->base_ctx);
+	if (c->pic) SDL_RenderCopy(a->r, c->pic, NULL, NULL);
+	else        notice_draw_under(a, c, false);
 }
 
+/* Power and the idle clock mean here what they mean on that screen: in a
+ * game, stop it (gm_power), and its caller leaves (plat_run_power_pressed) */
 static menu_result notice_power(app *a, void *ctx)
 {
 	notice_ctx *c = ctx;
 
-	return c->base->on_power(a, c->base_ctx);
+	return c->under->st->on_power(a, c->under->ctx);
 }
 
 /* The heading, and `msg` a line to a row (a row doesn't wrap) */
@@ -7680,21 +7767,19 @@ static void notice_fill(notice_ctx *c, const char *heading, const char *msg)
 	}
 }
 
-static void notice_run(app *a, const menu_style *base, void *base_ctx,
-                       const char *heading, const char *msg)
+static void notice_run(app *a, const char *heading, const char *msg)
 {
 	static const menu_style shelf = { 0 };
+	const menu_style *base = g_menu_top ? g_menu_top->st : &shelf;
 	notice_ctx c;
 	menu_style st;
 
 	memset(&c, 0, sizeof c);
-	if (!base) base = &shelf;
-	c.base = base;
-	c.base_ctx = base_ctx;
+	c.under = g_menu_top;
 	notice_fill(&c, heading, msg);
 	st = *base;
-	st.backdrop  = base->backdrop ? notice_backdrop : NULL;
-	st.on_power  = base->on_power ? notice_power : NULL;
+	st.backdrop  = notice_backdrop;
+	st.on_power  = c.under && base->on_power ? notice_power : NULL;
 	st.root      = false;
 	st.status    = false;       /* a popup: no clock or battery */
 	st.peek      = false;
@@ -7702,7 +7787,9 @@ static void notice_run(app *a, const menu_style *base, void *base_ctx,
 	st.start_sel = c.n;         /* on OK */
 	if (!st.fixed_w) st.fixed_w = menu_shelf_width(a);
 	if (!base->accent && !base->follow_tint) st.follow_tint = true;
+	notice_snapshot(a, &c);
 	menu_run(a, &st, notice_build, notice_key, &c);
+	if (c.pic) SDL_DestroyTexture(c.pic);
 }
 
 static void wifi_backdrop(void *ctx)
@@ -13046,7 +13133,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 			if (key == IN_ACCEPT && !overlay_blocks_shader(a, a->sys_cursor))
 				shader_screen(a, a->sys_cursor, NULL);
 			else if (key == IN_ACCEPT)
-				grid_notice(a, NULL, NULL);
+				grid_notice(a);
 			return MENU_STAY;
 		}
 		if (sel == SM_OVERLAY) {
@@ -13063,7 +13150,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				display_save(a, a->sys_cursor);
 				overlay_reload(a, a->sys_cursor);   /* that mode's */
 				if (pt_falls_back(a, a->sys_cursor) && !was_lcd)
-					pt_notice(a, a->sys_cursor, NULL, NULL);
+					pt_notice(a, a->sys_cursor);
 			}
 			return MENU_STAY;
 		}
@@ -16817,17 +16904,17 @@ static void pt_notice_text(const app *a, int sys, char *msg, size_t n)
                          "Choose a frame or None in Overlay\n"   \
                          "to turn the shader on."
 
-static void pt_notice(app *a, int sys, const menu_style *st, void *ctx)
+static void pt_notice(app *a, int sys)
 {
 	char msg[256];
 
 	pt_notice_text(a, sys, msg, sizeof msg);
-	notice_run(a, st, ctx, PT_NOTICE_HEAD, msg);
+	notice_run(a, PT_NOTICE_HEAD, msg);
 }
 
-static void grid_notice(app *a, const menu_style *st, void *ctx)
+static void grid_notice(app *a)
 {
-	notice_run(a, st, ctx, GRID_NOTICE_HEAD, GRID_NOTICE_TEXT);
+	notice_run(a, GRID_NOTICE_HEAD, GRID_NOTICE_TEXT);
 }
 
 /* For a shot: one frame of a notice over the shelf, as notice_run draws it */
@@ -16866,7 +16953,7 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	gm_apply_overlay(c);
 	if (look_console_of(a->sys.systems[o].tag) != LOOK_NONE && v->look.on) gm_apply_shader(c);
 	else gm_load_bg(c);
-	if (pt_falls_back(a, o) && !was_lcd) pt_notice(a, o, &c->st, c);
+	if (pt_falls_back(a, o) && !was_lcd) pt_notice(a, o);
 }
 
 /* And the overlay: to Diatom for when the game goes on, and to the backdrop. */
@@ -17465,7 +17552,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	if (sel == GM_SHADER && (key == IN_LEFT || key == IN_RIGHT)) return MENU_STAY;
 	if (sel == GM_DISPLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		gm_cycle_display(c, key == IN_LEFT ? -1 : 1);
-		return MENU_STAY;
+		/* power with its notice up stopped the game: out, as gm_key's end */
+		return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
 	}
 	if (sel == GM_OVERSCAN && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		/* ChaOS: stored, and sent to the paused game, which takes it on as
@@ -17587,7 +17675,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	case GM_SHADER:
 		/* ChaOS: not with a grid overlay in use; the row's hint says so */
 		if (!overlay_blocks_shader(a, gm_owner(a))) shader_screen(a, gm_owner(a), c);
-		else grid_notice(a, &c->st, c);
+		else grid_notice(a);
 		break;
 	case GM_BUTTONS: {
 		sysview *sv = &a->view[a->sys_cursor];
@@ -17613,10 +17701,11 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	}
 
 	/* A nested screen may have been the one that took the power press or ran
-	 * the clock out - the slot strip and the achievements list both stop the
-	 * game and close themselves, which would leave this menu drawn over a game
-	 * that had already been told to stop. Only those two set the flag, and
-	 * both are reached from right here, so this is where it is asked. */
+	 * the clock out - the slot strip, the achievements list, and (ChaOS) the
+	 * Shader page or a notice over it stop the game and close themselves,
+	 * which would leave this menu drawn over a game that had already been
+	 * told to stop, so this is where it is asked. The Display Mode row's
+	 * notice asks it where that row returns. */
 	if (plat_run_power_pressed()) return MENU_DONE;
 	return MENU_STAY;
 }
@@ -17839,10 +17928,14 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 	if (id == SH_SWITCH && (d || key == IN_ACCEPT)) {
 		ls->on = !ls->on;
 		shader_changed(c);
-		if (c->refused) grid_notice(a, &c->st, c);
-		else if (pt_falls_back(a, c->sys)) pt_notice(a, c->sys, &c->st, c);
+		if (c->refused) grid_notice(a);
+		else if (pt_falls_back(a, c->sys)) pt_notice(a, c->sys);
+		/* power with a notice up, in a game: the game is stopping, so this
+		 * page goes, and the in-game menu after it (gm_key) */
+		if (plat_run_power_pressed()) return MENU_DONE;
 	} else if (id == SH_NAME && key == IN_ACCEPT && pt_falls_back(a, c->sys)) {
-		pt_notice(a, c->sys, &c->st, c);
+		pt_notice(a, c->sys);
+		if (plat_run_power_pressed()) return MENU_DONE;
 	} else if (id == SH_SYSTEM && (d || key == IN_ACCEPT)) {
 		if (look_step(ls, LP_GAME_SYSTEM, d ? d : 1, 1)) shader_changed(c);
 	} else if (id >= SH_GROUP && id < SH_GROUP + LG_COUNT && key == IN_ACCEPT) {
@@ -28275,6 +28368,44 @@ static int display_check(app *a)
 		}
 		db_del(db_dev(), key);
 		look_load_one(a, i);
+	}
+
+	/* ChaOS: a notice draws the screen it came from once, as it opens
+	 * (notice_snapshot): over a Game Boy's Shader page, the picture is
+	 * drawn - not left black. */
+	for (i = 0; i < a->sys.count; i++) {
+		shader_ctx *sc;
+		menu_frame fr;
+		notice_ctx nc;
+		Uint32 px[4] = { 0 };
+		SDL_Rect mid = { TORTOS_SCREEN_W / 2 - 2, TORTOS_SCREEN_H / 2, 4, 1 };
+		bool lit = false;
+		int k2;
+
+		if (strcmp(a->sys.systems[i].tag, "GB") || !(sc = calloc(1, sizeof *sc))) continue;
+		sc->a = a; sc->sys = i; sc->group = -1;
+		sc->st.fixed_w = shader_width(a, i, menu_shelf_width(a));
+		fr = (menu_frame){ &sc->st, shader_build, sc, 1, NULL };
+		memset(&nc, 0, sizeof nc);
+		nc.under = &fr;
+		notice_snapshot(a, &nc);
+		if (!nc.pic) {
+			printf("FAIL a notice couldn't draw the screen behind it\n");
+			bad++;
+		} else {
+			if (SDL_SetRenderTarget(a->r, nc.pic) == 0) {
+				SDL_RenderReadPixels(a->r, &mid, SDL_PIXELFORMAT_ARGB8888, px, sizeof px);
+				plat_draw_to_screen();
+			}
+			for (k2 = 0; k2 < 4; k2++) if (px[k2] & 0x00ffffffu) lit = true;
+			if (!lit) {
+				printf("FAIL the screen behind a notice was drawn black\n");
+				bad++;
+			}
+			SDL_DestroyTexture(nc.pic);
+		}
+		free(sc);
+		break;
 	}
 
 	if (seen != (int)(sizeof expect / sizeof *expect)) {
