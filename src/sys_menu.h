@@ -91,6 +91,11 @@ typedef enum {
 	 * Controller Mode (src/padlayout.h). Last, so that leaving it out of a
 	 * console's menu moves no row */
 	SM_LAYOUT,
+	/* ChaOS: PICO-8's on the Brick Pro: the left stick as its d-pad, off to
+	 * begin with as every console's (stickdpad.<tag>, main.c); a console's
+	 * is in its game's menu, PICO-8 having none of ChaOS's. Last, as
+	 * Controls Layout is, so leaving it out moves no row */
+	SM_STICK,
 	SM_ROWS
 } sm_row;
 
@@ -181,6 +186,7 @@ typedef struct {
 	 * it gets the Brick. */
 	bool        no_wifi;
 	bool        sticks;      /* ChaOS: the device has sticks (the Brick Pro) */
+	const char *stick;       /* ChaOS: PICO-8's Left Stick as D-Pad, "On" or "Off" */
 	bool        no_bt;
 	/* Files move over the USB cable rather than Wi-Fi (plat_cable_link), so
 	 * the transfer row stays without a radio, under its cable name. */

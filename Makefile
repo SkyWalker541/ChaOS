@@ -197,6 +197,7 @@ check-shelf-switch: native
 # Each shelf's MENU over its game List, the List as long as the MENU: the
 # MENU's highlight on its row, not pulled toward the List's (src/main.c,
 # menu_motion; the PICO-8 shelf's, 2026-12-12). PICO-8 made ready, and a port.
+# And PICO-8's Left Stick as D-Pad pressed: off to begin with, its own only.
 check-list-under: native
 	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/ud $$t/card/PICO-8 && cp config/systems.cfg $$t/root/ && \
 	printf '\177ELF\002\001\000\000\000\000\000\000\000\000\000\000\000\000\267\000' > $$t/card/PICO-8/pico8_64 && \
@@ -208,8 +209,8 @@ check-list-under: native
 	TORTOS_SHARED=$$t/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
 	./build-native/tortos --shot $$t/x.png --list-under-check > $$t/out 2>&1; r=$$?; \
 	n=$$(grep -c ' ok  ' $$t/out); grep FAIL $$t/out; rm -rf $$t; \
-	if [ $$r -ne 0 ] || [ $$n -lt 15 ]; then echo "MENU over the List: FAILED ($$n shelves ok)" >&2; exit 1; fi; \
-	echo "ok: every shelf's MENU keeps its highlight over the List ($$n shelves)"
+	if [ $$r -ne 0 ] || [ $$n -lt 18 ]; then echo "MENU over the List: FAILED ($$n ok)" >&2; exit 1; fi; \
+	echo "ok: every shelf's MENU keeps its highlight over the List, and PICO-8's Left Stick as D-Pad is its own ($$n ok)"
 
 # Each console's Display Mode before a choice (TV consoles Aspect, handhelds
 # Integer, since 2026-11-25), and a choice kept or forgotten as it should be.
