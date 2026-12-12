@@ -22959,9 +22959,9 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
 /* An address typed for RomM. Without http:// or https:// it is tried at
  * https:// first, where most servers out of the house are (and an http://
  * one sent there can't take a sign-in: the POST arrives a GET), then at
- * http://, as on a home network. If neither answers, the one kept stays,
- * signed in, when it is the same server; a new one is kept at http://, as
- * before. */
+ * http://, as on a home network. The same server as the one kept is tried
+ * as kept first, and stays so, signed in, if it answers or if nothing does;
+ * a new one nothing answers is kept at http://, as before. */
 static void romm_server_typed(app *a, const char *typed)
 {
 	romm_conn s, p;
@@ -22984,14 +22984,20 @@ static void romm_server_typed(app *a, const char *typed)
 		romm_set_url(&p, u);
 	}
 	romm_busy(a, "Looking for RomM");
-	if (romm_answers(s.url)) romm_set_url(&g_romm, s.url);
-	else if (romm_answers(p.url)) romm_set_url(&g_romm, p.url);
-	else {
+	{
 		const char *k = strstr(g_romm.url, "://");
+		bool same = k && !strcmp(k + 3, strstr(s.url, "://") + 3);
 
-		why = "RomM didn't answer there.\nCheck the address and Wi-Fi";
-		/* the same server, kept as it was: its sign-in too */
-		if (!(k && !strcmp(k + 3, strstr(s.url, "://") + 3))) romm_set_url(&g_romm, p.url);
+		/* the same server: as it is kept first, so a sign-in that works
+		 * stays, though the server answers both ways */
+		if (same && romm_answers(g_romm.url)) { }
+		else if (romm_answers(s.url)) romm_set_url(&g_romm, s.url);
+		else if (romm_answers(p.url)) romm_set_url(&g_romm, p.url);
+		else {
+			why = "RomM didn't answer there.\nCheck the address and Wi-Fi";
+			/* the same server, kept as it was: its sign-in too */
+			if (!same) romm_set_url(&g_romm, p.url);
+		}
 	}
 	fprintf(stderr, "romm: the server's address taken %s\n", why ? "unanswered" :
 	        !strncmp(g_romm.url, "https", 5) ? "at https" : "at http");

@@ -96,6 +96,10 @@ def main():
     ck(now == 'http://127.0.0.1:%d' % tls, 'a scheme typed is kept as typed: %r' % now)
     now, signed, _ = typed('  127.0.0.1:%d/ ' % tls, kept='https://127.0.0.1:%d' % tls, token='rmm_x')
     ck(now == 'https://127.0.0.1:%d' % tls and signed, 'the same https server again: kept, still signed in: %r' % now)
+    # one answering both ways, signed in at http: retyped bare, it stays so
+    both = serve(False)
+    now, signed, _ = typed('127.0.0.1:%d' % both, kept='http://127.0.0.1:%d' % both, token='rmm_x')
+    ck(now == 'http://127.0.0.1:%d' % both and signed, 'signed in at http, retyped bare: kept, signed in: %r' % now)
     # nothing answering: the server kept stays, signed in; a new one as before
     now, signed, out = typed('127.0.0.1:%d' % none, kept='https://127.0.0.1:%d' % none, token='rmm_x')
     ck(now == 'https://127.0.0.1:%d' % none and signed and 'unanswered' in out,
