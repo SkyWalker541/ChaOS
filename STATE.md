@@ -66,7 +66,7 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       arrival, so the one sent last wins there whatever the device's own
       date, for every client; the other is kept on the card. **Separate
       review done, twice** (2026-12-11): its findings fixed (1d4b3f8,
-      b-commit after): a save put back from .romm-backup on RomM 4.9 (sent
+      d09dca8): a save put back from .romm-backup on RomM 4.9 (sent
       again over the slot), no device id in a refused PUT's log line, a
       redirect or another site isn't RomM, a sign-in never goes from https
       down to http. All 58 lab and review cases pass on clean 4.9.2 and
