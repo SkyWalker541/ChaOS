@@ -242,7 +242,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   and tenth looks (check-btloop). Older than this batch. It may also
   explain the slow connection below. **Confirmed on the Pro** (the
   maintainer, 2026-12-11).
-- **A remembered headset is slow to connect after boot** (the maintainer,
+- **A remembered headset is slow to connect after boot: seems fixed** by
+  the boot dial above (the maintainer, 2026-12-11 19:09: "slow to connect
+  seems fixed now"); its logs not read for it. Was (the maintainer,
   2026-12-11, Soundcore AeroFit 2, Pro: "take forever to connect from a
   normal boot to the home screen"). The launcher heard of it 15.6 s after
   starting on one boot, and 53.6 s or about five minutes on others; one of
