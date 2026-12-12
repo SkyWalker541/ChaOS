@@ -53,7 +53,26 @@ export CHAOS_CACERT="$HERE/../cacert.pem"
 # Y is X and X is O again, and L1 is X and R1 is O, spruceUI's "racing"
 # layout. SDL takes two buttons on one output. Start and MENU are PICO-8's
 # pause menu.
-M="a:b1,b:b0,x:b3,y:b2,x:b4,y:b5,start:b9,start:b10,back:b8,dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,platform:Linux,"
+# The Brick Pro's left stick is PICO-8's d-pad too, as it is in ChaOS's menus:
+# each half of its axes a direction, pushed past half its way. CHAOS_STICKS
+# comes from the launcher, from Calibrate Sticks ("leftx:a0~,lefty:a1~,..." -
+# src/portsticks.h: the axis SDL numbers, ~ where it runs the other way), with
+# the axes' ranges set around the stick's rest; empty on a Brick. What broke:
+# the pad had buttons only, and PICO-8 ignored the stick (2026-12-12).
+S=
+for f in $(echo "$CHAOS_STICKS" | tr ',' ' '); do
+	case "$f" in
+	leftx:*) lo=dpleft hi=dpright ;;
+	lefty:*) lo=dpup hi=dpdown ;;
+	*) continue ;;
+	esac
+	a=${f#*:}
+	case "$a" in *~) a=${a%?}; t=$lo; lo=$hi; hi=$t ;; esac
+	case "$a" in a[0-9]|a[0-9][0-9]) ;; *) continue ;; esac
+	S="$S$lo:-$a,$hi:+$a,"
+done
+[ -n "$S" ] && echo "sticks: the left stick as the d-pad"
+M="a:b1,b:b0,x:b3,y:b2,x:b4,y:b5,start:b9,start:b10,back:b8,dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,${S}platform:Linux,"
 export SDL_GAMECONTROLLERCONFIG="19001eec427269636b2047616d657000,Brick Gamepad,$M
 19000000427269636b2047616d657000,Brick Gamepad,$M"
 

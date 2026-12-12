@@ -1215,6 +1215,27 @@ static const char *list_view_label(void)
 /* ChaOS: a menu drawn to fill the screen, this far from its edges, for the
  * one draw it is set around (the game List); -1 for the usual */
 static int g_menu_fill = -1;
+/* ChaOS: what menu_draw keeps between frames to move smoothly - the rows'
+ * window, its give and the highlight - for the panel it is drawing. Keyed on
+ * the row count, so a different menu starts afresh. Two of them: the game
+ * List (g_menu_fill) is drawn under every menu opened over it, every frame,
+ * and with one shared state a menu of as many rows as the shelf has games
+ * took the List's highlight for its own: the two cursors pulled the plate
+ * between them each frame, and it hung between Games and Core (the PICO-8
+ * shelf's MENU, 5 rows over 4 carts and Splore, 2026-12-12). */
+typedef struct {
+	int      win_n, win_first;               /* the rows' window */
+	int      wn, wfirst;                     /* its give when it scrolls */
+	float    wcur, wmid;
+	unsigned wlast;
+	int      pl_n, pl_sel;                   /* the highlight */
+	float    pl_y, pl_h, pl_my, pl_mh;
+	unsigned pl_last;
+} menu_motion;
+static menu_motion g_menu_motion[2] = {
+	{ .win_n = -1, .wn = -1, .wfirst = -1, .pl_n = -1, .pl_sel = -1 },
+	{ .win_n = -1, .wn = -1, .wfirst = -1, .pl_n = -1, .pl_sel = -1 },
+};
 /* ChaOS: Game List View's List + Art: the cover drawn beside the names, on the
  * panel that menu_draw fills. Set by draw_game_list for the one call; side 0
  * is none, -1 left, +1 right. The tex can be NULL while it loads: the space
@@ -1223,7 +1244,8 @@ static struct { int side; SDL_Texture *tex; int w, h; } g_menu_art;
 /* Where the last panel drew its heading (centered on head_x), a row's value
  * (right-aligned to value_x) and its bar: --updater-art hands these to the
  * updater, which puts its own version, percentage and fill there. */
-static struct { int head_x, head_y, value_x, value_y, bar_x, bar_y, bar_w, bar_h, row_w; } g_menu_seen;
+static struct { int head_x, head_y, value_x, value_y, bar_x, bar_y, bar_w, bar_h, row_w;
+                float plate_y; int plate_ty; } g_menu_seen;   /* the highlight: where, where it's going */
 
 /* ChaOS: the card's zone set in this process (plat_clock_zone), and kept in
  * .userdata/<device>/zone for launch.sh, which starts Diatom before the
@@ -5958,6 +5980,8 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	 * screen and the rows window around the selection when they do not all
 	 * fit. A menu that runs off the top is worse than one that scrolls. */
 	const int margin = g_menu_fill >= 0 ? g_menu_fill : MENU_MARGIN;
+	/* the List's own, or a panel's (menu_motion) */
+	menu_motion *mm = &g_menu_motion[g_menu_fill >= 0];
 	int vis = n, first = 0;
 
 	for (i = 0; i < n; i++)
@@ -6028,7 +6052,6 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			 * menu_draw keeps nothing between frames and every screen shares
 			 * it. A different row count is a different menu and starts at the
 			 * top rather than inheriting someone else's scroll. */
-			static int win_n = -1, win_first;
 
 			int nb, j2;
 
@@ -6047,10 +6070,10 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			if (vis < 1) vis = 1;
 			if (vis > nb) vis = nb;
 
-			if (win_n != n) win_first = 0;
-			win_n = n;
-			win_first = menu_window_first(rows, nb, sel, vis, win_first);
-			first = win_first;
+			if (mm->win_n != n) mm->win_first = 0;
+			mm->win_n = n;
+			mm->win_first = menu_window_first(rows, nb, sel, vis, mm->win_first);
+			first = mm->win_first;
 			for (j2 = first; j2 < first + vis && j2 < nb; j2++) body_h += ROW_H(rows[j2]);
 		} else {
 			/* NO CURSOR MEANS NOTHING CAN SCROLL IT, so it scrolls itself.
@@ -6358,11 +6381,10 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	 * plate snaps rather than travelling across from wherever the last menu
 	 * left it. Two menus of the SAME length in a row will slide between
 	 * themselves, which is wrong but invisible - both are lists of the same
-	 * shape and the plate is already close to where it should be. */
+	 * shape and the plate is already close to where it should be. Not two
+	 * drawn in one frame: the game List under a menu keeps its own
+	 * (menu_motion). */
 	if (vis < n) {
-		static int      wn = -1, wfirst = -1;
-		static float    wcur, wmid;
-		static unsigned wlast;
 		/* Two chained decays, not one. A single exponential moves furthest on
 		 * its first frame and then crawls - 10.5px of a 16px give, then 6.8,
 		 * then 4.4 - which is the front-loading that reads as a jerk. Chained
@@ -6374,14 +6396,14 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		 * 0.44 there, and past that the list visibly trails the cursor. */
 		const float TAU = 55.0f, CAP = (float)row_h * 0.55f;
 		unsigned nw = plat_now_ms();
-		float dt = wlast ? (float)(nw - wlast) : 0.0f;
+		float dt = mm->wlast ? (float)(nw - mm->wlast) : 0.0f;
 
-		wlast = nw;
+		mm->wlast = nw;
 		if (dt > 100.0f) dt = 100.0f;
-		if (wn != n) wcur = wmid = 0.0f;
-		else if (wfirst != first) {
-			int a0 = first < wfirst ? first : wfirst;
-			int b0 = first < wfirst ? wfirst : first;
+		if (mm->wn != n) mm->wcur = mm->wmid = 0.0f;
+		else if (mm->wfirst != first) {
+			int a0 = first < mm->wfirst ? first : mm->wfirst;
+			int b0 = first < mm->wfirst ? mm->wfirst : first;
 			float d = 0.0f;
 			int j2;
 
@@ -6391,32 +6413,29 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			 * rows in from the far end and reads as the list skipping. Only
 			 * a single row's move is softened. */
 			if (b0 - a0 > 1) {
-				wcur = wmid = 0.0f;
+				mm->wcur = mm->wmid = 0.0f;
 			} else {
 				for (j2 = a0; j2 < b0 && j2 < n; j2++) d += ROW_H(rows[j2]);
-				wcur += (first > wfirst) ? d : -d;
-				wmid += (first > wfirst) ? d : -d;
-				if (wcur >  CAP) wcur =  CAP;
-				if (wcur < -CAP) wcur = -CAP;
-				if (wmid >  CAP) wmid =  CAP;
-				if (wmid < -CAP) wmid = -CAP;
+				mm->wcur += (first > mm->wfirst) ? d : -d;
+				mm->wmid += (first > mm->wfirst) ? d : -d;
+				if (mm->wcur >  CAP) mm->wcur =  CAP;
+				if (mm->wcur < -CAP) mm->wcur = -CAP;
+				if (mm->wmid >  CAP) mm->wmid =  CAP;
+				if (mm->wmid < -CAP) mm->wmid = -CAP;
 			}
 		}
-		wn = n; wfirst = first;
+		mm->wn = n; mm->wfirst = first;
 		if (dt > 0.0f) {
 			float kk = 1.0f - expf(-dt / TAU);
 
-			wmid -= wmid * kk;
-			wcur += (wmid - wcur) * kk;
+			mm->wmid -= mm->wmid * kk;
+			mm->wcur += (mm->wmid - mm->wcur) * kk;
 		}
-		if (wcur < 0.5f && wcur > -0.5f) wcur = 0.0f;
-		win_off = wcur;
+		if (mm->wcur < 0.5f && mm->wcur > -0.5f) mm->wcur = 0.0f;
+		win_off = mm->wcur;
 	}
 
 	if (sel >= 0 && sel < n && rows[sel].label) {
-		static int   pl_n = -1, pl_sel = -1;
-		static float pl_y, pl_h, pl_my, pl_mh;
-		static unsigned pl_last;
 		/* A CHASE, NOT A TIMED SLIDE. REPEAT_RATE_MS is 90 and this used to
 		 * take 150, so holding the d-pad meant the plate never finished a
 		 * move: it trailed a row behind, and on the wrap - which snaps - it
@@ -6438,45 +6457,46 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		const float TAU = 22.0f;
 		int ty_sel = content_y - scroll, jj;
 		unsigned nowp = plat_now_ms();
-		float dt = pl_last ? (float)(nowp - pl_last) : 0.0f;
+		float dt = mm->pl_last ? (float)(nowp - mm->pl_last) : 0.0f;
 		float tgt_h = (float)ROW_H(rows[sel]);
 		SDL_Rect plate;
 
-		pl_last = nowp;
+		mm->pl_last = nowp;
 		if (dt > 100.0f) dt = 100.0f;
 
 		for (jj = first; jj < sel && jj < n; jj++) ty_sel += ROW_H(rows[jj]);
 		ty_sel += (int)win_off;
 
 		/* ChaOS: g_menu_snap, the next panel drawn is another menu whatever
-		 * its row count (a notice and the screen it opened over, notice_run) */
-		if (g_menu_snap) { pl_n = -1; g_menu_snap = false; }
-		if (pl_n != n) {                       /* another menu: no journey */
-			pl_y = pl_my = (float)ty_sel; pl_h = pl_mh = tgt_h;
-		} else if (pl_sel != sel) {
+		 * its row count (a notice and the screen it opened over, notice_run);
+		 * a panel's, never taken by the List drawn under it */
+		if (g_menu_snap && g_menu_fill < 0) { mm->pl_n = -1; g_menu_snap = false; }
+		if (mm->pl_n != n) {                       /* another menu: no journey */
+			mm->pl_y = mm->pl_my = (float)ty_sel; mm->pl_h = mm->pl_mh = tgt_h;
+		} else if (mm->pl_sel != sel) {
 			/* A step is a move to the next SELECTABLE row, whatever its
 			 * index. Distance cannot tell a wrap from a step in a menu whose
 			 * top rows are placeholders - the cursor goes 6 to 3 there, and
 			 * a step past one placeholder goes 3 to 5. What separates them is
 			 * whether anything selectable lies between. */
-			int lo2 = sel < pl_sel ? sel : pl_sel;
-			int hi2 = sel < pl_sel ? pl_sel : sel;
+			int lo2 = sel < mm->pl_sel ? sel : mm->pl_sel;
+			int hi2 = sel < mm->pl_sel ? mm->pl_sel : sel;
 			bool jump = false;
 			int q;
 
 			for (q = lo2 + 1; q < hi2; q++)
 				if (rows[q].label && rows[q].live) { jump = true; break; }
-			if (jump) { pl_y = pl_my = (float)ty_sel; pl_h = pl_mh = tgt_h; }
+			if (jump) { mm->pl_y = mm->pl_my = (float)ty_sel; mm->pl_h = mm->pl_mh = tgt_h; }
 		}
-		pl_n = n; pl_sel = sel;
+		mm->pl_n = n; mm->pl_sel = sel;
 
 		if (dt > 0.0f) {
 			float k = 1.0f - expf(-dt / TAU);
 
-			pl_my += ((float)ty_sel - pl_my) * k;
-			pl_mh += (tgt_h - pl_mh) * k;
-			pl_y  += (pl_my - pl_y) * k;
-			pl_h  += (pl_mh - pl_h) * k;
+			mm->pl_my += ((float)ty_sel - mm->pl_my) * k;
+			mm->pl_mh += (tgt_h - mm->pl_mh) * k;
+			mm->pl_y  += (mm->pl_my - mm->pl_y) * k;
+			mm->pl_h  += (mm->pl_mh - mm->pl_h) * k;
 		}
 
 		/* A soft white plate, not the system's color. The accent already
@@ -6489,12 +6509,14 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		 * row's midpoint and fell off toward both ends, which put a soft blob
 		 * behind the middle of every highlighted row and read as a smudge
 		 * rather than as a selection. */
+		g_menu_seen.plate_y = mm->pl_y;   /* for --list-under-check */
+		g_menu_seen.plate_ty = ty_sel;
 		plate.x = lane_x + pad / 2;
-		plate.y = (int)(pl_y + 0.5f);
+		plate.y = (int)(mm->pl_y + 0.5f);
 		/* Pixel Burst: a quarter pad short, so the burst past its end
 		 * clears the panel's rim (and a cover's frame) */
 		plate.w = lane_w - pad - (ui_pixel() ? pad / 4 : 0);
-		plate.h = (int)(pl_h + 0.5f);
+		plate.h = (int)(mm->pl_h + 0.5f);
 		if (ui_pixel()) {
 			/* ChaOS Pixel Burst: a cream plate, solid, an orange edge at its
 			 * end, a pixel arrow at its start, and a few pixels breaking off
@@ -6517,7 +6539,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			SDL_RenderFillRect(a->r, &(SDL_Rect){ ax + au * 2, ay, au, au });
 			/* the burst, once the plate has arrived: in the margin past its
 			 * end, inside the panel's rim */
-			if (fabsf(pl_y - (float)ty_sel) < 1.0f) {
+			if (fabsf(mm->pl_y - (float)ty_sel) < 1.0f) {
 				SDL_RenderFillRect(a->r, &(SDL_Rect){ ex + 2, plate.y + u, u * 2, u * 2 });
 				SDL_SetRenderDrawColor(a->r, 0x39, 0xC5, 0xD6, 255);
 				SDL_RenderFillRect(a->r, &(SDL_Rect){ ex + u + 2, plate.y - u, u, u });
@@ -6527,8 +6549,8 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		} else
 		ui_round_rect(a->r, &plate, row_h / 4, (SDL_Color){ 255, 255, 255, 34 });
 
-		plate_y = pl_y;
-		plate_h = pl_h;
+		plate_y = mm->pl_y;
+		plate_h = mm->pl_h;
 	}
 
 	notes_drawn = 0;
@@ -19054,7 +19076,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	char runner[CFG_STR * 2], cart[LIB_PATH * 2], ud[LIB_PATH + 32], card[LIB_PATH + 32];
 	char dir[LIB_PATH + 16];
 	char *argv[4];
-	const char *envkv[6];
+	const char *envkv[7];
 	bool music, splore = !strcmp(file, PICO8_SPLORE_FILE);
 	int how = PORT_ENDED, rc;
 	p8_status st;
@@ -19112,9 +19134,19 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	{
 		int k = envkv[2] ? 3 : 2;
 		const char *se = port_sink_env(), *fe = port_follow_env();
+		/* ChaOS: the Brick Pro's sticks, as a port has them, the axes'
+		 * ranges set around Calibrate Sticks' middles until it ends: run.sh
+		 * makes the left stick PICO-8's d-pad. What broke: its pad had
+		 * buttons only, and PICO-8 ignored the stick (2026-12-12) */
+		static char sk[160];
+		const char *map = plat_port_sticks(true);
 
 		if (se) envkv[k++] = se;
 		if (fe) envkv[k++] = fe;
+		if (map) {
+			snprintf(sk, sizeof sk, "CHAOS_STICKS=%s", map);
+			envkv[k++] = sk;
+		}
 		envkv[k] = NULL;
 	}
 	argv[0] = (char *)"/bin/sh";
@@ -19143,6 +19175,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	port_sink_begin();
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
 	port_sink_end();
+	plat_port_sticks(false);
 	sth_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
 	        port_how(how));
@@ -28756,6 +28789,78 @@ static int menu_ids_check(app *a)
  * of the row's cards that can come and go somewhere other than the end. On a
  * card with music and books (make check-shelf-switch). */
 static bool g_shelf_switch_check;
+static bool g_list_under_check;
+
+/* ChaOS: --list-under-check. Each shelf's MENU over its game List, drawn as
+ * the runner draws them - the List, then the panel, frame after frame - with
+ * the List cut to as many games as the MENU has rows. What broke: the two
+ * shared menu_draw's highlight, keyed on the row count, so with the counts
+ * equal each frame pulled the plate between the List's cursor and the
+ * MENU's, and it hung between Games and Core (the PICO-8 shelf, 5 rows over
+ * Splore and 4 carts, 2026-12-12). The MENU's highlight must settle on its
+ * row, and the List's on its own. */
+static int list_under_check(app *a)
+{
+	int bad = 0, i, f, was_lv = g_list_view;
+
+	/* Favorites too, its own two rows: three games marked, and the card
+	 * scanned again to show it */
+	for (f = 1; f <= 3; f++) {
+		char g[32];
+
+		snprintf(g, sizeof g, "Game 0%d.nes", f);
+		if (!fav_is(a->sys.systems[0].tag, g)) fav_toggle(a->sys.systems[0].tag, g);
+	}
+	g_fav_shelf = true;
+	rescan_all(a);
+	a->screen = SCREEN_GAMES;
+	g_list_view = GLV_LIST;
+	for (i = 0; i < a->sys.count; i++) {
+		sysview *v = &a->view[i];
+		menu_row rows[MENU_MAX_ROWS];
+		menu_bufs bufs;
+		const char *heading;
+		int n, sel, keep_count = v->list.count, keep_cursor = v->cursor;
+		float list_y = 0.0f;
+		int list_ty = 0;
+		bool muse = is_muse(&a->sys.systems[i]);
+
+		if (muse) continue;   /* Muse draws no List */
+		a->sys_cursor = i;
+		n = menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
+		for (sel = 0; sel < n && !(rows[sel].label && rows[sel].live); sel++) { }
+		if (sel >= n) continue;
+		if (v->list.count < n) {
+			printf("FAIL %s: %d games, too few for its %d rows: give the stage more\n",
+			       a->sys.systems[i].name, v->list.count, n);
+			bad++;
+			continue;
+		}
+		v->list.count = n;          /* as many games as the MENU has rows */
+		v->cursor = sel == 0 ? 1 : 0;   /* on another row than the MENU's */
+		for (f = 0; f < 20; f++) {
+			draw_shelf(a);
+			list_y = g_menu_seen.plate_y;
+			list_ty = g_menu_seen.plate_ty;
+			tortos_menu_draw(a, sel);
+			SDL_Delay(16);
+		}
+		{
+			float d = g_menu_seen.plate_y - (float)g_menu_seen.plate_ty;
+			float dl = list_y - (float)list_ty;
+			bool ok = d < 1.0f && d > -1.0f && dl < 1.0f && dl > -1.0f;
+
+			printf("%s %s: MENU's highlight %.1f for row %d at %d; List's %.1f for %d\n",
+			       ok ? "ok  " : "FAIL", a->sys.systems[i].name, g_menu_seen.plate_y,
+			       sel, g_menu_seen.plate_ty, list_y, list_ty);
+			if (!ok) bad++;
+		}
+		v->list.count = keep_count;
+		v->cursor = keep_cursor;
+	}
+	g_list_view = was_lv;
+	return bad ? 1 : 0;
+}
 
 static int shelf_press(app *a, const char *label)
 {
@@ -28943,6 +29048,7 @@ static void take_shot(app *a)
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
 	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
+	if (g_list_under_check) exit(list_under_check(a));
 	if (g_display_check) exit(display_check(a));
 	SDL_Surface *out = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W,
 	                                                  TORTOS_SCREEN_H, 32,
@@ -29564,6 +29670,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--shelfnote") && i + 1 < argc) shot_shelfnote = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--menu-ids")) g_menu_ids = true;
 		else if (!strcmp(argv[i], "--shelf-switch-check")) g_shelf_switch_check = true;
+		else if (!strcmp(argv[i], "--list-under-check")) g_list_under_check = true;   /* check-list-under */
 		else if (!strcmp(argv[i], "--fit-hints") && i + 1 < argc) g_fit_hints = argv[++i];
 		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
 		else if (!strcmp(argv[i], "--battwarn") && i + 1 < argc) g_bw_shot = atoi(argv[++i]);

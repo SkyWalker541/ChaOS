@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-webcounts
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-webcounts check-list-under check-pico8stick
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -193,6 +193,23 @@ check-shelf-switch: native
 	./build-native/tortos --shot $$t/x.png --shelf-switch-check 2>/dev/null > $$t/out; r=$$?; \
 	grep FAIL $$t/out; rm -rf $$t; \
 	if [ $$r -ne 0 ]; then echo "shelf switches: FAILED" >&2; exit 1; fi; echo "ok: Show Lore and Show Muse each move their own card"
+
+# Each shelf's MENU over its game List, the List as long as the MENU: the
+# MENU's highlight on its row, not pulled toward the List's (src/main.c,
+# menu_motion; the PICO-8 shelf's, 2026-12-12). PICO-8 made ready, and a port.
+check-list-under: native
+	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/ud $$t/card/PICO-8 && cp config/systems.cfg $$t/root/ && \
+	printf '\177ELF\002\001\000\000\000\000\000\000\000\000\000\000\000\000\267\000' > $$t/card/PICO-8/pico8_64 && \
+	echo dat > $$t/card/PICO-8/pico8.dat && mkdir -p $$t/roms/Ports/PortMaster && : > $$t/roms/Ports/PortMaster/control.txt && \
+	grep '^sys|' config/systems.cfg | while IFS='|' read -r _ _ dir _ _ _ _ ext; do \
+		mkdir -p "$$t/roms/$$dir" && for g in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do \
+		: > "$$t/roms/$$dir/Game $$g.$${ext%%,*}"; done; done && \
+	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
+	TORTOS_SHARED=$$t/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
+	./build-native/tortos --shot $$t/x.png --list-under-check > $$t/out 2>&1; r=$$?; \
+	n=$$(grep -c ' ok  ' $$t/out); grep FAIL $$t/out; rm -rf $$t; \
+	if [ $$r -ne 0 ] || [ $$n -lt 15 ]; then echo "MENU over the List: FAILED ($$n shelves ok)" >&2; exit 1; fi; \
+	echo "ok: every shelf's MENU keeps its highlight over the List ($$n shelves)"
 
 # Each console's Display Mode before a choice (TV consoles Aspect, handhelds
 # Integer, since 2026-11-25), and a choice kept or forgotten as it should be.
@@ -497,6 +514,12 @@ check-config:
 	@mkdir -p build-native
 	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -o build-native/config-check tools/config-check.c src/config.c
 	@./build-native/config-check
+
+# The Brick Pro's left stick as PICO-8's d-pad: run.sh's own mapping, on the
+# SDL PICO-8 loads, under qemu-user (tools/pico8stick-check.sh); needs
+# gcc-aarch64-linux-gnu, qemu-user and busybox
+check-pico8stick: FORCE
+	@sh tools/pico8stick-check.sh $(CURDIR)/build-native/pico8stick
 
 check-pico8:
 	@mkdir -p build-native
