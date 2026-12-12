@@ -100,9 +100,24 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    4. Before either is drafted: the Ports rule on a Brick, one port of each
       kind with sound on the final build (Dome Romantik, Godot, not yet
       tried on the latest), plus the Brick-only items of the batch review.
-   **Asked, not yet answered**: the numbers; which theme (its look and
-   name); whether 2.8.13-test's draft is discarded; anything for the
-   website he wants said or shown.
+   **His answers** (2026-12-12 03:10):
+   - Numbers: Public 2.8.11, Pre-Release 2.8.14-test. Fine.
+   - The theme: "Media", working "just like Fancy Pants, but have
+     different icons for systems". The name is open to a better one; I
+     suggested Icons, Gallery or Showcase; his to choose.
+   - Drafts: "delete any unpublished drafts to clean github, once a
+     release has passed a draft" (a standing rule). This session can't:
+     GitHub answers 403 "Creating, editing, or deleting releases is not
+     permitted for this session type". So he deletes them on GitHub:
+     v2.8.13-test (superseded), v2.8.8-test, v2.8.6-test, v2.8.4-test,
+     v2.8.3-test, v2.8.2-test1, v2.8.1-test2, v2.8.1-test1 (all drafts, no
+     tags). He publishes on GitHub too ("publish <version>" in chat can't
+     run gh release edit here).
+   - Website: a "now supported" banner for the Brick Pro in the Public
+     release (the Pre-Release already had it); the Brick Pro's own
+     controls and settings made clear (its sticks, Left Stick as D-Pad,
+     the ANALOG button). Not M1 and M2 as F1 and F2: players needn't
+     know.
    b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
       `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
       [517, 1] now; Diatom make check passes). In 0.9.29.
