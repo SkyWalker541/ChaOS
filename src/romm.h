@@ -86,6 +86,11 @@ void romm_forget(romm_conn *c, const char *dir);
 /* "nas.local:8080" as "http://nas.local:8080", no trailing slash; false if
  * it can't be a server's address */
 bool romm_set_url(romm_conn *c, const char *typed);
+/* This Brick's device set to sync through RomM's API, as it does. Until
+ * 2.8.14-test ChaOS registered it as push_pull, a device RomM reaches over
+ * SSH, and RomM's push-pull task, where it runs, logged a warning for it at
+ * each run. True once RomM has taken it. */
+bool romm_set_api_mode(const romm_conn *c);
 /* Whether `url` (as romm_set_url leaves it) has a RomM answering there: its
  * heartbeat answers at all, within a few seconds */
 bool romm_answers(const char *url);

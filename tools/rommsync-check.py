@@ -377,6 +377,34 @@ def main():
     sync()
     ck(head() == 'MY-SAVE' and kept() == ['V2'], 'a 409 on a tie in date: the later id is the slot\'s, kept, then gone over: %r %r' % (head(), kept()))
 
+    # A device registered before 2.8.14-test, as push_pull (a device RomM
+    # reaches over SSH; RomM's push-pull task warned of it at each run): set
+    # to api at the first sync, once; not taken, tried again
+    modes = lambda: post('/__state', {}).get('modes', [])
+    stage(plan=[])
+    n0 = len(modes())
+    sync()
+    ck(modes()[n0:] == [['dev-brick-1', 'api']], 'a device from before is set to api: %r' % modes()[n0:])
+    sync()
+    ck(len(modes()) == n0 + 1, 'once: %r' % modes()[n0:])
+    stage(plan=[], fail={'device': 1})
+    n0 = len(modes())
+    out = sync()
+    ck(modes()[n0:] == [] and 'tried again next sync' in out and 'sync sent' in out, 'not taken: the sync goes on')
+    post('/__set', {'plan': []})
+    sync()
+    ck(modes()[n0:] == [['dev-brick-1', 'api']], 'and the next sync sets it')
+    with open(S + '/ud/romm/device', 'w') as f:      # another sign-in, another device
+        f.write('dev-brick-9\n')
+    sync()
+    ck(modes()[-1:] == [['dev-brick-9', 'api']], 'another device, set too: %r' % modes()[-1:])
+    # a new Brick registers as api
+    stage(plan=[])
+    os.remove(S + '/ud/romm/device')
+    sync()
+    dv = post('/__state', {})['devices']
+    ck(dv and dv[-1].get('sync_mode') == 'api', 'a new Brick registers as an API device: %r' % (dv[-1:] or None))
+
     # more states on RomM than were once looked at: this one's still found
     stage(state=('MY-STATE', now - 9000), plan=[])
     many = {i: {'rom_id': 2, 'file_name': 'Other %d.state' % i, 'content': 'X', 'updated_at': OLD} for i in range(100, 200)}

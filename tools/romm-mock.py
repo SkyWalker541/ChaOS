@@ -365,6 +365,12 @@ class H(BaseHTTPRequestHandler):
             return
         if state.get('fail', {}).get('PUT'):
             return self.send(413, {'detail': 'made to fail'})
+        if p.startswith('/api/devices/'):
+            # RomM's DeviceUpdatePayload (4.9 to 5.5): ChaOS sets sync_mode
+            if state.get('fail', {}).get('device'):
+                return self.send(500, {'detail': 'made to fail'})
+            state.setdefault('modes', []).append([p.split('/')[3], json.loads(raw).get('sync_mode')])
+            return self.send(200, {'id': p.split('/')[3]})
         if p.startswith('/api/states/'):
             v = state['states'].get(int(p.split('/')[3]))
             data = part_of(raw, b'stateFile')

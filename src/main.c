@@ -22748,6 +22748,25 @@ static void romm_sync_screen(app *a)
 		}
 		romm_keep();
 	}
+	/* A device registered before 2.8.14-test, as push_pull: set to api once,
+	 * noted by its id (another sign-in is another device). Not taken now,
+	 * tried at the next sync; the sync goes on either way. */
+	{
+		char p[LIB_PATH], had[200] = "";
+		FILE *f;
+
+		if (fits(snprintf(p, sizeof p, "%s/api-mode", rdir), sizeof p)) {
+			if ((f = fopen(p, "r"))) { if (!fgets(had, sizeof had, f)) had[0] = '\0'; fclose(f); }
+			had[strcspn(had, "\n")] = '\0';
+			if (strcmp(had, g_romm.device_id)) {
+				if (romm_set_api_mode(&g_romm) && (f = fopen(p, "w"))) {
+					fprintf(f, "%s\n", g_romm.device_id);
+					fclose(f);
+					fprintf(stderr, "romm: this Brick now syncs as an API device on RomM\n");
+				} else fprintf(stderr, "romm: this Brick's device mode not changed on RomM: tried again next sync\n");
+			}
+		}
+	}
 	/* where what is replaced goes; without it nothing is replaced */
 	{
 		char saves[LIB_PATH];

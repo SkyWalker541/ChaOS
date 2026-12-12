@@ -460,7 +460,7 @@ bool romm_register(romm_conn *c, const char *device_name, char *why, size_t wn)
 	jesc(name, sizeof name, device_name);
 	snprintf(body, sizeof body,
 	         "{\"name\":%s,\"platform\":\"TrimUI Brick\",\"client\":\"" CLIENT "\","
-	         "\"sync_mode\":\"push_pull\"}", name);
+	         "\"sync_mode\":\"api\"}", name);
 	n = call(c, "POST", "/api/devices", body, buf, ROMM_REPLY, &http, 20);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return false; }
 	root = js_root(buf, (size_t)n);
@@ -469,6 +469,22 @@ bool romm_register(romm_conn *c, const char *device_name, char *why, size_t wn)
 	free(buf);
 	if (!c->device_id[0]) { say(why, wn, "The server gave this Brick no id"); return false; }
 	return true;
+}
+
+static void seg(char *out, size_t n, const char *s);
+
+bool romm_set_api_mode(const romm_conn *c)
+{
+	char path[300], dev[200], *buf;
+	int http = 0;
+	long n;
+
+	if (!c->device_id[0] || !(buf = reply_buf())) return false;
+	seg(dev, sizeof dev, c->device_id);
+	snprintf(path, sizeof path, "/api/devices/%s", dev);
+	n = call(c, "PUT", path, "{\"sync_mode\":\"api\"}", buf, ROMM_REPLY, &http, 20);
+	free(buf);
+	return n >= 0 && http >= 200 && http < 300;
 }
 
 /* ---- the library ---------------------------------------------------------- */
