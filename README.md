@@ -45,6 +45,12 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 
+## New in 2.8.12
+
+- **PICO-8 on the Brick Pro**: the left stick moves PICO-8's d-pad, as it moves every menu.
+- **Recently Played** has a new clock in Fancy Pants.
+- **Fixed**: in List view, a shelf's MENU no longer leaves its highlight stuck between Games and Core.
+
 ## New in 2.8.11
 
 - **The Brick Pro, in Public Release**: both sticks, with the left one moving through every menu; **Left Stick as D-Pad** for each console, off to start, as each console had it; an **ANALOG Button** row in a PlayStation game's menu; **Calibrate Sticks** and **Button Test** in System Settings. The same card works in a Brick or a Brick Pro.
