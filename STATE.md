@@ -54,6 +54,11 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       launch.sh, with 4ce4eea's launcher, run.sh and sound.sh (sound.sh is
       d029272's), to test again. A third separate look wasn't done: the
       reviewer was stopped (the maintainer's to say whether to run one).
+      **Confirmed on the Pro, 46edb9b** (the maintainer, 2026-12-11: "looks
+      like it's all working as intended"): the headset on at boot plays
+      without a tap, ports play with and without it, the sound goes back
+      to the headset after a drop. Logs not read for this run. Still due
+      before 2.8.14-test: the batch's separate review, this included.
    b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
       `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
       [517, 1] now; Diatom make check passes). In 0.9.29.
@@ -235,7 +240,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   Connected until a tap there. **Fixed in 46edb9b, not tried on a Brick:**
   a connected one whose stream hasn't come is dialed at the loop's fourth
   and tenth looks (check-btloop). Older than this batch. It may also
-  explain the slow connection below.
+  explain the slow connection below. **Confirmed on the Pro** (the
+  maintainer, 2026-12-11).
 - **A remembered headset is slow to connect after boot** (the maintainer,
   2026-12-11, Soundcore AeroFit 2, Pro: "take forever to connect from a
   normal boot to the home screen"). The launcher heard of it 15.6 s after
