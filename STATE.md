@@ -64,8 +64,19 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       updates); Grout's save there first; both changed (the newer wins, the
       other kept in Saves/.romm-backup). Note: RomM dates a save by its
       arrival, so the one sent last wins there whatever the device's own
-      date, for every client; the other is kept on the card. A separate
-      reviewer is on it.
+      date, for every client; the other is kept on the card. **Separate
+      review done, twice** (2026-12-11): its findings fixed (1d4b3f8,
+      b-commit after): a save put back from .romm-backup on RomM 4.9 (sent
+      again over the slot), no device id in a refused PUT's log line, a
+      redirect or another site isn't RomM, a sign-in never goes from https
+      down to http. All 58 lab and review cases pass on clean 4.9.2 and
+      5.5.2. Left as nits: a retry in the same second as the slot's newest
+      sends once more; the retry's overwrite can go over a save arriving in
+      those milliseconds (RomM keeps it as a version); 5.5's slot head is
+      its channel's, not always the newest date (only after a rollback by
+      another client). The Brick registers as "api", and one registered
+      before is set so at its next sync (e610301), approved by the
+      maintainer. Not tried on a Brick.
    g. **A RomM address with no https:// (a user, 2026-12-11): fixed**
       (3f42e40, 6e3d514, check-rommurl). A bare address was always taken as
       http://, and the box to edit it showed the address without its
@@ -200,13 +211,6 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 **Known bugs:**
 - **Achievements always "none"** (a user, 2026-12-11, signed in, games that
   have them): waiting for their logs and version. Not looked at yet.
-- **ChaOS registers its Brick with RomM as "push_pull"** (found 2026-12-11,
-  reading RomM's code): src/romm.c romm_register sends sync_mode push_pull,
-  which is for devices RomM reaches over SSH; ChaOS syncs through the API
-  ("api", as Grout registers). RomM's scheduled push-pull task, where it is
-  on, then logs "has no ssh_host configured" for the Brick at each run.
-  Sync itself works. A fix: "api" for new devices, and existing ones
-  changed with PUT /api/devices/{id}. Not fixed; the maintainer to say.
 - **A shader that reads on but isn't drawn** (the maintainer, 2026-12-10):
   **fixed on wip/2.8.13-test (a33ab22), for 2.8.13-test, not tried on a
   Brick.** At Aspect or Stretch a Game Boy console's Shader read PT while
