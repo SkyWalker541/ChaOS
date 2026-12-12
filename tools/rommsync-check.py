@@ -77,7 +77,7 @@ def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=No
     st = {}
     if server:
         st = {60: {'rom_id': 2, 'file_name': '%s.gb.1.state' % name, 'content': server[0], 'updated_at': server[1]}}
-    post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris.srm', 'content': server_save,
+    post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris.srm', 'slot': 'autosave', 'content': server_save,
                                          'updated_at': save_when, **(save_more or {})}},
                     'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race,
                     'plus': plus})
@@ -91,7 +91,20 @@ def sync():
     if 'romm: sync sent' not in out:
         print(out[-1500:])
         ck(False, 'the sync ran')
+    # Until 2.8.14-test ChaOS sent no slot, and RomM pairs saves by game and
+    # slot: a save with none is archival, never paired, so ChaOS's never
+    # reached another device (a real RomM, 2026-12-11)
+    s = post('/__state', {})
+    neg = (s.get('negotiated') or {}).get('saves', [])
+    ck(all(x.get('slot') == 'autosave' for x in neg), 'every save asked about is in the autosave slot: %r' % neg[:2])
+    ck(not s.get('noslot'), 'no save goes up without a slot (%r)' % s.get('noslot'))
     return out
+
+
+def head(rom=2):
+    """the content of the slot's save: the newest in autosave"""
+    v = [x for x in post('/__state', {})['saves'].values() if x['rom_id'] == rom and x.get('slot') == 'autosave']
+    return max(v, key=lambda x: (x.get('updated_at') or '', x['id']))['content'] if v else None
 
 
 def server_state():
@@ -189,9 +202,9 @@ def main():
         ck(read(sv) == 'SLOT-NEW', 'after an update, the newer slot still comes: %r' % read(sv))
     # an old save from a slot doesn't then go up over another Brick's newer one
     up1 = {'action': 'upload', 'rom_id': 2, 'save_id': None, 'file_name': 'Tetris.srm'}
-    other = {42: {'rom_id': 2, 'file_name': 'Tetris.srm', 'content': 'OTHER-BRICK', 'updated_at': hour(1)}}
+    other = {42: {'rom_id': 2, 'file_name': 'Tetris.srm', 'slot': 'autosave', 'content': 'OTHER-BRICK', 'updated_at': hour(1)}}
     web = dict(op(41, 50), server_content_hash=h('OLD-WEB'))
-    srv42 = lambda: post('/__state', {})['saves']['42']['content']
+    srv42 = head
     for mine, first in ((None, [web]), (('OLD-WEB', now - 60), [up1, web])):
         stage(save=mine, plan=first)
         post('/__set', {'saves': {**slot(41, 'OLD-WEB', 50), **other}, 'plan': first})
@@ -241,6 +254,14 @@ def main():
     stage(save=('MY-SAVE', now - 9000), save_when=NEW, plan=far + DOWN)
     sync()
     ck(read(sv) == 'SERVER-SAVE', 'the 701st of the plan is done too: %r' % read(sv))
+    # a plan over 1 MB (STATE.md, Known bugs, 2026-12-09): the reply was read
+    # into 1 MB and cut, and the same tail (here the one download, last) was
+    # missed at every sync. 3,000 entries with nothing to do, about 1.2 MB.
+    idle = [{'action': 'no_op', 'rom_id': 7, 'save_id': None, 'file_name': 'n' * 300 + '.srm'}] * 3000
+    stage(save=('MY-SAVE', now - 9000), save_when=NEW, plan=idle + DOWN)
+    out = sync()
+    ck(read(sv) == 'SERVER-SAVE' and 'cut short' not in out,
+       'a plan over 1 MB is read whole, its last done: %r' % read(sv))
     # a plan cut short: its last is half a one (game 23 read as game 2), not done
     half = {'action': 'upload', 'rom_id': 23, 'save_id': None, 'file_name': 'x.srm'}
     stage(save=('MY-SAVE', now), plan=[half], fail={'plan': 'cut'})
@@ -296,7 +317,7 @@ def main():
 
     # a save going up over the server's, which RomM does without looking
     up = [{'action': 'upload', 'rom_id': 2, 'save_id': None, 'file_name': 'Tetris.srm'}]
-    srv = lambda: post('/__state', {})['saves']['41']['content']
+    srv = head
     stage(save=('MY-SAVE', now), plan=up)
     sync()
     ck(srv() == 'MY-SAVE' and kept() == ['SERVER-SAVE'], "my newer save goes up, RomM's kept: %r %r" % (srv(), kept()))
@@ -332,10 +353,85 @@ def main():
     ck(srv() == 'SECOND', "and the next, though RomM's date for the first is later: %r" % srv())
     b, out = kept(), sync()
     ck('sync sent 0, got 0, 0 failed' in out and kept() == b, 'then nothing to do')
-    # a save in one of RomM's slots is another save
-    stage(save=('MY-SAVE', now - 9000), plan=up, save_when=NEW, save_more={'slot': 'autosave', 'file_name': 'Tetris.srm'})
+    # a newer save with no slot (ChaOS's before 2.8.14-test, a manual upload)
+    # is archival: mine goes up into the slot, and that one is left as it is
+    stage(save=('MY-SAVE', now), plan=up, save_when=NEW, save_more={'slot': None})
     sync()
-    ck(kept() == [], 'a slot is left alone')
+    sv41 = post('/__state', {})['saves']['41']
+    ck(head() == 'MY-SAVE' and sv41['content'] == 'SERVER-SAVE' and kept() == [],
+       'a save with no slot is left alone, mine goes into the slot: %r %r %r' % (head(), sv41['content'], kept()))
+    # the slot keeps versions: of three, the newest is the slot's save
+    stage(save=('MY-SAVE', now - 9000), plan=up, save_when=NEW)
+    post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris [a].srm', 'slot': 'autosave', 'content': 'V1', 'updated_at': OLD},
+                              44: {'rom_id': 2, 'file_name': 'Tetris [c].srm', 'slot': 'autosave', 'content': 'V3', 'updated_at': NEW},
+                              43: {'rom_id': 2, 'file_name': 'Tetris [b].srm', 'slot': 'autosave', 'content': 'V2', 'updated_at': OLD}},
+                    'plan': up})
+    out = sync()
+    ck(head() == 'V3' and 'the server\'s is newer' in out and kept() == ['V3'],
+       "of the slot's versions the newest is compared, and isn't gone over: %r %r" % (head(), kept()))
+    stage(save=('MY-SAVE', now), plan=up)
+    post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris [a].srm', 'slot': 'autosave', 'content': 'V1', 'updated_at': OLD},
+                              43: {'rom_id': 2, 'file_name': 'Tetris [b].srm', 'slot': 'autosave', 'content': 'V2', 'updated_at': OLD,
+                                   'stale': True}},
+                    'plan': up})
+    sync()
+    ck(head() == 'MY-SAVE' and kept() == ['V2'], 'a 409 on a tie in date: the later id is the slot\'s, kept, then gone over: %r %r' % (head(), kept()))
+
+    # A save put back from .romm-backup, older content than the slot's: RomM
+    # 4.9 answers with the old version that holds it and doesn't make it the
+    # slot's, so it was "sent" at every sync and reached no one (the review,
+    # 2026-12-11); 5.5 makes it the slot's. Either way it ends the slot's.
+    for era in ('4.9', '5.5'):
+        two = {41: {'rom_id': 2, 'file_name': 'Tetris [a].srm', 'slot': 'autosave', 'content': 'VERSION-A', 'updated_at': hour(3)},
+               43: {'rom_id': 2, 'file_name': 'Tetris [b].srm', 'slot': 'autosave', 'content': 'VERSION-B', 'updated_at': hour(2)}}
+        stage(save=('VERSION-B', now - 3 * 3600), plan=up)
+        post('/__set', {'saves': two, 'plan': up, 'era': era, 'strict': True, 'synced': [['dev-brick-1', 43]]})
+        sync()                                   # the two agree: B
+        put(sv, 'VERSION-A', now)                # put back as it was before
+        out = sync()
+        ck(head() == 'VERSION-A' and 'sync sent 1' in out, '%s: a save put back becomes the slot\'s: %r' % (era, head()))
+        ck(('sent again' in out) == (era == '4.9'), '%s: sent again only where RomM gave the old one back' % era)
+        out = sync()
+        ck('sync sent 0, got 0, 0 failed' in out, '%s: then nothing to do: %s' % (era, out[out.find('romm: sync sent'):][:40]))
+    # RomM refuses an upload over a slot's save this device never synced, as
+    # every first one after the update over another device's is: it is kept,
+    # then gone over
+    stage(save=('MY-SAVE', now), plan=up, save_when=OLD)
+    post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris [x].srm', 'slot': 'autosave', 'content': 'GROUT',
+                                   'updated_at': OLD}}, 'plan': up, 'strict': True})
+    out = sync()
+    ck(head() == 'MY-SAVE' and kept() == ['GROUT'] and 'sync sent 1' in out,
+       'a 409 over a save never synced here: kept, then gone over: %r %r' % (head(), kept()))
+
+    # A device registered before 2.8.14-test, as push_pull (a device RomM
+    # reaches over SSH; RomM's push-pull task warned of it at each run): set
+    # to api at the first sync, once; not taken, tried again
+    modes = lambda: post('/__state', {}).get('modes', [])
+    stage(plan=[])
+    n0 = len(modes())
+    sync()
+    ck(modes()[n0:] == [['dev-brick-1', 'api']], 'a device from before is set to api: %r' % modes()[n0:])
+    sync()
+    ck(len(modes()) == n0 + 1, 'once: %r' % modes()[n0:])
+    stage(plan=[], fail={'device': 1})
+    n0 = len(modes())
+    out = sync()
+    ck(modes()[n0:] == [] and 'tried again next sync' in out and 'sync sent' in out, 'not taken: the sync goes on')
+    # the refusal's log line: the path, without the device's id in it (the review)
+    ck('dev-brick-1' not in out and '/api/devices/(this Brick) answered 500' in out, 'and no device id in the log')
+    post('/__set', {'plan': []})
+    sync()
+    ck(modes()[n0:] == [['dev-brick-1', 'api']], 'and the next sync sets it')
+    with open(S + '/ud/romm/device', 'w') as f:      # another sign-in, another device
+        f.write('dev-brick-9\n')
+    sync()
+    ck(modes()[-1:] == [['dev-brick-9', 'api']], 'another device, set too: %r' % modes()[-1:])
+    # a new Brick registers as api
+    stage(plan=[])
+    os.remove(S + '/ud/romm/device')
+    sync()
+    dv = post('/__state', {})['devices']
+    ck(dv and dv[-1].get('sync_mode') == 'api', 'a new Brick registers as an API device: %r' % (dv[-1:] or None))
 
     # more states on RomM than were once looked at: this one's still found
     stage(state=('MY-STATE', now - 9000), plan=[])

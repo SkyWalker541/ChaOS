@@ -116,6 +116,10 @@ typedef enum {
 	/* ChaOS: on a device with sticks (the Brick Pro), the left one as the
 	 * d-pad too, for the console */
 	GM_STICK,
+	/* ChaOS: the DualShock's ANALOG button, pressed as the game goes on:
+	 * the PlayStation on a device with sticks, with a Diatom that has it
+	 * (proto=13) */
+	GM_ANALOG,
 	GM_CHEATS,
 	GM_CHEEVOS, GM_RESET,
 	GM_QUIT,

@@ -326,6 +326,20 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 			kill(pid, SIGTERM);
 			ms_since_term = 0;
 		}
+		/* ChaOS: the battery, as plat_run_port watches it: at empty the
+		 * game is asked to end as the power button asks (Diatom saves on
+		 * TERM), and the caller powers off (plat_run_power_pressed). This
+		 * path, the emulator run outright when the resident one can't be,
+		 * had no watch: the power chip cut the Brick off mid-game (the
+		 * review, 2026-12-08; check-portbatt). No low warning: nothing of
+		 * the launcher's can be drawn over it. */
+		if (ms_since_term < 0 && plat_port_battery_hook &&
+		    plat_port_battery_hook() == PORT_BATT_EMPTY) {
+			fprintf(stderr, "battery: empty, ending the game and powering off\n");
+			run_power_pressed = true;
+			kill(pid, SIGTERM);
+			ms_since_term = 0;
+		}
 		if (ms_since_term >= 0) {
 			ms_since_term += 100;
 			if (ms_since_term > 3000) {

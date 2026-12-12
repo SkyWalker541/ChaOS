@@ -26,9 +26,39 @@
 
 #include "wifi.h"
 
+/* ChaOS: the scan's settling rule, on every build (wifi.h) */
+int wifi_scan_networks(const char *results)
+{
+	const char *line = results;
+	int n = 0;
+
+	while (line && *line) {
+		const char *end = strchr(line, '\n');
+		size_t len = end ? (size_t)(end - line) : strlen(line);
+
+		if (len > 0 && strncmp(line, "bssid", 5) != 0) n++;
+		line = end ? end + 1 : NULL;
+	}
+	return n;
+}
+
+int wifi_scan_settle(wifi_settle *s, int networks)
+{
+	if (++s->ticks >= 9) return 1;                          /* cap */
+	if (networks > 0 && networks == s->last) {
+		if (++s->stable >= 2) return 1;
+	} else {
+		s->stable = 0;
+		s->last = networks;
+	}
+	return 0;
+}
+
 #ifdef __linux__
 
 #include <fcntl.h>
+#include <poll.h>
+#include <sys/file.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -38,12 +68,21 @@
 #define WLAN     "wlan0"
 
 /* Run a command, capture stdout, return its exit status (-1 if it could not
- * be run at all). `out` is always NUL-terminated. */
+ * be run at all). `out` is always NUL-terminated.
+ *
+ * ChaOS: never longer than RUN_LIMIT_S, as bt.c's run: it waited for ever,
+ * so a wpa_supplicant start or stop that hung (a driver that won't unload)
+ * held the launcher's menus with it, the off switch without a word on
+ * screen (the separate review, 2026-12-10). A command killed so answers -2.
+ * The longest one here is the supplicant's start, a few seconds. */
+#define RUN_LIMIT_S 30
 static int run(char *const argv[], char *out, size_t cap)
 {
 	int fd[2], status = -1;
 	pid_t pid;
 	size_t used = 0;
+	time_t until;
+	bool killed = false;
 
 	if (out && cap) out[0] = '\0';
 	if (pipe(fd) < 0) return -1;
@@ -59,11 +98,16 @@ static int run(char *const argv[], char *out, size_t cap)
 		_exit(127);
 	}
 	close(fd[1]);
+	until = time(NULL) + RUN_LIMIT_S;
 	for (;;) {
+		struct pollfd pfd = { fd[0], POLLIN, 0 };
 		ssize_t n;
 		char scratch[256];
 		char *dst = (out && used + 1 < cap) ? out + used : scratch;
 		size_t room = (out && used + 1 < cap) ? cap - used - 1 : sizeof scratch;
+
+		if (time(NULL) >= until) { kill(pid, SIGKILL); killed = true; break; }
+		if (poll(&pfd, 1, 200) <= 0) continue;
 		n = read(fd[0], dst, room);
 		if (n <= 0) break;
 		if (dst != scratch) used += (size_t)n;
@@ -71,6 +115,7 @@ static int run(char *const argv[], char *out, size_t cap)
 	if (out && cap) out[used] = '\0';
 	close(fd[0]);
 	if (waitpid(pid, &status, 0) < 0) return -1;
+	if (killed) return -2;
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
@@ -124,19 +169,43 @@ static bool kv(const char *text, const char *key, char *out, int cap)
 	return false;
 }
 
+/* ChaOS: the locks the boot's wifi_on takes too (sd/brick/launch.sh): the
+ * radio's start, waited for (it takes seconds, and this waits for the radio
+ * anyway), and the DHCP client's, only tried (the boot holds it while its
+ * udhcpc asks for a lease, up to 35 s: it is starting one). The screen
+ * opened during the boot's start could start the supplicant twice, or a
+ * second udhcpc (the audit, 2026-12-10). */
+#define WIFI_UP_LOCK "/tmp/chaos-wifi-up.lock"
+#define DHCP_LOCK    "/tmp/chaos-dhcp.lock"
+
+static int lock_take(const char *path, bool wait)
+{
+	int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+
+	if (fd < 0) return -1;
+	if (flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) != 0) { close(fd); return -1; }
+	return fd;
+}
+
+static void lock_give(int fd) { if (fd >= 0) close(fd); }
+
 bool wifi_up(void)
 {
 	char out[128];
-	int i;
+	int i, lk;
 
 	if (wpa(out, sizeof out, "ping", NULL, NULL, NULL) == 0 &&
 	    strstr(out, "PONG")) return true;
 
-	{
+	/* Under the lock, and asked again there: the boot's wifi_on may have
+	 * started it while this waited */
+	lk = lock_take(WIFI_UP_LOCK, true);
+	if (!(wpa(out, sizeof out, "ping", NULL, NULL, NULL) == 0 && strstr(out, "PONG"))) {
 		char *argv[] = { (char *)"/etc/init.d/wpa_supplicant",
 		                 (char *)"start", NULL };
 		run(argv, NULL, 0);
 	}
+	lock_give(lk);
 	/* The stock start_service retries `ifconfig wlan0 up` five times with
 	 * usleep 500000 between, so the socket is not there the instant this
 	 * returns. Wait for the socket rather than for a guessed duration. */
@@ -265,7 +334,22 @@ static int parse_results(char *buf, wifi_net *out, int max)
 			if (e.signal > out[i].signal) out[i].signal = e.signal;
 			continue;
 		}
-		if (n < max) out[n++] = e;
+		if (n < max) { out[n++] = e; continue; }
+		/* ChaOS: full, the weakest gives way to a stronger one: kept in the
+		 * order scan_results gave, an apartment block's first 24 could leave
+		 * out the player's own network (the separate review, 2026-12-10) */
+		/* a saved network is never the one to give way to a stranger, and
+		 * gives way first to another saved one (the separate review) */
+		{
+			int w = -1, k;
+
+			for (k = 0; k < n; k++) {
+				if (out[k].known && !e.known) continue;
+				if (w < 0 || (out[w].known && !out[k].known) ||
+				    (out[w].known == out[k].known && out[k].signal < out[w].signal)) w = k;
+			}
+			if (w >= 0 && ((!out[w].known && e.known) || e.signal > out[w].signal)) out[w] = e;
+		}
 	}
 
 	/* Strongest first. n is at most WIFI_MAX_NETS, so an insertion sort is
@@ -315,11 +399,29 @@ int wifi_known(wifi_net *out, int max)
  *
  * What changed is only WHO waits. This holds the same state across calls and
  * does at most one scan_results per second, so a screen can poll it from the
- * frame it is already drawing instead of standing still for nine. */
+ * frame it is already drawing instead of standing still for nine.
+ *
+ * ChaOS: the count is of networks, never scan_results' heading, and none
+ * heard is never "settled" before the cap (wifi.h, wifi_scan_settle). The
+ * "scan" asked for is checked: "FAIL-BUSY" is a scan already running (the
+ * supplicant's own, just switched on), whose results serve as well; anything
+ * else but "OK" is asked again at the next look. (The supplicant also says
+ * FAIL-BUSY while it is joining, with no scan running; the looks then read
+ * what it last heard, and the cap ends them, as before.) */
 static char g_scan[8192];
-static int  g_scan_last, g_scan_stable, g_scan_ticks;
-static bool g_scanning;
+static wifi_settle g_settle;
+static int  g_scan_nets;
+static bool g_scanning, g_scan_asked;
 static time_t g_scan_next;
+
+/* Ask for a scan; true once one is running, ours or the supplicant's */
+static bool scan_ask(void)
+{
+	char buf[128];
+
+	if (wpa(buf, sizeof buf, "scan", NULL, NULL, NULL) != 0) return false;
+	return !strncmp(buf, "OK", 2) || !strncmp(buf, "FAIL-BUSY", 9);
+}
 
 bool wifi_scan_start(void)
 {
@@ -327,11 +429,11 @@ bool wifi_scan_start(void)
 
 	if (wpa(buf, sizeof buf, "ping", NULL, NULL, NULL) != 0 ||
 	    !strstr(buf, "PONG")) return false;
-	wpa(buf, sizeof buf, "scan", NULL, NULL, NULL);
+	g_scan_asked = scan_ask();
 	g_scan[0] = '\0';
-	g_scan_last = -1;
-	g_scan_stable = 0;
-	g_scan_ticks = 0;
+	g_scan_nets = 0;
+	memset(&g_settle, 0, sizeof g_settle);
+	g_settle.last = -1;
 	g_scan_next = time(NULL) + 1;
 	g_scanning = true;
 	return true;
@@ -341,30 +443,32 @@ bool wifi_scan_start(void)
  * Safe to call every frame: it does nothing until its next second is due. */
 int wifi_scan_poll(void)
 {
-	const char *q;
-	int c = 0;
-
 	if (!g_scanning) return -1;
 	if (time(NULL) < g_scan_next) return 0;
 	g_scan_next = time(NULL) + 1;
 
-	if (++g_scan_ticks >= 9) { g_scanning = false; return 1; }  /* cap */
-	if (wpa(g_scan, sizeof g_scan, "scan_results", NULL, NULL, NULL) != 0)
-		return 0;
+	if (!g_scan_asked) g_scan_asked = scan_ask();
+	/* a read that fails keeps what the last one heard, so a failure on the
+	 * cap's look doesn't throw the scan away (the separate review) */
+	{
+		static char got[sizeof g_scan];
 
-	for (q = g_scan; *q; q++) if (*q == '\n') c++;
-	if (c > 0 && c == g_scan_last) {
-		if (++g_scan_stable >= 2) { g_scanning = false; return 1; }
-	} else {
-		g_scan_stable = 0;
-		g_scan_last = c;
+		if (wpa(got, sizeof got, "scan_results", NULL, NULL, NULL) == 0)
+			memcpy(g_scan, got, sizeof g_scan);
 	}
+	g_scan_nets = wifi_scan_networks(g_scan);
+	if (wifi_scan_settle(&g_settle, g_scan_nets)) { g_scanning = false; return 1; }
 	return 0;
+}
+
+int wifi_parse_results(char *text, wifi_net *out, int max)
+{
+	return parse_results(text, out, max);
 }
 
 int wifi_scan_take(wifi_net *out, int max)
 {
-	if (g_scan_last <= 0) return 0;           /* radio up, nothing heard */
+	if (g_scan_nets <= 0) return 0;           /* radio up, nothing heard */
 	return parse_results(g_scan, out, max);
 }
 
@@ -411,6 +515,7 @@ static pid_t dhcp_running(void)
 static void dhcp_start(void)
 {
 	pid_t pid;
+	int lk;
 
 	/* No -q: the client stays, and renews the lease before it runs out. With
 	 * -q it took one address and left, so a session longer than the router's
@@ -420,9 +525,13 @@ static void dhcp_start(void)
 	 * /etc/init.d/wpa_supplicant stops it with the radio. */
 	pid = dhcp_running();
 	if (pid) { kill(pid, SIGUSR1); return; }
+	/* Held: the boot's wifi_on is starting one (its lock, above) */
+	lk = lock_take(DHCP_LOCK, false);
+	if (lk < 0) return;
+	if (dhcp_running()) { lock_give(lk); return; }
 
 	pid = fork();
-	if (pid < 0) return;
+	if (pid < 0) { lock_give(lk); return; }
 	if (pid == 0) {
 		if (fork() == 0) {
 			char *argv[] = { (char *)"/sbin/udhcpc", (char *)"-i", (char *)WLAN,
@@ -438,6 +547,14 @@ static void dhcp_start(void)
 		_exit(0);
 	}
 	waitpid(pid, NULL, 0);          /* the middle one, which exits at once */
+	/* Held until udhcpc has written its pid file (at its start), so the
+	 * boot's wifi_on, under the same lock, finds it running: at most 1 s */
+	{
+		int i;
+
+		for (i = 0; i < 20 && !dhcp_running(); i++) usleep(50 * 1000);
+	}
+	lock_give(lk);
 }
 
 wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap)
@@ -644,6 +761,7 @@ int wifi_known(wifi_net *out, int max) { (void)out; (void)max; return 0; }
 bool wifi_scan_start(void) { return false; }
 int wifi_scan_poll(void) { return -1; }
 int wifi_scan_take(wifi_net *out, int max) { (void)out; (void)max; return 0; }
+int wifi_parse_results(char *text, wifi_net *out, int max) { (void)text; (void)out; (void)max; return 0; }
 bool wifi_connect(const char *ssid, const char *psk)
 {
 	(void)ssid; (void)psk; return false;

@@ -229,7 +229,7 @@ static bool has_label(const menu_row *rows, int n, const char *label);
  * (Audio Output, Audio Channels, Night Mode, Date & Time, Show Clock, Show
  * Battery, Update Available Dot, Auto Off) */
 #define NET_ROWS 2
-#define SYS_ROWS 9
+#define SYS_ROWS 11   /* ChaOS: with Button Test and Screen Test, on every device */
 /* less Calibrate Sticks, on System Settings for a Brick Pro alone */
 #define TOP_ROWS (PM_ROWS - PAGE_ROWS - ROM_ROWS - NET_ROWS - SYS_ROWS - SHELF_ROWS - 1)
 /* (the page's description line is drawn by menu_draw, not a row) */
@@ -574,6 +574,10 @@ static void tortos_menu_online(void)
 		n = sys_menu_build(&p, rows, &b, &heading);
 		ck(n == SYS_ROWS + 1 && has_label(rows, n, "Calibrate Sticks") &&
 		   (*by_id(&p, rows, n, PM_STICKS)).opens, "on a Brick Pro, on System Settings, opening its page");
+		/* ChaOS: Hardware Test, by id: each opens its own screen */
+		ck(!strcmp((*by_id(&p, rows, n, PM_BTNTEST)).label, "Button Test") && (*by_id(&p, rows, n, PM_BTNTEST)).opens &&
+		   !strcmp((*by_id(&p, rows, n, PM_SCRTEST)).label, "Screen Test") && (*by_id(&p, rows, n, PM_SCRTEST)).opens,
+		   "Button Test and Screen Test, each by its id, on System Settings");
 		n = sys_menu_build(&u, rows, &b, &heading);
 	}
 	printf("the Controls row:\n");
@@ -1405,8 +1409,8 @@ static void ingame_undo_rows(void)
 	static const char *const want[GM_ROWS] = {
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc",
 		"Take Screenshot", "Screenshots", "Display Mode", "Shader", "Overlay",
-		"Crop Overscan", "Controls", "Left Stick as D-Pad", "Cheats",
-		"RetroAchievements", "Reset", "Quit"
+		"Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
+		"Cheats", "RetroAchievements", "Reset", "Quit"
 	};
 	gm_ui u;
 	gm_bufs b;
@@ -1420,7 +1424,7 @@ static void ingame_undo_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(val(&rows[GM_SAVE]), "Slot 3") && !strcmp(val(&rows[GM_LOAD]), "Slot 3"),
 	   "Save and Load show the current slot, the chords' slot");
-	for (st = 0; st < 32; st++) {
+	for (st = 0; st < 64; st++) {
 		bool hide[GM_ROWS] = { false };
 		int shown = 0;
 
@@ -1430,6 +1434,9 @@ static void ingame_undo_rows(void)
 		hide[GM_CHEATS]    = st & 8;
 		hide[GM_STICK]     = st & 16;
 		hide[GM_OVERSCAN]  = st & 16;
+		/* ChaOS: the ANALOG button, the PlayStation's on a Brick Pro only,
+		 * so shown with the stick row or not at all (2026-12-10) */
+		hide[GM_ANALOG]    = (st & 16) || (st & 32);
 		n = gm_rows(&u, rows, &b);
 		n = gm_drop_hidden(rows, n, hide);
 		for (i = 0; i < n; i++) {
@@ -1449,7 +1456,7 @@ static void ingame_undo_rows(void)
 			if (shown != expect) counts_right = false;
 		}
 	}
-	ck(all_right, "in all 32 states, every row pressed is the row it says");
+	ck(all_right, "in all 64 states, every row pressed is the row it says");
 	ck(counts_right, "and every row not hidden is there, once");
 	ck(GM_UNDO_LOAD == GM_LOAD + 1 && GM_UNDO_SAVE == GM_LOAD + 2,
 	   "the Undo rows sit under Load");
@@ -1793,12 +1800,212 @@ static void look_rows(void)
 		ok = sty && !pt;
 	}
 	ck(ok && n == 2, "Diatom gets style = lcd3x and lcd3x's two, none of PT's");
+
+	/* The bug (the maintainer, 2026-12-10): at Aspect or Stretch the Style
+	 * read PT and Diatom was sent PT, which draws its grid only at a
+	 * whole-number scale, so the shader read on and showed next to nothing.
+	 * Now lcd3x is drawn there and named, and PT comes back at Integer. */
+	printf("PT only at Integer: lcd3x at Aspect and Stretch:\n");
+	{
+		static const look_console GBS[] = { LOOK_GB, LOOK_GBC, LOOK_GBA };
+		int g;
+
+		for (g = 0, ok = true; g < 3; g++) {
+			bool sty = false, pt = false;
+
+			look_recommended(GBS[g], &st);
+			if (look_active_shader(GBS[g], &st) != LS_PT) ok = false;      /* Integer: PT */
+			st.any_size = true;
+			if (look_active_shader(GBS[g], &st) != LS_LCD ||
+			    strcmp(look_style_name(GBS[g], &st), "lcd3x")) ok = false;
+			if (look_write_cfg("/tmp/menu-check-look.cfg", GBS[g], &st) &&
+			    (f = fopen("/tmp/menu-check-look.cfg", "r"))) {
+				char line[128];
+				while (fgets(line, sizeof line, f)) {
+					if (!strcmp(line, "style = lcd3x\n")) sty = true;
+					if (!strncmp(line, "PT_", 3)) pt = true;
+				}
+				fclose(f);
+			}
+			if (!sty || pt) ok = false;
+			if ((int)(st.v[LP_PT_STYLE] + 0.5f) != 0) ok = false;           /* PT still chosen */
+			st.any_size = false;
+			if (look_active_shader(GBS[g], &st) != LS_PT ||
+			    strcmp(look_style_name(GBS[g], &st), "PT SkyWalker541")) ok = false;
+		}
+		ck(ok, "Game Boy, Color and Advance: lcd3x drawn and named away from Integer, PT kept for it");
+		look_recommended(LOOK_MD, &st);
+		st.any_size = true;
+		ck(look_active_shader(LOOK_MD, &st) == LS_CRT, "a CRT console is drawn as chosen at any size");
+		look_recommended(LOOK_NGP, &st);
+		st.any_size = true;
+		ck(look_active_shader(LOOK_NGP, &st) == LS_LCD, "and an lcd3x console too");
+	}
 	look_overlay_label("/mnt/SDCARD/Overlays/Game Boy/Clean Frame.png", name, sizeof name);
 	ck(!strcmp(name, "Clean Frame"), "an overlay is called by its file's name");
 }
 
+/* ChaOS: more networks than the list holds: the strongest are kept, in the
+ * order of strength, whatever order scan_results gave them (the separate
+ * review, 2026-12-10: the first 24 were kept, and the player's own could be
+ * left out) */
+static void parse_keeps_strongest(void)
+{
+	static char text[8192];
+	wifi_net got[WIFI_MAX_NETS];
+	int i, n, len = 0, own = 0;
+
+	len += snprintf(text + len, sizeof text - len, "bssid / frequency / signal level / flags / ssid\n");
+	for (i = 0; i < 30; i++)          /* 30 weak ones first */
+		len += snprintf(text + len, sizeof text - len,
+		                "00:00:00:00:01:%02d\t2412\t-%d\t[WPA2-PSK-CCMP][ESS]\tweak%d\n", i, 80 + i % 10, i);
+	len += snprintf(text + len, sizeof text - len,
+	                "00:00:00:00:02:00\t2437\t-40\t[WPA2-PSK-CCMP][ESS]\tours\n");
+	n = wifi_parse_results(text, got, WIFI_MAX_NETS);
+	ck(n == WIFI_MAX_NETS, "the list isn't full");
+	for (i = 0; i < n; i++) if (!strcmp(got[i].ssid, "ours")) own = 1;
+	ck(own, "the strongest network, heard last, was left out");
+	ck(n > 0 && !strcmp(got[0].ssid, "ours"), "the strongest isn't first");
+	for (i = 1; i < n; i++) ck(got[i - 1].signal >= got[i].signal, "the list isn't strongest first");
+}
+
+/* ChaOS: menu.h's cursor hooks, as main.c's menu runner keeps them: the test
+ * says where the cursor is and reads where a build put it */
+static int t_cursor_id = -1, t_goto = -99;
+int  menu_cursor_id(void) { return t_cursor_id; }
+void menu_cursor_to(int id) { t_goto = id; }
+
+/* ChaOS: the Wi-Fi list landing in another order kept the cursor's row, so
+ * it sat on another network, and A joined that one (the separate review,
+ * 2026-12-10): it follows its network now, or goes to the switch */
+static void wifi_cursor_follows(void)
+{
+	wifi_ui w;
+	menu_row rows[64];
+	const char *heading;
+
+	memset(&w, 0, sizeof w);
+	w.on = true;
+	w.n = 2;
+	snprintf(w.nets[0].ssid, sizeof w.nets[0].ssid, "Home");
+	snprintf(w.nets[1].ssid, sizeof w.nets[1].ssid, "Cafe");
+	t_cursor_id = 1;                       /* on Cafe */
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(!strcmp(w.cur_ssid, "Cafe"), "the cursor's network isn't noted");
+	/* the list comes back in another order, with a newcomer first */
+	w.n = 3;
+	snprintf(w.nets[0].ssid, sizeof w.nets[0].ssid, "Strong");
+	snprintf(w.nets[1].ssid, sizeof w.nets[1].ssid, "Cafe");
+	snprintf(w.nets[2].ssid, sizeof w.nets[2].ssid, "Home");
+	snprintf(w.nets[1].ssid, sizeof w.nets[1].ssid, "Home");
+	snprintf(w.nets[2].ssid, sizeof w.nets[2].ssid, "Cafe");
+	w.gen++;
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == 2, "a list in another order didn't put the cursor back on its network");
+	/* the cursor's network not listed now (a rescan lists the saved ones
+	 * first): on the nearest network, held there, never the switch, where the
+	 * next A turns Wi-Fi off (the separate review, 2026-12-10); and back on
+	 * its own when the scan lands with it */
+	t_cursor_id = 2;                       /* on Cafe */
+	(void)wifi_build(&w, rows, 64, &heading);
+	w.n = 1;                               /* only "Strong" listed */
+	w.gen++;
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == 0, "a network not listed put the cursor anywhere but the nearest network");
+	ck(t_goto != WIFI_ROW_SWITCH, "a network not listed put the cursor on the switch");
+	t_cursor_id = 0;                       /* the runner put it there */
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(!strcmp(w.cur_ssid, "Cafe"), "held on a neighbour, its own network was forgotten");
+	w.n = 3;                               /* the scan lands: Cafe again */
+	snprintf(w.nets[1].ssid, sizeof w.nets[1].ssid, "Cafe");
+	snprintf(w.nets[2].ssid, sizeof w.nets[2].ssid, "Home");
+	w.gen++;
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == 1, "the scan landed with its network and the cursor didn't go back to it");
+	/* on the switch, it stays on the switch */
+	t_cursor_id = WIFI_ROW_SWITCH;
+	(void)wifi_build(&w, rows, 64, &heading);
+	w.gen++;
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == WIFI_ROW_SWITCH, "a cursor on the switch was moved off it");
+	/* nothing changed: the cursor isn't moved */
+	t_goto = -99;
+	(void)wifi_build(&w, rows, 64, &heading);
+	ck(t_goto == -99, "an unchanged list moved the cursor");
+	t_cursor_id = -1;
+}
+
+/* ChaOS: Wi-Fi switched on showed the saved networks, then an empty list
+ * until the screen was left and opened again (the maintainer, 2026-12-10):
+ * the supplicant's own scan had turned the screen's away busy, and
+ * scan_results' heading alone was counted as a network and "settled". */
+static void scan_settles_on_networks(void)
+{
+	static const char head[] = "bssid / frequency / signal level / flags / ssid\n";
+	static const char two[] =
+		"bssid / frequency / signal level / flags / ssid\n"
+		"00:00:00:00:00:01\t2412\t-50\t[WPA2-PSK-CCMP][ESS]\tone\n"
+		"00:00:00:00:00:02\t2437\t-70\t[ESS]\ttwo\n";
+	wifi_settle st = { -1, 0, 0 };
+	int i, done = 0;
+
+	ck(wifi_scan_networks(head) == 0, "scan_results' heading is no network");
+	ck(wifi_scan_networks("") == 0, "nothing is no network");
+	ck(wifi_scan_networks(two) == 2, "two networks are two");
+	ck(wifi_scan_networks("bssid / frequency\n00:00:00:00:00:01\t2412\t-50\t[ESS]\tx") == 1,
+	   "a last line with no newline counts");
+	/* nothing heard: still scanning until the cap, the ninth look */
+	for (i = 1; i <= 9 && !done; i++) {
+		done = wifi_scan_settle(&st, wifi_scan_networks(head));
+		if (done) ck(i == 9, "a scan that heard nothing settled before the cap");
+	}
+	ck(done, "a scan that heard nothing never ended");
+	/* nothing at first, then the networks: settled on them, not on nothing */
+	memset(&st, 0, sizeof st);
+	st.last = -1;
+	ck(!wifi_scan_settle(&st, 0) && !wifi_scan_settle(&st, 0) && !wifi_scan_settle(&st, 0),
+	   "three empty looks settled");
+	ck(!wifi_scan_settle(&st, 2), "the first look with networks settled");
+	ck(!wifi_scan_settle(&st, 2), "the second settled early");
+	ck(wifi_scan_settle(&st, 2), "the same networks three looks running didn't settle");
+}
+
+/* ChaOS: which looks are too heavy for Auto's clocks (look.h, look_heavy):
+ * PlayStation's crt-lottes-fast, on; not its Scanlines, not off, and no other
+ * console yet (2026-12-10) */
+static void heavy_looks(void)
+{
+	look_settings ls;
+	look_console c;
+
+	look_recommended(LOOK_PS, &ls);
+	ls.on = true;
+	ls.v[LP_CRT_STYLE] = 0;
+	ck(look_heavy(LOOK_PS, &ls), "PlayStation's crt-lottes-fast isn't heavy");
+	ls.v[LP_CRT_STYLE] = 1;
+	ck(!look_heavy(LOOK_PS, &ls), "PlayStation's Scanlines is heavy");
+	ls.v[LP_CRT_STYLE] = 0;
+	ls.on = false;
+	ck(!look_heavy(LOOK_PS, &ls), "PlayStation with no shader is heavy");
+	for (c = LOOK_NONE; c < LOOK_CONSOLES; c++) {
+		if (c == LOOK_PS) continue;
+		look_recommended(c, &ls);
+		ls.on = true;
+		ck(!look_heavy(c, &ls), "a console other than PlayStation is heavy");
+	}
+	ck(!look_heavy(LOOK_PS, NULL), "no settings is heavy");
+}
+
 int main(void)
 {
+	heavy_looks();
+	scan_settles_on_networks();
+	wifi_cursor_follows();
+	parse_keeps_strongest();
 	off_state();
 	scanning_state();
 	scanned_state();

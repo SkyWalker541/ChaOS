@@ -9,14 +9,14 @@ with --old as RomM 4 does (no device pairing, a pairing code instead): a
 user, two platforms with games (one of them in several files), firmware, and
 save sync with the server's plan. Pairing is approved on the second poll.
 State lives for the life of the process; POST /__state shows it."""
-import io, json, re, sys, zipfile
+import calendar, io, json, re, sys, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 OLD = '--old' in sys.argv
 TOKEN = 'rmm_testtoken'
 state = {'polls': 0, 'saves': {}, 'next_save': 1, 'uploads': [], 'downloaded': [], 'completed': [],
-         'devices': []}
+         'devices': [], 'synced': set(), 'era': '5.5', 'strict': None}
 # a server save for rom 2, newer than anything the device has
 state['saves'][41] = {'id': 41, 'rom_id': 2, 'file_name': 'Tetris.srm', 'content': b'SERVER-SAVE'}
 # ChaOS 2.7.3: states, by id, as /api/states keeps them
@@ -220,10 +220,16 @@ class H(BaseHTTPRequestHandler):
             state['plan'] = j.get('plan')
             state['race'] = j.get('race')
             state['plus'] = j.get('plus')
-            state['downloaded'], state['completed'] = [], []
+            state['downloaded'], state['completed'], state['noslot'] = [], [], 0
+            # 'era' 4.9: content an older version holds comes back as that one
+            # (5.5 makes it the slot's); 'strict': a device's upload over a
+            # slot's save it never synced is refused, as both do
+            state['era'], state['strict'] = j.get('era', '5.5'), j.get('strict')
+            state['synced'] = set(tuple(x) for x in j.get('synced', []))
             return self.send(200, {})
         if p == '/__state':
             s = dict(state)
+            s['synced'] = sorted(state['synced'])
             s['saves'] = {k: {kk: (vv.decode() if isinstance(vv, bytes) else vv) for kk, vv in v.items()}
                           for k, v in state['saves'].items()}
             s['states'] = {k: {kk: (vv.decode() if isinstance(vv, bytes) else vv) for kk, vv in v.items()}
@@ -284,9 +290,52 @@ class H(BaseHTTPRequestHandler):
         if p == '/api/saves':
             ctype = self.headers.get('Content-Type', '')
             ok = 'multipart/form-data' in ctype and b'name="saveFile"' in raw
-            # no slot: written over the one of that name, as RomM does
             fn = raw.split(b'filename="', 1)[1].split(b'"', 1)[0].decode() if b'filename="' in raw else ''
             rid = int(q.get('rom_id', ['0'])[0])
+            slot = q.get('slot', [None])[0]
+            if ok and slot:
+                # in a slot, as RomM 4.9 to 5.5 keep them (tried on real
+                # servers, 2026-12-11; its plan, though, is the test's own):
+                # each new content a version of its own,
+                # named with the time it came; the slot's save is its newest;
+                # what the slot's newest already holds isn't stored again; and
+                # one changed since this device last had it is refused, unless
+                # overwrite
+                mine = [v for v in state['saves'].values() if v['rom_id'] == rid and v.get('slot') == slot]
+                head = max(mine, key=lambda v: (v.get('updated_at') or '', v['id'])) if mine else None
+                data = part_of(raw, b'saveFile')
+                dev = q.get('device_id', [''])[0]
+                over = q.get('overwrite') == ['true']
+                if head and not over and (head.get('stale') or
+                                          state.get('strict') and (dev, head['id']) not in state['synced']):
+                    return self.send(409, {'detail': 'Slot has a newer save since your last sync'})
+                if head and head['content'] == data:
+                    state['synced'].add((dev, head['id']))
+                    return self.send(200, {'id': head['id'], 'updated_at': head.get('updated_at')})
+                old = [v for v in mine if v['content'] == data]
+                if old and not over:
+                    v = old[0]
+                    if state.get('era') != '4.9':      # 5.5: made the slot's
+                        v['updated_at'] = time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime())
+                        state['synced'].add((dev, v['id']))
+                    return self.send(200, {'id': v['id'], 'updated_at': v.get('updated_at')})
+                # dated when it came, as RomM dates it; 'next' to make it otherwise
+                when = (head or {}).get('next') or time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime())
+                sid = max([state['next_save']] + [v['id'] + 1 for v in state['saves'].values()])
+                state['next_save'] = sid + 1
+                stem = fn.rsplit('.', 1)[0]
+                state['saves'][sid] = {'id': sid, 'rom_id': rid, 'slot': slot, 'content': data, 'updated_at': when,
+                                       'file_name': '%s [2026-12-06_00-00-%02d-000].srm' % (stem, sid % 60)}
+                if (head or {}).get('next'):     # a server dating every one ahead: the next a second on
+                    t = time.strptime(when[:19], '%Y-%m-%dT%H:%M:%S')
+                    state['saves'][sid]['next'] = time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(calendar.timegm(t) + 1))
+                state['synced'].add((dev, sid))
+                state['uploads'].append({'rom_id': str(rid), 'device_id': dev, 'ok': True,
+                                         'slot': slot, 'has': data.count(b'LOCAL-SAVE') > 0})
+                return self.send(200, {'id': sid, 'updated_at': when})
+            # no slot: archival, written over the one of that name. ChaOS
+            # sends a slot since 2.8.14-test: one without is counted
+            state['noslot'] = state.get('noslot', 0) + 1
             for v in state['saves'].values():
                 if ok and v['rom_id'] == rid and v['file_name'] == fn and not v.get('slot'):
                     # RomM's: one changed since this device last had it
@@ -320,6 +369,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(422, {'detail': [{'type': 'missing', 'loc': ['body', 'device_id'],
                                                    'msg': 'Field required', 'input': None}]})
             state['downloaded'].append(int(p.split('/')[3]))
+            state.setdefault('synced', set()).add((json.loads(raw)['device_id'], int(p.split('/')[3])))
             return self.send(200, {})
         if p.startswith('/api/sync/sessions/') and p.endswith('/complete'):
             state['completed'].append(json.loads(raw))
@@ -335,6 +385,12 @@ class H(BaseHTTPRequestHandler):
             return
         if state.get('fail', {}).get('PUT'):
             return self.send(413, {'detail': 'made to fail'})
+        if p.startswith('/api/devices/'):
+            # RomM's DeviceUpdatePayload (4.9 to 5.5): ChaOS sets sync_mode
+            if state.get('fail', {}).get('device'):
+                return self.send(500, {'detail': 'made to fail'})
+            state.setdefault('modes', []).append([p.split('/')[3], json.loads(raw).get('sync_mode')])
+            return self.send(200, {'id': p.split('/')[3]})
         if p.startswith('/api/states/'):
             v = state['states'].get(int(p.split('/')[3]))
             data = part_of(raw, b'stateFile')

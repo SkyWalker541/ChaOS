@@ -2,7 +2,7 @@
 # ChaOS: where a port's sound goes. Sourced by run.sh; tools/portaudio-check.sh
 # runs the same function against the Brick's own ALSA configuration.
 #
-#   chaos_port_sound SINK ASOUNDRC SYSTEM_ALSA_CONF WORK_DIR
+#   chaos_port_sound SINK ASOUNDRC SYSTEM_ALSA_CONF WORK_DIR [FOLLOW_PLUGIN]
 #
 # SINK: the headset's PCM, its name in ASOUNDRC (bt-alsa.sh's), when the
 # launcher sends the system's sound to one (CHAOS_PORT_SINK: Audio Output,
@@ -19,10 +19,22 @@
 # always the system's own. Not ~/.asoundrc, which the hooks also load last:
 # a port that sets HOME for itself would lose it.
 #
+# FOLLOW_PLUGIN (ChaOS 2.8.14-test): the ALSA plugin that moves the sound
+# while the port runs (tools/alsafollow/chaos-follow.c), from a headset that
+# drops to the mixer, and from the mixer to a headset that connects when the
+# launcher says the player's Audio Output allows it (CHAOS_PORT_FOLLOW=1).
+# Until then a port kept what it started with: on a headset that dropped, it
+# played into nothing until quit. Given, and where the system's
+# /etc/asound.conf (CHAOS_ASOUND_CONF; it, CHAOS_BTSINK, the launcher's
+# /tmp/tortos_btsink, and CHAOS_BTSYS, the kernel's /sys/class/bluetooth, are
+# a check's stand-ins) has the mixer, the
+# port's default is that plugin, either way; without, as before.
+#
 # Says on stdout which it chose, for the port's log, never the headset's name
 # or address, and in CHAOS_SOUND (headset or mixer). Sets ALSA_CONFIG_PATH
-# for the headset; leaves it as the launcher gave it otherwise.
+# for the headset or the plugin; leaves it as the launcher gave it otherwise.
 chaos_port_sound() {
+	CHAOS_SOUND_FOLLOWS=
 	_sink=$1
 	case "$_sink" in
 	bt_*) ;;
@@ -63,7 +75,42 @@ chaos_port_sound() {
 		fi
 		unset _pcm _info _v
 	fi
-	if [ -n "$_sink" ] && grep -q "^pcm\.$_sink {" "$2" 2> /dev/null &&
+	[ -n "$_sink" ] && ! grep -q "^pcm\.$_sink {" "$2" 2> /dev/null && _sink=
+	_follow=0
+	[ "${CHAOS_PORT_FOLLOW:-0}" = 1 ] && _follow=1
+	# only where it can do something: a headset to leave, or one it may go
+	# to. With neither (Audio Output Speaker, a cable) the mixer as before,
+	# nothing in between (the review, 2026-12-11)
+	if [ -n "$5" ] && [ -f "$5" ] && { [ "$_follow" = 1 ] || [ -n "$_sink" ]; } &&
+	   grep -q '^pcm\.mixer' "${CHAOS_ASOUND_CONF:-/etc/asound.conf}" 2> /dev/null &&
+	   sed "s#^\([[:space:]]*\)\"/etc/asound.conf|||/usr/etc/asound.conf\"\$#&\n\1\"$4/chaos-ports-follow.conf\"#" \
+	       "$3" > "$4/chaos-ports-alsa.conf" &&
+	   grep -q "\"$4/chaos-ports-follow.conf\"" "$4/chaos-ports-alsa.conf" &&
+	   { printf 'pcm_type.chaosfollow {\n    lib "%s"\n}\n' "$5"
+	     printf 'pcm.chaos_speaker {\n    type plug\n    slave.pcm "mixer"\n}\n'
+	     # a headset at its own format, channels and rate (the plugin names
+	     # them): bluealsa takes any other rate as a change of the headset's
+	     # codec configuration, which dropped and reconnected it (2.8.1-test2)
+	     printf 'pcm.chaos_headset {\n    @args [ PCM FORMAT CHANNELS RATE ]\n    @args.PCM { type string }\n    @args.FORMAT { type string }\n    @args.CHANNELS { type integer }\n    @args.RATE { type integer }\n    type plug\n    slave {\n        pcm $PCM\n        format $FORMAT\n        channels $CHANNELS\n        rate $RATE\n    }\n}\n'
+	     printf 'pcm.chaos_follow {\n    type chaosfollow\n    headset "%s"\n    headset_format "%s"\n    headset_channels %s\n    headset_rate %s\n    speaker "chaos_speaker"\n    via "chaos_headset"\n    sinkfile "%s"\n    btsys "%s"\n    follow %s\n    rate %s\n    channels %s\n}\n' \
+	         "$_sink" "$_fmt" "$_ch" "$_rate" "${CHAOS_BTSINK:-/tmp/tortos_btsink}" \
+	         "${CHAOS_BTSYS:-/sys/class/bluetooth}" "$_follow" "$_rate" "$_ch"
+	     printf 'pcm.!default {\n    type plug\n    slave {\n        pcm "chaos_follow"\n        format S16_LE\n        channels %s\n        rate %s\n    }\n}\n' "$_ch" "$_rate"
+	   } > "$4/chaos-ports-follow.conf"; then
+		export ALSA_CONFIG_PATH="$4/chaos-ports-alsa.conf:$2"
+		rm -f "$4/chaos-ports-headset.conf"
+		CHAOS_SOUND_FOLLOWS=1        # for run.sh's watch: it may move
+		if [ -n "$_sink" ]; then
+			CHAOS_SOUND=headset
+			export CHAOS_ALSA_PERIOD_MS=21
+			echo "ChaOS: sound through the Bluetooth headset, to the mixer if it drops"
+		else
+			unset CHAOS_ALSA_PERIOD_MS
+			CHAOS_SOUND=mixer
+			if [ "$_follow" = 1 ]; then echo "ChaOS: sound through the shared mixer, to a headset that connects"
+			else echo "ChaOS: sound through the shared mixer"; fi
+		fi
+	elif [ -n "$_sink" ] && grep -q "^pcm\.$_sink {" "$2" 2> /dev/null &&
 	   sed "s#^\([[:space:]]*\)\"/etc/asound.conf|||/usr/etc/asound.conf\"\$#&\n\1\"$4/chaos-ports-headset.conf\"#" \
 	       "$3" > "$4/chaos-ports-alsa.conf" &&
 	   grep -q "\"$4/chaos-ports-headset.conf\"" "$4/chaos-ports-alsa.conf" &&
@@ -83,5 +130,5 @@ chaos_port_sound() {
 		CHAOS_SOUND=mixer
 		echo "ChaOS: sound through the shared mixer"
 	fi
-	unset _sink _fmt _ch _rate
+	unset _sink _fmt _ch _rate _follow
 }

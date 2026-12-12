@@ -71,6 +71,8 @@ static const struct { int code; in_button b; } keymap[] = {
 	{ KEY_POWER, IN_POWER },
 	/* ChaOS: L2 and R2, for the shelves' letter scrub */
 	{ BTN_TL2, IN_L2 },           { BTN_TR2, IN_R2 },
+	/* ChaOS: the Brick Pro's L3 and R3 (ChaOS's plastron patch 0054) */
+	{ BTN_TRIGGER_HAPPY1, IN_L3 }, { BTN_TRIGGER_HAPPY2, IN_R3 },
 };
 #endif
 
@@ -377,8 +379,8 @@ void plat_input_quit(void) { }
  * let go below a third, so a stick resting near the line doesn't flicker.
  * Calibrate Sticks (main.c) learns the device's own ends, middles and which
  * way is which into sticks.cfg; Diatom reads the same file for the games.
- * Without it each axis is its own, at rest where it was when ChaOS started,
- * 900 each way. */
+ * Without it, portsticks_default: each axis its own, at rest where it was
+ * when ChaOS started, falling toward right and down as a Brick Pro's do. */
 #ifdef __linux__
 static const int stick_abs[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
 #endif
@@ -403,12 +405,12 @@ static void sticks_load(void)
 
 		if (fd_pad >= 0 && ioctl(fd_pad, EVIOCGABS(stick_abs[i]), &ai) == 0) g_raw[i] = ai.value;
 #endif
-		g_cal[i].idx = i;
-		g_cal[i].mid = g_raw[i];
-		/* ChaOS: a Brick Pro's stick went about 850 either way, so 1700
-		 * left the menus needing it pushed past its end before calibrating */
-		g_cal[i].neg = g_raw[i] - 900;
-		g_cal[i].pos = g_raw[i] + 900;
+		{
+			portsticks_cal d;
+
+			portsticks_default(&d, i, g_raw[i]);
+			g_cal[i].idx = d.idx; g_cal[i].neg = d.neg; g_cal[i].mid = d.mid; g_cal[i].pos = d.pos;
+		}
 	}
 	snprintf(path, sizeof path, "%s/sticks.cfg", P_USERDATA);
 	if (!(f = fopen(path, "r"))) return;
@@ -424,6 +426,24 @@ static void sticks_load(void)
 			}
 	}
 	fclose(f);
+}
+
+/* ChaOS: a Brick or a Brick Pro: the A133 its device tree says it is, in
+ * its compatible list ("allwinner,a133" on both; the Brick's model reads
+ * only "sun50iw10"). A desktop, even an Arm one, is no A133. */
+bool plat_clock_settable(void)
+{
+	char list[256];
+	FILE *f = fopen("/proc/device-tree/compatible", "r");
+	size_t n, i;
+
+	if (!f) return false;
+	n = fread(list, 1, sizeof list - 1, f);
+	fclose(f);
+	list[n] = '\0';
+	for (i = 0; i < n; i += strlen(list + i) + 1)   /* NUL-separated entries */
+		if (!strcmp(list + i, "allwinner,a133")) return true;
+	return false;
 }
 
 bool plat_is_brick_pro(void)
@@ -468,6 +488,36 @@ float plat_stick_axis(const plat_stick_cal *c, const int raw[4])
 	if (v > 1) v = 1;
 	if (v < 0) v = 0;
 	return plus ? v : -v;
+}
+
+bool plat_panel_info(char *out, size_t n, double *hz)
+{
+#ifdef __linux__
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	int fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+	double rate = 0;
+
+	if (fd < 0) return false;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0) {
+		close(fd);
+		return false;
+	}
+	close(fd);
+	if (v.pixclock) {
+		double total = (double)(v.xres + v.left_margin + v.right_margin + v.hsync_len) *
+		               (v.yres + v.upper_margin + v.lower_margin + v.vsync_len);
+		if (total > 0) rate = 1e12 / v.pixclock / total;
+	}
+	if (hz) *hz = rate;
+	snprintf(out, n, "%ux%u, %u bpp, fb %ux%u, stride %u, rgba %u/%u/%u/%u, rotate %u, %.2f Hz",
+	         v.xres, v.yres, v.bits_per_pixel, v.xres_virtual, v.yres_virtual, f.line_length,
+	         v.red.offset, v.green.offset, v.blue.offset, v.transp.offset, v.rotate, rate);
+	return true;
+#else
+	(void)out; (void)n; (void)hz;
+	return false;
+#endif
 }
 
 /* ChaOS: the sticks for a port (portsticks.h): the mapping's fields for

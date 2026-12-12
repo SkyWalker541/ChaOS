@@ -18,6 +18,11 @@
 #include <unistd.h>
 
 #define ROMM_REPLY (1 << 20)   /* a page of games, with their files, fits */
+/* ChaOS: the sync plan, which lists every save RomM knows for the device,
+ * those with nothing to do too, always in the same order: in 1 MB (some
+ * 2,500 entries) it was cut, and the same tail was missed at every sync
+ * (STATE.md, 2026-12-09). 16 MB: some 40,000; held only while it's read. */
+#define ROMM_PLAN_REPLY (16 << 20)
 #define CLIENT "ChaOS"
 
 /* The last refusal's reason, as RomM gave it, for the message on screen */
@@ -108,6 +113,17 @@ void romm_forget(romm_conn *c, const char *dir)
 	romm_save(c, dir);
 }
 
+bool romm_same_server(const char *a, const char *b)
+{
+	const char *x = strstr(a, "://"), *y = strstr(b, "://");
+	size_t hx, hy;
+
+	if (!x || !y) return !strcmp(a, b);
+	x += 3; y += 3;
+	hx = strcspn(x, "/"); hy = strcspn(y, "/");
+	return hx == hy && !strncasecmp(x, y, hx) && !strcmp(x + hx, y + hy);
+}
+
 bool romm_set_url(romm_conn *c, const char *typed)
 {
 	char u[ROMM_STR];
@@ -129,12 +145,41 @@ bool romm_set_url(romm_conn *c, const char *typed)
 		while (l > 0 && u[l - 1] == '/') u[--l] = '\0';
 	}
 	if (strchr(u, ' ') || strlen(u) < 10) return false;
-	if (strcmp(c->url, u)) {
-		/* another server: none of this one's sign-in is any good there */
+	/* another server: none of this one's sign-in is any good there. Nor
+	 * the same one from https:// down to http://, where its token would go
+	 * unencrypted (the review, 2026-12-11); up to https:// it stays. */
+	if (!romm_same_server(c->url, u) || (!strncasecmp(c->url, "https://", 8) && !strncasecmp(u, "http://", 7))) {
 		c->token[0] = c->device_id[0] = c->user[0] = '\0';
 	}
 	snprintf(c->url, sizeof c->url, "%s", u);
 	return true;
+}
+
+static char *reply_buf(void);
+
+bool romm_answers(const char *url)
+{
+	char u[1024], *body;
+	net_req r;
+	int http = 0;
+	long n;
+	bool ok;
+
+	if (!url[0] || snprintf(u, sizeof u, "%s/api/heartbeat", url) >= (int)sizeof u) return false;
+	if (!(body = reply_buf())) return false;
+	memset(&r, 0, sizeof r);
+	r.url = u;
+	r.timeout_s = 6;
+	/* a redirect isn't RomM there: http:// sent on to https:// is where a
+	 * sign-in's POST arrives a GET */
+	r.no_follow = true;
+	n = net_request(&r, body, ROMM_REPLY - 1, &http);
+	if (n > 0) body[n] = '\0';
+	/* RomM's own heartbeat, which every version's has: not another server's
+	 * page or 404 on the same host */
+	ok = n > 0 && http >= 200 && http < 300 && strstr(body, "\"SYSTEM\"");
+	free(body);
+	return ok;
 }
 
 /* ---- requests ------------------------------------------------------------- */
@@ -214,6 +259,9 @@ static long call(const romm_conn *c, const char *method, const char *path, const
 	 * a user's screen and no log). */
 	if (n < 0 || *http < 200 || *http >= 300) {
 		size_t pl = strcspn(path, "?"), i;
+
+		/* nor this Brick's device id, which /api/devices/<id> carries */
+		if (!strncmp(path, "/api/devices/", 13)) { path = "/api/devices/(this Brick)"; pl = strlen(path); }
 
 		if (n > 0 && *http >= 400 && *http < 500 && outn) {
 			jsv d;
@@ -441,7 +489,7 @@ bool romm_register(romm_conn *c, const char *device_name, char *why, size_t wn)
 	jesc(name, sizeof name, device_name);
 	snprintf(body, sizeof body,
 	         "{\"name\":%s,\"platform\":\"TrimUI Brick\",\"client\":\"" CLIENT "\","
-	         "\"sync_mode\":\"push_pull\"}", name);
+	         "\"sync_mode\":\"api\"}", name);
 	n = call(c, "POST", "/api/devices", body, buf, ROMM_REPLY, &http, 20);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return false; }
 	root = js_root(buf, (size_t)n);
@@ -450,6 +498,22 @@ bool romm_register(romm_conn *c, const char *device_name, char *why, size_t wn)
 	free(buf);
 	if (!c->device_id[0]) { say(why, wn, "The server gave this Brick no id"); return false; }
 	return true;
+}
+
+static void seg(char *out, size_t n, const char *s);
+
+bool romm_set_api_mode(const romm_conn *c)
+{
+	char path[300], dev[200], *buf;
+	int http = 0;
+	long n;
+
+	if (!c->device_id[0] || !(buf = reply_buf())) return false;
+	seg(dev, sizeof dev, c->device_id);
+	snprintf(path, sizeof path, "/api/devices/%s", dev);
+	n = call(c, "PUT", path, "{\"sync_mode\":\"api\"}", buf, ROMM_REPLY, &http, 20);
+	free(buf);
+	return n >= 0 && http >= 200 && http < 300;
 }
 
 /* ---- the library ---------------------------------------------------------- */
@@ -924,13 +988,13 @@ int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *ses
 		jesc(name, sizeof name, s[i].file_name);
 		iso(s[i].mtime, when, sizeof when);
 		o += (size_t)snprintf(body + o, cap - o,
-		                      "%s{\"rom_id\":%d,\"file_name\":%s,\"content_hash\":\"%s\","
-		                      "\"updated_at\":\"%s\",\"file_size_bytes\":%ld}",
+		                      "%s{\"rom_id\":%d,\"file_name\":%s,\"slot\":\"" ROMM_SLOT "\","
+		                      "\"content_hash\":\"%s\",\"updated_at\":\"%s\",\"file_size_bytes\":%ld}",
 		                      i ? "," : "", s[i].rom_id, name, s[i].md5, when, s[i].size);
 	}
 	snprintf(body + o, cap - o, "]}");
-	if (!(buf = reply_buf())) { free(body); return -1; }
-	got = call(c, "POST", "/api/sync/negotiate", body, buf, ROMM_REPLY, &http, 60);
+	if (!(buf = malloc(ROMM_PLAN_REPLY))) { free(body); return -1; }
+	got = call(c, "POST", "/api/sync/negotiate", body, buf, ROMM_PLAN_REPLY, &http, 60);
 	free(body);
 	if (got < 0 || http < 200 || http >= 300) {
 		if (http == 404) say(why, wn, "Save sync needs RomM 4.9 or newer");
@@ -995,7 +1059,7 @@ bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, bool ove
 
 	if (!buf) return false;
 	seg(dev, sizeof dev, c->device_id);
-	snprintf(url, sizeof url, "%s/api/saves?rom_id=%d%s%s%s", c->url, rom_id,
+	snprintf(url, sizeof url, "%s/api/saves?rom_id=%d&slot=" ROMM_SLOT "%s%s%s", c->url, rom_id,
 	         c->device_id[0] ? "&device_id=" : "", c->device_id[0] ? dev : "", over ? "&overwrite=true" : "");
 	memset(&r, 0, sizeof r);
 	r.method = "POST";
@@ -1104,6 +1168,7 @@ static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state 
 		st->size = jint(e, "file_size_bytes");
 		jstr(e, "slot", slot, sizeof slot);
 		st->slot = slot[0] != '\0';
+		st->ours = !strcmp(slot, ROMM_SLOT);
 		/* the name becomes a file beside the game's states: a plain one
 		 * only, never a folder or a way out of it */
 		if (st->id && romm_name_ok(st->file_name)) k++;
@@ -1120,17 +1185,6 @@ int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *
 int romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
 	return list_of(c, "saves", rom_id, out, max, why, wn);
-}
-
-bool romm_same_name(const char *a, const char *b)
-{
-	for (;;) {
-		while (*a && !(*a & 0x80) && !isalnum((unsigned char)*a)) a++;
-		while (*b && !(*b & 0x80) && !isalnum((unsigned char)*b)) b++;
-		if (!*a || !*b) return *a == *b;
-		if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
-		a++; b++;
-	}
 }
 
 void romm_clean_name(const char *name, char *out, size_t n)

@@ -181,6 +181,9 @@ install -m 644 "$ROOT/res/ports/sound.sh" "$C/TortOS/ports/sound.sh"   # where a
 install -m 644 "$ROOT/res/ports/mod_ChaOS.txt" "$C/TortOS/ports/mod_ChaOS.txt"
 install -m 644 "$ROOT/res/ports/libgl_ChaOS.txt" "$C/TortOS/ports/libgl_ChaOS.txt"
 install -D -m 755 "$ROOT/dist/brick/libchaos-alsafix.so" "$C/TortOS/ports/lib/libchaos-alsafix.so"
+# the ALSA plugin moving a port's sound between the headset and the mixer
+# while it runs (tools/alsafollow/chaos-follow.c), named by sound.sh
+install -m 755 "$ROOT/dist/brick/libasound_module_pcm_chaosfollow.so" "$C/TortOS/ports/lib/libasound_module_pcm_chaosfollow.so"
 mkdir -p "$C/TortOS/ports/bin"
 install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/res/ports/bin/mount" "$C/TortOS/ports/bin/"
 # unsquashfs, for runtimes the kernel can't mount (res/ports/bin/mount,
@@ -303,6 +306,28 @@ if [ "$NUM" != "$V" ]; then
 	SEED=$((SEED - 1))
 	SV=$((SEED / 1000000)).$((SEED / 1000 % 1000)).$((SEED % 1000))
 fi
+# A test image for the maintainer (CHAOS_TEST_IMAGE=<label>, never in a
+# release): the version it leads to, not a higher one. Test images were
+# numbered past the release (2.8.14-test to 2.8.18-test while 2.8.13-test
+# was made), which left the maintainer's card ahead of the real draft, and
+# a card takes an image's files only when its number is higher: 2.8.13-test
+# couldn't be installed over 2.8.18-test (the maintainer, 2026-12-11). So
+# a test image seeds one below what its release will (that release always
+# takes over it), and its boot takes its files whenever the card holds
+# another build (ChaOS/TESTIMAGE, below), whatever the numbers say.
+TEST_IMAGE=${CHAOS_TEST_IMAGE:-}
+if [ -n "$TEST_IMAGE" ]; then
+	[ -z "${GITHUB_ACTIONS:-}" ] || { echo "CHAOS_TEST_IMAGE is for a test image, never a release" >&2; exit 1; }
+	case "$TEST_IMAGE" in *[!A-Za-z0-9.-]*) echo "CHAOS_TEST_IMAGE: letters, digits, . and - only" >&2; exit 1 ;; esac
+	SEED=$((SEED - 1))
+	SV=$((SEED / 1000000)).$((SEED / 1000 % 1000)).$((SEED % 1000))
+	# One build, told apart from every other: a new one is taken at its
+	# first boot, the same one is not copied again
+	printf '%s test image %s %s %s\n' "$V" "$TEST_IMAGE" \
+		"$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo nogit)" "$(date -u +%Y%m%d%H%M%S)" \
+		> "$C/TortOS/TESTIMAGE"
+	chmod 644 "$C/TortOS/TESTIMAGE"
+fi
 echo "$SV" > "$C/TortOS/VERSION"
 echo "$V" > "$C/TortOS/CHAOS"
 chmod 644 "$C/TortOS/VERSION" "$C/TortOS/CHAOS"
@@ -338,6 +363,10 @@ sed -i 's|^\(	daemon bluealsa bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume
 grep -q -- '--a2dp-volume --keep-alive=5$' "$W/root/etc/init.d/bluetooth" || { echo "bluealsa's keep-alive didn't go in" >&2; exit 1; }
 sed -i 's|\$CARD/TortOS|$CARD/ChaOS|g; s|\$SEED/TortOS|$SEED/ChaOS|g; s|= TortOS \]|= ChaOS ]|' "$INIT"
 grep -q 'TortOS copied onto the card' "$INIT" || { echo "init.d/tortos has changed: check the seed" >&2; exit 1; }
+# A test image's files are taken whenever the card holds another build
+# (tools/testimage-rule.sh; make check-testimage). Only in a test image, so
+# a release's root, and its system id, are as before.
+[ -z "$TEST_IMAGE" ] || sh "$ROOT/tools/testimage-rule.sh" "$INIT"
 cat > "$W/move.sh" <<'MOVE'
 	# ChaOS: TortOS's folder from before, once ChaOS is on: where the shelf
 	# was and what was playing kept, the rest, TortOS's own files, gone

@@ -2,7 +2,10 @@
 /* Date & Time's arithmetic and words. See clock.h. */
 #include "clock.h"
 
+#include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* West to east by standard time, so left and right move the way a map does
@@ -221,4 +224,29 @@ void clock_offset_label(long gmtoff, char *out, size_t n)
 	if (!m) snprintf(out, n, "UTC");
 	else if (a % 60) snprintf(out, n, "UTC%c%ld:%02ld", m < 0 ? '-' : '+', a / 60, a % 60);
 	else snprintf(out, n, "UTC%c%ld", m < 0 ? '-' : '+', a / 60);
+}
+
+bool clock_kept_parse(const char *text, time_t *out)
+{
+	char *end;
+	long long v;
+
+	if (!text) return false;
+	while (isspace((unsigned char)*text)) text++;
+	if (!isdigit((unsigned char)*text)) return false;   /* no sign, no empty note */
+	errno = 0;
+	v = strtoll(text, &end, 10);
+	if (errno || end == text) return false;
+	while (isspace((unsigned char)*end)) end++;
+	if (*end) return false;
+	if (v < (long long)CLOCK_KEPT_MIN || v >= (long long)CLOCK_KEPT_MAX) return false;
+	*out = (time_t)v;
+	return true;
+}
+
+time_t clock_floor(time_t now, time_t kept)
+{
+	if (kept < CLOCK_KEPT_MIN || kept >= CLOCK_KEPT_MAX) return now;
+	if (now >= CLOCK_KEPT_MIN) return now;   /* a believable time: left alone */
+	return now < kept ? kept : now;
 }

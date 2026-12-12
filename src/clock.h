@@ -62,4 +62,28 @@ int clock_zone_step(const char *id, int d);
  * "UTC+5:30", "UTC" */
 void clock_offset_label(long gmtoff, char *out, size_t n);
 
+/* ChaOS: the time this card last saw, noted on it (main.c's clock_keep_*),
+ * so a hardware clock that lost its time - a Brick Pro's first boot read
+ * 2020-01-29 (2026-12-09), and any Brick drained flat does the same - starts
+ * from there and not years back, until Wi-Fi sets it exactly. Saves, states
+ * and RomM's "the newer save wins" all go by these dates.
+ *
+ * A noted time is only believed between CLOCK_KEPT_MIN (2026-01-01, before
+ * any ChaOS that notes one) and CLOCK_KEPT_MAX (2100). */
+#define CLOCK_KEPT_MIN ((time_t)1767225600)
+#define CLOCK_KEPT_MAX ((time_t)4102444800)
+
+/* The note's text, whole seconds since 1970 and nothing else but white
+ * space around them, into *out. False for anything else, or a time outside
+ * the range above: a damaged note is ignored, never acted on. */
+bool clock_kept_parse(const char *text, time_t *out);
+
+/* What the clock should read at boot: `kept`, the noted time, only when the
+ * clock has plainly lost its time - it reads before CLOCK_KEPT_MIN, as every
+ * reset clock does (the Pro's read 2020) - and `kept` is later; otherwise
+ * `now` as it is. A clock that reads a believable time is never touched, so a
+ * wrong note (a date set a year ahead by mistake, then corrected) can't keep
+ * coming back. Never past a time this card has already seen. */
+time_t clock_floor(time_t now, time_t kept);
+
 #endif

@@ -44,6 +44,17 @@
 /* PT's Game System when PT SkyWalker541 is the shader in use, else -1 */
 int gc_options(const char *tag, const char *rom, int pt_system, char out[GC_MAX][GC_LEN]);
 
+/* ChaOS: what the console's look asks of its core, after gc_options' `n`:
+ * a PlayStation with a look too heavy for Auto (look.h, look_heavy) draws on
+ * PCSX's main thread, its threaded rendering off; otherwise on, src/db.c's
+ * default, so turning the shader off in the game's menu puts it back. What
+ * broke: with crt-lottes-fast, 21-22 ms of a PAL game's 20 ms frame even at
+ * Performance, PCSX's GPU thread now and then hadn't finished when the frame
+ * was handed over, and a half-drawn frame flashed (the maintainer's Brick
+ * Pro, Colin McRae Rally 2.0, 2026-12-10). On the main thread a frame is
+ * whole when it is handed over. Returns the new count. */
+int gc_look_options(const char *tag, int heavy_look, char out[GC_MAX][GC_LEN], int n);
+
 /* The cartridge's header byte 0x143 (its Color flag), read from the file or
  * from inside a .zip; -1 if it can't be read */
 int gc_cgb_flag(const char *rom);

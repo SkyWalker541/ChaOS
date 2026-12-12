@@ -166,3 +166,11 @@ int gc_options(const char *tag, const char *rom, int pt_system, char out[GC_MAX]
 #undef PUT
 	return n;
 }
+
+int gc_look_options(const char *tag, int heavy_look, char out[GC_MAX][GC_LEN], int n)
+{
+	if (!tag || strcmp(tag, "PS") || n < 0 || n >= GC_MAX) return n;
+	snprintf(out[n++], GC_LEN, "pcsx_rearmed_gpu_thread_rendering=%s",
+	         heavy_look ? "disabled" : "enabled");
+	return n;
+}

@@ -434,8 +434,72 @@ static void sink_withdraw(void)
 }
 #endif
 
+/* ChaOS: the cursor is a device, past seven as before them. What broke (the
+ * separate review, 2026-12-10): with ten devices the highlight ran onto the
+ * rule at the eighth Down, the window scrolled by itself, and A acted on a
+ * device other than the one the player had moved to. Each step here checks
+ * that the row drawn highlighted is the device A would act on. */
+static void cursor_is_a_device(void)
+{
+	bt_ui u = { 0 };
+	menu_row r[16];
+	int i, n, step, ok = 1;
+
+	printf("the cursor, past seven devices:\n");
+	u.state = BT_READY;
+	u.n = 10;
+	for (i = 0; i < u.n; i++) {
+		snprintf(u.dev[i].name, BT_NAME_MAX, "dev%d", i);
+		snprintf(u.dev[i].mac, BT_MAC_MAX, "00:00:00:00:00:%02x", (unsigned)i & 0xffu);
+	}
+	u.cursor = -1;
+	for (step = 0; step < 14; step++) {      /* down past the end, then more */
+		bt_menu_move(&u, 1, 7);
+		n = bt_menu_build(&u, r, 16, 7);
+		i = bt_menu_row(&u);
+		if (u.cursor < 0 || u.cursor >= u.n || i < 1 || i >= n - 2 ||
+		    strcmp(r[i].label, u.dev[u.cursor].name)) ok = 0;
+	}
+	ck(ok, "going down, the row drawn highlighted is not the device A acts on");
+	ck(u.cursor == 9 && u.top == 3, "the last device isn't held at the end of the list");
+	for (step = 0, ok = 1; step < 14; step++) {
+		bt_menu_move(&u, -1, 7);
+		n = bt_menu_build(&u, r, 16, 7);
+		i = bt_menu_row(&u);
+		if (u.cursor >= 0 && strcmp(r[i].label, u.dev[u.cursor].name)) ok = 0;
+		if (u.cursor < 0 && i != 0) ok = 0;
+	}
+	ck(ok, "going up, the row drawn highlighted is not the device A acts on");
+	ck(u.cursor == -1 && u.top == 0, "up from the list doesn't end on the switch");
+
+	/* the list read again in another order: the cursor stays on its device */
+	u.cursor = 8;
+	bt_menu_follow(&u, NULL, 7);
+	{
+		bt_device t = u.dev[8];
+		char was[BT_MAC_MAX];
+
+		snprintf(was, sizeof was, "%s", u.dev[8].mac);
+		memmove(&u.dev[1], &u.dev[0], 8 * sizeof u.dev[0]);   /* dev8 first now */
+		u.dev[0] = t;
+		bt_menu_follow(&u, was, 7);
+		n = bt_menu_build(&u, r, 16, 7);
+		ck(u.cursor == 0 && !strcmp(r[bt_menu_row(&u)].label, "dev8"),
+		   "a list come back in another order moved the cursor to another device");
+	}
+	/* the device gone, fewer left: held in the list */
+	u.cursor = 9;
+	u.n = 3;
+	bt_menu_follow(&u, "11:11:11:11:11:11", 7);
+	ck(u.cursor == 2 && u.top == 0, "a shorter list left the cursor past its end");
+	u.n = 0;
+	bt_menu_follow(&u, "", 7);
+	ck(u.cursor == -1 && bt_menu_row(&u) == 0, "an empty list didn't leave the cursor on the switch");
+}
+
 int main(void)
 {
+	cursor_is_a_device();
 	addresses();
 	device_lines();
 	connections();

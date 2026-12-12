@@ -55,14 +55,14 @@ info) if [ -f "$B/up" ]; then echo "	Connected: yes"; else echo "	Connected: no"
 esac
 exit 0
 EOF
-printf '#!/bin/sh\necho "hci0: %s [Headset], trusted audio-headset"\necho "  A2DP (SBC): PCM playback 2 channels 44100 Hz"\n' "$H" > "$B/bin/bluealsa-aplay"
+printf '#!/bin/sh\necho "hci0: %s [Headset], trusted audio-headset"\necho "  A2DP (SBC): S16_LE 2 channels 44100 Hz"\n' "$H" > "$B/bin/bluealsa-aplay"
 chmod 755 "$B/bin/"*
 
 # The functions as launch.sh has them, their paths moved under $B
 {
 	echo 'bt_pcm_name() { echo "bt_$(echo "$1" | tr : _)"; }'
 	echo 'bt_on() { echo "bt_on called" >> "'"$B"'/btctl.log"; }'
-	for f in bt_a2dp_ready bt_reconnect bt_park bt_loop; do
+	for f in bt_a2dp_ready bt_a2dp_format bt_reconnect bt_park bt_loop; do
 		sed -n "/^$f() {\$/,/^}\$/p" "$L"
 	done
 	echo 'BLUETOOTH=0'
@@ -98,6 +98,10 @@ timeout 3 sh -c 'printf "\n" > "$1"' sh "$B/tortos_bton" || fail "nothing was wa
 until_ 100 grep -qs "^connect $H\$" "$B/btctl.log" || fail "woken, it didn't dial the remembered headset"
 until_ 30 test -f "$B/tortos_btsink" || fail "it connected the headset and published nowhere for the sound to go"
 [ "$(head -n 1 "$B/tortos_btsink")" = "bt_$(echo "$H" | tr : _)" ] || fail "it published the wrong headset: $(cat "$B/tortos_btsink")"
+# ChaOS 2.8.14-test: and its stream's format, for a port's sound that moves to
+# it (the follow plugin opens it so: bluealsa takes another rate as a codec
+# change, which dropped the headset)
+[ "$(sed -n 3p "$B/tortos_btsink")" = "S16_LE 2 44100" ] || fail "the headset's format wasn't published: $(sed -n 3p "$B/tortos_btsink")"
 echo "ok: woken from the menu, it dials the remembered headset and the sound follows it"
 
 # Off from the menu: the adapter goes; the headset is withdrawn, and the loop
@@ -175,3 +179,64 @@ rm -f "$B/hci0"
 echo "ok: and once a minute at most, so a loop with no address sleeps as TortOS's did"
 
 pkill -f "$B/park.sh" 2> /dev/null || true
+
+# Off from the menu in the middle of a pass, as the headset is published (the
+# audit, 2026-12-10): bt_reconnect alone, its hcitool turning Bluetooth off
+# when asked for the link's handle, just before the sink is written. The
+# headset is withdrawn at once, not at the loop's next look (2 s or more).
+mkdir -p "$B/mid/bin"
+cp "$B/bin/"* "$B/mid/bin/"
+printf '#!/bin/sh\necho "Connections:"\necho "	> ACL %s handle 7 state 1 lm MASTER"\n[ -f "%s/offmid" ] && rm -f "%s/hci0"\nexit 0\n' \
+	"$H" "$B" "$B" > "$B/mid/bin/hcitool"
+chmod 755 "$B/mid/bin/hcitool"
+{
+	echo 'bt_pcm_name() { echo "bt_$(echo "$1" | tr : _)"; }'
+	for f in bt_a2dp_ready bt_a2dp_format bt_reconnect; do sed -n "/^$f() {\$/,/^}\$/p" "$L"; done
+	echo 'bt_reconnect'
+} | sed "s|/sys/class/bluetooth/hci0|$B/hci0|g; s|/var/lib/bluetooth/|$B/bonds/|g; s|/tmp/tortos_|$B/tortos_|g" > "$B/mid.sh"
+rm -f "$B/tortos_btsink"
+touch "$B/hci0" "$B/up" "$B/offmid"
+PATH="$B/mid/bin:$PATH" $SH "$B/mid.sh" > /dev/null 2>&1 &
+MID=$!
+until_ 30 sh -c '! test -e "$1"' sh "$B/hci0" || { kill "$MID" 2> /dev/null; fail "the pass never asked for the link"; }
+sleep 0.5
+if test -f "$B/tortos_btsink"; then kill "$MID" 2> /dev/null; fail "off mid-pass, the headset was left published"; fi
+kill "$MID" 2> /dev/null || true
+rm -f "$B/offmid" "$B/up"
+echo "ok: turned off as a pass publishes the headset, it is withdrawn at once"
+
+# ChaOS 2.8.14-test: a headset that connected itself while Bluetooth was still
+# starting at boot: its link up, no audio stream, ever, until it is dialed.
+# The loop dialed only one not connected, so it waited, and Settings said
+# Connected, until a tap there (the maintainer, 2026-12-11, AeroFit 2). Now
+# a connected one whose stream doesn't come is dialed, and then published.
+mkdir -p "$B/ns/bin"
+cp "$B/bin/"* "$B/ns/bin/"
+cat > "$B/ns/bin/bluetoothctl" <<EOF
+#!/bin/sh
+echo "\$*" >> "$B/ns.log"
+case "\$1" in
+connect) touch "$B/stream" ;;
+info) echo "	Connected: yes" ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\necho "hci0: %s [Headset], trusted audio-headset"\n[ -f "%s/stream" ] && echo "  A2DP (SBC): S16_LE 2 channels 44100 Hz"\nexit 0\n' \
+	"$H" "$B" > "$B/ns/bin/bluealsa-aplay"
+chmod 755 "$B/ns/bin/"*
+{
+	echo 'bt_pcm_name() { echo "bt_$(echo "$1" | tr : _)"; }'
+	for f in bt_a2dp_ready bt_a2dp_format bt_reconnect; do sed -n "/^$f() {\$/,/^}\$/p" "$L"; done
+	echo 'bt_reconnect'
+} | sed "s|/sys/class/bluetooth/hci0|$B/hci0|g; s|/var/lib/bluetooth/|$B/bonds/|g; s|/tmp/tortos_|$B/tortos_|g" > "$B/ns.sh"
+rm -f "$B/tortos_btsink" "$B/stream" "$B/ns.log"
+touch "$B/hci0" "$B/up"
+PATH="$B/ns/bin:$PATH" $SH "$B/ns.sh" > /dev/null 2>&1 &
+NS=$!
+until_ 200 test -f "$B/tortos_btsink" || { kill "$NS" 2> /dev/null; fail "a headset connected with no stream was never dialed: $(cat "$B/ns.log" 2> /dev/null | sort | uniq -c)"; }
+kill "$NS" 2> /dev/null || true
+pkill -f "$B/ns.sh" 2> /dev/null || true
+grep -qx "connect $H" "$B/ns.log" || fail "published without a dial: $(cat "$B/ns.log")"
+[ "$(grep -c "^connect " "$B/ns.log")" -le 2 ] || fail "dialed more than twice: $(grep -c "^connect " "$B/ns.log")"
+rm -f "$B/up" "$B/stream"
+echo "ok: a headset connected with no stream is dialed, as a tap in Settings does, and then published"

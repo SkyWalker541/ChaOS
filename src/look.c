@@ -118,10 +118,19 @@ const char *look_style_name(look_console c, const look_settings *s)
 	return look_shader_name(look_active_shader(c, s));
 }
 
+bool look_heavy(look_console c, const look_settings *s)
+{
+	return c == LOOK_PS && s && s->on && look_shader_of(c) == LS_CRT &&
+	       (int)floorf(s->v[LP_CRT_STYLE] + 0.5f) == 0;   /* crt-lottes-fast, not Scanlines */
+}
+
 look_shader look_active_shader(look_console c, const look_settings *s)
 {
 	look_shader sh = look_shader_of(c);
 	if (sh == LS_PT && (int)floorf(s->v[LP_PT_STYLE] + 0.5f) == 1) return LS_LCD;
+	/* PT is drawn only at a whole-number scale (look.h, any_size): lcd3x,
+	 * which draws at any size, in its place. The choice of PT is kept. */
+	if (sh == LS_PT && s->any_size) return LS_LCD;
 	return sh;
 }
 

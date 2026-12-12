@@ -45,6 +45,14 @@ const char  *look_console_name(look_console c);   /* "gb", for Diatom */
 typedef enum { LS_PT, LS_CRT, LS_LCD, LS_NONE } look_shader;
 
 look_shader  look_shader_of(look_console c);
+/* ChaOS: a console's look too heavy for Auto's clocks, so a game left on
+ * Auto runs at Performance with it (cpumode.h, cpumode_with_look): only
+ * crt-lottes-fast on the PlayStation, on, for now. What broke: a PlayStation
+ * game flashed half-drawn frames with it at Auto (Colin McRae Rally 2.0 at
+ * 640x512, 20-24 ms of a 20 ms frame, PCSX's GPU thread and the shader's
+ * three on the same four cores); at Performance or Max it didn't (the
+ * maintainer's Brick Pro, 2026-12-10). Another console joins only once a
+ * log shows its shader too slow at Auto. */
 const char  *look_shader_name(look_shader s);     /* "PT SkyWalker541" */
 
 /* Every shader's parameters, each shader's in its own order: PT's, then
@@ -98,7 +106,10 @@ typedef struct {
 	/* Not kept: whether the console's Display Mode may draw at a size that
 	 * is no whole-number scale (Aspect, Stretch). PT's Pixel Effect follows
 	 * the game's pixels, which are then not all one size, so ChaOS-diatom
-	 * draws it only at Integer, and its rows are not shown otherwise. */
+	 * draws it only at Integer. So PT itself is used only at Integer: at
+	 * Aspect or Stretch a PT console is drawn with lcd3x, and says so
+	 * (look_active_shader), its choice of PT kept for Integer. The launcher
+	 * keeps this true (main.c, look_size_sync). */
 	bool  any_size;
 } look_settings;
 
@@ -107,6 +118,8 @@ typedef struct {
  * crt-lottes-fast a flat screen (ChaOS-diatom's shading.c says why), the rest
  * the shader's own defaults. */
 void look_recommended(look_console c, look_settings *out);
+/* ChaOS: see look_shader_of's note above */
+bool look_heavy(look_console c, const look_settings *s);
 
 /* One step left (-1) or right (+1), `mult` steps at a time while held, kept
  * in range and on the step's grid. A choice wraps; a number stops at its

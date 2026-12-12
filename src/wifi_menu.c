@@ -63,6 +63,7 @@ void wifi_label(wifi_ui *w)
 void wifi_begin_scan(wifi_ui *w)
 {
 	w->scanned = false;
+	w->gen++;
 	w->n = wifi_known(w->nets, WIFI_MAX_NETS);
 	wifi_label(w);
 	w->scanning = wifi_scan_start();
@@ -75,6 +76,22 @@ int wifi_build(void *ctx, menu_row *rows, int max, const char **heading)
 	bool any_saved = false;
 
 	*heading = "Wi-Fi";
+
+	/* ChaOS: where the cursor is, while the list is the one it was put on;
+	 * not while it is held on a neighbour and hasn't been moved */
+	if (w->seen_gen == w->gen) {
+		int c = menu_cursor_id();
+
+		if (!(w->hold && c == w->hold_id)) {
+			w->hold = false;
+			if (c >= 0 && c < w->n) {
+				snprintf(w->cur_ssid, sizeof w->cur_ssid, "%s", w->nets[c].ssid);
+				w->cur_idx = c;
+			} else if (c == WIFI_ROW_SWITCH) {
+				w->cur_ssid[0] = '\0';
+			}
+		}
+	}
 
 	/* The scan is driven from here because this is the function that already
 	 * runs every frame. wifi_scan_poll() does nothing until its next second is
@@ -89,7 +106,32 @@ int wifi_build(void *ctx, menu_row *rows, int max, const char **heading)
 		w->scanning = false;
 		w->scanned = true;
 		if (got >= 0) w->n = got;
+		w->gen++;
 		wifi_label(w);
+	}
+
+	/* ChaOS: the list changed under the cursor: back on its network. When
+	 * that one isn't listed now (a rescan lists the saved ones until the scan
+	 * lands), on the network nearest where it was, held there and still
+	 * looking for its own, never on the switch, where the next A would turn
+	 * Wi-Fi off (the separate review, 2026-12-10). The switch only if it was
+	 * there, or nothing is listed. */
+	if (w->seen_gen != w->gen) {
+		int i, to = WIFI_ROW_SWITCH;
+
+		w->seen_gen = w->gen;
+		w->hold = false;
+		if (w->cur_ssid[0]) {
+			for (i = 0; i < w->n; i++)
+				if (!strcmp(w->nets[i].ssid, w->cur_ssid)) { to = i; break; }
+			if (to == WIFI_ROW_SWITCH && w->n > 0) {
+				to = w->cur_idx < w->n ? w->cur_idx : w->n - 1;
+				if (to < 0) to = 0;
+				w->hold = true;
+				w->hold_id = to;
+			}
+		}
+		menu_cursor_to(to);
 	}
 
 	/* A saved network rejoins on its own, and the address comes a few seconds

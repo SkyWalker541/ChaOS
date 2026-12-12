@@ -62,6 +62,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "controls.h"
 #include "cpumode.h"
 #include "padlayout.h"
+#include "hwtest.h"
 #include "update.h"
 #include "remap.h"
 #include "shots.h"
@@ -99,6 +100,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include <SDL.h>
 #include <SDL_image.h>
 #include <ctype.h>
+#include <limits.h>
 #include <dirent.h>
 #include <errno.h>
 #ifdef __linux__
@@ -325,6 +327,11 @@ static void present_black(app *a)
 static void overlay_key(const app *a, int i, char *key, size_t n);
 static bool overlay_fits(const app *a, int sys, int mode, const char *file);
 static void look_load_one(app *a, int i);
+static void look_size_sync(app *a, int i);
+typedef struct menu_style menu_style;
+static bool pt_falls_back(const app *a, int sys);
+static void pt_notice(app *a, int sys);
+static void grid_notice(app *a);
 
 static bool look_load_param(const char *key, const char *value, void *ctx)
 {
@@ -374,6 +381,20 @@ static void display_load_one(app *a, int i)
 	db_get_str(db_dev(), key, name, sizeof name, DMODES[def].name);
 	for (k = 0; k < DMODE_COUNT; k++)
 		if (!strcmp(DMODES[k].name, name)) a->view[i].dmode = k;
+	look_size_sync(a, i);
+}
+
+/* ChaOS: whether the console's Display Mode draws at a whole-number scale,
+ * told to its look (look.h, any_size): PT SkyWalker541 is drawn only at
+ * Integer, and a Game Boy console at Aspect or Stretch is drawn with lcd3x
+ * (look_active_shader). Kept true wherever the mode is read or changed, and
+ * after the look is reset, so every row, the shader file Diatom is sent and
+ * the core's colours (pt_system_of) say what is drawn. Before this the
+ * Shader row read PT at Aspect and Stretch while PT drew no grid there (the
+ * maintainer, 2026-12-10). */
+static void look_size_sync(app *a, int i)
+{
+	a->view[i].look.any_size = strcmp(DMODES[a->view[i].dmode].name, "integer") != 0;
 }
 
 static void display_save(app *a, int i)
@@ -821,6 +842,8 @@ static bool overlay_none_at_all(const app *a, int sys)
 
 /* What the Shader row says under the menu when it can't be turned on */
 #define SHADER_BLOCKED_HINT "Not with a grid overlay: choose another first"
+/* ...and the Style row of a Game Boy console away from Integer */
+#define PT_AT_INTEGER_HINT "PT shows at Integer only: lcd3x here"
 
 /* The overlay as Diatom's SETBEZEL takes it: the screen's size, straight
  * alpha, as bytes B, G, R, A after an 8-byte DTOV header. Written to /tmp,
@@ -896,13 +919,21 @@ static bool overlay_write_dtov(const app *a, int sys, const char *out, int *dx, 
  * games play with - on, PT's own style rather than lcd3x - else -1
  * (gamecore.h sets the core to match it) */
 static char g_running_rom[1100];   /* the game playing, for gm_apply_shader */
+/* ChaOS: its name in its console's folder, as its Performance is kept
+ * ("cpu.<tag>:<file>"), and the mode it was started at, for a shader changed
+ * in its menu (gm_apply_shader); -2 with no game, as port_cpu_end leaves it */
+static char g_running_file[LIB_PATH];
+static int g_game_cpu = -2;
+static void port_cpu_begin(int mode, bool port);   /* with the ports */
+static void port_cpu_end(void);
 
 static int pt_system_of(const app *a, int sys)
 {
 	const look_settings *l = &a->view[sys].look;
 	look_console c = look_console_of(a->sys.systems[sys].tag);
 
-	if (c == LOOK_NONE || look_shader_of(c) != LS_PT || !l->on || (int)(l->v[LP_PT_STYLE] + 0.5f) != 0)
+	/* PT as drawn: not lcd3x, chosen or at Aspect or Stretch (look_size_sync) */
+	if (c == LOOK_NONE || look_shader_of(c) != LS_PT || !l->on || look_active_shader(c, l) != LS_PT)
 		return -1;
 	return (int)(l->v[LP_GAME_SYSTEM] + 0.5f);
 }
@@ -4147,6 +4178,15 @@ static int battery_game_level(void)
 	return l;
 }
 
+/* ChaOS: why an update can't start for the battery (update_battery_ok
+ * false). Plugged in, the charger isn't charging it (update_powered: a weak
+ * source), so "Plug in" was wrong (the review, 2026-12-09). */
+static void update_battery_why(power_state pw, char *buf, size_t n)
+{
+	if (power_in(pw)) snprintf(buf, n, "Not charging: charge above %d%%", UPDATE_BATTERY_MIN_PCT);
+	else              snprintf(buf, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
+}
+
 static bool update_powered(power_state pw)
 {
 	int mv = 0;
@@ -5483,6 +5523,63 @@ static void draw_off_note(app *a, bool restart)
 	draw_chaos_mark(a->r, 0.0f, 255, 1.0f, 0.0f, 0.0f);
 }
 
+/* ChaOS: the time this card last saw, noted on it after the boot's first
+ * frame and at power off, so a hardware clock that lost its time starts from
+ * there (clock.h). One small file, written twice a session, never during a
+ * game. */
+static void clock_keep_path(char *out, size_t n)
+{
+	snprintf(out, n, "%s/clock.last", P_USERDATA);
+}
+
+static void clock_keep_note(void)
+{
+	char path[512];
+	time_t now = time(NULL);
+	FILE *f;
+
+	if (now < CLOCK_KEPT_MIN || now >= CLOCK_KEPT_MAX) return;   /* a reset clock isn't noted */
+	clock_keep_path(path, sizeof path);
+	/* Written in place, not atomic_open's write, flush and rename: that
+	 * flush waits on the card, and this runs just after the boot's first
+	 * frame. A note cut short by a power cut reads as no note
+	 * (clock_kept_parse), which only means the clock isn't helped once. */
+	if (!(f = fopen(path, "w"))) return;
+	fprintf(f, "%lld\n", (long long)now);
+	if (fclose(f) != 0) fprintf(stderr, "clock: couldn't note the time on the card\n");
+}
+
+/* At boot, before anything is dated: a clock behind the noted time is moved
+ * up to it, and the hardware clock with it. Only on the device itself
+ * (plat_clock_settable): a desktop build never sets its machine's clock. */
+static void clock_keep_floor(void)
+{
+	char path[512], text[64] = { 0 };
+	time_t now = time(NULL), kept, t;
+	FILE *f;
+
+	clock_keep_path(path, sizeof path);
+	if ((f = fopen(path, "r"))) {
+		size_t n = fread(text, 1, sizeof text - 1, f);
+
+		fclose(f);
+		text[n] = '\0';
+		if (clock_kept_parse(text, &kept) && (t = clock_floor(now, kept)) != now &&
+		    plat_clock_settable()) {
+			char was[32], to[32];
+			struct tm tm;
+
+			gmtime_r(&now, &tm);
+			strftime(was, sizeof was, "%Y-%m-%d %H:%M UTC", &tm);
+			gmtime_r(&t, &tm);
+			strftime(to, sizeof to, "%Y-%m-%d %H:%M UTC", &tm);
+			if (plat_clock_set(t))
+				fprintf(stderr, "clock: read %s at boot; set to %s, the last time this card "
+				        "saw, until Wi-Fi sets it\n", was, to);
+		}
+	}
+}
+
 static void power_off(app *a)
 {
 	/* Once: a press handled by a menu and then by the screen under it
@@ -5492,6 +5589,7 @@ static void power_off(app *a)
 	if (going) { a->running = false; return; }
 	going = true;
 	fprintf(stderr, "power: turning off\n");
+	clock_keep_note();
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
 	remember_place(a);
@@ -5543,6 +5641,9 @@ static unsigned menu_accent(void) { return MENU_ACCENT; }
  * menu. A submenu shows a back chevron before its heading; a first menu does
  * not. Set around the draw by whoever draws a first menu (menu_style.root). */
 static bool g_menu_root;
+/* ChaOS: the next panel drawn starts its highlight where it is, rather than
+ * easing from the last panel's (menu_draw, notice_run) */
+static bool g_menu_snap;
 /* ChaOS: a heading with neither the status line nor the back chevron, for
  * the updater's pictures (--updater-art): drawn once, ahead of time, and shown
  * while nothing runs, so a clock would be frozen and B means nothing. */
@@ -6347,6 +6448,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		for (jj = first; jj < sel && jj < n; jj++) ty_sel += ROW_H(rows[jj]);
 		ty_sel += (int)win_off;
 
+		/* ChaOS: g_menu_snap, the next panel drawn is another menu whatever
+		 * its row count (a notice and the screen it opened over, notice_run) */
+		if (g_menu_snap) { pl_n = -1; g_menu_snap = false; }
 		if (pl_n != n) {                       /* another menu: no journey */
 			pl_y = pl_my = (float)ty_sel; pl_h = pl_mh = tgt_h;
 		} else if (pl_sel != sel) {
@@ -7296,7 +7400,7 @@ typedef int (*menu_build_fn)(void *ctx, menu_row *rows, int max,
 /* How the panel is drawn, as opposed to what is in it. Everything here needs
  * the renderer or the app, which is exactly why it is not in the build
  * function. */
-typedef struct {
+typedef struct menu_style {
 	/* 0: measure these rows. The system menu passes menu_shelf_width, a width
 	 * measured once across every system and every display mode, because a
 	 * panel that resizes while you cycle a value on it reads as a glitch. */
@@ -7357,7 +7461,30 @@ typedef menu_result (*menu_key_fn)(app *a, void *ctx, in_button key, int sel);
  * indexes its own array with `sel`, the same array its build used. */
 static int g_menu_id = -1;
 static int menu_id(void) { return g_menu_id; }
-#define MENU_SET_ID() (g_menu_id = sel >= 0 && sel < n ? rows[sel].id - 1 : -1)
+/* ChaOS: menu.h's menu_cursor_id and menu_cursor_to, for one build at a
+ * time; -1 for none, and INT_MIN for "nowhere asked" */
+static int g_menu_cursor_id = -1, g_menu_goto = INT_MIN;
+int  menu_cursor_id(void) { return g_menu_cursor_id; }
+void menu_cursor_to(int id) { g_menu_goto = id; }
+/* ChaOS: and the cursor as the key finds it, for a notice the key may open
+ * over this screen (menu_frame, below) */
+#define MENU_SET_ID() (menu_top_sel(sel), g_menu_id = sel >= 0 && sel < n ? rows[sel].id - 1 : -1)
+static void menu_top_sel(int sel);
+
+/* ChaOS: the screen the runner is showing, innermost first: what a notice
+ * opened from a key handler draws behind itself (the screen as it is,
+ * rebuilt) and whose power rule it follows (notice_run). Set and put back
+ * by menu_run; the cursor kept by the loop. */
+typedef struct menu_frame {
+	const menu_style  *st;
+	menu_build_fn      build;
+	void              *ctx;
+	int                sel;
+	struct menu_frame *up;
+} menu_frame;
+static menu_frame *g_menu_top;
+
+static void menu_top_sel(int sel) { if (g_menu_top) g_menu_top->sel = sel; }
 
 /* The loop itself. Called only through menu_run below, which owns the flush on
  * either side of it. */
@@ -7370,9 +7497,20 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	int sel = st->start_sel, n = 0, b;
 
 	while (a->running && !want_quit) {
+		/* ChaOS: the build is told the item the cursor is on, and may ask
+		 * for the cursor on another (menu.h) */
+		g_menu_cursor_id = sel >= 0 && sel < n ? rows[sel].id - 1 : -1;
+		g_menu_goto = INT_MIN;
 		n = build(ctx, rows, MENU_RUN_ROWS, &heading);
 		if (n > MENU_RUN_ROWS) n = MENU_RUN_ROWS;
 		if (n <= 0) return MENU_LEFT_GONE;
+		if (g_menu_goto != INT_MIN) {
+			int r;
+
+			for (r = 0; r < n; r++)
+				if (rows[r].id && rows[r].id - 1 == g_menu_goto) { sel = r; break; }
+			g_menu_goto = INT_MIN;
+		}
 
 		/* The list is rebuilt every frame and can shrink under the cursor -
 		 * a rescan finding fewer networks, a row going away. Clamp first,
@@ -7380,6 +7518,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (sel >= n) sel = n - 1;
 		if (sel < 0) sel = 0;
 		if (!rows[sel].live) sel = menu_step_sel(rows, n, sel, +1);
+		if (g_menu_top) g_menu_top->sel = sel;   /* for a notice over it */
 
 		plat_input_poll(&a->in);
 		/* Where the sound goes, followed in the menus too: a headset connected
@@ -7501,15 +7640,173 @@ static menu_exit menu_run(app *a, const menu_style *st,
                           menu_build_fn build, menu_key_fn on_key, void *ctx)
 {
 	menu_exit how;
+	menu_frame me = { st, build, ctx, st->start_sel, g_menu_top };
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 
+	g_menu_top = &me;
 	how = menu_run_body(a, st, build, on_key, ctx);
+	g_menu_top = me.up;
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	return how;
+}
+
+/* ChaOS: a notice over the screen it is opened from: a few lines and OK, as
+ * a popup (no clock, no back chevron), over that screen's own backdrop and
+ * with its own power rule - in a game, the paused game. Used where a choice
+ * meets one it can't go with and ChaOS falls back, so the player is told
+ * what happened and why, at once, rather than finding a row that reads one
+ * thing while another is drawn (the maintainer, 2026-12-10). `msg`: lines
+ * split by "\n", each short enough for the panel. */
+typedef struct {
+	const char       *heading;
+	const char       *lines[6];
+	char              buf[320];
+	int               n;
+	const menu_frame *under;   /* the screen it was opened from, or NULL */
+	SDL_Texture      *pic;     /* that screen, drawn once as it opened */
+} notice_ctx;
+
+enum { NOTICE_OK };
+
+static int notice_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	notice_ctx *c = ctx;
+	int n = 0, i;
+
+	*heading = c->heading;
+	for (i = 0; i < c->n && n < max - 1; i++) rows[n++] = (menu_row){ c->lines[i], NULL, false };
+	rows[n++] = (menu_row){ "OK", NULL, true, .id = MENU_ID(NOTICE_OK) };
+	return n;
+}
+
+static menu_result notice_key(app *a, void *ctx, in_button key, int sel)
+{
+	(void)a; (void)ctx; (void)sel;
+	return key == IN_ACCEPT && menu_id() == NOTICE_OK ? MENU_DONE : MENU_STAY;
+}
+
+/* The screen the notice was opened from, as that screen draws itself (its
+ * backdrop, then its panel rebuilt, so a value just changed reads as
+ * changed), dimmed. Drawn once, into c->pic, as the notice opens: menu_draw
+ * keeps its highlight and scroll in statics keyed on the row count, and two
+ * panels drawn every frame made the notice's highlight chase the screen's
+ * (the separate review, 2026-12-10). Nothing behind can change while the
+ * notice is up. Without a texture, the screen's backdrop alone, dimmed. */
+static void notice_draw_under(app *a, notice_ctx *c, bool panel)
+{
+	static menu_row rows[MENU_RUN_ROWS];
+	const menu_frame *u = c->under;
+
+	if (u && u->st->backdrop) {
+		u->st->backdrop(a, u->ctx);
+	} else {
+		draw_shelf(a);
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+	}
+	if (u && panel) {
+		const char *heading = NULL;
+		int keep_id = g_menu_cursor_id, keep_goto = g_menu_goto, n;
+
+		n = u->build(u->ctx, rows, MENU_RUN_ROWS, &heading);
+		g_menu_cursor_id = keep_id;
+		g_menu_goto = keep_goto;
+		if (n > MENU_RUN_ROWS) n = MENU_RUN_ROWS;
+		if (n > 0) {
+			g_menu_root = u->st->root;
+			g_menu_status = u->st->status;
+			menu_draw(a, heading, rows, n, u->sel < n ? u->sel : 0, u->st->fixed_w,
+			          u->st->follow_tint ? a->tint : u->st->accent);
+			g_menu_root = false;
+			g_menu_status = false;
+		}
+	}
+	if (u) {
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+	}
+}
+
+/* The screen behind, drawn once into c->pic; none if the renderer can't */
+static void notice_snapshot(app *a, notice_ctx *c)
+{
+	c->pic = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET,
+	                           TORTOS_SCREEN_W, TORTOS_SCREEN_H);
+	if (c->pic && SDL_SetRenderTarget(a->r, c->pic) == 0) {
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_NONE);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+		SDL_RenderClear(a->r);
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		notice_draw_under(a, c, true);
+		plat_draw_to_screen();
+	} else if (c->pic) {
+		SDL_DestroyTexture(c->pic);
+		c->pic = NULL;
+	}
+}
+
+static void notice_backdrop(app *a, void *ctx)
+{
+	notice_ctx *c = ctx;
+
+	if (c->pic) SDL_RenderCopy(a->r, c->pic, NULL, NULL);
+	else        notice_draw_under(a, c, false);
+}
+
+/* Power and the idle clock mean here what they mean on that screen: in a
+ * game, stop it (gm_power), and its caller leaves (plat_run_power_pressed) */
+static menu_result notice_power(app *a, void *ctx)
+{
+	notice_ctx *c = ctx;
+
+	return c->under->st->on_power(a, c->under->ctx);
+}
+
+/* The heading, and `msg` a line to a row (a row doesn't wrap) */
+static void notice_fill(notice_ctx *c, const char *heading, const char *msg)
+{
+	char *p;
+
+	c->heading = heading;
+	snprintf(c->buf, sizeof c->buf, "%s", msg);
+	for (p = c->buf; *p && c->n < 6; ) {
+		c->lines[c->n++] = p;
+		p += strcspn(p, "\n");
+		if (*p) *p++ = '\0';
+	}
+}
+
+static void notice_run(app *a, const char *heading, const char *msg)
+{
+	static const menu_style shelf = { 0 };
+	const menu_style *base = g_menu_top ? g_menu_top->st : &shelf;
+	notice_ctx c;
+	menu_style st;
+
+	memset(&c, 0, sizeof c);
+	c.under = g_menu_top;
+	notice_fill(&c, heading, msg);
+	st = *base;
+	st.backdrop  = notice_backdrop;
+	st.on_power  = c.under && base->on_power ? notice_power : NULL;
+	st.root      = false;
+	st.status    = false;       /* a popup: no clock or battery */
+	st.peek      = false;
+	st.on_step   = NULL;
+	st.start_sel = c.n;         /* on OK */
+	if (!st.fixed_w) st.fixed_w = menu_shelf_width(a);
+	if (!base->accent && !base->follow_tint) st.follow_tint = true;
+	notice_snapshot(a, &c);
+	g_menu_snap = true;   /* OK's highlight starts on OK, the screen's on its row */
+	menu_run(a, &st, notice_build, notice_key, &c);
+	g_menu_snap = true;
+	if (c.pic) SDL_DestroyTexture(c.pic);
 }
 
 static void wifi_backdrop(void *ctx)
@@ -7519,6 +7816,22 @@ static void wifi_backdrop(void *ctx)
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 150);
 	SDL_RenderFillRect(a->r, NULL);
+}
+
+/* ChaOS: after a wait (a switch, a connect, a pair), the presses made during
+ * it are not acted on now: A pressed again behind the panel flipped the
+ * switch back (the maintainer, "the switches take a while", 2026-12-10). All
+ * but power, which still powers off (the separate review). True when it was
+ * pressed. */
+static bool drop_waited_presses(app *a)
+{
+	bool power;
+
+	plat_input_poll(&a->in);
+	power = a->in.pressed[IN_POWER];
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return power;
 }
 
 static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
@@ -7560,6 +7873,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			wait_panel(a, "Wi-Fi", status);
 			SDL_Delay(1400);
 			if (w->on) wifi_begin_scan(w);
+			if (drop_waited_presses(a)) { power_off(a); return MENU_DONE; }
 		}
 		return MENU_STAY;
 	}
@@ -7571,10 +7885,18 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 	(void)sel;
 	if (k == WIFI_ROW_SWITCH) {
 		if (w->on) {
+			/* ChaOS: said, as turning on is: the screen stood still on
+			 * "on" while it went down, and A pressed again then turned it
+			 * back on (the separate review, 2026-12-10) */
+			wait_panel(a, "Wi-Fi", "Turning Wi-Fi off...");
 			wifi_down();
 			wifi_pref_save(false);
 			w->on = false;
 			w->n = 0;
+			/* a scan running when it went down ends here: its last reading,
+			 * kept through failed reads, would put the networks back on the
+			 * screen of a radio that is off (the separate review) */
+			w->scanning = false;
 		} else {
 			wait_panel(a, "Wi-Fi", "Turning Wi-Fi on...");
 			w->on = wifi_up();
@@ -7585,6 +7907,8 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			}
 			if (w->on) wifi_begin_scan(w);
 		}
+		/* ChaOS: presses made while it waited are not acted on now */
+		if (drop_waited_presses(a)) { power_off(a); return MENU_DONE; }
 		return MENU_STAY;
 	}
 
@@ -7622,6 +7946,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		}
 		wait_panel(a, "Wi-Fi", status);
 		SDL_Delay(1800);
+		if (drop_waited_presses(a)) { power_off(a); return MENU_DONE; }   /* ChaOS */
 		/* Out on success, because the job is done and the menu row behind this
 		 * screen already names the network - staying in the list makes you back
 		 * out by hand to see the result. On failure stay, because the next
@@ -8567,8 +8892,7 @@ static void xfer_screen_over(app *a, bool over_cable)
 					hare_update_state("refused", "it didn't match GitHub's SHA-256");
 					snprintf(wu_now, sizeof wu_now, "update didn't match");
 				} else if (!update_battery_ok(readable, update_powered(pw), pct)) {
-					snprintf(why, sizeof why, "Plug in or charge above %d%%",
-					         UPDATE_BATTERY_MIN_PCT);
+					update_battery_why(pw, why, sizeof why);
 					hare_update_state("refused", why);
 					snprintf(wu_now, sizeof wu_now, "update needs charge");
 				} else {
@@ -10063,18 +10387,25 @@ static void bt_screen(app *a)
 	bt_ui u = { 0 };
 	menu_row rows[BT_VISIBLE + 4];
 	unsigned next_refresh = 0, scan_until = 0, note_until = 0;
-	int sel = 0;                  /* ROW space: 0 is the toggle, then devices */
 	bool done = false;
 
+	u.cursor = -1;                /* ChaOS: a device, -1 the switch (bt_menu.h) */
 	while (!done && !want_quit && a->running) {
 		unsigned now = plat_now_ms();
 		int nrows, i;
 
 		if (next_refresh == 0 || now >= next_refresh) {
+			char was[BT_MAC_MAX] = "";
+
+			/* the list is read again and may come back in another order:
+			 * the cursor stays on the device it was on */
+			if (u.cursor >= 0 && u.cursor < u.n)
+				snprintf(was, sizeof was, "%s", u.dev[u.cursor].mac);
 			u.state = bt_status_now();
 			u.n = u.state == BT_READY ? bt_visible(u.dev, BT_MAX) : 0;
 			for (i = 0; i < u.n; i++)
 				bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
+			bt_menu_follow(&u, was, BT_VISIBLE);
 			next_refresh = now + 2000;
 		}
 		if (scan_until && now >= scan_until) scan_until = 0;
@@ -10085,10 +10416,7 @@ static void bt_screen(app *a)
 		if (note_until && now >= note_until) { note_until = 0; u.note[0] = '\0'; }
 		u.scanning = scan_until != 0;
 
-		if (sel > u.n) sel = u.n;
-		if (sel < 0) sel = 0;
-		u.cursor = sel == 0 ? -1 : u.top + sel - 1;
-		if (u.cursor >= u.n) u.cursor = u.n - 1;
+		bt_menu_follow(&u, NULL, BT_VISIBLE);   /* held in the list as it is */
 		nrows = bt_menu_build(&u, rows, (int)(sizeof rows / sizeof rows[0]),
 		                      BT_VISIBLE);
 
@@ -10101,13 +10429,14 @@ static void bt_screen(app *a)
 		if (a->in.pressed[IN_SELECT]) muse_open(a, NULL, NULL);
 		if (a->in.pressed[IN_START]) lore_open(a, NULL, NULL);
 
-		if (in_repeat(&a->in, IN_DOWN) && sel < u.n) sel++;
-		if (in_repeat(&a->in, IN_UP)   && sel > 0)   sel--;
 		/* The window follows the cursor, so a long list scrolls a row at a
-		 * time from either end. */
-		if (u.cursor >= 0) {
-			if (u.cursor < u.top) u.top = u.cursor;
-			if (u.cursor >= u.top + BT_VISIBLE) u.top = u.cursor - BT_VISIBLE + 1;
+		 * time from either end (bt_menu_move). A press acts below on the
+		 * device the highlight was drawn on: the move comes after it. */
+		{
+			int d = (in_repeat(&a->in, IN_DOWN) ? 1 : 0) - (in_repeat(&a->in, IN_UP) ? 1 : 0);
+
+			if (d && !a->in.pressed[IN_ACCEPT] && !a->in.pressed[IN_X] && !a->in.pressed[IN_Y])
+				bt_menu_move(&u, d, BT_VISIBLE);
 		}
 
 		if (a->in.pressed[IN_Y] && u.state == BT_READY) {
@@ -10184,6 +10513,9 @@ static void bt_screen(app *a)
 				}
 				note_until = now + 4000;
 				next_refresh = 0;
+				/* ChaOS: presses made while it waited (up to 70 s) are not
+				 * acted on now (drop_waited_presses) */
+				if (drop_waited_presses(a)) { power_off(a); return; }
 			} else if (u.cursor < u.n) {
 				bt_device *d = &u.dev[u.cursor];
 
@@ -10235,6 +10567,7 @@ static void bt_screen(app *a)
 					}
 				}
 				next_refresh = 0;
+				if (drop_waited_presses(a)) { power_off(a); return; }   /* ChaOS */
 			}
 		}
 
@@ -10248,6 +10581,7 @@ static void bt_screen(app *a)
 				snprintf(u.note, sizeof u.note, "It would not unpair"); note_until = now + 4000;
 			}
 			next_refresh = 0;
+			if (drop_waited_presses(a)) { power_off(a); return; }   /* ChaOS */
 		}
 
 		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
@@ -10260,8 +10594,12 @@ static void bt_screen(app *a)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
+		/* the rows again, as they are after this frame's move and press,
+		 * so the highlight is drawn on the row the next press acts on */
+		bt_menu_follow(&u, NULL, BT_VISIBLE);
+		nrows = bt_menu_build(&u, rows, (int)(sizeof rows / sizeof rows[0]), BT_VISIBLE);
 		g_menu_status = true;   /* a main page: the clock and battery */
-		menu_draw(a, "Bluetooth", rows, nrows, sel, menu_std_width(a), MENU_ACCENT);
+		menu_draw(a, "Bluetooth", rows, nrows, bt_menu_row(&u), menu_std_width(a), MENU_ACCENT);
 		g_menu_status = false;
 		plat_draw_osd(a->r);
 		plat_present();
@@ -10566,13 +10904,17 @@ static bool rewind_load(const char *tag)
 	return db_get_int(db_dev(), k, 0) == 1;
 }
 
-/* ChaOS: Left Stick as D-Pad, by console: on, but for the PlayStation, whose
- * games made for sticks have them as a DualShock's (Diatom) */
+/* ChaOS: Left Stick as D-Pad, by console: off to begin with on every console,
+ * each played with its controller as the console has it - the d-pad, and on
+ * the PlayStation the DualShock, sticks as sticks - and a player who wants
+ * the stick turns it on; on, the stick presses the d-pad as well (Diatom).
+ * The maintainer's rule, 2026-12-10; it was on for every console but the
+ * PlayStation. */
 static bool stick_dpad_load(const char *tag)
 {
 	char k[CFG_STR + 16];
 	snprintf(k, sizeof k, "stickdpad.%s", tag);
-	return db_get_int(db_dev(), k, strcmp(tag, "PS") ? 1 : 0) == 1;
+	return db_get_int(db_dev(), k, 0) == 1;
 }
 
 static void stick_dpad_save(const char *tag, bool on)
@@ -10654,6 +10996,24 @@ static int cpu_mode_for(const char *tag, const char *file)
 	int m = cpu_mode_get(tag, file);
 
 	return m == CPU_DEFAULT ? cpu_mode_get(tag, NULL) : m;
+}
+
+/* ChaOS: what a game runs at with its console's look as it is now: Auto with
+ * a shader too heavy for Auto's clocks is Performance (cpumode_with_look,
+ * look_heavy). The rows still say what the player chose. */
+static int cpu_mode_playing(const app *a, int o, const char *file, int was)
+{
+	const char *tag = a->sys.systems[o].tag;
+	int m = cpu_mode_for(tag, file);
+	int w = cpumode_with_look(m, look_heavy(look_console_of(tag), &a->view[o].look));
+
+	/* said when it starts so, or comes to be so, not at every slider step
+	 * (the separate review, 2026-12-10) */
+	if (w != m && w != was)
+		fprintf(stderr, "cpu: %s for %s, the game's Performance being %s\n",
+		        cpumode_name(w), look_style_name(look_console_of(tag), &a->view[o].look),
+		        cpumode_name(m));
+	return w;
 }
 
 static void rewind_save(const char *tag, bool on)
@@ -11261,7 +11621,7 @@ static const char *up_blocked(bool net, char *buf, size_t n)
 	if (!net) return "Needs Wi-Fi";
 	readable = plat_battery(&pct, &pw);
 	if (!update_battery_ok(readable, update_powered(pw), pct)) {
-		snprintf(buf, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
+		update_battery_why(pw, buf, n);
 		return buf;
 	}
 	up_path(path, sizeof path, g_up_rel.file);
@@ -11330,7 +11690,7 @@ static void up_handoff(app *a, const char *heading, char *note, size_t n)
 
 	readable = plat_battery(&pct, &pw);
 	if (!update_battery_ok(readable, update_powered(pw), pct)) {
-		snprintf(note, n, "Plug in or charge above %d%%", UPDATE_BATTERY_MIN_PCT);
+		update_battery_why(pw, note, n);
 		return;
 	}
 	up_path(path, sizeof path, "request");
@@ -12260,6 +12620,8 @@ static void about_screen(app *a)
 }
 
 static void sticks_screen(app *a);   /* ChaOS: Calibrate Sticks, below */
+static void btntest_screen(app *a);  /* ChaOS: Hardware Test, below */
+static void scrtest_screen(app *a);
 
 /* Which page the shelf's controls are described on. See controls.h: the page
  * follows UI Direction, because which axis moves is what that setting does. */
@@ -12656,7 +13018,9 @@ static menu_result clock_key(app *a, void *ctx, in_button key, int row)
 	/* The switches also take A, as the rest of the menus do */
 	if (!d && key != IN_ACCEPT) return MENU_STAY;
 	if (sel >= 0 && sel < CLK_FIELDS) {
-		if (d) plat_clock_set(clock_step(time(NULL), (clock_field)sel, d));
+		/* ChaOS: and noted, so the time set here is the one a reset clock
+		 * starts from (clock_keep_floor), not the one before it */
+		if (d && plat_clock_set(clock_step(time(NULL), (clock_field)sel, d))) clock_keep_note();
 	} else if (sel == CLK_FIELDS) {
 		char id[64];
 		int z;
@@ -12784,6 +13148,8 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 			/* ChaOS: not with a grid overlay in use; the row's hint says so */
 			if (key == IN_ACCEPT && !overlay_blocks_shader(a, a->sys_cursor))
 				shader_screen(a, a->sys_cursor, NULL);
+			else if (key == IN_ACCEPT)
+				grid_notice(a);
 			return MENU_STAY;
 		}
 		if (sel == SM_OVERLAY) {
@@ -12793,9 +13159,14 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		if (sel == SM_DISPLAY) {
 			sysview *v = &a->view[a->sys_cursor];
 			if (d || key == IN_ACCEPT) {
+				bool was_lcd = pt_falls_back(a, a->sys_cursor);
+
 				v->dmode = (v->dmode + (d ? d : 1) + DMODE_COUNT) % DMODE_COUNT;
+				look_size_sync(a, a->sys_cursor);
 				display_save(a, a->sys_cursor);
 				overlay_reload(a, a->sys_cursor);   /* that mode's */
+				if (pt_falls_back(a, a->sys_cursor) && !was_lcd)
+					pt_notice(a, a->sys_cursor);
 			}
 			return MENU_STAY;
 		}
@@ -13087,6 +13458,8 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_STATS:        if (stats_screen(a)) return MENU_DONE; break;
 	case PM_CONTROLS:     controls_screen(a); break;
 	case PM_STICKS:       sticks_screen(a); break;
+	case PM_BTNTEST:      btntest_screen(a); break;
+	case PM_SCRTEST:      scrtest_screen(a); break;
 	case PM_PORTS:        pm_get(a); break;
 	case PM_ROMMGMT:      rom_page_screen(a); break;
 	case PM_ROMM:         romm_screen(a); break;
@@ -16480,6 +16853,10 @@ static void gm_apply_shader(gm_ctx *c)
 		char kv[GC_MAX][GC_LEN];
 		int i, n = gc_options(a->sys.systems[o].tag, g_running_rom, pt_system_of(a, o), kv);
 
+		/* ChaOS: and what the look asks of the core (gc_look_options) */
+		n = gc_look_options(a->sys.systems[o].tag,
+		                    look_heavy(lc, &a->view[o].look), kv, n);
+
 		for (i = 0; i < plat_coreopt_count(a->sys.systems[o].tag); i++) {
 			const char *f = plat_coreopt(a->sys.systems[o].tag, i), *eq = strchr(f, '=');
 
@@ -16494,6 +16871,17 @@ static void gm_apply_shader(gm_ctx *c)
 		}
 	}
 	plat_resident_line("SETSHADER\tpath=%s\tpreview=%s", LOOK_CFG_PATH, LOOK_SHADED_PATH);
+	/* ChaOS: a shader too heavy for Auto turned on or off here moves the
+	 * game's clocks with it, while it waits in this menu */
+	if (g_game_cpu != -2) {
+		int m = cpu_mode_playing(a, o, g_running_file, g_game_cpu);
+
+		if (m != g_game_cpu) {
+			port_cpu_end();
+			g_game_cpu = m;
+			port_cpu_begin(m, false);
+		}
+	}
 	if (plat_resident_sync_shaded(2000)) gm_load_bg(c);
 }
 
@@ -16503,13 +16891,77 @@ static void gm_apply_shader(gm_ctx *c)
  * over, as the shader's cost moves with the size. */
 static void gm_apply_overlay(gm_ctx *c);
 
+/* ChaOS: PT chosen for a Game Boy console, but its Display Mode isn't
+ * Integer, so lcd3x is drawn (look_size_sync) */
+static bool pt_falls_back(const app *a, int sys)
+{
+	const look_settings *l = &a->view[sys].look;
+	look_console lc = look_console_of(a->sys.systems[sys].tag);
+
+	return lc != LOOK_NONE && look_shader_of(lc) == LS_PT && l->on && l->any_size &&
+	       (int)(l->v[LP_PT_STYLE] + 0.5f) == 0;
+}
+
+/* ChaOS: the notices for the two pairs that can't go together (the
+ * maintainer, 2026-12-10: "obvious and easy to understand") */
+static void pt_notice_text(const app *a, int sys, char *msg, size_t n)
+{
+	snprintf(msg, n,
+	         "PT draws only at Integer scale.\n"
+	         "At %s, the shader is lcd3x.\n"
+	         "Your PT settings are kept, and PT\n"
+	         "comes back at Integer.",
+	         DMODES[a->view[sys].dmode].label);
+}
+#define PT_NOTICE_HEAD   "Shader: lcd3x Here"
+#define GRID_NOTICE_HEAD "Shader Not Available"
+#define GRID_NOTICE_TEXT "A grid overlay is in use, and every\n" \
+                         "shader draws a pattern of its own.\n"  \
+                         "Choose a frame or None in Overlay\n"   \
+                         "to turn the shader on."
+
+static void pt_notice(app *a, int sys)
+{
+	char msg[256];
+
+	pt_notice_text(a, sys, msg, sizeof msg);
+	notice_run(a, PT_NOTICE_HEAD, msg);
+}
+
+static void grid_notice(app *a)
+{
+	notice_run(a, GRID_NOTICE_HEAD, GRID_NOTICE_TEXT);
+}
+
+/* For a shot: one frame of a notice over the shelf, as notice_run draws it */
+static void notice_shot(app *a, int sys, bool grid)
+{
+	notice_ctx c;
+	menu_row rows[8];
+	const char *heading;
+	char msg[256];
+	int n;
+
+	memset(&c, 0, sizeof c);
+	if (grid) snprintf(msg, sizeof msg, "%s", GRID_NOTICE_TEXT);
+	else      pt_notice_text(a, sys, msg, sizeof msg);
+	notice_fill(&c, grid ? GRID_NOTICE_HEAD : PT_NOTICE_HEAD, msg);
+	n = notice_build(&c, rows, 8, &heading);
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+	SDL_RenderFillRect(a->r, NULL);
+	menu_draw(a, heading, rows, n, n - 1, menu_shelf_width(a), a->tint);
+}
+
 static void gm_cycle_display(gm_ctx *c, int d)
 {
 	app *a = c->a;
 	int o = gm_owner(a);
 	sysview *v = &a->view[o];
+	bool was_lcd = pt_falls_back(a, o);
 
 	v->dmode = (v->dmode + d + DMODE_COUNT) % DMODE_COUNT;
+	look_size_sync(a, o);
 	display_save(a, o);
 	overlay_reload(a, o);                  /* that mode's overlay, if any */
 	plat_resident_line("SETDISPLAY\tmode=%s", DMODES[v->dmode].name);
@@ -16517,6 +16969,7 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	gm_apply_overlay(c);
 	if (look_console_of(a->sys.systems[o].tag) != LOOK_NONE && v->look.on) gm_apply_shader(c);
 	else gm_load_bg(c);
+	if (pt_falls_back(a, o) && !was_lcd) pt_notice(a, o);
 }
 
 /* And the overlay: to Diatom for when the game goes on, and to the backdrop. */
@@ -17115,7 +17568,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	if (sel == GM_SHADER && (key == IN_LEFT || key == IN_RIGHT)) return MENU_STAY;
 	if (sel == GM_DISPLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		gm_cycle_display(c, key == IN_LEFT ? -1 : 1);
-		return MENU_STAY;
+		/* power with its notice up stopped the game: out, as gm_key's end */
+		return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
 	}
 	if (sel == GM_OVERSCAN && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		/* ChaOS: stored, and sent to the paused game, which takes it on as
@@ -17150,6 +17604,12 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	if (key != IN_ACCEPT) return MENU_STAY;
 
 	switch ((gm_row)sel) {
+	case GM_ANALOG:
+		/* ChaOS: Diatom presses it over the game's next frames, so back
+		 * to the game, where it is seen */
+		if (!plat_resident_press_analog()) return MENU_STAY;
+		c->resume = true;
+		return MENU_DONE;
 	case GM_CONTINUE:
 		c->resume = true;
 		return MENU_DONE;
@@ -17231,6 +17691,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	case GM_SHADER:
 		/* ChaOS: not with a grid overlay in use; the row's hint says so */
 		if (!overlay_blocks_shader(a, gm_owner(a))) shader_screen(a, gm_owner(a), c);
+		else grid_notice(a);
 		break;
 	case GM_BUTTONS: {
 		sysview *sv = &a->view[a->sys_cursor];
@@ -17256,10 +17717,11 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	}
 
 	/* A nested screen may have been the one that took the power press or ran
-	 * the clock out - the slot strip and the achievements list both stop the
-	 * game and close themselves, which would leave this menu drawn over a game
-	 * that had already been told to stop. Only those two set the flag, and
-	 * both are reached from right here, so this is where it is asked. */
+	 * the clock out - the slot strip, the achievements list, and (ChaOS) the
+	 * Shader page or a notice over it stop the game and close themselves,
+	 * which would leave this menu drawn over a game that had already been
+	 * told to stop, so this is where it is asked. The Display Mode row's
+	 * notice asks it where that row returns. */
 	if (plat_run_power_pressed()) return MENU_DONE;
 	return MENU_STAY;
 }
@@ -17311,8 +17773,8 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 	int n = 0, g;
 
 	(void)max;
-	/* PT's Pixel Effect only at Integer, where it is drawn */
-	ls->any_size = c->a->view[c->sys].dmode != 0;
+	/* PT only at Integer, where it is drawn (look_size_sync) */
+	look_size_sync(c->a, c->sys);
 	/* a Game Boy console drawn with lcd3x has lcd3x's page */
 	sh = look_active_shader(lc, ls);
 	*heading = c->heading;
@@ -17326,7 +17788,16 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		if (ls->on) {
 			/* A CRT console chooses between two, and so does a Game Boy
 			 * console; the others have one. */
-			if (own == LS_CRT || own == LS_PT) {
+			if (own == LS_PT && ls->any_size) {
+				/* PT is drawn only at Integer: here lcd3x is, and the
+				 * row says so rather than offering PT (look_size_sync).
+				 * The choice is kept, and PT comes back at Integer.
+				 * Live, so A on it can say why (pt_notice); it
+				 * neither cycles nor toggles. */
+				c->ids[n] = SH_NAME;
+				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true,
+				                        .hint = PT_AT_INTEGER_HINT };
+			} else if (own == LS_CRT || own == LS_PT) {
 				c->ids[n] = SH_NONE + 1 + (int)(own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE);
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true, .cycles = true,
 				                        .hint = look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
@@ -17473,6 +17944,14 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 	if (id == SH_SWITCH && (d || key == IN_ACCEPT)) {
 		ls->on = !ls->on;
 		shader_changed(c);
+		if (c->refused) grid_notice(a);
+		else if (pt_falls_back(a, c->sys)) pt_notice(a, c->sys);
+		/* power with a notice up, in a game: the game is stopping, so this
+		 * page goes, and the in-game menu after it (gm_key) */
+		if (plat_run_power_pressed()) return MENU_DONE;
+	} else if (id == SH_NAME && key == IN_ACCEPT && pt_falls_back(a, c->sys)) {
+		pt_notice(a, c->sys);
+		if (plat_run_power_pressed()) return MENU_DONE;
 	} else if (id == SH_SYSTEM && (d || key == IN_ACCEPT)) {
 		if (look_step(ls, LP_GAME_SYSTEM, d ? d : 1, 1)) shader_changed(c);
 	} else if (id >= SH_GROUP && id < SH_GROUP + LG_COUNT && key == IN_ACCEPT) {
@@ -17481,6 +17960,7 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 		c->group = -1;
 	} else if (id == SH_RESET && key == IN_ACCEPT) {
 		look_recommended(look_console_of(a->sys.systems[c->sys].tag), ls);
+		look_size_sync(a, c->sys);   /* the recommendation knows no mode */
 		shader_changed(c);
 	} else if (id > SH_NONE && (d || key == IN_ACCEPT)) {
 		look_param p = (look_param)(id - SH_NONE - 1);
@@ -17622,6 +18102,11 @@ static void game_menu(app *a)
 			int raw[4];
 
 			c.hide[GM_STICK] = !plat_sticks(raw);
+			/* ChaOS: the DualShock's ANALOG button: the PlayStation on a
+			 * device with sticks (its pad is then the DualShock), with a
+			 * Diatom that presses it */
+			c.hide[GM_ANALOG] = c.hide[GM_STICK] || plat_resident_proto() < 13 ||
+			                    strcmp(a->sys.systems[gm_owner(a)].tag, "PS");
 		}
 	}
 	/* The frame as the shader drew it, when it did: what the player was
@@ -17870,8 +18355,11 @@ static const menu_row *port_power_rows(int *n)
  * which can't be drawn over a port, asks in the panel below once, if Blinking
  * Dot in Games is on; at empty the port ends and the Brick powers off */
 
+static void port_bt_seen(bool now);
+
 static int port_battery(void)
 {
+	port_bt_seen(false);     /* a headset the sound moved to, at the Brick's level */
 	if (battery_empty()) return PORT_BATT_EMPTY;
 	g_port_low = battery_game_level() == 2;
 	return g_port_low ? PORT_BATT_LOW : PORT_BATT_OK;
@@ -18160,6 +18648,7 @@ static void port_cpu_end(void)
 {
 	char b[32];
 
+	g_game_cpu = -2;
 	unlink(CPU_FLOOR_FILE);
 	if (!g_port_cpu.set) return;
 	g_port_cpu.set = false;
@@ -18264,9 +18753,50 @@ static bt_state bt_status_now(void)
  * runs: the codec's level doesn't reach a headset, so each press is sent on
  * to it, as for Muse and games (bt_volume_follow) */
 static char g_port_sink[64];
+static bool g_port_follow;     /* it may move to a headset that connects (port_follow_env) */
+
+static char g_port_seen[160];  /* the sink file's name and link, as last seen */
+
+/* ChaOS 2.8.14-test: the sound moves to a headset that connects while the
+ * port runs (the follow plugin), so the level does: a headset the reconnect
+ * loop names (/tmp/tortos_btsink) anew, or anew connected (its link), starts
+ * at the Brick's level, not at whatever it last had, which could be loud (the
+ * review, 2026-12-11); and the keys go to it. Read once a second from the
+ * port loop's own tick (port_battery), and at a key press; only while the
+ * port may follow; one small read of tmpfs. */
+static void port_bt_seen(bool now)
+{
+	static unsigned last;
+	char buf[160] = "", name[64];
+	unsigned t = plat_now_ms();
+	size_t n;
+	FILE *f;
+
+	if (!g_port_follow || (!now && t - last < 1000)) return;
+	last = t;
+	if ((f = fopen("/tmp/tortos_btsink", "r"))) {
+		n = fread(buf, 1, sizeof buf - 1, f);
+		buf[n] = '\0';
+		fclose(f);
+	}
+	/* the first two lines: the name and the link; the format may come later */
+	{
+		char *e = strchr(buf, '\n');
+
+		if (e && (e = strchr(e + 1, '\n'))) e[1] = '\0';
+	}
+	if (!buf[0] || !strcmp(buf, g_port_seen)) return;
+	snprintf(g_port_seen, sizeof g_port_seen, "%s", buf);
+	snprintf(name, sizeof name, "%.*s", (int)strcspn(buf, "\n"), buf);
+	if (strlen(name) > 3 && !strncmp(name, "bt_", 3) && strspn(name + 3, "0123456789ABCDEFabcdef_") == strlen(name + 3)) {
+		snprintf(g_port_sink, sizeof g_port_sink, "%s", name);
+		bt_volume_follow(g_port_sink, true);
+	}
+}
 
 static void port_bt_volume(void)
 {
+	port_bt_seen(true);
 	if (g_port_sink[0]) bt_volume_follow(g_port_sink, false);
 }
 
@@ -18290,12 +18820,38 @@ static const char *port_sink_env(void)
 	return NULL;
 }
 
+/* ChaOS 2.8.14-test: whether a port or PICO-8 on the mixer may move to a
+ * headset that connects while it runs (run.sh's sound.sh, the follow plugin):
+ * Audio Output on Auto and no cable in, as Auto would choose a headset for a
+ * game then. One on a headset moves to the mixer when it drops, whatever
+ * this says. "CHAOS_PORT_FOLLOW=1", or NULL */
+static const char *port_follow_env(void)
+{
+	aout_state st = aout_now();
+
+	g_port_follow = st.policy == AOUT_AUTO && !st.wired && !st.usb;
+	return g_port_follow ? "CHAOS_PORT_FOLLOW=1" : NULL;
+}
+
 /* The headset at the Brick's level from the start, and the volume keys sent
  * on to it while a port or PICO-8 runs; and none of it after */
 static void port_sink_begin(void)
 {
-	if (!g_port_sink[0]) return;
-	bt_volume_follow(g_port_sink, true);
+	FILE *f;
+	size_t n;
+
+	g_port_seen[0] = '\0';
+	if (!g_port_sink[0] && !g_port_follow) return;
+	if (g_port_sink[0]) bt_volume_follow(g_port_sink, true);
+	/* the headset there now, as seen: only one named anew later is new */
+	if ((f = fopen("/tmp/tortos_btsink", "r"))) {
+		char *e;
+
+		n = fread(g_port_seen, 1, sizeof g_port_seen - 1, f);
+		g_port_seen[n] = '\0';
+		fclose(f);
+		if ((e = strchr(g_port_seen, '\n')) && (e = strchr(e + 1, '\n'))) e[1] = '\0';
+	}
 	plat_port_volume_hook = port_bt_volume;
 }
 
@@ -18303,6 +18859,7 @@ static void port_sink_end(void)
 {
 	plat_port_volume_hook = NULL;
 	g_port_sink[0] = '\0';
+	g_port_follow = false;
 }
 
 static void port_launch(app *a, int o, const char *romfile, const char *title)
@@ -18357,11 +18914,13 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		}
 		/* ChaOS: Controls Layout (padlayout.h), for run.sh's CHAOS_PAD */
 		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
-		/* ChaOS: where the port's sound goes (port_sink_env) */
+		/* ChaOS: where the port's sound goes (port_sink_env), and whether it
+		 * may move to a headset that connects (port_follow_env) */
 		{
-			const char *se = port_sink_env();
+			const char *se = port_sink_env(), *fe = port_follow_env();
 
 			if (se) envkv[k++] = se;
+			if (fe) envkv[k++] = fe;
 		}
 		envkv[k] = NULL;
 	}
@@ -18495,7 +19054,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	char runner[CFG_STR * 2], cart[LIB_PATH * 2], ud[LIB_PATH + 32], card[LIB_PATH + 32];
 	char dir[LIB_PATH + 16];
 	char *argv[4];
-	const char *envkv[5];
+	const char *envkv[6];
 	bool music, splore = !strcmp(file, PICO8_SPLORE_FILE);
 	int how = PORT_ENDED, rc;
 	p8_status st;
@@ -18552,9 +19111,10 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	 * and Muse, through run.sh's ports/sound.sh; else the shared mixer */
 	{
 		int k = envkv[2] ? 3 : 2;
-		const char *se = port_sink_env();
+		const char *se = port_sink_env(), *fe = port_follow_env();
 
 		if (se) envkv[k++] = se;
+		if (fe) envkv[k++] = fe;
 		envkv[k] = NULL;
 	}
 	argv[0] = (char *)"/bin/sh";
@@ -19334,6 +19894,7 @@ static const char *const STK_SAY[] = {
 
 static int g_sticks_shot = -1;   /* --sticks STEP: one frame of a step */
 static bool shot_gmstick;         /* --gmstick: the in-game menu with the Brick Pro's row */
+static const char *shot_shnotice;  /* --shader-notice pt|grid: the shader's notices (pt_notice, grid_notice) */
 
 static void stk_draw(app *a, int step, const plat_stick_cal *cal, const int raw[4], float hold)
 {
@@ -19538,6 +20099,253 @@ static void sticks_screen(app *a)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
+
+/* ---- ChaOS: Hardware Test (hwtest.h) -------------------------------------
+ *
+ * Button Test: every button the device has, lit while it's down and ticked
+ * once seen, and on a device with sticks the two sticks live, raw and as
+ * calibrated. Power, Menu and F1/F2 are the test's here, not the menus':
+ * hold Select and Start together to leave. Every press goes to the log, and
+ * on leaving which were never seen and how far each stick's axes went.
+ * Screen Test: whole-screen fields and patterns, left and right through them,
+ * B to leave; the panel as the driver has it, and the measured frame rate,
+ * to the log. Both for a new device (the Brick Pro) and for a bug report. */
+static const int HWT_IN[HWT_COUNT] = {
+	IN_UP, IN_DOWN, IN_LEFT, IN_RIGHT, IN_ACCEPT, IN_BACK, IN_X, IN_Y,
+	IN_L1, IN_R1, IN_L2, IN_R2, IN_L3, IN_R3,
+	IN_SELECT, IN_START, IN_MENU, IN_F1, IN_F2,
+	IN_VOLUP, IN_VOLDN, IN_BRIGHTUP, IN_BRIGHTDN, IN_POWER
+};
+static int g_btntest_shot = -1, g_scrtest_shot = -1;   /* --btntest, --scrtest N */
+
+static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT_COUNT], bool sticks,
+                         const plat_stick_cal *cal, const int raw[4], float leave)
+{
+	SDL_Rect panel = PM_PANEL;
+	TTF_Font *fs = ui_font(UI_F_META);
+	int cols = 5, tw = (panel.w - 80) / cols, th = 50, x0 = panel.x + 40, y0 = panel.y + 92;
+	int b, k = 0, total = hwtest_total(sticks), got = 0;
+	char meta[24], miss[8];
+
+	for (b = 0; b < HWT_COUNT; b++) if (seen[b] && (sticks || !hwtest_sticks_only(b))) got++;
+	snprintf(meta, sizeof meta, "%d of %d", got, total);
+	pm_frame_begin(a, MENU_ACCENT, "Button Test", meta);
+	for (b = 0; b < HWT_COUNT; b++) {
+		SDL_Rect t;
+		SDL_Color c = down[b] ? (SDL_Color){ 0x3D, 0xD6, 0xFF, 255 }
+		            : seen[b] ? (SDL_Color){ 60, 150, 90, 255 } : (SDL_Color){ 255, 255, 255, 22 };
+
+		if (hwtest_sticks_only(b) && !sticks) continue;
+		t = (SDL_Rect){ x0 + (k % cols) * tw + 4, y0 + (k / cols) * (th + 8), tw - 8, th };
+		ui_round_rect(a->r, &t, 10, c);
+		ui_text(a->r, fs, HWT_NAME[b], t.x + t.w / 2, t.y + (th - ui_font_line(UI_F_META)) / 2, 0,
+		        down[b] || seen[b] ? UI_TEXT : UI_TEXT_DIM);
+		k++;
+	}
+	if (sticks) {
+		int r = 62, cy = y0 + ((k + cols - 1) / cols) * (th + 8) + r + 16, s;
+
+		for (s = 0; s < 2; s++) {
+			int cx = panel.x + panel.w / 2 + (s ? 190 : -190);
+			float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw);
+			char v[48];
+
+			ui_round_rect(a->r, &(SDL_Rect){ cx - r, cy - r, 2 * r, 2 * r }, r, (SDL_Color){ 255, 255, 255, 22 });
+			ui_round_rect(a->r, &(SDL_Rect){ cx + (int)(x * (r - 12)) - 10, cy + (int)(y * (r - 12)) - 10, 20, 20 },
+			              10, (SDL_Color){ 0x3D, 0xD6, 0xFF, 255 });
+			snprintf(v, sizeof v, "%s  %d, %d", s ? "Right" : "Left", raw[cal[s * 2].idx], raw[cal[s * 2 + 1].idx]);
+			ui_text(a->r, fs, v, cx, cy + r + 6, 0, UI_TEXT_DIM);
+		}
+	}
+	(void)miss;
+	if (leave > 0) {
+		int bw = 240, by = panel.y + panel.h - 92;
+
+		SDL_SetRenderDrawColor(a->r, 255, 255, 255, 30);
+		SDL_RenderFillRect(a->r, &(SDL_Rect){ panel.x + (panel.w - bw) / 2, by, bw, 8 });
+		SDL_SetRenderDrawColor(a->r, 0x3D, 0xD6, 0xFF, 255);
+		SDL_RenderFillRect(a->r, &(SDL_Rect){ panel.x + (panel.w - bw) / 2, by, (int)(bw * leave), 8 });
+	}
+	pm_footer(a, "Press every button. Hold Select+Start to leave");
+	pm_frame_end(a);
+}
+
+static void btntest_screen(app *a)
+{
+	bool seen[HWT_COUNT] = { false }, down[HWT_COUNT] = { false };
+	plat_stick_cal cal[4];
+	int raw[4] = { 0 }, lo[4], hi[4], b, i;
+	bool sticks = plat_sticks(raw) && plat_sticks_cal(cal);
+	unsigned both_since = 0;
+	char miss[256];
+
+	if (!sticks) for (i = 0; i < 4; i++) cal[i] = (plat_stick_cal){ i, 0, 1, 2 };
+	for (i = 0; i < 4; i++) lo[i] = hi[i] = raw[i];
+	if (g_btntest_shot >= 0) {
+		/* a screenshot: some seen, one down */
+		for (b = 0; b < HWT_COUNT; b++) seen[b] = b < g_btntest_shot;
+		down[HWT_A] = true;
+		btntest_draw(a, seen, down, true, (plat_stick_cal[4]){ { 0, 350, 2048, 3750 }, { 1, 350, 2048, 3750 },
+		             { 2, 350, 2048, 3750 }, { 3, 350, 2048, 3750 } }, (int[4]){ 2048, 900, 2900, 2048 }, 0);
+		return;
+	}
+	fprintf(stderr, "hwtest: buttons, %s\n", sticks ? "with sticks" : "no sticks");
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (a->running) {
+		float leave = 0;
+
+		plat_input_poll(&a->in);
+		if (sticks) {
+			plat_sticks(raw);
+			for (i = 0; i < 4; i++) { if (raw[i] < lo[i]) lo[i] = raw[i]; if (raw[i] > hi[i]) hi[i] = raw[i]; }
+		}
+		if (a->in.quit_requested) { a->running = false; break; }
+		for (b = 0; b < HWT_COUNT; b++) {
+			bool d = a->in.down[HWT_IN[b]] || a->in.pressed[HWT_IN[b]];
+
+			if (a->in.pressed[HWT_IN[b]]) {
+				if (!seen[b]) fprintf(stderr, "hwtest: %s, first press\n", HWT_NAME[b]);
+				seen[b] = true;
+			}
+			down[b] = d;
+		}
+		if (a->in.down[IN_SELECT] && a->in.down[IN_START]) {
+			if (!both_since) both_since = plat_now_ms();
+			leave = (plat_now_ms() - both_since) / 1200.0f;
+			if (leave >= 1) break;
+		} else {
+			both_since = 0;
+		}
+		btntest_draw(a, seen, down, sticks, cal, raw, leave);
+		plat_present();
+	}
+	fprintf(stderr, "hwtest: %d of %d buttons seen", hwtest_summary(seen, sticks, miss, sizeof miss),
+	        hwtest_total(sticks));
+	fprintf(stderr, miss[0] ? "; never: %s\n" : "\n", miss);
+	if (sticks)
+		for (i = 0; i < 4; i++)
+			fprintf(stderr, "hwtest: stick axis %d raw %d to %d (calibrated %d, rest %d, %d)\n", i, lo[i], hi[i],
+			        cal[i].neg, cal[i].mid, cal[i].pos);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+#define SCRTEST_PATTERNS 10
+static const char *const SCRTEST_NAME[SCRTEST_PATTERNS] = {
+	"The panel", "Red", "Green", "Blue", "White", "Black", "Gradients", "Grid and edges",
+	"Checkerboard", "Moving bar"
+};
+
+static void scrtest_draw(app *a, int p, const char *info, double hz, double fps, unsigned t)
+{
+	SDL_Renderer *r = a->r;
+	int W = TORTOS_SCREEN_W, H = TORTOS_SCREEN_H, x, y;
+	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
+	char line[160];
+
+	switch (p) {
+	case 1: SDL_SetRenderDrawColor(r, 255, 0, 0, 255); SDL_RenderClear(r); break;
+	case 2: SDL_SetRenderDrawColor(r, 0, 255, 0, 255); SDL_RenderClear(r); break;
+	case 3: SDL_SetRenderDrawColor(r, 0, 0, 255, 255); SDL_RenderClear(r); break;
+	case 4: SDL_SetRenderDrawColor(r, 255, 255, 255, 255); SDL_RenderClear(r); break;
+	case 5: SDL_SetRenderDrawColor(r, 0, 0, 0, 255); SDL_RenderClear(r); break;
+	case 6:
+		for (x = 0; x < W; x++) {
+			int v = x * 255 / (W - 1);
+			SDL_SetRenderDrawColor(r, v, v, v, 255); SDL_RenderDrawLine(r, x, 0, x, H / 4 - 1);
+			SDL_SetRenderDrawColor(r, v, 0, 0, 255); SDL_RenderDrawLine(r, x, H / 4, x, H / 2 - 1);
+			SDL_SetRenderDrawColor(r, 0, v, 0, 255); SDL_RenderDrawLine(r, x, H / 2, x, 3 * H / 4 - 1);
+			SDL_SetRenderDrawColor(r, 0, 0, v, 255); SDL_RenderDrawLine(r, x, 3 * H / 4, x, H - 1);
+		}
+		break;
+	case 7:
+		SDL_SetRenderDrawColor(r, 0, 0, 0, 255); SDL_RenderClear(r);
+		SDL_SetRenderDrawColor(r, 90, 90, 90, 255);
+		for (x = 0; x < W; x += 32) SDL_RenderDrawLine(r, x, 0, x, H - 1);
+		for (y = 0; y < H; y += 32) SDL_RenderDrawLine(r, 0, y, W - 1, y);
+		/* the outermost pixel row and column, and the corners */
+		SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+		SDL_RenderDrawRect(r, &(SDL_Rect){ 0, 0, W, H });
+		SDL_SetRenderDrawColor(r, 255, 60, 60, 255);
+		SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, 16, 16 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ W - 16, 0, 16, 16 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ 0, H - 16, 16, 16 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ W - 16, H - 16, 16, 16 });
+		SDL_SetRenderDrawColor(r, 60, 255, 60, 255);
+		SDL_RenderDrawLine(r, W / 2, H / 2 - 40, W / 2, H / 2 + 40);
+		SDL_RenderDrawLine(r, W / 2 - 40, H / 2, W / 2 + 40, H / 2);
+		break;
+	case 8:
+		for (y = 0; y < H; y++)
+			for (x = 0; x < W; x += 2) {
+				int on = (x + y) & 1 ? 0 : 255;
+				SDL_SetRenderDrawColor(r, on, on, on, 255);
+				SDL_RenderDrawPoint(r, x, y); SDL_SetRenderDrawColor(r, 255 - on, 255 - on, 255 - on, 255);
+				SDL_RenderDrawPoint(r, x + 1, y);
+			}
+		break;
+	case 9:
+		SDL_SetRenderDrawColor(r, 0, 0, 0, 255); SDL_RenderClear(r);
+		SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+		SDL_RenderFillRect(r, &(SDL_Rect){ (int)((t / 2) % (unsigned)W), 0, 24, H });
+		snprintf(line, sizeof line, "%.1f frames a second", fps);
+		ui_text(r, fm, line, W / 2, H - 80, 0, (SDL_Color){ 255, 200, 60, 255 });
+		break;
+	default:
+		SDL_SetRenderDrawColor(r, 20, 20, 26, 255); SDL_RenderClear(r);
+		ui_text(r, fm, "Screen Test", W / 2, 120, 0, UI_TEXT);
+		ui_text(r, fs, info[0] ? info : "The display driver didn't say", W / 2, 200, 0, UI_TEXT_DIM);
+		snprintf(line, sizeof line, "ChaOS draws %dx%d; the driver says %.2f Hz", W, H, hz);
+		ui_text(r, fs, line, W / 2, 240, 0, UI_TEXT_DIM);
+		ui_text(r, fs, "Left/Right: the next pattern   B: leave", W / 2, H - 100, 0, UI_TEXT_DIM);
+		break;
+	}
+	if (p > 0) {
+		snprintf(line, sizeof line, "%d of %d: %s", p + 1, SCRTEST_PATTERNS, SCRTEST_NAME[p]);
+		ui_text(r, fs, line, W / 2, 24, 0, p == 4 ? (SDL_Color){ 20, 20, 20, 255 } : (SDL_Color){ 255, 200, 60, 255 });
+	}
+}
+
+static void scrtest_screen(app *a)
+{
+	char info[200] = "";
+	double hz = 0, fps = 0;
+	int p = 0, frames = 0;
+	unsigned t0, tf;
+
+	plat_panel_info(info, sizeof info, &hz);
+	if (g_scrtest_shot >= 0) {
+		scrtest_draw(a, g_scrtest_shot % SCRTEST_PATTERNS, info[0] ? info : "1024x768, 32 bpp (a screenshot)",
+		             hz ? hz : 60, 60, 300);
+		return;
+	}
+	fprintf(stderr, "hwtest: screen: %s\n", info[0] ? info : "the display driver didn't say");
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	t0 = tf = plat_now_ms();
+	while (a->running) {
+		unsigned now;
+
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_POWER]) break;
+		if (a->in.pressed[IN_RIGHT] || a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_LEFT]) {
+			if (p == 9 && fps > 0) fprintf(stderr, "hwtest: screen: moving bar at %.1f frames a second\n", fps);
+			p = (p + (a->in.pressed[IN_LEFT] ? SCRTEST_PATTERNS - 1 : 1)) % SCRTEST_PATTERNS;
+			frames = 0;
+			tf = plat_now_ms();
+		}
+		now = plat_now_ms();
+		scrtest_draw(a, p, info, hz, fps, now - t0);
+		plat_present();
+		if (++frames >= 60) { fps = frames * 1000.0 / (double)(plat_now_ms() - tf ? plat_now_ms() - tf : 1); frames = 0; tf = plat_now_ms(); }
+	}
+	if (fps > 0 && p == 9) fprintf(stderr, "hwtest: screen: moving bar at %.1f frames a second\n", fps);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
 
 
 /* A small tag: what a port is, beside its name */
@@ -21505,11 +22313,25 @@ static void romm_took(romm_agreed *got, const romm_sync_op *op, const char *name
 	got->r[i] = add;
 }
 
-/* A save up to the server, which plans it without looking at what it has:
- * RomM pairs saves by slot, ChaOS's have none, and one without is written over
- * the server's of the same name (read in RomM 4.9's source, 2026-12-06). So
- * that one is kept here first, and one that is newer and that this card has
- * never had isn't written over at all. Nothing is sent that hasn't changed.
+/* The newest of the saves in ChaOS's slot, the later id on a tie (RomM's own
+ * order: recency_key), or -1 with none */
+static int romm_slot_head(const romm_state *srv, int n)
+{
+	int k, h = -1;
+
+	for (k = 0; k < n; k++)
+		if (srv[k].ours && srv[k].id &&
+		    (h < 0 || srv[k].updated > srv[h].updated || (srv[k].updated == srv[h].updated && srv[k].id > srv[h].id)))
+			h = k;
+	return h;
+}
+
+/* A save up to the server, in ChaOS's slot (ROMM_SLOT). The slot keeps
+ * versions, each named with the time it came, and its newest is the slot's
+ * save: the one other devices pair with. So that one is kept here first, and
+ * one that is newer and that this card has never had isn't gone over at all.
+ * Saves with no slot (ChaOS's before 2.8.14-test, manual uploads) and other
+ * slots are left as they are. Nothing is sent that hasn't changed.
  * One still as it came from a slot isn't sent: RomM has it, and dated by its
  * arrival an old one went over another Brick's newer (until 2.8.12-test).
  * True when the two sides agree; `sent` when something went. */
@@ -21518,12 +22340,13 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 {
 	char bdir[LIB_PATH + 32], name[ROMM_STR], why[160];
 	romm_state *srv = calloc(ROMM_MOST, sizeof *srv), now, *mine = NULL;
-	bool newer = false, ok = false, plain = true, came, gone;
+	bool newer = false, ok = false, came, gone;
 	time_t here, came_at;
 	rstate_seen *was;
 	struct stat st;
-	const char *c;
-	int n, k, http = 0;
+	int n, k, h, http = 0;
+	time_t head_at = 0;
+	int head_id = 0;
 
 	*sent = false;
 	if (!srv) return false;
@@ -21544,9 +22367,9 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 	if (gone) here = came_at;
 	if (!here) here = st.st_mtime;
 	was = rstate_find(ag->r, ag->n, rom_id, name);
-	/* RomM cleans names; what it makes of an accented letter isn't known, so
-	 * with one any of the game's saves without a slot may be this one */
-	for (c = name; *c; c++) if (*c & 0x80) plain = false;
+	/* the slot's save: its newest version, the newer id on a tie */
+	h = romm_slot_head(srv, n);
+	if (h >= 0) { head_id = srv[h].id; head_at = srv[h].updated; }
 	for (k = 0; k < n; k++) {
 		bool had = was && was->id == srv[k].id && was->srv == srv[k].updated;
 		rbk_result r;
@@ -21556,7 +22379,7 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 			ok = true;
 			goto out;
 		}
-		if (srv[k].slot || (plain && !romm_same_name(srv[k].file_name, name))) { srv[k].id = 0; continue; }
+		if (k != h) { srv[k].id = 0; continue; }
 		if (had && was->loc == st.st_mtime) { ok = true; goto out; }      /* neither has changed */
 		if (srv[k].size == 0) continue;                                   /* empty: nothing to keep */
 		r = rbk_keep_server(bdir, path, stem, ".server.srm", srv[k].updated, srv[k].id, srv[k].size,
@@ -21573,18 +22396,27 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 	ok = romm_save_upload(&g_romm, rom_id, path, false, &now, &http, why, sizeof why);
 	if (!ok && http == 409) {
 		/* Another device's since this one's last sync. It is older, and kept:
-		 * if it is still that one, this goes over it. */
+		 * if it is still the slot's save, this goes over it. */
 		romm_state *again = calloc(ROMM_MOST, sizeof *again);
 		int m = again ? romm_saves(&g_romm, rom_id, again, ROMM_MOST, why, sizeof why) : -1, i;
 		bool still = m >= 0;
 
-		for (i = 0; still && i < m; i++) {
-			if (again[i].slot || (plain && !romm_same_name(again[i].file_name, name))) continue;
-			for (k = 0; k < n; k++) if (srv[k].id == again[i].id && srv[k].updated == again[i].updated) break;
-			still = k < n;
+		if (still) {
+			i = romm_slot_head(again, m);
+			still = i < 0 ? h < 0 : h >= 0 && again[i].id == head_id && again[i].updated == head_at;
 		}
 		free(again);
 		if (still) ok = romm_save_upload(&g_romm, rom_id, path, true, &now, &http, why, sizeof why);
+	}
+	/* RomM 4.9 answers content one of the slot's older versions holds with that
+	 * version, and doesn't make it the slot's: a save put back from
+	 * .romm-backup was then "sent" at every sync and never reached another
+	 * device (the review, 2026-12-11). 5.5 makes it the slot's. Older than
+	 * the slot's, it is sent again over it: the slot's was compared above. */
+	if (ok && h >= 0 && now.id != head_id && now.updated && now.updated <= head_at) {
+		fprintf(stderr, "romm: RomM gave an older version of the slot: sent again over the slot's\n");
+		ok = romm_save_upload(&g_romm, rom_id, path, true, &now, &http, why, sizeof why);
+		if (ok && now.updated && now.updated < head_at) ok = false;
 	}
 	if (ok) { *sent = true; romm_agree(ag, rom_id, name, &now, st.st_mtime); }
 out:
@@ -22000,6 +22832,25 @@ static void romm_sync_screen(app *a)
 		}
 		romm_keep();
 	}
+	/* A device registered before 2.8.14-test, as push_pull: set to api once,
+	 * noted by its id (another sign-in is another device). Not taken now,
+	 * tried at the next sync; the sync goes on either way. */
+	{
+		char p[LIB_PATH], had[200] = "";
+		FILE *f;
+
+		if (fits(snprintf(p, sizeof p, "%s/api-mode", rdir), sizeof p)) {
+			if ((f = fopen(p, "r"))) { if (!fgets(had, sizeof had, f)) had[0] = '\0'; fclose(f); }
+			had[strcspn(had, "\n")] = '\0';
+			if (strcmp(had, g_romm.device_id)) {
+				if (romm_set_api_mode(&g_romm) && (f = fopen(p, "w"))) {
+					fprintf(f, "%s\n", g_romm.device_id);
+					fclose(f);
+					fprintf(stderr, "romm: this Brick now syncs as an API device on RomM\n");
+				} else fprintf(stderr, "romm: this Brick's device mode not changed on RomM: tried again next sync\n");
+			}
+		}
+	}
 	/* where what is replaced goes; without it nothing is replaced */
 	{
 		char saves[LIB_PATH];
@@ -22208,6 +23059,62 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
 	return n;
 }
 
+/* An address typed for RomM. Without http:// or https:// it is tried at
+ * https:// first, where most servers out of the house are (and an http://
+ * one sent there can't take a sign-in: the POST arrives a GET), then at
+ * http://, as on a home network: RomM's own heartbeat, not followed
+ * elsewhere. The same server as the one kept is tried as kept first, and
+ * stays so if it answers or if nothing does; moved up to https:// it stays
+ * signed in, and it is never moved down from https:// on its own. A new one
+ * nothing answers is kept at http://, as before. */
+static void romm_server_typed(app *a, const char *typed)
+{
+	romm_conn s, p;
+	const char *t = typed, *why = NULL;
+
+	while (*t == ' ') t++;
+	memset(&s, 0, sizeof s);
+	memset(&p, 0, sizeof p);
+	if (!strncasecmp(t, "http://", 7) || !strncasecmp(t, "https://", 8) || !*t) {
+		if (!romm_set_url(&g_romm, typed)) { pick_say(a, "RomM", "That isn't a server's address", MENU_ACCENT); return; }
+		romm_keep();
+		return;
+	}
+	{
+		char u[ROMM_STR + 8];
+
+		snprintf(u, sizeof u, "https://%s", t);
+		if (!romm_set_url(&s, u)) { pick_say(a, "RomM", "That isn't a server's address", MENU_ACCENT); return; }
+		snprintf(u, sizeof u, "http://%s", t);
+		romm_set_url(&p, u);
+	}
+	romm_busy(a, "Looking for RomM");
+	{
+		bool same = g_romm.url[0] && romm_same_server(g_romm.url, s.url);
+
+		/* the same server: as it is kept first, so one that works stays as
+		 * it is, though it answers both ways. Kept at http:// and sent on
+		 * to https:// there (as the old edit box left an https server), it
+		 * moves to https://, still signed in. */
+		bool kept_tls = same && !strncasecmp(g_romm.url, "https://", 8);
+
+		if (same && romm_answers(g_romm.url)) { }
+		else if (romm_answers(s.url)) romm_set_url(&g_romm, s.url);
+		/* never down from https:// on its own: https failing a moment is no
+		 * reason to send the token in the clear */
+		else if (!kept_tls && romm_answers(p.url)) romm_set_url(&g_romm, p.url);
+		else {
+			why = "RomM didn't answer there.\nCheck the address and Wi-Fi";
+			/* the same server, kept as it was: its sign-in too */
+			if (!same) romm_set_url(&g_romm, p.url);
+		}
+	}
+	fprintf(stderr, "romm: the server's address taken %s\n", why ? "unanswered" :
+	        !strncmp(g_romm.url, "https", 5) ? "at https" : "at http");
+	romm_keep();
+	if (why) pick_say(a, "RomM", why, MENU_ACCENT);
+}
+
 static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 {
 	romm_home_ctx *c = ctx;
@@ -22225,14 +23132,14 @@ static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 		kb_result kr;
 		const char *u = g_romm.url;
 
-		snprintf(typed, sizeof typed, "%s", strstr(u, "://") ? strstr(u, "://") + 3 : u);
+		/* As kept, http:// or https:// and all: shown without it, an https
+		 * server came back as http:// once OK was pressed, and its sign-in
+		 * then failed (a user, 2026-12-11) */
+		snprintf(typed, sizeof typed, "%s", u);
 		kr = kb_prompt(a->r, &a->in, "RomM Server", typed, (int)sizeof typed, MENU_ACCENT,
 		               wifi_backdrop, idle_due_ctx, a);
 		if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
-		if (kr == KB_ACCEPT) {
-			if (!romm_set_url(&g_romm, typed)) pick_say(a, "RomM", "That isn't a server's address", MENU_ACCENT);
-			else romm_keep();
-		}
+		if (kr == KB_ACCEPT) romm_server_typed(a, typed);
 		break;
 	}
 	case RM_SIGNOUT:
@@ -24609,8 +25516,11 @@ static void launch_game(app *a)
 	{
 		char kv[GC_MAX][GC_LEN];
 
-		plat_coreopt_game((const char (*)[64])kv, gc_options(s->tag, rom, pt_system_of(a, o), kv));
+		plat_coreopt_game((const char (*)[64])kv,
+		                  gc_look_options(s->tag, look_heavy(look_console_of(s->tag), &a->view[o].look), kv,
+		                                  gc_options(s->tag, rom, pt_system_of(a, o), kv)));
 		snprintf(g_running_rom, sizeof g_running_rom, "%s", rom);
+		snprintf(g_running_file, sizeof g_running_file, "%s", romfile);
 	}
 	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
 
@@ -24801,10 +25711,20 @@ static void launch_game(app *a)
 		 * RUNNING the panel is Diatom's. */
 		if (!strcmp(s->tag, "PS")) wait_panel(a, s->name, "Loading...");
 		/* ChaOS: Performance, before RUN, put back when the game ends */
-		port_cpu_begin(cpu_mode_for(s->tag, romfile), false);
+		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);
+		port_cpu_begin(g_game_cpu, false);
 		if (plat_resident_send(s->tag, core, rom, st, st, pv,
 		                       console, active[0] ? active : NULL)) {
 			int r;
+
+			/* Coming back from a shutdown: the game loads and the menu is
+			 * already up, so nothing is handed control of a game the player
+			 * may not have meant to resume. Ordered on the same socket, so it
+			 * lands before the first frame the player could act on. ChaOS:
+			 * first after RUN, so nothing here (a first play's achievement
+			 * hash is local work on the whole ROM) lets the game run frames
+			 * before it; Diatom keeps the frame before it quiet (0.9.29). */
+			if (want_menu) plat_resident_line("PAUSE");
 
 			/* The list Diatom was just handed, for an early answer to trim. */
 			if (active[0]) {
@@ -24853,11 +25773,6 @@ static void launch_game(app *a)
 					ra_fetch_begin(h, set);
 				}
 			}
-			/* Coming back from a shutdown: the game loads and the menu is
-			 * already up, so nothing is handed control of a game the player
-			 * may not have meant to resume. Ordered on the same socket, so it
-			 * lands before the first frame the player could act on. */
-			if (want_menu) plat_resident_line("PAUSE");
 			/* ChaOS: its save slots, for the state chords and the menu:
 			 * after RUN, so its few looks at the card don't hold up the
 			 * game's start, and only for a game that is running */
@@ -25016,7 +25931,8 @@ static void launch_game(app *a)
 		argv[n] = NULL;
 		sth_hold(true);
 		gbs_cancel();   /* and the Game Boy look, tried again later */
-		port_cpu_begin(cpu_mode_for(s->tag, romfile), false);   /* ChaOS: Performance */
+		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);   /* ChaOS: Performance */
+		port_cpu_begin(g_game_cpu, false);
 		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
 		port_cpu_end();
 		sth_hold(false);
@@ -27355,6 +28271,14 @@ static void romm_shot(app *a)
 		romm_sync_screen(a);   /* the sync itself, for tools/rommsync-check.py */
 		return;
 	}
+	if (!strcmp(shot_romm, "server")) {
+		/* an address as typed ($CHAOS_ROMM_TYPED), for tools/rommurl-check.py */
+		const char *t = getenv("CHAOS_ROMM_TYPED");
+
+		romm_server_typed(a, t ? t : "");
+		fprintf(stderr, "romm: %s\n", g_romm.token[0] ? "signed in" : "signed out");
+		return;
+	}
 	if (!strcmp(shot_romm, "home")) {
 		romm_home_ctx c;
 		menu_row rows[16];
@@ -27578,6 +28502,113 @@ static int display_check(app *a)
 			display_load_one(a, i);
 		}
 	}
+	/* ChaOS: PT only at Integer (look_size_sync), as the launcher wires it,
+	 * not only as look.c decides it: each Game Boy console read at each
+	 * mode tells its look, so the Style row, the file Diatom is sent and
+	 * mGBA's colours say lcd3x away from Integer and PT at it. A sync left
+	 * out of display_load_one failed only here (the separate review,
+	 * 2026-12-10). */
+	for (i = 0; i < a->sys.count; i++) {
+		const char *tag = a->sys.systems[i].tag;
+		look_console lc = look_console_of(tag);
+
+		if (lc == LOOK_NONE || look_shader_of(lc) != LS_PT) continue;
+		snprintf(key, sizeof key, "chaos.display.%s", tag);
+		for (int m = 0; m < DMODE_COUNT; m++) {
+			bool integer = !strcmp(DMODES[m].name, "integer"), sty = false;
+			const char *cfg, *dtov;
+			int dx, dy, n, r, style_id = -1;
+			bool over, style_live = false;
+			menu_row rows[MENU_RUN_ROWS];
+			const char *heading;
+			shader_ctx *c;
+			FILE *f;
+
+			db_set_str(db_dev(), key, DMODES[m].name);
+			a->view[i].look.on = true;
+			a->view[i].look.v[LP_PT_STYLE] = 0;      /* PT chosen */
+			display_load_one(a, i);
+			if (a->view[i].look.any_size != !integer) {
+				printf("FAIL %s at %s: any_size %d\n", tag, DMODES[m].name, a->view[i].look.any_size);
+				bad++;
+			}
+			if ((pt_system_of(a, i) >= 0) != integer || pt_falls_back(a, i) == integer) {
+				printf("FAIL %s at %s: mGBA's colours or the notice not as drawn\n", tag, DMODES[m].name);
+				bad++;
+			}
+			look_files(a, i, &cfg, &dtov, &dx, &dy, &over);
+			if (cfg[0] && (f = fopen(cfg, "r"))) {
+				char line[128];
+				while (fgets(line, sizeof line, f))
+					if (!strcmp(line, integer ? "style = pt\n" : "style = lcd3x\n")) sty = true;
+				fclose(f);
+			}
+			if (!sty) {
+				printf("FAIL %s at %s: Diatom isn't sent %s\n", tag, DMODES[m].name, integer ? "PT" : "lcd3x");
+				bad++;
+			}
+			if ((c = calloc(1, sizeof *c))) {
+				c->a = a; c->sys = i; c->group = -1;
+				n = shader_build(c, rows, MENU_RUN_ROWS, &heading);
+				for (r = 0; r < n; r++)
+					if (rows[r].label && !strcmp(rows[r].label, "Style")) {
+						style_id = c->ids[r];
+						style_live = rows[r].live;
+						if (strcmp(rows[r].value, integer ? "PT SkyWalker541" : "lcd3x")) {
+							printf("FAIL %s at %s: Style reads %s\n", tag, DMODES[m].name, rows[r].value);
+							bad++;
+						}
+					}
+				if (!style_live || style_id != (integer ? SH_NONE + 1 + (int)LP_PT_STYLE : SH_NAME)) {
+					printf("FAIL %s at %s: the Style row's id %d, live %d\n", tag, DMODES[m].name,
+					       style_id, style_live);
+					bad++;
+				}
+				free(c);
+			}
+		}
+		db_del(db_dev(), key);
+		look_load_one(a, i);
+	}
+
+	/* ChaOS: a notice draws the screen it came from once, as it opens
+	 * (notice_snapshot): over a Game Boy's Shader page, the picture is
+	 * drawn - not left black. */
+	for (i = 0; i < a->sys.count; i++) {
+		shader_ctx *sc;
+		menu_frame fr;
+		notice_ctx nc;
+		Uint32 px[4] = { 0 };
+		SDL_Rect mid = { TORTOS_SCREEN_W / 2 - 2, TORTOS_SCREEN_H / 2, 4, 1 };
+		bool lit = false;
+		int k2;
+
+		if (strcmp(a->sys.systems[i].tag, "GB") || !(sc = calloc(1, sizeof *sc))) continue;
+		sc->a = a; sc->sys = i; sc->group = -1;
+		sc->st.fixed_w = shader_width(a, i, menu_shelf_width(a));
+		fr = (menu_frame){ &sc->st, shader_build, sc, 1, NULL };
+		memset(&nc, 0, sizeof nc);
+		nc.under = &fr;
+		notice_snapshot(a, &nc);
+		if (!nc.pic) {
+			printf("FAIL a notice couldn't draw the screen behind it\n");
+			bad++;
+		} else {
+			if (SDL_SetRenderTarget(a->r, nc.pic) == 0) {
+				SDL_RenderReadPixels(a->r, &mid, SDL_PIXELFORMAT_ARGB8888, px, sizeof px);
+				plat_draw_to_screen();
+			}
+			for (k2 = 0; k2 < 4; k2++) if (px[k2] & 0x00ffffffu) lit = true;
+			if (!lit) {
+				printf("FAIL the screen behind a notice was drawn black\n");
+				bad++;
+			}
+			SDL_DestroyTexture(nc.pic);
+		}
+		free(sc);
+		break;
+	}
+
 	if (seen != (int)(sizeof expect / sizeof *expect)) {
 		printf("FAIL %d of %d consoles found\n", seen, (int)(sizeof expect / sizeof *expect));
 		bad++;
@@ -28080,6 +29111,8 @@ static void take_shot(app *a)
 		menu_draw(a, heading, rows, n, g_log_shot - 1, 0, MENU_ACCENT);
 	}
 	if (g_sticks_shot >= 0) sticks_screen(a);
+	if (g_btntest_shot >= 0) btntest_screen(a);
+	if (g_scrtest_shot >= 0) scrtest_screen(a);
 	if (g_arrange_shot) {
 		arrange_ctx c = { .a = a, .held = g_arrange_shot - 1 };
 		menu_row rows[ARRANGE_MAX];
@@ -28174,7 +29207,7 @@ static void take_shot(app *a)
 
 			hide[GM_DISC] = g_disc_n < 2;
 			hide[GM_OVERSCAN] = !os_for(a->sys.systems[gm_owner(a)].tag);
-			hide[GM_STICK] = !shot_gmstick;
+			hide[GM_STICK] = hide[GM_ANALOG] = !shot_gmstick;
 			hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = !shot_gmundo;
 			gn = gm_drop_hidden(rows, gn, hide);
 		}
@@ -28216,6 +29249,7 @@ static void take_shot(app *a)
 		if (sf) SDL_FreeSurface(sf);
 	}
 	if (shot_shader > -2) shader_shot(a, shot_shader, shot_shader_sel);
+	if (shot_shnotice) notice_shot(a, a->sys_cursor, !strcmp(shot_shnotice, "grid"));
 	if (shot_ss) ss_shot(a);
 	if (shot_shots) {
 		static char names[SHOTS_MAX][SHOTS_NAME];
@@ -28501,6 +29535,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--gmundo")) shot_gmundo = 1;
 		else if (!strcmp(argv[i], "--notice-pic") && i + 1 < argc) shot_notice_pic = argv[++i];
 		else if (!strcmp(argv[i], "--gmstick")) shot_gmstick = true;
+		else if (!strcmp(argv[i], "--shader-notice") && i + 1 < argc) shot_shnotice = argv[++i];
 		/* ChaOS: --gmdisc N, the in-game menu of a game on N discs, the first in */
 		else if (!strcmp(argv[i], "--gmdisc") && i + 1 < argc) { g_disc_n = atoi(argv[++i]); g_disc_i = 0; }
 		else if (!strcmp(argv[i], "--discpage") && i + 1 < argc) {
@@ -28521,6 +29556,9 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--port-low")) g_port_low = true;   /* with it: the battery's panel */
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
 		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
+		/* ChaOS: Hardware Test, --btntest SEEN (that many ticked), --scrtest PATTERN */
+		else if (!strcmp(argv[i], "--btntest") && i + 1 < argc) g_btntest_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--scrtest") && i + 1 < argc) g_scrtest_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--chan") && i + 1 < argc) g_chan_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--arrange") && i + 1 < argc) g_arrange_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--shelfnote") && i + 1 < argc) shot_shelfnote = atoi(argv[++i]);
@@ -29054,6 +30092,7 @@ int main(int argc, char *argv[])
 		db_get_str(db_lib(), "timezone", tz, sizeof tz, "America/New_York");
 		zone_set(tz);
 	}
+	clock_keep_floor();   /* ChaOS: before the session's start is dated */
 	{	/* ChaOS: the session's start, in the card's zone, for the log pack's file names
 		 * (logpack.c). "logs:" lines are always written (logcat.h) */
 		time_t t0 = time(NULL);
@@ -29596,6 +30635,9 @@ int main(int argc, char *argv[])
 					t_mark("first frame");
 					plat_resident_line("PREMAP");
 					sth_boot();
+					/* ChaOS: the boot's own note of the time, after
+					 * the first frame rather than in the way of it */
+					clock_keep_note();
 				}
 				last_render = plat_now_ms();
 			} else {

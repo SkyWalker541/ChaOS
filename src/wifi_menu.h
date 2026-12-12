@@ -22,6 +22,17 @@ typedef struct {
 	bool     scanned;    /* a scan has finished at least once this visit */
 	bool     connected;  /* the last labeling found a connection */
 	long     look_next;  /* when to look for one again (time(), seconds) */
+	/* ChaOS: the list's changes counted, and the network the cursor was on
+	 * ("" for the switch), so a list come back in another order keeps the
+	 * cursor on that network (wifi_build) */
+	unsigned gen, seen_gen;
+	char     cur_ssid[WIFI_SSID_MAX];
+	int      cur_idx;    /* where it was in the list */
+	/* the cursor put on a neighbour while its network is away (a rescan
+	 * lists the saved ones first): held there, its network still the one
+	 * looked for, until the player moves it */
+	bool     hold;
+	int      hold_id;
 } wifi_ui;
 
 /* Signal as a word. dBm is the honest number and it is also jargon; the list is

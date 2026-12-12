@@ -96,24 +96,28 @@ export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 # (/etc/asound.conf). sound.sh says how, and why ALSA_CONFIG_PATH alone never
 # could; make check-portaudio reads what a port really gets either way.
 CHAOS_SOUND=mixer
+# The plugin that moves the sound between the headset and the mixer while
+# the port runs (sound.sh says how), for every port that plays through the
+# system's ALSA
+_follow_lib=$HERE/lib/libasound_module_pcm_chaosfollow.so
 # Not for a Weston port, nor one that brings its own libasound: neither reads
-# the system's bluealsa plugin, and a headset as their default would leave
-# them silent, where the mixer is built into every libasound
+# the system's bluealsa plugin, nor ChaOS's, and a headset as their default
+# would leave them silent, where the mixer is built into every libasound
 case "$PORT" in
 --portmaster) ;;
 *)
 	if grep -q weston "$PORT" 2> /dev/null; then
-		CHAOS_PORT_SINK=
+		CHAOS_PORT_SINK= _follow_lib=
 	else
 		_gd=$(sed -n 's|^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}GAMEDIR=.*/ports/\([^/"'"'"' ]*\).*|\2|p' "$PORT" | head -1)
 		[ -n "$_gd" ] && [ -n "$(find "/roms/ports/$_gd" -maxdepth 3 -name 'libasound.so*' 2> /dev/null | head -1)" ] &&
-			CHAOS_PORT_SINK=
+			CHAOS_PORT_SINK= _follow_lib=
 		unset _gd
 	fi ;;
 esac
 if [ -f "$HERE/sound.sh" ] && . "$HERE/sound.sh"; then
 	chaos_port_sound "$CHAOS_PORT_SINK" "${USERDATA_PATH:-$CHAOS_USERDATA}/.asoundrc" \
-		/usr/share/alsa/alsa.conf /tmp
+		/usr/share/alsa/alsa.conf /tmp "$_follow_lib"
 else
 	echo "ChaOS: sound through the shared mixer"
 fi
@@ -137,12 +141,16 @@ done
 # log said a word (2026-11-26). At 4 s, and once more at 20 s for a port
 # still loading then (Godot, .NET): two reads, nothing after.
 ( sleep 4; echo "inputs, 4 s in:"; grep '^N:' /proc/bus/input/devices
-  # the speaker's hardware says nothing of a headset's stream
+  # the speaker's hardware says nothing of a headset's stream, nor, where
+  # the sound follows the headset, of one it has moved to (its chaos-follow:
+  # lines say)
   [ "$CHAOS_SOUND" = headset ] && { echo "ChaOS: sound to the headset: whether it plays isn't read"; exit 0; }
   for t in 4 20; do
     [ $t = 20 ] && sleep 16
     st=$(head -1 /proc/asound/card0/pcm0p/sub0/status 2> /dev/null)
     [ "$st" = "state: RUNNING" ] && { echo "ChaOS: sound playing, $t s in"; break; }
+    [ $t = 20 ] && [ -n "$CHAOS_SOUND_FOLLOWS" ] &&
+      echo "ChaOS: no sound on the speaker, 20 s in (${st:-unknown}): the port has none, or it is on a headset (see chaos-follow)" && break
     [ $t = 20 ] && echo "ChaOS: no sound playing, 20 s in (${st:-unknown}): the port has none, or couldn't open it"
   done ) &
 # stopped with the port (below), so it never reads what plays after

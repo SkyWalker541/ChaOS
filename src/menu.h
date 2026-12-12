@@ -42,6 +42,15 @@ typedef struct {
 
 #define MENU_ID(x) ((int)(x) + 1)
 
+/* ChaOS: for a build function whose list comes back in another order (the
+ * Wi-Fi list when a scan lands): the id (MENU_ID's x) the cursor was on as
+ * this build began, -1 for none; and the id to put it on once this build
+ * returns. main.c's menu runner keeps both; a row is still acted on by its
+ * id, and the cursor stays on the item, not on its old place in the list
+ * (the separate review, 2026-12-10). */
+int  menu_cursor_id(void);
+void menu_cursor_to(int id);
+
 /* A row that is only a rule, separating a list from a footer that is not part
  * of it. Drawn with the same bar the heading uses, so the two cannot drift
  * apart - which is why it belongs to the menu code and not to a screen painting

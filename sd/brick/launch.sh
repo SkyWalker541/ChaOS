@@ -88,8 +88,21 @@ BOOT_ENV=$USERDATA_PATH/boot.env
 # starting a second. /etc/init.d/wpa_supplicant stops it with the radio.
 WPA_SOCK=/var/run/wpa_supplicant
 DHCP_PID=/var/run/udhcpc.wlan0.pid
+# ChaOS: the radio's start and the DHCP client's, each under a lock the
+# launcher takes too (src/wifi.c, WIFI_UP_LOCK and DHCP_LOCK): opening the
+# Wi-Fi screen during this could start the supplicant twice, or a second
+# udhcpc (the audit, 2026-12-10). The launcher only tries DHCP_LOCK: held
+# here, a client is being started, and it leaves it be.
+WIFI_UP_LOCK=/tmp/chaos-wifi-up.lock
+DHCP_LOCK=/tmp/chaos-dhcp.lock
 wifi_on() {
-	/etc/init.d/wpa_supplicant start > /dev/null 2>&1 || {
+	(
+		flock 9
+		# Up already (the launcher started it while this waited): as is
+		wpa_cli -p $WPA_SOCK -i wlan0 ping 2> /dev/null | grep -q PONG && exit 0
+		# 9>&-: the daemons it starts must not keep the lock
+		/etc/init.d/wpa_supplicant start > /dev/null 2>&1 9>&-
+	) 9> $WIFI_UP_LOCK || {
 		echo "wifi: the radio did not come up" >> "$LOG"
 		return 1
 	}
@@ -97,9 +110,12 @@ wifi_on() {
 	while [ $i -lt 25 ]; do
 		if wpa_cli -p $WPA_SOCK -i wlan0 status 2> /dev/null |
 		   grep -q '^wpa_state=COMPLETED'; then
-			p=$(cat $DHCP_PID 2> /dev/null)
-			[ -n "$p" ] && [ -d "/proc/$p" ] && return 0
-			udhcpc -i wlan0 -S -t 5 -T 7 -b -p $DHCP_PID > /dev/null 2>&1
+			(
+				flock 9
+				p=$(cat $DHCP_PID 2> /dev/null)
+				[ -n "$p" ] && [ -d "/proc/$p" ] && exit 0
+				udhcpc -i wlan0 -S -t 5 -T 7 -b -p $DHCP_PID > /dev/null 2>&1 9>&-
+			) 9> $DHCP_LOCK
 			return 0
 		fi
 		sleep 1
@@ -134,6 +150,18 @@ bt_on() {
 bt_a2dp_ready() {
 	bluealsa-aplay -l 2> /dev/null |
 		awk -v m="$1" '/^hci/ { on = index($0, m) > 0 } on && /A2DP/ { f = 1 } END { exit !f }'
+}
+
+# ChaOS: the headset's stream as it is, "S16_LE 2 44100", from its A2DP line
+# ("A2DP (SBC): S16_LE 2 channels 44100 Hz", "1 channel" for mono), or nothing: a port's sound
+# that moves to the headset opens it so (the follow plugin), as bluealsa
+# takes any other rate as a change of the headset's codec configuration
+bt_a2dp_format() {
+	bluealsa-aplay -l 2> /dev/null |
+		awk -v m="$1" '/^hci/ { on = index($0, m) > 0; next }
+			on && /A2DP/ { for (i = 3; i < NF; i++) if ($i == "channels" || $i == "channel") {
+				if ($(i-2) ~ /^[A-Z0-9_]+$/ && $(i-1) ~ /^[12]$/ && $(i+1) ~ /^[0-9]+$/) print $(i-2), $(i-1), $(i+1)
+				exit } }'
 }
 
 # Keep a remembered headset connected, so powering it on reconnects it wherever
@@ -218,6 +246,15 @@ bt_reconnect() {
 			# again in a second rather than twenty. Fifteen times at most, for
 			# a bond that never gets an audio stream at all.
 			soon=$((soon + 1))
+			# ChaOS: and dialed, at the fourth look and the tenth: a headset
+			# that connects itself while Bluetooth is still starting at boot
+			# gets its link and its controls, and no audio stream, ever; this
+			# loop dials only a headset that isn't connected, so it waited,
+			# and Settings said Connected, until a tap there dialed it (the
+			# maintainer, 2026-12-11, AeroFit 2: connected at 9.9 s, no
+			# stream until Bluetooth was turned off and on). Dialing a
+			# connected one brings up the profiles it hasn't, as the tap does
+			case $soon in 4|10) bluetoothctl connect "$connected" > /dev/null 2>&1 ;; esac
 		elif [ -n "$connected" ]; then
 			soon=0
 			# The PCM's name from .asoundrc, not a bluealsa device string,
@@ -228,8 +265,19 @@ bt_reconnect() {
 			# speaker meanwhile was never sent back to it.
 			link=$(hcitool con 2> /dev/null |
 				sed -n "s/.*ACL $connected handle \([0-9]*\).*/\1/p" | head -1)
-			printf '%s\n%s\n' "$(bt_pcm_name "$connected")" "$link" \
+			# ChaOS: and its stream's format on a third line (bt_a2dp_format),
+			# asked only when the headset or its link is new: the one already
+			# written otherwise, read with the shell's own read
+			pcm=$(bt_pcm_name "$connected") fmt= l1= l2= l3=
+			{ read -r l1; read -r l2; read -r l3; } 2> /dev/null < /tmp/tortos_btsink
+			[ "$l1" = "$pcm" ] && [ "$l2" = "$link" ] && fmt=$l3
+			[ -n "$fmt" ] || fmt=$(bt_a2dp_format "$connected")
+			printf '%s\n%s\n%s\n' "$pcm" "$link" "$fmt" \
 				> /tmp/tortos_btsink.tmp && mv /tmp/tortos_btsink.tmp /tmp/tortos_btsink
+			# ChaOS: turned off from the menu while this pass ran (it can take
+			# seconds), the headset just published is gone: withdrawn at once,
+			# not at the next look (the audit, 2026-12-10)
+			[ -e /sys/class/bluetooth/hci0 ] || rm -f /tmp/tortos_btsink
 		else
 			soon=0
 			rm -f /tmp/tortos_btsink

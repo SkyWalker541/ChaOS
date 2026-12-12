@@ -45,6 +45,9 @@ typedef enum {
 	PM_SLEEP,
 	/* ChaOS: on the Brick Pro only, its sticks taught to ChaOS */
 	PM_STICKS,
+	/* ChaOS: Hardware Test, on every device: every button and stick, then
+	 * the screen, shown and logged, for a new device or a bug report */
+	PM_BTNTEST, PM_SCRTEST,
 	PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR,
 	/* ChaOS: Shelves, a page of its own under Appearance: how a shelf of games
 	 * shows, and which shelves there are and in what order */

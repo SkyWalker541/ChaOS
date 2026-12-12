@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 19:00:00 -0800
+Subject: [PATCH] ChaOS: the Brick Pro's panel lights sooner: the gh7003 is
+ quick
+
+The Brick Pro's backlight came on at 1.39 s, so plastron's splash showed
+only 5 or 6 of its 32 frames before the launcher took over. Its gh7003
+was not marked quick, so every boot asked for its ID, then powered it up
+again with TrimUI's waits (0.85 s from that power-up to its commands
+sent). It answers the ID read after the quick power-up at every boot, so
+it is marked quick: one power-up from the panel kept in the RTC, the
+short reset, and the short waits around the display controller, as the
+Brick's jd9168 has. And its table's own two waits, TrimUI's 250 ms after
+sleep-out and after display-on, are cut to 120 and 20 ms (the
+maintainer's choice, the moderate cut). Not yet tried on a Pro: a screen
+that stays dark or white at boot means a wait is too short.
+
+--- a/drivers/video/fbdev/sunxi/disp2/disp/lcd/brick_panel.c	2026-12-09 18:11:07.372365549 -0800
++++ b/drivers/video/fbdev/sunxi/disp2/disp/lcd/brick_panel.c	2026-12-09 18:20:37.431162420 -0800
+@@ -699,9 +699,9 @@
+ 	1, 0x36, 0x42,
+ 	1, 0x35, 0x00,
+ 	0, 0x11,
+-	DELAY, 250,
++	DELAY, 120,	/* TrimUI's 250; 120 (patch 0057), DCS's usual sleep-out wait */
+ 	0, 0x29,
+-	DELAY, 250,
++	DELAY, 20,	/* TrimUI's 250; 20 (patch 0057), as the jd9168's 10 doubled */
+ 	END
+ };
+ 
+@@ -719,7 +719,16 @@
+ 	{ "nv3052", nv3052_init },
+ 	{ "er68576", er68576_init },
+ 	{ "gc9702c", gc9702c_init },
+-	{ "gh7003", gh7003_init },	/* ChaOS: the Brick Pro's */
++	/*
++	 * ChaOS: the Brick Pro's, quick (patch 0057): it answers the ID read after
++	 * the quick power-up at every boot (the Pro's kernel log, 2026-12-09), so
++	 * its reset takes the short waits; kept in the RTC, it is powered up once.
++	 * Its table's own waits, TrimUI's 250 ms after sleep-out and after
++	 * display-on, are cut to 120 and 20 (the maintainer's choice, 2026-12-09:
++	 * the moderate cut), not yet tried on a Pro: a screen that stays dark or
++	 * white at boot means a wait is too short.
++	 */
++	{ "gh7003", gh7003_init, true },
+ };
+ 
+ /* What answered the ID read, kept so a second open skips the read. */

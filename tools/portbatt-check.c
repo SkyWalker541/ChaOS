@@ -4,7 +4,9 @@
  *
  * What broke: nothing asked about the battery while a port or PICO-8 ran, so
  * it got no warning and no clean end, and the power chip cut it off
- * (found 2026-12-08). */
+ * (found 2026-12-08). And the same for a game run by plat_run, the emulator
+ * run outright when the resident one can't be (the review, 2026-12-08):
+ * at empty it is asked to end, saves, and the caller powers off. */
 #include "../src/device.h"
 #include "../src/platform.h"
 
@@ -61,6 +63,26 @@ static int run(const char *secs, int low, int empty, int press, int ans, char *e
 	return how;
 }
 
+/* One game through plat_run, as the fallback runs Diatom: 'D' it ended by
+ * itself, 'S' it was asked to end and saved; *off: plat_run_power_pressed */
+static void run_game(const char *secs, int empty, char *end, bool *off)
+{
+	char script[300];
+	char *argv[] = { "/bin/sh", "-c", script, NULL };
+	const char *env[] = { NULL };
+	FILE *f;
+
+	low_at = 0; empty_at = empty; press_at = 0;
+	polls = 0;
+	unlink(out);
+	snprintf(script, sizeof script, "trap 'echo S > %s; exit 0' TERM; i=0; while [ $i -lt %s ]; do sleep 0.1; i=$((i+1)); done; echo D > %s",
+	         out, secs, out);
+	plat_run(argv, env, NULL);
+	*off = plat_run_power_pressed();
+	*end = 0;
+	if ((f = fopen(out, "r"))) { *end = (char)fgetc(f); fclose(f); }
+}
+
 int main(void)
 {
 	char end;
@@ -95,7 +117,15 @@ int main(void)
 	CHECK(how == PORT_BATTERY && end == 'S' && light == 1, "empty while frozen: woken, saved, power off (%d %c)", how, end);
 	how = run("100", 5, 12, 0, 0, &end);
 	CHECK(how == PORT_BATTERY && end == 'S' && asked == 1, "low, gone on with, then empty (%d %c %d)", how, end, asked);
+	{
+		bool off;
+
+		run_game("8", 0, &end, &off);
+		CHECK(end == 'D' && !off, "a game, a good battery: it ends by itself, no power off (%c %d)", end, off);
+		run_game("100", 5, &end, &off);
+		CHECK(end == 'S' && off, "a game at empty: asked to end, it saves, then power off (%c %d)", end, off);
+	}
 	unlink(out);
-	if (!fails) printf("ok: a port is warned of a low battery once, and ended cleanly at empty\n");
+	if (!fails) printf("ok: a port is warned of a low battery once, and ended cleanly at empty; a game run outright too\n");
 	return fails != 0;
 }

@@ -86,6 +86,19 @@ void romm_forget(romm_conn *c, const char *dir);
 /* "nas.local:8080" as "http://nas.local:8080", no trailing slash; false if
  * it can't be a server's address */
 bool romm_set_url(romm_conn *c, const char *typed);
+/* This Brick's device set to sync through RomM's API, as it does. Until
+ * 2.8.14-test ChaOS registered it as push_pull, a device RomM reaches over
+ * SSH, and RomM's push-pull task, where it runs, logged a warning for it at
+ * each run. True once RomM has taken it. */
+bool romm_set_api_mode(const romm_conn *c);
+/* Whether `url` (as romm_set_url leaves it) has a RomM answering there: its
+ * heartbeat, in a few seconds, not sent on elsewhere. romm_set_url keeps the
+ * sign-in when only the host's case changes, or http:// becomes https://;
+ * never from https:// down to http://. */
+bool romm_answers(const char *url);
+/* Whether two addresses are one server: the same but for http:// or
+ * https://, and the letters' case in the host */
+bool romm_same_server(const char *a, const char *b);
 
 /* ---- signing in -------------------------------------------------------- */
 
@@ -176,8 +189,17 @@ typedef struct {
 	char   file_name[ROMM_STR];  /* "Zelda.gba.1.state" */
 	time_t updated;              /* the server's updated_at */
 	long   size;
-	bool   slot;                 /* a save in one of RomM's slots: ChaOS's have none */
+	bool   slot;                 /* a save in one of RomM's slots */
+	bool   ours;                 /* in ROMM_SLOT, the one ChaOS syncs */
 } romm_state;
+
+/* The slot ChaOS's saves sync in: the one RomM's own clients use by default
+ * (Grout, and through it spruceOS; Argosy). RomM pairs a device's save with
+ * the server's by game and slot, and a save with no slot is archival, never
+ * paired: ChaOS sent none until 2.8.14-test, so its saves came down from
+ * other devices but never reached them (RomM 4.9.2, 5.5.2 and its master,
+ * 2026-12-11, tried on a real server). */
+#define ROMM_SLOT "autosave"
 
 /* ---- saves ------------------------------------------------------------- */
 
@@ -232,9 +254,6 @@ bool romm_content_gone(const romm_conn *c, const char *kind, int id);
 /* A game's saves on the server, up to `max`; -1 on failure, an answer cut
  * short or more than `max` */
 int  romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn);
-/* Whether the server would keep these two under one name: it cleans names, so
- * letters and digits are compared, and any letter outside ASCII */
-bool romm_same_name(const char *a, const char *b);
 /* The name RomM 4.9 keeps a state under (its sanitize_filename): \ / : and |
  * a hyphen, * ? " < > and + gone, no space at either end. Newer ones leave
  * the +, so a server's name is either this or the one sent. */

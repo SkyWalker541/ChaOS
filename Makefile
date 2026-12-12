@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-shelf-switch check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -534,6 +534,14 @@ check-rommbak:
 check-rommsync: native
 	@python3 tools/rommsync-check.py
 
+# ChaOS: a RomM address typed bare finds https, else http (tools/rommurl-check.py)
+check-rommurl: native
+	@python3 tools/rommurl-check.py
+
+# ChaOS: a port's sound follows the Bluetooth headset (tools/portfollow-check.sh)
+check-portfollow:
+	@sh tools/portfollow-check.sh $(CURDIR)/build-native/portfollow
+
 # ChaOS: a game's cover from ChaOS Transfer's page (src/cover.c), on a card
 # in /tmp; CHAOS_NET_CHECKS=1 make check-cover follows real links too.
 check-cover: build-native/cover-check
@@ -832,6 +840,14 @@ checkmark:
 clean:
 	rm -rf build build-native out
 
+# ChaOS: Hardware Test's button list and summary (src/hwtest.h)
+check-hwtest: build-native/hwtest-check
+	@./build-native/hwtest-check
+
+build-native/hwtest-check: tools/hwtest-check.c src/hwtest.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/hwtest-check.c
+
 # ChaOS: Bluetooth's reconnect loop as the card has it (the script says why)
 check-btloop: FORCE
 	@sh tools/btloop-check.sh $(CURDIR)/build-native/btloop
@@ -841,6 +857,18 @@ check-btloop: FORCE
 
 check-datapart: FORCE
 	@sh tools/datapart-check.sh $(CURDIR)/build-native/datapart
+
+# ChaOS: the boot's Wi-Fi start and the screen's take turns (tools/wifilock-check.sh)
+check-wifilock: FORCE
+	@sh tools/wifilock-check.sh
+
+# ChaOS: a test image's boot rule (tools/testimage-rule.sh), in the boot's
+# own start(), in sh and in the card's busybox ash where there is one
+check-testimage: FORCE
+	@sh tools/testimage-check.sh
+	@if command -v busybox > /dev/null; then BOOT_SH="busybox sh" sh tools/testimage-check.sh > build-native/testimage-ash.log 2>&1 || \
+	   { cat build-native/testimage-ash.log; exit 1; }; tail -1 build-native/testimage-ash.log; \
+	 else echo "testimage-check: no busybox here, run in sh only"; fi
 
 # ChaOS: ports' sound through the Brick's own ALSA, OpenAL and SDL, under
 # qemu-user, and what a port's default device really is (the script says why)

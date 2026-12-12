@@ -1,0 +1,178 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 19:10:00 -0800
+Subject: [PATCH] ChaOS: the Brick Pro's backlight waits for the first picture
+
+On the Brick Pro the backlight came on about 40 ms before the boot
+animation's first picture reached the panel (0.616 s against 0.655, its
+kernel log with patch 0057), and those frames showed as horizontal lines
+over black, then a white line at the top (the maintainer, 2026-12-09).
+At the first power-up, a panel marked lit_by_frame (the gh7003 alone)
+holds its backlight until a pan has passed a vertical blank on a running
+screen (sunxi_fb_pan_display calls brick_panel_shown), as plastron's
+splash shows its first frame; with no such pan in 150 ms it lights
+anyway, so a missed pan costs little of the animation. A later open
+lights it at once; a close cancels a backlight still waiting, and a mutex
+keeps it from passing one being turned on. The Brick's panels are
+unchanged.
+
+--- a/drivers/video/fbdev/sunxi/disp2/disp/lcd/brick_panel.c	2026-12-09 19:05:05.518829077 -0800
++++ b/drivers/video/fbdev/sunxi/disp2/disp/lcd/brick_panel.c	2026-12-10 03:40:41.749722175 -0800
+@@ -28,6 +28,9 @@
+  * TrimUI's tables use.
+  */
+ #include <linux/io.h>
++#include <linux/mutex.h>
++#include <linux/stringify.h>
++#include <linux/workqueue.h>
+ #include "brick_panel.h"
+ #include "panels.h"
+ 
+@@ -710,6 +713,8 @@
+ 	const u8 *init;
+ 	/* Timed on a Brick with this panel: the shorter waits */
+ 	bool quick;
++	/* ChaOS (patch 0058): the backlight held until a picture is up */
++	bool lit_by_frame;
+ };
+ 
+ static const struct brick_panel brick_panels[] = {
+@@ -728,7 +733,7 @@
+ 	 * the moderate cut), not yet tried on a Pro: a screen that stays dark or
+ 	 * white at boot means a wait is too short.
+ 	 */
+-	{ "gh7003", gh7003_init, true },
++	{ "gh7003", gh7003_init, true, true },
+ };
+ 
+ /* What answered the ID read, kept so a second open skips the read. */
+@@ -811,15 +816,85 @@
+ 	sunxi_lcd_power_disable(sel, 0);
+ }
+ 
+-static void LCD_bl_open(u32 sel)
++static void LCD_bl_on(u32 sel)
+ {
+ 	sunxi_lcd_pwm_enable(sel);
+ 	sunxi_lcd_backlight_enable(sel);
+ 	pr_info("brick panel: backlight on\n");
+ }
+ 
++/*
++ * ChaOS (patch 0058): on the Brick Pro the backlight came on about 40 ms
++ * before the boot animation's first picture reached the panel, and those
++ * frames showed as horizontal lines over black, and a white line at the top
++ * (the maintainer, 2026-12-09). At the first power-up its panel's backlight
++ * waits for the first pan that has reached the screen (brick_panel_shown,
++ * from sunxi_fb_pan_display after its wait for the vertical blank): plastron's
++ * splash shows its first frame so, 40 ms after the backlight would have
++ * come on. Nothing to show by BL_WAIT_MS lights it anyway, so a boot with no
++ * splash is never left dark for longer than that, and a missed pan costs at
++ * most that much of the animation. A later open, if there is one, lights it
++ * at once, as before. bl_mutex keeps a close from passing a backlight being
++ * turned on: whoever finds it waiting turns it on before a close can turn it
++ * off.
++ */
++#define BL_WAIT_MS	150
++
++static u32 bl_sel;
++static bool bl_waiting;
++static bool bl_first_open = true;
++static DEFINE_MUTEX(bl_mutex);
++
++/* The waiting backlight on, once, by whoever comes first */
++static void bl_on_if_waiting(const char *why)
++{
++	mutex_lock(&bl_mutex);
++	if (bl_waiting) {
++		WRITE_ONCE(bl_waiting, false);
++		pr_info("brick panel: %s\n", why);
++		LCD_bl_on(bl_sel);
++	}
++	mutex_unlock(&bl_mutex);
++}
++
++static void bl_wait_over(struct work_struct *work)
++{
++	bl_on_if_waiting("no picture in " __stringify(BL_WAIT_MS) " ms");
++}
++static DECLARE_DELAYED_WORK(bl_wait_work, bl_wait_over);
++
++void brick_panel_shown(void)
++{
++	if (likely(!READ_ONCE(bl_waiting)))
++		return;
++	bl_on_if_waiting("the first picture is up");
++	cancel_delayed_work(&bl_wait_work);
++}
++
++static void LCD_bl_open(u32 sel)
++{
++	if (bl_first_open && found && found->lit_by_frame) {
++		bl_first_open = false;
++		mutex_lock(&bl_mutex);
++		bl_sel = sel;
++		WRITE_ONCE(bl_waiting, true);
++		mutex_unlock(&bl_mutex);
++		schedule_delayed_work(&bl_wait_work, msecs_to_jiffies(BL_WAIT_MS));
++		pr_info("brick panel: backlight waits for the first picture\n");
++		return;
++	}
++	bl_first_open = false;
++	LCD_bl_on(sel);
++}
++
+ static void LCD_bl_close(u32 sel)
+ {
++	/* a backlight still waiting is not turned on after the panel closes,
++	 * and one being turned on is on before it is turned off here */
++	mutex_lock(&bl_mutex);
++	WRITE_ONCE(bl_waiting, false);
++	mutex_unlock(&bl_mutex);
++	cancel_delayed_work_sync(&bl_wait_work);
+ 	sunxi_lcd_backlight_disable(sel);
+ 	sunxi_lcd_pwm_disable(sel);
+ }
+--- a/drivers/video/fbdev/sunxi/disp2/disp/dev_fb.c	2026-12-09 19:05:05.520523366 -0800
++++ b/drivers/video/fbdev/sunxi/disp2/disp/dev_fb.c	2026-12-10 03:40:42.260295826 -0800
+@@ -637,6 +637,13 @@
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_LCD_SUPPORT_BRICK_PANEL
++/* ChaOS (patch 0058): lcd/brick_panel.c, its backlight held until a picture */
++void brick_panel_shown(void);
++#else
++static inline void brick_panel_shown(void) { }
++#endif
++
+ static int sunxi_fb_pan_display(struct fb_var_screeninfo *var,
+ 				struct fb_info *info)
+ {
+@@ -647,6 +654,7 @@
+ 	u32 y_offset = var->yoffset;
+ #endif
+ 	int need_wait_vsync = 1;
++	bool on_panel = false;	/* ChaOS: the screen this pan is for is running */
+ 
+ 	num_screens = bsp_disp_feat_get_num_screens();
+ 
+@@ -745,12 +753,16 @@
+ 					     info->node, sel, chan, layer_id);
+ 					return -1;
+ 				}
++				on_panel = mgr->device && mgr->device->is_enabled &&
++					   mgr->device->is_enabled(mgr->device);
+ 			}
+ 		}
+ 	}
+ 
+-	if (need_wait_vsync == 1)
+-		fb_wait_for_vsync(info);
++	/* ChaOS: the pan's picture is on the panel once a vertical blank has
++	 * passed on a running screen, and only then (brick_panel_shown) */
++	if (need_wait_vsync == 1 && fb_wait_for_vsync(info) == 0 && on_panel)
++		brick_panel_shown();
+ 
+ 	return 0;
+ }
