@@ -51,13 +51,17 @@ rendered player of `tools/genmusefancy.py` before that; both kept).
 ## RECENT.png
 
 Not a console: Recently Played's card, a mid-century wall clock, its cream
-case round a brushed-steel bezel, at 10:10. Supplied by SkyWalker541 on
-2026-11-23 for this card, generated with Gemini (`source/recent-clock.jpg`,
-kept here); `tools/genfavrecentphoto.py` cuts it from its white backdrop and
-frames it as above. It replaced the satin watch with ChaOS on its dial
-(2.7.3 to 2.7.6, `tools/genrecentwatch.py`, its dial `source/recent-watch.jpg`),
-which is kept, as is the rendered alarm clock before it
-(`tools/genrecentfancy.py`).
+case round a brushed-steel bezel, a cream dial with a seconds track and a red
+second hand, at 10:10. Supplied by SkyWalker541 on 2026-12-12 for this card,
+generated with Gemini (`source/recent-clock.jpg`, kept here, at the size it
+arrived); `tools/genfavrecentphoto.py` cuts it from its grey wall by the
+case's edge, its contact shadow left out, and frames it as above. Physical
+Media takes the same card. It replaced the first clock of this kind (2.7.7 to
+2.8.14, supplied 2026-11-23, in the repository's history), which replaced the
+satin watch with ChaOS on its dial (2.7.3 to 2.7.6, `tools/genrecentwatch.py`,
+its dial `source/recent-watch.jpg`), which is kept, as is the rendered alarm
+clock before it (`tools/genrecentfancy.py`). Plain Jane keeps its own drawn
+clock.
 
 ## PS.png
 
