@@ -20,7 +20,7 @@
 > **The Brick Pro is now supported**, in Public Release from 2.8.11: both sticks, the PlayStation's ANALOG button, and one card that works in a Brick or a Brick Pro. [See what's on the Pro](https://skywalker541.github.io/ChaOS/#brickpro).
 
 > [!TIP]
-> **Pre-Release has the newest updates first**, and installs on the **Brick, Brick Hammer and Brick Pro**, as Public Release does. Once tested, Pre-Release's changes are merged into Public Release. Feel free to try it out: choose it in About ChaOS > Update Channels, or in ChaOS Installer.
+> **Pre-Release has the newest updates first**, and installs on the **Brick, Brick Hammer and Brick Pro**, as Public Release does. Once tested, Pre-Release's changes come to Public Release. Feel free to try it out: choose it in About ChaOS > Update Channels, or in ChaOS Installer.
 
 ## Overview
 
@@ -43,7 +43,7 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
 | **[Brick Pro](https://skywalker541.github.io/ChaOS/#brickpro)** | Both sticks, the left one through every menu; Left Stick as D-Pad per console; the PlayStation's ANALOG button; Calibrate Sticks and Button Test |
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
-| **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they're merged into Public Release |
+| **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 
 ## New in 2.8.11
 
