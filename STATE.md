@@ -53,8 +53,27 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       sends none, so its saves never pair with spruce's, Argosy's or
       decky-romm-sync's. The fix is to send "autosave" like Grout, in both
       sync paths (negotiate, and the per-game upload with its null-slot
-      rules). It is to be tested against a real RomM server run here
-      (it needs Python 3.14, Postgres and Redis).
+      rules). **Done** (3f42e40, 6e3d514): slot "autosave" in both paths,
+      uploads held against the slot's newest version. **Tried on real
+      RomM servers, 4.9.2, 5.5.2 and master** (tools in the session's lab,
+      a second device acting as Grout), 18 cases plus the update cases,
+      all passing: the update from Public 2.8.10 and from 2.8.13-test
+      migrates by itself (each save goes into the slot at the first sync,
+      the old copies with no slot stay on RomM untouched); both ways; an
+      old Brick beside an updated one (its play reaches the slot once it
+      updates); Grout's save there first; both changed (the newer wins, the
+      other kept in Saves/.romm-backup). Note: RomM dates a save by its
+      arrival, so the one sent last wins there whatever the device's own
+      date, for every client; the other is kept on the card. A separate
+      reviewer is on it.
+   g. **A RomM address with no https:// (a user, 2026-12-11): fixed**
+      (3f42e40, 6e3d514, check-rommurl). A bare address was always taken as
+      http://, and the box to edit it showed the address without its
+      scheme, so OK turned an https server into http:// and its sign-in
+      failed (an http:// request redirected to https:// arrives a GET). Now a
+      bare address is tried at https://, then http://; the same server as
+      kept is tried as kept first; when nothing answers, the same server
+      keeps its sign-in.
    d. **The fallback emulator's battery watch: fixed** (76e9777: plat_run
       asks the port's battery hook; at empty TERM, save, power off;
       check-portbatt fails on the code before).
@@ -179,6 +198,15 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **Achievements always "none"** (a user, 2026-12-11, signed in, games that
+  have them): waiting for their logs and version. Not looked at yet.
+- **ChaOS registers its Brick with RomM as "push_pull"** (found 2026-12-11,
+  reading RomM's code): src/romm.c romm_register sends sync_mode push_pull,
+  which is for devices RomM reaches over SSH; ChaOS syncs through the API
+  ("api", as Grout registers). RomM's scheduled push-pull task, where it is
+  on, then logs "has no ssh_host configured" for the Brick at each run.
+  Sync itself works. A fix: "api" for new devices, and existing ones
+  changed with PUT /api/devices/{id}. Not fixed; the maintainer to say.
 - **A shader that reads on but isn't drawn** (the maintainer, 2026-12-10):
   **fixed on wip/2.8.13-test (a33ab22), for 2.8.13-test, not tried on a
   Brick.** At Aspect or Stretch a Game Boy console's Shader read PT while
