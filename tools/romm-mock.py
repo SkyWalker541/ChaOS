@@ -9,7 +9,7 @@ with --old as RomM 4 does (no device pairing, a pairing code instead): a
 user, two platforms with games (one of them in several files), firmware, and
 save sync with the server's plan. Pairing is approved on the second poll.
 State lives for the life of the process; POST /__state shows it."""
-import io, json, re, sys, zipfile
+import calendar, io, json, re, sys, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -220,7 +220,7 @@ class H(BaseHTTPRequestHandler):
             state['plan'] = j.get('plan')
             state['race'] = j.get('race')
             state['plus'] = j.get('plus')
-            state['downloaded'], state['completed'] = [], []
+            state['downloaded'], state['completed'], state['noslot'] = [], [], 0
             return self.send(200, {})
         if p == '/__state':
             s = dict(state)
@@ -284,9 +284,39 @@ class H(BaseHTTPRequestHandler):
         if p == '/api/saves':
             ctype = self.headers.get('Content-Type', '')
             ok = 'multipart/form-data' in ctype and b'name="saveFile"' in raw
-            # no slot: written over the one of that name, as RomM does
             fn = raw.split(b'filename="', 1)[1].split(b'"', 1)[0].decode() if b'filename="' in raw else ''
             rid = int(q.get('rom_id', ['0'])[0])
+            slot = q.get('slot', [None])[0]
+            if ok and slot:
+                # in a slot, as RomM 4.9 to 5.5 keep them (tried on a real
+                # server, 2026-12-11): each new content a version of its own,
+                # named with the time it came; the slot's save is its newest;
+                # what the slot's newest already holds isn't stored again; and
+                # one changed since this device last had it is refused, unless
+                # overwrite
+                mine = [v for v in state['saves'].values() if v['rom_id'] == rid and v.get('slot') == slot]
+                head = max(mine, key=lambda v: (v.get('updated_at') or '', v['id'])) if mine else None
+                data = part_of(raw, b'saveFile')
+                if head and head.get('stale') and q.get('overwrite') != ['true']:
+                    return self.send(409, {'detail': 'Slot has a newer save since your last sync'})
+                if head and head['content'] == data:
+                    return self.send(200, {'id': head['id'], 'updated_at': head.get('updated_at')})
+                # dated when it came, as RomM dates it; 'next' to make it otherwise
+                when = (head or {}).get('next') or time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime())
+                sid = max([state['next_save']] + [v['id'] + 1 for v in state['saves'].values()])
+                state['next_save'] = sid + 1
+                stem = fn.rsplit('.', 1)[0]
+                state['saves'][sid] = {'id': sid, 'rom_id': rid, 'slot': slot, 'content': data, 'updated_at': when,
+                                       'file_name': '%s [2026-12-06_00-00-%02d-000].srm' % (stem, sid % 60)}
+                if (head or {}).get('next'):     # a server dating every one ahead: the next a second on
+                    t = time.strptime(when[:19], '%Y-%m-%dT%H:%M:%S')
+                    state['saves'][sid]['next'] = time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(calendar.timegm(t) + 1))
+                state['uploads'].append({'rom_id': str(rid), 'device_id': q.get('device_id', [''])[0], 'ok': True,
+                                         'slot': slot, 'has': data.count(b'LOCAL-SAVE') > 0})
+                return self.send(200, {'id': sid, 'updated_at': when})
+            # no slot: archival, written over the one of that name. ChaOS
+            # sends a slot since 2.8.14-test: one without is counted
+            state['noslot'] = state.get('noslot', 0) + 1
             for v in state['saves'].values():
                 if ok and v['rom_id'] == rid and v['file_name'] == fn and not v.get('slot'):
                     # RomM's: one changed since this device last had it

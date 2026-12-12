@@ -142,6 +142,20 @@ bool romm_set_url(romm_conn *c, const char *typed)
 	return true;
 }
 
+bool romm_answers(const char *url)
+{
+	char u[1024], body[512];
+	net_req r;
+	int http = 0;
+
+	if (!url[0] || snprintf(u, sizeof u, "%s/api/heartbeat", url) >= (int)sizeof u) return false;
+	memset(&r, 0, sizeof r);
+	r.url = u;
+	r.timeout_s = 6;
+	net_request(&r, body, sizeof body, &http);
+	return http >= 200 && http < 500;
+}
+
 /* ---- requests ------------------------------------------------------------- */
 
 static char *reply_buf(void) { return malloc(ROMM_REPLY); }
@@ -929,8 +943,8 @@ int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *ses
 		jesc(name, sizeof name, s[i].file_name);
 		iso(s[i].mtime, when, sizeof when);
 		o += (size_t)snprintf(body + o, cap - o,
-		                      "%s{\"rom_id\":%d,\"file_name\":%s,\"content_hash\":\"%s\","
-		                      "\"updated_at\":\"%s\",\"file_size_bytes\":%ld}",
+		                      "%s{\"rom_id\":%d,\"file_name\":%s,\"slot\":\"" ROMM_SLOT "\","
+		                      "\"content_hash\":\"%s\",\"updated_at\":\"%s\",\"file_size_bytes\":%ld}",
 		                      i ? "," : "", s[i].rom_id, name, s[i].md5, when, s[i].size);
 	}
 	snprintf(body + o, cap - o, "]}");
@@ -1000,7 +1014,7 @@ bool romm_save_upload(const romm_conn *c, int rom_id, const char *path, bool ove
 
 	if (!buf) return false;
 	seg(dev, sizeof dev, c->device_id);
-	snprintf(url, sizeof url, "%s/api/saves?rom_id=%d%s%s%s", c->url, rom_id,
+	snprintf(url, sizeof url, "%s/api/saves?rom_id=%d&slot=" ROMM_SLOT "%s%s%s", c->url, rom_id,
 	         c->device_id[0] ? "&device_id=" : "", c->device_id[0] ? dev : "", over ? "&overwrite=true" : "");
 	memset(&r, 0, sizeof r);
 	r.method = "POST";
@@ -1109,6 +1123,7 @@ static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state 
 		st->size = jint(e, "file_size_bytes");
 		jstr(e, "slot", slot, sizeof slot);
 		st->slot = slot[0] != '\0';
+		st->ours = !strcmp(slot, ROMM_SLOT);
 		/* the name becomes a file beside the game's states: a plain one
 		 * only, never a folder or a way out of it */
 		if (st->id && romm_name_ok(st->file_name)) k++;
@@ -1125,17 +1140,6 @@ int romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *
 int romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
 	return list_of(c, "saves", rom_id, out, max, why, wn);
-}
-
-bool romm_same_name(const char *a, const char *b)
-{
-	for (;;) {
-		while (*a && !(*a & 0x80) && !isalnum((unsigned char)*a)) a++;
-		while (*b && !(*b & 0x80) && !isalnum((unsigned char)*b)) b++;
-		if (!*a || !*b) return *a == *b;
-		if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
-		a++; b++;
-	}
 }
 
 void romm_clean_name(const char *name, char *out, size_t n)

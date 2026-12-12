@@ -22239,25 +22239,40 @@ static void romm_took(romm_agreed *got, const romm_sync_op *op, const char *name
 	got->r[i] = add;
 }
 
-/* A save up to the server, which plans it without looking at what it has:
- * RomM pairs saves by slot, ChaOS's have none, and one without is written over
- * the server's of the same name (read in RomM 4.9's source, 2026-12-06). So
- * that one is kept here first, and one that is newer and that this card has
- * never had isn't written over at all. Nothing is sent that hasn't changed.
+/* A save up to the server, in ChaOS's slot (ROMM_SLOT). The slot keeps
+ * versions, each named with the time it came, and its newest is the slot's
+ * save: the one other devices pair with. So that one is kept here first, and
+ * one that is newer and that this card has never had isn't gone over at all.
+ * Saves with no slot (ChaOS's before 2.8.14-test, manual uploads) and other
+ * slots are left as they are. Nothing is sent that hasn't changed.
  * One still as it came from a slot isn't sent: RomM has it, and dated by its
  * arrival an old one went over another Brick's newer (until 2.8.12-test).
  * True when the two sides agree; `sent` when something went. */
+/* The newest of the saves in ChaOS's slot, the later id on a tie (RomM's own
+ * order: recency_key), or -1 with none */
+static int romm_slot_head(const romm_state *srv, int n)
+{
+	int k, h = -1;
+
+	for (k = 0; k < n; k++)
+		if (srv[k].ours && srv[k].id &&
+		    (h < 0 || srv[k].updated > srv[h].updated || (srv[k].updated == srv[h].updated && srv[k].id > srv[h].id)))
+			h = k;
+	return h;
+}
+
 static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_agreed *ag,
                            const romm_agreed *got, bool *sent, bool *full)
 {
 	char bdir[LIB_PATH + 32], name[ROMM_STR], why[160];
 	romm_state *srv = calloc(ROMM_MOST, sizeof *srv), now, *mine = NULL;
-	bool newer = false, ok = false, plain = true, came, gone;
+	bool newer = false, ok = false, came, gone;
 	time_t here, came_at;
 	rstate_seen *was;
 	struct stat st;
-	const char *c;
-	int n, k, http = 0;
+	int n, k, h, http = 0;
+	time_t head_at = 0;
+	int head_id = 0;
 
 	*sent = false;
 	if (!srv) return false;
@@ -22278,9 +22293,9 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 	if (gone) here = came_at;
 	if (!here) here = st.st_mtime;
 	was = rstate_find(ag->r, ag->n, rom_id, name);
-	/* RomM cleans names; what it makes of an accented letter isn't known, so
-	 * with one any of the game's saves without a slot may be this one */
-	for (c = name; *c; c++) if (*c & 0x80) plain = false;
+	/* the slot's save: its newest version, the newer id on a tie */
+	h = romm_slot_head(srv, n);
+	if (h >= 0) { head_id = srv[h].id; head_at = srv[h].updated; }
 	for (k = 0; k < n; k++) {
 		bool had = was && was->id == srv[k].id && was->srv == srv[k].updated;
 		rbk_result r;
@@ -22290,7 +22305,7 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 			ok = true;
 			goto out;
 		}
-		if (srv[k].slot || (plain && !romm_same_name(srv[k].file_name, name))) { srv[k].id = 0; continue; }
+		if (k != h) { srv[k].id = 0; continue; }
 		if (had && was->loc == st.st_mtime) { ok = true; goto out; }      /* neither has changed */
 		if (srv[k].size == 0) continue;                                   /* empty: nothing to keep */
 		r = rbk_keep_server(bdir, path, stem, ".server.srm", srv[k].updated, srv[k].id, srv[k].size,
@@ -22307,15 +22322,14 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 	ok = romm_save_upload(&g_romm, rom_id, path, false, &now, &http, why, sizeof why);
 	if (!ok && http == 409) {
 		/* Another device's since this one's last sync. It is older, and kept:
-		 * if it is still that one, this goes over it. */
+		 * if it is still the slot's save, this goes over it. */
 		romm_state *again = calloc(ROMM_MOST, sizeof *again);
 		int m = again ? romm_saves(&g_romm, rom_id, again, ROMM_MOST, why, sizeof why) : -1, i;
 		bool still = m >= 0;
 
-		for (i = 0; still && i < m; i++) {
-			if (again[i].slot || (plain && !romm_same_name(again[i].file_name, name))) continue;
-			for (k = 0; k < n; k++) if (srv[k].id == again[i].id && srv[k].updated == again[i].updated) break;
-			still = k < n;
+		if (still) {
+			i = romm_slot_head(again, m);
+			still = i < 0 ? h < 0 : h >= 0 && again[i].id == head_id && again[i].updated == head_at;
 		}
 		free(again);
 		if (still) ok = romm_save_upload(&g_romm, rom_id, path, true, &now, &http, why, sizeof why);
@@ -22942,6 +22956,49 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
 	return n;
 }
 
+/* An address typed for RomM. Without http:// or https:// it is tried at
+ * https:// first, where most servers out of the house are (and an http://
+ * one sent there can't take a sign-in: the POST arrives a GET), then at
+ * http://, as on a home network. If neither answers, the one kept stays,
+ * signed in, when it is the same server; a new one is kept at http://, as
+ * before. */
+static void romm_server_typed(app *a, const char *typed)
+{
+	romm_conn s, p;
+	const char *t = typed, *why = NULL;
+
+	while (*t == ' ') t++;
+	memset(&s, 0, sizeof s);
+	memset(&p, 0, sizeof p);
+	if (!strncasecmp(t, "http://", 7) || !strncasecmp(t, "https://", 8) || !*t) {
+		if (!romm_set_url(&g_romm, typed)) { pick_say(a, "RomM", "That isn't a server's address", MENU_ACCENT); return; }
+		romm_keep();
+		return;
+	}
+	{
+		char u[ROMM_STR + 8];
+
+		snprintf(u, sizeof u, "https://%s", t);
+		if (!romm_set_url(&s, u)) { pick_say(a, "RomM", "That isn't a server's address", MENU_ACCENT); return; }
+		snprintf(u, sizeof u, "http://%s", t);
+		romm_set_url(&p, u);
+	}
+	romm_busy(a, "Looking for RomM");
+	if (romm_answers(s.url)) romm_set_url(&g_romm, s.url);
+	else if (romm_answers(p.url)) romm_set_url(&g_romm, p.url);
+	else {
+		const char *k = strstr(g_romm.url, "://");
+
+		why = "RomM didn't answer there.\nCheck the address and Wi-Fi";
+		/* the same server, kept as it was: its sign-in too */
+		if (!(k && !strcmp(k + 3, strstr(s.url, "://") + 3))) romm_set_url(&g_romm, p.url);
+	}
+	fprintf(stderr, "romm: the server's address taken %s\n", why ? "unanswered" :
+	        !strncmp(g_romm.url, "https", 5) ? "at https" : "at http");
+	romm_keep();
+	if (why) pick_say(a, "RomM", why, MENU_ACCENT);
+}
+
 static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 {
 	romm_home_ctx *c = ctx;
@@ -22959,14 +23016,14 @@ static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 		kb_result kr;
 		const char *u = g_romm.url;
 
-		snprintf(typed, sizeof typed, "%s", strstr(u, "://") ? strstr(u, "://") + 3 : u);
+		/* As kept, http:// or https:// and all: shown without it, an https
+		 * server came back as http:// once OK was pressed, and its sign-in
+		 * then failed (a user, 2026-12-11) */
+		snprintf(typed, sizeof typed, "%s", u);
 		kr = kb_prompt(a->r, &a->in, "RomM Server", typed, (int)sizeof typed, MENU_ACCENT,
 		               wifi_backdrop, idle_due_ctx, a);
 		if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
-		if (kr == KB_ACCEPT) {
-			if (!romm_set_url(&g_romm, typed)) pick_say(a, "RomM", "That isn't a server's address", MENU_ACCENT);
-			else romm_keep();
-		}
+		if (kr == KB_ACCEPT) romm_server_typed(a, typed);
 		break;
 	}
 	case RM_SIGNOUT:
@@ -28096,6 +28153,14 @@ static void romm_shot(app *a)
 	romm_get();
 	if (!strcmp(shot_romm, "sync")) {
 		romm_sync_screen(a);   /* the sync itself, for tools/rommsync-check.py */
+		return;
+	}
+	if (!strcmp(shot_romm, "server")) {
+		/* an address as typed ($CHAOS_ROMM_TYPED), for tools/rommurl-check.py */
+		const char *t = getenv("CHAOS_ROMM_TYPED");
+
+		romm_server_typed(a, t ? t : "");
+		fprintf(stderr, "romm: %s\n", g_romm.token[0] ? "signed in" : "signed out");
 		return;
 	}
 	if (!strcmp(shot_romm, "home")) {
