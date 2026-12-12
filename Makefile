@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -537,6 +537,10 @@ check-rommsync: native
 # ChaOS: a RomM address typed bare finds https, else http (tools/rommurl-check.py)
 check-rommurl: native
 	@python3 tools/rommurl-check.py
+
+# ChaOS: every card set from files has every card (tools/cardsets-check.sh)
+check-cardsets: FORCE
+	@sh tools/cardsets-check.sh .
 
 # ChaOS: a port's sound follows the Bluetooth headset (tools/portfollow-check.sh)
 check-portfollow:

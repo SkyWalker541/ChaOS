@@ -155,6 +155,10 @@ Programs ports ask the Brick for, which it hasn't got. Each one's licence text g
   Wikimedia Commons): the "Fancy Pants" shelf cards. Public domain, released
   by the author. Console designs belong to their makers and appear here to
   identify each platform.
+- **Cartridges and discs** recreated by **SkyWalker541** to match the
+  original physical media: the "Physical Media" shelf cards
+  (`res/cards/media/SOURCE.md`). Console makers' names and marks belong to
+  their makers and appear here to identify each platform.
 - **Mozilla's root certificate list**, as published by the curl project: used
   to check HTTPS servers. MPL-2.0.
 - **Libraries for ports**, added to the image's `/usr/lib` because ports expect any system to have them: **OpenAL Soft** 1.24.3 (LGPL-2.1-or-later), **mpg123** (LGPL-2.1), **libsndfile** 1.2.2 (LGPL-2.1-or-later), **Ogg**, **Vorbis**, **FLAC**, **Opus**, **opusfile** and **Speex** (BSD-3-Clause, Xiph.Org), **bzip2** 1.0.8 (bzip2 licence), **Zstandard** 1.5.7 (BSD), **libmodplug** (public domain), **FluidSynth** 2.5.7 (LGPL-2.1-or-later, with **GCEM**, Apache-2.0, built in), **SDL2_mixer** 2.8.1, **SDL2_net** 2.2.0 and **SDL2_gfx** (zlib), and, for ports alone in `/usr/lib/chaos-ports`, **SDL2** 2.32.10 with plastron's PowerVR driver and ChaOS's two changes (`res/ports/sdl2`). Built by `tools/build-portlibs.sh` from `dist/brick/portlibs-source.tar.xz`, which is in each release's sources archive and says where each came from; their licences are in `Licenses/ports/` on the card.

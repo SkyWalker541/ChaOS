@@ -68,6 +68,10 @@ typedef struct {
 static const card_set CARD_SETS[] = {
 	{ "classic", "classic", "Plain Jane",  true,  0.00f },
 	{ "fancy",   "fancy",   "Fancy Pants", false, 0.21f },   /* about 50px */
+	/* ChaOS: Fancy Pants with each system's cartridge or disc for its
+	 * console (res/cards/media/SOURCE.md); the other shelves are Fancy
+	 * Pants' own. Presented as Fancy Pants is, an object over the shelf. */
+	{ "media",   "media",   "Physical Media", false, 0.21f },
 	/* ChaOS: no files - each card is drawn, its name in the logo's pixel
 	 * letters, assembling under the cursor (pixname.h). CARDS_DRAWN. */
 	{ "pixel",   "",        "ChaOS Pixel Cards", true, 0.00f },

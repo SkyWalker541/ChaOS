@@ -237,6 +237,14 @@ for set in classic fancy; do
 		install -m 644 "$ROOT/res/cards/$set/$card.png" "$C/TortOS/cards/$set/$card.png"
 	done
 done
+# ChaOS's Physical Media set (src/cards.h): not in TortOS's image, so all of
+# it, one card per system and the shelves', named as systems.cfg names them
+mkdir -p "$C/TortOS/cards/media"
+install -m 644 "$ROOT"/res/cards/media/*.png "$C/TortOS/cards/media/"
+for card in $(awk -F'|' '$1=="sys"{gsub(/[ \t]/,"",$6); print $6}' "$ROOT/config/systems.cfg") \
+            FAVORITES.png LORE.png MUSE.png RECENT.png; do
+	[ -s "$C/TortOS/cards/media/$card" ] || { echo "Physical Media has no $card" >&2; exit 1; }
+done
 # One ROM folder per console, with the .media folder box art goes in, as
 # mk/payload.sh makes them: TortOS's image has only TortOS's consoles, so
 # without this a fresh card had no PlayStation folder (seen on 2.7.3-test2).
