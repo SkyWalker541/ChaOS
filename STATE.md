@@ -22,18 +22,22 @@ drafted.** The maintainer's plan (06:00): the new Recently Played clock,
 the PICO-8 MENU fix and PICO-8's stick in a new Public release; the new
 Pre-Release all of that plus Physical Media without the systems' names.
 - `wip/public-2.8.12` (from main 373edd1): 494edd8 (the three changes,
-  Physical Media left out, launcher rebuilt), then "ChaOS 2.8.12" (last).
+  Physical Media left out, launcher rebuilt), the switch, then "ChaOS
+  2.8.12" (last).
 - `wip/bugs-2.8.14`: 2935977 (MENU and stick), fc6caba (the clock, in
-  Fancy Pants and Physical Media), 558416d (site and README), this STATE,
-  then "ChaOS 2.8.15-test" (last). 2.8.15-test counts as 2.8.14, ahead of
+  Fancy Pants and Physical Media), 558416d (site and README), 8658d4c
+  (PICO-8's Left Stick as D-Pad, off to begin with: his word, 06:13), this
+  STATE, then "ChaOS 2.8.15-test" (last; an earlier one, 187aa41, was
+  before the switch). 2.8.15-test counts as 2.8.14, ahead of
   2.8.12 (CLAUDE.md, Versions).
 - **Not done: the separate review** (CLAUDE.md step 5: menu_draw is shared
   code). The reviewer stopped at the account's weekly usage limit (resets
   2026-12-16); its work is saved and can be resumed. The maintainer's to
   say: draft after it, or before on his tests.
-- **Before the drafts:** on the Pro, PICO-8 with the left stick (a cart and
-  Splore), and the PICO-8 shelf's MENU in List view; the new clock seen on
-  a Brick. Then, on his word: main fast-forwarded to wip/public-2.8.12,
+- **He asked for the drafts at once (06:13), to release both ASAP.** Not
+  yet seen on a Brick: on the Pro, PICO-8's Left Stick as D-Pad off and on
+  (a cart and Splore), the PICO-8 shelf's MENU in List view; the new clock
+  on screen. On his word: main fast-forwarded to wip/public-2.8.12,
   testing to wip/bugs-2.8.14 (both fast-forwards), which drafts both; he
   publishes 2.8.12 first.
 
@@ -390,8 +394,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   check-list-under covers all 15 shelves, failing on each before.
 - **PICO-8 ignores the Brick Pro's stick: fixed** (2935977; not yet tried
   on a Pro). PICO-8 gets the sticks as a port does (plat_port_sticks), and
-  res/pico8/run.sh maps the left stick to its d-pad, always (PICO-8 has no
-  analog input, so no setting). check-pico8stick: run.sh in sh and ash,
+  res/pico8/run.sh maps the left stick to its d-pad, when the PICO-8
+  shelf MENU's Left Stick as D-Pad is on (Pro only, off to begin with, the
+  maintainer 06:13; 8658d4c). check-pico8stick: run.sh in sh and ash,
   its mapping on the ports' SDL 2.32 under qemu.
 - **A headset on at boot connects without sound** (the maintainer,
   2026-12-11, AeroFit 2): it connected itself 9.9 s in, while Bluetooth was

@@ -47,7 +47,7 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 
 ## New in 2.8.12
 
-- **PICO-8 on the Brick Pro**: the left stick moves PICO-8's d-pad, as it moves every menu.
+- **PICO-8 on the Brick Pro**: **Left Stick as D-Pad** in the PICO-8 shelf's MENU lets the left stick move PICO-8's d-pad. Off to start, as each console's is.
 - **Recently Played** has a new clock in Fancy Pants.
 - **Fixed**: in List view, a shelf's MENU no longer leaves its highlight stuck between Games and Core.
 
