@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/SkyWalker541/ChaOS/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/SkyWalker541/ChaOS?style=for-the-badge&label=release&color=ff7a2f&labelColor=23202b"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-39c5d6?style=for-the-badge&labelColor=23202b"></a>
-  <img alt="For the TrimUI Brick" src="https://img.shields.io/badge/for-TrimUI%20Brick-f4ead5?style=for-the-badge&labelColor=23202b">
+  <img alt="For the TrimUI Brick and Brick Pro" src="https://img.shields.io/badge/for-TrimUI%20Brick%20%26%20Brick%20Pro-f4ead5?style=for-the-badge&labelColor=23202b">
 </p>
 
 <p align="center">
@@ -16,12 +16,15 @@
 
 <br>
 
+> [!IMPORTANT]
+> **The Brick Pro is now supported**, in Public Release from 2.8.11: both sticks, the PlayStation's ANALOG button, and one card that works in a Brick or a Brick Pro. [See what's on the Pro](https://skywalker541.github.io/ChaOS/#brickpro).
+
 > [!TIP]
-> **Pre-Release has the newest updates first**, including what's made for the Brick Pro, and installs on the **Brick, Brick Hammer and Brick Pro**. Once tested, Pre-Release's changes are merged into Public Release. Feel free to try it out: choose it in About ChaOS > Update Channels, or in ChaOS Installer.
+> **Pre-Release has the newest updates first**, and installs on the **Brick, Brick Hammer and Brick Pro**, as Public Release does. Once tested, Pre-Release's changes are merged into Public Release. Feel free to try it out: choose it in About ChaOS > Update Channels, or in ChaOS Installer.
 
 ## Overview
 
-ChaOS is custom firmware for the **TrimUI Brick** and **Brick Hammer**. It runs from the SD card and changes nothing on the device itself. It is built on [TortOS](https://github.com/ericreinsmidt/TortOS) by Eric Reinsmidt, and adds:
+ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick Pro**. It runs from the SD card and changes nothing on the device itself. It is built on [TortOS](https://github.com/ericreinsmidt/TortOS) by Eric Reinsmidt, and adds:
 
 | Feature | What it does |
 |---|---|
@@ -38,15 +41,18 @@ ChaOS is custom firmware for the **TrimUI Brick** and **Brick Hammer**. It runs 
 | **[A look of its own](https://skywalker541.github.io/ChaOS/#shelves)** | Pixel Names, Pixel Cards and Pixel Burst themes, Game List View (cards, a list, or a list beside the game's art), letter scrubbing, menu colors, shelves in your order (release date, A to Z, by maker or your own) and the other d-pad direction to change shelf |
 | **[Rewind, mapping, screenshots](https://skywalker541.github.io/ChaOS/#playing)** | Hold F1 to rewind, F2 for fast forward, MENU+R1 and MENU+L1 to save and load a state (with Undo in the in-game menu), MENU+SELECT to save and quit, alongside TortOS's instant start, resume, turbo and RetroAchievements |
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
+| **[Brick Pro](https://skywalker541.github.io/ChaOS/#brickpro)** | Both sticks, the left one through every menu; Left Stick as D-Pad per console; the PlayStation's ANALOG button; Calibrate Sticks and Button Test |
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
-| **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first, Brick Pro support included; once tested, they're merged into Public Release |
+| **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they're merged into Public Release |
 
 ## New in 2.8.11
 
-- **Brick Pro**: the boot animation shows whole, with no lines before it; the sticks work the right way round before calibrating; L1 and L2 are the right way round; no hiss or squelch from the speaker or headphones while nothing plays; the clock is kept on the card when the Pro's own clock loses it.
-- **PlayStation on the Brick Pro**: an **ANALOG Button** row in the game menu presses the DualShock's ANALOG button, and **Left Stick as D-Pad** starts off on every console, as the console has it. PlayStation games with crt-lottes-fast no longer flash.
+- **The Brick Pro, in Public Release**: both sticks, with the left one moving through every menu; **Left Stick as D-Pad** for each console, off to start, as each console had it; an **ANALOG Button** row in a PlayStation game's menu; **Calibrate Sticks** and **Button Test** in System Settings. The same card works in a Brick or a Brick Pro.
+- **Made for the Pro**: the boot animation shows whole, with no lines before it; the sticks and L1 and L2 are the right way round; no hiss or squelch while nothing plays, and a paused game stays quiet; the clock is kept on the card when the Pro's own loses it. PlayStation games with crt-lottes-fast no longer flash.
+- **Bluetooth headphones**: ports and PICO-8 move to the speaker when the headset drops and back when it returns, and a headset already on at start plays without a tap.
+- **RomM**: saves pair with your other devices' through the same save slot RomM's own apps use; an address typed without https:// finds the server; large libraries sync.
 - **Shaders**: PT draws only at Integer, so at Aspect or Stretch a Game Boy console uses lcd3x, says so on the Style row and in a notice, and goes back to PT at Integer. A grid overlay that blocks the shader says why.
-- **Wi-Fi and Bluetooth**: the network list no longer empties after switching Wi-Fi on; the cursor stays on the network or device it was on, and a long Bluetooth list acts on the device you pick.
+- **Fixed**: the Wi-Fi list emptying after Wi-Fi is switched on; the Wi-Fi and Bluetooth cursors stay on the network or device they were on; a PlayStation game's controller no longer carries into the next console's; Updates says when a charger isn't charging the battery.
 
 ## New in 2.8.10
 
@@ -78,7 +84,7 @@ The **[ChaOS website](https://skywalker541.github.io/ChaOS/)** has the full tour
 Prefer to do it by hand? Write `ChaOS-v<version>-brick.img.xz` from [Releases](https://github.com/SkyWalker541/ChaOS/releases/latest) to the card with a disk-image writer. That erases the card.
 
 > [!NOTE]
-> ChaOS is for the TrimUI Brick and Brick Hammer, and on Pre-Release the Brick Pro too. Found a problem, or have an idea for a feature? Join the [ChaOS Control Discord](https://discord.gg/axxyBSS2me): bugs go in #bugs, with the logs from ChaOS Transfer, and ideas in #feature-requests. It's also the place to get help, or to try Pre-Release and the Brick Pro.
+> ChaOS is for the TrimUI Brick, Brick Hammer and Brick Pro. Found a problem, or have an idea for a feature? Join the [ChaOS Control Discord](https://discord.gg/axxyBSS2me): bugs go in #bugs, with the logs from ChaOS Transfer, and ideas in #feature-requests. It's also the place to get help, or to try Pre-Release.
 
 ## Documentation
 
