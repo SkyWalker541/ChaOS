@@ -12482,7 +12482,7 @@ static int chan_build(void *ctx, menu_row *rows, int max, const char **heading)
 	rows[n] = (menu_row){ "Public Release", !g_test_updates ? "In Use" : NULL, true, .id = MENU_ID(0) };
 	rows[n++].hint = "Official releases";
 	rows[n] = (menu_row){ "Pre-Release", g_test_updates ? "In Use" : NULL, true, .id = MENU_ID(1) };
-	rows[n++].hint = "The newest updates first, Brick Pro too";
+	rows[n++].hint = "The newest updates first";
 	rows[n++] = MENU_RULE;
 	rows[n++] = MENU_NOTE("Saves and settings stay either way");
 	return n;
@@ -12503,7 +12503,7 @@ static menu_result chan_key(app *a, void *ctx, in_button key, int sel)
 	if (menu_id() == 0 && g_test_updates) {
 		chan_set(false);
 	} else if (menu_id() == 1 && !g_test_updates &&
-	           confirm_panel(a, "Pre-Release", "The newest updates first, Brick Pro\nsupport too, before Public Release.\nGet it?", "Get It")) {
+	           confirm_panel(a, "Pre-Release", "The newest updates first,\nbefore Public Release.\nGet it?", "Get It")) {
 		chan_set(true);
 	}
 	return MENU_STAY;
