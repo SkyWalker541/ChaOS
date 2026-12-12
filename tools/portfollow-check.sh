@@ -64,7 +64,7 @@ conf() {     # PLUGIN HEADSET FOLLOW GONE_AT ANNOUNCE_AT [HEADSET_RATE [FORMAT_L
 pcm_type.chaosfollow { lib "$1" }
 pcm_type.chaostestsink { lib "$B/libasound_module_pcm_chaostestsink.so" }
 pcm.bt_TEST { type chaostestsink id "hs" dir "$B/st" gone_at $4 only_rate ${6:-0} linkdir "$B/sys/hci0:2" }
-pcm.mixer { type chaostestsink id "spk" dir "$B/st" announce_at $5 announce "$B/sink" revive "$B/st/hs.gone" line "bt_TEST" linkdir "$B/sys/hci0:2" ${7:+format \"$7\"} }
+pcm.mixer { type chaostestsink id "spk" dir "$B/st" dmix 1 announce_at $5 announce "$B/sink" revive "$B/st/hs.gone" line "bt_TEST" linkdir "$B/sys/hci0:2" ${7:+format \"$7\"} }
 pcm.chaos_speaker { type plug slave.pcm "${8:-mixer}" }
 pcm.chaos_headset {
 	@args [ PCM FORMAT CHANNELS RATE ]
@@ -156,6 +156,25 @@ out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" \
 	fail "SDL with 4096 samples: $(echo "$out" | tail -3)"
 echo "ok: SDL with PICO-8's 4096 samples plays through it"
 
+# 44.1 kHz in small periods, as SDL_mixer ports open it, against the mixer as
+# it starts: only at its start threshold, the whole buffer. The plugin's
+# pointer held the port one period short, so the mixer never filled, never
+# started, and the port was silent: SDL at 44100 Hz with 512 samples, plain
+# ALSA at 44100 in periods of 256 or 512 (the second review, 2026-12-11)
+for v in "sdl PA_SDL_SAMPLES=512" "sdl PA_SDL_SAMPLES=1024" "alsa PA_ALSA_US=23000" "alsa PA_ALSA_US=11600"; do
+	conf "$PLUGIN" "" 1 -1 -1
+	rm -f "$B/st/"* "$B/sink"; rm -rf "$B/sys"; mkdir -p "$B/sys"
+	prog=$B/portaudio-check; [ "${v%% *}" = alsa ] && prog=$B/portaudio-check-linked
+	t0=$(date +%s)
+	out=$(timeout 30 qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" \
+		-E LD_LIBRARY_PATH="$B/lib:$B/usr/lib:$B/usr/lib/chaos-ports" -E ALSA_CONFIG_DIR="$F/share" \
+		-E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" -E SDL_AUDIODRIVER=alsa -E "${v#* }" \
+		-E PA_PLAY_MS=2000 "$prog" "${v%% *}" 2>&1) && [ "$(frames spk)" -gt 0 ] ||
+		fail "44.1 kHz, $v, to the mixer as it starts: silent ($(frames spk) frames): $(echo "$out" | tail -2)"
+	[ $(($(date +%s) - t0)) -le 15 ] || fail "44.1 kHz, $v: it took $(($(date +%s) - t0)) s for 2 s of sound"
+done
+echo "ok: at 44.1 kHz in small periods, as SDL_mixer ports play, the mixer starts and plays"
+
 # the headset gone and staying gone while the sink file still names it, as
 # it does until the reconnect loop's next look: to the speaker once, and not
 # tried again every second (open, fail, fall back), only when the file is
@@ -210,7 +229,7 @@ echo "ok: a headset gone before the port starts: the speaker plays"
 # Through what res/ports/sound.sh writes, as run.sh calls it: the Brick's
 # alsa.conf, the launcher's .asoundrc naming the headset, /etc/asound.conf's
 # mixer (stand-ins both), the plugin as built
-printf 'pcm_type.chaostestsink { lib "%s" }\npcm.mixer { type chaostestsink id "spk" dir "%s" announce_at 48000 announce "%s" revive "%s" line "bt_TEST" linkdir "%s" }\n' \
+printf 'pcm_type.chaostestsink { lib "%s" }\npcm.mixer { type chaostestsink id "spk" dir "%s" dmix 1 announce_at 48000 announce "%s" revive "%s" line "bt_TEST" linkdir "%s" }\n' \
 	"$B/libasound_module_pcm_chaostestsink.so" "$B/st" "$B/sink" "$B/st/hs.gone" "$B/sys/hci0:2" > "$B/asound.conf"
 printf 'pcm.bt_TEST { type chaostestsink id "hs" dir "%s" gone_at 48000 linkdir "%s" }\n' "$B/st" "$B/sys/hci0:2" > "$B/asoundrc"
 sed -e "s#\"/var/lib/alsa/conf.d\"#\"$B/none\"#" -e "s#\"/usr/etc/alsa/conf.d\"#\"$B/none\"#" \

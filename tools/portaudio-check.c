@@ -200,7 +200,8 @@ static int alsa(void)
 	writei = (long (*)(void *, const void *, unsigned long))sym(h, "snd_pcm_writei");
 	if (!open_pcm || !set || !writei) return 1;
 	if (open_pcm(&p, "default", 0, 0) < 0 ||
-	    set(p, 2 /* S16_LE */, 3 /* RW_INTERLEAVED */, 2, 44100, 1, 100000) < 0) {
+	    set(p, 2 /* S16_LE */, 3 /* RW_INTERLEAVED */, 2, 44100, 1,
+	        getenv("PA_ALSA_US") ? (unsigned)atoi(getenv("PA_ALSA_US")) : 100000) < 0) {
 		fprintf(stderr, "portaudio-check: ALSA opened no device\n");
 		return 1;
 	}

@@ -15,6 +15,12 @@
  * - relink_at N: after N frames the link's folder alone comes back, its
  *   stream not yet up (the headset's gone file still there), as a link comes
  *   a second or two before its audio stream;
+ * - dmix 1: as the Brick's shared mixer is: 48 kHz stereo, periods of 1024
+ *   frames in a buffer of 4096, started only at ALSA's start threshold (a
+ *   stream that never fills it never plays: snd_pcm_set_params puts it at
+ *   the whole buffer), an underrun told as one, and its poll ready once a
+ *   period, on a timer (the review, 2026-12-11: a plugin that never fed the
+ *   mixer that much was silent, where this stand-in had started at once);
  * - only_rate N: it takes that rate alone, as bluealsa takes its stream's
  *   current one (another is a codec change, which dropped the headset).
  * Only for the check; it never ships. */
@@ -28,7 +34,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <stdint.h>
 #include <sys/stat.h>
+#include <sys/timerfd.h>
 #include <unistd.h>
 
 typedef struct {
@@ -39,6 +47,8 @@ typedef struct {
 	int pfd[2];
 	struct timespec t0;          /* when it started playing */
 	bool playing;
+	bool dmix;
+	int tfd;                     /* dmix: the period's timer, its poll */
 } sink_t;
 
 /* Frames played since it started, in real time, as a device plays them */
@@ -71,8 +81,31 @@ static int cb_start(snd_pcm_ioplug_t *io)
 {
 	sink_t *s = io->private_data;
 
-	if (!s->playing) clock_gettime(CLOCK_MONOTONIC, &s->t0);
+	if (!s->playing) {
+		clock_gettime(CLOCK_MONOTONIC, &s->t0);
+		if (s->dmix) {
+			struct itimerspec it;
+			long ns = (long)((double)io->period_size * 1e9 / io->rate);
+
+			memset(&it, 0, sizeof it);
+			it.it_interval.tv_nsec = it.it_value.tv_nsec = ns;
+			timerfd_settime(s->tfd, 0, &it, NULL);
+		}
+	}
 	s->playing = true;
+	return 0;
+}
+
+static int cb_revents(snd_pcm_ioplug_t *io, struct pollfd *pfd, unsigned int n, unsigned short *rev)
+{
+	sink_t *s = io->private_data;
+	snd_pcm_sframes_t av;
+	uint64_t x;
+
+	(void)pfd; (void)n;
+	if (read(s->tfd, &x, sizeof x) < 0) { }
+	av = snd_pcm_avail_update(io->pcm);
+	*rev = av < 0 || (snd_pcm_uframes_t)av >= io->period_size || !s->playing ? POLLOUT : 0;
 	return 0;
 }
 static int cb_stop(snd_pcm_ioplug_t *io) { (void)io; return 0; }
@@ -86,9 +119,13 @@ static snd_pcm_sframes_t cb_pointer(snd_pcm_ioplug_t *io)
 
 	path(s, "gone", g, sizeof g);
 	if (exists(g)) return -ENODEV;
-	/* what has played out, never more than was given: a device's pointer */
+	/* what has played out, never more than was given: a device's pointer;
+	 * the mixer's, more than that is an underrun */
 	p = played(s);
-	if (p > io->appl_ptr) p = io->appl_ptr;
+	if (p > io->appl_ptr) {
+		if (s->dmix) return -EPIPE;
+		p = io->appl_ptr;
+	}
 	return (snd_pcm_sframes_t)p;
 }
 
@@ -103,11 +140,15 @@ static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel
 	path(s, "gone", g, sizeof g);
 	if (exists(g)) return -ENODEV;
 	/* a device's buffer: a write waits for room while it is full, as a
-	 * blocking write to one does; playing begins with the first frames */
-	cb_start(io);
-	t.tv_sec = 0;
-	t.tv_nsec = 1000000;
-	while (io->appl_ptr + size > played(s) + io->buffer_size) nanosleep(&t, NULL);
+	 * blocking write to one does; playing begins with the first frames.
+	 * The mixer's: ALSA's own start threshold starts it, and ALSA's poll
+	 * on its timer waits for room */
+	if (!s->dmix) {
+		cb_start(io);
+		t.tv_sec = 0;
+		t.tv_nsec = 1000000;
+		while (io->appl_ptr + size > played(s) + io->buffer_size) nanosleep(&t, NULL);
+	}
 	s->total += (long)size;
 	s->ptr += size;
 	path(s, "frames", fr, sizeof fr);
@@ -132,8 +173,12 @@ static int cb_prepare(snd_pcm_ioplug_t *io)
 {
 	sink_t *s = io->private_data;
 
+	struct itimerspec it;
+
 	s->ptr = 0;
 	s->playing = false;
+	memset(&it, 0, sizeof it);
+	if (s->dmix) timerfd_settime(s->tfd, 0, &it, NULL);
 	return 0;
 }
 
@@ -143,6 +188,7 @@ static int cb_close(snd_pcm_ioplug_t *io)
 
 	close(s->pfd[0]);
 	close(s->pfd[1]);
+	if (s->tfd >= 0) close(s->tfd);
 	free(s);
 	return 0;
 }
@@ -150,6 +196,11 @@ static int cb_close(snd_pcm_ioplug_t *io)
 static const snd_pcm_ioplug_callback_t callbacks = {
 	.start = cb_start, .stop = cb_stop, .pointer = cb_pointer, .transfer = cb_transfer,
 	.close = cb_close, .prepare = cb_prepare,
+};
+
+static const snd_pcm_ioplug_callback_t dmix_callbacks = {
+	.start = cb_start, .stop = cb_stop, .pointer = cb_pointer, .transfer = cb_transfer,
+	.close = cb_close, .prepare = cb_prepare, .poll_revents = cb_revents,
 };
 
 SND_PCM_PLUGIN_DEFINE_FUNC(chaostestsink)
@@ -165,6 +216,7 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaostestsink)
 	(void)root;
 	if (!(s = calloc(1, sizeof *s))) return -ENOMEM;
 	s->gone_at = s->announce_at = s->relink_at = -1;
+	s->tfd = -1;
 	snprintf(s->line, sizeof s->line, "bt_TEST\n1\n");
 	snd_config_for_each(i, next, conf) {
 		snd_config_t *n = snd_config_iterator_entry(i);
@@ -189,6 +241,7 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaostestsink)
 			else if (!strcmp(id, "announce_at")) s->announce_at = l;
 			else if (!strcmp(id, "only_rate")) s->only_rate = l;
 			else if (!strcmp(id, "relink_at")) s->relink_at = l;
+			else if (!strcmp(id, "dmix")) s->dmix = l != 0;
 		}
 	}
 	path(s, "gone", g, sizeof g);
@@ -200,11 +253,25 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaostestsink)
 	s->io.private_data = s;
 	s->io.poll_fd = s->pfd[1];
 	s->io.poll_events = POLLOUT;
+	if (s->dmix) {
+		if ((s->tfd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC)) < 0) { cb_close(&s->io); return -errno; }
+		s->io.poll_fd = s->tfd;
+		s->io.poll_events = POLLIN;
+		s->io.callback = &dmix_callbacks;
+	}
 	s->io.mmap_rw = 0;
 	s->io.flags = SND_PCM_IOPLUG_FLAG_BOUNDARY_WA;
 	if ((err = snd_pcm_ioplug_create(&s->io, name, stream, mode)) < 0) { cb_close(&s->io); return err; }
 	snd_pcm_ioplug_set_param_list(&s->io, SND_PCM_IOPLUG_HW_ACCESS, 2, access);
 	snd_pcm_ioplug_set_param_list(&s->io, SND_PCM_IOPLUG_HW_FORMAT, 1, &format);
+	if (s->dmix) {
+		snd_pcm_ioplug_set_param_minmax(&s->io, SND_PCM_IOPLUG_HW_CHANNELS, 2, 2);
+		snd_pcm_ioplug_set_param_minmax(&s->io, SND_PCM_IOPLUG_HW_RATE, 48000, 48000);
+		snd_pcm_ioplug_set_param_minmax(&s->io, SND_PCM_IOPLUG_HW_PERIOD_BYTES, 4096, 4096);
+		snd_pcm_ioplug_set_param_minmax(&s->io, SND_PCM_IOPLUG_HW_BUFFER_BYTES, 16384, 16384);
+		*pcmp = s->io.pcm;
+		return 0;
+	}
 	snd_pcm_ioplug_set_param_minmax(&s->io, SND_PCM_IOPLUG_HW_CHANNELS, 1, 2);
 	snd_pcm_ioplug_set_param_minmax(&s->io, SND_PCM_IOPLUG_HW_RATE, s->only_rate ? (unsigned)s->only_rate : 8000,
 	                                s->only_rate ? (unsigned)s->only_rate : 192000);

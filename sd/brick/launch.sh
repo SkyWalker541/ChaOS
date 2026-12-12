@@ -153,13 +153,13 @@ bt_a2dp_ready() {
 }
 
 # ChaOS: the headset's stream as it is, "S16_LE 2 44100", from its A2DP line
-# ("A2DP (SBC): S16_LE 2 channels 44100 Hz"), or nothing: a port's sound
+# ("A2DP (SBC): S16_LE 2 channels 44100 Hz", "1 channel" for mono), or nothing: a port's sound
 # that moves to the headset opens it so (the follow plugin), as bluealsa
 # takes any other rate as a change of the headset's codec configuration
 bt_a2dp_format() {
 	bluealsa-aplay -l 2> /dev/null |
 		awk -v m="$1" '/^hci/ { on = index($0, m) > 0; next }
-			on && /A2DP/ { for (i = 3; i < NF; i++) if ($i == "channels") {
+			on && /A2DP/ { for (i = 3; i < NF; i++) if ($i == "channels" || $i == "channel") {
 				if ($(i-2) ~ /^[A-Z0-9_]+$/ && $(i-1) ~ /^[12]$/ && $(i+1) ~ /^[0-9]+$/) print $(i-2), $(i-1), $(i+1)
 				exit } }'
 }
@@ -246,6 +246,15 @@ bt_reconnect() {
 			# again in a second rather than twenty. Fifteen times at most, for
 			# a bond that never gets an audio stream at all.
 			soon=$((soon + 1))
+			# ChaOS: and dialed, at the fourth look and the tenth: a headset
+			# that connects itself while Bluetooth is still starting at boot
+			# gets its link and its controls, and no audio stream, ever; this
+			# loop dials only a headset that isn't connected, so it waited,
+			# and Settings said Connected, until a tap there dialed it (the
+			# maintainer, 2026-12-11, AeroFit 2: connected at 9.9 s, no
+			# stream until Bluetooth was turned off and on). Dialing a
+			# connected one brings up the profiles it hasn't, as the tap does
+			case $soon in 4|10) bluetoothctl connect "$connected" > /dev/null 2>&1 ;; esac
 		elif [ -n "$connected" ]; then
 			soon=0
 			# The PCM's name from .asoundrc, not a bluealsa device string,
@@ -260,7 +269,7 @@ bt_reconnect() {
 			# asked only when the headset or its link is new: the one already
 			# written otherwise, read with the shell's own read
 			pcm=$(bt_pcm_name "$connected") fmt= l1= l2= l3=
-			{ read -r l1; read -r l2; read -r l3; } < /tmp/tortos_btsink 2> /dev/null
+			{ read -r l1; read -r l2; read -r l3; } 2> /dev/null < /tmp/tortos_btsink
 			[ "$l1" = "$pcm" ] && [ "$l2" = "$link" ] && fmt=$l3
 			[ -n "$fmt" ] || fmt=$(bt_a2dp_format "$connected")
 			printf '%s\n%s\n%s\n' "$pcm" "$link" "$fmt" \

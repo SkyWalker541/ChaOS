@@ -17,15 +17,17 @@
  *
  * How it keeps time: every frame the port writes is taken at once, written to
  * the stream inside, which blocks while that is full: so the port is paced by
- * the real device, whichever it is. Its hardware pointer is what was taken
- * less what the inner stream still holds, as a device's is, so a port that
- * renders all the room it sees renders no further ahead than its own buffer
- * (Doukutsu-rs's cpal and OpenAL Soft rendered a whole buffer ahead of the
- * device's own when all was said to be room: the review, 2026-12-11); but
- * never less than a period of room, as its poll is always ready (a pipe's
- * write end, never written) and a port polling on would spin. Its buffer is
- * at most 2048 frames (a port asking none was given 5 s); its delay is the inner
- * stream's.
+ * the real device, whichever it is. Its hardware pointer is all that was
+ * taken, so the port always sees room and its poll is always ready (a pipe's
+ * write end, never written): it can neither wait on room that never comes
+ * nor spin on a poll that says ready with too little room. A pointer held
+ * back by what the inner stream holds did both: one period short at 44.1
+ * kHz, the mixer, which starts only at its start threshold, was never fed
+ * enough to start, and SDL at 44100 Hz with 512 samples was silent (the
+ * second review, 2026-12-11). So the port's buffer is what it renders ahead
+ * of the inner stream's, held to 2048 frames (Doukutsu-rs's cpal asks 100 ms,
+ * and was heard behind); the inner stream starts at one period; its delay is
+ * the port's.
  *
  * A headset is opened at its own format, channels and rate, through a plug
  * (sound.sh's chaos_headset): bluealsa takes any other rate as a change of the
@@ -62,7 +64,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define LATENCY_US 64000        /* the speaker's stream inside: about the mixer's own */
+#define LATENCY_US 42667        /* the speaker's stream inside: two of the mixer's periods */
+#define LATENCY_WIDE_US 64000   /* where that isn't taken */
 #define HEADSET_US 42667        /* the headset's: two of SDL's short periods on one
                                  * (sound.sh's CHAOS_ALSA_PERIOD_MS), as it had */
 #define OUTER_FRAMES 2048       /* the port's buffer, at most: what it can render ahead
@@ -87,6 +90,8 @@ typedef struct {
 	char sinkfile[256];
 	char btsys[128];             /* the kernel's Bluetooth folder: /sys/class/bluetooth */
 	bool link_gone;              /* the link seen gone since the last try */
+	bool rewrite_ok;             /* a rewrite of the file may start one more try */
+	bool links_seen;             /* this kernel keeps a folder per link: one was seen */
 	unsigned rate, channels;
 	int pfd[2];
 	long long next_look;         /* ms, monotonic */
@@ -97,7 +102,6 @@ typedef struct {
 	long long tried_at;          /* and when it had been written then */
 	int said;
 	long long t0;                /* when it opened: its lines say the time since */
-	snd_pcm_uframes_t hw;        /* the pointer as last said: it never goes back */
 } follow_t;
 
 static long long now_ms(void)
@@ -152,9 +156,22 @@ static int open_inner(follow_t *f, const char *name, unsigned us, snd_pcm_t **ou
 	*out = NULL;
 	if ((r = snd_pcm_open(&p, name, SND_PCM_STREAM_PLAYBACK, 0)) < 0) return r;
 	if ((r = snd_pcm_set_params(p, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, f->channels,
-	                            f->rate, 1, us)) < 0) {
+	                            f->rate, 1, us)) < 0 &&
+	    (us >= LATENCY_WIDE_US || (r = snd_pcm_set_params(p, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
+	                                                     f->channels, f->rate, 1, LATENCY_WIDE_US)) < 0)) {
 		snd_pcm_close(p);
 		return r;
+	}
+	/* started at one period, not at the whole buffer (snd_pcm_set_params'):
+	 * a port writing little at a time otherwise waits a buffer for sound */
+	{
+		snd_pcm_uframes_t buf = 0, per = 0;
+		snd_pcm_sw_params_t *sw;
+
+		snd_pcm_sw_params_alloca(&sw);
+		if (snd_pcm_get_params(p, &buf, &per) == 0 && per && snd_pcm_sw_params_current(p, sw) == 0 &&
+		    snd_pcm_sw_params_set_start_threshold(p, sw, per) == 0)
+			snd_pcm_sw_params(p, sw);
 	}
 	*out = p;
 	return 0;
@@ -180,6 +197,9 @@ static int to_speaker(follow_t *f)
 	return r;
 }
 
+static void sink_now(follow_t *f, char *buf, size_t n, long long *written);
+static bool link_up(follow_t *f, const char *buf);
+
 /* The headset named, at its own format, in place of the speaker; false if
  * it isn't there or didn't open */
 static bool to_headset(follow_t *f, const char *name, const char *fmt, unsigned ch, unsigned rate)
@@ -197,6 +217,14 @@ static bool to_headset(follow_t *f, const char *name, const char *fmt, unsigned 
 	f->in = p;
 	f->on_headset = true;
 	snprintf(f->headset, sizeof f->headset, "%s", name);
+	/* whether this kernel keeps a folder per link, learnt while it is up:
+	 * at the drop it has gone already */
+	{
+		char buf[160];
+
+		sink_now(f, buf, sizeof buf, NULL);
+		if (buf[0]) link_up(f, buf);
+	}
 	return true;
 }
 
@@ -231,7 +259,9 @@ static bool link_up(follow_t *f, const char *buf)
 	if (l && (n = strspn(l + 1, "0123456789")) > 0 && n < sizeof link) snprintf(link, sizeof link, "%.*s", (int)n, l + 1);
 	if (!link[0]) return true;
 	snprintf(path, sizeof path, "%s/hci0:%s", f->btsys, link);
-	return stat(path, &st) == 0;
+	if (stat(path, &st) == 0) { f->links_seen = true; return true; }
+	/* none ever seen: a kernel that keeps none, and it can't be told */
+	return !f->links_seen;
 }
 
 /* When the same content is tried next: 10, 30, 60 s, then not again */
@@ -257,13 +287,20 @@ static void look(follow_t *f)
 	sink_now(f, buf, sizeof buf, &written);
 	if (!buf[0]) { f->tried[0] = '\0'; f->tries = 0; f->link_gone = true; return; }
 	if (!link_up(f, buf)) { f->link_gone = true; return; }   /* named, not connected: nothing to try */
-	if (!strcmp(buf, f->tried) && !f->link_gone && written == f->tried_at) {
-		if (f->retry_at < 0 || t < f->retry_at) return;      /* the same: not yet, or no more */
-	} else if (!strcmp(buf, f->tried)) {
-		f->tries = 0;                     /* the same, its link back or written anew: at once */
-	} else {
-		snprintf(f->tried, sizeof f->tried, "%s", buf);  /* written anew: tried at once */
+	/* the same words: tried at once when the link is back, and once more
+	 * when the loop writes them anew after that (the stream up a second or
+	 * two after the link); the loop's rewrites every 20 s otherwise start
+	 * none, only the backoff does (the second review) */
+	if (!strcmp(buf, f->tried) && (f->link_gone || (written != f->tried_at && f->rewrite_ok))) {
+		f->rewrite_ok = f->link_gone;
 		f->tries = 0;
+	} else if (!strcmp(buf, f->tried)) {
+		f->tried_at = written;
+		if (f->retry_at < 0 || t < f->retry_at) return;      /* not yet, or no more */
+	} else {
+		snprintf(f->tried, sizeof f->tried, "%s", buf);  /* new words: tried at once */
+		f->tries = 0;
+		f->rewrite_ok = true;
 	}
 	f->link_gone = false;
 	f->tried_at = written;
@@ -305,23 +342,11 @@ static int cb_stop(snd_pcm_ioplug_t *io)
 	return 0;
 }
 
-/* What was taken less what the inner stream holds, at most the buffer less
- * a period; never back, never past what was written (BOUNDARY_WA: counted up
- * to the boundary from ioplug's own appl_ptr, which snd_pcm_reset and
- * _forward move too) */
+/* All that was taken (BOUNDARY_WA: up to the boundary, from ioplug's own
+ * appl_ptr, which snd_pcm_reset and _forward move too) */
 static snd_pcm_sframes_t cb_pointer(snd_pcm_ioplug_t *io)
 {
-	follow_t *f = io->private_data;
-	snd_pcm_uframes_t appl = io->appl_ptr, held = 0, most;
-	snd_pcm_sframes_t d = 0;
-
-	if (f->in && snd_pcm_delay(f->in, &d) == 0 && d > 0) held = (snd_pcm_uframes_t)d;
-	most = io->buffer_size > io->period_size ? io->buffer_size - io->period_size : 0;
-	if (held > most) held = most;
-	if (held > appl) held = appl;
-	if (f->hw > appl) f->hw = 0;                 /* reset, or prepared again */
-	if (appl - held > f->hw) f->hw = appl - held;
-	return (snd_pcm_sframes_t)f->hw;
+	return (snd_pcm_sframes_t)io->appl_ptr;
 }
 
 /* Every frame given to the stream inside; a gone headset swapped for the
@@ -386,7 +411,6 @@ static int cb_prepare(snd_pcm_ioplug_t *io)
 {
 	follow_t *f = io->private_data;
 
-	f->hw = 0;
 	if (!f->in) {
 		if (!(f->headset[0] && to_headset(f, f->headset, f->hs_format, f->hs_channels, f->hs_rate))) {
 			if (f->headset[0]) say(f, "the headset didn't open: the sound goes to the speaker");
@@ -490,11 +514,10 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaosfollow)
 			else if (!strcmp(id, "follow")) f->follow = v != 0;
 			continue;
 		}
-		/* not SNDERR: that is ALSA 1.2.15's alone, and a port's older
-		 * libasound would refuse to load this at all */
-		fprintf(stderr, "chaos-follow: an unknown field in its configuration\n");
-		err = -EINVAL;
-		goto bad;
+		/* left: a newer sound.sh's, with this older plugin (an update cut
+		 * short), still plays (the second review). Not SNDERR: that is ALSA
+		 * 1.2.15's alone, and an older libasound would refuse this at all */
+		fprintf(stderr, "chaos-follow: a field it doesn't know, left\n");
 	}
 	if (pipe2(f->pfd, O_CLOEXEC | O_NONBLOCK) < 0) { err = -errno; goto bad; }
 	f->io.version = SND_PCM_IOPLUG_VERSION;

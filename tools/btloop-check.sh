@@ -191,7 +191,7 @@ printf '#!/bin/sh\necho "Connections:"\necho "	> ACL %s handle 7 state 1 lm MAST
 chmod 755 "$B/mid/bin/hcitool"
 {
 	echo 'bt_pcm_name() { echo "bt_$(echo "$1" | tr : _)"; }'
-	for f in bt_a2dp_ready bt_reconnect; do sed -n "/^$f() {\$/,/^}\$/p" "$L"; done
+	for f in bt_a2dp_ready bt_a2dp_format bt_reconnect; do sed -n "/^$f() {\$/,/^}\$/p" "$L"; done
 	echo 'bt_reconnect'
 } | sed "s|/sys/class/bluetooth/hci0|$B/hci0|g; s|/var/lib/bluetooth/|$B/bonds/|g; s|/tmp/tortos_|$B/tortos_|g" > "$B/mid.sh"
 rm -f "$B/tortos_btsink"
@@ -204,3 +204,39 @@ if test -f "$B/tortos_btsink"; then kill "$MID" 2> /dev/null; fail "off mid-pass
 kill "$MID" 2> /dev/null || true
 rm -f "$B/offmid" "$B/up"
 echo "ok: turned off as a pass publishes the headset, it is withdrawn at once"
+
+# ChaOS 2.8.14-test: a headset that connected itself while Bluetooth was still
+# starting at boot: its link up, no audio stream, ever, until it is dialed.
+# The loop dialed only one not connected, so it waited, and Settings said
+# Connected, until a tap there (the maintainer, 2026-12-11, AeroFit 2). Now
+# a connected one whose stream doesn't come is dialed, and then published.
+mkdir -p "$B/ns/bin"
+cp "$B/bin/"* "$B/ns/bin/"
+cat > "$B/ns/bin/bluetoothctl" <<EOF
+#!/bin/sh
+echo "\$*" >> "$B/ns.log"
+case "\$1" in
+connect) touch "$B/stream" ;;
+info) echo "	Connected: yes" ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\necho "hci0: %s [Headset], trusted audio-headset"\n[ -f "%s/stream" ] && echo "  A2DP (SBC): S16_LE 2 channels 44100 Hz"\nexit 0\n' \
+	"$H" "$B" > "$B/ns/bin/bluealsa-aplay"
+chmod 755 "$B/ns/bin/"*
+{
+	echo 'bt_pcm_name() { echo "bt_$(echo "$1" | tr : _)"; }'
+	for f in bt_a2dp_ready bt_a2dp_format bt_reconnect; do sed -n "/^$f() {\$/,/^}\$/p" "$L"; done
+	echo 'bt_reconnect'
+} | sed "s|/sys/class/bluetooth/hci0|$B/hci0|g; s|/var/lib/bluetooth/|$B/bonds/|g; s|/tmp/tortos_|$B/tortos_|g" > "$B/ns.sh"
+rm -f "$B/tortos_btsink" "$B/stream" "$B/ns.log"
+touch "$B/hci0" "$B/up"
+PATH="$B/ns/bin:$PATH" $SH "$B/ns.sh" > /dev/null 2>&1 &
+NS=$!
+until_ 200 test -f "$B/tortos_btsink" || { kill "$NS" 2> /dev/null; fail "a headset connected with no stream was never dialed: $(cat "$B/ns.log" 2> /dev/null | sort | uniq -c)"; }
+kill "$NS" 2> /dev/null || true
+pkill -f "$B/ns.sh" 2> /dev/null || true
+grep -qx "connect $H" "$B/ns.log" || fail "published without a dial: $(cat "$B/ns.log")"
+[ "$(grep -c "^connect " "$B/ns.log")" -le 2 ] || fail "dialed more than twice: $(grep -c "^connect " "$B/ns.log")"
+rm -f "$B/up" "$B/stream"
+echo "ok: a headset connected with no stream is dialed, as a tap in Settings does, and then published"
