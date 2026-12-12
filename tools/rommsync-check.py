@@ -377,6 +377,32 @@ def main():
     sync()
     ck(head() == 'MY-SAVE' and kept() == ['V2'], 'a 409 on a tie in date: the later id is the slot\'s, kept, then gone over: %r %r' % (head(), kept()))
 
+    # A save put back from .romm-backup, older content than the slot's: RomM
+    # 4.9 answers with the old version that holds it and doesn't make it the
+    # slot's, so it was "sent" at every sync and reached no one (the review,
+    # 2026-12-11); 5.5 makes it the slot's. Either way it ends the slot's.
+    for era in ('4.9', '5.5'):
+        two = {41: {'rom_id': 2, 'file_name': 'Tetris [a].srm', 'slot': 'autosave', 'content': 'VERSION-A', 'updated_at': hour(3)},
+               43: {'rom_id': 2, 'file_name': 'Tetris [b].srm', 'slot': 'autosave', 'content': 'VERSION-B', 'updated_at': hour(2)}}
+        stage(save=('VERSION-B', now - 3 * 3600), plan=up)
+        post('/__set', {'saves': two, 'plan': up, 'era': era, 'strict': True, 'synced': [['dev-brick-1', 43]]})
+        sync()                                   # the two agree: B
+        put(sv, 'VERSION-A', now)                # put back as it was before
+        out = sync()
+        ck(head() == 'VERSION-A' and 'sync sent 1' in out, '%s: a save put back becomes the slot\'s: %r' % (era, head()))
+        ck(('sent again' in out) == (era == '4.9'), '%s: sent again only where RomM gave the old one back' % era)
+        out = sync()
+        ck('sync sent 0, got 0, 0 failed' in out, '%s: then nothing to do: %s' % (era, out[out.find('romm: sync sent'):][:40]))
+    # RomM refuses an upload over a slot's save this device never synced, as
+    # every first one after the update over another device's is: it is kept,
+    # then gone over
+    stage(save=('MY-SAVE', now), plan=up, save_when=OLD)
+    post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris [x].srm', 'slot': 'autosave', 'content': 'GROUT',
+                                   'updated_at': OLD}}, 'plan': up, 'strict': True})
+    out = sync()
+    ck(head() == 'MY-SAVE' and kept() == ['GROUT'] and 'sync sent 1' in out,
+       'a 409 over a save never synced here: kept, then gone over: %r %r' % (head(), kept()))
+
     # A device registered before 2.8.14-test, as push_pull (a device RomM
     # reaches over SSH; RomM's push-pull task warned of it at each run): set
     # to api at the first sync, once; not taken, tried again
@@ -391,6 +417,8 @@ def main():
     n0 = len(modes())
     out = sync()
     ck(modes()[n0:] == [] and 'tried again next sync' in out and 'sync sent' in out, 'not taken: the sync goes on')
+    # the refusal's log line: the path, without the device's id in it (the review)
+    ck('dev-brick-1' not in out and '/api/devices/(this Brick) answered 500' in out, 'and no device id in the log')
     post('/__set', {'plan': []})
     sync()
     ck(modes()[n0:] == [['dev-brick-1', 'api']], 'and the next sync sets it')

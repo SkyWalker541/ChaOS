@@ -26,10 +26,20 @@ def ck(ok, what):
 
 
 class H(http.server.BaseHTTPRequestHandler):
+    """what a server says on one port, in https and in plain http: 'romm'
+    (RomM's heartbeat), 'other' (another site's page), 'to-https' (sent on
+    to https://, as a reverse proxy does) or None (no such server)"""
     def do_GET(self):
-        b = b'{"SYSTEM": {"VERSION": "5.5.2"}}' if self.path == '/api/heartbeat' else b'{}'
-        self.send_response(200 if self.path == '/api/heartbeat' else 404)
-        self.send_header('Content-Type', 'application/json')
+        how = self.server.how[isinstance(self.connection, ssl.SSLSocket)]
+        port = self.server.server_address[1]
+        if how == 'to-https':
+            self.send_response(301)
+            self.send_header('Location', 'https://127.0.0.1:%d%s' % (port, self.path))
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        b = b'{"SYSTEM": {"VERSION": "5.5.2"}}' if how == 'romm' and self.path == '/api/heartbeat' else b'<html>a NAS</html>'
+        self.send_response(200 if how == 'other' or self.path == '/api/heartbeat' else 404)
         self.send_header('Content-Length', str(len(b)))
         self.end_headers()
         self.wfile.write(b)
@@ -38,12 +48,29 @@ class H(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def serve(tls):
-    s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
-    if tls:
-        c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        c.load_cert_chain(T + '/srv.pem', T + '/srv.key')
-        s.socket = c.wrap_socket(s.socket, server_side=True)
+class Both(http.server.ThreadingHTTPServer):
+    """https and http on one port, told apart by the first byte"""
+    def get_request(self):
+        sock, addr = self.socket.accept()
+        first = sock.recv(1, socket.MSG_PEEK)
+        if first == b'\x16':                   # a TLS hello
+            if self.how[True] is None:
+                sock.close()
+                raise OSError('no https here')
+            sock = self.ctx.wrap_socket(sock, server_side=True)
+        elif self.how[False] is None:
+            sock.close()
+            raise OSError('no http here')
+        return sock, addr
+
+
+def serve(tls, plain=None):
+    """a server answering `tls` in https and `plain` in http (see H)"""
+    s = Both(('127.0.0.1', 0), H)
+    s.how = {True: tls, False: plain}
+    s.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    s.ctx.load_cert_chain(T + '/srv.pem', T + '/srv.key')
+    s.handle_error = lambda *a: None
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s.server_address[1]
 
@@ -86,7 +113,7 @@ def main():
         f.write('subjectAltName=IP:127.0.0.1\n')
     o('x509', '-req', '-in', 'srv.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'srv.pem',
       '-days', '2', '-extfile', 'ext')
-    tls, plain, none = serve(True), serve(False), free_port()
+    tls, plain, none = serve('romm'), serve(None, 'romm'), free_port()
 
     now, _, out = typed('127.0.0.1:%d' % tls)
     ck(now == 'https://127.0.0.1:%d' % tls, 'an https server typed bare is kept at https: %r' % now)
@@ -97,9 +124,26 @@ def main():
     now, signed, _ = typed('  127.0.0.1:%d/ ' % tls, kept='https://127.0.0.1:%d' % tls, token='rmm_x')
     ck(now == 'https://127.0.0.1:%d' % tls and signed, 'the same https server again: kept, still signed in: %r' % now)
     # one answering both ways, signed in at http: retyped bare, it stays so
-    both = serve(False)
+    both = serve('romm', 'romm')
     now, signed, _ = typed('127.0.0.1:%d' % both, kept='http://127.0.0.1:%d' % both, token='rmm_x')
     ck(now == 'http://127.0.0.1:%d' % both and signed, 'signed in at http, retyped bare: kept, signed in: %r' % now)
+    # kept at http:// by the old edit box, where the server sends http on to
+    # https: retyped bare, it moves to https, still signed in (the review)
+    proxy = serve('romm', 'to-https')
+    now, signed, _ = typed('127.0.0.1:%d' % proxy, kept='http://127.0.0.1:%d' % proxy, token='rmm_x')
+    ck(now == 'https://127.0.0.1:%d' % proxy and signed, 'kept at http, sent on to https: moves there, signed in: %r %r' % (now, signed))
+    now, _, _ = typed('127.0.0.1:%d' % proxy)
+    ck(now == 'https://127.0.0.1:%d' % proxy, 'and typed new there: https: %r' % now)
+    # another site in https on RomM's host, RomM in http: RomM's is taken
+    # (a 404 or a NAS's page was "an answer", and https kept: the review)
+    nas = serve('other', 'romm')
+    now, _, _ = typed('127.0.0.1:%d' % nas)
+    ck(now == 'http://127.0.0.1:%d' % nas, 'another site in https, RomM in http: http: %r' % now)
+    now, signed, _ = typed('127.0.0.1:%d' % nas, kept='http://127.0.0.1:%d' % nas, token='rmm_x')
+    ck(now == 'http://127.0.0.1:%d' % nas and signed, 'and kept so, signed in: %r' % now)
+    # the host's case is the same server
+    now, signed, _ = typed('LOCALHOST:%d' % tls, kept='https://localhost:%d' % tls, token='rmm_x')
+    ck(signed, 'the host in capitals is the same server, signed in: %r %r' % (now, signed))
     # nothing answering: the server kept stays, signed in; a new one as before
     now, signed, out = typed('127.0.0.1:%d' % none, kept='https://127.0.0.1:%d' % none, token='rmm_x')
     ck(now == 'https://127.0.0.1:%d' % none and signed and 'unanswered' in out,

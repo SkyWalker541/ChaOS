@@ -113,6 +113,17 @@ void romm_forget(romm_conn *c, const char *dir)
 	romm_save(c, dir);
 }
 
+bool romm_same_server(const char *a, const char *b)
+{
+	const char *x = strstr(a, "://"), *y = strstr(b, "://");
+	size_t hx, hy;
+
+	if (!x || !y) return !strcmp(a, b);
+	x += 3; y += 3;
+	hx = strcspn(x, "/"); hy = strcspn(y, "/");
+	return hx == hy && !strncasecmp(x, y, hx) && !strcmp(x + hx, y + hy);
+}
+
 bool romm_set_url(romm_conn *c, const char *typed)
 {
 	char u[ROMM_STR];
@@ -134,7 +145,7 @@ bool romm_set_url(romm_conn *c, const char *typed)
 		while (l > 0 && u[l - 1] == '/') u[--l] = '\0';
 	}
 	if (strchr(u, ' ') || strlen(u) < 10) return false;
-	if (strcmp(c->url, u)) {
+	if (!romm_same_server(c->url, u)) {
 		/* another server: none of this one's sign-in is any good there */
 		c->token[0] = c->device_id[0] = c->user[0] = '\0';
 	}
@@ -142,18 +153,31 @@ bool romm_set_url(romm_conn *c, const char *typed)
 	return true;
 }
 
+static char *reply_buf(void);
+
 bool romm_answers(const char *url)
 {
-	char u[1024], body[512];
+	char u[1024], *body;
 	net_req r;
 	int http = 0;
+	long n;
+	bool ok;
 
 	if (!url[0] || snprintf(u, sizeof u, "%s/api/heartbeat", url) >= (int)sizeof u) return false;
+	if (!(body = reply_buf())) return false;
 	memset(&r, 0, sizeof r);
 	r.url = u;
 	r.timeout_s = 6;
-	net_request(&r, body, sizeof body, &http);
-	return http >= 200 && http < 500;
+	/* a redirect isn't RomM there: http:// sent on to https:// is where a
+	 * sign-in's POST arrives a GET */
+	r.no_follow = true;
+	n = net_request(&r, body, ROMM_REPLY - 1, &http);
+	if (n > 0) body[n] = '\0';
+	/* RomM's own heartbeat, which every version's has: not another server's
+	 * page or 404 on the same host */
+	ok = n > 0 && http >= 200 && http < 300 && strstr(body, "\"SYSTEM\"");
+	free(body);
+	return ok;
 }
 
 /* ---- requests ------------------------------------------------------------- */
@@ -233,6 +257,9 @@ static long call(const romm_conn *c, const char *method, const char *path, const
 	 * a user's screen and no log). */
 	if (n < 0 || *http < 200 || *http >= 300) {
 		size_t pl = strcspn(path, "?"), i;
+
+		/* nor this Brick's device id, which /api/devices/<id> carries */
+		if (!strncmp(path, "/api/devices/", 13)) { path = "/api/devices/(this Brick)"; pl = strlen(path); }
 
 		if (n > 0 && *http >= 400 && *http < 500 && outn) {
 			jsv d;

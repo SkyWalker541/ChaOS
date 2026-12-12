@@ -22239,15 +22239,6 @@ static void romm_took(romm_agreed *got, const romm_sync_op *op, const char *name
 	got->r[i] = add;
 }
 
-/* A save up to the server, in ChaOS's slot (ROMM_SLOT). The slot keeps
- * versions, each named with the time it came, and its newest is the slot's
- * save: the one other devices pair with. So that one is kept here first, and
- * one that is newer and that this card has never had isn't gone over at all.
- * Saves with no slot (ChaOS's before 2.8.14-test, manual uploads) and other
- * slots are left as they are. Nothing is sent that hasn't changed.
- * One still as it came from a slot isn't sent: RomM has it, and dated by its
- * arrival an old one went over another Brick's newer (until 2.8.12-test).
- * True when the two sides agree; `sent` when something went. */
 /* The newest of the saves in ChaOS's slot, the later id on a tie (RomM's own
  * order: recency_key), or -1 with none */
 static int romm_slot_head(const romm_state *srv, int n)
@@ -22261,6 +22252,15 @@ static int romm_slot_head(const romm_state *srv, int n)
 	return h;
 }
 
+/* A save up to the server, in ChaOS's slot (ROMM_SLOT). The slot keeps
+ * versions, each named with the time it came, and its newest is the slot's
+ * save: the one other devices pair with. So that one is kept here first, and
+ * one that is newer and that this card has never had isn't gone over at all.
+ * Saves with no slot (ChaOS's before 2.8.14-test, manual uploads) and other
+ * slots are left as they are. Nothing is sent that hasn't changed.
+ * One still as it came from a slot isn't sent: RomM has it, and dated by its
+ * arrival an old one went over another Brick's newer (until 2.8.12-test).
+ * True when the two sides agree; `sent` when something went. */
 static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_agreed *ag,
                            const romm_agreed *got, bool *sent, bool *full)
 {
@@ -22333,6 +22333,16 @@ static bool romm_send_save(int rom_id, const char *stem, const char *path, romm_
 		}
 		free(again);
 		if (still) ok = romm_save_upload(&g_romm, rom_id, path, true, &now, &http, why, sizeof why);
+	}
+	/* RomM 4.9 answers content one of the slot's older versions holds with that
+	 * version, and doesn't make it the slot's: a save put back from
+	 * .romm-backup was then "sent" at every sync and never reached another
+	 * device (the review, 2026-12-11). 5.5 makes it the slot's. Older than
+	 * the slot's, it is sent again over it: the slot's was compared above. */
+	if (ok && h >= 0 && now.id != head_id && now.updated && now.updated <= head_at) {
+		fprintf(stderr, "romm: RomM gave an older version of the slot: sent again over the slot's\n");
+		ok = romm_save_upload(&g_romm, rom_id, path, true, &now, &http, why, sizeof why);
+		if (ok && now.updated && now.updated < head_at) ok = false;
 	}
 	if (ok) { *sent = true; romm_agree(ag, rom_id, name, &now, st.st_mtime); }
 out:
@@ -22978,9 +22988,11 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
 /* An address typed for RomM. Without http:// or https:// it is tried at
  * https:// first, where most servers out of the house are (and an http://
  * one sent there can't take a sign-in: the POST arrives a GET), then at
- * http://, as on a home network. The same server as the one kept is tried
- * as kept first, and stays so, signed in, if it answers or if nothing does;
- * a new one nothing answers is kept at http://, as before. */
+ * http://, as on a home network: RomM's own heartbeat, not followed
+ * elsewhere. The same server as the one kept is tried as kept first, and
+ * stays so if it answers or if nothing does; moved between http:// and
+ * https:// it stays signed in. A new one nothing answers is kept at
+ * http://, as before. */
 static void romm_server_typed(app *a, const char *typed)
 {
 	romm_conn s, p;
@@ -23004,11 +23016,12 @@ static void romm_server_typed(app *a, const char *typed)
 	}
 	romm_busy(a, "Looking for RomM");
 	{
-		const char *k = strstr(g_romm.url, "://");
-		bool same = k && !strcmp(k + 3, strstr(s.url, "://") + 3);
+		bool same = g_romm.url[0] && romm_same_server(g_romm.url, s.url);
 
-		/* the same server: as it is kept first, so a sign-in that works
-		 * stays, though the server answers both ways */
+		/* the same server: as it is kept first, so one that works stays as
+		 * it is, though it answers both ways. Kept at http:// and sent on
+		 * to https:// there (as the old edit box left an https server), it
+		 * moves to https://, still signed in. */
 		if (same && romm_answers(g_romm.url)) { }
 		else if (romm_answers(s.url)) romm_set_url(&g_romm, s.url);
 		else if (romm_answers(p.url)) romm_set_url(&g_romm, p.url);
