@@ -7084,6 +7084,8 @@ static void up_known(void)
  *
  * Returns the row count, so the input loop never needs to know which of the
  * two menus it is driving. */
+static bool stick_dpad_load(const char *tag);   /* below, with the in-game menu's */
+
 static int menu_build(app *a, screen_id screen, int sys,
                       menu_row *out, menu_bufs *b, const char **heading)
 {
@@ -7130,6 +7132,13 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.no_overlays = !u.fav && !u.muse && overlay_none_at_all(a, sys);
 			u.overlay_hint = u.fav || u.muse ? NULL : overlay_hint(a, sys);
 			u.shader_blocked = !u.fav && !u.muse && overlay_blocks_shader(a, sys);
+			/* ChaOS: PICO-8's Left Stick as D-Pad, on a device with sticks */
+			{
+				int raw[4];
+
+				u.sticks = plat_sticks(raw);
+			}
+			u.stick = stick_dpad_load(sc->tag) ? "On" : "Off";
 		}
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
@@ -13203,6 +13212,12 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 			if (d || key == IN_ACCEPT) os_cycle(a->sys.systems[a->sys_cursor].tag, d ? d : 1, false);
 			return MENU_STAY;
 		}
+		/* ChaOS: PICO-8's Left Stick as D-Pad (run.sh reads it at start) */
+		if (sel == SM_STICK) {
+			const char *tag = a->sys.systems[a->sys_cursor].tag;
+			if (d || key == IN_ACCEPT) stick_dpad_save(tag, !stick_dpad_load(tag));
+			return MENU_STAY;
+		}
 		if (sel == SM_REWIND) {
 			const char *tag = a->sys.systems[a->sys_cursor].tag;
 			if (d || key == IN_ACCEPT) rewind_save(tag, !rewind_load(tag));
@@ -19140,9 +19155,12 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 		/* ChaOS: the Brick Pro's sticks, as a port has them, the axes'
 		 * ranges set around Calibrate Sticks' middles until it ends: run.sh
 		 * makes the left stick PICO-8's d-pad. What broke: its pad had
-		 * buttons only, and PICO-8 ignored the stick (2026-12-12) */
+		 * buttons only, and PICO-8 ignored the stick (2026-12-12). Only
+		 * when the shelf's Left Stick as D-Pad is on, off to begin with as
+		 * every console's (the maintainer, 2026-12-12): off, PICO-8 gets no
+		 * stick and the axes are left as they are */
 		static char sk[160];
-		const char *map = plat_port_sticks(true);
+		const char *map = stick_dpad_load(s->tag) ? plat_port_sticks(true) : NULL;
 
 		if (se) envkv[k++] = se;
 		if (fe) envkv[k++] = fe;
@@ -28862,6 +28880,33 @@ static int list_under_check(app *a)
 		v->cursor = keep_cursor;
 	}
 	g_list_view = was_lv;
+	/* ChaOS: PICO-8's Left Stick as D-Pad, pressed by its id as the menu
+	 * presses it (it shows only on a device with sticks, which this isn't):
+	 * off to begin with, and it moves PICO-8's own setting and no other */
+	for (i = 0; i < a->sys.count; i++) {
+		const char *tag = a->sys.systems[i].tag;
+		bool was_nes, p8;
+
+		if (strcmp(a->sys.systems[i].core, PICO8_CORE)) continue;
+		was_nes = stick_dpad_load(a->sys.systems[0].tag);
+		a->screen = SCREEN_GAMES;
+		a->sys_cursor = i;
+		p8 = stick_dpad_load(tag);
+		printf("%s PICO-8's Left Stick as D-Pad: off to begin with\n", !p8 ? "ok  " : "FAIL");
+		if (p8) bad++;
+		for (f = 0; f < 2; f++) {
+			bool want = f == 0;
+
+			g_menu_id = SM_STICK;
+			sysmenu_key(a, NULL, IN_ACCEPT, 0);
+			g_menu_id = -1;
+			p8 = stick_dpad_load(tag) == want && stick_dpad_load(a->sys.systems[0].tag) == was_nes &&
+			     !rewind_load(tag);
+			printf("%s PICO-8's Left Stick as D-Pad pressed: %s, nothing else moved\n",
+			       p8 ? "ok  " : "FAIL", want ? "on" : "off");
+			if (!p8) bad++;
+		}
+	}
 	return bad ? 1 : 0;
 }
 

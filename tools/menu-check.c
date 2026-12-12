@@ -643,7 +643,7 @@ static void system_menu(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 
 	printf("system menu:\n");
-	ck(n == SM_ROWS - 1, "every row is filled (Controls Layout is Ports')");
+	ck(n == SM_ROWS - 2, "every row is filled (Controls Layout is Ports', Left Stick as D-Pad PICO-8's)");
 	ck(!strcmp(heading, "Game Boy"), "heading is the system, not TortOS");
 	ck(!strcmp(val(&rows[SM_GAMES]), "412"), "the count is the real one");
 	ck(!strcmp(val(&rows[SM_CORE]), "gambatte"), "the core is the real one");
@@ -867,7 +867,7 @@ static void cursor_reaches(void)
 	ck(reaches(rows, got, k, "Display Mode") && !strcmp(val(&rows[SM_DISPLAY]), "Integer"),
 	   "Display Mode, Integer when nothing says otherwise");
 	ck(!reaches(rows, got, k, "Shader"), "no Shader: nothing is made for the NES yet");
-	ck(n == SM_ROWS - 3 && !strcmp(rows[SM_SHADER].label, "Overlay"),
+	ck(n == SM_ROWS - 4 && !strcmp(rows[SM_SHADER].label, "Overlay"),
 	   "and Overlay moves up into its place");
 	ck(!reaches(rows, got, k, "Crop Overscan"), "no Crop Overscan where nothing can crop");
 	/* Live since sorting stopped being alphabetical-only. It was a
@@ -907,7 +907,30 @@ static void cursor_reaches(void)
 	   reaches(rows, got, k, "Overlay") && !reaches(rows, got, k, "Display Mode") &&
 	   !reaches(rows, got, k, "Performance"),
 	   "PICO-8: Games, Core, Sort By, Overlay and Rescan Folder, and nothing else about the picture");
+	/* ChaOS: on the Brick Pro, PICO-8's Left Stick as D-Pad, a switch, off
+	 * to begin with, last; on a Brick, none (2026-12-12) */
+	ck(!reaches(rows, got, k, "Left Stick as D-Pad"), "PICO-8 on a Brick: no Left Stick as D-Pad");
+	{
+	int i, at;
+
+	u.sticks = true;
+	n = sys_menu_build(&u, rows, &b, &heading);
+	k = reachable(rows, n, got, MENU_MAX_ROWS);
+	for (i = 0, at = -1; i < n; i++) if (rows[i].id == MENU_ID(SM_STICK)) at = i;
+	ck(n == 6 && k == 4 && at >= 0 && reaches(rows, got, k, "Left Stick as D-Pad") && rows[at].toggle &&
+	   !strcmp(val(&rows[at]), "Off") && at == n - 1 && rows[at - 1].id == MENU_ID(SM_RESCAN),
+	   "PICO-8 on a Brick Pro: Left Stick as D-Pad, a switch, Off to begin with, after Rescan Folder");
+	u.stick = "On";
+	n = sys_menu_build(&u, rows, &b, &heading);
+	for (i = 0, at = -1; i < n; i++) if (rows[i].id == MENU_ID(SM_STICK)) at = i;
+	ck(at >= 0 && !strcmp(val(&rows[at]), "On"), "PICO-8's Left Stick as D-Pad says when it is on");
+	u.stick = NULL;
 	u.native = false; u.sys_name = "NES"; u.sys_core = "nestopia";
+	n = sys_menu_build(&u, rows, &b, &heading);
+	for (i = 0, at = -1; i < n; i++) if (rows[i].id == MENU_ID(SM_STICK)) at = i;
+	ck(at < 0, "a console's shelf menu has no Left Stick as D-Pad (its game's menu has)");
+	u.sticks = false;
+	}
 
 	/* ChaOS: Ports. Its Controls said MENU+SELECT saved and F2 fast
 	 * forwarded, the console page, which no port does (2.7.9-test5): the
@@ -1046,7 +1069,7 @@ static void radio_less(void)
 	u.overscan = "Off";
 	k = sys_menu_system_rows(&u, sm);
 	for (i = 0, ok = true; i < k; i++) if (sm[i] != (sm_row)i) ok = false;
-	ck(k == SM_ROWS - 1 && ok, "every system row, in the enum's order (Controls Layout is Ports')");
+	ck(k == SM_ROWS - 2 && ok, "every system row, in the enum's order (Controls Layout is Ports', Left Stick as D-Pad PICO-8's)");
 
 	/* ChaOS: Get PortMaster until it is installed, then not */
 	{
@@ -1117,7 +1140,7 @@ static void radio_less(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	k = sys_menu_system_rows(&u, sm);
 	printf("system menu, no radio at all:\n");
-	ck(n == k && n == SM_ROWS - 2, "Box Art goes and nothing else (and Controls Layout, Ports')");
+	ck(n == k && n == SM_ROWS - 3, "Box Art goes and nothing else (and Controls Layout, Ports', and Left Stick as D-Pad, PICO-8's)");
 	ck(!has_label(rows, n, "Box Art"), "no Box Art");
 	ck(sm[n - 1] == SM_RESCAN && !strcmp(rows[n - 1].label, "Rescan Folder"),
 	   "Rescan Folder moves up into its place");

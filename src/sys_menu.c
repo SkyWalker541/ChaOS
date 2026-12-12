@@ -89,6 +89,7 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 		if (!u->shader && r == SM_SHADER) continue;
 		if (!u->overscan && r == SM_OVERSCAN) continue;
 		/* ChaOS: Overlay stays: one is drawn over PICO-8 too (res/pico8) */
+		if (r == SM_STICK && !(u->native && u->sticks)) continue;
 		if (u->native && (r == SM_DISPLAY || r == SM_BUTTONS ||
 		                  r == SM_REWIND || r == SM_PERF || r == SM_BOXART))
 			continue;
@@ -209,6 +210,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * is the one you came here to refresh, so the name still describes
 		 * what you asked for. */
 		full[SM_RESCAN]  = (menu_row){ "Rescan Folder", NULL,        true  };
+		full[SM_STICK]   = (menu_row){ "Left Stick as D-Pad", u->stick ? u->stick : "Off", true };
+		full[SM_STICK].toggle = true;
+		full[SM_STICK].hint = "The left stick moves PICO-8's d-pad too";
 		/* ChaOS: what each row does, under the menu (menu_draw) */
 		full[SM_SORT].hint    = "The order of the games on this shelf";
 		full[SM_DISPLAY].hint = "How the picture fills the screen";
