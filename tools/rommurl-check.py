@@ -141,6 +141,15 @@ def main():
     ck(now == 'http://127.0.0.1:%d' % nas, 'another site in https, RomM in http: http: %r' % now)
     now, signed, _ = typed('127.0.0.1:%d' % nas, kept='http://127.0.0.1:%d' % nas, token='rmm_x')
     ck(now == 'http://127.0.0.1:%d' % nas and signed, 'and kept so, signed in: %r' % now)
+    # never down from https: typed http:// by hand, signed out (its token
+    # would go in the clear); kept at https where https fails a moment and
+    # http answers, retyped bare: kept at https, signed in (the review)
+    now, signed, _ = typed('http://127.0.0.1:%d' % both, kept='https://127.0.0.1:%d' % both, token='rmm_x')
+    ck(now == 'http://127.0.0.1:%d' % both and not signed, 'https to http by hand: signed out: %r %r' % (now, signed))
+    down = serve(None, 'romm')
+    now, signed, out = typed('127.0.0.1:%d' % down, kept='https://127.0.0.1:%d' % down, token='rmm_x')
+    ck(now == 'https://127.0.0.1:%d' % down and signed and 'unanswered' in out,
+       'kept at https, only http answering: kept, signed in: %r %r' % (now, signed))
     # the host's case is the same server
     now, signed, _ = typed('LOCALHOST:%d' % tls, kept='https://localhost:%d' % tls, token='rmm_x')
     ck(signed, 'the host in capitals is the same server, signed in: %r %r' % (now, signed))

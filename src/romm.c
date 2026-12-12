@@ -145,8 +145,10 @@ bool romm_set_url(romm_conn *c, const char *typed)
 		while (l > 0 && u[l - 1] == '/') u[--l] = '\0';
 	}
 	if (strchr(u, ' ') || strlen(u) < 10) return false;
-	if (!romm_same_server(c->url, u)) {
-		/* another server: none of this one's sign-in is any good there */
+	/* another server: none of this one's sign-in is any good there. Nor
+	 * the same one from https:// down to http://, where its token would go
+	 * unencrypted (the review, 2026-12-11); up to https:// it stays. */
+	if (!romm_same_server(c->url, u) || (!strncasecmp(c->url, "https://", 8) && !strncasecmp(u, "http://", 7))) {
 		c->token[0] = c->device_id[0] = c->user[0] = '\0';
 	}
 	snprintf(c->url, sizeof c->url, "%s", u);

@@ -22990,9 +22990,9 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
  * one sent there can't take a sign-in: the POST arrives a GET), then at
  * http://, as on a home network: RomM's own heartbeat, not followed
  * elsewhere. The same server as the one kept is tried as kept first, and
- * stays so if it answers or if nothing does; moved between http:// and
- * https:// it stays signed in. A new one nothing answers is kept at
- * http://, as before. */
+ * stays so if it answers or if nothing does; moved up to https:// it stays
+ * signed in, and it is never moved down from https:// on its own. A new one
+ * nothing answers is kept at http://, as before. */
 static void romm_server_typed(app *a, const char *typed)
 {
 	romm_conn s, p;
@@ -23022,9 +23022,13 @@ static void romm_server_typed(app *a, const char *typed)
 		 * it is, though it answers both ways. Kept at http:// and sent on
 		 * to https:// there (as the old edit box left an https server), it
 		 * moves to https://, still signed in. */
+		bool kept_tls = same && !strncasecmp(g_romm.url, "https://", 8);
+
 		if (same && romm_answers(g_romm.url)) { }
 		else if (romm_answers(s.url)) romm_set_url(&g_romm, s.url);
-		else if (romm_answers(p.url)) romm_set_url(&g_romm, p.url);
+		/* never down from https:// on its own: https failing a moment is no
+		 * reason to send the token in the clear */
+		else if (!kept_tls && romm_answers(p.url)) romm_set_url(&g_romm, p.url);
 		else {
 			why = "RomM didn't answer there.\nCheck the address and Wi-Fi";
 			/* the same server, kept as it was: its sign-in too */

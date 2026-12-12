@@ -93,7 +93,8 @@ bool romm_set_url(romm_conn *c, const char *typed);
 bool romm_set_api_mode(const romm_conn *c);
 /* Whether `url` (as romm_set_url leaves it) has a RomM answering there: its
  * heartbeat, in a few seconds, not sent on elsewhere. romm_set_url keeps the
- * sign-in when only http:// or https:// changes, or the host's case. */
+ * sign-in when only the host's case changes, or http:// becomes https://;
+ * never from https:// down to http://. */
 bool romm_answers(const char *url);
 /* Whether two addresses are one server: the same but for http:// or
  * https://, and the letters' case in the host */
