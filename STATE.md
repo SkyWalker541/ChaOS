@@ -75,8 +75,34 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    a refused device PUT retried each sync. Brick-only: the list in its
    report (squelch, menu, headset stalls, SIGSTOP on a headset, the four
    kinds of port with sound since run.sh and sound.sh changed).
-   **Next: the 2.8.14-test release commit**, and chaos-diatom main to
-   6dff707, at the maintainer's word.
+   **The plan changed** (the maintainer, 2026-12-12 03:00): "I would like
+   this release with all it's fixes and changes, and it's brick pro support
+   to be the public release. Then to keep our rule of pre-release always
+   being ahead, I would like to add an additional theme on top of the
+   public release, again, with all of this work, as the new pre-release."
+   And the website updated to show all this work, with the Brick Pro
+   fully supported in Public: "a big step for public release, and can get
+   a bit of love on the website." To be done in a new chat. So:
+   1. **Public**: this batch with everything on testing (Brick Pro, Pro
+      Detect, its plastron), on main. Suggested 2.8.11 (main is 2.8.10;
+      2.8.13-test is a draft never published, so it is superseded, to be
+      discarded at his word). Brick Pro work leaves "testing only": the
+      CLAUDE.md wording in all three repos ("Brick Pro work lives on
+      testing only", "Pro Detect is in every Pre-Release") changes with
+      it, and check-pro-detect's rule for Public. main and testing keep
+      separate histories (cherry-picks, never merges): this moves most of
+      testing to main, so plan it as a set of cherry-picks, or ask him.
+   2. **Pre-Release**: the same plus a new theme. Suggested 2.8.14-test:
+      a Pre-Release counts as its X.Y.Z less one, and must be ahead of
+      Public and never tie it (2.8.6-test tied 2.8.5 and was refused).
+   3. **Website** (web/index.html, the guide, README): this work, and the
+      Brick Pro fully supported, with some love.
+   4. Before either is drafted: the Ports rule on a Brick, one port of each
+      kind with sound on the final build (Dome Romantik, Godot, not yet
+      tried on the latest), plus the Brick-only items of the batch review.
+   **Asked, not yet answered**: the numbers; which theme (its look and
+   name); whether 2.8.13-test's draft is discarded; anything for the
+   website he wants said or shown.
    b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
       `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
       [517, 1] now; Diatom make check passes). In 0.9.29.
