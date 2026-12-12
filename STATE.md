@@ -17,7 +17,13 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-12 04:45): both drafted again, for the maintainer to publish.**
+**Staged for the next Pre-Release** (on `wip/bugs-2.8.14`, after 2.8.14-test
+was published at 04:39): the website's download counts (d9a4db5, already on
+main and the site) and Physical Media without the name under the systems
+(9dcced0, the maintainer's idea, 05:24; sample sent, not yet seen on a
+Brick).
+
+**Now (2026-12-12 04:45): both drafted again, both published by him, 04:37 and 04:39.**
 The first drafts (main 7a3ba48, testing 0940f19) had a later commit's
 message as their notes; he deleted them, and they were drafted again from
 main c4a3e1d and testing 9d798ba, each ending in its release commit.
