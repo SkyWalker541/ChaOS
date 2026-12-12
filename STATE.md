@@ -105,8 +105,10 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    - The theme: **"Physical Media"** (his name, 03:14: "it will be
      cartridges and discs from the systems"), working "just like Fancy
      Pants, but have different icons for systems": each system's icon its
-     cartridge or disc. Icons drawn as ChaOS's own, never a real product's
-     artwork, logo or label (the copyright rule in CLAUDE.md's spirit).
+     cartridge or disc. The icons are the maintainer's own art (03:16:
+     "I have recreated the media myself, to match original physical media
+     ... they are mine, and will ship with chaos regardless"): use his
+     files as he gives them; nothing to draw. Ask him where they are.
    - Drafts: "delete any unpublished drafts to clean github, once a
      release has passed a draft" (a standing rule). This session can't:
      GitHub answers 403 "Creating, editing, or deleting releases is not
