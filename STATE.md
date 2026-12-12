@@ -17,8 +17,18 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-12): Public 2.8.11 and 2.8.14-test are assembled, on work
-branches, waiting for the maintainer.** Nothing is on `main` or `testing`.
+**Now (2026-12-12 04:15): both drafted, for the maintainer to publish.**
+On his word ("I am ready to release both", 04:01): `main` fast-forwarded to
+7a3ba48 and `testing` to 0940f19. release.yml built both drafts, 7 files
+each, base 2.3.0+p4: v2.8.11 (Public) and v2.8.14-test. The website holds
+until 2.8.11 is published (pages.yml's hold job). He publishes on GitHub:
+2.8.11 first, then 2.8.14-test, and deletes the old drafts (v2.8.13-test,
+v2.8.8-test, v2.8.6-test, v2.8.4-test, v2.8.3-test, v2.8.2-test1,
+v2.8.1-test2, v2.8.1-test1). The follow plugin stays the tried build (no
+answer to the question; the safe choice). Not yet moved, waiting for his
+word: chaos-diatom `main` to `wip/pause-audio` (0.9.29, the build shipped),
+chaos-installer's CLAUDE.md wording (`wip/brick-pro-public`).
+The assembly, for the record:
 - `wip/public-2.8.11` (from main ea99a4e): the whole 2.8.14 tree as
   Public's (2f8e623; main's pages.yml and release-published.yml kept, no
   STATE.md), the Brick Pro rules for Public (15e5241: a Pro takes a Public
