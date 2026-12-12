@@ -360,6 +360,13 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **PICO-8 ignores the Brick Pro's stick** (the maintainer, 2026-12-12
+  05:30): the left stick doesn't move PICO-8's d-pad, where Diatom's games
+  have Left Stick as D-Pad. Not looked into yet; the maintainer asked for it
+  in a new chat. To check there: how PICO-8 reads the pad (res/pico8/run.sh,
+  its gptk or SDL mapping), and whether the stick should follow the PICO-8
+  shelf's own Left Stick as D-Pad setting or always be on. Held changes for
+  the next Pre-Release are on `wip/bugs-2.8.14` (above).
 - **A headset on at boot connects without sound** (the maintainer,
   2026-12-11, AeroFit 2): it connected itself 9.9 s in, while Bluetooth was
   still starting, with its link and controls but no A2DP stream, ever.
