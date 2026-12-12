@@ -17,31 +17,25 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-12 06:10): Public 2.8.12 and 2.8.15-test, assembled, not
-drafted.** The maintainer's plan (06:00): the new Recently Played clock,
-the PICO-8 MENU fix and PICO-8's stick in a new Public release; the new
-Pre-Release all of that plus Physical Media without the systems' names.
-- `wip/public-2.8.12` (from main 373edd1): 494edd8 (the three changes,
-  Physical Media left out, launcher rebuilt), the switch, then "ChaOS
-  2.8.12" (last).
-- `wip/bugs-2.8.14`: 2935977 (MENU and stick), fc6caba (the clock, in
-  Fancy Pants and Physical Media), 558416d (site and README), 8658d4c
-  (PICO-8's Left Stick as D-Pad, off to begin with: his word, 06:13), this
-  STATE, then "ChaOS 2.8.15-test" (last; an earlier one, 187aa41, was
-  before the switch). 2.8.15-test counts as 2.8.14, ahead of
-  2.8.12 (CLAUDE.md, Versions).
-- **Not done: the separate review** (CLAUDE.md step 5: menu_draw is shared
-  code). The reviewer stopped at the account's weekly usage limit (resets
-  2026-12-16); its work is saved and can be resumed. The maintainer's to
-  say: draft after it, or before on his tests.
-- **He asked for the drafts at once (06:13), to release both ASAP.** Not
-  yet seen on a Brick: on the Pro, PICO-8's Left Stick as D-Pad off and on
-  (a cart and Splore), the PICO-8 shelf's MENU in List view; the new clock
-  on screen. On his word: main fast-forwarded to wip/public-2.8.12,
-  testing to wip/bugs-2.8.14 (both fast-forwards), which drafts both; he
-  publishes 2.8.12 first.
+**Now (2026-12-12 06:50): Public 2.8.12 and 2.8.15-test drafted**, on
+his word (06:30: "when github is done with its checks, as long as it
+succeeds"). main dd1b604 and testing 1cedae4, both fast-forwards from the
+work branches after GitHub's checks passed and brick-build.yml found both
+launchers their source's, byte for byte. release.yml built both, 7 files
+each, the notes their release commits'. He publishes on GitHub: 2.8.12
+first, then 2.8.15-test; the website deploys with 2.8.12.
+In them: the shelf MENU's highlight over List view (every shelf), PICO-8's
+Left Stick as D-Pad on the Brick Pro (a switch on the PICO-8 shelf's MENU,
+off to begin with), the maintainer's new Recently Played clock (Fancy
+Pants, and Physical Media in 2.8.15-test), and in 2.8.15-test Physical
+Media without the systems' names.
+- **Not done: the separate review** (CLAUDE.md step 5, menu_draw is
+  shared code): the reviewer stopped at the account's weekly usage limit
+  (resets 2026-12-16). He chose to draft without it.
+- **Not yet seen on a Brick:** PICO-8's Left Stick as D-Pad off and on (a
+  cart and Splore), the PICO-8 shelf's MENU in List view, the new clock.
 
-**Staged for the next Pre-Release** (now in 2.8.15-test, above) (on `wip/bugs-2.8.14`, after 2.8.14-test
+**Was staged for the next Pre-Release** (in 2.8.15-test now) (on `wip/bugs-2.8.14`, after 2.8.14-test
 was published at 04:39): the website's download counts (d9a4db5, already on
 main and the site) and Physical Media without the name under the systems
 (9dcced0, the maintainer's idea, 05:24; sample sent, not yet seen on a
