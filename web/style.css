@@ -165,6 +165,45 @@ section { padding: 0 16px; }
 @media (max-width: 860px) { .glance { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 520px) { .glance { grid-template-columns: 1fr; } }
 
+/* ---- the Brick Pro: its banner under the hero, and its band ---------- */
+.pro-banner {
+  position: relative; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  margin: 0 max(16px, calc((100vw - var(--max)) / 2)) 40px;
+  padding: 18px 24px 15px; border-radius: var(--radius);
+  color: var(--text); font-size: 17px;
+  background:
+    linear-gradient(100deg, rgba(57,197,214,0.16), rgba(255,122,47,0.14) 60%, rgba(255,122,47,0.05)),
+    var(--panel);
+  border: 1px solid rgba(57, 197, 214, 0.45);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.pro-banner:hover { text-decoration: none; border-color: var(--orange); transform: translateY(-1px); }
+.pro-banner-text { flex: 1 1 28em; }
+.pro-badge {
+  flex: none; font: 700 13px/1 "Josefin Sans", system-ui, sans-serif; letter-spacing: 0.12em;
+  color: #0d2226; background: var(--cyan); padding: 8px 10px 5px; border-radius: 6px;
+  box-shadow: 5px -5px 0 -1px var(--orange);
+}
+.pro-banner-go { flex: none; color: var(--orange); font-weight: 600; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .pro-banner { transition: none; } .pro-banner:hover { transform: none; } }
+
+.band.pro {
+  border-block: 1px solid var(--line);
+  background:
+    radial-gradient(ellipse 60% 70% at 85% 40%, rgba(57, 197, 214, 0.10), transparent 70%),
+    radial-gradient(ellipse 50% 60% at 10% 90%, rgba(255, 122, 47, 0.08), transparent 70%),
+    var(--ground-2);
+}
+.band.pro > h2::after { background: var(--cyan); box-shadow: 10px -8px 0 var(--orange), 4px -18px 0 var(--cyan), 16px 4px 0 var(--orange); }
+.band.pro .feature { padding-top: 8px; align-items: start; }
+.pro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.pro-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 18px 6px; }
+.pro-card h4 { font-size: 18px; margin-bottom: 6px; }
+.pro-card:nth-child(4n+1) h4, .pro-card:nth-child(4n+4) h4 { color: var(--cyan); }
+.pro-card:nth-child(4n+2) h4, .pro-card:nth-child(4n+3) h4 { color: var(--orange); }
+.pro-card p { font-size: 15.5px; margin: 0 0 12px; }
+@media (max-width: 520px) { .pro-grid { grid-template-columns: 1fr; } }
+
 /* ---- the device ---------------------------------------------------- */
 .device { margin: 0; }
 .bezel {

@@ -1,6 +1,6 @@
 # ChaOS guide
 
-> Adapted from [TortOS](https://github.com/ericreinsmidt/TortOS)'s guide by Eric Reinsmidt (GPL-3.0-or-later), with ChaOS's changes. Parts about the GKD Pixel 2 are TortOS's: ChaOS runs on the TrimUI Brick only. The [website](https://skywalker541.github.io/ChaOS/) has the short version.
+> Adapted from [TortOS](https://github.com/ericreinsmidt/TortOS)'s guide by Eric Reinsmidt (GPL-3.0-or-later), with ChaOS's changes. Parts about the GKD Pixel 2 are TortOS's: ChaOS runs on the TrimUI Brick, Brick Hammer and Brick Pro. The [website](https://skywalker541.github.io/ChaOS/) has the short version.
 
 The [README](../README.md) keeps each topic short. This is the long version:
 every control, menu row and setting, and the reasons behind them.
@@ -64,6 +64,26 @@ card takes all of it with it, and nothing is left behind anywhere else, so a
 card is the thing to wipe before it goes to anyone else.
 
 ## Controls and menus
+
+### The Brick Pro (ChaOS)
+
+ChaOS runs on the Brick Pro as on the Brick, from 2.8.11 in Public Release.
+It tells the two apart each time it starts, so one card works in either,
+with the same games, saves and settings. Everything below applies to both;
+the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
+
+- **The left stick** moves through every menu and shelf as the d-pad does.
+- **Left Stick as D-Pad** (the game menu, for each console): pushing the
+  left stick presses the d-pad in the game too. Off to start, as each
+  console had it.
+- **ANALOG Button** (a PlayStation game's menu): the DualShock's ANALOG
+  button, below.
+- **Calibrate Sticks** (MENU > System Settings, on the Pro only): each
+  stick's middle, its ends, and which way is up. The sticks work the right
+  way round without it; calibrating fine-tunes them.
+- **Button Test** and **Screen Test** (System Settings, on every Brick):
+  every button, and on the Pro both sticks and L3 and R3, shown as they're
+  pressed and written to the log; and the panel, pattern by pattern.
 
 | | |
 |---|---|
@@ -744,7 +764,10 @@ the shelf on its own.
   hashes it. A `.pbp` plays, but has none.
 - **The buttons** are the pad's: Cross, Circle, Square, Triangle, L1, R1, L2,
   R2. The Brick has no analog sticks, so the few games that need them (Ape
-  Escape) don't play well.
+  Escape) don't play well there. On a **Brick Pro** both sticks are the
+  DualShock's, and the game menu's **ANALOG Button** presses the pad's
+  ANALOG button, turning the game's sticks on or off as on the pad (some
+  games ask for it).
 - **Settings** made for the Brick: frameskip only while fast-forwarding,
   drawing on a second core, no second memory card in `Bios/`, and none of the
   core's own messages over the game.

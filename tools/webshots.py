@@ -85,6 +85,9 @@ SHOTS = {
     "multidisc-ask":     (PN, ["--dsask", "3"]),
     "multidisc":         (PN, ["--ds", "1"]),
     "power":             (PN, ["--port-power", "0"]),
+    # the Brick Pro's own screens
+    "pro-sticks":        (PN, ["--sticks", "1"]),
+    "pro-btntest":       (PN, ["--btntest", "14"]),
     # a console's menu and the in-game menu
     "sysmenu":           (PN, ["--sys", MS, "--screen", "games", "--menu", "0"]),
     "performance":       (PN, ["--sys", MS, "--screen", "games", "--menu", "9"]),
