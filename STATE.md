@@ -31,10 +31,20 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       started over", then OpenAL's "Invalid state detected: No such
       device", and no sound for the rest of the port. The helper can only
       restart the stream it was given, and a headset's stream can't
-      restart once the headset has gone. Proposed fix: ports get a ChaOS
-      ALSA device (an ALSA plugin) that plays to the headset while it is
-      there, moves to the speaker when it drops, and moves back when it
-      returns.
+      restart once the headset has gone. **Fixed, tried once on the
+      Pro** (6dcf438, then the separate review's findings in 4ce4eea; not
+      released). Ports' default device is ChaOS's ALSA plugin,
+      tools/alsafollow/chaos-follow.c. It plays to the headset, moves to the
+      mixer when the headset drops, and back when the reconnect loop names
+      it again (where Audio Output is Auto with no cable). A headset is
+      opened at its own format and rate (a third line in
+      /tmp/tortos_btsink). The volume follows. check-portfollow covers it.
+      The maintainer, 2026-12-11, on 6dcf438: Doukutsu-rs had less lag
+      after a drop and a reconnect, and "everything else worked". Moving
+      on a drop and on a reconnect was "quite slow". The plugin's lines now
+      carry times, to see whether the Bluetooth stack or the loop's
+      20-second pass is the slow part. On his card: 4ce4eea's launcher,
+      plugin, run.sh, sound.sh and launch.sh, to test again.
    b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
       `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
       [517, 1] now; Diatom make check passes). In 0.9.29.
@@ -209,6 +219,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **A headset's PCM name, which holds its address, is in the launcher's log**
+  (found by the headset review, 2026-12-11, older): bt_volume_follow logs
+  "audio: bt_<address> volume ...". The log pack masks it, but the log on
+  the card holds it; CLAUDE.md says new lines must not. Not fixed.
 - **Achievements always "none"** (a user, 2026-12-11, signed in, games that
   have them): waiting for their logs and version. Not looked at yet.
 - **A shader that reads on but isn't drawn** (the maintainer, 2026-12-10):
