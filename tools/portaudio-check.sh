@@ -197,6 +197,41 @@ r=$(params "$B/cli")
 [ "$r" = "S16_LE 2 48000" ] || fail "an answer that isn't a format, channels or rate was used: $r"
 echo "ok: the headset is opened at its own format and rate, whatever the port asks, else 48 kHz stereo"
 
+# 3. The follow plugin (tools/alsafollow/chaos-follow.c, ChaOS 2.8.14-test):
+# given, the port's default is it, with or without a headset, the headset's
+# name and Audio Output's word (CHAOS_PORT_FOLLOW) in its configuration, and
+# the log says so; not there, or a system with no mixer to fall back on, as
+# before. make check-portfollow plays it.
+touch "$B/follow.so"
+follow() {     # SINK ASOUNDRC PLUGIN [ENV] -> "said:got", $B/chaos-ports-follow.conf
+	rm -f "$B/chaos-ports-alsa.conf" "$B/chaos-ports-follow.conf" "$B/chaos-ports-headset.conf"
+	out=$(env $4 CHAOS_ASOUND_CONF="${ASOUND:-$F/etc/asound.conf}" PATH="$B/bb:$B/a2dp:$PATH" ALSA_CONFIG_PATH="$B/alsa.conf:$2" $SH -c \
+		'. "$0" && chaos_port_sound "$1" "$2" "$3" "$4" "$5" && echo "PATH=$ALSA_CONFIG_PATH"' \
+		"$ROOT/res/ports/sound.sh" "$1" "$2" "$B/alsa-brick.conf" "$B" "$3") || fail "sound.sh failed: $out"
+	echo "$out" | sed -n 's/^ChaOS: sound through //p'
+}
+r=$(follow "" "$B/asoundrc" "$B/follow.so" CHAOS_PORT_FOLLOW=1)
+[ "$r" = "the shared mixer, to a headset that connects" ] || fail "the plugin, no headset: $r"
+grep -q 'headset ""' "$B/chaos-ports-follow.conf" && grep -q 'follow 1' "$B/chaos-ports-follow.conf" &&
+	grep -q "lib \"$B/follow.so\"" "$B/chaos-ports-follow.conf" && grep -q 'pcm "chaos_follow"' "$B/chaos-ports-follow.conf" ||
+	fail "the plugin's configuration, no headset: $(cat "$B/chaos-ports-follow.conf")"
+grep -q "chaos-ports-follow.conf" "$B/chaos-ports-alsa.conf" || fail "the plugin's configuration isn't loaded"
+r=$(follow "" "$B/asoundrc" "$B/follow.so")
+[ "$r" = "the shared mixer" ] && grep -q 'follow 0' "$B/chaos-ports-follow.conf" ||
+	fail "Audio Output not saying follow, and the plugin would: $r"
+r=$(follow "bt_$mac" "$B/asoundrc-headset" "$B/follow.so" CHAOS_PORT_FOLLOW=1)
+[ "$r" = "the Bluetooth headset, to the mixer if it drops" ] && grep -q "headset \"bt_$mac\"" "$B/chaos-ports-follow.conf" ||
+	fail "the plugin, on a headset: $r"
+r=$(follow "bt_$mac" "$B/asoundrc" "$B/follow.so" CHAOS_PORT_FOLLOW=1)
+[ "$r" = "the shared mixer, to a headset that connects" ] && grep -q 'headset ""' "$B/chaos-ports-follow.conf" ||
+	fail "a headset not in .asoundrc was named to the plugin: $r"
+r=$(follow "bt_$mac" "$B/asoundrc-headset" "$B/none.so")
+[ "$r" = "the Bluetooth headset" ] && [ ! -f "$B/chaos-ports-follow.conf" ] || fail "no plugin there: not as before: $r"
+printf 'pcm.!default { type hw; card 0 }\n' > "$B/asound-nomixer.conf"
+r=$(ASOUND="$B/asound-nomixer.conf" follow "bt_$mac" "$B/asoundrc-headset" "$B/follow.so")
+[ "$r" = "the Bluetooth headset" ] && [ ! -f "$B/chaos-ports-follow.conf" ] || fail "a system with no mixer: not as before: $r"
+echo "ok: with the follow plugin, a port's default is it, headset or not; without it, as before"
+
 # a sink whose PCM the launcher's .asoundrc doesn't have (unpaired since), and
 # one that isn't a PCM's name at all: the mixer, not a device that can't open
 r=$(port_sound "bt_$mac" "$B/asoundrc")

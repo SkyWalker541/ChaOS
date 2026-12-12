@@ -31,6 +31,16 @@ static void nap(int ms)
 	nanosleep(&t, NULL);
 }
 
+/* PA_PLAY_MS: how long each way plays, for make check-portfollow's headset
+ * that goes and comes back while it does; else as short as each needs */
+static int play_ms(int dflt)
+{
+	const char *v = getenv("PA_PLAY_MS");
+	int ms = v ? atoi(v) : 0;
+
+	return ms > 0 ? ms : dflt;
+}
+
 static void *sym(void *h, const char *n)
 {
 	void *f = h ? dlsym(h, n) : NULL;
@@ -79,8 +89,9 @@ static int openal(void)
 	buf_data(buf, 0x1101 /* AL_FORMAT_MONO16 */, pcm, (int)sizeof pcm, 44100);
 	gen_src(1, &src);
 	src_i(src, 0x1009 /* AL_BUFFER */, (int)buf);
+	if (getenv("PA_PLAY_MS")) src_i(src, 0x1007 /* AL_LOOPING */, 1);
 	play(src);
-	nap(500);
+	nap(play_ms(500));
 	get_ci(dev, 0x313 /* ALC_CONNECTED */, 1, &connected);
 	get_si(src, 0x1025 /* AL_SAMPLE_OFFSET */, &offset);
 	get_si(src, 0x1010 /* AL_SOURCE_STATE */, &state);
@@ -153,9 +164,9 @@ static int sdl(void)
 	}
 	pause(id, 0);
 	/* still asking for sound in the second quarter second */
-	nap(250);
+	nap(play_ms(500) / 2);
 	first = asked;
-	nap(250);
+	nap(play_ms(500) / 2);
 	/* a stream that failed is given up (SDL_AUDIO_STOPPED), though SDL goes
 	 * on asking the port for sound so it doesn't hang */
 	status = get_status(id);
@@ -193,7 +204,7 @@ static int alsa(void)
 		fprintf(stderr, "portaudio-check: ALSA opened no device\n");
 		return 1;
 	}
-	for (i = 0; i < 100 && (r = writei(p, pcm, 441)) > 0; i++) written += (int)r;
+	for (i = 0; i < play_ms(1000) / 10 && (r = writei(p, pcm, 441)) > 0; i++) written += (int)r;
 	if (r < 0) {
 		fprintf(stderr, "portaudio-check: ALSA stopped after %d frames (%ld)\n", written, r);
 		return 1;

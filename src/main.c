@@ -18750,9 +18750,27 @@ static bt_state bt_status_now(void)
  * runs: the codec's level doesn't reach a headset, so each press is sent on
  * to it, as for Muse and games (bt_volume_follow) */
 static char g_port_sink[64];
+static bool g_port_follow;     /* it may move to a headset that connects (port_follow_env) */
 
+/* ChaOS 2.8.14-test: the sound moves to a headset that connects while the
+ * port runs (the follow plugin), so the keys follow it: at a press, the
+ * headset the reconnect loop names (/tmp/tortos_btsink), started at the
+ * Brick's level the first time. Only at a press: nothing runs meanwhile. */
 static void port_bt_volume(void)
 {
+	if (g_port_follow) {
+		char name[64] = "";
+		FILE *f = fopen("/tmp/tortos_btsink", "r");
+
+		if (f) { if (!fgets(name, sizeof name, f)) name[0] = '\0'; fclose(f); }
+		name[strcspn(name, "\n")] = '\0';
+		if (!strncmp(name, "bt_", 3) && strspn(name + 3, "0123456789ABCDEFabcdef_") == strlen(name + 3) &&
+		    strcmp(name, g_port_sink)) {
+			snprintf(g_port_sink, sizeof g_port_sink, "%s", name);
+			bt_volume_follow(g_port_sink, true);
+			return;
+		}
+	}
 	if (g_port_sink[0]) bt_volume_follow(g_port_sink, false);
 }
 
@@ -18776,12 +18794,25 @@ static const char *port_sink_env(void)
 	return NULL;
 }
 
+/* ChaOS 2.8.14-test: whether a port or PICO-8 on the mixer may move to a
+ * headset that connects while it runs (run.sh's sound.sh, the follow plugin):
+ * Audio Output on Auto and no cable in, as Auto would choose a headset for a
+ * game then. One on a headset moves to the mixer when it drops, whatever
+ * this says. "CHAOS_PORT_FOLLOW=1", or NULL */
+static const char *port_follow_env(void)
+{
+	aout_state st = aout_now();
+
+	g_port_follow = st.policy == AOUT_AUTO && !st.wired && !st.usb;
+	return g_port_follow ? "CHAOS_PORT_FOLLOW=1" : NULL;
+}
+
 /* The headset at the Brick's level from the start, and the volume keys sent
  * on to it while a port or PICO-8 runs; and none of it after */
 static void port_sink_begin(void)
 {
-	if (!g_port_sink[0]) return;
-	bt_volume_follow(g_port_sink, true);
+	if (!g_port_sink[0] && !g_port_follow) return;
+	if (g_port_sink[0]) bt_volume_follow(g_port_sink, true);
 	plat_port_volume_hook = port_bt_volume;
 }
 
@@ -18789,6 +18820,7 @@ static void port_sink_end(void)
 {
 	plat_port_volume_hook = NULL;
 	g_port_sink[0] = '\0';
+	g_port_follow = false;
 }
 
 static void port_launch(app *a, int o, const char *romfile, const char *title)
@@ -18843,11 +18875,13 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		}
 		/* ChaOS: Controls Layout (padlayout.h), for run.sh's CHAOS_PAD */
 		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
-		/* ChaOS: where the port's sound goes (port_sink_env) */
+		/* ChaOS: where the port's sound goes (port_sink_env), and whether it
+		 * may move to a headset that connects (port_follow_env) */
 		{
-			const char *se = port_sink_env();
+			const char *se = port_sink_env(), *fe = port_follow_env();
 
 			if (se) envkv[k++] = se;
+			if (fe) envkv[k++] = fe;
 		}
 		envkv[k] = NULL;
 	}
@@ -18981,7 +19015,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	char runner[CFG_STR * 2], cart[LIB_PATH * 2], ud[LIB_PATH + 32], card[LIB_PATH + 32];
 	char dir[LIB_PATH + 16];
 	char *argv[4];
-	const char *envkv[5];
+	const char *envkv[6];
 	bool music, splore = !strcmp(file, PICO8_SPLORE_FILE);
 	int how = PORT_ENDED, rc;
 	p8_status st;
@@ -19038,9 +19072,10 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	 * and Muse, through run.sh's ports/sound.sh; else the shared mixer */
 	{
 		int k = envkv[2] ? 3 : 2;
-		const char *se = port_sink_env();
+		const char *se = port_sink_env(), *fe = port_follow_env();
 
 		if (se) envkv[k++] = se;
+		if (fe) envkv[k++] = fe;
 		envkv[k] = NULL;
 	}
 	argv[0] = (char *)"/bin/sh";

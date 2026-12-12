@@ -1,0 +1,167 @@
+#!/bin/sh
+# ChaOS: make check-portfollow. A port's sound follows the Bluetooth headset
+# (tools/alsafollow/chaos-follow.c), on the Brick's own ALSA and the libraries
+# ports use, under qemu-user, as check-portaudio runs them.
+#
+# Until 2.8.14-test a port kept the output it started with: on a headset that
+# dropped it played into nothing, silent until quit (the maintainer's Gone
+# Fishing, 2026-12-11: "the stream started over", then OpenAL's "No such
+# device"); started on the speaker, it stayed there when a headset came.
+#
+# Each way a port plays (ALSA linked, OpenAL Soft, SDL), with ChaOS's ALSA
+# helper preloaded as run.sh does, to stand-in devices
+# (tools/alsafollow/testsink.c) that play in real time and count what they
+# get: the headset drops while the port plays and comes back; a port started
+# on the speaker gets the headset when it comes; with follow off (Audio Output
+# Speaker, a cable) it doesn't; a headset gone before the port starts.
+#
+#   tools/portfollow-check.sh BUILD_DIR
+set -e
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+B=$1
+[ -n "$B" ] || { echo "usage: tools/portfollow-check.sh BUILD_DIR" >&2; exit 2; }
+F=$ROOT/tools/fixtures/brick-alsa
+LIBC=/usr/aarch64-linux-gnu
+S=${SYSROOT:-/tmp/claude-0/sysroot}
+fail() { echo "portfollow-check: $*" >&2; exit 1; }
+
+for t in aarch64-linux-gnu-gcc qemu-aarch64; do
+	command -v $t > /dev/null 2>&1 ||
+		fail "needs $t (apt install gcc-aarch64-linux-gnu qemu-user): no check is skipped"
+done
+# ALSA's headers for the plugins: the Brick's sysroot's, else this machine's
+# (the plugin API is the same: ioplug 1.0.2)
+INC=$S/usr/include
+[ -f "$INC/alsa/pcm_ioplug.h" ] || INC=/usr/include
+[ -f "$INC/alsa/pcm_ioplug.h" ] || fail "needs ALSA's headers (libasound2-dev, or SYSROOT=the Brick's)"
+
+rm -rf "$B"
+mkdir -p "$B/lib" "$B/st" "$B/home"
+B=$(cd "$B" && pwd)       # ALSA takes a relative lib path as under its own folder
+cc_a64() { aarch64-linux-gnu-gcc -std=gnu11 -O2 -Wall -Wextra -Werror "$@"; }
+cc_a64 -o "$B/portaudio-check" "$ROOT/tools/portaudio-check.c" -ldl
+cc_a64 -o "$B/portaudio-check-linked" "$ROOT/tools/portaudio-check.c" -ldl -Wl,--no-as-needed "$F/lib/libasound.so.2"
+cc_a64 -shared -fPIC -o "$B/alsafix.so" "$ROOT/tools/alsafix/chaos-alsafix.c" -ldl
+for p in chaos-follow:chaosfollow testsink:chaostestsink; do
+	cc_a64 -DPIC -shared -fPIC -isystem "$INC" -o "$B/libasound_module_pcm_${p#*:}.so" \
+		"$ROOT/tools/alsafollow/${p%:*}.c" "$F/lib/libasound.so.2"
+done
+# and the one that ships, if it is there, is this source's
+[ -f "$ROOT/dist/brick/libasound_module_pcm_chaosfollow.so" ] && cp "$ROOT/dist/brick/libasound_module_pcm_chaosfollow.so" "$B/shipped.so"
+tar xJf "$ROOT/dist/brick/portlibs.tar.xz" -C "$B" usr/lib/libopenal.so.1 usr/lib/libopenal.so.1.24.3 \
+	usr/lib/chaos-ports/libSDL2-2.0.so.0 usr/lib/chaos-ports/libSDL2-2.0.so.0.3200.10
+cp "$F/lib/libasound.so.2" "$B/lib/"
+# the Brick's alsa.conf, its hooks loading nothing of this machine's
+sed -e "s#\"/var/lib/alsa/conf.d\"#\"$B/none\"#" -e "s#\"/usr/etc/alsa/conf.d\"#\"$B/none\"#" \
+    -e "s#\"/etc/alsa/conf.d\"#\"$B/none\"#" -e "s#\"/etc/asound.conf|||/usr/etc/asound.conf\"#\"$B/none\"#" \
+    "$F/share/alsa.conf" > "$B/alsa.conf"
+printf '[general]\nfrequency = 44100\n' > "$B/alsoft.conf"
+
+# the configuration res/ports/sound.sh writes, with stand-ins for the
+# headset and the mixer
+conf() {     # PLUGIN HEADSET FOLLOW GONE_AT ANNOUNCE_AT -> $B/follow.conf
+	cat > "$B/follow.conf" <<EOF
+pcm_type.chaosfollow { lib "$1" }
+pcm_type.chaostestsink { lib "$B/libasound_module_pcm_chaostestsink.so" }
+pcm.bt_TEST { type chaostestsink id "hs" dir "$B/st" gone_at $4 }
+pcm.mixer { type chaostestsink id "spk" dir "$B/st" announce_at $5 announce "$B/sink" revive "$B/st/hs.gone" line "bt_TEST" }
+pcm.chaos_speaker { type plug slave.pcm "mixer" }
+pcm.chaos_follow { type chaosfollow headset "$2" speaker "chaos_speaker" sinkfile "$B/sink" follow $3 rate 48000 channels 2 }
+pcm.!default { type plug slave { pcm "chaos_follow" format S16_LE channels 2 rate 48000 } }
+EOF
+}
+frames() { cat "$B/st/$1.frames" 2> /dev/null || echo 0; }
+
+play() {     # WAY -> its output; the stand-ins' counts in $B/st
+	rm -f "$B/st/"* "$B/sink"
+	prog=$B/portaudio-check
+	[ "$1" = alsa ] && prog=$B/portaudio-check-linked
+	qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E XDG_CONFIG_HOME="$B/home" \
+		-E LD_PRELOAD="$B/alsafix.so" -E LD_LIBRARY_PATH="$B/lib:$B/usr/lib:$B/usr/lib/chaos-ports" \
+		-E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" \
+		-E ALSOFT_CONF="$B/alsoft.conf" -E ALSOFT_LOGLEVEL=0 -E SDL_AUDIODRIVER=alsa \
+		-E PA_PLAY_MS=5000 "$prog" "$1" 2>&1
+}
+
+PLUGIN=$B/libasound_module_pcm_chaosfollow.so
+for way in alsa openal sdl; do
+	# on the headset, which drops after a second and is back a second later
+	conf "$PLUGIN" bt_TEST 1 48000 48000
+	out=$(play $way) || fail "$way: the port's sound stopped when the headset dropped: $(echo "$out" | tail -3)"
+	echo "$out" | grep -q "the headset went: the sound goes to the speaker" ||
+		fail "$way: the headset dropped and the sound didn't move: $(echo "$out" | tail -3)"
+	echo "$out" | grep -q "a headset connected: the sound goes to it" ||
+		fail "$way: the headset came back and the sound didn't: $(echo "$out" | tail -3)"
+	[ "$(frames spk)" -gt 0 ] && [ "$(frames hs)" -gt 0 ] ||
+		fail "$way: speaker $(frames spk) frames, headset (since it came back) $(frames hs)"
+	echo "ok: $way: the headset drops, the speaker plays, the headset back, it plays there again"
+
+	# started on the speaker, a headset comes and the sound goes to it
+	conf "$PLUGIN" "" 1 -1 24000
+	out=$(play $way) || fail "$way: from the speaker: $(echo "$out" | tail -3)"
+	[ "$(frames hs)" -gt 0 ] && echo "$out" | grep -q "a headset connected" ||
+		fail "$way: a headset connected while on the speaker, and the sound stayed: $(echo "$out" | tail -3)"
+	# with follow off (Audio Output: Speaker, or a cable), it stays
+	conf "$PLUGIN" "" 0 -1 24000
+	out=$(play $way) || fail "$way: follow off: $(echo "$out" | tail -3)"
+	[ "$(frames hs)" = 0 ] && [ "$(frames spk)" -gt 0 ] ||
+		fail "$way: with follow off a headset took the sound: headset $(frames hs) frames"
+	echo "ok: $way: on the speaker, a headset that comes takes the sound, unless Audio Output says not"
+done
+
+# the headset gone and staying gone while the sink file still names it, as
+# it does until the reconnect loop's next look: to the speaker once, and not
+# tried again every second (open, fail, fall back), only when the file is
+# written anew or after ten seconds
+conf "$PLUGIN" bt_TEST 1 24000 -1
+rm -f "$B/st/"*; printf 'bt_TEST\n1\n' > "$B/sink"
+out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" -E LD_LIBRARY_PATH="$B/lib" \
+	-E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" -E PA_PLAY_MS=5000 \
+	"$B/portaudio-check-linked" alsa 2>&1) || fail "a headset that stays gone: $(echo "$out" | tail -3)"
+[ "$(echo "$out" | grep -c 'the headset went')" = 1 ] && ! echo "$out" | grep -q 'a headset connected' &&
+	[ "$(frames spk)" -gt 0 ] || fail "a headset that stays gone, still named: $(echo "$out" | grep chaos-follow | head -5)"
+echo "ok: a headset gone and still named: the speaker, once, no retry each second"
+
+# a headset gone before the port opens it: the speaker, from the start
+conf "$PLUGIN" bt_TEST 1 -1 -1
+rm -f "$B/st/"*; : > "$B/st/hs.gone"
+out=$(PA_PLAY_MS=1000 qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" \
+	-E LD_LIBRARY_PATH="$B/lib" -E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" \
+	-E PA_PLAY_MS=1000 "$B/portaudio-check-linked" alsa 2>&1) || fail "a headset gone at the start: $(echo "$out" | tail -3)"
+[ "$(frames spk)" -gt 0 ] && echo "$out" | grep -q "the headset didn't open: the sound goes to the speaker" ||
+	fail "a headset gone at the start, and the speaker didn't play: $(echo "$out" | tail -3)"
+echo "ok: a headset gone before the port starts: the speaker plays"
+
+# Through what res/ports/sound.sh writes, as run.sh calls it: the Brick's
+# alsa.conf, the launcher's .asoundrc naming the headset, /etc/asound.conf's
+# mixer (stand-ins both), the plugin as built
+printf 'pcm_type.chaostestsink { lib "%s" }\npcm.mixer { type chaostestsink id "spk" dir "%s" announce_at 48000 announce "%s" revive "%s" line "bt_TEST" }\n' \
+	"$B/libasound_module_pcm_chaostestsink.so" "$B/st" "$B/sink" "$B/st/hs.gone" > "$B/asound.conf"
+printf 'pcm.bt_TEST { type chaostestsink id "hs" dir "%s" gone_at 48000 }\n' "$B/st" > "$B/asoundrc"
+sed -e "s#\"/var/lib/alsa/conf.d\"#\"$B/none\"#" -e "s#\"/usr/etc/alsa/conf.d\"#\"$B/none\"#" \
+    -e "s#\"/etc/alsa/conf.d\"#\"$B/none\"#" "$F/share/alsa.conf" > "$B/alsa-brick.conf"
+rm -f "$B/st/"* "$B/sink"
+out=$(CHAOS_PORT_FOLLOW=1 CHAOS_ASOUND_CONF="$B/asound.conf" CHAOS_BTSINK="$B/sink" sh -c \
+	'. "$0" && chaos_port_sound "$1" "$2" "$3" "$4" "$5" && echo "PATH=$ALSA_CONFIG_PATH"' \
+	"$ROOT/res/ports/sound.sh" bt_TEST "$B/asoundrc" "$B/alsa-brick.conf" "$B" "$PLUGIN") || fail "sound.sh: $out"
+echo "$out" | grep -q "sound through the Bluetooth headset, to the mixer if it drops" || fail "sound.sh said: $out"
+path=$(echo "$out" | sed -n 's/^PATH=//p')
+# its /etc/asound.conf, the stand-in's (qemu-user can't redirect alsa.conf's access() to it)
+sed -i "s#\"/etc/asound.conf|||/usr/etc/asound.conf\"#\"$B/asound.conf\"#" "$B/chaos-ports-alsa.conf"
+out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" -E LD_LIBRARY_PATH="$B/lib" \
+	-E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$path" -E PA_PLAY_MS=5000 \
+	"$B/portaudio-check-linked" alsa 2>&1) || fail "through sound.sh's configuration: $(echo "$out" | tail -3)"
+echo "$out" | grep -q "the headset went" && echo "$out" | grep -q "a headset connected" && [ "$(frames hs)" -gt 0 ] &&
+	[ "$(frames spk)" -gt 0 ] || fail "through sound.sh's configuration, the sound didn't follow: $(echo "$out" | tail -3)"
+echo "ok: through the configuration sound.sh writes, too"
+
+# nothing in the port's log names the headset (its name holds its address)
+grep -q 'fprintf.*headset\[\|fprintf.*name' "$ROOT/tools/alsafollow/chaos-follow.c" &&
+	fail "chaos-follow.c prints a headset's name"
+# and the one that ships plays as this source's does: the first case again
+[ -f "$B/shipped.so" ] || fail "no dist/brick/libasound_module_pcm_chaosfollow.so (tools/build-alsafollow.sh)"
+conf "$B/shipped.so" bt_TEST 1 48000 48000
+out=$(play alsa) && echo "$out" | grep -q "the headset went" && echo "$out" | grep -q "a headset connected" &&
+	[ "$(frames hs)" -gt 0 ] || fail "the plugin that ships doesn't follow the headset: $(echo "$out" | tail -3)"
+echo "ok: and the one that ships (dist/brick) does the same"
+echo "ok: a port's sound follows the headset, in each way a port plays"
