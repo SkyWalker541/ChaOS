@@ -17,9 +17,12 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-12 04:15): both drafted, for the maintainer to publish.**
-On his word ("I am ready to release both", 04:01): `main` fast-forwarded to
-7a3ba48 and `testing` to 0940f19. release.yml built both drafts, 7 files
+**Now (2026-12-12 04:45): both drafted again, for the maintainer to publish.**
+The first drafts (main 7a3ba48, testing 0940f19) had a later commit's
+message as their notes; he deleted them, and they were drafted again from
+main c4a3e1d and testing 9d798ba, each ending in its release commit.
+release.yml now refuses a draft from any other commit (ef10f50/bafc8ae).
+On his word ("I am ready to release both", 04:01). release.yml built both drafts, 7 files
 each, base 2.3.0+p4: v2.8.11 (Public) and v2.8.14-test. The website holds
 until 2.8.11 is published (pages.yml's hold job). He publishes on GitHub:
 2.8.11 first, then 2.8.14-test, and deletes the old drafts (v2.8.13-test,
