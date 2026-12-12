@@ -7,7 +7,7 @@
 <meta name="description" content="ChaOS: custom firmware for the TrimUI Brick. Classic consoles with shader and overlay support, PortMaster ports, RomM, music and audiobooks with read-along books, all from the handheld.">
 <meta name="theme-color" content="#17151c">
 <link rel="icon" type="image/png" href="img/mark-64.png">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -40,7 +40,10 @@
       <a class="btn primary" href="https://github.com/SkyWalker541/ChaOS-Installer/releases/latest">Get ChaOS Installer</a>
       <a class="btn" href="https://github.com/SkyWalker541/ChaOS/releases/latest">Latest release</a>
     </div>
-    <p class="small counts" id="counts" hidden></p>
+    <div class="counts" id="counts" hidden aria-label="Downloads">
+      <p><span class="chan">Public Release</span><span data-k="pub"></span></p>
+      <p><span class="chan pre">Pre-Release</span><span data-k="pre"></span></p>
+    </div>
     <p class="small">Built on <a href="https://github.com/ericreinsmidt/TortOS">TortOS</a> by Eric Reinsmidt. For the Brick, Brick Hammer and <a href="#brickpro">Brick Pro</a>.</p>
   </div>
   <figure class="device hero-device">
@@ -905,6 +908,7 @@
 </footer>
 
 <script src="boot.js?v=4"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
+<script src="counts.js?v=1"></script>
 </body>
 </html>
