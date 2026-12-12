@@ -102,9 +102,11 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       tried on the latest), plus the Brick-only items of the batch review.
    **His answers** (2026-12-12 03:10):
    - Numbers: Public 2.8.11, Pre-Release 2.8.14-test. Fine.
-   - The theme: "Media", working "just like Fancy Pants, but have
-     different icons for systems". The name is open to a better one; I
-     suggested Icons, Gallery or Showcase; his to choose.
+   - The theme: **"Physical Media"** (his name, 03:14: "it will be
+     cartridges and discs from the systems"), working "just like Fancy
+     Pants, but have different icons for systems": each system's icon its
+     cartridge or disc. Icons drawn as ChaOS's own, never a real product's
+     artwork, logo or label (the copyright rule in CLAUDE.md's spirit).
    - Drafts: "delete any unpublished drafts to clean github, once a
      release has passed a draft" (a standing rule). This session can't:
      GitHub answers 403 "Creating, editing, or deleting releases is not
@@ -113,6 +115,8 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
      v2.8.3-test, v2.8.2-test1, v2.8.1-test2, v2.8.1-test1 (all drafts, no
      tags). He publishes on GitHub too ("publish <version>" in chat can't
      run gh release edit here).
+   - The GitHub page (README.md) gets the same as the website (his
+     question, 03:14: yes).
    - Website: a "now supported" banner for the Brick Pro in the Public
      release (the Pre-Release already had it); the Brick Pro's own
      controls and settings made clear (its sticks, Left Stick as D-Pad,
