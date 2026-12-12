@@ -72,6 +72,16 @@ jobs:
             done
           fi
 
+          # ChaOS (2026-12-12): a release's notes, here and on the Brick's
+          # Updates screen (ChaOS-notes.txt), are the pushed commit's message,
+          # so the pushed commit must be the release's own. 2.8.11 and
+          # 2.8.14-test were drafted from a later commit, and their notes
+          # were that commit's ("Website and README: ...").
+          if ! grep -qx out=1 "$GITHUB_OUTPUT" && [ "$(git log -1 --format=%s)" != "ChaOS $V" ]; then
+            echo "the pushed commit is \"$(git log -1 --format=%s)\", not \"ChaOS $V\": its message would be the release's notes. Push the release commit last." >&2
+            exit 1
+          fi
+
       - name: Tools
         if: steps.v.outputs.out != '1'
         run: sudo apt-get update && sudo apt-get install -y squashfs-tools xz-utils mtools
@@ -168,7 +178,7 @@ jobs:
             HOW="**Install or update** with [ChaOS Installer](https://github.com/SkyWalker541/ChaOS-Installer/releases/latest), or write \`ChaOS-v$V-brick.img.xz\` to a card yourself (that erases it)."
           fi
           cat > notes.md <<EOF
-          ChaOS $V for the TrimUI Brick and Brick Hammer.
+          ChaOS $V for the TrimUI Brick, Brick Hammer and Brick Pro.
 
           $HOW
 
