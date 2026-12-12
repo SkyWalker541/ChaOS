@@ -63,6 +63,12 @@ typedef struct {
 	 * a console is an object above the surface, and the gap is what says so.
 	 * Applies to system art only: box art is card-like whatever the theme. */
 	float reflect_gap;
+	/* ChaOS: the art names each system, but not the shelves that aren't
+	 * systems (Favorites, Recently Played, Muse, Lore), which are named as
+	 * for a set that isn't labeled. Physical Media: the maintainer's media
+	 * carry their systems' names, and the name under them said it twice
+	 * (2026-12-12). */
+	bool labels_systems;
 } card_set;
 
 static const card_set CARD_SETS[] = {
@@ -71,7 +77,7 @@ static const card_set CARD_SETS[] = {
 	/* ChaOS: Fancy Pants with each system's cartridge or disc for its
 	 * console (res/cards/media/SOURCE.md); the other shelves are Fancy
 	 * Pants' own. Presented as Fancy Pants is, an object over the shelf. */
-	{ "media",   "media",   "Physical Media", false, 0.21f },
+	{ "media",   "media",   "Physical Media", false, 0.21f, true },
 	/* ChaOS: no files - each card is drawn, its name in the logo's pixel
 	 * letters, assembling under the cursor (pixname.h). CARDS_DRAWN. */
 	{ "pixel",   "",        "ChaOS Pixel Cards", true, 0.00f },

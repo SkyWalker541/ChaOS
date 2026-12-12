@@ -1582,6 +1582,12 @@ static void card_sets(void)
 			if (!strcmp(CARD_SETS[i].name, CARD_SETS[j].name)) ok = 0;
 		}
 	ck(ok, "no two sets share an id or a name");
+	/* 2026-12-12: Physical Media's media name their systems, so the shelf
+	 * names only the shelves that aren't systems there; Fancy Pants'
+	 * photographs name nothing, so it names every one */
+	ck(CARD_SETS[cards_index("media")].labels_systems && !CARD_SETS[cards_index("media")].labeled &&
+	   !CARD_SETS[cards_index("fancy")].labels_systems,
+	   "Physical Media names the shelves its media don't; Fancy Pants names all");
 
 	printf("choosing one by id:\n");
 	ck(cards_index("fancy") == 1, "a known id selects its set");
