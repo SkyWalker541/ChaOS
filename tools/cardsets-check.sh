@@ -20,16 +20,19 @@ for sl in $sets; do
 		f=$ROOT/res/cards/$set/$c
 		if [ ! -s "$f" ]; then echo "card sets: $set has no $c" >&2; bad=1; continue; fi
 		[ "$labeled" = false ] || continue
+		# the PNG's own header (IHDR), so the check needs nothing installed:
+		# PIL isn't on the checks runner (the first run failed for it)
 		python3 -I - "$f" <<'PY' || bad=1
-import sys
-from PIL import Image
+import struct, sys
 f = sys.argv[1]
-im = Image.open(f)
-w, h = im.size
-ok = im.mode == "RGBA" and max(w, h) <= 384 and (w > h or w == h)
-if not ok:
-    print(f"card sets: {f} is {im.mode} {w}x{h}: RGBA, at most 384, wide or square", file=sys.stderr)
-sys.exit(0 if ok else 1)
+with open(f, "rb") as fh:
+    head = fh.read(26)
+ok = len(head) == 26 and head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR"
+w, h = struct.unpack(">II", head[16:24]) if ok else (0, 0)
+rgba = ok and head[24] == 8 and head[25] == 6
+if not (rgba and max(w, h) <= 384 and w >= h):
+    print(f"card sets: {f} is {w}x{h}{'' if rgba else ', not 8-bit RGBA'}: RGBA, at most 384, wide or square", file=sys.stderr)
+    sys.exit(1)
 PY
 	done
 	[ $bad -eq 0 ] && echo "ok: $set has every card"
