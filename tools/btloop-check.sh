@@ -55,14 +55,14 @@ info) if [ -f "$B/up" ]; then echo "	Connected: yes"; else echo "	Connected: no"
 esac
 exit 0
 EOF
-printf '#!/bin/sh\necho "hci0: %s [Headset], trusted audio-headset"\necho "  A2DP (SBC): PCM playback 2 channels 44100 Hz"\n' "$H" > "$B/bin/bluealsa-aplay"
+printf '#!/bin/sh\necho "hci0: %s [Headset], trusted audio-headset"\necho "  A2DP (SBC): S16_LE 2 channels 44100 Hz"\n' "$H" > "$B/bin/bluealsa-aplay"
 chmod 755 "$B/bin/"*
 
 # The functions as launch.sh has them, their paths moved under $B
 {
 	echo 'bt_pcm_name() { echo "bt_$(echo "$1" | tr : _)"; }'
 	echo 'bt_on() { echo "bt_on called" >> "'"$B"'/btctl.log"; }'
-	for f in bt_a2dp_ready bt_reconnect bt_park bt_loop; do
+	for f in bt_a2dp_ready bt_a2dp_format bt_reconnect bt_park bt_loop; do
 		sed -n "/^$f() {\$/,/^}\$/p" "$L"
 	done
 	echo 'BLUETOOTH=0'
@@ -98,6 +98,10 @@ timeout 3 sh -c 'printf "\n" > "$1"' sh "$B/tortos_bton" || fail "nothing was wa
 until_ 100 grep -qs "^connect $H\$" "$B/btctl.log" || fail "woken, it didn't dial the remembered headset"
 until_ 30 test -f "$B/tortos_btsink" || fail "it connected the headset and published nowhere for the sound to go"
 [ "$(head -n 1 "$B/tortos_btsink")" = "bt_$(echo "$H" | tr : _)" ] || fail "it published the wrong headset: $(cat "$B/tortos_btsink")"
+# ChaOS 2.8.14-test: and its stream's format, for a port's sound that moves to
+# it (the follow plugin opens it so: bluealsa takes another rate as a codec
+# change, which dropped the headset)
+[ "$(sed -n 3p "$B/tortos_btsink")" = "S16_LE 2 44100" ] || fail "the headset's format wasn't published: $(sed -n 3p "$B/tortos_btsink")"
 echo "ok: woken from the menu, it dials the remembered headset and the sound follows it"
 
 # Off from the menu: the adapter goes; the headset is withdrawn, and the loop

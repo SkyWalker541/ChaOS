@@ -141,12 +141,16 @@ done
 # log said a word (2026-11-26). At 4 s, and once more at 20 s for a port
 # still loading then (Godot, .NET): two reads, nothing after.
 ( sleep 4; echo "inputs, 4 s in:"; grep '^N:' /proc/bus/input/devices
-  # the speaker's hardware says nothing of a headset's stream
+  # the speaker's hardware says nothing of a headset's stream, nor, where
+  # the sound follows the headset, of one it has moved to (its chaos-follow:
+  # lines say)
   [ "$CHAOS_SOUND" = headset ] && { echo "ChaOS: sound to the headset: whether it plays isn't read"; exit 0; }
   for t in 4 20; do
     [ $t = 20 ] && sleep 16
     st=$(head -1 /proc/asound/card0/pcm0p/sub0/status 2> /dev/null)
     [ "$st" = "state: RUNNING" ] && { echo "ChaOS: sound playing, $t s in"; break; }
+    [ $t = 20 ] && [ -n "$CHAOS_SOUND_FOLLOWS" ] &&
+      echo "ChaOS: no sound on the speaker, 20 s in (${st:-unknown}): the port has none, or it is on a headset (see chaos-follow)" && break
     [ $t = 20 ] && echo "ChaOS: no sound playing, 20 s in (${st:-unknown}): the port has none, or couldn't open it"
   done ) &
 # stopped with the port (below), so it never reads what plays after

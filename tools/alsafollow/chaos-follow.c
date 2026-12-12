@@ -17,15 +17,32 @@
  *
  * How it keeps time: every frame the port writes is taken at once, written to
  * the stream inside, which blocks while that is full: so the port is paced by
- * the real device, whichever it is. Its hardware pointer is the frames taken,
- * so the port always sees room; its poll is always ready (a pipe's write end,
- * never written), and its delay is the inner stream's.
+ * the real device, whichever it is. Its hardware pointer is what was taken
+ * less what the inner stream still holds, as a device's is, so a port that
+ * renders all the room it sees renders no further ahead than its own buffer
+ * (Doukutsu-rs's cpal and OpenAL Soft rendered a whole buffer ahead of the
+ * device's own when all was said to be room: the review, 2026-12-11); but
+ * never less than a period of room, as its poll is always ready (a pipe's
+ * write end, never written) and a port polling on would spin. Its buffer is
+ * at most 4096 frames, the mixer's (a port asking none was given 5 s); its delay is the inner
+ * stream's.
+ *
+ * A headset is opened at its own format, channels and rate, through a plug
+ * (sound.sh's chaos_headset): bluealsa takes any other rate as a change of the
+ * headset's codec configuration, which dropped and reconnected it (2.8.1-
+ * test2, the review). The start's from sound.sh (bluealsa-cli); a headset that
+ * connects, from the sink file's third line (the reconnect loop's, from
+ * bluealsa-aplay -l); none there, 48 kHz stereo, as Diatom and Muse open one.
+ * A name ALSA's configuration doesn't define is never opened: ALSA would say
+ * "Unknown PCM" and the name, which holds the headset's address, in the log.
  *
  * Only while on the speaker with `follow`, and at most once a second, does it
- * read the sink file (tmpfs, a few bytes); a headset that fails to open is
- * tried again when the file changes, or every ten seconds. Nothing else runs:
- * no thread, no timer. It says what it does on stderr, the port's log, never
- * the headset's name, which holds its address. */
+ * read the sink file (tmpfs, a few bytes). A headset that fails to open, or
+ * goes again, is tried again when the file is written anew (the loop's second
+ * line, the link, is new each connection), else in 10, 30 and 60 seconds, and
+ * then not until the file changes: each open is done in the port's sound
+ * thread. Nothing else runs: no thread, no timer. It says what it does on
+ * stderr, the port's log, never the headset's name. */
 #define _GNU_SOURCE
 #include <alsa/asoundlib.h>
 #include <alsa/pcm_external.h>
@@ -41,24 +58,34 @@
 #define LATENCY_US 64000        /* the speaker's stream inside: about the mixer's own */
 #define HEADSET_US 42667        /* the headset's: two of SDL's short periods on one
                                  * (sound.sh's CHAOS_ALSA_PERIOD_MS), as it had */
+#define OUTER_FRAMES 4096       /* the port's buffer, at most: the mixer's own */
 #define LOOK_MS    1000         /* the sink file, at most this often */
-#define RETRY_MS   10000        /* a headset that didn't open, the same again */
+#define SPEAKER_MS 1000         /* a speaker that didn't open, at most this often */
+
+static const int retry_s[] = { 10, 30, 60 };   /* then not until the file changes */
 
 typedef struct {
 	snd_pcm_ioplug_t io;
 	snd_pcm_t *in;               /* the stream inside, or NULL */
 	bool on_headset;
 	bool follow;                 /* go to a headset the sink file names */
+	bool tell;                   /* "goes to it", said at its first write */
 	char headset[64];            /* the headset's PCM, "" for none */
-	char speaker[64];            /* the speaker's: plug:mixer */
+	char hs_format[24];          /* and its own format, channels, rate */
+	unsigned hs_channels, hs_rate;
+	char speaker[64];            /* the speaker's: chaos_speaker */
+	char via[64];                /* the plug a headset is opened through */
 	char sinkfile[256];
 	unsigned rate, channels;
-	snd_pcm_uframes_t ptr;       /* frames taken, the port's hw pointer */
 	int pfd[2];
 	long long next_look;         /* ms, monotonic */
 	long long retry_at;
-	char tried[160];             /* the sink file as last tried */
+	long long speaker_at;
+	int tries;                   /* of the file's content in `tried` */
+	char tried[160];             /* the sink file as last tried, or gone from */
 	int said;
+	long long t0;                /* when it opened: its lines say the time since */
+	snd_pcm_uframes_t hw;        /* the pointer as last said: it never goes back */
 } follow_t;
 
 static long long now_ms(void)
@@ -71,7 +98,9 @@ static long long now_ms(void)
 
 static void say(follow_t *f, const char *what)
 {
-	if (f->said++ < 40) fprintf(stderr, "chaos-follow: %s\n", what);
+	long long t = now_ms() - f->t0;
+
+	if (f->said++ < 40) fprintf(stderr, "chaos-follow: %lld.%lld s: %s\n", t / 1000, t % 1000 / 100, what);
 }
 
 /* A name ALSA will take for a headset's PCM: bt_ and letters, digits, _ */
@@ -82,6 +111,25 @@ static bool pcm_name_ok(const char *s)
 		if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || *s == '_'))
 			return false;
 	return true;
+}
+
+static bool format_ok(const char *s)
+{
+	if (!*s || strlen(s) > 16) return false;
+	for (; *s; s++)
+		if (!((*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '_')) return false;
+	return true;
+}
+
+/* Defined where ALSA reads: an undefined one would be named in the log */
+static bool pcm_defined(const char *name)
+{
+	char key[96];
+	snd_config_t *n;
+
+	if (snd_config_update() < 0 || !snd_config) return false;
+	snprintf(key, sizeof key, "pcm.%s", name);
+	return snd_config_search(snd_config, key, &n) >= 0;
 }
 
 static int open_inner(follow_t *f, const char *name, unsigned us, snd_pcm_t **out)
@@ -115,16 +163,24 @@ static int to_speaker(follow_t *f)
 
 	close_inner(f);
 	f->on_headset = false;
+	f->speaker_at = now_ms() + SPEAKER_MS;
 	if ((r = open_inner(f, f->speaker, LATENCY_US, &f->in)) < 0) say(f, "the speaker didn't open: tried again");
 	return r;
 }
 
-/* The headset named, in place of the speaker; false if it didn't open */
-static bool to_headset(follow_t *f, const char *name)
+/* The headset named, at its own format, in place of the speaker; false if
+ * it isn't there or didn't open */
+static bool to_headset(follow_t *f, const char *name, const char *fmt, unsigned ch, unsigned rate)
 {
+	char how[200];
 	snd_pcm_t *p;
 
-	if (open_inner(f, name, HEADSET_US, &p) < 0) return false;
+	if (!pcm_name_ok(name) || !pcm_defined(name)) return false;
+	if (f->via[0] && pcm_defined(f->via))
+		snprintf(how, sizeof how, "%s:PCM=%s,FORMAT=%s,CHANNELS=%u,RATE=%u", f->via, name, fmt, ch, rate);
+	else
+		snprintf(how, sizeof how, "%s", name);
+	if (open_inner(f, how, HEADSET_US, &p) < 0) return false;
 	close_inner(f);
 	f->in = p;
 	f->on_headset = true;
@@ -145,23 +201,59 @@ static void sink_now(follow_t *f, char *buf, size_t n)
 	buf[got > 0 ? got : 0] = '\0';
 }
 
+/* When the same content is tried next: 10, 30, 60 s, then not again */
+static void back_off(follow_t *f, long long t)
+{
+	int n = (int)(sizeof retry_s / sizeof retry_s[0]);
+
+	f->retry_at = f->tries < n ? t + retry_s[f->tries] * 1000LL : -1;
+	f->tries++;
+}
+
 /* On the speaker with `follow`: a headset the sink file names, if one */
 static void look(follow_t *f)
 {
-	char buf[160], name[64];
+	char buf[160], name[64], fmt[24] = "S16_LE";
+	const char *l2, *l3;
+	unsigned ch = 2, rate = 48000, c, r;
 	long long t = now_ms();
 
 	if (f->on_headset || !f->follow || t < f->next_look) return;
 	f->next_look = t + LOOK_MS;
 	sink_now(f, buf, sizeof buf);
-	if (!buf[0]) { f->tried[0] = '\0'; return; }
-	/* the same as tried, and not yet time to try it again */
-	if (!strcmp(buf, f->tried) && t < f->retry_at) return;
-	snprintf(f->tried, sizeof f->tried, "%s", buf);
-	f->retry_at = t + RETRY_MS;
+	if (!buf[0]) { f->tried[0] = '\0'; f->tries = 0; return; }
+	if (!strcmp(buf, f->tried)) {
+		if (f->retry_at < 0 || t < f->retry_at) return;      /* the same: not yet, or no more */
+	} else {
+		snprintf(f->tried, sizeof f->tried, "%s", buf);  /* written anew: tried at once */
+		f->tries = 0;
+	}
+	back_off(f, t);
 	snprintf(name, sizeof name, "%.*s", (int)strcspn(buf, "\n"), buf);
-	if (!pcm_name_ok(name)) return;
-	if (to_headset(f, name)) say(f, "a headset connected: the sound goes to it");
+	/* its format, channels and rate, the third line: "S16_LE 2 44100" */
+	if ((l2 = strchr(buf, '\n')) && (l3 = strchr(l2 + 1, '\n'))) {
+		char f3[24];
+
+		if (sscanf(l3 + 1, "%23s %u %u", f3, &c, &r) == 3 && format_ok(f3) && (c == 1 || c == 2) &&
+		    r >= 8000 && r <= 192000) {
+			snprintf(fmt, sizeof fmt, "%s", f3);
+			ch = c;
+			rate = r;
+		}
+	}
+	if (to_headset(f, name, fmt, ch, rate)) f->tell = true;
+}
+
+/* Nothing to play to: the frames' time passed, as a null device takes them,
+ * so the port neither spins nor stops */
+static void as_null(follow_t *f, snd_pcm_uframes_t size)
+{
+	struct timespec ts;
+	long long ns = (long long)size * 1000000000LL / (f->rate ? f->rate : 48000);
+
+	ts.tv_sec = (time_t)(ns / 1000000000LL);
+	ts.tv_nsec = (long)(ns % 1000000000LL);
+	nanosleep(&ts, NULL);
 }
 
 static int cb_start(snd_pcm_ioplug_t *io) { (void)io; return 0; }
@@ -174,12 +266,23 @@ static int cb_stop(snd_pcm_ioplug_t *io)
 	return 0;
 }
 
+/* What was taken less what the inner stream holds, at most the buffer less
+ * a period; never back, never past what was written (BOUNDARY_WA: counted up
+ * to the boundary from ioplug's own appl_ptr, which snd_pcm_reset and
+ * _forward move too) */
 static snd_pcm_sframes_t cb_pointer(snd_pcm_ioplug_t *io)
 {
 	follow_t *f = io->private_data;
+	snd_pcm_uframes_t appl = io->appl_ptr, held = 0, most;
+	snd_pcm_sframes_t d = 0;
 
-	(void)io;
-	return (snd_pcm_sframes_t)f->ptr;      /* BOUNDARY_WA: up to the boundary, reset at prepare */
+	if (f->in && snd_pcm_delay(f->in, &d) == 0 && d > 0) held = (snd_pcm_uframes_t)d;
+	most = io->buffer_size > io->period_size ? io->buffer_size - io->period_size : 0;
+	if (held > most) held = most;
+	if (held > appl) held = appl;
+	if (f->hw > appl) f->hw = 0;                 /* reset, or prepared again */
+	if (appl - held > f->hw) f->hw = appl - held;
+	return (snd_pcm_sframes_t)f->hw;
 }
 
 /* Every frame given to the stream inside; a gone headset swapped for the
@@ -196,13 +299,20 @@ static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel
 	bool again = false;
 
 	look(f);
-	if (!f->in) to_speaker(f);
+	if (!f->in && now_ms() >= f->speaker_at) to_speaker(f);
 	while (left && f->in && tries < 4) {
 		snd_pcm_sframes_t w = snd_pcm_writei(f->in, buf, left);
 
-		if (w >= 0) { buf += (size_t)w * fb; left -= (snd_pcm_uframes_t)w; tries = 0; again = false; continue; }
+		if (w > 0) {
+			buf += (size_t)w * fb;
+			left -= (snd_pcm_uframes_t)w;
+			tries = 0;
+			again = false;
+			if (f->tell) { f->tell = false; say(f, "a headset connected: the sound goes to it"); }
+			continue;
+		}
 		tries++;
-		if (w == -EAGAIN) continue;
+		if (w == 0 || w == -EAGAIN) continue;
 		/* ran dry: started again, once; failing again straight after, on
 		 * the headset, it has gone (bluealsa answers an underrun first) */
 		if ((w == -EPIPE || w == -ESTRPIPE) && !again) {
@@ -211,21 +321,22 @@ static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel
 		}
 		if (f->on_headset) {
 			/* gone: ENODEV, or any other the headset's stream won't come
-			 * back from. The speaker in its place, at once. */
-			say(f, "the headset went: the sound goes to the speaker");
-			/* tried again when the reconnect loop writes it anew (a new
-			 * link each connection), or in ten seconds: the file still
-			 * naming the headset that just went would have it open, fail
-			 * and fall back, every second */
-			f->next_look = now_ms() + LOOK_MS;
-			f->retry_at = now_ms() + RETRY_MS;
+			 * back from. The speaker in its place, at once; this headset
+			 * tried again as the file changes, or later (look). */
+			long long t = now_ms();
+
+			say(f, f->tell ? "the headset didn't play: the sound goes to the speaker"
+			               : "the headset went: the sound goes to the speaker");
+			f->tell = false;
+			f->next_look = t + LOOK_MS;
 			sink_now(f, f->tried, sizeof f->tried);
+			if (f->tries == 0) back_off(f, t);
 			to_speaker(f);
 			continue;
 		}
-		if (snd_pcm_recover(f->in, (int)w, 1) < 0) to_speaker(f);
+		if (snd_pcm_recover(f->in, (int)w, 1) < 0) { close_inner(f); f->speaker_at = now_ms() + SPEAKER_MS; }
 	}
-	f->ptr += size;
+	if (left && !f->in) as_null(f, left);
 	return (snd_pcm_sframes_t)size;
 }
 
@@ -233,10 +344,11 @@ static int cb_prepare(snd_pcm_ioplug_t *io)
 {
 	follow_t *f = io->private_data;
 
-	f->ptr = 0;
+	f->hw = 0;
 	if (!f->in) {
-		if (!(f->headset[0] && to_headset(f, f->headset))) {
+		if (!(f->headset[0] && to_headset(f, f->headset, f->hs_format, f->hs_channels, f->hs_rate))) {
 			if (f->headset[0]) say(f, "the headset didn't open: the sound goes to the speaker");
+			f->headset[0] = '\0';
 			to_speaker(f);
 		}
 		return 0;
@@ -301,9 +413,12 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaosfollow)
 	if (stream != SND_PCM_STREAM_PLAYBACK) return -EINVAL;
 	if (!(f = calloc(1, sizeof *f))) return -ENOMEM;
 	f->pfd[0] = f->pfd[1] = -1;
-	f->rate = 48000;
-	f->channels = 2;
-	snprintf(f->speaker, sizeof f->speaker, "plug:mixer");
+	f->t0 = now_ms();
+	f->rate = f->hs_rate = 48000;
+	f->channels = f->hs_channels = 2;
+	snprintf(f->hs_format, sizeof f->hs_format, "S16_LE");
+	snprintf(f->speaker, sizeof f->speaker, "chaos_speaker");
+	snprintf(f->via, sizeof f->via, "chaos_headset");
 	snprintf(f->sinkfile, sizeof f->sinkfile, "/tmp/tortos_btsink");
 	snd_config_for_each(i, next, conf) {
 		snd_config_t *n = snd_config_iterator_entry(i);
@@ -311,21 +426,29 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaosfollow)
 
 		if (snd_config_get_id(n, &id) < 0) continue;
 		if (!strcmp(id, "comment") || !strcmp(id, "type") || !strcmp(id, "hint")) continue;
-		if (!strcmp(id, "headset") || !strcmp(id, "speaker") || !strcmp(id, "sinkfile")) {
+		if (!strcmp(id, "headset") || !strcmp(id, "speaker") || !strcmp(id, "sinkfile") ||
+		    !strcmp(id, "headset_format") || !strcmp(id, "via")) {
 			if (snd_config_get_string(n, &s) < 0) { err = -EINVAL; goto bad; }
 			if (!strcmp(id, "headset")) snprintf(f->headset, sizeof f->headset, "%s", pcm_name_ok(s) ? s : "");
 			else if (!strcmp(id, "speaker")) snprintf(f->speaker, sizeof f->speaker, "%s", s);
+			else if (!strcmp(id, "via")) snprintf(f->via, sizeof f->via, "%s", s);
+			else if (!strcmp(id, "headset_format")) { if (format_ok(s)) snprintf(f->hs_format, sizeof f->hs_format, "%s", s); }
 			else snprintf(f->sinkfile, sizeof f->sinkfile, "%s", s);
 			continue;
 		}
-		if (!strcmp(id, "rate") || !strcmp(id, "channels") || !strcmp(id, "follow")) {
+		if (!strcmp(id, "rate") || !strcmp(id, "channels") || !strcmp(id, "follow") ||
+		    !strcmp(id, "headset_rate") || !strcmp(id, "headset_channels")) {
 			if (snd_config_get_integer(n, &v) < 0) { err = -EINVAL; goto bad; }
 			if (!strcmp(id, "rate") && v >= 8000 && v <= 192000) f->rate = (unsigned)v;
 			else if (!strcmp(id, "channels") && (v == 1 || v == 2)) f->channels = (unsigned)v;
+			else if (!strcmp(id, "headset_rate") && v >= 8000 && v <= 192000) f->hs_rate = (unsigned)v;
+			else if (!strcmp(id, "headset_channels") && (v == 1 || v == 2)) f->hs_channels = (unsigned)v;
 			else if (!strcmp(id, "follow")) f->follow = v != 0;
 			continue;
 		}
-		SNDERR("chaosfollow: unknown field %s", id);
+		/* not SNDERR: that is ALSA 1.2.15's alone, and a port's older
+		 * libasound would refuse to load this at all */
+		fprintf(stderr, "chaos-follow: an unknown field in its configuration\n");
 		err = -EINVAL;
 		goto bad;
 	}
@@ -342,15 +465,19 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaosfollow)
 	f->io.mmap_rw = 0;
 	f->io.flags = SND_PCM_IOPLUG_FLAG_BOUNDARY_WA;
 	if ((err = snd_pcm_ioplug_create(&f->io, name, stream, mode)) < 0) goto bad;
-	if ((err = snd_pcm_ioplug_set_param_list(&f->io, SND_PCM_IOPLUG_HW_ACCESS, 2, access)) < 0 ||
-	    (err = snd_pcm_ioplug_set_param_list(&f->io, SND_PCM_IOPLUG_HW_FORMAT, 1, &format)) < 0 ||
-	    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_CHANNELS, f->channels, f->channels)) < 0 ||
-	    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_RATE, f->rate, f->rate)) < 0 ||
-	    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_PERIOD_BYTES, 64, 256 * 1024)) < 0 ||
-	    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_PERIODS, 2, 64)) < 0 ||
-	    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_BUFFER_BYTES, 256, 1024 * 1024)) < 0) {
-		snd_pcm_ioplug_delete(&f->io);
-		return err;
+	{
+		unsigned fb = f->channels * 2;
+
+		if ((err = snd_pcm_ioplug_set_param_list(&f->io, SND_PCM_IOPLUG_HW_ACCESS, 2, access)) < 0 ||
+		    (err = snd_pcm_ioplug_set_param_list(&f->io, SND_PCM_IOPLUG_HW_FORMAT, 1, &format)) < 0 ||
+		    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_CHANNELS, f->channels, f->channels)) < 0 ||
+		    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_RATE, f->rate, f->rate)) < 0 ||
+		    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_PERIOD_BYTES, 64 * fb, OUTER_FRAMES / 2 * fb)) < 0 ||
+		    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_PERIODS, 2, 64)) < 0 ||
+		    (err = snd_pcm_ioplug_set_param_minmax(&f->io, SND_PCM_IOPLUG_HW_BUFFER_BYTES, 128 * fb, OUTER_FRAMES * fb)) < 0) {
+			snd_pcm_ioplug_delete(&f->io);
+			return err;
+		}
 	}
 	*pcmp = f->io.pcm;
 	return 0;

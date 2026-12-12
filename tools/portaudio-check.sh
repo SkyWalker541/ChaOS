@@ -216,9 +216,17 @@ grep -q 'headset ""' "$B/chaos-ports-follow.conf" && grep -q 'follow 1' "$B/chao
 	grep -q "lib \"$B/follow.so\"" "$B/chaos-ports-follow.conf" && grep -q 'pcm "chaos_follow"' "$B/chaos-ports-follow.conf" ||
 	fail "the plugin's configuration, no headset: $(cat "$B/chaos-ports-follow.conf")"
 grep -q "chaos-ports-follow.conf" "$B/chaos-ports-alsa.conf" || fail "the plugin's configuration isn't loaded"
+# no headset and Audio Output not saying follow (Speaker, a cable): it could
+# never move, so the mixer as before, nothing in between (the review)
 r=$(follow "" "$B/asoundrc" "$B/follow.so")
-[ "$r" = "the shared mixer" ] && grep -q 'follow 0' "$B/chaos-ports-follow.conf" ||
-	fail "Audio Output not saying follow, and the plugin would: $r"
+[ "$r" = "the shared mixer" ] && [ ! -f "$B/chaos-ports-follow.conf" ] ||
+	fail "no headset, no follow, and the plugin is put in between: $r"
+# on a headset with follow off, it is (to leave a headset that drops), as
+# headset_* says its own format; and its plug is defined
+r=$(follow "bt_$mac" "$B/asoundrc-headset" "$B/follow.so")
+[ "$r" = "the Bluetooth headset, to the mixer if it drops" ] && grep -q 'follow 0' "$B/chaos-ports-follow.conf" &&
+	grep -q 'headset_rate 48000' "$B/chaos-ports-follow.conf" && grep -q 'pcm.chaos_headset' "$B/chaos-ports-follow.conf" ||
+	fail "on a headset with follow off: $r"
 r=$(follow "bt_$mac" "$B/asoundrc-headset" "$B/follow.so" CHAOS_PORT_FOLLOW=1)
 [ "$r" = "the Bluetooth headset, to the mixer if it drops" ] && grep -q "headset \"bt_$mac\"" "$B/chaos-ports-follow.conf" ||
 	fail "the plugin, on a headset: $r"

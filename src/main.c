@@ -18355,8 +18355,11 @@ static const menu_row *port_power_rows(int *n)
  * which can't be drawn over a port, asks in the panel below once, if Blinking
  * Dot in Games is on; at empty the port ends and the Brick powers off */
 
+static void port_bt_seen(bool now);
+
 static int port_battery(void)
 {
+	port_bt_seen(false);     /* a headset the sound moved to, at the Brick's level */
 	if (battery_empty()) return PORT_BATT_EMPTY;
 	g_port_low = battery_game_level() == 2;
 	return g_port_low ? PORT_BATT_LOW : PORT_BATT_OK;
@@ -18752,25 +18755,48 @@ static bt_state bt_status_now(void)
 static char g_port_sink[64];
 static bool g_port_follow;     /* it may move to a headset that connects (port_follow_env) */
 
+static char g_port_seen[160];  /* the sink file's name and link, as last seen */
+
 /* ChaOS 2.8.14-test: the sound moves to a headset that connects while the
- * port runs (the follow plugin), so the keys follow it: at a press, the
- * headset the reconnect loop names (/tmp/tortos_btsink), started at the
- * Brick's level the first time. Only at a press: nothing runs meanwhile. */
+ * port runs (the follow plugin), so the level does: a headset the reconnect
+ * loop names (/tmp/tortos_btsink) anew, or anew connected (its link), starts
+ * at the Brick's level, not at whatever it last had, which could be loud (the
+ * review, 2026-12-11); and the keys go to it. Read once a second from the
+ * port loop's own tick (port_battery), and at a key press; only while the
+ * port may follow; one small read of tmpfs. */
+static void port_bt_seen(bool now)
+{
+	static unsigned last;
+	char buf[160] = "", name[64];
+	unsigned t = plat_now_ms();
+	size_t n;
+	FILE *f;
+
+	if (!g_port_follow || (!now && t - last < 1000)) return;
+	last = t;
+	if ((f = fopen("/tmp/tortos_btsink", "r"))) {
+		n = fread(buf, 1, sizeof buf - 1, f);
+		buf[n] = '\0';
+		fclose(f);
+	}
+	/* the first two lines: the name and the link; the format may come later */
+	{
+		char *e = strchr(buf, '\n');
+
+		if (e && (e = strchr(e + 1, '\n'))) e[1] = '\0';
+	}
+	if (!buf[0] || !strcmp(buf, g_port_seen)) return;
+	snprintf(g_port_seen, sizeof g_port_seen, "%s", buf);
+	snprintf(name, sizeof name, "%.*s", (int)strcspn(buf, "\n"), buf);
+	if (strlen(name) > 3 && !strncmp(name, "bt_", 3) && strspn(name + 3, "0123456789ABCDEFabcdef_") == strlen(name + 3)) {
+		snprintf(g_port_sink, sizeof g_port_sink, "%s", name);
+		bt_volume_follow(g_port_sink, true);
+	}
+}
+
 static void port_bt_volume(void)
 {
-	if (g_port_follow) {
-		char name[64] = "";
-		FILE *f = fopen("/tmp/tortos_btsink", "r");
-
-		if (f) { if (!fgets(name, sizeof name, f)) name[0] = '\0'; fclose(f); }
-		name[strcspn(name, "\n")] = '\0';
-		if (!strncmp(name, "bt_", 3) && strspn(name + 3, "0123456789ABCDEFabcdef_") == strlen(name + 3) &&
-		    strcmp(name, g_port_sink)) {
-			snprintf(g_port_sink, sizeof g_port_sink, "%s", name);
-			bt_volume_follow(g_port_sink, true);
-			return;
-		}
-	}
+	port_bt_seen(true);
 	if (g_port_sink[0]) bt_volume_follow(g_port_sink, false);
 }
 
@@ -18811,8 +18837,21 @@ static const char *port_follow_env(void)
  * on to it while a port or PICO-8 runs; and none of it after */
 static void port_sink_begin(void)
 {
+	FILE *f;
+	size_t n;
+
+	g_port_seen[0] = '\0';
 	if (!g_port_sink[0] && !g_port_follow) return;
 	if (g_port_sink[0]) bt_volume_follow(g_port_sink, true);
+	/* the headset there now, as seen: only one named anew later is new */
+	if ((f = fopen("/tmp/tortos_btsink", "r"))) {
+		char *e;
+
+		n = fread(g_port_seen, 1, sizeof g_port_seen - 1, f);
+		g_port_seen[n] = '\0';
+		fclose(f);
+		if ((e = strchr(g_port_seen, '\n')) && (e = strchr(e + 1, '\n'))) e[1] = '\0';
+	}
 	plat_port_volume_hook = port_bt_volume;
 }
 

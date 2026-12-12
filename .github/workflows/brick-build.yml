@@ -54,6 +54,20 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           # and in the log: a session reads the verdict there, as the API
           # gives no job's summary
+      - name: Compare with the committed follow plugin
+        run: |
+          # ChaOS 2.8.14-test: the ALSA plugin moving a port's sound between
+          # the headset and the mixer (tools/build-alsafollow.sh), built from
+          # the same sysroot: the committed one is this source's, or not
+          SYSROOT="$RUNNER_TEMP/sysroot" sh tools/build-alsafollow.sh "$RUNNER_TEMP/follow.so"
+          new=$(sha256sum "$RUNNER_TEMP/follow.so" | cut -d' ' -f1)
+          old=$(sha256sum dist/brick/libasound_module_pcm_chaosfollow.so | cut -d' ' -f1)
+          {
+            echo "### The follow plugin (dist/brick/libasound_module_pcm_chaosfollow.so)"
+            echo "- built: \`$new\`, committed: \`$old\`"
+            if [ "$new" = "$old" ]; then echo "- the committed plugin is this source's"
+            else echo "- the committed plugin is **not** this source's: tools/build-alsafollow.sh"; fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: tortos-elf

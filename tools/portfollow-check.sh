@@ -59,14 +59,23 @@ printf '[general]\nfrequency = 44100\n' > "$B/alsoft.conf"
 
 # the configuration res/ports/sound.sh writes, with stand-ins for the
 # headset and the mixer
-conf() {     # PLUGIN HEADSET FOLLOW GONE_AT ANNOUNCE_AT -> $B/follow.conf
+conf() {     # PLUGIN HEADSET FOLLOW GONE_AT ANNOUNCE_AT [HEADSET_RATE [FORMAT_LINE [SPEAKER]]] -> $B/follow.conf
 	cat > "$B/follow.conf" <<EOF
 pcm_type.chaosfollow { lib "$1" }
 pcm_type.chaostestsink { lib "$B/libasound_module_pcm_chaostestsink.so" }
-pcm.bt_TEST { type chaostestsink id "hs" dir "$B/st" gone_at $4 }
-pcm.mixer { type chaostestsink id "spk" dir "$B/st" announce_at $5 announce "$B/sink" revive "$B/st/hs.gone" line "bt_TEST" }
-pcm.chaos_speaker { type plug slave.pcm "mixer" }
-pcm.chaos_follow { type chaosfollow headset "$2" speaker "chaos_speaker" sinkfile "$B/sink" follow $3 rate 48000 channels 2 }
+pcm.bt_TEST { type chaostestsink id "hs" dir "$B/st" gone_at $4 only_rate ${6:-0} }
+pcm.mixer { type chaostestsink id "spk" dir "$B/st" announce_at $5 announce "$B/sink" revive "$B/st/hs.gone" line "bt_TEST" ${7:+format \"$7\"} }
+pcm.chaos_speaker { type plug slave.pcm "${8:-mixer}" }
+pcm.chaos_headset {
+	@args [ PCM FORMAT CHANNELS RATE ]
+	@args.PCM { type string }
+	@args.FORMAT { type string }
+	@args.CHANNELS { type integer }
+	@args.RATE { type integer }
+	type plug
+	slave { pcm \$PCM format \$FORMAT channels \$CHANNELS rate \$RATE }
+}
+pcm.chaos_follow { type chaosfollow headset "$2" headset_rate ${6:-48000} speaker "chaos_speaker" via "chaos_headset" sinkfile "$B/sink" follow $3 rate 48000 channels 2 }
 pcm.!default { type plug slave { pcm "chaos_follow" format S16_LE channels 2 rate 48000 } }
 EOF
 }
@@ -109,6 +118,17 @@ for way in alsa openal sdl; do
 	echo "ok: $way: on the speaker, a headset that comes takes the sound, unless Audio Output says not"
 done
 
+# SDL with PICO-8's and Celeste Classic's 4096 samples: it opens, under the
+# plugin's buffer (at most the mixer's 4096 frames), and plays
+conf "$PLUGIN" "" 1 -1 -1
+rm -f "$B/st/"* "$B/sink"
+out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" \
+	-E LD_LIBRARY_PATH="$B/lib:$B/usr/lib:$B/usr/lib/chaos-ports" -E ALSA_CONFIG_DIR="$F/share" \
+	-E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" -E SDL_AUDIODRIVER=alsa -E PA_SDL_SAMPLES=4096 \
+	-E PA_PLAY_MS=2000 "$B/portaudio-check" sdl 2>&1) && [ "$(frames spk)" -gt 0 ] ||
+	fail "SDL with 4096 samples: $(echo "$out" | tail -3)"
+echo "ok: SDL with PICO-8's 4096 samples plays through it"
+
 # the headset gone and staying gone while the sink file still names it, as
 # it does until the reconnect loop's next look: to the speaker once, and not
 # tried again every second (open, fail, fall back), only when the file is
@@ -121,6 +141,34 @@ out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" -E
 [ "$(echo "$out" | grep -c 'the headset went')" = 1 ] && ! echo "$out" | grep -q 'a headset connected' &&
 	[ "$(frames spk)" -gt 0 ] || fail "a headset that stays gone, still named: $(echo "$out" | grep chaos-follow | head -5)"
 echo "ok: a headset gone and still named: the speaker, once, no retry each second"
+
+# a headset at 44.1 kHz that connects while the port plays on the speaker:
+# opened at its own rate, from the sink file's third line (bluealsa takes
+# another as a codec change, which dropped the headset: 2.8.1-test2, the
+# review); with no third line, 48 kHz, which this one refuses, so the
+# speaker plays on, as nothing is forced on it
+conf "$PLUGIN" "" 1 -1 24000 44100 "S16_LE 2 44100"
+out=$(play alsa) || fail "a 44.1 kHz headset: $(echo "$out" | tail -3)"
+echo "$out" | grep -q "a headset connected" && [ "$(frames hs)" -gt 0 ] ||
+	fail "a 44.1 kHz headset that connected wasn't opened at its rate: $(echo "$out" | grep chaos-follow | head -3)"
+conf "$PLUGIN" "" 1 -1 24000 44100
+out=$(play alsa) || fail "a 44.1 kHz headset, no format: $(echo "$out" | tail -3)"
+[ "$(frames hs)" = 0 ] && [ "$(frames spk)" -gt 0 ] || fail "a headset forced to 48 kHz: $(frames hs) frames"
+# and one that was there at the start, at 44.1 kHz (sound.sh's headset_rate)
+conf "$PLUGIN" bt_TEST 1 -1 -1 44100
+out=$(play alsa) && [ "$(frames hs)" -gt 0 ] || fail "a 44.1 kHz headset at the start: $(echo "$out" | grep chaos-follow | head -3)"
+echo "ok: a headset is opened at its own rate, at the start and when it connects"
+
+# no speaker that opens: the port neither spins nor floods its log (the
+# review: 20 s of sound taken in 0.07 s, 2001 lines of ALSA's)
+conf "$PLUGIN" "" 0 -1 -1 "" "" nomixer
+rm -f "$B/st/"*
+t0=$(date +%s)
+out=$(play alsa 2>&1) || fail "no speaker: the port's sound stopped: $(echo "$out" | tail -3)"
+t1=$(date +%s)
+[ $((t1 - t0)) -ge 4 ] || fail "no speaker: 5 s of sound taken in $((t1 - t0)) s: the port spins"
+[ "$(echo "$out" | wc -l)" -lt 30 ] || fail "no speaker: $(echo "$out" | wc -l) lines in the log"
+echo "ok: with no speaker to open, the port plays in time into nothing, and says little"
 
 # a headset gone before the port opens it: the speaker, from the start
 conf "$PLUGIN" bt_TEST 1 -1 -1

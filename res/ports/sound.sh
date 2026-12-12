@@ -33,6 +33,7 @@
 # or address, and in CHAOS_SOUND (headset or mixer). Sets ALSA_CONFIG_PATH
 # for the headset or the plugin; leaves it as the launcher gave it otherwise.
 chaos_port_sound() {
+	CHAOS_SOUND_FOLLOWS=
 	_sink=$1
 	case "$_sink" in
 	bt_*) ;;
@@ -76,15 +77,27 @@ chaos_port_sound() {
 	[ -n "$_sink" ] && ! grep -q "^pcm\.$_sink {" "$2" 2> /dev/null && _sink=
 	_follow=0
 	[ "${CHAOS_PORT_FOLLOW:-0}" = 1 ] && _follow=1
-	if [ -n "$5" ] && [ -f "$5" ] && grep -q '^pcm\.mixer' "${CHAOS_ASOUND_CONF:-/etc/asound.conf}" 2> /dev/null &&
+	# only where it can do something: a headset to leave, or one it may go
+	# to. With neither (Audio Output Speaker, a cable) the mixer as before,
+	# nothing in between (the review, 2026-12-11)
+	if [ -n "$5" ] && [ -f "$5" ] && { [ "$_follow" = 1 ] || [ -n "$_sink" ]; } &&
+	   grep -q '^pcm\.mixer' "${CHAOS_ASOUND_CONF:-/etc/asound.conf}" 2> /dev/null &&
 	   sed "s#^\([[:space:]]*\)\"/etc/asound.conf|||/usr/etc/asound.conf\"\$#&\n\1\"$4/chaos-ports-follow.conf\"#" \
 	       "$3" > "$4/chaos-ports-alsa.conf" &&
 	   grep -q "\"$4/chaos-ports-follow.conf\"" "$4/chaos-ports-alsa.conf" &&
-	   printf 'pcm_type.chaosfollow {\n    lib "%s"\n}\npcm.chaos_speaker {\n    type plug\n    slave.pcm "mixer"\n}\npcm.chaos_follow {\n    type chaosfollow\n    headset "%s"\n    speaker "chaos_speaker"\n    sinkfile "%s"\n    follow %s\n    rate %s\n    channels %s\n}\npcm.!default {\n    type plug\n    slave {\n        pcm "chaos_follow"\n        format S16_LE\n        channels %s\n        rate %s\n    }\n}\n' \
-	       "$5" "$_sink" "${CHAOS_BTSINK:-/tmp/tortos_btsink}" "$_follow" "$_rate" "$_ch" "$_ch" "$_rate" \
-	       > "$4/chaos-ports-follow.conf"; then
+	   { printf 'pcm_type.chaosfollow {\n    lib "%s"\n}\n' "$5"
+	     printf 'pcm.chaos_speaker {\n    type plug\n    slave.pcm "mixer"\n}\n'
+	     # a headset at its own format, channels and rate (the plugin names
+	     # them): bluealsa takes any other rate as a change of the headset's
+	     # codec configuration, which dropped and reconnected it (2.8.1-test2)
+	     printf 'pcm.chaos_headset {\n    @args [ PCM FORMAT CHANNELS RATE ]\n    @args.PCM { type string }\n    @args.FORMAT { type string }\n    @args.CHANNELS { type integer }\n    @args.RATE { type integer }\n    type plug\n    slave {\n        pcm $PCM\n        format $FORMAT\n        channels $CHANNELS\n        rate $RATE\n    }\n}\n'
+	     printf 'pcm.chaos_follow {\n    type chaosfollow\n    headset "%s"\n    headset_format "%s"\n    headset_channels %s\n    headset_rate %s\n    speaker "chaos_speaker"\n    via "chaos_headset"\n    sinkfile "%s"\n    follow %s\n    rate %s\n    channels %s\n}\n' \
+	         "$_sink" "$_fmt" "$_ch" "$_rate" "${CHAOS_BTSINK:-/tmp/tortos_btsink}" "$_follow" "$_rate" "$_ch"
+	     printf 'pcm.!default {\n    type plug\n    slave {\n        pcm "chaos_follow"\n        format S16_LE\n        channels %s\n        rate %s\n    }\n}\n' "$_ch" "$_rate"
+	   } > "$4/chaos-ports-follow.conf"; then
 		export ALSA_CONFIG_PATH="$4/chaos-ports-alsa.conf:$2"
 		rm -f "$4/chaos-ports-headset.conf"
+		CHAOS_SOUND_FOLLOWS=1        # for run.sh's watch: it may move
 		if [ -n "$_sink" ]; then
 			CHAOS_SOUND=headset
 			export CHAOS_ALSA_PERIOD_MS=21

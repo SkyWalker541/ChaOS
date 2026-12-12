@@ -152,6 +152,18 @@ bt_a2dp_ready() {
 		awk -v m="$1" '/^hci/ { on = index($0, m) > 0 } on && /A2DP/ { f = 1 } END { exit !f }'
 }
 
+# ChaOS: the headset's stream as it is, "S16_LE 2 44100", from its A2DP line
+# ("A2DP (SBC): S16_LE 2 channels 44100 Hz"), or nothing: a port's sound
+# that moves to the headset opens it so (the follow plugin), as bluealsa
+# takes any other rate as a change of the headset's codec configuration
+bt_a2dp_format() {
+	bluealsa-aplay -l 2> /dev/null |
+		awk -v m="$1" '/^hci/ { on = index($0, m) > 0; next }
+			on && /A2DP/ { for (i = 3; i < NF; i++) if ($i == "channels") {
+				if ($(i-2) ~ /^[A-Z0-9_]+$/ && $(i-1) ~ /^[12]$/ && $(i+1) ~ /^[0-9]+$/) print $(i-2), $(i-1), $(i+1)
+				exit } }'
+}
+
 # Keep a remembered headset connected, so powering it on reconnects it wherever
 # you are rather than only at a screen that happens to be watching. And tell
 # TortOS where the sound can go, in /tmp/tortos_btsink.
@@ -244,7 +256,14 @@ bt_reconnect() {
 			# speaker meanwhile was never sent back to it.
 			link=$(hcitool con 2> /dev/null |
 				sed -n "s/.*ACL $connected handle \([0-9]*\).*/\1/p" | head -1)
-			printf '%s\n%s\n' "$(bt_pcm_name "$connected")" "$link" \
+			# ChaOS: and its stream's format on a third line (bt_a2dp_format),
+			# asked only when the headset or its link is new: the one already
+			# written otherwise, read with the shell's own read
+			pcm=$(bt_pcm_name "$connected") fmt= l1= l2= l3=
+			{ read -r l1; read -r l2; read -r l3; } < /tmp/tortos_btsink 2> /dev/null
+			[ "$l1" = "$pcm" ] && [ "$l2" = "$link" ] && fmt=$l3
+			[ -n "$fmt" ] || fmt=$(bt_a2dp_format "$connected")
+			printf '%s\n%s\n%s\n' "$pcm" "$link" "$fmt" \
 				> /tmp/tortos_btsink.tmp && mv /tmp/tortos_btsink.tmp /tmp/tortos_btsink
 			# ChaOS: turned off from the menu while this pass ran (it can take
 			# seconds), the headset just published is gone: withdrawn at once,
