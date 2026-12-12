@@ -57,8 +57,26 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       **Confirmed on the Pro, 46edb9b** (the maintainer, 2026-12-11: "looks
       like it's all working as intended"): the headset on at boot plays
       without a tap, ports play with and without it, the sound goes back
-      to the headset after a drop. Logs not read for this run. Still due
-      before 2.8.14-test: the batch's separate review, this included.
+      to the headset after a drop. Logs not read for this run.
+   **The batch's separate review: done** (2026-12-12). No blocker or
+   should-fix in the code; make check, check-asan and Diatom's make check
+   pass (check-musedec needs FFmpeg's -dev here only), and the RomM lab
+   passes on 4.9.2 and 5.5.2. Its two "before the draft" items are done:
+   dist/brick/tortos.elf rebuilt (it was 9c6521c's: no RomM slot, no
+   headset follow), and Diatom 0.9.29 in dist/brick. Its first nit is fixed
+   (the plugin's retry count starts again when a headset is reached). Nits
+   left: a headset stalled rather than gone, closed in the port's sound
+   thread, could hang it (Diatom avoids that close; not seen on the Pro); a
+   port's last ~43 ms dropped at exit (drain of a never-started stream);
+   Diatom's rate control counts nothing queued in the ~7 frames before the
+   device opens; the first ~117 ms of a game on a Pro dropped (6dff707, as
+   meant); two copies of one RomM game share one slot; "Not charging" on a
+   weak charger could say "too slowly"; a cable in mid-port with follow on;
+   a refused device PUT retried each sync. Brick-only: the list in its
+   report (squelch, menu, headset stalls, SIGSTOP on a headset, the four
+   kinds of port with sound since run.sh and sound.sh changed).
+   **Next: the 2.8.14-test release commit**, and chaos-diatom main to
+   6dff707, at the maintainer's word.
    b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
       `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
       [517, 1] now; Diatom make check passes). In 0.9.29.
@@ -125,7 +143,8 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       sat behind seven of them, one read a frame; card diatom
       876cc6bc48ef2689, the build before kept as diatom-0.9.29-b) (chaos-diatom `wip/pause-audio` 3d7b90a, and 3588f65: the device opens at the first frame played, so a restart into a paused game no longer pops (the maintainer heard a pop there with 3d7b90a); and 2765d4b: the frame before a waiting pause is quiet on every device (the plain Brick played a little of the game under the menu on a restart), with chaos 9c6521c sending PAUSE first after RUN; check-audioidle; check-audioidle,
       failing on the code before; on the maintainer's card beside 0.9.28
-      swapped in as ChaOS/diatom at his word (0.9.28 kept as diatom-0.9.28); not yet in chaos's
+      swapped in as ChaOS/diatom at his word (0.9.28 kept as diatom-0.9.28); in chaos's
+      dist/brick since the batch review (6dff707's build, 876cc6bc, the one he tried); was not yet in chaos's
       dist/brick). He confirmed it in the pause menu mid-play too. Was:
       (the maintainer,
       2026-12-11, 2.8.13-test, "all working" otherwise): heard seconds

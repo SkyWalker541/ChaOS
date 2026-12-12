@@ -317,7 +317,9 @@ static void look(follow_t *f)
 			rate = r;
 		}
 	}
-	if (to_headset(f, name, fmt, ch, rate)) f->tell = true;
+	/* reached: its count starts again, so a stream that fails later waits
+	 * 10, 30 and 60 s as said, not the second left over (the batch review) */
+	if (to_headset(f, name, fmt, ch, rate)) { f->tell = true; f->tries = 0; }
 }
 
 /* Nothing to play to: the frames' time passed, as a null device takes them,
