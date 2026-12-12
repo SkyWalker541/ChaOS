@@ -37,9 +37,8 @@ branches, waiting for the maintainer.** Nothing is on `main` or `testing`.
   disc isn't used: no Dreamcast shelf.
 - chaos-diatom `wip/pause-audio` and chaos-installer `wip/brick-pro-public`:
   CLAUDE.md's Brick Pro wording (e86aa06, 2346ed8).
-- The launchers built here differ from GitHub's by the compiler's package
-  build (Ubuntu's 13.3.0-6ubuntu2~24.04.2 here, .1 on earlier builds); the
-  source is the same. brick-build.yml's summary says whether they match.
+- GitHub's checks pass on both branches, and brick-build.yml says both
+  committed launchers are their source's, byte for byte.
 - **The separate review** (2026-12-12): nothing blocking Public 2.8.11.
   Its blocker, check-cardsets needing PIL, which the checks runner lacks,
   is fixed (the PNG header read directly). Its should-fix, **to decide**:
