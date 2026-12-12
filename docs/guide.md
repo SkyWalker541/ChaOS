@@ -170,7 +170,7 @@ than any one console:
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
 | **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, and Shelves |
 | **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
-| **UI Theme** | `Plain Jane`, `Fancy Pants`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
+| **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
 | **Show Favorites** (Shelves) | `On` or `Off` - whether the Favorites shelf appears on the systems row. Off, Y still marks favorites, and they come back when it's on |
 | **Show Recently Played** (Shelves) | `On` or `Off` - whether the Recently Played shelf appears on the systems row. It lists the last twelve games played, across every system, and is hidden until something has been played |
@@ -644,7 +644,10 @@ Two things about that are yours to choose, and they are independent.
 **UI Theme** picks the art. `Plain Jane` is a drawn card per system, with the
 name on it. `Fancy Pants` is a photograph of the console itself, background
 removed, and because a photograph does not name itself the shelf writes the
-name underneath. `ChaOS Pixel Cards` (ChaOS) is each system's name in the
+name underneath. `Physical Media` (ChaOS) is Fancy Pants with each system's
+cartridge or disc in place of its console, SkyWalker541's own recreations of
+the original media; Favorites, Recently Played, Muse and Lore keep Fancy
+Pants' cards. `ChaOS Pixel Cards` (ChaOS) is each system's name in the
 logo's pixel letters, its last word in the system's colour; the name under
 the cursor flies together pixel by pixel, and the one you leave scatters. `ChaOS Pixel Names` (ChaOS) is the same name with no card at all, large
 in the middle of the screen with a glow and drop shadow in the system's
