@@ -371,7 +371,11 @@ bool upd_not_for_this_device(const char *version, const char *base)
 {
 	if (!g_pro) return false;
 	if (base && *base) return !strstr(base, "+p");
-	return !version || !strstr(version, "-test");
+	/* No base: the version alone. Every Pre-Release has carried Pro Detect
+	 * since 2.7.9-test1, and Public from 2.8.11 (CHAOS_PRO_PUBLIC); a
+	 * Public 2.8.10 or before would leave a white screen. */
+	if (!version || !*version) return true;
+	return !strstr(version, "-test") && ota_vercmp(version, CHAOS_PRO_PUBLIC) < 0;
 }
 
 bool upd_latest_not_here(void) { return g_not_here; }

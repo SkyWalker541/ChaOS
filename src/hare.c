@@ -615,7 +615,7 @@ static bool update_offer_of(httpd_req *r, update_release *offer, char *why, size
 	/* ChaOS: a Brick Pro takes no release without Pro Detect (update.h);
 	 * an image from the computer says only its version */
 	if (upd_not_for_this_device(offer->version, NULL)) {
-		snprintf(why, wn, "ChaOS %s can't start a Brick Pro: stay on Pre-Release", offer->version);
+		snprintf(why, wn, "ChaOS %s can't start a Brick Pro: it needs " CHAOS_PRO_PUBLIC " or later", offer->version);
 		return false;
 	}
 	return true;

@@ -4,19 +4,25 @@
 # maintainer's rule, CLAUDE.md). A -test version without PLASTRON_REV or one
 # of the boot files builds a card that boots a Brick and leaves a Brick Pro's
 # screen white, and chaos-image.sh would leave them out without a word. Public
-# releases (no -test) carry them only once the maintainer moves them.
+# releases carry them from 2.8.11 on, when the Brick Pro left Pre-Release
+# (the maintainer, 2026-12-12; src/update.h's CHAOS_PRO_PUBLIC): before it,
+# a Public release isn't checked.
 ROOT=${1:-.}
 V=$(tr -d ' \n' < "$ROOT/CHAOS_VERSION")
 P=$ROOT/dist/brick/plastron
 bad=0
 fail() { echo "pro detect: $*" >&2; bad=1; }
 
+FIRST=$(sed -n 's/^#define CHAOS_PRO_PUBLIC "\(.*\)"$/\1/p' "$ROOT/src/update.h")
+[ -n "$FIRST" ] || { echo "pro detect: no CHAOS_PRO_PUBLIC in src/update.h" >&2; exit 1; }
 case "$V" in
 *-test*) ;;
-*) echo "ok: $V is a Public Release; Pro Detect isn't required"; exit 0 ;;
+*)	if [ "$(printf '%s\n%s\n' "$FIRST" "$V" | sort -V | head -1)" != "$FIRST" ]; then
+		echo "ok: $V is a Public Release before $FIRST; Pro Detect isn't required"; exit 0
+	fi ;;
 esac
 
-[ -s "$ROOT/PLASTRON_REV" ] || fail "$V is a Pre-Release without PLASTRON_REV"
+[ -s "$ROOT/PLASTRON_REV" ] || fail "$V is a release without PLASTRON_REV"
 for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 \
          source/0011-chaos-brick-pro-detect.patch source/boot.cmd; do
 	[ -s "$P/$f" ] || fail "no $f in dist/brick/plastron"

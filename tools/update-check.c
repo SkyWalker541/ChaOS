@@ -187,7 +187,15 @@ int main(void)
 		ck(upd_not_for_this_device("2.9.0", "2.3.0"), "a Pro refuses a base without +p");
 		ck(!upd_not_for_this_device("2.9.0", "2.3.0+p3"), "and takes one with it, Public or not");
 		ck(upd_not_for_this_device("2.8.5", NULL) && !upd_not_for_this_device("2.8.9-test", NULL),
-		   "with no base known, a test build only");
+		   "with no base known, a test build, and no Public one before 2.8.11");
+		ck(upd_not_for_this_device("2.8.10", NULL) && upd_not_for_this_device("2.7.7", NULL),
+		   "the last Public releases without Pro Detect are refused");
+		/* 2026-12-12: Public 2.8.11 carries Pro Detect; an image of it sent
+		 * through ChaOS Wire (no base) was refused as Public */
+		ck(!upd_not_for_this_device("2.8.11", NULL) && !upd_not_for_this_device("2.9.0", NULL) &&
+		   !upd_not_for_this_device("3.0.0", NULL), "and Public from 2.8.11 on is taken");
+		ck(upd_not_for_this_device(NULL, NULL) && upd_not_for_this_device("", NULL),
+		   "no version, no base: refused");
 		ck(upd_not_for_this_device("2.8.5", ""), "an empty base is no base");
 
 		ck(ota_parse("version = 2.9.0\nbase = 2.3.0\nroot = r.squashfs.xz\nsha256 = " SHA "\nsize = 9\n"
