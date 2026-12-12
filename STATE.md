@@ -360,6 +360,15 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **The PICO-8 shelf's menu: the highlight jumps about** (the maintainer,
+  2026-12-12 05:33, "the selection box is spazzing out"): MENU on the
+  PICO-8 shelf. Not looked into yet. To do in the same new chat as the
+  stick below: reproduce it (native build, frames in a row), find why (a
+  row list rebuilt each frame, a row shown only sometimes, the highlight
+  chasing a moving target, as the notice's did before 7590623), and check
+  every other shelf's MENU the same way (each console, Ports, Favorites,
+  Recently Played, Muse, Lore), in each theme and with the Brick Pro's
+  rows.
 - **PICO-8 ignores the Brick Pro's stick** (the maintainer, 2026-12-12
   05:30): the left stick doesn't move PICO-8's d-pad, where Diatom's games
   have Left Stick as D-Pad. Not looked into yet; the maintainer asked for it
