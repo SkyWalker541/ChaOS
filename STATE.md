@@ -43,8 +43,17 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
       after a drop and a reconnect, and "everything else worked". Moving
       on a drop and on a reconnect was "quite slow". The plugin's lines now
       carry times, to see whether the Bluetooth stack or the loop's
-      20-second pass is the slow part. On his card: 4ce4eea's launcher,
-      plugin, run.sh, sound.sh and launch.sh, to test again.
+      20-second pass is the slow part. Tried again on 4ce4eea: the lag was
+      right from the start, the drop took about 3 s (the Bluetooth stack's
+      own), and the sound never came back (the link number is 128 every
+      time, so the sink file read as before: fixed in d029272 with the
+      kernel's link folder). The second review found a blocker in
+      4ce4eea's pointer: silent at 44.1 kHz in small periods against the
+      real mixer's start threshold. Fixed in 46edb9b, and check-portfollow's
+      mixer now starts as a mixer does. On his card: 46edb9b's plugin and
+      launch.sh, with 4ce4eea's launcher, run.sh and sound.sh (sound.sh is
+      d029272's), to test again. A third separate look wasn't done: the
+      reviewer was stopped (the maintainer's to say whether to run one).
    b. **Diatom keeps the last core's DualShock id: fixed** (chaos-diatom
       `wip/pause-audio` 3a826a0, check-padreset: [517, 517] before,
       [517, 1] now; Diatom make check passes). In 0.9.29.
@@ -219,6 +228,14 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **A headset on at boot connects without sound** (the maintainer,
+  2026-12-11, AeroFit 2): it connected itself 9.9 s in, while Bluetooth was
+  still starting, with its link and controls but no A2DP stream, ever.
+  The loop dials only a headset that isn't connected, so Settings said
+  Connected until a tap there. **Fixed in 46edb9b, not tried on a Brick:**
+  a connected one whose stream hasn't come is dialed at the loop's fourth
+  and tenth looks (check-btloop). Older than this batch. It may also
+  explain the slow connection below.
 - **A remembered headset is slow to connect after boot** (the maintainer,
   2026-12-11, Soundcore AeroFit 2, Pro: "take forever to connect from a
   normal boot to the home screen"). The launcher heard of it 15.6 s after
