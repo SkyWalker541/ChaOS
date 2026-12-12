@@ -140,6 +140,14 @@ section { padding: 0 16px; }
 .hero-device .bezel .hero-next.in { opacity: 1; transition: opacity 0.9s ease; }
 .lede { font-size: 21px; color: var(--text); margin: 0 0 28px; }
 .small { color: var(--muted); font-size: 15px; }
+/* the downloads, small, one line each (counts.js) */
+.counts { margin: -6px 0 18px; font-size: 14px; color: var(--muted); }
+.counts p { margin: 0 0 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.counts .chan {
+  font: 700 10.5px/1 "Josefin Sans", system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--orange); border: 1px solid rgba(255, 122, 47, 0.5); padding: 4px 6px 2px; border-radius: 4px;
+}
+.counts .chan.pre { color: var(--cyan); border-color: rgba(57, 197, 214, 0.5); }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
 .btn {
   display: inline-block; padding: 13px 22px 10px; border-radius: 10px;
