@@ -9,13 +9,56 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-11 (midday).*
+*Updated 2026-12-12 (early morning).*
 
 ## On track
 
 Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
+
+**Now (2026-12-12): Public 2.8.11 and 2.8.14-test are assembled, on work
+branches, waiting for the maintainer.** Nothing is on `main` or `testing`.
+- `wip/public-2.8.11` (from main ea99a4e): the whole 2.8.14 tree as
+  Public's (2f8e623; main's pages.yml and release-published.yml kept, no
+  STATE.md), the Brick Pro rules for Public (15e5241: a Pro takes a Public
+  release from CHAOS_PRO_PUBLIC "2.8.11" on, through ChaOS Wire too;
+  check-pro-detect requires Pro Detect in Public from 2.8.11; CLAUDE.md),
+  the website, README and guide (76325bf: a "now supported" banner, a Brick
+  Pro section with Calibrate Sticks and Button Test screens), Update
+  Channels no longer offering Pre-Release as the Pro's (1eb3947), and
+  "ChaOS 2.8.11" (cada54c, launcher 065520e3... rebuilt here).
+- `wip/bugs-2.8.14`: the same rules (f2c4092), **Physical Media** (2fe9e9f:
+  the maintainer's 14 system icons, res/cards/media, framed by
+  tools/genmediacards.py from his originals, kept outside the repo; Fancy
+  Pants' Favorites, Recently Played, Lore and Muse; check-cardsets), the
+  website and guide (0988c84, 98c4dc6), "ChaOS 2.8.14-test" (799a7a4), the
+  Update Channels text (f0f93e5) and its launcher (2659655). His Dreamcast
+  disc isn't used: no Dreamcast shelf.
+- chaos-diatom `wip/pause-audio` and chaos-installer `wip/brick-pro-public`:
+  CLAUDE.md's Brick Pro wording (e86aa06, 2346ed8).
+- The launchers built here differ from GitHub's by the compiler's package
+  build (Ubuntu's 13.3.0-6ubuntu2~24.04.2 here, .1 on earlier builds); the
+  source is the same. brick-build.yml's summary says whether they match.
+- **The separate review** (2026-12-12): nothing blocking Public 2.8.11.
+  Its blocker, check-cardsets needing PIL, which the checks runner lacks,
+  is fixed (the PNG header read directly). Its should-fix, **to decide**:
+  dist/brick/libasound_module_pcm_chaosfollow.so (in both releases) isn't
+  this source's build: rebuilt here and on GitHub it is 3be7070e, the
+  committed one c9472470, 21 bytes apart with the same libraries and
+  symbols (likely build paths or id). The committed one is the build tried
+  on the Pro; committing the reproducible one would ship one not tried.
+  Nits left: Updates' "Stay on Pre-Release" note can't show now; Public
+  2.8.11 carries the 2.8.14 fixes, never in a published Pre-Release (his
+  plan, 03:00). "Merged into Public Release" on the site and README now
+  says the changes "come to" it.
+- **Left before the drafts:** the Ports rule on a Brick on the final builds (Gone Fishing, Celeste
+  Classic, Doukutsu-rs, a Godot port, one with a headset); the batch
+  review's Brick-only items; Physical Media seen on a Brick. Then, on his
+  word: main fast-forwarded to wip/public-2.8.11 and testing to
+  wip/bugs-2.8.14 (both are fast-forwards), which drafts both; he
+  publishes Public 2.8.11 first, then 2.8.14-test; chaos-diatom main to
+  wip/pause-audio. He deletes the old drafts on GitHub (this session can't).
 
 **The order now (the maintainer, 2026-12-11): every known bug fixed before
 Public 2.8.11.** So: 2.8.13-test tried and published; then the bug batch
