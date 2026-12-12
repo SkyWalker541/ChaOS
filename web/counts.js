@@ -12,7 +12,14 @@
  * published since. GitHub lets a browser ask 60 times an hour; this asks at
  * most six. When GitHub doesn't answer, the kept counts stay.
  *
- * tools/webcounts-check.js runs pick() on its own (make check-webcounts). */
+ * And not left behind the page (2026-12-12): anyone who had looked in the
+ * ten minutes before 2.8.12 was published still saw 2.8.11 first. The page's
+ * own Recent releases list names the newest Public Release, so kept counts
+ * that don't have it are asked for again at once (behind()). A Pre-Release,
+ * which the list doesn't name, still comes within the ten minutes.
+ *
+ * tools/webcounts-check.js runs pick() and behind() on their own (make
+ * check-webcounts). */
 (function () {
   var KEY = "chaos-counts-4", FRESH = 10 * 60 * 1000, SHOW = 3;
 
@@ -52,8 +59,16 @@
     return { pub: top(pub), pre: top(pre) };
   }
 
+  /* Kept counts older than the page: the page lists a Public Release newer
+   * than any the counts have. `listed` is the list's first version, or
+   * nothing when the page has none */
+  function behind(kept, listed) {
+    if (!listed || !/^\d+(\.\d+)*$/.test(listed)) return false;
+    return !kept || !kept.pub || !kept.pub.length || newer(listed, kept.pub[0].v);
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { pick: pick, newer: newer, FRESH: FRESH };
+    module.exports = { pick: pick, newer: newer, behind: behind, FRESH: FRESH };
     return;
   }
 
@@ -77,7 +92,9 @@
   try { localStorage.removeItem("chaos-counts-3"); } catch (e) {}   /* the hour-long one before */
   try { kept = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
   if (kept && kept.pub && kept.pre) show(kept); else kept = null;
-  if (kept && Date.now() - kept.at < FRESH) return;
+  var top = document.querySelector(".releases .rel .ver");
+  if (kept && Date.now() - kept.at < FRESH &&
+      !behind(kept, top ? top.textContent.trim() : "")) return;
   fetch("https://api.github.com/repos/SkyWalker541/ChaOS/releases?per_page=100", { cache: "no-store" })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (all) {

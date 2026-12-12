@@ -5,7 +5,7 @@
 // 2.8.11 for an hour after it was published (each browser kept them an
 // hour): counts.js now keeps them ten minutes at most before asking again.
 "use strict";
-const { pick, newer, FRESH } = require("../web/counts.js");
+const { pick, newer, behind, FRESH } = require("../web/counts.js");
 let bad = 0;
 const ck = (ok, what) => { console.log((ok ? "ok:   " : "FAIL: ") + what); if (!ok) bad = 1; };
 const rel = (v, pre, dl, draft) => ({
@@ -43,4 +43,10 @@ ck(one.pub.length === 1 && one.pre.length === 0, "fewer than three: as many as t
 ck(newer("2.8.10", "2.8.9") && newer("2.8.11", "2.8.11-test") && newer("2.8.11-test", "2.8.10"),
    "versions compare as numbers, a test build before its release");
 ck(FRESH <= 10 * 60 * 1000, "kept counts are asked for again after ten minutes at most");
+// What broke (2026-12-12): counts kept from before 2.8.12 was published went
+// on showing 2.8.11 first for up to ten minutes after the page listed 2.8.12
+ck(behind(c, "2.8.12"), "the page lists a newer Public Release than the kept counts: asked again at once");
+ck(!behind(c, "2.8.11") && !behind(c, "2.8.10"), "kept counts with the page's newest: kept");
+ck(!behind(c, "") && !behind(c, "Soon") && !behind(c, "2.8.12-test"), "no version on the page, or not a Public one: kept");
+ck(behind({ pub: [], pre: [] }, "2.8.12") && behind(null, "2.8.12"), "nothing kept: asked");
 process.exit(bad);
