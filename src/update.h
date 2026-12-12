@@ -95,14 +95,16 @@ bool upd_tick(bool online);
 
 /* ChaOS: a Brick Pro boots only a release that carries Pro Detect
  * (dist/brick/plastron), whose base, as ChaOS-ota.txt and ChaOS/BASE give
- * it, ends "+p<rev>" (release.yml's cardbase). Every Pre-Release does; no
- * Public release has yet, and Public 2.8.5 on a Pro is a white screen.
+ * it, ends "+p<rev>" (release.yml's cardbase). Every Pre-Release does, and
+ * every Public one from 2.8.11; Public 2.8.10 on a Pro is a white screen.
  * Told once, at start, whether this is a Pro (it has two sticks). */
 void upd_set_pro(bool pro);
+/* The first Public release with Pro Detect (the maintainer, 2026-12-12). */
+#define CHAOS_PRO_PUBLIC "2.8.11"
 /* Whether `version` on `base` would leave this device unable to start: only
  * ever on a Pro. With no base known (an image a computer sent through ChaOS
- * Wire), a release that isn't a test build is refused: no Public one
- * carries Pro Detect yet, and when one does this rule must change with it. */
+ * Wire), a test build is taken, and a Public release from CHAOS_PRO_PUBLIC
+ * on; an older Public one is refused. */
 bool upd_not_for_this_device(const char *version, const char *base);
 /* The check found a newer release this device can't take (above): it is
  * left as up to date, Latest names that release, and nothing installs it. */

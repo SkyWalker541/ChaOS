@@ -1,7 +1,7 @@
 # ChaOS: how work is done here
 
-ChaOS is a launcher and system for the TrimUI Brick (and, in testing, the Brick
-Pro), built on TortOS. It is three repositories and the things they publish:
+ChaOS is a launcher and system for the TrimUI Brick, Brick Hammer and Brick
+Pro, built on TortOS. It is three repositories and the things they publish:
 
 - **chaos** (this one): the launcher, the card image and its release, the
   website (`web/`, deployed by `pages.yml`), the GitHub page (`README.md`) and
@@ -94,16 +94,22 @@ that adds a feature and breaks another is not done.
   tied 2.8.5). Bricks on Public 2.7.7 read only `-testN`, so a
   2.7.7 Brick switched to Pre-Release sees plain `-test` builds over Wi-Fi
   once Public 2.8.0 (which reads both) is out.
-- **Pro Detect is in every Pre-Release**, from 2.7.9-test1 on: `PLASTRON_REV`
-  and `dist/brick/plastron` stay on `testing`, and `make check-pro-detect`
-  fails a `-test` version without them. Everything works on both devices:
+- **Pro Detect is in every release**: every Pre-Release from 2.7.9-test1
+  on, and every Public Release from 2.8.11 on, when the Brick Pro left
+  Pre-Release (the maintainer, 2026-12-12). `PLASTRON_REV` and
+  `dist/brick/plastron` stay on `testing` and `main`, and
+  `make check-pro-detect` fails a version without them.
+  Pro-only parts stay behind Pro Detect: the Pro's tree and kernel are
+  chosen at boot, so a Brick boots as before. Everything works on both devices:
   the Pro's M1 and M2 (their name in code and mapping) send the Brick's F1
   and F2, and everything a player reads calls them F1 and F2, and the
   Pro's left stick moves in every menu as the d-pad does.
 - New releases go to Pre-Release first, Brick Pro work included; Public
-  Release follows when Pre-Release has had enough good feedback.
+  Release follows when Pre-Release has had enough good feedback. A Public
+  release on a Brick Pro: only from 2.8.11 (`upd_not_for_this_device`);
+  2.8.10 and before can't start one.
 - `testing` keeps its own history: commits are cherry-picked between the two,
-  never merged. Brick Pro work lives on `testing` only.
+  never merged. Brick Pro work reaches `main` as any other does.
 - Pushing a new version in `CHAOS_VERSION` builds its release
   (`release.yml`), only after every check passes (`checks.yml`), **as a
   draft**: nobody but the maintainer sees it. The maintainer downloads it
@@ -199,6 +205,22 @@ to be tested.
   launcher itself with the same sysroot and commits that) and takes
   screenshots (`shots.yml`, for the maintainer to look at on GitHub). Run locally
   only the checks for what changed; leave the full suite to GitHub.
+- **A test image for the maintainer never raises the version** (the
+  maintainer, 2026-12-11): `CHAOS_VERSION` stays the release it leads to,
+  and the image is built with `CHAOS_TEST_IMAGE=<n>` (1, 2, 3... per
+  release), named `ChaOS-v<version>-image<n>-brick.img.xz`. It seeds one
+  below its release and its boot takes it over any other build on the card
+  (`tools/testimage-rule.sh`, `make check-testimage`), so test images follow
+  one another and the real draft always takes over them. Numbering test
+  images past the release (2.8.14-test to 2.8.18-test while 2.8.13-test
+  was made) left the maintainer's card ahead of the draft, which it then
+  refused. A card on a test image isn't offered that version over Wi-Fi
+  once it is published (it reads as current), and seeds level with a Public
+  two below it: it goes back to releases through ChaOS Installer, with the
+  release's own image. It is sent with the Terminal command that installs it, ready to
+  paste (the maintainer, 2026-12-10), for the image as named in Downloads:
+  `CHAOS_IMAGE=~/Downloads/ChaOS-v<version>-image<n>-brick.img.xz "/Applications/ChaOS Installer.app/Contents/MacOS/chaos-installer"`,
+  then Update in the installer.
 - A card's logs: `tools/logsummary.sh` first, the full logs only where it
   points.
 - Separate reviewers (step 5) for update, boot, saves, settings and shared
