@@ -24,7 +24,7 @@
  * device's own when all was said to be room: the review, 2026-12-11); but
  * never less than a period of room, as its poll is always ready (a pipe's
  * write end, never written) and a port polling on would spin. Its buffer is
- * at most 4096 frames, the mixer's (a port asking none was given 5 s); its delay is the inner
+ * at most 2048 frames (a port asking none was given 5 s); its delay is the inner
  * stream's.
  *
  * A headset is opened at its own format, channels and rate, through a plug
@@ -37,11 +37,17 @@
  * "Unknown PCM" and the name, which holds the headset's address, in the log.
  *
  * Only while on the speaker with `follow`, and at most once a second, does it
- * read the sink file (tmpfs, a few bytes). A headset that fails to open, or
- * goes again, is tried again when the file is written anew (the loop's second
- * line, the link, is new each connection), else in 10, 30 and 60 seconds, and
- * then not until the file changes: each open is done in the port's sound
- * thread. Nothing else runs: no thread, no timer. It says what it does on
+ * read the sink file (tmpfs, a few bytes) and look for the kernel's folder for
+ * the headset's link (sysfs, /sys/class/bluetooth/hci0:<link>, the file's
+ * second line). A headset is tried when the file is written anew, or when its
+ * link comes back after it was seen gone: the link's number is the same each
+ * connection (128, on the maintainer's Pro), so after a drop the file read as
+ * before and the headset back was never tried again (2026-12-11); or when the
+ * loop writes the file anew, as it does once the headset's stream is up, a
+ * second or two after the link. Otherwise a headset that fails to open is
+ * tried again in 10, 30 and 60 seconds, then not until one of those (the loop
+ * writes it every 20 s or so while connected): each open is done in the
+ * port's sound thread. Nothing else runs: no thread, no timer. It says what it does on
  * stderr, the port's log, never the headset's name. */
 #define _GNU_SOURCE
 #include <alsa/asoundlib.h>
@@ -53,12 +59,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define LATENCY_US 64000        /* the speaker's stream inside: about the mixer's own */
 #define HEADSET_US 42667        /* the headset's: two of SDL's short periods on one
                                  * (sound.sh's CHAOS_ALSA_PERIOD_MS), as it had */
-#define OUTER_FRAMES 4096       /* the port's buffer, at most: the mixer's own */
+#define OUTER_FRAMES 2048       /* the port's buffer, at most: what it can render ahead
+                                 * on top of the inner stream's (Doukutsu-rs's
+                                 * cpal asks 100 ms, and was heard behind) */
 #define LOOK_MS    1000         /* the sink file, at most this often */
 #define SPEAKER_MS 1000         /* a speaker that didn't open, at most this often */
 
@@ -76,6 +85,8 @@ typedef struct {
 	char speaker[64];            /* the speaker's: chaos_speaker */
 	char via[64];                /* the plug a headset is opened through */
 	char sinkfile[256];
+	char btsys[128];             /* the kernel's Bluetooth folder: /sys/class/bluetooth */
+	bool link_gone;              /* the link seen gone since the last try */
 	unsigned rate, channels;
 	int pfd[2];
 	long long next_look;         /* ms, monotonic */
@@ -83,6 +94,7 @@ typedef struct {
 	long long speaker_at;
 	int tries;                   /* of the file's content in `tried` */
 	char tried[160];             /* the sink file as last tried, or gone from */
+	long long tried_at;          /* and when it had been written then */
 	int said;
 	long long t0;                /* when it opened: its lines say the time since */
 	snd_pcm_uframes_t hw;        /* the pointer as last said: it never goes back */
@@ -188,17 +200,38 @@ static bool to_headset(follow_t *f, const char *name, const char *fmt, unsigned 
 	return true;
 }
 
-/* The sink file as it is, "" for none */
-static void sink_now(follow_t *f, char *buf, size_t n)
+/* The sink file as it is, "" for none, and when it was last written: the
+ * reconnect loop writes it anew (a rename) as a headset's stream comes up,
+ * the same words as before when the headset comes back on the same link */
+static void sink_now(follow_t *f, char *buf, size_t n, long long *written)
 {
 	ssize_t got = -1;
+	struct stat st;
 	int fd;
 
+	if (written) *written = 0;
 	if ((fd = open(f->sinkfile, O_RDONLY | O_CLOEXEC)) >= 0) {
 		got = read(fd, buf, n - 1);
+		if (written && fstat(fd, &st) == 0)
+			*written = (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec + (long long)st.st_ino;
 		close(fd);
 	}
 	buf[got > 0 ? got : 0] = '\0';
+}
+
+/* Whether the link the sink file's content names is up: its kernel folder
+ * there (no number, or no such folders kept, and it can't be told: up) */
+static bool link_up(follow_t *f, const char *buf)
+{
+	char link[16] = "", path[200];
+	const char *l = strchr(buf, '\n');
+	struct stat st;
+	size_t n;
+
+	if (l && (n = strspn(l + 1, "0123456789")) > 0 && n < sizeof link) snprintf(link, sizeof link, "%.*s", (int)n, l + 1);
+	if (!link[0]) return true;
+	snprintf(path, sizeof path, "%s/hci0:%s", f->btsys, link);
+	return stat(path, &st) == 0;
 }
 
 /* When the same content is tried next: 10, 30, 60 s, then not again */
@@ -214,20 +247,26 @@ static void back_off(follow_t *f, long long t)
 static void look(follow_t *f)
 {
 	char buf[160], name[64], fmt[24] = "S16_LE";
+	long long written;
 	const char *l2, *l3;
 	unsigned ch = 2, rate = 48000, c, r;
 	long long t = now_ms();
 
 	if (f->on_headset || !f->follow || t < f->next_look) return;
 	f->next_look = t + LOOK_MS;
-	sink_now(f, buf, sizeof buf);
-	if (!buf[0]) { f->tried[0] = '\0'; f->tries = 0; return; }
-	if (!strcmp(buf, f->tried)) {
+	sink_now(f, buf, sizeof buf, &written);
+	if (!buf[0]) { f->tried[0] = '\0'; f->tries = 0; f->link_gone = true; return; }
+	if (!link_up(f, buf)) { f->link_gone = true; return; }   /* named, not connected: nothing to try */
+	if (!strcmp(buf, f->tried) && !f->link_gone && written == f->tried_at) {
 		if (f->retry_at < 0 || t < f->retry_at) return;      /* the same: not yet, or no more */
+	} else if (!strcmp(buf, f->tried)) {
+		f->tries = 0;                     /* the same, its link back or written anew: at once */
 	} else {
 		snprintf(f->tried, sizeof f->tried, "%s", buf);  /* written anew: tried at once */
 		f->tries = 0;
 	}
+	f->link_gone = false;
+	f->tried_at = written;
 	back_off(f, t);
 	snprintf(name, sizeof name, "%.*s", (int)strcspn(buf, "\n"), buf);
 	/* its format, channels and rate, the third line: "S16_LE 2 44100" */
@@ -329,7 +368,10 @@ static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel
 			               : "the headset went: the sound goes to the speaker");
 			f->tell = false;
 			f->next_look = t + LOOK_MS;
-			sink_now(f, f->tried, sizeof f->tried);
+			sink_now(f, f->tried, sizeof f->tried, &f->tried_at);
+			/* its link already down, as usual by now: seen gone, so
+			 * its coming back is seen however soon */
+			f->link_gone = f->tried[0] && !link_up(f, f->tried);
 			if (f->tries == 0) back_off(f, t);
 			to_speaker(f);
 			continue;
@@ -420,6 +462,7 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaosfollow)
 	snprintf(f->speaker, sizeof f->speaker, "chaos_speaker");
 	snprintf(f->via, sizeof f->via, "chaos_headset");
 	snprintf(f->sinkfile, sizeof f->sinkfile, "/tmp/tortos_btsink");
+	snprintf(f->btsys, sizeof f->btsys, "/sys/class/bluetooth");
 	snd_config_for_each(i, next, conf) {
 		snd_config_t *n = snd_config_iterator_entry(i);
 		const char *id, *s;
@@ -427,11 +470,12 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaosfollow)
 		if (snd_config_get_id(n, &id) < 0) continue;
 		if (!strcmp(id, "comment") || !strcmp(id, "type") || !strcmp(id, "hint")) continue;
 		if (!strcmp(id, "headset") || !strcmp(id, "speaker") || !strcmp(id, "sinkfile") ||
-		    !strcmp(id, "headset_format") || !strcmp(id, "via")) {
+		    !strcmp(id, "headset_format") || !strcmp(id, "via") || !strcmp(id, "btsys")) {
 			if (snd_config_get_string(n, &s) < 0) { err = -EINVAL; goto bad; }
 			if (!strcmp(id, "headset")) snprintf(f->headset, sizeof f->headset, "%s", pcm_name_ok(s) ? s : "");
 			else if (!strcmp(id, "speaker")) snprintf(f->speaker, sizeof f->speaker, "%s", s);
 			else if (!strcmp(id, "via")) snprintf(f->via, sizeof f->via, "%s", s);
+			else if (!strcmp(id, "btsys")) snprintf(f->btsys, sizeof f->btsys, "%s", s);
 			else if (!strcmp(id, "headset_format")) { if (format_ok(s)) snprintf(f->hs_format, sizeof f->hs_format, "%s", s); }
 			else snprintf(f->sinkfile, sizeof f->sinkfile, "%s", s);
 			continue;

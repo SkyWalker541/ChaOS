@@ -219,6 +219,15 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **A remembered headset is slow to connect after boot** (the maintainer,
+  2026-12-11, Soundcore AeroFit 2, Pro: "take forever to connect from a
+  normal boot to the home screen"). The launcher heard of it 15.6 s after
+  starting on one boot, and 53.6 s or about five minutes on others; one of
+  those was before this batch's launch.sh changes, so it is older.
+  Bluetooth's stack is up at 1.9 s (kernel log). After it, launch.sh's
+  bt_on starts the service and waits 3 s, then the first pass dials each
+  bond (about 5 s each for one that is off) and waits for the A2DP stream.
+  Not looked into yet: to time each step from the logs.
 - **A headset's PCM name, which holds its address, is in the launcher's log**
   (found by the headset review, 2026-12-11, older): bt_volume_follow logs
   "audio: bt_<address> volume ...". The log pack masks it, but the log on

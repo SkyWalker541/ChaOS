@@ -9,6 +9,12 @@
  *   file `revive` is removed (the headset back) and PATH is written as the
  *   launcher's reconnect loop writes /tmp/tortos_btsink (line LINE, link 2,
  *   and format FORMAT on a third line when given);
+ * - linkdir PATH: the kernel's folder for the headset's link
+ *   (/sys/class/bluetooth/hci0:<link>), removed when it goes, made again
+ *   when it is announced, as the kernel does;
+ * - relink_at N: after N frames the link's folder alone comes back, its
+ *   stream not yet up (the headset's gone file still there), as a link comes
+ *   a second or two before its audio stream;
  * - only_rate N: it takes that rate alone, as bluealsa takes its stream's
  *   current one (another is a codec change, which dropped the headset).
  * Only for the check; it never ships. */
@@ -22,12 +28,13 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 typedef struct {
 	snd_pcm_ioplug_t io;
-	char id[32], dir[256], announce[256], revive[256], line[128];
-	long gone_at, announce_at, total, only_rate;
+	char id[32], dir[256], announce[256], revive[256], line[128], linkdir[256];
+	long gone_at, announce_at, total, only_rate, relink_at;
 	snd_pcm_uframes_t ptr;
 	int pfd[2];
 	struct timespec t0;          /* when it started playing */
@@ -106,9 +113,15 @@ static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel
 	path(s, "frames", fr, sizeof fr);
 	snprintf(n, sizeof n, "%ld\n", s->total);
 	put(fr, n);
-	if (s->gone_at >= 0 && s->total >= s->gone_at) { put(g, "gone\n"); s->gone_at = -1; }
+	if (s->gone_at >= 0 && s->total >= s->gone_at) {
+		put(g, "gone\n");
+		if (s->linkdir[0]) rmdir(s->linkdir);
+		s->gone_at = -1;
+	}
+	if (s->relink_at >= 0 && s->total >= s->relink_at && s->linkdir[0]) { mkdir(s->linkdir, 0755); s->relink_at = -1; }
 	if (s->announce_at >= 0 && s->total >= s->announce_at && s->announce[0]) {
 		if (s->revive[0]) unlink(s->revive);
+		if (s->linkdir[0]) mkdir(s->linkdir, 0755);
 		put(s->announce, s->line);
 		s->announce_at = -1;
 	}
@@ -151,7 +164,7 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaostestsink)
 
 	(void)root;
 	if (!(s = calloc(1, sizeof *s))) return -ENOMEM;
-	s->gone_at = s->announce_at = -1;
+	s->gone_at = s->announce_at = s->relink_at = -1;
 	snprintf(s->line, sizeof s->line, "bt_TEST\n1\n");
 	snd_config_for_each(i, next, conf) {
 		snd_config_t *n = snd_config_iterator_entry(i);
@@ -164,6 +177,7 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaostestsink)
 			else if (!strcmp(id, "dir")) snprintf(s->dir, sizeof s->dir, "%s", v);
 			else if (!strcmp(id, "announce")) snprintf(s->announce, sizeof s->announce, "%s", v);
 			else if (!strcmp(id, "revive")) snprintf(s->revive, sizeof s->revive, "%s", v);
+			else if (!strcmp(id, "linkdir")) snprintf(s->linkdir, sizeof s->linkdir, "%s", v);
 			else if (!strcmp(id, "line")) snprintf(s->line, sizeof s->line, "%s\n2\n", v);
 			else if (!strcmp(id, "format")) {
 				size_t l = strlen(s->line);
@@ -174,6 +188,7 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaostestsink)
 			if (!strcmp(id, "gone_at")) s->gone_at = l;
 			else if (!strcmp(id, "announce_at")) s->announce_at = l;
 			else if (!strcmp(id, "only_rate")) s->only_rate = l;
+			else if (!strcmp(id, "relink_at")) s->relink_at = l;
 		}
 	}
 	path(s, "gone", g, sizeof g);

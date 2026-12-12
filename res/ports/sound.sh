@@ -25,8 +25,9 @@
 # launcher says the player's Audio Output allows it (CHAOS_PORT_FOLLOW=1).
 # Until then a port kept what it started with: on a headset that dropped, it
 # played into nothing until quit. Given, and where the system's
-# /etc/asound.conf (CHAOS_ASOUND_CONF; it and CHAOS_BTSINK, the launcher's
-# /tmp/tortos_btsink, are a check's stand-ins) has the mixer, the
+# /etc/asound.conf (CHAOS_ASOUND_CONF; it, CHAOS_BTSINK, the launcher's
+# /tmp/tortos_btsink, and CHAOS_BTSYS, the kernel's /sys/class/bluetooth, are
+# a check's stand-ins) has the mixer, the
 # port's default is that plugin, either way; without, as before.
 #
 # Says on stdout which it chose, for the port's log, never the headset's name
@@ -91,8 +92,9 @@ chaos_port_sound() {
 	     # them): bluealsa takes any other rate as a change of the headset's
 	     # codec configuration, which dropped and reconnected it (2.8.1-test2)
 	     printf 'pcm.chaos_headset {\n    @args [ PCM FORMAT CHANNELS RATE ]\n    @args.PCM { type string }\n    @args.FORMAT { type string }\n    @args.CHANNELS { type integer }\n    @args.RATE { type integer }\n    type plug\n    slave {\n        pcm $PCM\n        format $FORMAT\n        channels $CHANNELS\n        rate $RATE\n    }\n}\n'
-	     printf 'pcm.chaos_follow {\n    type chaosfollow\n    headset "%s"\n    headset_format "%s"\n    headset_channels %s\n    headset_rate %s\n    speaker "chaos_speaker"\n    via "chaos_headset"\n    sinkfile "%s"\n    follow %s\n    rate %s\n    channels %s\n}\n' \
-	         "$_sink" "$_fmt" "$_ch" "$_rate" "${CHAOS_BTSINK:-/tmp/tortos_btsink}" "$_follow" "$_rate" "$_ch"
+	     printf 'pcm.chaos_follow {\n    type chaosfollow\n    headset "%s"\n    headset_format "%s"\n    headset_channels %s\n    headset_rate %s\n    speaker "chaos_speaker"\n    via "chaos_headset"\n    sinkfile "%s"\n    btsys "%s"\n    follow %s\n    rate %s\n    channels %s\n}\n' \
+	         "$_sink" "$_fmt" "$_ch" "$_rate" "${CHAOS_BTSINK:-/tmp/tortos_btsink}" \
+	         "${CHAOS_BTSYS:-/sys/class/bluetooth}" "$_follow" "$_rate" "$_ch"
 	     printf 'pcm.!default {\n    type plug\n    slave {\n        pcm "chaos_follow"\n        format S16_LE\n        channels %s\n        rate %s\n    }\n}\n' "$_ch" "$_rate"
 	   } > "$4/chaos-ports-follow.conf"; then
 		export ALSA_CONFIG_PATH="$4/chaos-ports-alsa.conf:$2"

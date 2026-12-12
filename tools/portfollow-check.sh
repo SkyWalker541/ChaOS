@@ -63,8 +63,8 @@ conf() {     # PLUGIN HEADSET FOLLOW GONE_AT ANNOUNCE_AT [HEADSET_RATE [FORMAT_L
 	cat > "$B/follow.conf" <<EOF
 pcm_type.chaosfollow { lib "$1" }
 pcm_type.chaostestsink { lib "$B/libasound_module_pcm_chaostestsink.so" }
-pcm.bt_TEST { type chaostestsink id "hs" dir "$B/st" gone_at $4 only_rate ${6:-0} }
-pcm.mixer { type chaostestsink id "spk" dir "$B/st" announce_at $5 announce "$B/sink" revive "$B/st/hs.gone" line "bt_TEST" ${7:+format \"$7\"} }
+pcm.bt_TEST { type chaostestsink id "hs" dir "$B/st" gone_at $4 only_rate ${6:-0} linkdir "$B/sys/hci0:2" }
+pcm.mixer { type chaostestsink id "spk" dir "$B/st" announce_at $5 announce "$B/sink" revive "$B/st/hs.gone" line "bt_TEST" linkdir "$B/sys/hci0:2" ${7:+format \"$7\"} }
 pcm.chaos_speaker { type plug slave.pcm "${8:-mixer}" }
 pcm.chaos_headset {
 	@args [ PCM FORMAT CHANNELS RATE ]
@@ -75,7 +75,7 @@ pcm.chaos_headset {
 	type plug
 	slave { pcm \$PCM format \$FORMAT channels \$CHANNELS rate \$RATE }
 }
-pcm.chaos_follow { type chaosfollow headset "$2" headset_rate ${6:-48000} speaker "chaos_speaker" via "chaos_headset" sinkfile "$B/sink" follow $3 rate 48000 channels 2 }
+pcm.chaos_follow { type chaosfollow headset "$2" headset_rate ${6:-48000} speaker "chaos_speaker" via "chaos_headset" sinkfile "$B/sink" btsys "$B/sys" follow $3 rate 48000 channels 2 }
 pcm.!default { type plug slave { pcm "chaos_follow" format S16_LE channels 2 rate 48000 } }
 EOF
 }
@@ -83,6 +83,7 @@ frames() { cat "$B/st/$1.frames" 2> /dev/null || echo 0; }
 
 play() {     # WAY -> its output; the stand-ins' counts in $B/st
 	rm -f "$B/st/"* "$B/sink"
+	rm -rf "$B/sys"; mkdir -p "$B/sys"
 	prog=$B/portaudio-check
 	[ "$1" = alsa ] && prog=$B/portaudio-check-linked
 	qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E XDG_CONFIG_HOME="$B/home" \
@@ -118,6 +119,32 @@ for way in alsa openal sdl; do
 	echo "ok: $way: on the speaker, a headset that comes takes the sound, unless Audio Output says not"
 done
 
+# The headset back with the sink file just as it was: the same name and the
+# same link number (128 every time on the maintainer's Pro), the reconnect
+# loop not having looked in between. It was never tried again (2026-12-11):
+# now its link's kernel folder, gone and back, says so
+conf "$PLUGIN" bt_TEST 1 48000 48000
+rm -f "$B/st/"*; rm -rf "$B/sys"; mkdir -p "$B/sys/hci0:2"; printf 'bt_TEST\n2\n' > "$B/sink"
+out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" -E LD_LIBRARY_PATH="$B/lib" \
+	-E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" -E PA_PLAY_MS=5000 \
+	"$B/portaudio-check-linked" alsa 2>&1) || fail "the headset back as it was: $(echo "$out" | tail -3)"
+echo "$out" | grep -q "the headset went" && echo "$out" | grep -q "a headset connected" && [ "$(frames hs)" -gt 0 ] ||
+	fail "the headset back with the sink file as it was, and the sound stayed: $(echo "$out" | grep chaos-follow | head -4)"
+echo "ok: the headset back with the same name and link: its link's folder says so, and the sound goes back"
+
+# its link back a second before its stream (tried then, and it fails), then
+# the loop writing the same words anew once the stream is up: tried again
+# then, not ten seconds later
+conf "$PLUGIN" bt_TEST 1 48000 96000
+sed -i 's|announce_at 96000|relink_at 48000 announce_at 96000|' "$B/follow.conf"
+rm -f "$B/st/"*; rm -rf "$B/sys"; mkdir -p "$B/sys/hci0:2"; printf 'bt_TEST\n2\n' > "$B/sink"
+out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" -E LD_LIBRARY_PATH="$B/lib" \
+	-E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" -E PA_PLAY_MS=6000 \
+	"$B/portaudio-check-linked" alsa 2>&1) || fail "its link before its stream: $(echo "$out" | tail -3)"
+echo "$out" | grep -q "a headset connected" && [ "$(frames hs)" -gt 0 ] ||
+	fail "its link back before its stream, then written anew: the sound stayed: $(echo "$out" | grep chaos-follow | head -4)"
+echo "ok: its link back before its stream, the file written anew once it is: the sound goes back then"
+
 # SDL with PICO-8's and Celeste Classic's 4096 samples: it opens, under the
 # plugin's buffer (at most the mixer's 4096 frames), and plays
 conf "$PLUGIN" "" 1 -1 -1
@@ -134,7 +161,7 @@ echo "ok: SDL with PICO-8's 4096 samples plays through it"
 # tried again every second (open, fail, fall back), only when the file is
 # written anew or after ten seconds
 conf "$PLUGIN" bt_TEST 1 24000 -1
-rm -f "$B/st/"*; printf 'bt_TEST\n1\n' > "$B/sink"
+rm -f "$B/st/"*; rm -rf "$B/sys"; mkdir -p "$B/sys"; printf 'bt_TEST\n1\n' > "$B/sink"
 out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" -E LD_LIBRARY_PATH="$B/lib" \
 	-E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" -E PA_PLAY_MS=5000 \
 	"$B/portaudio-check-linked" alsa 2>&1) || fail "a headset that stays gone: $(echo "$out" | tail -3)"
@@ -183,13 +210,14 @@ echo "ok: a headset gone before the port starts: the speaker plays"
 # Through what res/ports/sound.sh writes, as run.sh calls it: the Brick's
 # alsa.conf, the launcher's .asoundrc naming the headset, /etc/asound.conf's
 # mixer (stand-ins both), the plugin as built
-printf 'pcm_type.chaostestsink { lib "%s" }\npcm.mixer { type chaostestsink id "spk" dir "%s" announce_at 48000 announce "%s" revive "%s" line "bt_TEST" }\n' \
-	"$B/libasound_module_pcm_chaostestsink.so" "$B/st" "$B/sink" "$B/st/hs.gone" > "$B/asound.conf"
-printf 'pcm.bt_TEST { type chaostestsink id "hs" dir "%s" gone_at 48000 }\n' "$B/st" > "$B/asoundrc"
+printf 'pcm_type.chaostestsink { lib "%s" }\npcm.mixer { type chaostestsink id "spk" dir "%s" announce_at 48000 announce "%s" revive "%s" line "bt_TEST" linkdir "%s" }\n' \
+	"$B/libasound_module_pcm_chaostestsink.so" "$B/st" "$B/sink" "$B/st/hs.gone" "$B/sys/hci0:2" > "$B/asound.conf"
+printf 'pcm.bt_TEST { type chaostestsink id "hs" dir "%s" gone_at 48000 linkdir "%s" }\n' "$B/st" "$B/sys/hci0:2" > "$B/asoundrc"
 sed -e "s#\"/var/lib/alsa/conf.d\"#\"$B/none\"#" -e "s#\"/usr/etc/alsa/conf.d\"#\"$B/none\"#" \
     -e "s#\"/etc/alsa/conf.d\"#\"$B/none\"#" "$F/share/alsa.conf" > "$B/alsa-brick.conf"
 rm -f "$B/st/"* "$B/sink"
-out=$(CHAOS_PORT_FOLLOW=1 CHAOS_ASOUND_CONF="$B/asound.conf" CHAOS_BTSINK="$B/sink" sh -c \
+rm -rf "$B/sys"; mkdir -p "$B/sys"
+out=$(CHAOS_PORT_FOLLOW=1 CHAOS_ASOUND_CONF="$B/asound.conf" CHAOS_BTSINK="$B/sink" CHAOS_BTSYS="$B/sys" sh -c \
 	'. "$0" && chaos_port_sound "$1" "$2" "$3" "$4" "$5" && echo "PATH=$ALSA_CONFIG_PATH"' \
 	"$ROOT/res/ports/sound.sh" bt_TEST "$B/asoundrc" "$B/alsa-brick.conf" "$B" "$PLUGIN") || fail "sound.sh: $out"
 echo "$out" | grep -q "sound through the Bluetooth headset, to the mixer if it drops" || fail "sound.sh said: $out"
