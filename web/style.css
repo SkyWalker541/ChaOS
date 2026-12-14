@@ -80,32 +80,71 @@ li::marker { color: var(--orange); }
 .links { display: flex; gap: 22px; margin-left: auto; }
 .links a, .gh { color: var(--text); font-size: 16px; }
 .links a:hover, .gh:hover { color: var(--orange); text-decoration: none; }
-.gh { border: 1px solid var(--line); padding: 6px 14px 4px; border-radius: 999px; }
-.gh + .gh { margin-left: -14px; }
+.gh {
+  display: inline-block;
+  border: 1px solid var(--line);
+  padding: 6px 14px 4px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* Keep GitHub, Discord and Ko-fi together as one group. */
+.social-links {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+}
+
 .jump { display: none; }
-/* Phones and small tablets: GitHub and Discord become round icons, and the
- * sections fold into one button that opens them as a list under the header
- * (app.js). */
+
+/* Phones and small tablets: the social links stay grouped while the
+ * sections fold into the existing dropdown (app.js). */
 @media (max-width: 940px) {
   .top { gap: 8px; }
-  .gh { flex: none; margin-left: auto; font-size: 15px; padding: 6px 11px 4px; }
-  .gh + .gh { margin-left: 0; }
+
+  .social-links {
+    margin-left: auto;
+    gap: 6px;
+  }
+
+  .gh {
+    flex: none;
+    margin-left: 0;
+    font-size: 15px;
+    padding: 6px 11px 4px;
+  }
+
   .jump {
     display: block; flex: none; order: 3;
     font: inherit; font-size: 16px; color: var(--text); cursor: pointer;
     background: var(--panel); border: 1px solid var(--line);
     padding: 7px 14px 5px; border-radius: 999px;
   }
-  .top.open .jump { color: #1b1208; background: var(--orange); border-color: var(--orange); }
+
+  .top.open .jump {
+    color: #1b1208;
+    background: var(--orange);
+    border-color: var(--orange);
+  }
+
   .links {
     display: none; position: absolute; top: 100%; left: 0; right: 0;
     flex-direction: column; gap: 0; margin: 0;
     padding: 6px max(16px, calc((100vw - var(--max)) / 2)) 12px;
-    background: rgba(23, 21, 28, 0.97); border-bottom: 1px solid var(--line);
+    background: rgba(23, 21, 28, 0.97);
+    border-bottom: 1px solid var(--line);
     max-height: calc(100vh - 70px); overflow-y: auto;
   }
+
   .top.open .links { display: flex; }
-  .links a { padding: 12px 2px; font-size: 18px; border-bottom: 1px solid var(--line); }
+
+  .links a {
+    padding: 12px 2px;
+    font-size: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+
   .links a:last-child { border-bottom: 0; }
 }
 /* Nothing wider than the screen shifts the page sideways */
@@ -422,14 +461,15 @@ pre.tree {
 @media (max-width: 360px) {
   .brand span { display: none; }
   .gh { font-size: 14px; padding: 5px 9px 3px; }
+  .social-links { gap: 4px; }
   .jump { font-size: 14px; padding: 5px 10px 3px; }
 }
-/* A laptop-sized screen: the section links a little closer, so GitHub and
- * Discord fit beside them */
+/* A laptop-sized screen: bring the section links closer so the social
+ * links (GitHub, Discord and Ko-fi) fit beside them. */
 @media (min-width: 941px) and (max-width: 1180px) {
   .top { gap: 14px; }
   .links { gap: 14px; }
   .links a, .gh { font-size: 15px; }
   .gh { padding: 5px 11px 3px; }
-  .gh + .gh { margin-left: -6px; }
+  .social-links { gap: 6px; }
 }
