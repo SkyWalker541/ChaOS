@@ -79,6 +79,8 @@ li::marker { color: var(--orange); }
 .brand .word { width: 87px; height: 21px; }
 .links { display: flex; gap: 22px; margin-left: auto; }
 .links a, .gh { color: var(--text); font-size: 16px; }
+/* Keep navigation labels such as “Get started” and “Brick Pro” on one line. */
+.links a { white-space: nowrap; flex: none; }
 .links a:hover, .gh:hover { color: var(--orange); text-decoration: none; }
 .gh {
   display: inline-block;
