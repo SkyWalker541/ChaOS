@@ -476,12 +476,12 @@ pre.tree {
   .social-links { gap: 6px; }
 }
 
-/* Center the main section navigation across the page on desktop.
- * Keep the existing compact flex layout on laptop widths and mobile. */
-@media (min-width: 1181px) {
+/* Center the main section navigation only when there is enough room
+ * for the logo, navigation and social links without collisions. */
+@media (min-width: 1360px) {
   .top {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
     gap: 24px;
   }
 
