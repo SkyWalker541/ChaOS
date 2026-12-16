@@ -23,8 +23,25 @@ here, on wip branches, pushed; not drafted.** chaos `wip/bugs-2.8.16`
 tree but the pixel font, main's own release files kept; a worktree here),
 chaos-diatom `wip/bugs-0.9.30` (0.9.30, in both chaos branches' dist/brick).
 Known bugs, "The batch of 2026-12-16", has each. Left before the drafts:
-1. The separate review (this batch and 2.8.12's menu_motion): started
-   15:15, its report not yet read. Its findings before anything else.
+1. **The separate review: done (15:27), blocking found and fixed**
+   (b570a1b, 892bc5f; Public f4c5baa): CI red (wificonf-live needs root,
+   "wifi:" in no log group, three Pixel Burst hints over at 30, now 28);
+   the Wi-Fi mend kept SAE beside a key, so an old file's network was
+   dropped at the next save (now WPA2 only there), and wrote the card
+   every time (now only when mending). 2.8.12's menu_motion and PICO-8's
+   switch: no defect. **Should-fix, still open:** (a) boot's wifi_on
+   (sd/brick/launch.sh, and pixel2's) starts the supplicant before any
+   mend: an upgraded player with a broken file has no Wi-Fi at boot until
+   they switch it off and on; (b) the squelch gate closes and reopens the
+   speaker around sound effects more than 1 s apart, in the port's sound
+   thread: listen for pops and clipped starts on the Pro; sound.sh says
+   "let go" even with an older plugin; (c) Pixel Burst headings (Tiny5)
+   still box Japanese, Chinese and Korean, and a body line with one letter
+   Galmuri lacks goes wholly to Tiny5 (ui_font_for): the stand-in should be
+   taken only when it has the letter, headings falling back to Galmuri.
+   Nits: a failed DISC answer keeps the last session's disc (known_game);
+   290 transparent pixels in MUSE.png have colour; a password holding " and
+   # joins WPA2 only. GitHub's checks on the fixes not yet seen.
 2. The release commits: CHAOS_VERSION 2.8.16-test and 2.8.13, each
    branch's dist/brick/tortos.elf rebuilt at it (the recipe: the sysroot
    fixture, mk/cross.mk, as brick-build.yml), last on its branch, notes in
