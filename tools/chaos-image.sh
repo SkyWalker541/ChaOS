@@ -230,7 +230,7 @@ install -m 644 "$ROOT/config/systems.cfg" "$C/TortOS/systems.cfg"
 # ChaOS Pixel Burst's two pixel fonts, beside the menu font, and their
 # licenses (res/fonts/PIXEL-FONTS.md); mk/payload.sh does the same
 install -m 644 "$ROOT/res/fonts/pixel.ttf" "$ROOT/res/fonts/pixel-head.ttf" "$C/TortOS/"
-install -m 644 "$ROOT/res/fonts/OFL-pixel-pixelify.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$C/Licenses/"
+install -m 644 "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
 for set in classic fancy; do
 	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS; do
