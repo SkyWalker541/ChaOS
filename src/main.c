@@ -4904,10 +4904,8 @@ static void draw_systems(app *a)
 
 	/* Art that does not name itself gets named here, in the gap between the
 	 * card and the count, which is where the classic cards carry it. ChaOS:
-	 * a set whose art names the systems alone names the other shelves. */
-	if (!CARD_SETS[g_cards].labeled &&
-	    !(CARD_SETS[g_cards].labels_systems && !is_muse(label) &&
-	      strcmp(label->tag, VSHELF_FAV) && strcmp(label->tag, VSHELF_REC))) {
+	 * a set that names no shelf (Physical Media) names none here. */
+	if (!CARD_SETS[g_cards].labeled && !CARD_SETS[g_cards].unnamed) {
 		char nfit[192];
 
 		ui_fit_text(ui_font(UI_F_TITLE), label->name, nfit, sizeof nfit,

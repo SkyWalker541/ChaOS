@@ -63,12 +63,13 @@ typedef struct {
 	 * a console is an object above the surface, and the gap is what says so.
 	 * Applies to system art only: box art is card-like whatever the theme. */
 	float reflect_gap;
-	/* ChaOS: the art names each system, but not the shelves that aren't
-	 * systems (Favorites, Recently Played, Muse, Lore), which are named as
-	 * for a set that isn't labeled. Physical Media: the maintainer's media
-	 * carry their systems' names, and the name under them said it twice
-	 * (2026-12-12). */
-	bool labels_systems;
+	/* ChaOS: no shelf is named under its card, the systems' nor the others'
+	 * (Favorites, Recently Played, Muse, Lore). Physical Media: the
+	 * maintainer's media carry their systems' names, and the name under
+	 * them said it twice (2026-12-12); the other shelves' names went too
+	 * (the maintainer, 2026-12-16: "remove the remaining labels"). Their
+	 * counts stay. */
+	bool unnamed;
 } card_set;
 
 static const card_set CARD_SETS[] = {
