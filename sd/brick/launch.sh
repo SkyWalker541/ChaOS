@@ -100,6 +100,12 @@ wifi_on() {
 		flock 9
 		# Up already (the launcher started it while this waited): as is
 		wpa_cli -p $WPA_SOCK -i wlan0 ping 2> /dev/null | grep -q PONG && exit 0
+		# ChaOS: a saved network with a quote and a "#" in it, as an
+		# older ChaOS could save it, is a file the supplicant refuses:
+		# mended first (src/wificonf.c), only when one is there
+		grep -qs '^[[:space:]]*\(ssid\|psk\|sae_password\)=".*#' \
+			"$USERDATA_PATH/wifi/wpa_supplicant.conf" &&
+			"$TORTOS_DIR/tortos.elf" --wifi-mend >> "$LOG" 2>&1 9>&-
 		# 9>&-: the daemons it starts must not keep the lock
 		/etc/init.d/wpa_supplicant start > /dev/null 2>&1 9>&-
 	) 9> $WIFI_UP_LOCK || {

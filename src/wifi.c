@@ -220,6 +220,18 @@ static const char *conf_path(void)
 	return p;
 }
 
+/* ChaOS: the saved networks mended, for the boot's wifi_on (launch.sh runs
+ * `tortos.elf --wifi-mend` before it starts the supplicant, when a saved
+ * line holds a quote and a "#"): it started the supplicant on a file an
+ * older ChaOS had saved unreadable, and Wi-Fi stayed off (the review) */
+int wifi_mend(void)
+{
+	int n = wificonf_repair(conf_path());
+
+	if (n > 0) fprintf(stderr, "wifi: %d saved line(s) rewritten so the supplicant reads them\n", n);
+	return n;
+}
+
 /* ChaOS: saved, then mended where wpa_supplicant wrote a line it can't read
  * back (wificonf.h): a name or password with a quote and a "#" after it left
  * a file that kept Wi-Fi off for every network from the next start */
@@ -823,5 +835,6 @@ wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap)
 	return WIFI_OFF;
 }
 bool wifi_forget(const char *ssid) { (void)ssid; return false; }
+int wifi_mend(void) { return 0; }
 
 #endif

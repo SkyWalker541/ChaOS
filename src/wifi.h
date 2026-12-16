@@ -102,6 +102,10 @@ bool wifi_forget(const char *ssid);
  * 802.1X, WEP, OWE): asked for a password, it could never connect */
 int wifi_flags_kind(const char *flags);
 
+/* ChaOS: wpa_supplicant's saved networks mended (wificonf.h), before the
+ * boot starts it: lines rewritten, 0 none, -1 an error */
+int wifi_mend(void);
+
 /* ChaOS: 8 to 63 bytes, or 64 hex digits (the key itself): what WPA takes */
 bool wifi_psk_ok(const char *psk);
 

@@ -82,11 +82,16 @@ chaos_port_sound() {
 	# go while the port plays only silence (chaos-follow.c, quiet_ms): its
 	# amp turns the board's noise into a squelch whenever the codec plays,
 	# silence too (PortMaster's menus, a port loading). CHAOS_DT_MODEL is a
-	# check's stand-in; CHAOS_PORT_QUIET_MS, for dialing it in (1000).
+	# check's stand-in; CHAOS_PORT_QUIET_MS, for dialing it in (2000).
+	# 2 s: at 1 s a port whose sounds come further apart had the speaker
+	# closed and opened around each (the review). Only with a plugin that
+	# knows quiet_ms: an older one, left by an update cut short, ignores it,
+	# and the log would say what didn't happen.
 	_quiet=0
-	if tr -d '\000' 2> /dev/null < "${CHAOS_DT_MODEL:-/proc/device-tree/model}" | grep -q 'Brick Pro'; then
-		_quiet=${CHAOS_PORT_QUIET_MS:-1000}
-		case "$_quiet" in ''|*[!0-9]*) _quiet=1000 ;; esac
+	if tr -d '\000' 2> /dev/null < "${CHAOS_DT_MODEL:-/proc/device-tree/model}" | grep -q 'Brick Pro' &&
+	   [ -n "$5" ] && grep -q quiet_ms "$5" 2> /dev/null; then
+		_quiet=${CHAOS_PORT_QUIET_MS:-2000}
+		case "$_quiet" in ''|*[!0-9]*) _quiet=2000 ;; esac
 	fi
 	# only where it can do something: a headset to leave, or one it may go
 	# to, or the Pro's speaker to let go. With none (Audio Output Speaker, a
