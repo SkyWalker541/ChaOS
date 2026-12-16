@@ -45,6 +45,14 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 
+## New in 2.8.13
+
+- **Physical Media**, a new UI Theme: each console's cartridge or disc, recreated by SkyWalker541, with no names under them.
+- **Muse** is a cleaner first-generation iPod in Fancy Pants.
+- **RetroAchievements** shows the game you're playing on your profile.
+- **Brick Pro**: PortMaster, ports and PICO-8 no longer squelch from the speaker while they're quiet.
+- **Fixed**: a multi-disc game's **Disc** row was gone from the second game after turning on, until a restart; a Wi-Fi password with a quote and a # in it could stop Wi-Fi coming back after a restart, and a network joined with a 64-digit key was forgotten; a Wi-Fi password too short or too long now says so, and networks ChaOS can't join (Enterprise, WEP) say so too.
+
 ## New in 2.8.12
 
 - **PICO-8 on the Brick Pro**: **Left Stick as D-Pad** in the PICO-8 shelf's MENU lets the left stick move PICO-8's d-pad. Off to start, as each console's is.
