@@ -78,10 +78,21 @@ chaos_port_sound() {
 	[ -n "$_sink" ] && ! grep -q "^pcm\.$_sink {" "$2" 2> /dev/null && _sink=
 	_follow=0
 	[ "${CHAOS_PORT_FOLLOW:-0}" = 1 ] && _follow=1
+	# ChaOS (2026-12-16): on the Brick Pro the plugin also lets the speaker
+	# go while the port plays only silence (chaos-follow.c, quiet_ms): its
+	# amp turns the board's noise into a squelch whenever the codec plays,
+	# silence too (PortMaster's menus, a port loading). CHAOS_DT_MODEL is a
+	# check's stand-in; CHAOS_PORT_QUIET_MS, for dialing it in (1000).
+	_quiet=0
+	if tr -d '\000' 2> /dev/null < "${CHAOS_DT_MODEL:-/proc/device-tree/model}" | grep -q 'Brick Pro'; then
+		_quiet=${CHAOS_PORT_QUIET_MS:-1000}
+		case "$_quiet" in ''|*[!0-9]*) _quiet=1000 ;; esac
+	fi
 	# only where it can do something: a headset to leave, or one it may go
-	# to. With neither (Audio Output Speaker, a cable) the mixer as before,
-	# nothing in between (the review, 2026-12-11)
-	if [ -n "$5" ] && [ -f "$5" ] && { [ "$_follow" = 1 ] || [ -n "$_sink" ]; } &&
+	# to, or the Pro's speaker to let go. With none (Audio Output Speaker, a
+	# cable, on a Brick) the mixer as before, nothing in between (the
+	# review, 2026-12-11)
+	if [ -n "$5" ] && [ -f "$5" ] && { [ "$_follow" = 1 ] || [ -n "$_sink" ] || [ "$_quiet" != 0 ]; } &&
 	   grep -q '^pcm\.mixer' "${CHAOS_ASOUND_CONF:-/etc/asound.conf}" 2> /dev/null &&
 	   sed "s#^\([[:space:]]*\)\"/etc/asound.conf|||/usr/etc/asound.conf\"\$#&\n\1\"$4/chaos-ports-follow.conf\"#" \
 	       "$3" > "$4/chaos-ports-alsa.conf" &&
@@ -92,9 +103,10 @@ chaos_port_sound() {
 	     # them): bluealsa takes any other rate as a change of the headset's
 	     # codec configuration, which dropped and reconnected it (2.8.1-test2)
 	     printf 'pcm.chaos_headset {\n    @args [ PCM FORMAT CHANNELS RATE ]\n    @args.PCM { type string }\n    @args.FORMAT { type string }\n    @args.CHANNELS { type integer }\n    @args.RATE { type integer }\n    type plug\n    slave {\n        pcm $PCM\n        format $FORMAT\n        channels $CHANNELS\n        rate $RATE\n    }\n}\n'
-	     printf 'pcm.chaos_follow {\n    type chaosfollow\n    headset "%s"\n    headset_format "%s"\n    headset_channels %s\n    headset_rate %s\n    speaker "chaos_speaker"\n    via "chaos_headset"\n    sinkfile "%s"\n    btsys "%s"\n    follow %s\n    rate %s\n    channels %s\n}\n' \
+	     printf 'pcm.chaos_follow {\n    type chaosfollow\n    headset "%s"\n    headset_format "%s"\n    headset_channels %s\n    headset_rate %s\n    speaker "chaos_speaker"\n    via "chaos_headset"\n    sinkfile "%s"\n    btsys "%s"\n    follow %s\n    rate %s\n    channels %s\n%s\n}\n' \
 	         "$_sink" "$_fmt" "$_ch" "$_rate" "${CHAOS_BTSINK:-/tmp/tortos_btsink}" \
-	         "${CHAOS_BTSYS:-/sys/class/bluetooth}" "$_follow" "$_rate" "$_ch"
+	         "${CHAOS_BTSYS:-/sys/class/bluetooth}" "$_follow" "$_rate" "$_ch" \
+	         "$([ "$_quiet" != 0 ] && echo "    quiet_ms $_quiet")"
 	     printf 'pcm.!default {\n    type plug\n    slave {\n        pcm "chaos_follow"\n        format S16_LE\n        channels %s\n        rate %s\n    }\n}\n' "$_ch" "$_rate"
 	   } > "$4/chaos-ports-follow.conf"; then
 		export ALSA_CONFIG_PATH="$4/chaos-ports-alsa.conf:$2"
@@ -109,6 +121,7 @@ chaos_port_sound() {
 			CHAOS_SOUND=mixer
 			if [ "$_follow" = 1 ]; then echo "ChaOS: sound through the shared mixer, to a headset that connects"
 			else echo "ChaOS: sound through the shared mixer"; fi
+			if [ "$_quiet" != 0 ]; then echo "ChaOS: the speaker let go while the port is quiet (${_quiet} ms)"; fi
 		fi
 	elif [ -n "$_sink" ] && grep -q "^pcm\.$_sink {" "$2" 2> /dev/null &&
 	   sed "s#^\([[:space:]]*\)\"/etc/asound.conf|||/usr/etc/asound.conf\"\$#&\n\1\"$4/chaos-ports-headset.conf\"#" \
@@ -130,5 +143,5 @@ chaos_port_sound() {
 		CHAOS_SOUND=mixer
 		echo "ChaOS: sound through the shared mixer"
 	fi
-	unset _sink _fmt _ch _rate _follow
+	unset _sink _fmt _ch _rate _follow _quiet
 }

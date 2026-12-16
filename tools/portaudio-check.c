@@ -205,7 +205,16 @@ static int alsa(void)
 		fprintf(stderr, "portaudio-check: ALSA opened no device\n");
 		return 1;
 	}
-	for (i = 0; i < play_ms(1000) / 10 && (r = writei(p, pcm, 441)) > 0; i++) written += (int)r;
+	/* PA_ALSA_TONE_AT=MS: silence until then, a tone after (check-portfollow's
+	 * quiet cases: a port quiet, then not) */
+	for (i = 0; i < play_ms(1000) / 10; i++) {
+		if (getenv("PA_ALSA_TONE_AT") && i * 10 == atoi(getenv("PA_ALSA_TONE_AT"))) {
+			int k;
+			for (k = 0; k < 2 * 441; k++) pcm[k] = (int16_t)((k / 2) % 40 < 20 ? 3000 : -3000);
+		}
+		if ((r = writei(p, pcm, 441)) <= 0) break;
+		written += (int)r;
+	}
 	if (r < 0) {
 		fprintf(stderr, "portaudio-check: ALSA stopped after %d frames (%ld)\n", written, r);
 		return 1;
