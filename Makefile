@@ -7,7 +7,7 @@
 
 .PHONY: all clean native vendor boot chaosboot checkmark \
         check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
-        check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
+        check-raset check-rasession check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
 
@@ -18,7 +18,7 @@ all: check
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
-         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
+         check-raset check-rasession check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
@@ -651,6 +651,16 @@ build-native/raset-check: tools/raset-check.c src/rafetch.c src/rajson.c src/rah
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' \
 	      -o $@ tools/raset-check.c src/rafetch.c src/rajson.c src/rahash.c src/rahash_disc.c src/net.c src/atomic.c src/db.c build-native/chd.o build-native/7z.o -lsqlite3 -lz
+
+# ChaOS: a launch starts a RetroAchievements session, so the game shows on the
+# player's profile (2026-12-16); offline, the network stood in for.
+check-rasession: build-native/rasession-check
+	@./build-native/rasession-check
+
+build-native/rasession-check: tools/rasession-check.c src/rafetch.c src/rajson.c src/rafetch.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/rasession-check.c src/rafetch.c src/rajson.c
 
 # Whether this build can reach ScreenScraper, and whether an account survives
 # a restart. The live half needs a network and .screenscraper.env, and skips

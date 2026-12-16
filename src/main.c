@@ -25655,10 +25655,11 @@ static void launch_game(app *a)
 			if (!first_play) sync_begin(chv_game(), set);
 
 
-			/* No "startsession" request, deliberately. It drives the "currently
-			 * playing" indicator on the website and nothing on the device, and
-			 * it is another 320ms request - which is the exact trade this whole
-			 * path exists to refuse. */
+			/* The session starts in that same request (ChaOS, 2026-12-16):
+			 * ra_sync_begin asks startsession, whose answer is the account's
+			 * unlocks too. Without a session RetroAchievements never showed
+			 * the game on the player's profile. Still the one request, behind
+			 * the launch, so no slower. */
 
 			chv_active_path(active, sizeof active);
 			if (chv_write_active(active)) {
