@@ -100,9 +100,11 @@ li::marker { color: var(--orange); }
 
 .jump { display: none; }
 
-/* Phones and small tablets: the social links stay grouped while the
- * sections fold into the existing dropdown (app.js). */
-@media (max-width: 940px) {
+/* Phones, tablets and small laptops: the social links stay grouped while
+ * the sections fold into the existing dropdown (app.js). Up to 1100 px: with
+ * Ko-fi beside GitHub and Discord, the whole row no longer fits below that,
+ * and at 941-1100 the pills ran past the screen's edge. */
+@media (max-width: 1100px) {
   .top { gap: 8px; }
 
   .social-links {
@@ -467,8 +469,9 @@ pre.tree {
   .jump { font-size: 14px; padding: 5px 10px 3px; }
 }
 /* A laptop-sized screen: bring the section links closer so the social
- * links (GitHub, Discord and Ko-fi) fit beside them. */
-@media (min-width: 941px) and (max-width: 1180px) {
+ * links (GitHub, Discord and Ko-fi) fit beside them, up to where the
+ * header widens and centres them (below). */
+@media (min-width: 1101px) and (max-width: 1359px) {
   .top { gap: 14px; }
   .links { gap: 14px; }
   .links a, .gh { font-size: 15px; }
@@ -479,13 +482,27 @@ pre.tree {
 /* Center the main section navigation only when there is enough room
  * for the logo, navigation and social links without collisions. */
 @media (min-width: 1360px) {
+  /* The header a little wider than the page's column (1320 px, not 1120),
+   * or the logo, the links and three pills don't fit, and the pills ran
+   * past it; two equal outer columns keep the links on the page's centre. */
   .top {
     display: grid;
-    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    grid-template-columns: 1fr auto 1fr;
     gap: 24px;
+    padding-left: max(20px, calc((100vw - 1320px) / 2));
+    padding-right: max(20px, calc((100vw - 1320px) / 2));
   }
 
   .brand { justify-self: start; }
   .links { justify-self: center; margin-left: 0; }
   .social-links { justify-self: end; }
+}
+
+/* Phones: two rows, the logo and Sections first, GitHub, Discord and Ko-fi
+ * centred under them; in one row Sections was pushed past the screen's
+ * right edge (390 px and narrower). */
+@media (max-width: 600px) {
+  .top { flex-wrap: wrap; row-gap: 6px; }
+  .jump { margin-left: auto; order: 2; }
+  .social-links { order: 3; flex-basis: 100%; justify-content: center; margin-left: 0; }
 }
