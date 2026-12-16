@@ -29993,6 +29993,9 @@ int main(int argc, char *argv[])
 	 * It refuses a key that does not already exist, in either scope. That is
 	 * what keeps it a repair tool: a typo cannot invent a setting that looks
 	 * real, is written faithfully, and is read by nothing. */
+	/* ChaOS: the boot's wifi_on (launch.sh), before it starts the
+	 * supplicant: no SDL, no database, nothing else */
+	if (argc == 2 && !strcmp(argv[1], "--wifi-mend")) return wifi_mend() < 0;
 	if (argc > 2 && !strcmp(argv[1], "--set")) {
 		char dev[CFG_STR * 2], lib[CFG_STR * 2], env[CFG_STR * 2];
 		char key[CFG_STR];

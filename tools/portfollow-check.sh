@@ -286,7 +286,7 @@ for m in pro brick; do
 		'. "$0" && chaos_port_sound "" "$1" "$2" "$3" "$4" && echo "PATH=$ALSA_CONFIG_PATH"' \
 		"$ROOT/res/ports/sound.sh" "$B/asoundrc" "$B/alsa-brick.conf" "$B" "$PLUGIN") || fail "sound.sh, $m: $out"
 	if [ $m = pro ]; then
-		grep -q '^    quiet_ms 1000$' "$B/chaos-ports-follow.conf" && echo "$out" | grep -q "let go while the port is quiet" ||
+		grep -q '^    quiet_ms 2000$' "$B/chaos-ports-follow.conf" && echo "$out" | grep -q "let go while the port is quiet" ||
 			fail "sound.sh on a Pro: no quiet: $out"
 	else
 		[ ! -f "$B/chaos-ports-follow.conf" ] && ! echo "$out" | grep -q "quiet" &&
