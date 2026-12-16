@@ -26,7 +26,7 @@
 #include "../src/rahash.h"
 
 static int fails;
-#define CK(ok, what) do { printf("  %s  %s\n", (ok) ? "ok  " : "FAIL", what); if (!(ok)) fails++; } while (0)
+#define CK(cond, what) do { int ck_ = !!(cond); printf("  %s  %s\n", ck_ ? "ok  " : "FAIL", what); if (!ck_) fails++; } while (0)
 
 /* ---- the stand-ins ------------------------------------------------------ */
 

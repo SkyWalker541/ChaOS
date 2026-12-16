@@ -7,7 +7,7 @@
 
 .PHONY: all clean native vendor boot chaosboot checkmark \
         check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
-        check-raset check-rasession check-xfer check-menus check-artscrape check-artrun check-audioout \
+        check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
 
@@ -18,7 +18,7 @@ all: check
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
-         check-raset check-rasession check-xfer check-menus check-artscrape check-artrun check-audioout \
+         check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
@@ -266,14 +266,14 @@ build-native/controls-check: tools/controls-check.c src/controls.c \
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/controls-check.c src/controls.c
 
-build-native/menu-check: tools/menu-check.c src/wifi_menu.c src/wifi.c \
+build-native/menu-check: tools/menu-check.c src/wifi_menu.c src/wifi.c src/wificonf.c \
                         src/sys_menu.c src/menu.c src/game_menu.c \
                         src/audioout.c src/wifi_menu.h src/sys_menu.h \
                         src/game_menu.h src/menu.h src/audioout.h \
                         src/look.c src/look.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g -o $@ \
-	      tools/menu-check.c src/wifi_menu.c src/wifi.c src/sys_menu.c \
+	      tools/menu-check.c src/wifi_menu.c src/wifi.c src/wificonf.c src/sys_menu.c \
 	      src/menu.c src/game_menu.c src/audioout.c src/look.c -lm
 
 build-native/xfer-check: tools/xfer-check.c src/xfer.c src/xfer.h FORCE
@@ -661,6 +661,18 @@ build-native/rasession-check: tools/rasession-check.c src/rafetch.c src/rajson.c
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/rasession-check.c src/rafetch.c src/rajson.c
+
+# ChaOS: Wi-Fi's saved networks read back by wpa_supplicant, every kind of
+# name and password (2026-12-16); the live half runs a real wpa_supplicant on
+# the loopback when there is one (WPA_SUPPLICANT, WPA_CLI), and skips without.
+check-wificonf: build-native/wificonf-check
+	@./build-native/wificonf-check
+	@python3 tools/wificonf-live.py
+
+build-native/wificonf-check: tools/wificonf-check.c src/wificonf.c src/wificonf.h src/wifi.c src/wifi.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/wificonf-check.c src/wificonf.c src/wifi.c
 
 # Whether this build can reach ScreenScraper, and whether an account survives
 # a restart. The live half needs a network and .screenscraper.env, and skips

@@ -25,6 +25,25 @@
 #include <time.h>
 
 #include "wifi.h"
+#include "wificonf.h"
+
+/* ChaOS: on every build (wifi.h) */
+int wifi_flags_kind(const char *f)
+{
+	if (!f) return 0;
+	if (strstr(f, "-PSK") || strstr(f, "+PSK") || strstr(f, "SAE")) return 1;
+	if (strstr(f, "WPA") || strstr(f, "WEP") || strstr(f, "RSN") || strstr(f, "OSEN")) return 2;
+	return 0;
+}
+
+/* ChaOS: a password WPA can take, on every build (wifi.h) */
+bool wifi_psk_ok(const char *psk)
+{
+	size_t n = psk ? strlen(psk) : 0, h = 0;
+
+	while (h < n && strchr("0123456789abcdefABCDEF", psk[h])) h++;
+	return (n >= 8 && n <= 63) || (n == 64 && h == 64);
+}
 
 /* ChaOS: the scan's settling rule, on every build (wifi.h) */
 int wifi_scan_networks(const char *results)
@@ -189,6 +208,31 @@ static int lock_take(const char *path, bool wait)
 
 static void lock_give(int fd) { if (fd >= 0) close(fd); }
 
+/* ChaOS: the supplicant's saved networks, where /etc/init.d/wpa_supplicant
+ * keeps them: by the same rule, so the two always name one file */
+static const char *conf_path(void)
+{
+	static char p[512];
+	const char *u = getenv("USERDATA_PATH");
+
+	snprintf(p, sizeof p, "%s/wifi/wpa_supplicant.conf",
+	         u && *u ? u : "/mnt/SDCARD/.userdata/brick");
+	return p;
+}
+
+/* ChaOS: saved, then mended where wpa_supplicant wrote a line it can't read
+ * back (wificonf.h): a name or password with a quote and a "#" after it left
+ * a file that kept Wi-Fi off for every network from the next start */
+static void save_config(void)
+{
+	char out[128];
+	int n;
+
+	wpa(out, sizeof out, "save_config", NULL, NULL, NULL);
+	n = wificonf_repair(conf_path());
+	if (n > 0) fprintf(stderr, "wifi: %d saved line(s) rewritten so the supplicant reads them\n", n);
+}
+
 bool wifi_up(void)
 {
 	char out[128];
@@ -203,6 +247,11 @@ bool wifi_up(void)
 	if (!(wpa(out, sizeof out, "ping", NULL, NULL, NULL) == 0 && strstr(out, "PONG"))) {
 		char *argv[] = { (char *)"/etc/init.d/wpa_supplicant",
 		                 (char *)"start", NULL };
+		/* ChaOS: a file an older ChaOS saved unreadable is mended first,
+		 * or the supplicant refuses it and doesn't start */
+		int n = wificonf_repair(conf_path());
+
+		if (n > 0) fprintf(stderr, "wifi: %d saved line(s) rewritten so the supplicant reads them\n", n);
 		run(argv, NULL, 0);
 	}
 	lock_give(lk);
@@ -320,7 +369,9 @@ static int parse_results(char *buf, wifi_net *out, int max)
 		snprintf(e.ssid, sizeof e.ssid, "%s", f[4]);
 		sig = atoi(f[2]);
 		e.signal = sig;
-		e.secured = strstr(f[3], "WPA") || strstr(f[3], "WEP");
+		/* ChaOS: Enterprise, WEP and OWE told apart from a password's kinds */
+		e.secured = wifi_flags_kind(f[3]) != 0;
+		e.unsupported = wifi_flags_kind(f[3]) == 2;
 		for (i = 0; i < nknown; i++)
 			if (!strcmp(known[i], e.ssid)) { e.known = true; break; }
 
@@ -675,19 +726,21 @@ bool wifi_connect(const char *ssid, const char *psk)
 		if (!wpa_ok("set_network", id, "ssid", hexssid)) goto fail;
 
 		if (psk && *psk) {
-			/* ChaOS: 64 hex digits are the key itself, which goes in
-			 * unquoted; anything else is a passphrase, quoted */
-			size_t len = strlen(psk), h = 0;
-			while (h < len && strchr("0123456789abcdefABCDEF", psk[h])) h++;
-			if (len == 64 && h == 64) snprintf(qpsk, sizeof qpsk, "%s", psk);
-			else snprintf(qpsk, sizeof qpsk, "\"%s\"", psk);
+			/* ChaOS: the password as wpa_supplicant is to take it, quoted,
+			 * or as its key (wificonf_psk_arg) */
+			bool key = wificonf_psk_arg(ssid, psk, qpsk, sizeof qpsk);
+
 			if (!wpa_ok("set_network", id, "psk", qpsk)) goto fail;
 			/* ChaOS: WPA3 too. Only WPA-PSK was ever asked for, so a router
 			 * set to WPA3 alone - newer mesh systems, some ISPs' - never let
 			 * the Brick on, the password right or not. The same password
 			 * serves both; WPA2 routers are joined as before, and Protected
-			 * Management Frames (which WPA3 requires) are used where offered. */
-			if (!wpa_ok("set_network", id, "key_mgmt", "WPA-PSK SAE"))
+			 * Management Frames (which WPA3 requires) are used where offered.
+			 * Not with a key: WPA3 needs the password itself, and
+			 * wpa_supplicant won't save a WPA3 network that has only a key,
+			 * so a network joined with one was forgotten at the next start
+			 * (2026-12-16) */
+			if (key || !wpa_ok("set_network", id, "key_mgmt", "WPA-PSK SAE"))
 				wpa_ok("set_network", id, "key_mgmt", "WPA-PSK");
 			wpa_ok("set_network", id, "ieee80211w", "1");
 		} else {
@@ -710,7 +763,7 @@ bool wifi_connect(const char *ssid, const char *psk)
 
 	/* Only now is the credential worth keeping. Saving before association
 	 * would fill the config with passwords that never worked. */
-	wpa(out, sizeof out, "save_config", NULL, NULL, NULL);
+	save_config();
 
 	dhcp_start();
 	return true;
@@ -745,10 +798,7 @@ bool wifi_forget(const char *ssid)
 		if (strcmp(tab, ssid)) continue;
 		if (wpa_ok("remove_network", id, NULL, NULL)) hit = true;
 	}
-	if (hit) {
-		char tmp[128];
-		wpa(tmp, sizeof tmp, "save_config", NULL, NULL, NULL);
-	}
+	if (hit) save_config();
 	return hit;
 }
 

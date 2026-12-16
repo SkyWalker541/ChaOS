@@ -25,6 +25,7 @@ typedef struct {
 	int  signal;              /* dBm, less negative is stronger */
 	bool secured;             /* needs a passphrase */
 	bool known;               /* already saved in wpa_supplicant.conf */
+	bool unsupported;         /* ChaOS: Enterprise, WEP or OWE: no password of ours joins it */
 } wifi_net;
 
 typedef enum {
@@ -95,5 +96,13 @@ wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap);
 
 /* Drop a saved network and forget its credential. */
 bool wifi_forget(const char *ssid);
+
+/* ChaOS: what a scan's flags say a network takes: 0 open, 1 a password
+ * (WPA, WPA2 or WPA3 Personal), 2 a kind ChaOS can't join (Enterprise's
+ * 802.1X, WEP, OWE): asked for a password, it could never connect */
+int wifi_flags_kind(const char *flags);
+
+/* ChaOS: 8 to 63 bytes, or 64 hex digits (the key itself): what WPA takes */
+bool wifi_psk_ok(const char *psk);
 
 #endif

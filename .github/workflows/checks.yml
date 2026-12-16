@@ -30,7 +30,10 @@ jobs:
           sudo apt-get install -y build-essential pkg-config \
             libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsqlite3-dev zlib1g-dev \
             gcc-aarch64-linux-gnu qemu-user busybox libasound2-dev \
-            libavformat-dev libavcodec-dev libavfilter-dev libswresample-dev libavutil-dev
+            libavformat-dev libavcodec-dev libavfilter-dev libswresample-dev libavutil-dev \
+            wpasupplicant
+          # wpasupplicant: check-wificonf saves and restarts a real one (2.10
+          # here, the Brick's 2.11 reads its file by the same rule).
           # gcc-aarch64-linux-gnu and qemu-user: check-portaudio runs the
           # Brick's own ALSA, OpenAL and SDL, as arm64; libasound2-dev's
           # headers build check-portfollow's ALSA plugins for it. FFmpeg: 24.04's is
