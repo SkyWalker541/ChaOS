@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-12 (morning).*
+*Updated 2026-12-16.*
 
 ## On track
 
@@ -17,7 +17,30 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-12 06:50): Public 2.8.12 and 2.8.15-test drafted**, on
+**Now (2026-12-16 15:25): the 2026-12-16 batch, all five done and checked
+here, on wip branches, pushed; not drafted.** chaos `wip/bugs-2.8.16`
+(Pre-Release 2.8.16-test), `wip/public-2.8.13` (Public 2.8.13: the same
+tree but the pixel font, main's own release files kept; a worktree here),
+chaos-diatom `wip/bugs-0.9.30` (0.9.30, in both chaos branches' dist/brick).
+Known bugs, "The batch of 2026-12-16", has each. Left before the drafts:
+1. The separate review (this batch and 2.8.12's menu_motion): started
+   15:15, its report not yet read. Its findings before anything else.
+2. The release commits: CHAOS_VERSION 2.8.16-test and 2.8.13, each
+   branch's dist/brick/tortos.elf rebuilt at it (the recipe: the sysroot
+   fixture, mk/cross.mk, as brick-build.yml), last on its branch, notes in
+   the body (release.yml takes them).
+3. The maintainer on a Brick and a Pro: the Ports rule (Gone Fishing,
+   Celeste Classic, Doukutsu-rs with the power menu then Resume, a Godot
+   port, one with a headset), PortMaster's menus and a port's load on the
+   Pro for the squelch, two PlayStation multi-disc games one after another
+   (Disc row in both), a RetroAchievements game then the profile, Wi-Fi
+   joining, Physical Media and Pixel Burst on screen.
+4. On his word: main to wip/public-2.8.13 and testing to wip/bugs-2.8.16
+   (fast-forwards? main's yes; testing's: wip/bugs-2.8.16 is from
+   wip/bugs-2.8.14, itself testing plus three commits, so yes), drafting
+   both; chaos-diatom main to wip/bugs-0.9.30.
+
+**Was (2026-12-12 06:50): Public 2.8.12 and 2.8.15-test drafted**, on
 his word (06:30: "when github is done with its checks, as long as it
 succeeds"). main dd1b604 and testing 1cedae4, both fast-forwards from the
 work branches after GitHub's checks passed and brick-build.yml found both
@@ -378,6 +401,65 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **The batch of 2026-12-16** (the maintainer's five, on `wip/bugs-2.8.16`
+  from wip/bugs-2.8.14, and chaos-diatom `wip/bugs-0.9.30` from
+  wip/pause-audio; Public on `wip/public-2.8.13` from main). 2.8.12's
+  separate review (menu_motion, PICO-8's Left Stick as D-Pad) is folded
+  into this batch's separate review (the maintainer, 14:21).
+  1. **Multi-disc: the Disc row gone after the first game** (a player;
+     "it disappears when you play another game", a power cycle brings it
+     back). **Found and fixed in Diatom** (128aed6, check-discs, failing
+     before): PCSX ReARMed hands its disc tray over in retro_init only, a
+     resident core runs retro_init once a boot, and diatom_env_bind wiped
+     the tray at every game (since 7478fb8, 2026-11-14). From the second
+     game after a boot DISC said count=0, SETDISC failed, and a disc-2
+     state didn't start on disc 2. The tray is now kept on the core. The
+     launcher's per-game cache only hid it for the same game played again.
+     The auto state lead: a coincidence of the test (the first game after
+     a boot). Not tried on a Brick.
+  2. **RetroAchievements: a game never shows as played** (a player,
+     Adventure Island, game 2265). **Fixed** (9ab8077, check-rasession,
+     failing before): ChaOS never started a session (a comment refused
+     startsession as 320 ms on the launch); the profile shows a game from a
+     session. The request behind each launch is now startsession, whose
+     answer holds the account's unlocks as "unlocks" did: one request, no
+     slower, casual. The "unregistered-client notice" is RetroAchievements'
+     "Warning: Unknown Emulator": casual needs no approval (its hardcore
+     compliance page); it isn't a refusal. **No pings during play** (every
+     2 minutes in rcheevos; they keep "playing now" and rich presence
+     fresh): work during a game, the maintainer's to decide. Registration
+     (hardcore): in Proposed. Not tried against the real site.
+  3. **Wi-Fi: a network seen but never joined** (one player, a Brick, no
+     logs). The last Wi-Fi fix, 6e0dd11 (WPA3, names with accents, emoji or
+     quotes, 64-digit keys), is in 2.3.2 and later: a player on 2.3.1 or
+     older has none of it. **Fixed** (f724684, check-wificonf, tried against
+     wpa_supplicant 2.11, the Brick's, and 2.10): a name or password with a
+     quote and then a "#" was saved as a line wpa_supplicant can't read, so
+     at the next start it refused the whole file (Wi-Fi gone for every
+     network); a network joined with a 64-digit key was never saved; a
+     password under 8 or over 63 bytes failed as a wrong one; Enterprise,
+     WEP and OWE networks asked for a password that can't work. Checked and
+     fine: spaces, backslashes, $, emoji, Japanese, 8 and 63 bytes, open
+     networks, WPA2, WPA3 and mixed. Not bugs, in Proposed: hidden networks
+     (no way to join one), the regulatory country (none set: channels 12
+     and 13 are listen-only until a beacon is heard, 14 not at all). The
+     XR829 is 2.4 GHz only. A Discord reply asking for the version and a
+     log pack was drafted for the maintainer.
+  4. **Brick Pro: the squelch in PortMaster, at a port's load, in PICO-8.**
+     **Fixed, not tried on a Pro** (1f03188, check-portfollow's quiet
+     cases): ports' ALSA plugin lets the speaker go after 1 s of silence
+     (CHAOS_PORT_QUIET_MS) and opens it at the next sound, on the Pro only.
+     The Ports rule applies before either release.
+  5. **Muse's icon**: done (790ba90), Fancy Pants and Physical Media.
+  **Releases (the maintainer, 14:39, 15:06, 15:12):** Public 2.8.13 gets
+  all of it, the squelch fix too once it holds on a Pro, and Physical
+  Media with no shelf named (27de887, in both). Pre-Release 2.8.16-test
+  gets the same plus Pixel Burst's new body font, Galmuri11 (972abe9:
+  Pixelify Sans drew 5 as S, 2 as Z, B as G; Galmuri has Vietnamese,
+  Greek, Cyrillic, kana, CJK and Hangul), to stay ahead of Public.
+  6. **The website: the maintainer's Ko-Fi edit (main 6948834)**: done
+     (304ef25, 140316a): Sections was off a phone's screen and the pills ran
+     past the edge at 941-1100 px; the links centred from 1360 px.
 - **The PICO-8 shelf's menu: the highlight jumps about: fixed**
   (2935977, 2026-12-12; not yet seen on a Brick). In List view (every
   theme), a shelf's MENU drawn over its game List shared menu_draw's motion
@@ -800,6 +882,44 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`).
 
 ## Proposed, not yet approved
+
+- **RetroAchievements: pings during play, and registering ChaOS** (found
+  2026-12-16). rcheevos pings every 2 minutes while a game runs (game id,
+  rich presence, the hash): it keeps "playing now" and rich presence on the
+  profile; without it the profile shows the game as last played. It is
+  network work during a game (CLAUDE.md: nothing runs during games), so
+  the maintainer's call; the launcher's 10-a-second game tick could send
+  it through the one async slot. Registering (only needed for hardcore):
+  a DM to RAdmin on retroachievements.org (not GitHub or Discord); ChaOS
+  public at least 6 months (it is); a unique, stable user agent in the form
+  `ChaOS/2.8.13 (Linux) pcsx_rearmed/r26` (now `ChaOS/<ver> ( github URL )`,
+  and a version with "-test" isn't the numeric version it asks for); and
+  hardcore's sections A to G: achievements list on the device, hardcore
+  turning off save-state loading, rewind, cheats, slow motion and frame
+  advance, no memory tools. A change of user agent reaches every service
+  ChaOS talks to (MusicBrainz asks for this one).
+- **Wi-Fi: join a hidden network, and the regulatory country** (the audit,
+  2026-12-16). No way to type a network's name (scan_ssid=1). No country=
+  in wpa_supplicant.conf: the world domain keeps channels 12 and 13
+  passive and 14 off; a country from the time zone would open them, but a
+  wrong one is unlawful, so asked rather than guessed.
+
+- **Kernel optimization: ON HOLD, at the maintainer's word (2026-12-16).**
+  Planned in its own chat (2026-12-13), nothing built. The plan there, in
+  order: (1) measure first, with a read-only baseline kit like the Battery
+  test (kernel arguments, time at each CPU speed, GPU clock, temperatures,
+  memory, kmsg errors, plastron's /tmp/boot-times), on a Brick, a Hammer and
+  the Pro, over 12 cold boots; (2) a fallback kernel in boot.scr (a boot
+  count in a spare RTC register, cleared at the launcher's first frame; the
+  last good kernel after two failures) before any kernel change, with the
+  full boot-path review; (3) brick-pad's 10 ms poll (about 5 ms per press on
+  both devices), module only; (4) Pro-only items the numbers justify (GPU
+  lower steps, sdc1 at SDR50); (5) the Brick's findings sent upstream to
+  Eric (GPU steps, sdc1, KPTI, the AXP message). Left alone: CPU voltages,
+  cpu-supply, EAS, CMA, framebuffer pages (Diatom needs three), ION, zram
+  (swap is compiled out), commit=60, thermal trips, Pro panel timing, TWI6
+  recovery, loglevel, uart1, Bluetooth LPM. Each change by test image,
+  every update path, a separate review, Pre-Release first.
 
 - **One repository for ChaOS, Diatom and the installer** (the maintainer,
   2026-12-10, to discuss in its own chat, before the squelch fix or after):
