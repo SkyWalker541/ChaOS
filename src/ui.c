@@ -68,7 +68,7 @@ static bool px_on, px_tried;
  * shots.list takes) and the rows are as many as before. */
 static const int px_pt[UI_F_COUNT] = {
 	[UI_F_TITLE] = 40, [UI_F_MENU] = 40, [UI_F_LABEL] = 40,
-	[UI_F_META] = 30, [UI_F_CARD] = 48,
+	[UI_F_META] = 28, [UI_F_CARD] = 48,
 };
 static TTF_Font *f_mark;
 static TTF_Font *f_over;   /* a book's author over its title on a card */
