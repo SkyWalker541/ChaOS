@@ -38,15 +38,17 @@ and frames it as above. It replaced the heart rendered by
 ## MUSE.png
 
 Not a console: Muse's card, a first-generation iPod (2001) at the set's 3/4
-angle on a white studio backdrop, supplied by SkyWalker541 on 2026-11-22 for
-this card, generated with Gemini (`source/muse-ipod.jpg`, kept here).
-`tools/genmusephoto.py` cuts it from its backdrop and frames it as above, and
-blanks its screen: the picture showed a menu, and the card shows the LCD with
-nothing on it, the menu, icons and rule filled with the screen's own surface
-and grain and the bezel's shading on the screen kept. The wheel's printed
-labels are the device's own and stay. It replaced the green iPod nano cut by
-`tools/genmusecard.py` from a photograph whose source was never recorded (the
-rendered player of `tools/genmusefancy.py` before that; both kept).
+angle, its screen blank, supplied by SkyWalker541 on 2026-12-16 for this card,
+a cleaner picture of the same device (`source/muse-ipod.png`, kept here, at the
+size it arrived, already cut out). `tools/genmusephoto.py` makes it one solid
+piece (the picture's body was faintly see-through in scattered pixels, with
+specks outside it), smooths its edge, carries the edge's colours under the
+feather so no dark fringe shows, and frames it as above. Physical Media takes
+the same card. It replaced the first picture of this kind (from 2026-11-22 to 2.8.15,
+supplied 2026-11-22, its menu blanked from the screen; in the repository's
+history), which replaced the green iPod nano cut by `tools/genmusecard.py`
+from a photograph whose source was never recorded (the rendered player of
+`tools/genmusefancy.py` before that; both kept).
 
 ## RECENT.png
 
