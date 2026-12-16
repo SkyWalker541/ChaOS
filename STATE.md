@@ -17,7 +17,19 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-16 15:25): the 2026-12-16 batch, all five done and checked
+**Now (2026-12-16 15:50): drafting Public 2.8.13 and 2.8.16-test** (the
+maintainer, 15:39: "fix the items that are still open, and draft the
+releases"). The review's should-fix done: the boot mends Wi-Fi first
+(--wifi-mend from launch.sh), the Pro's speaker let go after 2 s and only
+with a plugin that knows it, Pixel Burst lines take the face missing fewer
+letters (Pre-Release). Release commits f2869b7 (wip/public-2.8.13) and
+the last on wip/bugs-2.8.16, launchers rebuilt here (0 warnings). main and
+testing fast-forwarded to them once GitHub's checks pass, which drafts
+both. He tries them (the list under 3 below) and publishes 2.8.13 first;
+the squelch on a Pro before Public goes out. chaos-diatom main to
+wip/bugs-0.9.30: still at his word.
+
+**Was (2026-12-16 15:25): the 2026-12-16 batch, all five done and checked
 here, on wip branches, pushed; not drafted.** chaos `wip/bugs-2.8.16`
 (Pre-Release 2.8.16-test), `wip/public-2.8.13` (Public 2.8.13: the same
 tree but the pixel font, main's own release files kept; a worktree here),
