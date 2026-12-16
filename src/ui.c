@@ -213,14 +213,12 @@ bool ui_pixel(void) { return px_on; }
 /* The font to draw `s` in: `f`, unless `f` is one of the theme's faces and is
  * missing a letter of `s`, when it is Tiny5 at the same role. Width and
  * drawing both ask, so a string is measured in the face it is drawn in. */
-TTF_Font *ui_font_for(TTF_Font *f, const char *s)
+/* ChaOS: the letters of `s` that `f` doesn't have */
+static int px_missing(TTF_Font *f, const char *s)
 {
 	const unsigned char *p = (const unsigned char *)s;
-	int i;
+	int miss = 0;
 
-	if (!px_on || !f || !s) return f;
-	for (i = 0; i < UI_F_COUNT; i++) if (px_fonts[i] == f) break;
-	if (i == UI_F_COUNT) return f;
 	while (*p) {
 		Uint32 cp;
 		int n;
@@ -232,12 +230,30 @@ TTF_Font *ui_font_for(TTF_Font *f, const char *s)
 		else { p++; continue; }
 		p++;
 		while (n-- && (*p & 0xC0) == 0x80) cp = (cp << 6) | (*p++ & 0x3F);
-		if (!TTF_GlyphIsProvided32(f, cp)) {
-			if (!px_fb[i]) px_fb[i] = TTF_OpenFont(ui_font_path(true), px_fb_pt[i]);
-			return px_fb[i] ? px_fb[i] : f;
-		}
+		if (!TTF_GlyphIsProvided32(f, cp)) miss++;
 	}
-	return f;
+	return miss;
+}
+
+/* A line the face can't draw whole is drawn in the theme's other face when
+ * that one misses fewer of its letters: a heading's Japanese, Chinese or
+ * Korean in Galmuri11 (Tiny5 has none), a body line's rare letter in Tiny5.
+ * Only when fewer: a body line with one letter Galmuri lacks no longer went
+ * wholly to Tiny5 and lost its Japanese (the review, 2026-12-16). */
+TTF_Font *ui_font_for(TTF_Font *f, const char *s)
+{
+	int i, mf, ma;
+	bool head;
+
+	if (!px_on || !f || !s) return f;
+	for (i = 0; i < UI_F_COUNT; i++) if (px_fonts[i] == f) break;
+	if (i == UI_F_COUNT) return f;
+	if (!(mf = px_missing(f, s))) return f;
+	head = i == UI_F_TITLE || i == UI_F_LABEL || i == UI_F_CARD;
+	if (!px_fb[i]) px_fb[i] = TTF_OpenFont(ui_font_path(!head), px_fb_pt[i]);
+	if (!px_fb[i]) return f;
+	ma = px_missing(px_fb[i], s);
+	return ma < mf ? px_fb[i] : f;
 }
 
 TTF_Font *ui_font(ui_font_role role)
