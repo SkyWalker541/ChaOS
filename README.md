@@ -38,12 +38,20 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[RomM and Syncthing](https://skywalker541.github.io/ChaOS/#sync)** | In ROM Management: games, saves, save states and BIOS from your own RomM server, and saves, save states, games and BIOS kept the same on all your devices |
 | **[Get Homebrew](https://skywalker541.github.io/ChaOS/#homebrew)** | New games from itch.io for ten consoles in one list you can filter, sort and search, with a page for each game, update checks, and free games and ones you bought onto their shelves with their covers |
 | **[Multi-disc games, combined](https://skywalker541.github.io/ChaOS/#multidisc)** | Discs copied in loose are found and made one game, with Disc in its menu |
-| **[A look of its own](https://skywalker541.github.io/ChaOS/#shelves)** | Pixel Names, Pixel Cards and Pixel Burst themes, Game List View (cards, a list, or a list beside the game's art), letter scrubbing, menu colors, shelves in your order (release date, A to Z, by maker or your own) and the other d-pad direction to change shelf |
+| **[A look of its own](https://skywalker541.github.io/ChaOS/#shelves)** | Pixel Names, Pixel Cards, Pixel Burst and Physical Media themes, Game List View (cards, a list, or a list beside the game's art), letter scrubbing, menu colors, shelves in your order (release date, A to Z, by maker or your own) and the other d-pad direction to change shelf |
 | **[Rewind, mapping, screenshots](https://skywalker541.github.io/ChaOS/#playing)** | Hold F1 to rewind, F2 for fast forward, MENU+R1 and MENU+L1 to save and load a state (with Undo in the in-game menu), MENU+SELECT to save and quit, alongside TortOS's instant start, resume, turbo and RetroAchievements |
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
 | **[Brick Pro](https://skywalker541.github.io/ChaOS/#brickpro)** | Both sticks, the left one through every menu; Left Stick as D-Pad per console; the PlayStation's ANALOG button; Calibrate Sticks and Button Test |
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
+
+## New in 2.8.13
+
+- **Physical Media**, a new UI Theme: each console's cartridge or disc, recreated by SkyWalker541, with no names under them.
+- **Muse** is a cleaner first-generation iPod in Fancy Pants.
+- **RetroAchievements** shows the game you're playing on your profile.
+- **Brick Pro**: PortMaster, ports and PICO-8 no longer squelch from the speaker while they're quiet.
+- **Fixed**: a multi-disc game's **Disc** row was gone from the second game after turning on, until a restart; a Wi-Fi password with a quote and a # in it could stop Wi-Fi coming back after a restart, and a network joined with a 64-digit key was forgotten; a Wi-Fi password too short or too long now says so, and networks ChaOS can't join (Enterprise, WEP) say so too.
 
 ## New in 2.8.12
 

@@ -75,7 +75,7 @@ pcm.chaos_headset {
 	type plug
 	slave { pcm \$PCM format \$FORMAT channels \$CHANNELS rate \$RATE }
 }
-pcm.chaos_follow { type chaosfollow headset "$2" headset_rate ${6:-48000} speaker "chaos_speaker" via "chaos_headset" sinkfile "$B/sink" btsys "$B/sys" follow $3 rate 48000 channels 2 }
+pcm.chaos_follow { type chaosfollow headset "$2" headset_rate ${6:-48000} speaker "chaos_speaker" via "chaos_headset" sinkfile "$B/sink" btsys "$B/sys" follow $3 rate 48000 channels 2 ${QUIET:+quiet_ms $QUIET} }
 pcm.!default { type plug slave { pcm "chaos_follow" format S16_LE channels 2 rate 48000 } }
 EOF
 }
@@ -226,6 +226,33 @@ out=$(PA_PLAY_MS=1000 qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$
 	fail "a headset gone at the start, and the speaker didn't play: $(echo "$out" | tail -3)"
 echo "ok: a headset gone before the port starts: the speaker plays"
 
+# Quiet, the Brick Pro's (2026-12-16): its amp turned the board's noise into
+# a squelch while a port held the speaker open with only silence in it
+# (PortMaster's menus, a port loading). With quiet_ms the speaker is let go
+# after that much silence, the port paced by the clock, and opened again at
+# its first sound: 2 s of silence and then 1 s of a tone, let go at 0.3 s
+for q in 300 ""; do
+	QUIET=$q conf "$PLUGIN" "" 0 -1 -1
+	rm -f "$B/st/"* "$B/sink"; rm -rf "$B/sys"; mkdir -p "$B/sys"
+	t0=$(date +%s)
+	out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" -E LD_LIBRARY_PATH="$B/lib" \
+		-E ALSA_CONFIG_DIR="$F/share" -E ALSA_CONFIG_PATH="$B/alsa.conf:$B/follow.conf" -E PA_PLAY_MS=3000 \
+		-E PA_ALSA_TONE_AT=2000 "$B/portaudio-check-linked" alsa 2>&1) || fail "quiet ${q:-off}: $(echo "$out" | tail -3)"
+	took=$(($(date +%s) - t0))
+	[ "$took" -ge 2 ] || fail "quiet ${q:-off}: 3 s of sound taken in $took s: the port spins"
+	n=$(frames spk)
+	if [ -n "$q" ]; then
+		echo "$out" | grep -q "quiet: the speaker let go" && echo "$out" | grep -q "sound again: the speaker opened" ||
+			fail "quiet: the speaker wasn't let go and opened again: $(echo "$out" | grep chaos-follow | head -4)"
+		# about 0.3 s of silence and the 1 s of tone reached it, not the 1.7 s of quiet
+		[ "$n" -gt 40000 ] && [ "$n" -lt 100000 ] || fail "quiet: the speaker got $n frames of 144000"
+	else
+		! echo "$out" | grep -q "quiet:" && [ "$n" -gt 110000 ] ||
+			fail "no quiet_ms (a Brick): the speaker was let go, or got $n frames"
+	fi
+done
+echo "ok: on the Pro the speaker is let go while a port is quiet, and opened at its sound; a Brick as before"
+
 # Through what res/ports/sound.sh writes, as run.sh calls it: the Brick's
 # alsa.conf, the launcher's .asoundrc naming the headset, /etc/asound.conf's
 # mixer (stand-ins both), the plugin as built
@@ -249,6 +276,24 @@ out=$(qemu-aarch64 -L "$LIBC" -E HOME="$B/home" -E LD_PRELOAD="$B/alsafix.so" -E
 echo "$out" | grep -q "the headset went" && echo "$out" | grep -q "a headset connected" && [ "$(frames hs)" -gt 0 ] &&
 	[ "$(frames spk)" -gt 0 ] || fail "through sound.sh's configuration, the sound didn't follow: $(echo "$out" | tail -3)"
 echo "ok: through the configuration sound.sh writes, too"
+
+# sound.sh on a Pro, Audio Output Speaker: the plugin, quiet on; on a Brick
+# the same: the mixer, nothing in between, as before
+printf 'TrimUI Brick Pro\000' > "$B/model.pro"; printf 'TrimUI Brick\000' > "$B/model.brick"
+for m in pro brick; do
+	rm -f "$B/chaos-ports-follow.conf"
+	out=$(CHAOS_PORT_FOLLOW=0 CHAOS_DT_MODEL="$B/model.$m" CHAOS_ASOUND_CONF="$B/asound.conf" sh -c \
+		'. "$0" && chaos_port_sound "" "$1" "$2" "$3" "$4" && echo "PATH=$ALSA_CONFIG_PATH"' \
+		"$ROOT/res/ports/sound.sh" "$B/asoundrc" "$B/alsa-brick.conf" "$B" "$PLUGIN") || fail "sound.sh, $m: $out"
+	if [ $m = pro ]; then
+		grep -q '^    quiet_ms 1000$' "$B/chaos-ports-follow.conf" && echo "$out" | grep -q "let go while the port is quiet" ||
+			fail "sound.sh on a Pro: no quiet: $out"
+	else
+		[ ! -f "$B/chaos-ports-follow.conf" ] && ! echo "$out" | grep -q "quiet" &&
+			echo "$out" | grep -q "sound through the shared mixer" || fail "sound.sh on a Brick changed: $out"
+	fi
+done
+echo "ok: sound.sh turns quiet on for the Pro alone"
 
 # nothing in the port's log names the headset (its name holds its address)
 grep -q 'fprintf.*headset\[\|fprintf.*name' "$ROOT/tools/alsafollow/chaos-follow.c" &&

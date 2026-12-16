@@ -4903,8 +4903,9 @@ static void draw_systems(app *a)
 	}
 
 	/* Art that does not name itself gets named here, in the gap between the
-	 * card and the count, which is where the classic cards carry it. */
-	if (!CARD_SETS[g_cards].labeled) {
+	 * card and the count, which is where the classic cards carry it. ChaOS:
+	 * a set that names no shelf (Physical Media) names none here. */
+	if (!CARD_SETS[g_cards].labeled && !CARD_SETS[g_cards].unnamed) {
 		char nfit[192];
 
 		ui_fit_text(ui_font(UI_F_TITLE), label->name, nfit, sizeof nfit,
@@ -7950,12 +7951,29 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		/* A saved network already has its passphrase in wpa_supplicant.conf,
 		 * so asking again would be asking the user to retype something the
 		 * device is holding. An open network has none to ask for. */
+		/* ChaOS: said, not a password asked for that can't work */
+		if (w->nets[k].unsupported && !w->nets[k].known) {
+			wait_panel(a, "Wi-Fi", "This kind of network isn't supported");
+			SDL_Delay(2200);
+			if (drop_waited_presses(a)) { power_off(a); return MENU_DONE; }
+			return MENU_STAY;
+		}
 		if (w->nets[k].secured && !w->nets[k].known) {
 			kb_result kr = kb_prompt(a->r, &a->in, w->nets[k].ssid,
 			                         psk, (int)sizeof psk, MENU_ACCENT,
 			                         wifi_backdrop, idle_due_ctx, a);
 			if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
 			if (kr != KB_ACCEPT) return MENU_STAY;
+			/* ChaOS: what WPA allows, said, rather than a failed join
+			 * that looks like a wrong password: 8 to 63 bytes (a letter
+			 * such as é is two, an emoji four), or a 64-digit hex key */
+			if (!wifi_psk_ok(psk)) {
+				memset(psk, 0, sizeof psk);
+				wait_panel(a, "Wi-Fi", "A Wi-Fi password is 8 to 63 characters");
+				SDL_Delay(2200);
+				if (drop_waited_presses(a)) { power_off(a); return MENU_DONE; }
+				return MENU_STAY;
+			}
 		}
 
 		wait_panel(a, "Wi-Fi", "Connecting...");
@@ -25652,10 +25670,11 @@ static void launch_game(app *a)
 			if (!first_play) sync_begin(chv_game(), set);
 
 
-			/* No "startsession" request, deliberately. It drives the "currently
-			 * playing" indicator on the website and nothing on the device, and
-			 * it is another 320ms request - which is the exact trade this whole
-			 * path exists to refuse. */
+			/* The session starts in that same request (ChaOS, 2026-12-16):
+			 * ra_sync_begin asks startsession, whose answer is the account's
+			 * unlocks too. Without a session RetroAchievements never showed
+			 * the game on the player's profile. Still the one request, behind
+			 * the launch, so no slower. */
 
 			chv_active_path(active, sizeof active);
 			if (chv_write_active(active)) {

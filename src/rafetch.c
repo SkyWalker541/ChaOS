@@ -321,33 +321,65 @@ int ra_fetch_step(void)
 }
 
 static char g_sync_path[256];
+static long g_sync_gameid;
 
+/* ChaOS: asked as "startsession", not "unlocks" (2026-12-16). RetroAchievements
+ * shows a game on a player's profile, as played and when, from a session; a
+ * client that never starts one has its unlocks counted and the game never
+ * shown (a player: Adventure Island, played with achievements, never on the
+ * profile). startsession answers the same question "unlocks" did, the
+ * account's unlocks for the game (rcheevos' own client reads them from it;
+ * rcheevos 12 has no "unlocks" request at all), so it is still the one
+ * request behind the launch, no slower. Casual (h=0), as every unlock ChaOS
+ * sends: casual needs no approval of the client by RetroAchievements (its
+ * hardcore compliance page). No pings: see Proposed in STATE.md. */
 void ra_sync_begin(long gameid)
 {
 	static char g[24];              /* static: the fields outlive this call */
 	net_field f[5];
 
 	g_sync_path[0] = '\0';
+	g_sync_gameid = 0;
 	if (gameid <= 0 || !ra_signed_in() || !net_online()) return;
 
 	snprintf(g, sizeof g, "%ld", gameid);
 	snprintf(g_sync_path, sizeof g_sync_path, "/tmp/tortos-ra-unlocks-%ld.json",
 	         (long)getpid());
 
-	f[0].k = "r"; f[0].v = "unlocks";
+	f[0].k = "r"; f[0].v = "startsession";
 	f[1].k = "u"; f[1].v = g_user;
 	f[2].k = "t"; f[2].v = g_token;
 	f[3].k = "g"; f[3].v = g;
 	f[4].k = "h"; f[4].v = "0";
 	if (!net_post_async(f, 5, g_sync_path, 25)) g_sync_path[0] = '\0';
+	else g_sync_gameid = gameid;
+}
+
+/* The ids of one of startsession's lists, [{"ID":n,"When":t},...], after
+ * the `k` already in `out`. HardcoreUnlocks are held in casual too. */
+static int unlock_ids(jsv root, const char *name, int *out, int max, int k)
+{
+	jsv arr, it, e, id;
+
+	if (!js_member(root, name, &arr)) return k;
+	memset(&it, 0, sizeof it);
+	while (out && k < max && js_next(arr, &it, &e)) {
+		int v, j;
+
+		if (!js_member(e, "ID", &id) || (v = (int)js_int(id)) <= 0) continue;
+		for (j = 0; j < k && out[j] != v; j++) ;
+		if (j == k) out[k++] = v;
+	}
+	return k;
 }
 
 int ra_sync_poll(int *out, int max, int *n)
 {
 	char *body;
 	size_t len;
-	jsv root, arr, it, e;
+	jsv root, m;
 	int k = 0, rc;
+	long game = g_sync_gameid;
 
 	if (n) *n = 0;
 	/* Only while the slot is this request's. g_sync_path is set only once
@@ -356,7 +388,12 @@ int ra_sync_poll(int *out, int max, int *n)
 	if (!g_sync_path[0]) return -1;
 	rc = net_async_poll();
 	if (rc == 0) return 0;
-	if (rc != 1) { unlink(g_sync_path); g_sync_path[0] = '\0'; return -1; }
+	g_sync_gameid = 0;
+	if (rc != 1) {
+		unlink(g_sync_path); g_sync_path[0] = '\0';
+		fprintf(stderr, "ra: no session for game %ld (HTTP %d)\n", game, net_async_http());
+		return -1;
+	}
 
 	body = read_whole(g_sync_path, &len);
 	unlink(g_sync_path);
@@ -364,10 +401,15 @@ int ra_sync_poll(int *out, int max, int *n)
 	if (!body) return -1;
 
 	root = js_root(body, len);
-	if (!js_member(root, "UserUnlocks", &arr)) { free(body); return -1; }
-	memset(&it, 0, sizeof it);
-	while (out && k < max && js_next(arr, &it, &e)) out[k++] = (int)js_int(e);
+	if (!js_member(root, "Success", &m) || !js_is_true(m)) {
+		fprintf(stderr, "ra: RetroAchievements didn't start a session for game %ld\n", game);
+		free(body);
+		return -1;
+	}
+	k = unlock_ids(root, "Unlocks", out, max, k);
+	k = unlock_ids(root, "HardcoreUnlocks", out, max, k);
 	free(body);
+	fprintf(stderr, "ra: session started for game %ld (%d held)\n", game, k);
 	if (n) *n = k;
 	return 1;
 }
@@ -383,6 +425,7 @@ void ra_sync_abandon(void)
 	net_async_abort();
 	unlink(g_sync_path);
 	g_sync_path[0] = '\0';
+	g_sync_gameid = 0;
 }
 
 int ra_submit_unlock(int achievement_id, const char *rom_hash)

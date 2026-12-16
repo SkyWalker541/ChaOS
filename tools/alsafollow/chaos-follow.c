@@ -50,7 +50,18 @@
  * tried again in 10, 30 and 60 seconds, then not until one of those (the loop
  * writes it every 20 s or so while connected): each open is done in the
  * port's sound thread. Nothing else runs: no thread, no timer. It says what it does on
- * stderr, the port's log, never the headset's name. */
+ * stderr, the port's log, never the headset's name.
+ *
+ * Quiet (ChaOS, 2026-12-16; `quiet_ms`, sound.sh sets it on the Brick Pro
+ * only): on the speaker, a port that has written nothing but silence for that
+ * long has the speaker's stream let go, and the port is paced by the clock as
+ * with no device; its first frame that isn't silence opens it again. The
+ * Pro's amp is powered whenever the codec plays, silence too, and turns the
+ * board's noise into a squelch (TrimUI's firmware_brickpro issue 5): heard in
+ * PortMaster's menus, as it loads and as a port loads, where a port holds its
+ * stream open with nothing in it. Diatom lets its device go between games and
+ * while paused for the same reason (diatom_port_audio_idle). A headset is
+ * never let go: its link and codec aren't the amp. */
 #define _GNU_SOURCE
 #include <alsa/asoundlib.h>
 #include <alsa/pcm_external.h>
@@ -102,6 +113,10 @@ typedef struct {
 	long long tried_at;          /* and when it had been written then */
 	int said;
 	long long t0;                /* when it opened: its lines say the time since */
+	unsigned quiet_ms;           /* let the speaker go after this much silence, 0 never */
+	long long quiet_since;       /* when the silence began, 0 when sound plays */
+	bool quiet;                  /* the speaker let go for it */
+	int quiet_said;
 } follow_t;
 
 static long long now_ms(void)
@@ -354,6 +369,43 @@ static snd_pcm_sframes_t cb_pointer(snd_pcm_ioplug_t *io)
 /* Every frame given to the stream inside; a gone headset swapped for the
  * speaker on the way. Whatever can't be played is let go, never refused: a
  * port that sees an error here may give its sound up for good. */
+/* Nothing but silence in these frames */
+static bool silent(const char *buf, size_t bytes)
+{
+	size_t i;
+
+	for (i = 0; i < bytes; i++) if (buf[i]) return false;
+	return true;
+}
+
+/* Quiet: true when the frames are to pass as silence with the speaker let
+ * go (see the top). Opens the speaker again at the first sound. */
+static bool quiet_now(follow_t *f, const char *buf, size_t bytes)
+{
+	long long t;
+
+	if (!f->quiet_ms || f->on_headset) { f->quiet = false; f->quiet_since = 0; return false; }
+	t = now_ms();
+	if (!silent(buf, bytes)) {
+		f->quiet_since = 0;
+		if (f->quiet) {
+			f->quiet = false;
+			f->speaker_at = 0;               /* opened below, now */
+			if (f->quiet_said++ < 6) say(f, "sound again: the speaker opened");
+		}
+		return false;
+	}
+	if (f->quiet) return true;
+	if (!f->quiet_since) f->quiet_since = t;
+	if (f->in && t - f->quiet_since >= (long long)f->quiet_ms) {
+		close_inner(f);
+		f->quiet = true;
+		if (f->quiet_said++ < 6) say(f, "quiet: the speaker let go");
+		return true;
+	}
+	return false;
+}
+
 static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel_area_t *areas,
                                      snd_pcm_uframes_t offset, snd_pcm_uframes_t size)
 {
@@ -365,6 +417,7 @@ static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel
 	bool again = false;
 
 	look(f);
+	if (quiet_now(f, buf, (size_t)size * fb)) { as_null(f, size); return (snd_pcm_sframes_t)size; }
 	if (!f->in && now_ms() >= f->speaker_at) to_speaker(f);
 	while (left && f->in && tries < 4) {
 		snd_pcm_sframes_t w = snd_pcm_writei(f->in, buf, left);
@@ -414,6 +467,8 @@ static int cb_prepare(snd_pcm_ioplug_t *io)
 	follow_t *f = io->private_data;
 
 	if (!f->in) {
+		f->quiet = false;
+		f->quiet_since = 0;
 		if (!(f->headset[0] && to_headset(f, f->headset, f->hs_format, f->hs_channels, f->hs_rate))) {
 			if (f->headset[0]) say(f, "the headset didn't open: the sound goes to the speaker");
 			f->headset[0] = '\0';
@@ -507,13 +562,14 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaosfollow)
 			continue;
 		}
 		if (!strcmp(id, "rate") || !strcmp(id, "channels") || !strcmp(id, "follow") ||
-		    !strcmp(id, "headset_rate") || !strcmp(id, "headset_channels")) {
+		    !strcmp(id, "headset_rate") || !strcmp(id, "headset_channels") || !strcmp(id, "quiet_ms")) {
 			if (snd_config_get_integer(n, &v) < 0) { err = -EINVAL; goto bad; }
 			if (!strcmp(id, "rate") && v >= 8000 && v <= 192000) f->rate = (unsigned)v;
 			else if (!strcmp(id, "channels") && (v == 1 || v == 2)) f->channels = (unsigned)v;
 			else if (!strcmp(id, "headset_rate") && v >= 8000 && v <= 192000) f->hs_rate = (unsigned)v;
 			else if (!strcmp(id, "headset_channels") && (v == 1 || v == 2)) f->hs_channels = (unsigned)v;
 			else if (!strcmp(id, "follow")) f->follow = v != 0;
+			else if (!strcmp(id, "quiet_ms") && v >= 0 && v <= 60000) f->quiet_ms = (unsigned)v;
 			continue;
 		}
 		/* left: a newer sound.sh's, with this older plugin (an update cut

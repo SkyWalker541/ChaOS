@@ -71,6 +71,9 @@ bool ra_set_from_json(const char *json, size_t len, long gameid,
  * landed. So the first session of a game read 0 of N in its own menu, and a
  * quit straight after a launch on a slow network waited out the request.
  *
+ * Asked as RetroAchievements' startsession (ChaOS, 2026-12-16), which also
+ * starts the session that puts the game on the player's profile.
+ *
  * ra_sync_poll never waits: 1 the answer is in and `*n` ids are in `out`, 0 it
  * is still on its way, -1 nothing was asked or the asking failed. It shares
  * the ONE async slot with the set fetch and the box art scraper, so anything

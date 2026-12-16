@@ -24,6 +24,7 @@ CLOCK = "2026-12-04 16:55:00"
 PN = {"cards": "pixelbig"}           # Pixel Names, the site's default look
 PJ = {"cards": "classic"}            # Plain Jane
 FP = {"cards": "fancy"}              # Fancy Pants
+PM = {"cards": "media"}              # Physical Media
 PC = {"cards": "pixel"}              # Pixel Cards
 PB = {"cards": "pixelburst"}         # Pixel Burst
 MS, GB, GBA, PS, NES = "1", "2", "11", "7", "0"   # --sys, release order
@@ -36,6 +37,8 @@ SHOTS = {
     "home-pixelburst":   (PB, ["--sys", NES, "--pixnames", "-1"]),
     "home-plainjane":    (PJ, ["--sys", MS]),
     "home-fancy":        (FP, ["--sys", MS]),
+    "home-media":        (PM, ["--sys", MS]),
+    "home-media-ps":     (PM, ["--sys", PS]),
     "home-vertical":     ({**PJ, "cards_dir": "vertical"}, ["--sys", MS]),
     "home-cubic":        ({**PJ, "cards_dir": "both"}, ["--sys", MS]),
     "ps-shelf":          (FP, ["--sys", PS]),
