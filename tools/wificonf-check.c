@@ -127,7 +127,9 @@ int main(int argc, char **argv)
 		      "network={\n\tssid=\"Q\"Hash#x\"\n\tkey_mgmt=NONE\n}\n\n"
 		      "network={\n\tssid=\"Home\"\n\tpsk=\"password\"\n\tkey_mgmt=WPA-PSK\n}\n", f);
 		fclose(f);
-		CK(wificonf_repair(p) == 2, "two lines mended");
+		CK(wificonf_repair(p) == 3, "three lines mended (the key_mgmt too)");
+		CK(strstr(slurp(p), "\tkey_mgmt=WPA-PSK\n\tieee80211w=1\n}\n\nnetwork={\n\tssid=5122") != NULL,
+		   "WPA2 only where the password went as its key: SAE with no password is dropped at the next save");
 		b = slurp(p);
 		wificonf_psk_hex("ab\"c#def", (const unsigned char *)"IEEE", 4, pmk);
 		snprintf(line, sizeof line, "\tpsk=%s\n", pmk);

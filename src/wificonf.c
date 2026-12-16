@@ -215,10 +215,14 @@ int wificonf_repair(const char *path)
 	bool inblock = false, bad = false;
 	struct stat st;
 
+	char *mem = NULL;
+	size_t memn = 0;
+
 	if (!(in = fopen(path, "r"))) return errno == ENOENT ? 0 : -1;
 	if (snprintf(tmp, sizeof tmp, "%s.chaos-tmp", path) >= (int)sizeof tmp) { fclose(in); return -1; }
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-	if (fd < 0 || !(out = fdopen(fd, "w"))) { if (fd >= 0) close(fd); fclose(in); return -1; }
+	/* Into memory first: the card is written only when a line is mended
+	 * (the review, 2026-12-16: every save and Wi-Fi start wrote a copy) */
+	if (!(out = open_memstream(&mem, &memn))) { fclose(in); return -1; }
 
 	while (fgets(line, sizeof line, in)) {
 		size_t l = strlen(line);
@@ -252,8 +256,28 @@ int wificonf_repair(const char *path)
 					sn = unhex(h, ssid, sizeof ssid);
 				}
 			}
+			/* A password about to go as its key: WPA3 needs the password
+			 * itself, and wpa_supplicant drops a network with SAE and no
+			 * password at its next save (the review, 2026-12-16), so that
+			 * block's key_mgmt loses SAE */
+			bool keyed = false;
+
+			for (i = 0; i < nb && sn; i++) {
+				char b2[1024];
+				memcpy(b2, block[i], sizeof b2); b2[sizeof b2 - 1] = 0;
+				b2[strcspn(b2, "\r\n")] = '\0';
+				if (!wificonf_line_survives(b2) && quoted(b2, key, sizeof key, val, sizeof val) &&
+				    !strcmp(key, "psk")) keyed = true;
+			}
 			for (i = 0; i < nb; i++) {
 				char nl[1100];
+				const char *kp = block[i] + strspn(block[i], " \t");
+
+				if (keyed && !strncmp(kp, "key_mgmt=", 9) && strstr(kp, "SAE")) {
+					fprintf(out, "\tkey_mgmt=WPA-PSK\n");
+					fixed++;
+					continue;
+				}
 				char *b = block[i];
 				size_t bl = strlen(b);
 				bool had_nl = bl && b[bl - 1] == '\n';
@@ -284,12 +308,14 @@ int wificonf_repair(const char *path)
 		}
 	}
 	if (inblock) for (i = 0; i < nb; i++) fputs(block[i], out);   /* unclosed: as it was */
-	if (bad || ferror(in) || fflush(out) || fsync(fileno(out))) {
-		fclose(out); fclose(in); unlink(tmp); return -1;
-	}
+	if (bad || ferror(in) || fclose(out)) { fclose(in); free(mem); return bad ? 0 : -1; }
 	fclose(in);
-	if (fclose(out)) { unlink(tmp); return -1; }
-	if (!fixed) { unlink(tmp); return 0; }
+	if (!fixed) { free(mem); return 0; }
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (fd < 0) { free(mem); return -1; }
+	if (write(fd, mem, memn) != (ssize_t)memn || fsync(fd)) { close(fd); unlink(tmp); free(mem); return -1; }
+	close(fd);
+	free(mem);
 	if (stat(path, &st) == 0) chmod(tmp, st.st_mode & 07777);
 	if (rename(tmp, path)) { unlink(tmp); return -1; }
 	return fixed;

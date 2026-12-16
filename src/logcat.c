@@ -18,7 +18,7 @@ static const struct { const char *word; logcat c; } WORDS[] = {
 	{ "--romm games", LOGCAT_ONLINE }, { "--romm match", LOGCAT_ONLINE },
 	{ "ra", LOGCAT_ONLINE }, { "cheevos", LOGCAT_ONLINE },
 	{ "syncthing", LOGCAT_ONLINE }, { "itch", LOGCAT_ONLINE },
-	{ "itchdl", LOGCAT_ONLINE }, { "net", LOGCAT_ONLINE },
+	{ "itchdl", LOGCAT_ONLINE }, { "net", LOGCAT_ONLINE }, { "wifi", LOGCAT_ONLINE },
 	{ "launchbox", LOGCAT_ONLINE }, { "scrape", LOGCAT_ONLINE },
 	{ "ss", LOGCAT_ONLINE }, { "art", LOGCAT_ONLINE },
 	{ "cover", LOGCAT_ONLINE }, { "album art", LOGCAT_ONLINE },

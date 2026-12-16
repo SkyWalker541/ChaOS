@@ -328,8 +328,8 @@ static long g_sync_gameid;
  * client that never starts one has its unlocks counted and the game never
  * shown (a player: Adventure Island, played with achievements, never on the
  * profile). startsession answers the same question "unlocks" did, the
- * account's unlocks for the game (rcheevos' own client reads them from it;
- * rcheevos 12 has no "unlocks" request at all), so it is still the one
+ * account's unlocks for the game (rcheevos' own client reads them from it,
+ * not from "unlocks"), so it is still the one
  * request behind the launch, no slower. Casual (h=0), as every unlock ChaOS
  * sends: casual needs no approval of the client by RetroAchievements (its
  * hardcore compliance page). No pings: see Proposed in STATE.md. */
