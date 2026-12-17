@@ -5621,6 +5621,23 @@ static void clock_keep_floor(void)
 	}
 }
 
+/* ChaOS: plat_boot_reached once the launcher has run ms: from the loop,
+ * which runs again after every game, and at power off (a game resumed at
+ * boot and played to the power button) */
+#define BOOT_REACHED_MS 20000u
+static void boot_reached_after(unsigned int ms)
+{
+	static unsigned int start;
+	static bool done;
+	unsigned int now = (unsigned int)plat_now_ms();
+
+	if (done) return;
+	if (!start) start = now ? now : 1;
+	if (now - start < ms) return;
+	done = true;
+	plat_boot_reached();
+}
+
 static void power_off(app *a)
 {
 	/* Once: a press handled by a menu and then by the screen under it
@@ -5634,6 +5651,7 @@ static void power_off(app *a)
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
 	log_amp_stats();
+	boot_reached_after(BOOT_REACHED_MS);
 	remember_place(a);
 	place_keep(true);
 	/* A song playing on a headset fades out and ends on silence, and is
@@ -25724,10 +25742,6 @@ static void launch_game(app *a)
 	/* And whether the battery is low, so the disc is over its first frame. */
 	plat_resident_low_battery(battery_game_level());
 
-	/* ChaOS: a game reached before the shelf's first frame (resumed at
-	 * boot) shows the kernel works as well */
-	plat_boot_reached();
-
 	/* A game resumed at boot waited 71 and 47 ms for the resident on the
 	 * Pixel 2 (2026-10-05, a DAC plugged in), where it had been falling back
 	 * unseen. A second is ten times that, and only ever spent on a Diatom
@@ -30290,6 +30304,7 @@ int main(int argc, char *argv[])
 		zone_set(tz);
 	}
 	clock_keep_floor();   /* ChaOS: before the session's start is dated */
+	boot_reached_after(BOOT_REACHED_MS);   /* ChaOS: starts the 20 s (boot.scr's count) */
 	{	/* ChaOS: the session's start, in the card's zone, for the log pack's file names
 		 * (logpack.c). "logs:" lines are always written (logcat.h) */
 		time_t t0 = time(NULL);
@@ -30830,9 +30845,6 @@ int main(int argc, char *argv[])
 				 * them at once anyway; none at all, and this does nothing. */
 				if (!last_render) {
 					t_mark("first frame");
-					/* ChaOS: this start's kernel works (the
-					 * fallback kernel's count, boot.scr) */
-					plat_boot_reached();
 					plat_resident_line("PREMAP");
 					sth_boot();
 					/* ChaOS: the boot's own note of the time, after
@@ -30840,6 +30852,12 @@ int main(int argc, char *argv[])
 					clock_keep_note();
 				}
 				last_render = plat_now_ms();
+				/* ChaOS: this start's kernel works (the fallback
+				 * kernel's count, boot.scr), once the launcher has
+				 * run 20 s: a kernel that fails when sound first
+				 * plays, after the first frame, is counted too (the
+				 * separate review). Once a boot, nothing after. */
+				boot_reached_after(BOOT_REACHED_MS);
 			} else {
 				SDL_Delay(IDLE_POLL_MS);
 			}
