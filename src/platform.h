@@ -515,6 +515,12 @@ bool plat_clock_set(time_t t);
  * clock at boot (main.c's clock_keep_floor): never on a desktop build */
 bool plat_clock_settable(void);
 
+/* ChaOS: this start reached the shelf (or a game), so the kernel it booted
+ * works: the fallback kernel's count of starts that didn't (boot.scr) goes
+ * back to none. Once a boot; nothing on a desktop, the Pixel 2, or a card
+ * whose boot.scr predates the count. */
+void plat_boot_reached(void);
+
 /* Times read as local time in zone `id` from now on, in this process: a zone
  * database name such as "America/New_York". The setting itself is the
  * library database's "timezone". */

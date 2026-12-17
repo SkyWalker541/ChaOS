@@ -428,6 +428,59 @@ static void sticks_load(void)
 	fclose(f);
 }
 
+/* ChaOS: the fallback kernel (dist/brick/plastron/source/boot.cmd). The
+ * boot script counts each start in the RTC's general purpose register 7,
+ * tagged "CB" (0x4342 above a count of 0, 1 or 2), and boots the kernel
+ * before (ImageProSafe.lz4) after two starts that never got here. It names
+ * the kernel it booted on the command line: chaoskernel=main or =safe. A
+ * main start that got here sets the count back to none. A safe one leaves
+ * it, so the device stays on the safe kernel until a different main kernel
+ * is installed (the script counts afresh when its size changes) rather than
+ * trying a broken one twice at every power-on. Only the tagged register is
+ * written: anything else there is left alone. */
+#define BOOTCOUNT_REG   0x0700011cUL
+#define BOOTCOUNT_TAG   0x43420000u
+void plat_boot_reached(void)
+{
+	static bool done;
+	char line[2048];
+	const char *k;
+	size_t n = 0;
+	FILE *f;
+	int fd;
+	void *map;
+	volatile uint32_t *reg;
+	uint32_t v;
+
+	if (done) return;
+	done = true;
+	if (!(f = fopen("/proc/cmdline", "r"))) return;
+	n = fread(line, 1, sizeof line - 1, f);
+	fclose(f);
+	line[n] = '\0';
+	if (!(k = strstr(line, "chaoskernel="))) return;   /* no count: an older boot.scr */
+	k += strlen("chaoskernel=");
+	if (strncmp(k, "main", 4) != 0 || (k[4] && k[4] != ' ' && k[4] != '\n')) {
+		fprintf(stderr, "boot: on the fallback kernel; the newer one didn't reach the shelf "
+		        "in two starts, and is tried again once a different one is installed\n");
+		return;
+	}
+	if ((fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC)) < 0) {
+		fprintf(stderr, "boot: couldn't clear the start count\n");
+		return;
+	}
+	map = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)(BOOTCOUNT_REG & ~0xfffUL));
+	close(fd);
+	if (map == MAP_FAILED) {
+		fprintf(stderr, "boot: couldn't clear the start count\n");
+		return;
+	}
+	reg = (volatile uint32_t *)((char *)map + (BOOTCOUNT_REG & 0xfffUL));
+	v = *reg;
+	if ((v & 0xffff0000u) == BOOTCOUNT_TAG && v != BOOTCOUNT_TAG) *reg = BOOTCOUNT_TAG;
+	munmap(map, 4096);
+}
+
 /* ChaOS: a Brick or a Brick Pro: the A133 its device tree says it is, in
  * its compatible list ("allwinner,a133" on both; the Brick's model reads
  * only "sun50iw10"). A desktop, even an Arm one, is no A133. */
