@@ -531,6 +531,13 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      audio idle stay until it holds; pmdown_time 0 was card-only (an
      update puts launch.sh back). TrimUI's own amp control: not found (its
      firmware isn't here; issue 5 has no answer).
+- **ChaOS Installer: a card that drops off mid-write gets only the OS's
+  words** (2026-12-17, the maintainer's update to test image 1): "Writing
+  the card at byte 113377280: Device not configured (os error 6)", i.e.
+  macOS lost the card (reader, port or contact) 40 MB into the root
+  partition, after the boot loader and boot partition were written. Saves
+  and the state partition are past what it writes. It should say the card
+  was disconnected and to run Update again; rerunning it is the fix.
 - **boot.scr's load chain tested only its last command** (found
   2026-12-17, plastron's boot.cmd too): U-Boot's shell takes a line ending
   in && as a line of its own, so a kernel or initramfs that didn't load or
