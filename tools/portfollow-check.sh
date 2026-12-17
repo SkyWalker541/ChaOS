@@ -242,10 +242,12 @@ for q in 300 ""; do
 	[ "$took" -ge 2 ] || fail "quiet ${q:-off}: 3 s of sound taken in $took s: the port spins"
 	n=$(frames spk)
 	if [ -n "$q" ]; then
-		echo "$out" | grep -q "quiet: the speaker let go" && echo "$out" | grep -q "sound again: the speaker opened" ||
-			fail "quiet: the speaker wasn't let go and opened again: $(echo "$out" | grep chaos-follow | head -4)"
-		# about 0.3 s of silence and the 1 s of tone reached it, not the 1.7 s of quiet
-		[ "$n" -gt 40000 ] && [ "$n" -lt 100000 ] || fail "quiet: the speaker got $n frames of 144000"
+		# not opened at the start (the Pro's speaker path stayed powered
+		# for seconds after a close: a squelch over every launch), opened
+		# at the tone: the 1 s of tone reached it, none of the 2 s before
+		echo "$out" | grep -q "quiet: the speaker opens at the first sound" && echo "$out" | grep -q "sound again: the speaker opened" ||
+			fail "quiet: the speaker wasn't held back and opened at the sound: $(echo "$out" | grep chaos-follow | head -4)"
+		[ "$n" -gt 40000 ] && [ "$n" -lt 60000 ] || fail "quiet: the speaker got $n frames of 144000"
 	else
 		! echo "$out" | grep -q "quiet:" && [ "$n" -gt 110000 ] ||
 			fail "no quiet_ms (a Brick): the speaker was let go, or got $n frames"
