@@ -557,6 +557,15 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   silence (8, about -72 dBFS; no raise) and holds the amp on for about
   1.5 s of silence rather than 300 ms, so it goes off only in idle,
   loading and paused stretches, never between notes or sentences.
+- **Test image 2 on the Pro and a Brick (2026-12-17, the maintainer):**
+  all good by ear: no squelch, no pops, headphones in and out clean, the
+  Brick as before, a forced power-off and boot fine. Not shown by its logs:
+  the amp's numbers and which kernel booted (no line held either; two
+  sessions under 20 s before the last could have made it boot the safe
+  kernel, which the logs can't confirm or rule out). Since then, the
+  launcher logs both at the 20 s mark (boot: kernel main|safe). Next: the
+  ports' quiet gate and Diatom's audio idle taken back, and the drafts
+  redone with all of it (the maintainer's to approve).
 - **ChaOS Installer: a card that drops off mid-write gets only the OS's
   words** (2026-12-17, the maintainer's update to test image 1): "Writing
   the card at byte 113377280: Device not configured (os error 6)", i.e.
