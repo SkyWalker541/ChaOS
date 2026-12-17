@@ -5658,7 +5658,11 @@ static void power_off(app *a)
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
 	log_amp_stats();
-	boot_reached_after(BOOT_REACHED_MS);
+	/* ChaOS: a clean power off, however soon after the start, shows the
+	 * kernel works: without this, two quick power-offs (the power button
+	 * turns it off at once) counted as two failed starts and the next boot
+	 * took the fallback kernel (the maintainer's test, 2026-12-17) */
+	boot_reached_after(0);
 	remember_place(a);
 	place_keep(true);
 	/* A song playing on a headset fades out and ends on silence, and is
