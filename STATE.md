@@ -566,6 +566,12 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   launcher logs both at the 20 s mark (boot: kernel main|safe). Next: the
   ports' quiet gate and Diatom's audio idle taken back, and the drafts
   redone with all of it (the maintainer's to approve).
+- **Quick power-offs counted as failed starts** (found 2026-12-17 from the
+  maintainer's forced-off test, image 2): the power button turns the device
+  off at once, cleanly, and a start powered off before the 20 s mark wasn't
+  cleared, so two quick power-offs made the next boot take the fallback
+  kernel (likely his 13:46 session). Fixed on wip/pro-kernel: a clean power
+  off clears the count. A real forced off isn't possible from the button.
 - **ChaOS Installer: a card that drops off mid-write gets only the OS's
   words** (2026-12-17, the maintainer's update to test image 1): "Writing
   the card at byte 113377280: Device not configured (os error 6)", i.e.
