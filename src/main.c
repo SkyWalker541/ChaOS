@@ -5527,6 +5527,24 @@ static void log_kernel_at_off(void)
 	if (system(cmd) != 0) fprintf(stderr, "logs: the kernel's log could not be kept\n");
 }
 
+/* ChaOS: the Brick Pro's speaker amp gate (its kernel's patch 0060), at each
+ * power off: how often the amp started this session and how far ahead its
+ * sound was queued, to measure the gate on the device. Nothing elsewhere: the
+ * file is only in the Pro's kernel. */
+static void log_amp_stats(void)
+{
+	char line[160];
+	size_t n;
+	FILE *f = fopen("/sys/module/sun50iw10_codec/parameters/amp_stats", "r");
+
+	if (!f) return;
+	n = fread(line, 1, sizeof line - 1, f);
+	fclose(f);
+	line[n] = '\0';
+	while (n && (line[n - 1] == '\n' || line[n - 1] == ' ')) line[--n] = '\0';
+	if (n) fprintf(stderr, "audio: the speaker's amp gate this session: %s\n", line);
+}
+
 /* ChaOS: the last thing on the panel, after the animation: what the Brick
  * is still doing. The system goes on after the launcher (the card synced,
  * the emulator stopped, the card unmounted) and the panel went dark for all
@@ -5615,6 +5633,7 @@ static void power_off(app *a)
 	clock_keep_note();
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
+	log_amp_stats();
 	remember_place(a);
 	place_keep(true);
 	/* A song playing on a headset fades out and ends on silence, and is
@@ -25705,6 +25724,10 @@ static void launch_game(app *a)
 	/* And whether the battery is low, so the disc is over its first frame. */
 	plat_resident_low_battery(battery_game_level());
 
+	/* ChaOS: a game reached before the shelf's first frame (resumed at
+	 * boot) shows the kernel works as well */
+	plat_boot_reached();
+
 	/* A game resumed at boot waited 71 and 47 ms for the resident on the
 	 * Pixel 2 (2026-10-05, a DAC plugged in), where it had been falling back
 	 * unseen. A second is ten times that, and only ever spent on a Diatom
@@ -30807,6 +30830,9 @@ int main(int argc, char *argv[])
 				 * them at once anyway; none at all, and this does nothing. */
 				if (!last_render) {
 					t_mark("first frame");
+					/* ChaOS: this start's kernel works (the
+					 * fallback kernel's count, boot.scr) */
+					plat_boot_reached();
 					plat_resident_line("PREMAP");
 					sth_boot();
 					/* ChaOS: the boot's own note of the time, after

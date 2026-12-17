@@ -24,32 +24,67 @@ setexpr.l chaosmark *0x47f00000
 # Pro's panel (Linux patch 0055, the gh7003) added. A Brick boots TortOS's
 # kernel as before; a card without ImagePro.lz4 gives the Pro that one too.
 setenv kimg Image.lz4
+setenv ksafe ImageSafe.lz4
 if test "${chaosmark}" = 50524f21; then
 	setenv dtb brickpro.dtb
 	if size mmc 0:1 ImagePro.lz4; then setenv kimg ImagePro.lz4; fi
+	setenv ksafe ImageProSafe.lz4
 else
 	setenv dtb brick.dtb
 fi
+
+# ChaOS: the fallback kernel. Each start is counted in the RTC's general
+# purpose register 7, which keeps its value through a power-off while the
+# battery is connected (5 is the panel kept by Linux, 6 the kernel's restart
+# flag, 0 and 3 are set before Linux, 2 is the IR receiver's; U-Boot and TF-A
+# use none), tagged "CB" (0x4342) above the count, so a register never
+# written reads as none; register 4 holds the size of the kernel counted, so
+# a different kernel is counted afresh. The launcher sets the count back to
+# none once the start reaches its shelf (plat_boot_reached). After two
+# starts that never got there, the kernel before, ImageProSafe.lz4 on the
+# Pro (none on the Brick yet), is booted, and stays booted until a different
+# kernel is installed. A kernel that won't load or unpack falls to it too.
+setenv kid 0
+if size mmc 0:1 ${kimg}; then setenv kid ${filesize}; fi
+setexpr.l chaostries *0x0700011c
+setexpr.l chaoskid *0x07000110
+if test "${chaoskid}" != "${kid}"; then setenv chaostries 0; fi
+setenv kfirst ${kimg}
+setenv kpanic
+if test "${chaostries}" = 43420002 && size mmc 0:1 ${ksafe}; then
+	setenv kfirst ${ksafe}
+elif test "${chaostries}" = 43420001; then
+	mw.l 0x0700011c 43420002
+elif test "${chaostries}" != 43420002; then
+	mw.l 0x0700011c 43420001
+fi
+mw.l 0x07000110 ${kid}
+# With a kernel to fall back to, a panic restarts rather than hangs, so it is
+# counted like any start that failed
+if size mmc 0:1 ${ksafe}; then setenv kpanic " panic=10"; fi
 
 # The kernel LZ4-compressed (Image.lz4, 4.1 MB for 8.8), unpacked straight to
 # where it runs: U-Boot reads the card at about 17 MB/s, and the smaller file
 # saves 194 ms of reading for 33 ms of unpacking (with U-Boot's patch 0010; it
 # took 213 before). Image stays on the card for U-Boot's own boot command,
-# which boots it if this fails
-if load mmc 0:1 ${kernel_comp_addr_r} ${kimg} &&
-   unlz4 ${kernel_comp_addr_r} ${kernel_addr_r} 0x2000000 &&
-   load mmc 0:1 ${ramdisk_addr_r} initramfs.cpio.gz && setenv rdsize ${filesize} &&
-   load mmc 0:1 ${fdt_addr_r} ${dtb}; then
-	fdt addr ${fdt_addr_r}
-	fdt resize 4096
-	fdt rsvmem add 0x40000000 0x40000
-	# The Brick's own storage (the eMMC, sdc2 at 04022000) is never touched:
-	# brick.dtb has no node for it at all, so Linux never sees it. Keep it out
-	# of the device tree.
-	fdt set /chosen brick,pll-cpux "${pllcpux}"
-	# A new root waiting on the card (rootswitch applies it, then removes this
-	# marker): one look in this partition's folder
-	if size mmc 0:1 root-update; then setenv rootupdate " rootupdate=1"; else setenv rootupdate; fi
-	setenv bootargs console=ttyS0,115200 loglevel=1 rdinit=/rdinit cma=64M bootscr=1${rootupdate}
-	booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}
-fi
+# which boots it if this fails. The chosen kernel first, then the safe one.
+for k in ${kfirst} ${ksafe}; do
+	if test "${k}" = "${ksafe}"; then setenv kwhich safe; setenv kp; else setenv kwhich main; setenv kp "${kpanic}"; fi
+	# One line: U-Boot's shell takes a line ending in && as a line of its own,
+	# so a chain over several lines tested only its last command, and a kernel
+	# that didn't load or unpack was booted anyway (found 2026-12-17)
+	if load mmc 0:1 ${kernel_comp_addr_r} ${k} && unlz4 ${kernel_comp_addr_r} ${kernel_addr_r} 0x2000000 && load mmc 0:1 ${ramdisk_addr_r} initramfs.cpio.gz && setenv rdsize ${filesize} && load mmc 0:1 ${fdt_addr_r} ${dtb}; then
+		fdt addr ${fdt_addr_r}
+		fdt resize 4096
+		fdt rsvmem add 0x40000000 0x40000
+		# The Brick's own storage (the eMMC, sdc2 at 04022000) is never touched:
+		# brick.dtb has no node for it at all, so Linux never sees it. Keep it out
+		# of the device tree.
+		fdt set /chosen brick,pll-cpux "${pllcpux}"
+		# A new root waiting on the card (rootswitch applies it, then removes this
+		# marker): one look in this partition's folder
+		if size mmc 0:1 root-update; then setenv rootupdate " rootupdate=1"; else setenv rootupdate; fi
+		setenv bootargs console=ttyS0,115200 loglevel=1 rdinit=/rdinit cma=64M bootscr=1${rootupdate} chaoskernel=${kwhich}${kp}
+		booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}
+	fi
+done
