@@ -462,6 +462,8 @@ void plat_boot_reached(void)
 	if (!(k = strstr(line, "chaoskernel="))) return;   /* no count: an older boot.scr */
 	k += strlen("chaoskernel=");
 	safe = strncmp(k, "main", 4) != 0 || (k[4] && k[4] != ' ' && k[4] != '\n');
+	/* which kernel, every boot: test image 2's logs couldn't say */
+	fprintf(stderr, "boot: kernel %s\n", safe ? "safe" : "main");
 	if (safe)
 		fprintf(stderr, "boot: on the fallback kernel; the newer one didn't reach the shelf "
 		        "in two starts, and is tried again at the next start\n");
