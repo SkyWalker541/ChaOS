@@ -515,8 +515,8 @@ bool plat_clock_set(time_t t);
  * clock at boot (main.c's clock_keep_floor): never on a desktop build */
 bool plat_clock_settable(void);
 
-/* ChaOS: this start reached the shelf (or a game), so the kernel it booted
- * works: the fallback kernel's count of starts that didn't (boot.scr) goes
+/* ChaOS: this start's launcher has run 20 s (main.c, boot_reached_after),
+ * through the shelf's first frame and any first sound, so the kernel works: the fallback kernel's count of starts that didn't (boot.scr) goes
  * back to none. Once a boot; nothing on a desktop, the Pixel 2, or a card
  * whose boot.scr predates the count. */
 void plat_boot_reached(void);

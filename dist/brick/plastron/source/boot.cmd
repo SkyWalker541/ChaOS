@@ -42,7 +42,8 @@ fi
 # use none), tagged "CB" (0x4342) above the count, so a register never
 # written reads as none; register 4 holds the size of the kernel counted, so
 # a different kernel is counted afresh. The launcher sets the count back to
-# none once the start reaches its shelf (plat_boot_reached). After two
+# none once it has run 20 s, past its first frame and any first sound
+# (plat_boot_reached). After two
 # starts that never got there, the kernel before, ImageProSafe.lz4 on the
 # Pro (none on the Brick yet), is booted once; a safe start that reaches the
 # shelf sets the count to 1, so the next start tries the newer kernel again

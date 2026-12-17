@@ -1,4 +1,4 @@
-From e67a590c4a20c1e610f463be94747512e5d3fe5e Mon Sep 17 00:00:00 2001
+From d74b666934ef9ed7cb2a688128342b04647e11c4 Mon Sep 17 00:00:00 2001
 From: SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 06:24:52 -0800
 Subject: [PATCH] ChaOS: the Brick Pro's speaker amp on only while sound plays,
@@ -14,24 +14,24 @@ or pauses. The plug check no longer switches the amp on by itself.
 
 And with the speaker playing, the headphone stage that feeds it is one step
 (6 dB) quieter and the DAC's digital volume 6 dB louder, so the loudness is
-the same and noise entering ahead of the stage is quieter. The boost is no
-larger than the cut the digital volume already makes, so full-scale sound at
-full volume isn't clipped (there it is up to 6 dB quieter than before). The mixer reads
+the same and noise entering ahead of the stage is quieter. Only where the
+digital volume already cuts at least 6 dB (raw 6 and quieter), so full-scale
+sound isn't clipped; at the top of the volume both stay as they were. The mixer reads
 its own values; headphones are as before.
 
 Parameters in /sys/module/sun50iw10_codec/parameters: amp_gate, amp_hold_ms,
 amp_level, spk_trim, spk_boost, amp_stats.
 ---
- sound/soc/sunxi/sun50iw10-codec.c    | 363 +++++++++++++++++++++++++--
- sound/soc/sunxi/sun50iw10-codec.h    |  28 ++-
+ sound/soc/sunxi/sun50iw10-codec.c    | 375 +++++++++++++++++++++++++--
+ sound/soc/sunxi/sun50iw10-codec.h    |  28 +-
  sound/soc/sunxi/sun50iw10-sndcodec.c |   9 +-
- 3 files changed, 376 insertions(+), 24 deletions(-)
+ 3 files changed, 388 insertions(+), 24 deletions(-)
 
 diff --git a/sound/soc/sunxi/sun50iw10-codec.c b/sound/soc/sunxi/sun50iw10-codec.c
-index 3ef0d06ee..a270d2595 100644
+index 3ef0d06ee..e9fe4bfe7 100644
 --- a/sound/soc/sunxi/sun50iw10-codec.c
 +++ b/sound/soc/sunxi/sun50iw10-codec.c
-@@ -587,6 +587,309 @@ static const struct soc_enum sunxi_codec_adcswap_func_enum[] = {
+@@ -587,6 +587,321 @@ static const struct soc_enum sunxi_codec_adcswap_func_enum[] = {
  			sunxi_codec_adcswap_function),
  };
  
@@ -271,22 +271,23 @@ index 3ef0d06ee..a270d2595 100644
 +	       (l << DAC_VOL_L) | (r << DAC_VOL_R);
 +}
 +
-+void sunxi_codec_trim_apply(struct snd_soc_codec *codec)
++/* With the digital volume at dvol (0 loudest, 1.16 dB a step) */
++static void trim_apply_at(struct snd_soc_codec *codec, unsigned int dvol)
 +{
 +	struct sunxi_codec_info *sunxi_codec = snd_soc_codec_get_drvdata(codec);
 +	struct codec_spk_config *spk_cfg = &sunxi_codec->spk_config;
-+	unsigned int steps = 0, hp, boost = 0, dvol;
++	unsigned int steps = 0, hp, boost = 0;
 +
 +	mutex_lock(&sunxi_codec->trim_lock);
-+	if (spk_cfg->used && !spk_cfg->hp_in)
++	/* Only where the digital volume already cuts at least as much as the
++	 * boost adds (raw 6 and quieter for 6 dB): there full-scale sound isn't
++	 * clipped and the loudness is as before. At the top of the volume the
++	 * stage and the DAC stay as they were (the separate review: a boost
++	 * capped there made the top presses flat, and full volume 6 dB down) */
++	if (spk_cfg->used && !spk_cfg->hp_in && dvol * 116 >= spk_boost * 75) {
 +		steps = spk_trim;
-+	/* The boost no larger than the cut the digital volume already makes
-+	 * (1.16 dB a step, the boost's 0.75), so full-scale sound at full
-+	 * volume isn't clipped: there the speaker is up to 6 dB quieter than
-+	 * before, and from about 7 dB below full it is as loud as before */
-+	dvol = (snd_soc_read(codec, SUNXI_DAC_DPC) >> DVOL) & 0x3f;
-+	if (steps)
-+		boost = min_t(unsigned int, spk_boost, dvol * 116 / 75);
++		boost = steps ? spk_boost : 0;
++	}
 +	hp = min_t(unsigned int, sunxi_codec->hp_user + steps, 0x7);
 +	snd_soc_update_bits(codec, SUNXI_DAC_REG, 0x7 << HEADPHONE_GAIN,
 +			    hp << HEADPHONE_GAIN);
@@ -294,6 +295,11 @@ index 3ef0d06ee..a270d2595 100644
 +		snd_soc_write(codec, SUNXI_DAC_VOL_CTRL,
 +			      dac_vol_boosted(sunxi_codec->dac_digital_vol, boost));
 +	mutex_unlock(&sunxi_codec->trim_lock);
++}
++
++void sunxi_codec_trim_apply(struct snd_soc_codec *codec)
++{
++	trim_apply_at(codec, (snd_soc_read(codec, SUNXI_DAC_DPC) >> DVOL) & 0x3f);
 +}
 +EXPORT_SYMBOL_GPL(sunxi_codec_trim_apply);
 +
@@ -330,18 +336,24 @@ index 3ef0d06ee..a270d2595 100644
 +{
 +	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 +	struct snd_soc_codec *codec = snd_soc_component_to_codec(component);
-+	int ret = snd_soc_put_volsw(kcontrol, ucontrol);
++	unsigned int was = (snd_soc_read(codec, SUNXI_DAC_DPC) >> DVOL) & 0x3f;
++	long v = ucontrol->value.integer.value[0];
++	int ret;
 +
-+	/* ChaOS: the speaker's boost follows the headroom it leaves */
-+	if (ret >= 0)
-+		sunxi_codec_trim_apply(codec);
++	/* ChaOS: the speaker's trim follows the headroom the volume leaves:
++	 * taken off before a louder volume is written, put on after a quieter
++	 * one, so no full-scale sample is boosted past it in between */
++	if (v >= 0 && v < was)
++		trim_apply_at(codec, v);
++	ret = snd_soc_put_volsw(kcontrol, ucontrol);
++	sunxi_codec_trim_apply(codec);
 +	return ret;
 +}
 +
  static int sunxi_codec_hpspeaker_event(struct snd_soc_dapm_widget *w,
  				struct snd_kcontrol *k, int event)
  {
-@@ -694,13 +997,19 @@ static int sunxi_codec_lineout_event(struct snd_soc_dapm_widget *w,
+@@ -694,13 +1009,19 @@ static int sunxi_codec_lineout_event(struct snd_soc_dapm_widget *w,
  				(0x1 << LINEOUTLEN), (0x1 << LINEOUTLEN));
  
  		if (spk_cfg->used) {
@@ -363,7 +375,7 @@ index 3ef0d06ee..a270d2595 100644
  			gpio_set_value(spk_cfg->spk_gpio, !(spk_cfg->pa_level));
  
  		snd_soc_update_bits(codec, SUNXI_DAC_REG,
-@@ -820,8 +1129,9 @@ static const struct snd_kcontrol_new sunxi_codec_controls[] = {
+@@ -820,8 +1141,9 @@ static const struct snd_kcontrol_new sunxi_codec_controls[] = {
  				sunxi_codec_get_adcswap_mode,
  				sunxi_codec_set_adcswap_mode),
  	/* Digital Volume */
@@ -375,7 +387,7 @@ index 3ef0d06ee..a270d2595 100644
  	/* MIC1 Gain */
  	SOC_SINGLE_TLV("MIC1 gain volume", SUNXI_ADCL_REG,
  					ADCL_PGA_GAIN_CTRL, 0x1F, 0, mic1gain_tlv),
-@@ -838,8 +1148,9 @@ static const struct snd_kcontrol_new sunxi_codec_controls[] = {
+@@ -838,8 +1160,9 @@ static const struct snd_kcontrol_new sunxi_codec_controls[] = {
  	SOC_DOUBLE_TLV("ADC volume", SUNXI_ADC_VOL_CTRL, ADC_VOL_L, ADC_VOL_R,
  		       0xFF, 0, adc_vol_tlv),
  	/* Headphone Gain */
@@ -387,7 +399,7 @@ index 3ef0d06ee..a270d2595 100644
  };
  
  /* lineout controls */
-@@ -963,10 +1274,13 @@ static void sunxi_codec_init(struct snd_soc_codec *codec)
+@@ -963,10 +1286,13 @@ static void sunxi_codec_init(struct snd_soc_codec *codec)
  			0x1F << LINEOUT_VOL,
  			sunxi_codec->lineout_vol << LINEOUT_VOL);
  
@@ -405,7 +417,7 @@ index 3ef0d06ee..a270d2595 100644
  
  	/* ADCL MIC1 gain defeult setting */
  	snd_soc_update_bits(codec, SUNXI_ADCL_REG,
-@@ -1220,12 +1534,14 @@ static int sunxi_codec_digital_mute(struct snd_soc_dai *dai, int mute)
+@@ -1220,12 +1546,14 @@ static int sunxi_codec_digital_mute(struct snd_soc_dai *dai, int mute)
  	struct snd_soc_codec *codec = dai->codec;
  	struct sunxi_codec_info *sunxi_codec = snd_soc_codec_get_drvdata(codec);
  
@@ -425,7 +437,7 @@ index 3ef0d06ee..a270d2595 100644
  
  	return 0;
  }
-@@ -1261,20 +1577,22 @@ static int sunxi_codec_trigger(struct snd_pcm_substream *substream,
+@@ -1261,20 +1589,22 @@ static int sunxi_codec_trigger(struct snd_pcm_substream *substream,
  	case SNDRV_PCM_TRIGGER_START:
  	case SNDRV_PCM_TRIGGER_RESUME:
  	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
@@ -452,7 +464,7 @@ index 3ef0d06ee..a270d2595 100644
  			regmap_update_bits(sunxi_codec->regmap, SUNXI_ADC_FIFOC,
  				(1 << ADC_DRQ_EN), (0 << ADC_DRQ_EN));
  		break;
-@@ -1634,6 +1952,13 @@ static int sunxi_internal_codec_probe(struct platform_device *pdev)
+@@ -1634,6 +1964,13 @@ static int sunxi_internal_codec_probe(struct platform_device *pdev)
  	dev_set_drvdata(&pdev->dev, sunxi_codec);
  	sunxi_codec->dev = &pdev->dev;
  	spin_lock_init(&sunxi_codec->spk_config.lock);
