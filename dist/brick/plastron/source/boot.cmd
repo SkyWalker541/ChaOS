@@ -1,5 +1,7 @@
 # The Brick's boot, as its U-Boot runs it from boot.scr (made from
-# this by board/brick/post-image.sh). If anything here fails, U-Boot's own boot
+# this by board/brick/post-image.sh). It installs a waiting root (root-update,
+# below): said here at the top, as the launcher's updater looks for that word
+# in this file's first 4 KB before 2.8.17 (src/update.c, the separate review). If anything here fails, U-Boot's own boot
 # command carries on and boots the uncompressed Image as before.
 
 # The PLLs boot0 starts, at TrimUI's running values (Allwinner's 4.9 kernel
@@ -27,8 +29,8 @@ setenv kimg Image.lz4
 setenv ksafe ImageSafe.lz4
 if test "${chaosmark}" = 50524f21; then
 	setenv dtb brickpro.dtb
-	if size mmc 0:1 ImagePro.lz4; then setenv kimg ImagePro.lz4; fi
 	setenv ksafe ImageProSafe.lz4
+	if size mmc 0:1 ImagePro.lz4; then setenv kimg ImagePro.lz4; elif size mmc 0:1 ${ksafe}; then setenv kimg ${ksafe}; fi
 else
 	setenv dtb brick.dtb
 fi
@@ -42,8 +44,10 @@ fi
 # a different kernel is counted afresh. The launcher sets the count back to
 # none once the start reaches its shelf (plat_boot_reached). After two
 # starts that never got there, the kernel before, ImageProSafe.lz4 on the
-# Pro (none on the Brick yet), is booted, and stays booted until a different
-# kernel is installed. A kernel that won't load or unpack falls to it too.
+# Pro (none on the Brick yet), is booted once; a safe start that reaches the
+# shelf sets the count to 1, so the next start tries the newer kernel again
+# (a flat battery or two forced offs mid-boot don't leave it on the old one).
+# A kernel that won't load or unpack falls to the safe one at once.
 setenv kid 0
 if size mmc 0:1 ${kimg}; then setenv kid ${filesize}; fi
 setexpr.l chaostries *0x0700011c
