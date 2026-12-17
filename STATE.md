@@ -494,7 +494,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      (on after a settling delay at stream start, off at stop or silence,
      pop-suppressed), what TrimUI's firmware_brickpro#5 asks of TrimUI. The
      maintainer chose it, 2026-12-17: a Pro kernel, **with the fallback
-     kernel first** (the kernel plan's step 2; see Proposed).
+     kernel first** (the kernel plan's step 2; see Proposed). **And the
+     amp's gain a little lower** (the maintainer, 2026-12-17), the digital
+     volume raised to match, so the noise under game sound is quieter while
+     loudness stays the same: on the Pro only, measured on it.
   5. **Muse's icon**: done (790ba90), Fancy Pants and Physical Media.
   **Releases (the maintainer, 14:39, 15:06, 15:12):** Public 2.8.13 gets
   all of it, the squelch fix too once it holds on a Pro, and Physical
