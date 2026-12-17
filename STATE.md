@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-16.*
+*Updated 2026-12-17.*
 
 ## On track
 
@@ -17,7 +17,24 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-16 15:50): drafting Public 2.8.13 and 2.8.16-test** (the
+**Now (2026-12-17): the Brick Pro's kernel for the squelch, on
+`wip/pro-kernel`** (from wip/bugs-2.8.16; pushed, not drafted). 36be893, the
+fallback kernel (boot.scr counts starts in RTC GP7, the launcher clears it
+once it has run 20 s, two starts that never got there boot ImageProSafe.lz4,
+the p4 kernel, and a safe start sets the count to 1 so the next tries the new
+one; PLASTRON_REV p5); dee8cce, kernel patch 0060 (the speaker amp on only
+while sound is queued; the speaker's 6 dB gain trim); ef91273 and b22d557,
+the separate review's two passes (blocking, fixed: the updater read only
+boot.scr's first 4 KB, so a p5 card's Wi-Fi full updates would have said
+"Needs ChaOS Installer"; it reads 16 KB and the script names root-update at
+its top). Test image 1
+(ChaOS-v2.8.16-test-image1) for the maintainer's Pro and a Brick. Next: his
+listening and boot tests (Known bugs 4 has the list); then, if it holds, the
+ports' quiet gate taken back (step 3), and the drafts redone with it. The
+2.8.13 / 2.8.16-test drafts below wait on this ("the squelch on a Pro before
+Public goes out").
+
+**Was (2026-12-16 15:50): drafting Public 2.8.13 and 2.8.16-test** (the
 maintainer, 15:39: "fix the items that are still open, and draft the
 releases"). The review's should-fix done: the boot mends Wi-Fi first
 (--wifi-mend from launch.sh), the Pro's speaker let go after 2 s and only
@@ -498,6 +515,27 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      amp's gain a little lower** (the maintainer, 2026-12-17), the digital
      volume raised to match, so the noise under game sound is quieter while
      loudness stays the same: on the Pro only, measured on it.
+     **Built (2026-12-17, `wip/pro-kernel`, test image 1; not tried on a
+     Pro):** 36be893 the fallback kernel, dee8cce kernel patch 0060: while a
+     playback stream runs, the queued samples are read every 10 ms; the amp
+     goes on when one over amp_level (8 of 32767) is queued (at most 100 ms
+     ahead), off after amp_hold_ms (300) of none and at once at stop or
+     pause; the plug check and LINEOUT no longer turn it on by themselves.
+     Gain: with no headphones and the digital volume at raw 6 or quieter
+     (about 7 dB below full), Headphone Volume one step (6 dB, its only step
+     size) quieter and the DAC 6 dB louder; above raw 6 both as before, so
+     nothing clips and the loudness is the same at every step. It helps only
+     noise that enters ahead of that stage: by ear. Tunables:
+     /sys/module/sun50iw10_codec/parameters; amp_stats logged at power off
+     ("audio: the speaker's amp gate"). The ports' quiet gate and Diatom's
+     audio idle stay until it holds; pmdown_time 0 was card-only (an
+     update puts launch.sh back). TrimUI's own amp control: not found (its
+     firmware isn't here; issue 5 has no answer).
+- **boot.scr's load chain tested only its last command** (found
+  2026-12-17, plastron's boot.cmd too): U-Boot's shell takes a line ending
+  in && as a line of its own, so a kernel or initramfs that didn't load or
+  unpack was booted anyway (shown in U-Boot's sandbox, the same commit).
+  Fixed in 36be893 (one line). Upstream plastron has the same: for Eric.
   5. **Muse's icon**: done (790ba90), Fancy Pants and Physical Media.
   **Releases (the maintainer, 14:39, 15:06, 15:12):** Public 2.8.13 gets
   all of it, the squelch fix too once it holds on a Pro, and Physical
@@ -953,8 +991,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   wrong one is unlawful, so asked rather than guessed.
 
 - **Kernel optimization: ON HOLD, at the maintainer's word (2026-12-16), but
-  for the Brick Pro's amp gate and the fallback kernel it needs, started
-  2026-12-17 in its own chat (the squelch, Known bugs 4).**
+  for the Brick Pro's amp gate and the fallback kernel it needs: both built
+  2026-12-17 on `wip/pro-kernel` (Known bugs 4); step (2) below is done.**
   Planned in its own chat (2026-12-13), nothing built. The plan there, in
   order: (1) measure first, with a read-only baseline kit like the Battery
   test (kernel arguments, time at each CPU speed, GPU clock, temperatures,
