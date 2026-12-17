@@ -44,7 +44,13 @@ if [ -s "$P/boot.scr" ]; then
 	tail -c +73 "$P/boot.scr" | head -c "$(wc -c < "$P/source/boot.cmd")" | cmp -s - "$P/source/boot.cmd" ||
 		fail "boot.scr isn't source/boot.cmd's (mkimage -A arm64 -T script -C none -n \"Brick boot\")"
 fi
+cmp -s "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" && fail "the fallback kernel is the kernel itself"
 grep -q 'plat_boot_reached();' "$ROOT/src/main.c" || fail "the launcher no longer clears the start count"
+# the Pro's speaker amp on only while sound plays: without 0060 the board's
+# noise was amplified into a squelch whenever a stream was open (2026-12-17)
+grep -q 'gate_stream(substream);' \
+	"$P/source/0060-ChaOS-the-Brick-Pro-s-speaker-amp-on-only-while-sound-plays.patch" 2>/dev/null ||
+	fail "the Pro's speaker amp isn't gated to sound (patch 0060)"
 # the Pro's M1/M2 as the Brick's F1/F2, and its sticks and L3/R3
 [ -s "$P/source/0054-ChaOS-brick-pad-reads-the-Brick-Pro-s-L3-R3-and-sticks.patch" ] || fail "no stick patch"
 [ -s "$P/source/0056-ChaOS-brick-pad-the-Brick-Pro-s-keys-as-the-Brick-s.patch" ] || fail "no Pro keys patch"
