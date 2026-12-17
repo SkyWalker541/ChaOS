@@ -573,6 +573,16 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   port) and the maintainer publishing. Public (2.8.14) after Pre-Release
   feedback. Upstream checked: TortOS v2.3.0 and Diatom tortos-v2.0.0 are
   still the newest.
+- **2.8.17-test draft on the Pro (2026-12-17):** the four ports pass (Gone
+  Fishing, Celeste Classic, Doukutsu-rs with power menu and Resume,
+  DomeRomantik for Godot): each "sound playing", through the mixer, no quiet
+  gate. The card's boot files are the release's (hashes match). But neither
+  "boot: kernel main|safe" nor the amp gate's numbers reached chaos.log in a
+  4-minute session, though the shelves' loop runs plat_boot_reached at
+  20 s; and no session has ever shown the launcher's power-off lines or a
+  new kernel.log. If plat_boot_reached isn't running, the count is never
+  cleared and every third start boots the safe kernel (the squelch back).
+  Held from publishing until a three-boot test shows which.
 - **Proposed (the maintainer, 2026-12-17): switching from Pre-Release to
   Public keeping data.** Public to Pre-Release already works (a higher
   version). The other way is a lower version, which a card refuses, and
