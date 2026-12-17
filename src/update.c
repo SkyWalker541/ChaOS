@@ -805,7 +805,7 @@ static bool partition(const char *label, char *dev, size_t n, long long *bytes)
 bool upd_arm(void)
 {
 #ifdef __linux__
-	char boot[64], root[64], scr[4096], marker[64];
+	char boot[64], root[64], scr[16384], marker[64];
 	unsigned char magic[4] = { 0 };
 	long long room = 0;
 	struct stat st;
@@ -884,6 +884,9 @@ bool upd_arm(void)
 	/* This boot must be one that installs a waiting root: TortOS 2.1.1's
 	 * does, and any card that cannot is told to use the installer rather
 	 * than left with a file it will never act on */
+	/* The whole script: 2.8.17's is 5 KB, its root-update past 4 KB (the
+	 * separate review, 2026-12-17); zeroed, as a script holds NULs */
+	memset(scr, 0, sizeof scr);
 	knows = read_small(BOOT_MNT "/boot.scr", scr, sizeof scr) &&
 	        memmem(scr, sizeof scr - 1, "root-update", 11);
 	if (knows) {

@@ -128,6 +128,14 @@ int main(void)
 	at(30, 9); tick(1);
 	CHECK(amp_on, "a sample over amp_level was missed");
 
+	/* no further than 100 ms ahead (800 frames at 8 kHz): a stream on
+	 * hw:0,0 can have a 256 KB buffer, read with interrupts off (the
+	 * review) */
+	reset(true); rt.rate = 8000; gate_stream(&sub); at(1000, 3000); tick(2);
+	CHECK(!amp_on, "sound more than 100 ms ahead was read");
+	st.hw_ptr = 300; tick(1);
+	CHECK(amp_on, "sound inside 100 ms was missed");
+
 	/* the right channel too */
 	reset(true); gate_stream(&sub); buf[100 * 2 + 1] = 400; tick(1);
 	CHECK(amp_on, "sound in the right channel only was missed");
@@ -147,6 +155,6 @@ int main(void)
 	CHECK(!strncmp(stats, "starts 1 late", 13), "amp_stats doesn't count the start");
 
 	if (fails) return 1;
-	printf("ok: the Pro's speaker amp gate, 12 cases\n");
+	printf("ok: the Pro's speaker amp gate, 14 cases\n");
 	return 0;
 }

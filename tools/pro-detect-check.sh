@@ -40,6 +40,11 @@ if [ -s "$P/boot.scr" ]; then
 	grep -qa '0x0700011c' "$P/boot.scr" || fail "boot.scr doesn't count starts (the fallback kernel)"
 	grep -qa 'ImageProSafe.lz4' "$P/boot.scr" || fail "boot.scr has no fallback kernel"
 	grep -qa 'chaoskernel=' "$P/boot.scr" || fail "boot.scr doesn't name the kernel it booted"
+	# the updater finds root-update in the script it reads (src/update.c's
+	# 16 KB, and 4 KB before 2.8.17): past 4 KB, every full update over
+	# Wi-Fi said "Needs ChaOS Installer" (the separate review, 2026-12-17)
+	[ "$(wc -c < "$P/boot.scr")" -lt 16384 ] || fail "boot.scr is past what the updater reads"
+	head -c 4095 "$P/boot.scr" | grep -qa 'root-update' || fail "root-update isn't in boot.scr's first 4 KB"
 	# boot.scr is boot.cmd's: a script changed and not rebuilt boots the old one
 	tail -c +73 "$P/boot.scr" | head -c "$(wc -c < "$P/source/boot.cmd")" | cmp -s - "$P/source/boot.cmd" ||
 		fail "boot.scr isn't source/boot.cmd's (mkimage -A arm64 -T script -C none -n \"Brick boot\")"

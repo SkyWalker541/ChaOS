@@ -433,11 +433,11 @@ static void sticks_load(void)
  * tagged "CB" (0x4342 above a count of 0, 1 or 2), and boots the kernel
  * before (ImageProSafe.lz4) after two starts that never got here. It names
  * the kernel it booted on the command line: chaoskernel=main or =safe. A
- * main start that got here sets the count back to none. A safe one leaves
- * it, so the device stays on the safe kernel until a different main kernel
- * is installed (the script counts afresh when its size changes) rather than
- * trying a broken one twice at every power-on. Only the tagged register is
- * written: anything else there is left alone. */
+ * main start that got here sets the count back to none. A safe one sets it
+ * to 1, so the next start tries main once more: a fluke (a flat battery, two
+ * forced offs mid-boot) doesn't leave the Pro on the old kernel for good, at
+ * the cost of one more failed start per power-on with a broken one (the
+ * separate review). Only the tagged register is written. */
 #define BOOTCOUNT_REG   0x0700011cUL
 #define BOOTCOUNT_TAG   0x43420000u
 void plat_boot_reached(void)
@@ -451,6 +451,7 @@ void plat_boot_reached(void)
 	void *map;
 	volatile uint32_t *reg;
 	uint32_t v;
+	bool safe;
 
 	if (done) return;
 	done = true;
@@ -460,10 +461,15 @@ void plat_boot_reached(void)
 	line[n] = '\0';
 	if (!(k = strstr(line, "chaoskernel="))) return;   /* no count: an older boot.scr */
 	k += strlen("chaoskernel=");
-	if (strncmp(k, "main", 4) != 0 || (k[4] && k[4] != ' ' && k[4] != '\n')) {
+	safe = strncmp(k, "main", 4) != 0 || (k[4] && k[4] != ' ' && k[4] != '\n');
+	if (safe)
 		fprintf(stderr, "boot: on the fallback kernel; the newer one didn't reach the shelf "
-		        "in two starts, and is tried again once a different one is installed\n");
-		return;
+		        "in two starts, and is tried again at the next start\n");
+	/* the panic restart is for the boot (boot.scr's panic=10): from here a
+	 * panic hangs as it always did, not restarting at power off */
+	else if (strstr(line, " panic=") && (f = fopen("/proc/sys/kernel/panic", "w"))) {
+		fputs("0\n", f);
+		fclose(f);
 	}
 	if ((fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC)) < 0) {
 		fprintf(stderr, "boot: couldn't clear the start count\n");
@@ -477,7 +483,8 @@ void plat_boot_reached(void)
 	}
 	reg = (volatile uint32_t *)((char *)map + (BOOTCOUNT_REG & 0xfffUL));
 	v = *reg;
-	if ((v & 0xffff0000u) == BOOTCOUNT_TAG && v != BOOTCOUNT_TAG) *reg = BOOTCOUNT_TAG;
+	/* main: none; safe: 1, so the next start tries main once more */
+	if ((v & 0xffff0000u) == BOOTCOUNT_TAG) *reg = safe ? BOOTCOUNT_TAG + 1 : BOOTCOUNT_TAG;
 	munmap(map, 4096);
 }
 
