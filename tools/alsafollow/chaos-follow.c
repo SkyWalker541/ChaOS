@@ -472,6 +472,14 @@ static int cb_prepare(snd_pcm_ioplug_t *io)
 		if (!(f->headset[0] && to_headset(f, f->headset, f->hs_format, f->hs_channels, f->hs_rate))) {
 			if (f->headset[0]) say(f, "the headset didn't open: the sound goes to the speaker");
 			f->headset[0] = '\0';
+			/* Quiet: the speaker opened at the port's first sound, not
+			 * here. Opened at once, the kernel kept the Pro's speaker path
+			 * (and its amp) powered for seconds after the quiet let it go:
+			 * a squelch over every launch and load (the maintainer's Pro,
+			 * 2.8.16-test: let go at 2.1 s, still heard). As Diatom opens
+			 * its device at the first frame played (0.9.29). */
+			if (f->quiet_ms && !f->quiet_said++) say(f, "quiet: the speaker opens at the first sound");
+			if (f->quiet_ms) { f->quiet = true; return 0; }
 			to_speaker(f);
 		}
 		return 0;
