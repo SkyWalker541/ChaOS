@@ -98,7 +98,7 @@ The **[ChaOS website](https://skywalker541.github.io/ChaOS/)** has the full tour
 Prefer to do it by hand? Write `ChaOS-v<version>-brick.img.xz` from [Releases](https://github.com/SkyWalker541/ChaOS/releases/latest) to the card with a disk-image writer. That erases the card.
 
 > [!NOTE]
-> ChaOS is for the TrimUI Brick, Brick Hammer and Brick Pro. Found a problem, or have an idea for a feature? Join the [ChaOS Control Discord](https://discord.gg/axxyBSS2me): bugs go in #bugs, with the logs from ChaOS Transfer, and ideas in #feature-requests. It's also the place to get help, or to try Pre-Release.
+> ChaOS is for the TrimUI Brick, Brick Hammer and Brick Pro. Found a problem, or have an idea for a feature? Join the [ChaOS Control Discord](https://discord.gg/NkFrnEXt8K): bugs go in #bugs, with the logs from ChaOS Transfer, and ideas in #feature-requests. It's also the place to get help, or to try Pre-Release.
 
 ## Documentation
 
