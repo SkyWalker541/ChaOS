@@ -259,7 +259,7 @@ build-native/update-check: tools/update-check.c src/update.c src/update.h src/ne
 PROAMP_PATCH := dist/brick/plastron/source/0060-ChaOS-the-Brick-Pro-s-speaker-amp-on-only-while-sound-plays.patch
 check-proamp: FORCE
 	@mkdir -p build-native
-	@sed -n '/^+ \* ChaOS: the amp gate, for/,/^+ \* ChaOS: the speaker.s gain trim/p' $(PROAMP_PATCH) | \
+	@sed -n '/^+ \* ChaOS: the amp gate, for/,/^+ \* ChaOS: the gain trim/p' $(PROAMP_PATCH) | \
 		sed -e '$$d' -e 's/^+//' | sed '$$d' | { echo '/*'; cat; } > build-native/proamp-gate.c
 	@$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Werror -O1 -DGATE_C='"proamp-gate.c"' \
 		-Ibuild-native -o build-native/proamp-check tools/proamp-check.c

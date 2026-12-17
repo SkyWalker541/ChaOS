@@ -5527,12 +5527,15 @@ static void log_kernel_at_off(void)
 	if (system(cmd) != 0) fprintf(stderr, "logs: the kernel's log could not be kept\n");
 }
 
-/* ChaOS: the Brick Pro's speaker amp gate (its kernel's patch 0060), at each
- * power off: how often the amp started this session and how far ahead its
- * sound was queued, to measure the gate on the device. Nothing elsewhere: the
- * file is only in the Pro's kernel. */
+/* ChaOS: the Brick Pro's speaker amp gate (its kernel's patch 0060): how
+ * often the amp started since boot and how far ahead its sound was queued,
+ * to measure the gate on the device. From the shelves' loop at most once a
+ * minute, and only when it changed (games run with the loop asleep); at
+ * power off it never reached the card (no session has logged power: lines).
+ * Nothing elsewhere: the file is only in the Pro's kernel. */
 static void log_amp_stats(void)
 {
+	static char last[160];
 	char line[160];
 	size_t n;
 	FILE *f = fopen("/sys/module/sun50iw10_codec/parameters/amp_stats", "r");
@@ -5542,7 +5545,10 @@ static void log_amp_stats(void)
 	fclose(f);
 	line[n] = '\0';
 	while (n && (line[n - 1] == '\n' || line[n - 1] == ' ')) line[--n] = '\0';
-	if (n) fprintf(stderr, "audio: the speaker's amp gate this session: %s\n", line);
+	if (n && strcmp(line, last) != 0) {
+		snprintf(last, sizeof last, "%s", line);
+		fprintf(stderr, "audio: the speaker's amp gate since boot: %s\n", line);
+	}
 }
 
 /* ChaOS: the last thing on the panel, after the animation: what the Brick
@@ -30858,6 +30864,13 @@ int main(int argc, char *argv[])
 				 * plays, after the first frame, is counted too (the
 				 * separate review). Once a boot, nothing after. */
 				boot_reached_after(BOOT_REACHED_MS);
+				{
+					static unsigned last_amp;
+					if (plat_now_ms() - last_amp >= 60000u) {
+						last_amp = plat_now_ms();
+						log_amp_stats();
+					}
+				}
 			} else {
 				SDL_Delay(IDLE_POLL_MS);
 			}
