@@ -566,6 +566,13 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   launcher logs both at the 20 s mark (boot: kernel main|safe). Next: the
   ports' quiet gate and Diatom's audio idle taken back, and the drafts
   redone with all of it (the maintainer's to approve).
+- **Next release (2026-12-17):** 2.8.13 and 2.8.16-test are published
+  (2026-12-16 23:44), so the Pro kernel goes out as a new Pre-Release
+  (2.8.17-test proposed), Public later. PLASTRON_REV p5 means every card,
+  Bricks too, is told "Needs ChaOS Installer" over Wi-Fi once. Waiting on
+  the maintainer for both. Test images 1 and 2 were numbered for
+  2.8.16-test, already out: harmless (they seed below it, and 2.8.17-test
+  takes over), but against the rule; the next is 2.8.17-test-image1.
 - **Quick power-offs counted as failed starts** (found 2026-12-17 from the
   maintainer's forced-off test, image 2): the power button turns the device
   off at once, cleanly, and a start powered off before the 20 s mark wasn't
