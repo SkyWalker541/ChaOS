@@ -531,6 +531,17 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      audio idle stay until it holds; pmdown_time 0 was card-only (an
      update puts launch.sh back). TrimUI's own amp control: not found (its
      firmware isn't here; issue 5 has no answer).
+- **Test image 1 on the Pro (2026-12-17, the maintainer):** "sounds way
+  better". Left: noise under an audiobook's speech in Muse, on the Pro's
+  speaker, a Bluetooth headset and wired headphones alike. Through
+  Bluetooth the codec and amp aren't used, so that noise is in the audio
+  itself (the recording, or Muse's decode or processing), not the board:
+  to tell which, the same chapter played on a phone or Mac. And the amp
+  gate's numbers never reached the log: no session has ever logged the
+  launcher's power-off lines (power: turning off), so log_amp_stats at
+  power off is lost; image 2 logs them after each game and at the 20 s
+  mark. Image 2 also: amp_level up (about -54 dBFS) and amp_hold_ms 200,
+  for the hiss in quiet recordings' pauses.
 - **ChaOS Installer: a card that drops off mid-write gets only the OS's
   words** (2026-12-17, the maintainer's update to test image 1): "Writing
   the card at byte 113377280: Device not configured (os error 6)", i.e.
