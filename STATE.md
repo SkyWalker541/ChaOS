@@ -482,7 +482,7 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      **On his Pro (2.8.16-test, 2026-12-16 evening): still heard, around
      ports and PortMaster, faintly in consoles.** His logs: the plugin works
      (let go at 2.1 s, codec closed 20 s in). So each launch's open kept the
-     amp on through the kernel's ~5 s power-down delay. Then **f4e0c3f**
+     amp on through the kernel's ~5 s power-down delay. Then **dba59dd**
      (both wip branches, not released): the speaker opens at a port's
      first sound (seen on his card: Gone Fishing opened at 3.7 s). Still
      heard. Then a card-only test, not in git: `pmdown_time` 0 at boot on
