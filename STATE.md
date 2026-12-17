@@ -532,11 +532,14 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      update puts launch.sh back). TrimUI's own amp control: not found (its
      firmware isn't here; issue 5 has no answer).
 - **Test image 1 on the Pro (2026-12-17, the maintainer):** "sounds way
-  better". Left: noise under an audiobook's speech in Muse, on the Pro's
-  speaker, a Bluetooth headset and wired headphones alike. Through
-  Bluetooth the codec and amp aren't used, so that noise is in the audio
-  itself (the recording, or Muse's decode or processing), not the board:
-  to tell which, the same chapter played on a phone or Mac. And the amp
+  better". Left: board noise under an audiobook's speech in Muse, on the
+  Pro's speaker and wired headphones (not Bluetooth, corrected the same
+  minute). Both are fed by the codec's headphone stage, so the noise is
+  there or before it, under the sound, where no gate can help; only moving
+  gain from that stage to the DAC can (the trim, now speaker only and one
+  step). Image 2 to try: the trim on headphones too, and two steps (12 dB)
+  where the volume leaves that headroom; compared with image 1 at the same
+  volume. Ruling out the recording: the same chapter on a phone. And the amp
   gate's numbers never reached the log: no session has ever logged the
   launcher's power-off lines (power: turning off), so log_amp_stats at
   power off is lost; image 2 logs them after each game and at the 20 s
