@@ -546,11 +546,17 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   mark. Image 2 also: amp_level up (about -54 dBFS) and amp_hold_ms 200,
   for the hiss in quiet recordings' pauses.
 - **Bluetooth delay still too long** (the maintainer, 2026-12-17, on the
-  Pro, test image 1): where (games in Diatom, ports, PICO-8, Muse) not
-  said yet. The 2.8.3-test fix covered the ports' SDL only (patch 0009,
+  Pro, test image 1): in every game, PICO-8 and ports, where sound
+  follows play. The 2.8.3-test fix covered the ports' SDL only (patch 0009,
   CHAOS_ALSA_PERIOD_MS); bluealsa keeps whatever buffer a program asks
   for, on top of A2DP's own delay. Not the current step (the Pro's
   kernel); after it.
+- **The maintainer on the amp gate (2026-12-17):** the amp must not switch
+  off while a game, music or an audiobook plays, as that could change how
+  the sound was meant to be heard. So image 2 keeps amp_level at true
+  silence (8, about -72 dBFS; no raise) and holds the amp on for about
+  1.5 s of silence rather than 300 ms, so it goes off only in idle,
+  loading and paused stretches, never between notes or sentences.
 - **ChaOS Installer: a card that drops off mid-write gets only the OS's
   words** (2026-12-17, the maintainer's update to test image 1): "Writing
   the card at byte 113377280: Device not configured (os error 6)", i.e.
