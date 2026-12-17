@@ -5642,6 +5642,7 @@ static void boot_reached_after(unsigned int ms)
 	if (now - start < ms) return;
 	done = true;
 	plat_boot_reached();
+	log_amp_stats();
 }
 
 static void power_off(app *a)
@@ -25569,6 +25570,9 @@ static void hb_screen(app *a)
 
 static void launch_game(app *a)
 {
+	/* ChaOS: the fallback kernel's 20 s and the amp gate's numbers, also
+	 * from here: a session spent in games may not redraw the shelves */
+	boot_reached_after(BOOT_REACHED_MS);
 	sysview *v = &a->view[a->sys_cursor];
 	/* The game's system, not the shelf's. Launching a favorite off the
 	 * Favorites shelf otherwise loads whatever core the shelf claims, which
