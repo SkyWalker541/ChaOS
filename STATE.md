@@ -566,6 +566,18 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   launcher logs both at the 20 s mark (boot: kernel main|safe). Next: the
   ports' quiet gate and Diatom's audio idle taken back, and the drafts
   redone with all of it (the maintainer's to approve).
+- **2.8.17-test drafted (2026-12-17, f52ce68 on testing):** the Pro kernel
+  with the amp gate, the fallback kernel, the ports' quiet gate off, the
+  clean power-off fix, the boot.scr load-chain fix. Waiting on: the four-port
+  sound check on a Pro (Gone Fishing, Celeste Classic, Doukutsu-rs, a Godot
+  port) and the maintainer publishing. Public (2.8.14) after Pre-Release
+  feedback. Upstream checked: TortOS v2.3.0 and Diatom tortos-v2.0.0 are
+  still the newest.
+- **Proposed (the maintainer, 2026-12-17): switching from Pre-Release to
+  Public keeping data.** Public to Pre-Release already works (a higher
+  version). The other way is a lower version, which a card refuses, and
+  settings and saves written by a newer build may not read in an older one.
+  To be scoped after the Pro release.
 - **Next release (2026-12-17):** 2.8.13 and 2.8.16-test are published
   (2026-12-16 23:44), so the Pro kernel goes out as a new Pre-Release
   (2.8.17-test proposed), Public later. PLASTRON_REV p5 means every card,
