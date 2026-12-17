@@ -479,6 +479,22 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      cases): ports' ALSA plugin lets the speaker go after 1 s of silence
      (CHAOS_PORT_QUIET_MS) and opens it at the next sound, on the Pro only.
      The Ports rule applies before either release.
+     **On his Pro (2.8.16-test, 2026-12-16 evening): still heard, around
+     ports and PortMaster, faintly in consoles.** His logs: the plugin works
+     (let go at 2.1 s, codec closed 20 s in). So each launch's open kept the
+     amp on through the kernel's ~5 s power-down delay. Then **f4e0c3f**
+     (both wip branches, not released): the speaker opens at a port's
+     first sound (seen on his card: Gone Fishing opened at 3.7 s). Still
+     heard. Then a card-only test, not in git: `pmdown_time` 0 at boot on
+     the Pro (his ChaOS/launch.sh, the original beside it as
+     launch.sh.before-pmdown; an update puts launch.sh back): **"still
+     there, but better."** Conclusion: the board's noise reaches the amp
+     whenever it is powered; user space can only shorten that. **The real
+     fix is the Pro's kernel codec driver gating the amp to real playback**
+     (on after a settling delay at stream start, off at stop or silence,
+     pop-suppressed), what TrimUI's firmware_brickpro#5 asks of TrimUI. The
+     maintainer chose it, 2026-12-17: a Pro kernel, **with the fallback
+     kernel first** (the kernel plan's step 2; see Proposed).
   5. **Muse's icon**: done (790ba90), Fancy Pants and Physical Media.
   **Releases (the maintainer, 14:39, 15:06, 15:12):** Public 2.8.13 gets
   all of it, the squelch fix too once it holds on a Pro, and Physical
@@ -933,7 +949,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   passive and 14 off; a country from the time zone would open them, but a
   wrong one is unlawful, so asked rather than guessed.
 
-- **Kernel optimization: ON HOLD, at the maintainer's word (2026-12-16).**
+- **Kernel optimization: ON HOLD, at the maintainer's word (2026-12-16), but
+  for the Brick Pro's amp gate and the fallback kernel it needs, started
+  2026-12-17 in its own chat (the squelch, Known bugs 4).**
   Planned in its own chat (2026-12-13), nothing built. The plan there, in
   order: (1) measure first, with a read-only baseline kit like the Battery
   test (kernel arguments, time at each CPU speed, GPU clock, temperatures,
