@@ -87,10 +87,14 @@ chaos_port_sound() {
 	# closed and opened around each (the review). Only with a plugin that
 	# knows quiet_ms: an older one, left by an update cut short, ignores it,
 	# and the log would say what didn't happen.
+	# Off since the Pro's kernel gates its amp itself (patch 0060,
+	# 2026-12-17): the plugin's closing and opening of the speaker only
+	# risked a pop. Still there for dialing in, with CHAOS_PORT_QUIET_MS.
 	_quiet=0
-	if tr -d '\000' 2> /dev/null < "${CHAOS_DT_MODEL:-/proc/device-tree/model}" | grep -q 'Brick Pro' &&
+	if [ -n "${CHAOS_PORT_QUIET_MS:-}" ] &&
+	   tr -d '\000' 2> /dev/null < "${CHAOS_DT_MODEL:-/proc/device-tree/model}" | grep -q 'Brick Pro' &&
 	   [ -n "$5" ] && grep -q quiet_ms "$5" 2> /dev/null; then
-		_quiet=${CHAOS_PORT_QUIET_MS:-2000}
+		_quiet=$CHAOS_PORT_QUIET_MS
 		case "$_quiet" in ''|*[!0-9]*) _quiet=2000 ;; esac
 	fi
 	# only where it can do something: a headset to leave, or one it may go

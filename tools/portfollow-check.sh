@@ -279,23 +279,26 @@ echo "$out" | grep -q "the headset went" && echo "$out" | grep -q "a headset con
 	[ "$(frames spk)" -gt 0 ] || fail "through sound.sh's configuration, the sound didn't follow: $(echo "$out" | tail -3)"
 echo "ok: through the configuration sound.sh writes, too"
 
-# sound.sh on a Pro, Audio Output Speaker: the plugin, quiet on; on a Brick
-# the same: the mixer, nothing in between, as before
+# sound.sh, Audio Output Speaker: on a Brick and, since the Pro's kernel gates
+# its amp (2026-12-17), on a Pro too, the mixer, nothing in between; the
+# quiet gate only when CHAOS_PORT_QUIET_MS asks for it (pro-quiet)
 printf 'TrimUI Brick Pro\000' > "$B/model.pro"; printf 'TrimUI Brick\000' > "$B/model.brick"
-for m in pro brick; do
+cp "$B/model.pro" "$B/model.pro-quiet"
+for m in pro-quiet pro brick; do
 	rm -f "$B/chaos-ports-follow.conf"
-	out=$(CHAOS_PORT_FOLLOW=0 CHAOS_DT_MODEL="$B/model.$m" CHAOS_ASOUND_CONF="$B/asound.conf" sh -c \
+	q=; [ $m = pro-quiet ] && q=2000
+	out=$(CHAOS_PORT_QUIET_MS=$q CHAOS_PORT_FOLLOW=0 CHAOS_DT_MODEL="$B/model.$m" CHAOS_ASOUND_CONF="$B/asound.conf" sh -c \
 		'. "$0" && chaos_port_sound "" "$1" "$2" "$3" "$4" && echo "PATH=$ALSA_CONFIG_PATH"' \
 		"$ROOT/res/ports/sound.sh" "$B/asoundrc" "$B/alsa-brick.conf" "$B" "$PLUGIN") || fail "sound.sh, $m: $out"
-	if [ $m = pro ]; then
+	if [ $m = pro-quiet ]; then
 		grep -q '^    quiet_ms 2000$' "$B/chaos-ports-follow.conf" && echo "$out" | grep -q "let go while the port is quiet" ||
-			fail "sound.sh on a Pro: no quiet: $out"
+			fail "sound.sh on a Pro with CHAOS_PORT_QUIET_MS: no quiet: $out"
 	else
 		[ ! -f "$B/chaos-ports-follow.conf" ] && ! echo "$out" | grep -q "quiet" &&
-			echo "$out" | grep -q "sound through the shared mixer" || fail "sound.sh on a Brick changed: $out"
+			echo "$out" | grep -q "sound through the shared mixer" || fail "sound.sh on a $m changed: $out"
 	fi
 done
-echo "ok: sound.sh turns quiet on for the Pro alone"
+echo "ok: sound.sh leaves the Pro's speaker to its kernel; quiet only when asked"
 
 # nothing in the port's log names the headset (its name holds its address)
 grep -q 'fprintf.*headset\[\|fprintf.*name' "$ROOT/tools/alsafollow/chaos-follow.c" &&
