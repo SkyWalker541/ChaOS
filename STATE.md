@@ -485,6 +485,20 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      second** (IDLE_POLL_MS, HEARTBEAT_MS, main.c's loop), by design; to
      measure what it costs now (2026-09-13: 26.6% of a core before the
      redraw clock). Not a bug unless the numbers say so.
+  5. **Drain while off** (Aquilus's question, again from a tester on
+     Reddit, 2026-12-18: ChaOS 9% in 4 days, NXREDUX 11% in 7, an older
+     NextUI to empty in some weeks, all on one Brick). ChaOS has no
+     suspend: power off is BusyBox `poweroff`, the next start a cold boot.
+     About 2-3% a day is 2-3 mA from the 3000 mAh battery, on the
+     maintainer's Brick too (2-4% a day). Likely the board: the PMIC and
+     the RTC stay powered (RTC GP registers survive a power off), and
+     perhaps a rail the PMIC keeps on. Part may be the gauge re-estimating
+     at boot. To settle: boot and power off at once, leave 3 days, boot
+     again: the two "battery: at boot" lines (mV and %) alike; the same on
+     TrimUI's own firmware on the same Brick (if it drains much less, it is
+     a setting a CFW makes, so ChaOS can change it); the AXP2202's
+     registers read just before power off (read only). Check too that
+     "battery: at power off" reaches chaos.log.
   **The protocol** (a Brick and a Pro, each on battery, brightness at the
   same step, Auto Off at Off, the kit started once, about 3 h): 30 min on
   the shelves with Wi-Fi and Bluetooth off; 30 min with Wi-Fi joined; 30
