@@ -499,6 +499,20 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      a setting a CFW makes, so ChaOS can change it); the AXP2202's
      registers read just before power off (read only). Check too that
      "battery: at power off" reaches chaos.log.
+  6. **Leads from ZyperOS** (read 2026-12-18 at 3e88084, GPL-3.0, nothing
+     copied): (a) GPIO 107 (PD11) is the Brick's LED 5 V boost; 23 dark
+     LEDs on it draw about 20 mA (its patch 0046 powers it only while one
+     is lit). TrimUI's kernel drives it high; plastron's never does, so a
+     ChaOS Brick likely has it off. On the Pro the same pin is the sticks'
+     power, high from the start: whether the Pro's LEDs share that 5 V, to
+     see in the Pro's shelves against the Brick's. (b) The Pro's battery:
+     5000 mAh on its box, its tree keeps the Brick's 3000 (ZyperOS's note,
+     unconfirmed): a full discharge on the Pro with the kit would show it.
+     (c) Its Pixel 2 notes: a gauge's percent at a start misleads (the
+     counter drifts while off; a reading under a charger is high), so the
+     off test goes by rested mV. (d) The gauge reset at every boot (Eric's
+     0037) is in plastron 2af44bf, so in both of ChaOS's kernels already.
+     Nothing on drain while off, no suspend, no Wi-Fi power save there.
   **The protocol** (a Brick and a Pro, each on battery, brightness at the
   same step, Auto Off at Off, the kit started once, about 3 h): 30 min on
   the shelves with Wi-Fi and Bluetooth off; 30 min with Wi-Fi joined; 30
