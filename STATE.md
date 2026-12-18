@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-17.*
+*Updated 2026-12-18.*
 
 ## On track
 
@@ -17,7 +17,20 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-17): the Brick Pro's kernel for the squelch, on
+**Now (2026-12-18): battery drain and power, on `wip/battery-2.9.2`, for
+the next Pre-Release, 2.9.2-test** (the maintainer: bugs first, measure
+before changing anything; nothing to main or testing, no draft, without his
+word). Public 2.9.0 is published; the 2.8.17-test draft is superseded (his
+to delete). 2.9.2-test, not 2.9.1-test, which ranks as 2.9.0 and ties it;
+every card on 2.9.0 takes it. Step 1, done: a read-only baseline kit, "ChaOS
+Power Baseline" (ChaOS-Private's `Battery/`, with `powerbaseline.py`, which
+reads a run), tried here in BusyBox ash and bash against made-up sysfs; not
+on a Brick. Step 2, his: the kit on a Brick and a Pro through the protocol
+in Known bugs, "Battery drain: suspects". Step 3: fix what the numbers
+show, suspects first, by test image (2.9.2-test-image1 on), each with its
+checks and the separate review. No code changed yet.
+
+**Was (2026-12-17): the Brick Pro's kernel for the squelch, on
 `wip/pro-kernel`** (from wip/bugs-2.8.16; pushed, not drafted). 36be893, the
 fallback kernel (boot.scr counts starts in RTC GP7, the launcher clears it
 once it has run 20 s, two starts that never got there boot ImageProSafe.lz4,
@@ -447,6 +460,41 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **Battery drain: suspects, read from the source (2026-12-18), not yet
+  measured** (`wip/battery-2.9.2`). Each to be shown or ruled out by the
+  baseline kit before anything is changed:
+  1. **The plain Brick keeps the codec open from the first frame to power
+     off.** Diatom opens the default device at PREMAP and lets it go only
+     on the Pro (diatom_port_audio_idle, port_audio_idle.h: "the plain
+     Brick does the same"), so SDL plays silence all the time on the
+     shelves and in Muse, keeping the codec's output stages, the speaker
+     amp (PH6) and SDL's audio thread awake. The kit's `pcm` column says
+     run or closed.
+  2. **A Bluetooth headset stays open between games, on every device**
+     (aidle_on_idle keeps a named sink: closing a stalled one can hang).
+     Diatom then streams A2DP silence the whole time a headset is
+     connected: the radio and the headset never rest. Shown by the
+     shelves with Bluetooth on against off.
+  3. **A frozen port keeps its clock floor.** A power press freezes a
+     port (SIGSTOP, then the screen off), but port_cpu_begin's floor
+     (Auto: 1608 MHz; Performance: 1800) stays until the port ends: the
+     CPU idles at 1.6-1.8 GHz for as long as it is left. Likewise a game
+     at Performance (or PlayStation's crt-lottes-fast, look_heavy) keeps
+     1800 MHz while paused in its menu. The kit's `min_khz`.
+  4. **The shelves: a pass every 16 ms and a full draw at least once a
+     second** (IDLE_POLL_MS, HEARTBEAT_MS, main.c's loop), by design; to
+     measure what it costs now (2026-09-13: 26.6% of a core before the
+     redraw clock). Not a bug unless the numbers say so.
+  **The protocol** (a Brick and a Pro, each on battery, brightness at the
+  same step, Auto Off at Off, the kit started once, about 3 h): 30 min on
+  the shelves with Wi-Fi and Bluetooth off; 30 min with Wi-Fi joined; 30
+  min with a headset connected (Wi-Fi off); 30 min in a game (a SNES or
+  GBA game, radios off); 30 min of an album in Muse, screen locked; on the
+  Brick, 15 min of a port frozen by the power button. Then the kit started
+  again to stop it, and its folder sent. Its % rates are coarse (1% steps
+  over 30 min); CPU, wakeups, clocks and the sound device's state are the
+  precise part. No current reading: the chip's current sensor is off
+  (0xc0 = 0x03) and the kit writes nothing.
 - **The batch of 2026-12-16** (the maintainer's five, on `wip/bugs-2.8.16`
   from wip/bugs-2.8.14, and chaos-diatom `wip/bugs-0.9.30` from
   wip/pause-audio; Public on `wip/public-2.8.13` from main). 2.8.12's
@@ -1252,7 +1300,8 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
       full settles in about two minutes. Off, 2 to 4% a day over three gaps of
       20 to 26 h, and 3% in one of 9 h (the logs' own lines). A USB-C adapter
       that plays on no computer either: `online` 0, USB_HOST 0.
-    - To come: the charge and the drain test.
+    - To come: the charge and the drain test. The drain test is now the
+      Power Baseline kit (2026-12-18, Known bugs, "Battery drain: suspects").
     - **Shown only in the menus and on the shelf** (the maintainer): nothing
       refreshes the reading on screen in a game, as now; the safety check every
       5 s and the dot stay.
