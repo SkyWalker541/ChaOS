@@ -48,7 +48,7 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 ## New in 2.9.0
 
 - **Pre-Release users: you can come back to Public Release now.** 2.9.0 has everything Pre-Release had, and is newer than every Pre-Release so far. Set About ChaOS > Update Channels to **Public Release**, then update.
-- **Update with [ChaOS Installer](https://github.com/SkyWalker541/ChaOS-Installer/releases/latest) this once**, on every Brick, Brick Hammer and Brick Pro: 2.9.0 changes the card's boot files, which an update over Wi-Fi can't write. Your games, saves and settings stay.
+- **A whole-system update**: 2.9.0 changes the card's boot files too, so **Update** in MENU > Updates downloads the whole system over Wi-Fi and installs it at the restart. Your games, saves and settings stay. A card from before 2.8.5 updates with [ChaOS Installer](https://github.com/SkyWalker541/ChaOS-Installer/releases/latest).
 - **Brick Pro**: the speaker's hiss and squelch are gone from menus, PortMaster, a port loading and pauses. Its amplifier is on only while there's sound, and never switches between notes, sentences or a game's sounds. Less board noise under quiet sound too, on the speaker and wired headphones, at the same loudness.
 - **A safety net**: if the device fails to start twice in a row, it starts with the previous system kernel.
 - **Pixel Burst**'s text is in Galmuri11: every letter and number reads right, with Japanese, Chinese and Korean, Greek, Cyrillic and Vietnamese.
