@@ -583,6 +583,11 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   new kernel.log. If plat_boot_reached isn't running, the count is never
   cleared and every third start boots the safe kernel (the squelch back).
   Held from publishing until a three-boot test shows which.
+  **Shown (16:53-16:56):** three boots, each powered off with the button after
+  20 to 50 s: "boot: kernel main" every time, so the count clears and the
+  third start is not the safe kernel; the amp gate's numbers logged (starts
+  0: the shelves and PortMaster's menu made no sound, so the amp stayed
+  off); kernel.log written at power off again. Ready to publish.
 - **Proposed (the maintainer, 2026-12-17): switching from Pre-Release to
   Public keeping data.** Public to Pre-Release already works (a higher
   version). The other way is a lower version, which a card refuses, and
