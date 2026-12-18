@@ -592,7 +592,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   Pre-Release** (the maintainer: so Pre-Release users can come back to
   Public): 2.8.17-test's tree plus the launcher's masked headset lines,
   version 2.9.0, notes telling Pre-Release users to switch Update Channels
-  to Public Release, ChaOS Installer once (p5). README and the website's
+  to Public Release. Corrected before its draft (ac978e5): p5 is a
+  whole-system update over Wi-Fi (the updater writes the boot partition
+  too, since 2.8.5), not "ChaOS Installer once" as said earlier that day;
+  only a card from before 2.8.5 needs the installer. README and the website's
   release list and Update Channels say so. The 2.8.17-test draft is left
   unpublished: 2.9.0 supersedes it. The next Pre-Release must be 2.9.2-test
   or later (2.9.1-test ranks as 2.9.0 and ties it). ChaOS Installer 1.1.1
@@ -605,7 +608,7 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 - **Next release (2026-12-17):** 2.8.13 and 2.8.16-test are published
   (2026-12-16 23:44), so the Pro kernel goes out as a new Pre-Release
   (2.8.17-test proposed), Public later. PLASTRON_REV p5 means every card,
-  Bricks too, is told "Needs ChaOS Installer" over Wi-Fi once. Waiting on
+  Bricks too, takes it as a whole-system update over Wi-Fi (corrected: not the installer). Waiting on
   the maintainer for both. Test images 1 and 2 were numbered for
   2.8.16-test, already out: harmless (they seed below it, and 2.8.17-test
   takes over), but against the rule; the next is 2.8.17-test-image1.
