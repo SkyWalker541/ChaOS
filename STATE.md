@@ -588,6 +588,15 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   third start is not the safe kernel; the amp gate's numbers logged (starts
   0: the shelves and PortMaster's menu made no sound, so the amp stayed
   off); kernel.log written at power off again. Ready to publish.
+- **Public 2.9.0 drafted (2026-12-17, main 66df300), ahead of every
+  Pre-Release** (the maintainer: so Pre-Release users can come back to
+  Public): 2.8.17-test's tree plus the launcher's masked headset lines,
+  version 2.9.0, notes telling Pre-Release users to switch Update Channels
+  to Public Release, ChaOS Installer once (p5). README and the website's
+  release list and Update Channels say so. The 2.8.17-test draft is left
+  unpublished: 2.9.0 supersedes it. The next Pre-Release must be 2.9.2-test
+  or later (2.9.1-test ranks as 2.9.0 and ties it). ChaOS Installer 1.1.1
+  (says when the card dropped off mid-write) pushed to its main.
 - **Proposed (the maintainer, 2026-12-17): switching from Pre-Release to
   Public keeping data.** Public to Pre-Release already works (a higher
   version). The other way is a lower version, which a card refuses, and
