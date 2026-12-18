@@ -45,6 +45,15 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 
+## New in 2.9.0
+
+- **Pre-Release users: you can come back to Public Release now.** 2.9.0 has everything Pre-Release had, and is newer than every Pre-Release so far. Set About ChaOS > Update Channels to **Public Release**, then update.
+- **Update with [ChaOS Installer](https://github.com/SkyWalker541/ChaOS-Installer/releases/latest) this once**, on every Brick, Brick Hammer and Brick Pro: 2.9.0 changes the card's boot files, which an update over Wi-Fi can't write. Your games, saves and settings stay.
+- **Brick Pro**: the speaker's hiss and squelch are gone from menus, PortMaster, a port loading and pauses. Its amplifier is on only while there's sound, and never switches between notes, sentences or a game's sounds. Less board noise under quiet sound too, on the speaker and wired headphones, at the same loudness.
+- **A safety net**: if the device fails to start twice in a row, it starts with the previous system kernel.
+- **Pixel Burst**'s text is in Galmuri11: every letter and number reads right, with Japanese, Chinese and Korean, Greek, Cyrillic and Vietnamese.
+- **Fixed**: a system file that didn't load right at start could be started anyway; a Bluetooth headset's address no longer appears in the launcher's log lines.
+
 ## New in 2.8.13
 
 - **Physical Media**, a new UI Theme: each console's cartridge or disc, recreated by SkyWalker541, with no names under them.

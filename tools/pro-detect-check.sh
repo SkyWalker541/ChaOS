@@ -23,7 +23,7 @@ case "$V" in
 esac
 
 [ -s "$ROOT/PLASTRON_REV" ] || fail "$V is a release without PLASTRON_REV"
-for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 \
+for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 ImageProSafe.lz4 \
          source/0011-chaos-brick-pro-detect.patch source/boot.cmd; do
 	[ -s "$P/$f" ] || fail "no $f in dist/brick/plastron"
 done
@@ -35,7 +35,27 @@ if [ -s "$P/boot.scr" ]; then
 	grep -qai '47f00000' "$P/boot.scr" || fail "boot.scr doesn't read Pro Detect's mark"
 	grep -qa 'brickpro.dtb' "$P/boot.scr" || fail "boot.scr doesn't load the Pro's tree"
 	grep -qa 'ImagePro' "$P/boot.scr" || fail "boot.scr doesn't load the Pro's kernel"
+	# the fallback kernel: the count in the RTC, the safe kernel, and the
+	# kernel named for the launcher, which clears the count (2026-12-17)
+	grep -qa '0x0700011c' "$P/boot.scr" || fail "boot.scr doesn't count starts (the fallback kernel)"
+	grep -qa 'ImageProSafe.lz4' "$P/boot.scr" || fail "boot.scr has no fallback kernel"
+	grep -qa 'chaoskernel=' "$P/boot.scr" || fail "boot.scr doesn't name the kernel it booted"
+	# the updater finds root-update in the script it reads (src/update.c's
+	# 16 KB, and 4 KB before 2.8.17): past 4 KB, every full update over
+	# Wi-Fi said "Needs ChaOS Installer" (the separate review, 2026-12-17)
+	[ "$(wc -c < "$P/boot.scr")" -lt 16384 ] || fail "boot.scr is past what the updater reads"
+	head -c 4095 "$P/boot.scr" | grep -qa 'root-update' || fail "root-update isn't in boot.scr's first 4 KB"
+	# boot.scr is boot.cmd's: a script changed and not rebuilt boots the old one
+	tail -c +73 "$P/boot.scr" | head -c "$(wc -c < "$P/source/boot.cmd")" | cmp -s - "$P/source/boot.cmd" ||
+		fail "boot.scr isn't source/boot.cmd's (mkimage -A arm64 -T script -C none -n \"Brick boot\")"
 fi
+cmp -s "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" && fail "the fallback kernel is the kernel itself"
+grep -q "plat_boot_reached();" "$ROOT/src/main.c" || fail "the launcher no longer clears the start count"
+# the Pro's speaker amp on only while sound plays: without 0060 the board's
+# noise was amplified into a squelch whenever a stream was open (2026-12-17)
+grep -q 'gate_stream(substream);' \
+	"$P/source/0060-ChaOS-the-Brick-Pro-s-speaker-amp-on-only-while-sound-plays.patch" 2>/dev/null ||
+	fail "the Pro's speaker amp isn't gated to sound (patch 0060)"
 # the Pro's M1/M2 as the Brick's F1/F2, and its sticks and L3/R3
 [ -s "$P/source/0054-ChaOS-brick-pad-reads-the-Brick-Pro-s-L3-R3-and-sticks.patch" ] || fail "no stick patch"
 [ -s "$P/source/0056-ChaOS-brick-pad-the-Brick-Pro-s-keys-as-the-Brick-s.patch" ] || fail "no Pro keys patch"

@@ -5527,6 +5527,30 @@ static void log_kernel_at_off(void)
 	if (system(cmd) != 0) fprintf(stderr, "logs: the kernel's log could not be kept\n");
 }
 
+/* ChaOS: the Brick Pro's speaker amp gate (its kernel's patch 0060): how
+ * often the amp started since boot and how far ahead its sound was queued,
+ * to measure the gate on the device. From the shelves' loop at most once a
+ * minute, and only when it changed (games run with the loop asleep); at
+ * power off it never reached the card (no session has logged power: lines).
+ * Nothing elsewhere: the file is only in the Pro's kernel. */
+static void log_amp_stats(void)
+{
+	static char last[160];
+	char line[160];
+	size_t n;
+	FILE *f = fopen("/sys/module/sun50iw10_codec/parameters/amp_stats", "r");
+
+	if (!f) return;
+	n = fread(line, 1, sizeof line - 1, f);
+	fclose(f);
+	line[n] = '\0';
+	while (n && (line[n - 1] == '\n' || line[n - 1] == ' ')) line[--n] = '\0';
+	if (n && strcmp(line, last) != 0) {
+		snprintf(last, sizeof last, "%s", line);
+		fprintf(stderr, "audio: the speaker's amp gate since boot: %s\n", line);
+	}
+}
+
 /* ChaOS: the last thing on the panel, after the animation: what the Brick
  * is still doing. The system goes on after the launcher (the card synced,
  * the emulator stopped, the card unmounted) and the panel went dark for all
@@ -5603,6 +5627,24 @@ static void clock_keep_floor(void)
 	}
 }
 
+/* ChaOS: plat_boot_reached once the launcher has run ms: from the loop,
+ * which runs again after every game, and at power off (a game resumed at
+ * boot and played to the power button) */
+#define BOOT_REACHED_MS 20000u
+static void boot_reached_after(unsigned int ms)
+{
+	static unsigned int start;
+	static bool done;
+	unsigned int now = (unsigned int)plat_now_ms();
+
+	if (done) return;
+	if (!start) start = now ? now : 1;
+	if (now - start < ms) return;
+	done = true;
+	plat_boot_reached();
+	log_amp_stats();
+}
+
 static void power_off(app *a)
 {
 	/* Once: a press handled by a menu and then by the screen under it
@@ -5615,6 +5657,12 @@ static void power_off(app *a)
 	clock_keep_note();
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
+	log_amp_stats();
+	/* ChaOS: a clean power off, however soon after the start, shows the
+	 * kernel works: without this, two quick power-offs (the power button
+	 * turns it off at once) counted as two failed starts and the next boot
+	 * took the fallback kernel (the maintainer's test, 2026-12-17) */
+	boot_reached_after(0);
 	remember_place(a);
 	place_keep(true);
 	/* A song playing on a headset fades out and ends on silence, and is
@@ -25526,6 +25574,9 @@ static void hb_screen(app *a)
 
 static void launch_game(app *a)
 {
+	/* ChaOS: the fallback kernel's 20 s and the amp gate's numbers, also
+	 * from here: a session spent in games may not redraw the shelves */
+	boot_reached_after(BOOT_REACHED_MS);
 	sysview *v = &a->view[a->sys_cursor];
 	/* The game's system, not the shelf's. Launching a favorite off the
 	 * Favorites shelf otherwise loads whatever core the shelf claims, which
@@ -30267,6 +30318,7 @@ int main(int argc, char *argv[])
 		zone_set(tz);
 	}
 	clock_keep_floor();   /* ChaOS: before the session's start is dated */
+	boot_reached_after(BOOT_REACHED_MS);   /* ChaOS: starts the 20 s (boot.scr's count) */
 	{	/* ChaOS: the session's start, in the card's zone, for the log pack's file names
 		 * (logpack.c). "logs:" lines are always written (logcat.h) */
 		time_t t0 = time(NULL);
@@ -30814,6 +30866,19 @@ int main(int argc, char *argv[])
 					clock_keep_note();
 				}
 				last_render = plat_now_ms();
+				/* ChaOS: this start's kernel works (the fallback
+				 * kernel's count, boot.scr), once the launcher has
+				 * run 20 s: a kernel that fails when sound first
+				 * plays, after the first frame, is counted too (the
+				 * separate review). Once a boot, nothing after. */
+				boot_reached_after(BOOT_REACHED_MS);
+				{
+					static unsigned last_amp;
+					if (plat_now_ms() - last_amp >= 60000u) {
+						last_amp = plat_now_ms();
+						log_amp_stats();
+					}
+				}
 			} else {
 				SDL_Delay(IDLE_POLL_MS);
 			}

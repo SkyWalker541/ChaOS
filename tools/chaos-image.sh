@@ -96,7 +96,7 @@ install -m 755 "$ROOT/dist/brick/muse" "$C/TortOS/muse"
 # Only where PLASTRON_REV says this release carries them (from 2.6.0)
 if [ -f "$ROOT/PLASTRON_REV" ]; then
 	P=$ROOT/dist/brick/plastron
-	for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4; do
+	for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 ImageProSafe.lz4; do
 		[ -f "$P/$f" ] || { echo "no $f in dist/brick/plastron" >&2; exit 1; }
 	done
 	[ -f "$W/root/usr/lib/brick/brick-pad.ko" ] || { echo "no brick-pad.ko in the root: check plastron" >&2; exit 1; }
@@ -114,7 +114,9 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	BOOT_AT=$(($1 * 512))
 	[ "$BOOT_AT" -gt 0 ] || { echo "no boot partition in $IN" >&2; exit 1; }
 	mdir -i "$W/card.img@@$BOOT_AT" ::/brick.dtb > /dev/null || { echo "no brick.dtb on the boot partition" >&2; exit 1; }
-	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brickpro.dtb" "$P/ImagePro.lz4" ::/
+	# ImageProSafe.lz4: the Pro's kernel before, which boot.scr boots after two
+	# starts that never reached the shelf (the fallback kernel)
+	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brickpro.dtb" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
 	# usbrole, which inittab respawns from TortOS 2.3.0 on, only where the
@@ -230,7 +232,7 @@ install -m 644 "$ROOT/config/systems.cfg" "$C/TortOS/systems.cfg"
 # ChaOS Pixel Burst's two pixel fonts, beside the menu font, and their
 # licenses (res/fonts/PIXEL-FONTS.md); mk/payload.sh does the same
 install -m 644 "$ROOT/res/fonts/pixel.ttf" "$ROOT/res/fonts/pixel-head.ttf" "$C/TortOS/"
-install -m 644 "$ROOT/res/fonts/OFL-pixel-pixelify.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$C/Licenses/"
+install -m 644 "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
 for set in classic fancy; do
 	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS; do

@@ -1,0 +1,589 @@
+From 6988de869e60ce74a287d3a1205e2ea752bf16c0 Mon Sep 17 00:00:00 2001
+From: SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 06:24:52 -0800
+Subject: [PATCH] ChaOS: the Brick Pro's speaker amp on only while sound plays,
+ and its gain trim
+
+The speaker's amplifier followed the speaker path's DAPM power: on whenever
+a stream was open, silence included, and for pmdown_time after it closed,
+amplifying the board's own noise into a squelch (TrimUI firmware_brickpro
+issue 5). While a playback stream runs, the samples queued to play are
+looked at every 10 ms, at most 100 ms ahead: the amp goes on when one louder than amp_level is
+queued, off after amp_hold_ms (1.5 s, so never between notes or sentences) with none, and at once when the stream stops
+or pauses. The plug check no longer switches the amp on by itself.
+
+And the headphone stage that feeds both the speaker's amp and the headphones
+moved to the DAC: up to two 6 dB steps quieter, with the DAC the same amount
+louder, so the loudness is exactly as before and noise entering at or ahead
+of the stage is quieter. Only as many steps as the digital volume already
+cuts (none at the top of the volume, one from raw 6, two from raw 11), so
+nothing is boosted past full scale. The mixer reads its own values.
+
+Parameters in /sys/module/sun50iw10_codec/parameters: amp_gate, amp_hold_ms,
+amp_level, spk_trim, spk_boost, amp_stats.
+---
+ sound/soc/sunxi/sun50iw10-codec.c    | 381 +++++++++++++++++++++++++--
+ sound/soc/sunxi/sun50iw10-codec.h    |  28 +-
+ sound/soc/sunxi/sun50iw10-sndcodec.c |   9 +-
+ 3 files changed, 394 insertions(+), 24 deletions(-)
+
+diff --git a/sound/soc/sunxi/sun50iw10-codec.c b/sound/soc/sunxi/sun50iw10-codec.c
+index 3ef0d06ee..89c9b9d21 100644
+--- a/sound/soc/sunxi/sun50iw10-codec.c
++++ b/sound/soc/sunxi/sun50iw10-codec.c
+@@ -587,6 +587,327 @@ static const struct soc_enum sunxi_codec_adcswap_func_enum[] = {
+ 			sunxi_codec_adcswap_function),
+ };
+ 
++/*
++ * ChaOS: the amp gate, for the Brick Pro's squelch.
++ *
++ * The speaker's amplifier used to follow the speaker path's DAPM power: on
++ * whenever a stream was open, silence included, and for pmdown_time after
++ * it closed. Powered, it amplifies the board's own noise (CPU, card,
++ * Wi-Fi) into a squelch. So while a playback stream runs, the samples about
++ * to play are looked at every GATE_TICK_MS, from the hardware pointer to as
++ * far as they are written: the amp is switched on when a sample louder than
++ * amp_level is queued (so it starts while what plays is still silent, and
++ * has the time it was queued ahead to settle), and off again after
++ * amp_hold_ms (1.5 s) with nothing louder queued, and at once when the stream stops
++ * or pauses. The codec's output stays powered through all of it, so only the
++ * amp's own switch is heard, as at any start. dmix fills what has played with
++ * silence (silence_size is the boundary), so there everything ahead of the
++ * pointer is either mixed sound or silence; a stream that doesn't is read
++ * only up to its application pointer, as the rest is old sound.
++ *
++ * amp_gate=0 gives the old behaviour. The look costs one read of the queued
++ * samples (at most 3 periods, 12 KB at 48 kHz), stopping at the first loud
++ * one. amp_stats (read only) counts the amp's starts and how far ahead their
++ * sound was seen, for measuring on a device.
++ */
++#define GATE_TICK_MS	10
++#define GATE_SETTLE_MS	40	/* pa_msleep_time, the amp's own start */
++
++static bool amp_gate = true;
++module_param(amp_gate, bool, 0644);
++MODULE_PARM_DESC(amp_gate, "Speaker amp on only while sound plays (ChaOS)");
++/* long enough that the amp never switches between notes, sentences or a
++ * game's sounds, only in idle, loading or paused stretches (the maintainer,
++ * 2026-12-17: the sound as it was meant to be heard) */
++static unsigned int amp_hold_ms = 1500;
++module_param(amp_hold_ms, uint, 0644);
++MODULE_PARM_DESC(amp_hold_ms, "Silence before the speaker amp goes off, ms");
++static unsigned int amp_level = 8;
++module_param(amp_level, uint, 0644);
++MODULE_PARM_DESC(amp_level, "Largest 16-bit sample still counted as silence");
++
++static struct {
++	spinlock_t lock;
++	struct timer_list timer;
++	struct snd_pcm_substream *sub;	/* the running playback stream, or NULL */
++	struct codec_spk_config *spk;
++	unsigned long last_loud;	/* jiffies when sound was last queued */
++	bool sound;
++	/* amp_stats */
++	unsigned int starts, late, lead_min_ms, lead_last_ms;
++} gate;
++
++static int amp_stats_get(char *buf, const struct kernel_param *kp)
++{
++	unsigned long flags;
++	int n;
++
++	spin_lock_irqsave(&gate.lock, flags);
++	n = scnprintf(buf, PAGE_SIZE,
++		      "starts %u late %u lead_min_ms %u lead_last_ms %u\n",
++		      gate.starts, gate.late,
++		      gate.starts ? gate.lead_min_ms : 0, gate.lead_last_ms);
++	spin_unlock_irqrestore(&gate.lock, flags);
++	return n;
++}
++static const struct kernel_param_ops amp_stats_ops = { .get = amp_stats_get };
++module_param_cb(amp_stats, &amp_stats_ops, NULL, 0444);
++
++/* The first 16-bit sample louder than level in bytes [from, to) of a buffer
++ * of 8-byte words, by whole words (the buffer is uncached: one read each,
++ * not one a sample), or -1. A word that starts before from is read whole. */
++static long gate_find16(const u8 *buf, size_t from, size_t to, int level)
++{
++	const u64 *w = (const u64 *)(buf + (from & ~(size_t)7));
++	const u64 *end = (const u64 *)(buf + to);
++	unsigned int k;
++
++	for (; w < end; w++) {
++		u64 v = READ_ONCE(*w);
++
++		if (!v)
++			continue;
++		for (k = 0; k < 4; k++) {
++			int x = (s16)(v >> (16 * k));
++
++			if (x > level || x < -level)
++				return (const u8 *)w - buf + 2 * k;
++		}
++	}
++	return -1;
++}
++
++/* Is a sample louder than amp_level queued? *lead: how many frames past the
++ * hardware pointer the first one is. A format this can't read counts as
++ * sound, so the amp behaves as before. */
++static bool gate_loud(struct snd_pcm_runtime *rt, snd_pcm_uframes_t *lead)
++{
++	snd_pcm_uframes_t bs = rt->buffer_size, hw = rt->status->hw_ptr;
++	snd_pcm_uframes_t n, appl;
++	size_t fb, total, from, len, first;
++	long at;
++
++	*lead = 0;
++	if (rt->format != SNDRV_PCM_FORMAT_S16_LE || !rt->dma_area || !bs ||
++	    !rt->channels)
++		return true;
++	fb = rt->channels * 2;
++	total = bs * fb;
++	if (total & 7)
++		return true;
++	n = bs > rt->period_size ? bs - rt->period_size : bs;
++	/* at most 100 ms ahead: what matters is sound due within the amp's
++	 * start and a tick, and a stream on hw:0,0 can have a buffer of up to
++	 * 256 KB, read here with interrupts off (the separate review) */
++	if (rt->rate && n > rt->rate / 10)
++		n = rt->rate / 10;
++	if (rt->silence_size < rt->boundary) {
++		appl = rt->control->appl_ptr;
++		appl = appl >= hw ? appl - hw : appl + rt->boundary - hw;
++		if (appl < n)
++			n = appl;
++	}
++	from = (hw % bs) * fb;
++	len = n * fb;
++	first = min(len, total - from);
++	at = gate_find16(rt->dma_area, from, (from + first + 7) & ~(size_t)7,
++			 amp_level);
++	if (at >= 0) {
++		*lead = at > (long)from ? (at - from) / fb : 0;
++		return true;
++	}
++	if (len > first) {
++		at = gate_find16(rt->dma_area, 0,
++				 (len - first + 7) & ~(size_t)7, amp_level);
++		if (at >= 0) {
++			*lead = (first + at) / fb;
++			return true;
++		}
++	}
++	return false;
++}
++
++/* With gate.lock held: look, and switch the amp if the verdict changed */
++static void gate_check(void)
++{
++	struct snd_pcm_runtime *rt;
++	snd_pcm_uframes_t lead;
++
++	if (!gate.sub || !gate.spk)
++		return;
++	if (!amp_gate) {
++		if (!gate.sound) {
++			gate.sound = true;
++			sunxi_codec_spk_put(gate.spk, -1, -1, 0);
++		}
++		return;
++	}
++	rt = gate.sub->runtime;
++	if (gate_loud(rt, &lead)) {
++		gate.last_loud = jiffies;
++		if (!gate.sound) {
++			unsigned int ms = rt->rate ? lead * 1000 / rt->rate : 0;
++
++			gate.sound = true;
++			sunxi_codec_spk_put(gate.spk, -1, -1, 0);
++			gate.starts++;
++			gate.lead_last_ms = ms;
++			if (gate.starts == 1 || ms < gate.lead_min_ms)
++				gate.lead_min_ms = ms;
++			if (ms < GATE_SETTLE_MS)
++				gate.late++;
++		}
++	} else if (gate.sound && time_after(jiffies, gate.last_loud +
++					    msecs_to_jiffies(amp_hold_ms))) {
++		gate.sound = false;
++		sunxi_codec_spk_put(gate.spk, -1, -1, 1);
++	}
++}
++
++static void gate_tick(unsigned long data)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&gate.lock, flags);
++	if (gate.sub) {
++		gate_check();
++		mod_timer(&gate.timer, jiffies + msecs_to_jiffies(GATE_TICK_MS));
++	}
++	spin_unlock_irqrestore(&gate.lock, flags);
++}
++
++/* From the trigger: a playback stream starts (sub) or stops (NULL). The
++ * stream's runtime is read only while it is gate.sub, and it stops being
++ * that here, under the lock, before the stream can be freed. */
++static void gate_stream(struct snd_pcm_substream *sub)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&gate.lock, flags);
++	gate.sub = sub;
++	if (sub) {
++		gate_check();
++		mod_timer(&gate.timer, jiffies + msecs_to_jiffies(GATE_TICK_MS));
++	} else {
++		del_timer(&gate.timer);
++		gate.sound = false;
++		if (gate.spk)
++			sunxi_codec_spk_put(gate.spk, -1, -1, amp_gate ? 1 : 0);
++	}
++	spin_unlock_irqrestore(&gate.lock, flags);
++}
++
++/*
++ * ChaOS: the gain trim. The speaker's amplifier and the headphones are both
++ * fed from the headphone stage ("Headphone Volume", 6 dB a step), and the
++ * board's noise reaches the sound there or before it. So the stage is set up
++ * to spk_trim steps quieter than the mixer asked and the DAC's digital volume
++ * spk_boost steps (0.75 dB each, 8 to a stage step) louder for each, so the
++ * loudness is exactly as before and the noise that much quieter. Only as
++ * many steps as the digital volume already cuts (it is 1.16 dB a step), so
++ * no full-scale sample is boosted past full scale: none at the top of the
++ * volume, one from raw 6 (about 7 dB down), two from raw 11 (13 dB). The
++ * mixer still reads its own values.
++ */
++static unsigned int spk_trim = 2;
++module_param(spk_trim, uint, 0644);
++MODULE_PARM_DESC(spk_trim, "Most headphone-stage steps (6 dB) moved to the DAC");
++static unsigned int spk_boost = 8;
++module_param(spk_boost, uint, 0644);
++MODULE_PARM_DESC(spk_boost, "DAC volume steps (0.75 dB) for each stage step");
++
++static u32 dac_vol_boosted(u32 vol, unsigned int up)
++{
++	u32 l = (vol >> DAC_VOL_L) & 0xff, r = (vol >> DAC_VOL_R) & 0xff;
++
++	/* 0 is mute, and stays so */
++	if (l)
++		l = min_t(u32, l + up, 0xff);
++	if (r)
++		r = min_t(u32, r + up, 0xff);
++	return (vol & ~((0xffu << DAC_VOL_L) | (0xffu << DAC_VOL_R))) |
++	       (l << DAC_VOL_L) | (r << DAC_VOL_R);
++}
++
++/* With the digital volume at dvol (0 loudest, 1.16 dB a step) */
++static void trim_apply_at(struct snd_soc_codec *codec, unsigned int dvol)
++{
++	struct sunxi_codec_info *sunxi_codec = snd_soc_codec_get_drvdata(codec);
++	unsigned int steps = 0, hp, boost;
++
++	mutex_lock(&sunxi_codec->trim_lock);
++	/* As many whole steps as the digital volume's cut covers: then no
++	 * full-scale sample is clipped and the loudness is as before. At the
++	 * top of the volume none (the separate review: a boost capped there
++	 * made the top presses flat). Headphones too, since 2026-12-17: the
++	 * noise under an audiobook was in both */
++	while (steps < spk_trim && spk_boost &&
++	       dvol * 116 >= (steps + 1) * spk_boost * 75 &&
++	       sunxi_codec->hp_user + steps + 1 <= 0x7)
++		steps++;
++	boost = steps * spk_boost;
++	hp = sunxi_codec->hp_user + steps;
++	snd_soc_update_bits(codec, SUNXI_DAC_REG, 0x7 << HEADPHONE_GAIN,
++			    hp << HEADPHONE_GAIN);
++	if (sunxi_codec->dac_up)
++		snd_soc_write(codec, SUNXI_DAC_VOL_CTRL,
++			      dac_vol_boosted(sunxi_codec->dac_digital_vol, boost));
++	mutex_unlock(&sunxi_codec->trim_lock);
++}
++
++void sunxi_codec_trim_apply(struct snd_soc_codec *codec)
++{
++	trim_apply_at(codec, (snd_soc_read(codec, SUNXI_DAC_DPC) >> DVOL) & 0x3f);
++}
++EXPORT_SYMBOL_GPL(sunxi_codec_trim_apply);
++
++static int sunxi_codec_get_hp_vol(struct snd_kcontrol *kcontrol,
++				  struct snd_ctl_elem_value *ucontrol)
++{
++	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
++	struct snd_soc_codec *codec = snd_soc_component_to_codec(component);
++	struct sunxi_codec_info *sunxi_codec = snd_soc_codec_get_drvdata(codec);
++
++	ucontrol->value.integer.value[0] = sunxi_codec->hp_user;
++	return 0;
++}
++
++static int sunxi_codec_put_hp_vol(struct snd_kcontrol *kcontrol,
++				  struct snd_ctl_elem_value *ucontrol)
++{
++	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
++	struct snd_soc_codec *codec = snd_soc_component_to_codec(component);
++	struct sunxi_codec_info *sunxi_codec = snd_soc_codec_get_drvdata(codec);
++	long v = ucontrol->value.integer.value[0];
++
++	if (v < 0 || v > 0x7)
++		return -EINVAL;
++	if (v == sunxi_codec->hp_user)
++		return 0;
++	sunxi_codec->hp_user = v;
++	sunxi_codec_trim_apply(codec);
++	return 1;
++}
++
++static int sunxi_codec_put_dvol(struct snd_kcontrol *kcontrol,
++				struct snd_ctl_elem_value *ucontrol)
++{
++	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
++	struct snd_soc_codec *codec = snd_soc_component_to_codec(component);
++	unsigned int was = (snd_soc_read(codec, SUNXI_DAC_DPC) >> DVOL) & 0x3f;
++	long v = ucontrol->value.integer.value[0];
++	int ret;
++
++	/* ChaOS: the speaker's trim follows the headroom the volume leaves:
++	 * taken off before a louder volume is written, put on after a quieter
++	 * one, so no full-scale sample is boosted past it in between */
++	if (v >= 0 && v < was)
++		trim_apply_at(codec, v);
++	ret = snd_soc_put_volsw(kcontrol, ucontrol);
++	sunxi_codec_trim_apply(codec);
++	return ret;
++}
++
+ static int sunxi_codec_hpspeaker_event(struct snd_soc_dapm_widget *w,
+ 				struct snd_kcontrol *k, int event)
+ {
+@@ -694,13 +1015,19 @@ static int sunxi_codec_lineout_event(struct snd_soc_dapm_widget *w,
+ 				(0x1 << LINEOUTLEN), (0x1 << LINEOUTLEN));
+ 
+ 		if (spk_cfg->used) {
+-			gpio_set_value(spk_cfg->spk_gpio, spk_cfg->pa_level);
++			/* ChaOS: with the amp gate on, the amp as the speaker's
++			 * path and the gate say, never on by itself (LINEOUT is
++			 * off on the Brick Pro: the separate review) */
++			if (amp_gate)
++				sunxi_codec_spk_set(spk_cfg, -1, -1);
++			else
++				gpio_set_value(spk_cfg->spk_gpio, spk_cfg->pa_level);
+ 			/* time delay to wait spk pa work fine */
+ 			msleep(spk_cfg->pa_msleep);
+ 		}
+ 		break;
+ 	case	SND_SOC_DAPM_PRE_PMD:
+-		if (spk_cfg->used)
++		if (spk_cfg->used && !amp_gate)
+ 			gpio_set_value(spk_cfg->spk_gpio, !(spk_cfg->pa_level));
+ 
+ 		snd_soc_update_bits(codec, SUNXI_DAC_REG,
+@@ -820,8 +1147,9 @@ static const struct snd_kcontrol_new sunxi_codec_controls[] = {
+ 				sunxi_codec_get_adcswap_mode,
+ 				sunxi_codec_set_adcswap_mode),
+ 	/* Digital Volume */
+-	SOC_SINGLE_TLV("digital volume", SUNXI_DAC_DPC,
+-					DVOL, 0x3F, 0, digital_tlv),
++	SOC_SINGLE_EXT_TLV("digital volume", SUNXI_DAC_DPC,
++					DVOL, 0x3F, 0, snd_soc_get_volsw,
++					sunxi_codec_put_dvol, digital_tlv),
+ 	/* MIC1 Gain */
+ 	SOC_SINGLE_TLV("MIC1 gain volume", SUNXI_ADCL_REG,
+ 					ADCL_PGA_GAIN_CTRL, 0x1F, 0, mic1gain_tlv),
+@@ -838,8 +1166,9 @@ static const struct snd_kcontrol_new sunxi_codec_controls[] = {
+ 	SOC_DOUBLE_TLV("ADC volume", SUNXI_ADC_VOL_CTRL, ADC_VOL_L, ADC_VOL_R,
+ 		       0xFF, 0, adc_vol_tlv),
+ 	/* Headphone Gain */
+-	SOC_SINGLE_TLV("Headphone Volume", SUNXI_DAC_REG, HEADPHONE_GAIN,
+-			0x7, 0, headphone_gain_tlv),
++	SOC_SINGLE_EXT_TLV("Headphone Volume", SUNXI_DAC_REG, HEADPHONE_GAIN,
++			0x7, 0, sunxi_codec_get_hp_vol, sunxi_codec_put_hp_vol,
++			headphone_gain_tlv),
+ };
+ 
+ /* lineout controls */
+@@ -963,10 +1292,13 @@ static void sunxi_codec_init(struct snd_soc_codec *codec)
+ 			0x1F << LINEOUT_VOL,
+ 			sunxi_codec->lineout_vol << LINEOUT_VOL);
+ 
+-	/* Headphone Gain defeult setting */
+-	snd_soc_update_bits(codec, SUNXI_DAC_REG,
+-			0x7 << HEADPHONE_GAIN,
+-			sunxi_codec->headphonegain << HEADPHONE_GAIN);
++	/* Headphone Gain defeult setting; ChaOS: kept as the mixer's value, and
++	 * set with the speaker's trim. At a resume, the mixer's last value. */
++	if (!sunxi_codec->hp_set) {
++		sunxi_codec->hp_user = sunxi_codec->headphonegain & 0x7;
++		sunxi_codec->hp_set = true;
++	}
++	sunxi_codec_trim_apply(codec);
+ 
+ 	/* ADCL MIC1 gain defeult setting */
+ 	snd_soc_update_bits(codec, SUNXI_ADCL_REG,
+@@ -1220,12 +1552,14 @@ static int sunxi_codec_digital_mute(struct snd_soc_dai *dai, int mute)
+ 	struct snd_soc_codec *codec = dai->codec;
+ 	struct sunxi_codec_info *sunxi_codec = snd_soc_codec_get_drvdata(codec);
+ 
+-	if (mute) {
++	mutex_lock(&sunxi_codec->trim_lock);
++	sunxi_codec->dac_up = !mute;
++	if (mute)
+ 		snd_soc_write(codec, SUNXI_DAC_VOL_CTRL, 0);
+-	} else {
+-		snd_soc_write(codec, SUNXI_DAC_VOL_CTRL,
+-				sunxi_codec->dac_digital_vol);
+-	}
++	mutex_unlock(&sunxi_codec->trim_lock);
++	/* ChaOS: up, with the speaker's trim */
++	if (!mute)
++		sunxi_codec_trim_apply(codec);
+ 
+ 	return 0;
+ }
+@@ -1261,20 +1595,22 @@ static int sunxi_codec_trigger(struct snd_pcm_substream *substream,
+ 	case SNDRV_PCM_TRIGGER_START:
+ 	case SNDRV_PCM_TRIGGER_RESUME:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
+-		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
++		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+ 			regmap_update_bits(sunxi_codec->regmap, SUNXI_DAC_FIFOC,
+ 				(1 << DAC_DRQ_EN), (1 << DAC_DRQ_EN));
+-		else
++			gate_stream(substream);	/* ChaOS: the amp gate */
++		} else
+ 			regmap_update_bits(sunxi_codec->regmap, SUNXI_ADC_FIFOC,
+ 				(1 << ADC_DRQ_EN), (1 << ADC_DRQ_EN));
+ 		break;
+ 	case SNDRV_PCM_TRIGGER_STOP:
+ 	case SNDRV_PCM_TRIGGER_SUSPEND:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
+-		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
++		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
++			gate_stream(NULL);	/* ChaOS: the amp off at once */
+ 			regmap_update_bits(sunxi_codec->regmap, SUNXI_DAC_FIFOC,
+ 				(1 << DAC_DRQ_EN), (0 << DAC_DRQ_EN));
+-		else
++		} else
+ 			regmap_update_bits(sunxi_codec->regmap, SUNXI_ADC_FIFOC,
+ 				(1 << ADC_DRQ_EN), (0 << ADC_DRQ_EN));
+ 		break;
+@@ -1634,6 +1970,13 @@ static int sunxi_internal_codec_probe(struct platform_device *pdev)
+ 	dev_set_drvdata(&pdev->dev, sunxi_codec);
+ 	sunxi_codec->dev = &pdev->dev;
+ 	spin_lock_init(&sunxi_codec->spk_config.lock);
++	/* ChaOS: the amp gate holds the amp off until sound plays, and the
++	 * speaker's trim */
++	sunxi_codec->spk_config.quiet = amp_gate;
++	mutex_init(&sunxi_codec->trim_lock);
++	spin_lock_init(&gate.lock);
++	setup_timer(&gate.timer, gate_tick, 0);
++	gate.spk = &sunxi_codec->spk_config;
+ 
+ 	/* PA/SPK enable property */
+ 	ret = of_property_read_u32(np, "pa_level", &temp_val);
+diff --git a/sound/soc/sunxi/sun50iw10-codec.h b/sound/soc/sunxi/sun50iw10-codec.h
+index 38cfc7f52..13f3262c6 100644
+--- a/sound/soc/sunxi/sun50iw10-codec.h
++++ b/sound/soc/sunxi/sun50iw10-codec.h
+@@ -18,6 +18,7 @@
+ 
+ #include <linux/gpio.h>
+ #include <linux/spinlock.h>
++#include <linux/mutex.h>
+ 
+ #define SUNXI_CODEC_CPUDAI_RX_CHANNELS_MAX 2
+ #define SUNXI_CODEC_CPUDAI_TX_CHANNELS_MAX 2
+@@ -398,6 +399,9 @@ struct codec_spk_config {
+ 	 * once */
+ 	bool spk_on;
+ 	bool hp_in;
++	/* ChaOS: the amp gate holds the amplifier off: no real sound is
++	 * playing or queued to play (sun50iw10-codec.c, "The amp gate") */
++	bool quiet;
+ 	spinlock_t lock;
+ };
+ 
+@@ -408,8 +412,8 @@ struct codec_spk_config {
+  * writer of the amplifier's pin while sound plays: the path's event and the
+  * card's jack code both come here.
+  */
+-static inline void sunxi_codec_spk_set(struct codec_spk_config *spk_cfg,
+-				       int spk_on, int hp_in)
++static inline void sunxi_codec_spk_put(struct codec_spk_config *spk_cfg,
++				       int spk_on, int hp_in, int quiet)
+ {
+ 	unsigned long flags;
+ 
+@@ -418,13 +422,25 @@ static inline void sunxi_codec_spk_set(struct codec_spk_config *spk_cfg,
+ 		spk_cfg->spk_on = spk_on;
+ 	if (hp_in >= 0)
+ 		spk_cfg->hp_in = hp_in;
++	if (quiet >= 0)
++		spk_cfg->quiet = quiet;
+ 	if (spk_cfg->used)
+ 		gpio_set_value(spk_cfg->spk_gpio,
+-			       spk_cfg->spk_on && !spk_cfg->hp_in ?
++			       spk_cfg->spk_on && !spk_cfg->hp_in &&
++			       !spk_cfg->quiet ?
+ 			       spk_cfg->pa_level : !spk_cfg->pa_level);
+ 	spin_unlock_irqrestore(&spk_cfg->lock, flags);
+ }
+ 
++static inline void sunxi_codec_spk_set(struct codec_spk_config *spk_cfg,
++				       int spk_on, int hp_in)
++{
++	sunxi_codec_spk_put(spk_cfg, spk_on, hp_in, -1);
++}
++
++/* ChaOS: the speaker's gain trim, again after headphones come or go */
++void sunxi_codec_trim_apply(struct snd_soc_codec *codec);
++
+ struct sample_rate {
+ 	unsigned int samplerate;
+ 	unsigned int rate_bit;
+@@ -468,6 +484,12 @@ struct sunxi_codec_info {
+ 	u32 headphonegain;
+ 
+ 	struct codec_spk_config spk_config;
++	/* ChaOS: the headphone stage as the mixer last set it, and whether
++	 * the DAC's digital volume is up (not muted), for the speaker's trim */
++	u32 hp_user;
++	bool hp_set;
++	bool dac_up;
++	struct mutex trim_lock;
+ 	struct codec_hw_config hw_config;
+ };
+ 
+diff --git a/sound/soc/sunxi/sun50iw10-sndcodec.c b/sound/soc/sunxi/sun50iw10-sndcodec.c
+index b4d93382b..fe2cf8be2 100644
+--- a/sound/soc/sunxi/sun50iw10-sndcodec.c
++++ b/sound/soc/sunxi/sun50iw10-sndcodec.c
+@@ -149,8 +149,10 @@ static void sunxi_check_hs_plug(struct work_struct *work)
+ 				(0x1 << HPPA_EN),
+ 				(0x1 << HPPA_EN));
+ 
+-		if (spk_cfg->used)
+-			gpio_set_value(spk_cfg->spk_gpio, spk_cfg->pa_level);
++		/* ChaOS: the speaker's amp as its path, the plug and the amp
++		 * gate say, not on by itself (with nothing playing, it only
++		 * amplified the board's noise) */
++		sunxi_codec_spk_set(spk_cfg, -1, 0);
+ 	} else {
+ 		/*
+ 		 * Enable HPPA_EN
+@@ -253,6 +255,9 @@ out:
+ 	 * at unplug if its path is still powered */
+ 	sunxi_codec_spk_set(&codec_info->spk_config, -1,
+ 			    priv->detect_state == PLUG_IN);
++	/* ChaOS: and the speaker's gain trim with it, on for the speaker,
++	 * off for headphones */
++	sunxi_codec_trim_apply(priv->codec);
+ 	mutex_unlock(&priv->jack_mlock);
+ }
+ 
+-- 
+2.43.0
+

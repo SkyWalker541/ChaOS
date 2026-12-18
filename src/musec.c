@@ -86,6 +86,13 @@ void musec_init(const char *muse_bin, const char *root)
 	snprintf(g_root, sizeof g_root, "%s", root);
 }
 
+/* ChaOS: a sound device's name as a log line shows it: a headset's PCM name
+ * holds its address (bt_ and its six bytes), which no log may (CLAUDE.md) */
+static const char *log_dev(const char *d)
+{
+	return d && !strncmp(d, "bt_", 3) ? "a Bluetooth headset" : d;
+}
+
 /* `why` is logged when a live connection ends: it is when "Muse vanished"
  * happened, which on 2026-09-25 could only be inferred afterwards - #42. */
 static void drop(const char *why, int err)
@@ -94,7 +101,7 @@ static void drop(const char *why, int err)
 		fprintf(stderr, "muse: connection lost: %s%s%s (state %s, sink %s)\n", why,
 		        err ? ", " : "", err ? strerror(err) : "",
 		        g_now.state == MU_PLAYING ? "playing" : g_now.state == MU_PAUSED ? "paused" : "stopped",
-		        g_sink_said[0] ? g_sink_said : "?");
+		        g_sink_said[0] ? log_dev(g_sink_said) : "?");
 		close(g_fd);
 	}
 	g_fd = -1;
@@ -581,7 +588,7 @@ void musec_sink(const char *device)
 	g_sink_ms = plat_now_ms();
 	g_sink_waiting = true;
 	sendf("SINK\tdevice=%s", dev);
-	fprintf(stderr, "muse: sink -> %s\n", dev);
+	fprintf(stderr, "muse: sink -> %s\n", log_dev(dev));
 }
 
 void musec_channels(const char *mode)

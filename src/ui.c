@@ -42,31 +42,33 @@ static const float font_mul[UI_F_COUNT] = {
 };
 
 static TTF_Font *fonts[UI_F_COUNT];
-/* ChaOS Pixel Burst: its own two pixel fonts (res/fonts: Pixelify Sans for
+/* ChaOS Pixel Burst: its own two pixel fonts (res/fonts: Galmuri11 for
  * reading, Tiny5 SC for titles, both OFL), beside the menu font on the card,
- * opened the first time the theme is on and kept. Pixelify runs about 6%
- * wider than the menu font, so a step smaller; Tiny5 SC about as wide, so
- * smaller still: the same widths, so no menu outgrows the screen. */
+ * opened the first time the theme is on and kept. Galmuri11 since 2.8.16-test
+ * (the maintainer, 2026-12-16): Pixelify Sans, before it, drew 5 as S, 2 as
+ * Z, B and 6 as G and the euro as B, and nothing of Japanese, Chinese or
+ * Korean. Galmuri11 has every European accent, Vietnamese, Greek, Cyrillic,
+ * kana, 6,477 CJK characters and all of Hangul. */
 static TTF_Font *px_fonts[UI_F_COUNT];
-/* The body face's stand-in: Pixelify Sans has every European accent and
- * Cyrillic but not Vietnamese or a few rare letters, and Tiny5 has all of
- * them. A string the body face cannot draw whole is drawn in Tiny5 instead,
+/* The body face's stand-in: Galmuri11 lacks a few rare letters (Armenian
+ * among them) that Tiny5 has. A string the body face cannot draw whole is drawn in Tiny5 instead,
  * so it stays in the theme's look rather than showing boxes. Opened the
  * first time one is needed, at the nearest size on Tiny5's eighth-em grid. */
 static TTF_Font *px_fb[UI_F_COUNT];
 static const int px_fb_pt[UI_F_COUNT] = {
 	[UI_F_TITLE] = 40, [UI_F_MENU] = 40, [UI_F_LABEL] = 40,
-	[UI_F_META] = 32, [UI_F_CARD] = 48,
+	[UI_F_META] = 30, [UI_F_CARD] = 48,
 };
 static bool px_on, px_tried;
-/* Sizes on each font's own pixel grid, so every pixel of a letter lands on
- * whole screen pixels and stays sharp: Tiny5's pixel is an eighth of its
- * size (5 screen pixels at 40), Pixelify Sans's about a ninth of a size of 11
- * (4 at 44, 3 at 33). Close to the menu font's sizes, the widths a little
- * under them, so nothing that fits today stops fitting. */
+/* Sizes near each font's own pixel grid, so a letter's pixels land close to
+ * whole screen pixels: Tiny5's pixel is an eighth of its size (5 screen
+ * pixels at 40). Galmuri11's is a twelfth (3 at 36, 4 at 48), but at 48/36
+ * seven menu values were cut and at 44 a menu showed four rows where it
+ * showed five; at 40/30 nothing is cut (TORTOS_FITSPY on every screen
+ * shots.list takes) and the rows are as many as before. */
 static const int px_pt[UI_F_COUNT] = {
-	[UI_F_TITLE] = 40, [UI_F_MENU] = 44, [UI_F_LABEL] = 40,
-	[UI_F_META] = 33, [UI_F_CARD] = 48,
+	[UI_F_TITLE] = 40, [UI_F_MENU] = 40, [UI_F_LABEL] = 40,
+	[UI_F_META] = 28, [UI_F_CARD] = 48,
 };
 static TTF_Font *f_mark;
 static TTF_Font *f_over;   /* a book's author over its title on a card */
@@ -211,14 +213,12 @@ bool ui_pixel(void) { return px_on; }
 /* The font to draw `s` in: `f`, unless `f` is one of the theme's faces and is
  * missing a letter of `s`, when it is Tiny5 at the same role. Width and
  * drawing both ask, so a string is measured in the face it is drawn in. */
-TTF_Font *ui_font_for(TTF_Font *f, const char *s)
+/* ChaOS: the letters of `s` that `f` doesn't have */
+static int px_missing(TTF_Font *f, const char *s)
 {
 	const unsigned char *p = (const unsigned char *)s;
-	int i;
+	int miss = 0;
 
-	if (!px_on || !f || !s) return f;
-	for (i = 0; i < UI_F_COUNT; i++) if (px_fonts[i] == f) break;
-	if (i == UI_F_COUNT) return f;
 	while (*p) {
 		Uint32 cp;
 		int n;
@@ -230,12 +230,30 @@ TTF_Font *ui_font_for(TTF_Font *f, const char *s)
 		else { p++; continue; }
 		p++;
 		while (n-- && (*p & 0xC0) == 0x80) cp = (cp << 6) | (*p++ & 0x3F);
-		if (!TTF_GlyphIsProvided32(f, cp)) {
-			if (!px_fb[i]) px_fb[i] = TTF_OpenFont(ui_font_path(true), px_fb_pt[i]);
-			return px_fb[i] ? px_fb[i] : f;
-		}
+		if (!TTF_GlyphIsProvided32(f, cp)) miss++;
 	}
-	return f;
+	return miss;
+}
+
+/* A line the face can't draw whole is drawn in the theme's other face when
+ * that one misses fewer of its letters: a heading's Japanese, Chinese or
+ * Korean in Galmuri11 (Tiny5 has none), a body line's rare letter in Tiny5.
+ * Only when fewer: a body line with one letter Galmuri lacks no longer went
+ * wholly to Tiny5 and lost its Japanese (the review, 2026-12-16). */
+TTF_Font *ui_font_for(TTF_Font *f, const char *s)
+{
+	int i, mf, ma;
+	bool head;
+
+	if (!px_on || !f || !s) return f;
+	for (i = 0; i < UI_F_COUNT; i++) if (px_fonts[i] == f) break;
+	if (i == UI_F_COUNT) return f;
+	if (!(mf = px_missing(f, s))) return f;
+	head = i == UI_F_TITLE || i == UI_F_LABEL || i == UI_F_CARD;
+	if (!px_fb[i]) px_fb[i] = TTF_OpenFont(ui_font_path(!head), px_fb_pt[i]);
+	if (!px_fb[i]) return f;
+	ma = px_missing(px_fb[i], s);
+	return ma < mf ? px_fb[i] : f;
 }
 
 TTF_Font *ui_font(ui_font_role role)

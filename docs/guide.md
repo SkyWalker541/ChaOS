@@ -653,8 +653,9 @@ the cursor flies together pixel by pixel, and the one you leave scatters. `ChaOS
 in the middle of the screen with a glow and drop shadow in the system's
 colour. `ChaOS Pixel Burst` (ChaOS) takes the logo's look to the whole of
 ChaOS: the consoles are their names on framed cards, and every menu, list and
-notice is drawn in pixel fonts (Pixelify Sans, and Tiny5 for headings, which
-between them have every accented, Greek and Cyrillic letter) with cut
+notice is drawn in pixel fonts (Galmuri11, and Tiny5 for headings, which
+between them have every accented, Greek and Cyrillic letter, and Japanese,
+Chinese and Korean) with cut
 corners, a cream bar on what you've picked that sheds a few orange and cyan
 pixels, block switches (orange off, cyan on), a block battery and dashed
 lines. It is drawn like Pixel Cards, so it has no Cubic.
