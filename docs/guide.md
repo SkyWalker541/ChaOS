@@ -481,36 +481,71 @@ its own at the end of the shelf, Lore's before Muse's. A card is there when the
 card has music, or books, and its Show switch (Appearance > Shelves) is on.
 Muse's card opens Muse the same as SELECT does, and Lore's opens Lore the same
 as START does: Now Playing when something of its kind is playing or paused,
-and otherwise its menus. A on an album's card on the shelves' Muse row opens
-that album's songs. MENU, anywhere in either, is **Settings**.
+and otherwise its menus.
 
 **Muse** is menus, as a music player's were, with the cover of whatever is
 highlighted beside them, and along the top the time, what is playing, and the
-battery: **Now Playing** (while something is loaded), **Cover Flow**, **Artists**
-and their albums, **Albums** in Sort By's order, **Songs**, every song on the
-card, **Genres** and **Composers** (once Muse has read the songs' tags, a few
-seconds the first time and then kept), **Playlists**, **Shuffle Songs**,
-**Sleep Timer** and **Settings**. A opens a list or plays; B goes back a list,
-and out of Muse from the top. An album plays in its tags' disc and track order
-when every song has a number, and by file name otherwise. A song chosen in
-Songs plays on through the whole card, album after album, each with its own
-cover, in the play order Muse is in, and Shuffle Songs shuffles all of it;
-after a power-off it comes back as the whole card, paused on that song. A song
-in Singles shows its own artist, album and picture, from its tags and its file.
-Now Playing shows the cover, where in the queue, the song, its artist and
-album, and the time gone and left.
+battery: **Now Playing** (while something is loaded), **Cover Flow**,
+**Artists** and their albums, **Albums**, **Songs**, every song on the card,
+**Genres** and **Composers** (once Muse has read the songs' tags, a few seconds
+the first time and then kept), **Playlists**, **Shuffle Songs**, **Sleep
+Timer** and **Settings**. A opens a list or plays; B goes back a list, and out
+of Muse from the top. An album plays in its tags' disc and track order when
+every song has a number, and by file name otherwise. A song chosen in Songs
+plays on through the whole card, album after album, each with its own cover,
+in the play order Muse is in, and Shuffle Songs shuffles all of it; after a
+power-off it comes back as the whole card, paused on that song. A song in
+Singles shows its own artist, album and picture, from its tags and its file,
+or the picture Album Art found for it.
 
-**Cover Flow** is the covers in a row, as an iPod showed them: Left and Right
-move, A on an album opens its songs, B goes back to the menus.
+**Cover Flow** is the albums' covers side by side, as on the iPod: Left and
+Right move along them, the other axis jumps by initial, and A opens the
+album's songs (a book in Lore plays from where it was left). B goes back.
 
-**Settings** has Play Order (In Order, Repeat All, Repeat One, Shuffle; Y on
-Now Playing steps it too), the count, Sort By, Lock Screen, Album Art, and
-Rescan Folder for music copied on while the Brick was running. **Album Art**
-looks covers up online, on Wi-Fi: every album with none, or a small one, and
-Singles by each song's own artist and album, showing which one it is on, how
-far it has got, and what it found. In Lore, Reading Size takes Album Art's place.
+**Now Playing**: the cover, where in the queue (or the chapter, in a book),
+the song, its artist and album (a book's title and the part playing), and the
+time gone and left. Y steps the play order (a book's speed), Left/Right seek,
+L1/R1 go to the previous and next track (or chapter) when you let go, and X
+adds the song to a playlist (in a book with its text, X shows the words).
 
-**Sort By** puts the shelf in order by artist, the way the folders are, or by
+**Settings** (MENU opens it too, anywhere in Muse or Lore): **Play Order** (In
+Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
+Screen**, **Slider** where the switch is, **Album Art** and **Rescan Folder**;
+Lore's has **Reading Size** in place of Album Art. A, Left and Right change a
+row. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
+for the albums with none (or a small one), and for Singles by each song's
+artist and album tags, showing what it is looking up, how far it has got and
+what it found; it needs Wi-Fi, and B stops it.
+
+**Playlists.** X on a song (in Songs, an album's tracks, a genre, a composer
+or Now Playing), on an album, an artist, a genre or a composer asks what to
+add: the song, or its album or artist. Then choose a playlist, or **New
+Playlist...** and name it on the keyboard (START when done). A song already in
+a playlist isn't added twice, and adding an artist or a genre adds the songs
+it has now. Playlists are listed under **Playlists** and as covers after the
+albums in Cover Flow; A plays one from the song chosen, and it comes back as
+that playlist after a power-off. X on a song in a playlist offers **Remove
+from Playlist**; X on a playlist offers **Rename** and **Delete**, which asks
+first and leaves the songs on the card. They are M3U files in
+**Music/Playlists**, so other players and a computer can read them, and Muse
+reads ones you copy there too (a song not on the card is passed over). An
+edit keeps the rest of a file as it was.
+
+**Sleep Timer** pauses the music or the book after 15, 30, 45, 60 or 90
+minutes: A on it steps through them and back to Off, and the row counts the
+minutes left. It pauses rather than stops, so A plays on from there, and it
+is off again after a power-off. Run out while a port or a game held the
+music, the music stays paused when it ends.
+
+**Lore** is the same: **Now Playing** while a book is loaded, **Chapters**
+(the chapters of the file playing when it has them, else the book's files,
+when there is more than one), **Covers**, **Books**, **Authors** and their
+books, the Sleep Timer and Settings. A on a book plays it from where it was
+left; A on a chapter goes to its start. A read-along book's page is drawn in
+the same light style, and **Reading Size** makes its words Small, Medium or
+Large.
+
+**Sort By** puts Albums and Cover Flow in order by artist, the way the folders are, or by
 album title, two of the same title going in their artists' order. The jump
 goes by the initial of whichever it is: an artist's, or an album's.
 
