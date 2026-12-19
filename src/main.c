@@ -16848,7 +16848,7 @@ static char (*g_cl_chap)[96];
 static bool g_cl_books;
 
 typedef struct {
-	const char *label;
+	const char *label;   /* NULL for a song: cl_title(id), looked up as drawn */
 	int  id;          /* the root's cl_root; else an artist, album or track */
 	int  album;       /* whose cover the panel shows, -1 for none */
 	bool more;        /* opens a list (the mark at its end) */
@@ -17063,7 +17063,6 @@ static struct {
 	int n;
 	int *seq, *alb;        /* the order; each one's album */
 	int *at;               /* album -> where its songs start in seq, -1 a book */
-	const char **title;    /* per track */
 } g_clo;
 
 static void cl_order(void)
@@ -17071,7 +17070,7 @@ static void cl_order(void)
 	int al, i, k = 0;
 
 	if (g_clo.built && g_clo.gen == g_muse_gen && g_clo.done == g_ti_done) return;
-	free(g_clo.seq); free(g_clo.alb); free(g_clo.at); free(g_clo.title);
+	free(g_clo.seq); free(g_clo.alb); free(g_clo.at);
 	memset(&g_clo, 0, sizeof g_clo);
 	g_clo.gen = g_muse_gen;
 	g_clo.done = g_ti_done;
@@ -17079,15 +17078,12 @@ static void cl_order(void)
 	g_clo.seq = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_clo.seq);
 	g_clo.alb = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_clo.alb);
 	g_clo.at = malloc((size_t)(g_muse.nalbums + 1) * sizeof *g_clo.at);
-	g_clo.title = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_clo.title);
-	if (!g_clo.seq || !g_clo.alb || !g_clo.at || !g_clo.title) {
-		free(g_clo.seq); free(g_clo.alb); free(g_clo.at); free(g_clo.title);
+	if (!g_clo.seq || !g_clo.alb || !g_clo.at) {
+		free(g_clo.seq); free(g_clo.alb); free(g_clo.at);
 		g_clo.seq = g_clo.alb = g_clo.at = NULL;
-		g_clo.title = NULL;
 		g_clo.built = false;           /* tried again next time */
 		return;
 	}
-	for (i = 0; i < g_muse.ntracks; i++) g_clo.title[i] = ti_title(i);
 	for (al = 0; al < g_muse.nalbums; al++) {
 		const ml_album *b = &g_muse.albums[al];
 
@@ -17101,10 +17097,11 @@ static void cl_order(void)
 	g_clo.n = k;
 }
 
-/* the title cl_order kept for a track (its file's name until it is built) */
+/* A track's title, looked up as it is drawn: not kept, as a tag pass
+ * replaces an entry's strings while it reads (a lookup, no sort) */
 static const char *cl_title(int t)
 {
-	return g_clo.title && t >= 0 && t < g_muse.ntracks ? g_clo.title[t] : g_muse.tracks[t].name;
+	return ti_title(t);
 }
 
 /* the track at place `k` of Classic's order */
@@ -17206,7 +17203,8 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 	case CL_SONGS:
 		/* cl_songs' order, which a song's place in it is played by */
 		cl_order();
-		for (i = 0; i < g_clo.n; i++) CL_ADD(cl_title(g_clo.seq[i]), g_clo.seq[i], g_clo.alb[i], false);
+		/* a song's label NULL: its title looked up only when it is drawn */
+		for (i = 0; i < g_clo.n; i++) CL_ADD(NULL, g_clo.seq[i], g_clo.alb[i], false);
 		break;
 	case CL_TRACKS:
 		cl_order();
@@ -17214,7 +17212,7 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 		for (i = 0; i < g_muse.albums[p->arg].n; i++) {
 			int t = g_clo.seq[g_clo.at[p->arg] + i];
 
-			CL_ADD(cl_title(t), t, p->arg, false);
+			CL_ADD(NULL, t, p->arg, false);
 		}
 		break;
 	case CL_BOOKS:
@@ -17273,7 +17271,7 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 		int nt = cl_tag_songs(g, want, &ts);
 
 		for (i = 0; i < nt; i++)
-			CL_ADD(cl_title(g_clo.seq[ts[i]]), g_clo.seq[ts[i]], g_clo.alb[ts[i]], false);
+			CL_ADD(NULL, g_clo.seq[ts[i]], g_clo.alb[ts[i]], false);
 		break;
 	}
 	}
@@ -17454,11 +17452,12 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 			SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, CL_LIST_W, CL_ROW_H });
 		}
 		if (hi) {
-			ui_text_marquee(r, f, rows[i].label, 24, ty, room, mq_phase(MQ_MENU, p->lv, i), ink);
+			ui_text_marquee(r, f, rows[i].label ? rows[i].label : cl_title(rows[i].id), 24, ty, room,
+			                mq_phase(MQ_MENU, p->lv, i), ink);
 		} else {
 			char fit[256];
 
-			ui_fit_text(f, rows[i].label, fit, sizeof fit, room);
+			ui_fit_text(f, rows[i].label ? rows[i].label : cl_title(rows[i].id), fit, sizeof fit, room);
 			ui_text(r, f, fit, 24, ty, -1, ink);
 		}
 		if (rows[i].more)
