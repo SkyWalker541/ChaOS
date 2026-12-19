@@ -915,6 +915,22 @@ void art_norm_loose(const char *in, char *out, size_t outn)
 		flat[o++] = isalnum(c) ? (char)tolower(c) : ' ';
 	}
 	flat[o] = '\0';
+	/* ChaOS: German's umlauts as a card writes them without the dots,
+	 * "ae", "oe", "ue", read as the vowel alone, as the accent folding
+	 * above reads "ä": Einhaender (USA).chd is Einhänder, which a catalog
+	 * may spell either way or Einhander (reported 2026-12-19). Both sides go
+	 * through this, so a name that only looks like one still matches itself. */
+	{
+		size_t r, k = 0;
+
+		for (r = 0; flat[r]; r++) {
+			flat[k++] = flat[r];
+			if (r > 0 && isalpha((unsigned char)flat[r - 1]) && flat[r + 1] == 'e' &&
+			    (flat[r] == 'a' || flat[r] == 'o' || flat[r] == 'u'))
+				r++;
+		}
+		flat[k] = '\0';
+	}
 
 	/* "and" anywhere, "the" first or last. */
 	for (tok = strtok_r(flat, " ", &save); tok && nv < 64; tok = strtok_r(NULL, " ", &save))
