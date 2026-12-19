@@ -521,7 +521,10 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    and a press while locked doesn't count against Auto Off), and the
    **Sleep Timer** pauses, then powers off three seconds later with the
    place kept, whatever Auto Off says; a button in those seconds keeps it
-   on (his choice of two). His answer on a setting to keep a paused Muse
+   on (his choice of two; src/sleepoff.c, check-sleepoff; the third review
+   found it called itself off in the pass that armed it, fixed: not armed
+   during a game, called off when one starts; locked, only the volume keys
+   and F1, F2 count as someone there). His answer on a setting to keep a paused Muse
    on: not needed (playing already holds Auto Off).
 4. **Waiting, not started:** everything under "Proposed".
 

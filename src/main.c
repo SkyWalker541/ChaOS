@@ -52,6 +52,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "menu.h"
 #include "musec.h"
 #include "shoulder.h"
+#include "sleepoff.h"
 #include "tagindex.h"
 #include "playlist.h"
 #include "museart.h"
@@ -1713,12 +1714,10 @@ static const int SLEEP_MIN[] = { 0, 15, 30, 45, 60, 90 };
 #define SLEEP_N ((int)(sizeof SLEEP_MIN / sizeof SLEEP_MIN[0]))
 static Uint32 g_sleep_at;               /* 0: off */
 static int g_sleep_pick;
-/* ChaOS: when the timer's pause turns the Brick off, 0 for none: it pauses,
- * then powers off as Auto Off does, its place kept, whatever Auto Off is
- * set to, as an iPod went to sleep (the maintainer, 2026-12-19). A button,
- * or the music playing again, keeps it on. idle_due does it. */
-#define SLEEP_OFF_MS 3000
-static Uint32 g_sleep_off;
+/* ChaOS: the timer's power off after its pause (src/sleepoff.h), which
+ * idle_due does; never armed during a game, and called off when one starts */
+static sleepoff g_sleep_off;
+static bool g_game_tick;                /* muse_poll from on_game_tick */
 static bool g_muse_locked_now;          /* in muse_locked: power is the pocket's */
 
 static int sleep_left_min(void)
@@ -1751,9 +1750,12 @@ static void sleep_check(void)
 	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return;
 	if (musec_playing()) {
 		musec_toggle();
-		g_sleep_off = plat_now_ms() + SLEEP_OFF_MS;
-		if (!g_sleep_off) g_sleep_off = 1;
-		fprintf(stderr, "muse: sleep timer paused it; powering off in %d s\n", SLEEP_OFF_MS / 1000);
+		if (g_game_tick) {
+			fprintf(stderr, "muse: sleep timer paused it, in a game: left on\n");
+		} else {
+			sleepoff_arm(&g_sleep_off, plat_now_ms());
+			fprintf(stderr, "muse: sleep timer paused it; powering off in %d s\n", SLEEPOFF_MS / 1000);
+		}
 	} else if (musec_heard()) {
 		return;                       /* a resume on its way: next poll */
 	}
@@ -3576,7 +3578,9 @@ static void on_game_tick(void)
 	 * here at ten a second, which is how pausing the music or the album
 	 * ending brings the game's sound back within a tenth of a second. Only a
 	 * change is sent. */
+	g_game_tick = true;
 	muse_poll();
+	g_game_tick = false;
 	plat_resident_quiet(musec_playing());
 	/* The low-battery disc over the game, which Diatom draws as this process
 	 * can draw nothing while a game runs, blinking when critical. Sent only
@@ -4458,27 +4462,26 @@ static bool idle_due(app *a)
 	if (battery_empty()) return true;
 	a->idle.seconds = a->auto_off;
 	for (b = 0; b < IN_COUNT; b++) {
-		/* locked, power is a pocket's, not someone there (the separate
-		 * review: presses in a pocket kept putting Auto Off off) */
-		if (b == IN_POWER && g_muse_locked_now) continue;
+		/* locked, only what a hand means counts as someone there: the
+		 * volume keys and F1, F2 (the unlock); a pocket's presses on the
+		 * rest, power's included, kept putting Auto Off and the Sleep
+		 * Timer's power off off (the separate reviews) */
+		if (g_muse_locked_now && b != IN_VOLUP && b != IN_VOLDN && b != IN_F1 && b != IN_F2) continue;
 		if (a->in.pressed[b] || a->in.down[b]) break;
 	}
-	/* ChaOS: the Sleep Timer's power off, a few seconds after its pause,
-	 * unless a button or the music says someone is still listening */
-	if (g_sleep_off) {
-		if (b < IN_COUNT || musec_playing()) {
-			g_sleep_off = 0;
-			fprintf(stderr, "muse: sleep timer's power off called off\n");
-		} else if ((int)(plat_now_ms() - g_sleep_off) > 5000) {
-			/* long past: a game or a port ran meanwhile, and nothing
-			 * asked; someone was there, so it stays on */
-			g_sleep_off = 0;
-			fprintf(stderr, "muse: sleep timer's power off called off (a game or port meanwhile)\n");
-		} else if ((int)(plat_now_ms() - g_sleep_off) >= 0) {
-			g_sleep_off = 0;
-			fprintf(stderr, "muse: sleep timer: powering off\n");
-			return true;
-		}
+	/* ChaOS: the Sleep Timer's power off, a few seconds after its pause */
+	switch (sleepoff_step(&g_sleep_off, plat_now_ms(), b < IN_COUNT, musec_playing(), musec_heard())) {
+	case SO_POWER_OFF:
+		fprintf(stderr, "muse: sleep timer: powering off\n");
+		return true;
+	case SO_CALLED_OFF:
+		fprintf(stderr, "muse: sleep timer's power off called off: a button, or playing again\n");
+		break;
+	case SO_LATE:
+		fprintf(stderr, "muse: sleep timer's power off long past due: left on\n");
+		break;
+	default:
+		break;
 	}
 
 	/* Music playing HOLDS the clock the way the charger does, rather than
@@ -15116,9 +15119,9 @@ static const char *hint_locked(const char *hint, char *buf, size_t n)
  * turned the Brick off; it had stayed power by Eric's call, 2026-09-30):
  * a press is passed over, and held three seconds, as in a port, it turns
  * the Brick off cleanly. Auto Off still turns it off once the music has
- * stayed stopped past it, and a press after unlocking is power as ever. Nothing lights the
- * screen short of unlocking: anything that did would light
- * it in the pocket. Measured before building: a book playing drew about 470
+ * stayed stopped past it, and a press after unlocking is power as ever.
+ * Nothing lights the screen short of unlocking: anything that did would
+ * light it in the pocket. Measured before building: a book playing drew about 470
  * mA with the backlight on and 300 with it off. */
 
 /* A chord is armed once both keys have been let go, so the hold that unlocks
@@ -15181,6 +15184,8 @@ static bool muse_keys(app *a)
  * nobody. */
 static void muse_locked(app *a)
 {
+	bool off = false;
+
 	fprintf(stderr, "muse: locked\n");
 	g_muse_locked_now = true;
 	plat_backlight(false);
@@ -15190,9 +15195,8 @@ static void muse_locked(app *a)
 		muse_screen_poll();
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
-		/* Auto Off once the music has stopped long enough; the light
-		 * first, so the power-off animation is seen. A power press is
-		 * passed over: locked, it is a pocket's */
+		/* A power press is passed over: locked, it is a pocket's. Off by
+		 * Auto Off, the Sleep Timer or power held, below */
 		if (a->in.pressed[IN_POWER]) fprintf(stderr, "muse: power pressed while locked, passed over\n");
 		/* held three seconds, as in a port: off, cleanly, the place kept,
 		 * for someone who doesn't know F1+F2 (the separate review: else
@@ -15200,16 +15204,10 @@ static void muse_locked(app *a)
 		if (a->in.down[IN_POWER] && a->in.down_since[IN_POWER] &&
 		    plat_now_ms() - a->in.down_since[IN_POWER] >= LOCK_POWER_HOLD_MS) {
 			fprintf(stderr, "muse: power held while locked: off\n");
-			g_muse_locked_now = false;
-			plat_backlight(true);
-			muse_power(a);
+			off = true;
 			break;
 		}
-		if (idle_due(a)) {
-			plat_backlight(true);
-			muse_power(a);
-			break;
-		}
+		if (idle_due(a)) { off = true; break; }
 		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
 		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
 		if (lock_chord(&a->in)) break;
@@ -15217,7 +15215,9 @@ static void muse_locked(app *a)
 	}
 	g_muse_locked_now = false;
 	plat_backlight(true);
-	fprintf(stderr, "muse: unlocked\n");
+	/* the light first, so the power-off animation is seen */
+	if (off) muse_power(a);
+	else fprintf(stderr, "muse: unlocked\n");
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -20764,6 +20764,7 @@ static void launch_game(app *a);
  * design: music plays on through a game. */
 static void launch(app *a)
 {
+	sleepoff_cancel(&g_sleep_off);   /* a game or port: someone is there */
 	upd_hold(true);
 	art_shrink_hold(true);
 	launch_game(a);
