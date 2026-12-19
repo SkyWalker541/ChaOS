@@ -513,6 +513,17 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   To hear first, before any change: a test image with it off, the coins on
   the speaker and on headphones, Muse at full volume on the speaker (no
   limiter left: listen for clipping, and on the Pro with 0060's trim).
+  With the squelch work (2026-12-18, from the source): the Pro's amp gate
+  reads the samples queued in memory, ahead of the DRC, so when the amp
+  switches is unchanged; Diatom's and the ports' letting go of the codec
+  only open and close streams, and with the tree's fix the DRC never comes
+  on at all (the player's boot-time write would be undone at each new
+  stream, the path powering up again). The trim's "never past full scale"
+  holds without it. The one unknown: the DRC's noise detector and expander
+  push very quiet signal down, and its gain limits may lift quiet passages,
+  so the noise left under an audiobook's speech (image 1 on the Pro) may
+  change either way: listen to that on the speaker and headphones, with it
+  on and off, and the Pro's silence between sounds (the squelch still gone).
   Which release: the maintainer's.
 - **Muse: found in the iPod audit (2026-12-18, read from the source, not
   seen on a Brick; which release is the maintainer's to say):**
