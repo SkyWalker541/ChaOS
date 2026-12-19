@@ -14715,6 +14715,9 @@ static void cover_recheck(int al)
  * the one playing. */
 enum { TRK_UNKNOWN, TRK_ASKED, TRK_FILE, TRK_NONE };
 static struct { char track[LIB_PATH]; char base[LIB_PATH * 2]; int st; unsigned asked_ms; } g_trk;
+/* ChaOS: the Singles picture being taken out ahead (cl_extract_step) */
+static unsigned g_ex_landed;
+static struct { char base[LIB_PATH * 2]; unsigned asked; int at; unsigned gen; bool done; } g_ex;
 
 static bool track_cover_file(const char *track, char *out, size_t n)
 {
@@ -14751,6 +14754,8 @@ static bool cover_answers(void)
 	while (musec_cover_take(base, sizeof base, file, sizeof file)) {
 		landed = true;
 		fl = strlen(file);
+		/* ChaOS: one taken out ahead (cl_extract_step): the next */
+		if (g_ex.base[0] && !strcmp(base, g_ex.base)) { g_ex.base[0] = '\0'; g_ex_landed++; }
 		/* ChaOS: the Singles song's own, asked by track_cover_file */
 		if (g_trk.st == TRK_ASKED && !strcmp(base, g_trk.base)) {
 			g_trk.st = fl > 0 ? TRK_FILE : TRK_NONE;
@@ -17234,52 +17239,175 @@ static SDL_Texture *cl_cover(app *a, sysview *v, int album, int *w, int *h)
 	return game_get_tex(a, k, w, h, NULL);
 }
 
-/* ChaOS: a Singles song's own picture in the panel, as Now Playing shows it
- * (np_cover_track): Singles' songs have nothing to do with one another, so
- * the album's card says nothing about the one highlighted. One texture, the
- * highlighted song's; asked and decoded only once the highlight has rested
- * on it a moment, so scrolling down Songs is not a decode a row. Until then,
- * and for a song with none, Singles' own. */
-#define CL_SONG_REST_MS 300
-/* kept by the song's path, not its number: a rescan renumbers the songs */
-static struct { SDL_Texture *tex; char track[LIB_PATH]; int w, h; unsigned since; bool none; } g_cls;
+/* ChaOS: A SINGLES SONG'S OWN PICTURE IN THE PANEL, as Now Playing shows it
+ * (np_cover_track), at once wherever the highlight lands (the maintainer,
+ * 2026-12-19: covers came slowly). The last CL_SC of them kept as textures,
+ * by the song's path (a rescan renumbers the songs); the neighbours of the
+ * highlight decoded ahead, one a pass while nothing is pressed
+ * (cl_song_prefetch); and each song's picture taken out of its file ahead,
+ * by Muse, a song at a time while Classic is open and never in a game
+ * (cl_extract_step). A song the tag index says has none shows its album's
+ * at once. Until a picture is there, Singles' own. */
+#define CL_SC 8
+static struct { SDL_Texture *tex; char track[LIB_PATH]; int w, h; unsigned used; bool none; } g_sc[CL_SC];
+static unsigned g_sc_clock;
+static struct { char track[LIB_PATH]; } g_cls;   /* the one highlighted, for cl_draw */
 
 static void cl_song_forget(void)
 {
-	if (g_cls.tex) SDL_DestroyTexture(g_cls.tex);
-	g_cls.tex = NULL;
+	int i;
+
+	for (i = 0; i < CL_SC; i++) {
+		if (g_sc[i].tex) SDL_DestroyTexture(g_sc[i].tex);
+		memset(&g_sc[i], 0, sizeof g_sc[i]);
+	}
 	g_cls.track[0] = '\0';
+}
+
+/* the song's picture's file, if Muse has written it: no asking */
+static bool song_pic_file(const char *track, char *out, size_t n)
+{
+	const char *f = strrchr(track, '/');
+	char base[LIB_PATH * 2];
+
+	snprintf(base, sizeof base, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f ? f + 1 : track);
+	snprintf(out, n, "%s.jpg", base);
+	if (file_nonempty(out)) return true;
+	snprintf(out, n, "%s.png", base);
+	return file_nonempty(out);
+}
+
+/* whether the tag index says the file has a picture of its own; true when
+ * it doesn't know */
+static bool song_has_pic(const char *track)
+{
+	const ti_entry *e = ti_loaded() ? ti_find(&g_ti, track) : NULL;
+
+	return !e || e->picture;
+}
+
+static int sc_find(const char *tp)
+{
+	int i;
+
+	for (i = 0; i < CL_SC; i++) if (g_sc[i].track[0] && !strcmp(g_sc[i].track, tp)) return i;
+	return -1;
+}
+
+/* decoded into the cache: its slot, or -1 when there is no file yet */
+static int sc_load(app *a, const char *tp)
+{
+	char path[LIB_PATH * 2 + 8];
+	int i, k = 0;
+
+	if ((i = sc_find(tp)) >= 0) { g_sc[i].used = ++g_sc_clock; return i; }
+	if (!song_has_pic(tp)) {
+		path[0] = '\0';
+	} else if (!song_pic_file(tp, path, sizeof path)) {
+		return -1;
+	}
+	for (i = 0; i < CL_SC; i++) {
+		if (!g_sc[i].track[0]) { k = i; break; }
+		if (g_sc[i].used < g_sc[k].used) k = i;
+	}
+	if (g_sc[k].tex) SDL_DestroyTexture(g_sc[k].tex);
+	memset(&g_sc[k], 0, sizeof g_sc[k]);
+	snprintf(g_sc[k].track, sizeof g_sc[k].track, "%s", tp);
+	g_sc[k].used = ++g_sc_clock;
+	if (!path[0] || !(g_sc[k].tex = load_cover(a->r, path, false))) g_sc[k].none = true;
+	else SDL_QueryTexture(g_sc[k].tex, NULL, NULL, &g_sc[k].w, &g_sc[k].h);
+	return k;
 }
 
 static SDL_Texture *cl_song_cover(app *a, int track, int *w, int *h, unsigned *wait)
 {
 	char path[LIB_PATH * 2 + 8];
 	const char *tp = g_muse.tracks[track].path;
-	unsigned now = plat_now_ms();
+	int k;
 
-	if (strcmp(tp, g_cls.track)) {
-		cl_song_forget();
-		snprintf(g_cls.track, sizeof g_cls.track, "%s", tp);
-		g_cls.since = now;
-		g_cls.none = false;
+	(void)wait;
+	snprintf(g_cls.track, sizeof g_cls.track, "%s", tp);
+	if ((k = sc_load(a, tp)) >= 0) {
+		if (g_sc[k].none) return NULL;
+		*w = g_sc[k].w;
+		*h = g_sc[k].h;
+		return g_sc[k].tex;
 	}
-	if (g_cls.tex) { *w = g_cls.w; *h = g_cls.h; return g_cls.tex; }
-	if (g_cls.none) return NULL;
-	if (now - g_cls.since < CL_SONG_REST_MS) {
-		unsigned left = CL_SONG_REST_MS - (now - g_cls.since);
+	/* not taken out yet: Muse asked, this one first; cover_answers redraws */
+	if (track_cover_file(tp, path, sizeof path) && (k = sc_load(a, tp)) >= 0 && !g_sc[k].none) {
+		*w = g_sc[k].w;
+		*h = g_sc[k].h;
+		return g_sc[k].tex;
+	}
+	return NULL;
+}
 
-		if (left < *wait) *wait = left;
-		return NULL;
+/* The rows either side of the highlight, decoded ahead, one a call: true
+ * when one was (the caller then asks again a pass later) */
+static bool cl_song_prefetch(app *a, const cl_place *p, const cl_row *rows, int n)
+{
+	static const int near[] = { 1, -1, 2, -2, 3 };
+	bool song = p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER ||
+	            p->lv == CL_PLAYLIST;
+	static struct { int lv, arg, sel, n; unsigned gen, ex; } idle;   /* nothing left to do here */
+	size_t i;
+
+	if (!song || n <= 0) return false;
+	/* once nothing was left near this highlight, nothing is asked again
+	 * until it moves or a picture comes out (idle stays idle) */
+	if (idle.lv == (int)p->lv && idle.arg == p->arg && idle.sel == p->sel && idle.n == n &&
+	    idle.gen == g_muse_gen && idle.ex == g_ex_landed)
+		return false;
+	for (i = 0; i < sizeof near / sizeof near[0]; i++) {
+		int k = p->sel + near[i];
+		const char *tp;
+
+		if (k < 0 || k >= n || rows[k].album < 0 || !g_muse.albums[rows[k].album].singles) continue;
+		if (rows[k].id < 0 || rows[k].id >= g_muse.ntracks) continue;
+		tp = g_muse.tracks[rows[k].id].path;
+		if (sc_find(tp) >= 0) continue;
+		{
+			char path[LIB_PATH * 2 + 8];
+
+			if (song_has_pic(tp) && !song_pic_file(tp, path, sizeof path)) continue;   /* not out yet */
+		}
+		sc_load(a, tp);
+		return true;
 	}
-	if (!track_cover_file(tp, path, sizeof path)) {
-		if (g_trk.st == TRK_NONE) g_cls.none = true;
-		return NULL;                       /* asked: cover_answers redraws */
+	idle.lv = (int)p->lv; idle.arg = p->arg; idle.sel = p->sel; idle.n = n;
+	idle.gen = g_muse_gen; idle.ex = g_ex_landed;
+	return false;
+}
+
+/* Singles' songs' pictures taken out of their files ahead, by Muse, a song
+ * at a time: the next once it has answered, or after three seconds */
+
+static void cl_extract_step(void)
+{
+	int tries;
+
+	if (g_ex.gen != g_muse_gen) { memset(&g_ex, 0, sizeof g_ex); g_ex.gen = g_muse_gen; }
+	if (g_ex.done || !ti_loaded()) return;
+	if (g_ex.base[0] && plat_now_ms() - g_ex.asked < 3000) return;
+	g_ex.base[0] = '\0';
+	for (tries = 0; tries < 64 && g_ex.at < g_muse.ntracks; tries++, g_ex.at++) {
+		const char *tp = g_muse.tracks[g_ex.at].path, *f;
+		char path[LIB_PATH * 2 + 8];
+		int al = track_album(g_ex.at);
+
+		if (al < 0 || !g_muse.albums[al].singles) continue;
+		if (!song_has_pic(tp) || song_pic_file(tp, path, sizeof path)) continue;
+		f = strrchr(tp, '/');
+		snprintf(g_ex.base, sizeof g_ex.base, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f ? f + 1 : tp);
+		if (musec_cover_ask(tp, g_ex.base)) g_ex.asked = plat_now_ms();
+		else g_ex.base[0] = '\0';
+		g_ex.at++;
+		return;
 	}
-	if (!(g_cls.tex = load_cover(a->r, path, false))) { g_cls.none = true; return NULL; }
-	SDL_QueryTexture(g_cls.tex, NULL, NULL, &g_cls.w, &g_cls.h);
-	*w = g_cls.w;
-	*h = g_cls.h;
-	return g_cls.tex;
+	if (g_ex.at >= g_muse.ntracks) {
+		g_ex.done = true;
+		fprintf(stderr, "muse: Singles' pictures all taken out\n");
+	}
 }
 
 static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *rows, int n,
@@ -17332,8 +17460,8 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 
 		if (song && hr->album >= 0 && g_muse.albums[hr->album].singles)
 			tex = cl_song_cover(a, hr->id, &w, &h, &wait);
-		else if (g_cls.track[0])
-			cl_song_forget();
+		else
+			g_cls.track[0] = '\0';
 		if (!tex) tex = cl_cover(a, v, hr->album, &w, &h);
 	}
 	if (tex && w > 0 && h > 0) {
@@ -18573,6 +18701,12 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			due = nowms + (wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
 			SDL_Delay(8);
+		} else if (!touched && !books && (cl_song_prefetch(a, p, rows, n), true)) {
+			/* ChaOS: idle: the neighbours' covers decoded ahead, and the
+			 * Singles' pictures taken out ahead (Classic only, never in a
+			 * game), each a step a pass */
+			cl_extract_step();
+			SDL_Delay(16);
 		} else {
 			SDL_Delay(16);
 		}
