@@ -58,6 +58,7 @@ fi
 cp "$ROOT/config/systems.cfg" "$P/"
 cp -R "$ROOT/res/cards/." "$P/cards/"     # the classic/ and fancy/ sets
 cp "$ROOT/res/fonts/menu.ttf" "$P/"       # the UI face, and the in-game menu's
+cp "$ROOT/res/fonts/menu-more.ttf" "$P/"  # ChaOS: its fallback for letters it lacks, Cyrillic (Jost, OFL)
 # ChaOS Pixel Burst's two pixel fonts, beside it (res/fonts/PIXEL-FONTS.md)
 cp "$ROOT/res/fonts/pixel.ttf" "$ROOT/res/fonts/pixel-head.ttf" "$P/"
 cp "$ROOT/res/singles.png" "$P/"          # Muse's cover for Singles, the loose songs
@@ -86,6 +87,7 @@ mkdir -p "$OUT/Licenses"
 cp "$ROOT/THIRD-PARTY-LICENSES.md" "$OUT/Licenses/TortOS.md"
 cp "$ROOT/res/fonts/PIXEL-FONTS.md" "$OUT/Licenses/Pixel-fonts.md"
 cp "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$OUT/Licenses/"
+cp "$ROOT/res/fonts/OFL-jost.txt" "$OUT/Licenses/"
 cp "$DIATOM_ELF" "$P/diatom"
 cp "$VENDOR_DIR/cores/"*.so "$P/cores/"
 

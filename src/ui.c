@@ -55,6 +55,13 @@ static TTF_Font *px_fonts[UI_F_COUNT];
  * so it stays in the theme's look rather than showing boxes. Opened the
  * first time one is needed, at the nearest size on Tiny5's eighth-em grid. */
 static TTF_Font *px_fb[UI_F_COUNT];
+/* ChaOS: the menu face's fallback, Jost (menu-more.ttf beside menu.ttf, OFL):
+ * Josefin Sans has no Cyrillic, and a song named Юрий Симонов drew as a blank
+ * row (the maintainer, 2026-12-19). A line Josefin can't draw whole is drawn
+ * in Jost at the same size, which has the same cap height; its baseline is
+ * set on Josefin's (text_entry.dy). One a role, and one for reading. */
+static TTF_Font *more[UI_F_COUNT], *more_reading;
+static bool more_tried[UI_F_COUNT], more_reading_tried;
 static const int px_fb_pt[UI_F_COUNT] = {
 	[UI_F_TITLE] = 40, [UI_F_MENU] = 40, [UI_F_LABEL] = 40,
 	[UI_F_META] = 30, [UI_F_CARD] = 48,
@@ -84,6 +91,7 @@ struct text_entry {
 	unsigned rgb;
 	SDL_Texture *tex;
 	int w, h;
+	int dy;           /* ChaOS: drawn this much lower, a fallback face's baseline on the asked one's */
 	unsigned used;
 };
 static struct text_entry cache[TEXT_CACHE];
@@ -142,6 +150,8 @@ void ui_reading_pt(int pt)
 	if (pt == reading_pt) return;
 	reading_pt = pt;
 	if (f_reading) { TTF_CloseFont(f_reading); f_reading = NULL; }
+	if (more_reading) { TTF_CloseFont(more_reading); more_reading = NULL; }
+	more_reading_tried = false;
 }
 
 TTF_Font *ui_font_reading(void)
@@ -168,6 +178,8 @@ void ui_quit(void)
 		if (fonts[i]) { TTF_CloseFont(fonts[i]); fonts[i] = NULL; }
 		if (px_fonts[i]) { TTF_CloseFont(px_fonts[i]); px_fonts[i] = NULL; }
 		if (px_fb[i]) { TTF_CloseFont(px_fb[i]); px_fb[i] = NULL; }
+		if (more[i]) { TTF_CloseFont(more[i]); more[i] = NULL; }
+		more_tried[i] = false;
 	}
 	px_tried = px_on = false;
 	if (f_mark) { TTF_CloseFont(f_mark); f_mark = NULL; }
@@ -247,12 +259,46 @@ static int px_missing(TTF_Font *f, const char *s)
  * Korean in Galmuri11 (Tiny5 has none), a body line's rare letter in Tiny5.
  * Only when fewer: a body line with one letter Galmuri lacks no longer went
  * wholly to Tiny5 and lost its Japanese (the review, 2026-12-16). */
+static TTF_Font *more_open(int pt)
+{
+	char path[sizeof font_path_kept + 32], *slash;
+	TTF_Font *m;
+
+	snprintf(path, sizeof path, "%s", font_path_kept);
+	slash = strrchr(path, '/');
+	snprintf(slash ? slash + 1 : path, sizeof path - (size_t)(slash ? slash + 1 - path : 0), "menu-more.ttf");
+	if (!(m = TTF_OpenFont(path, pt))) fprintf(stderr, "font %s @%d: %s\n", path, pt, TTF_GetError());
+	return m;
+}
+
+/* the menu face's fallback for `s` in `f`, or `f`: only when it misses fewer
+ * of `s`'s letters */
+static TTF_Font *more_for(TTF_Font *f, const char *s)
+{
+	TTF_Font **slot = NULL;
+	bool *tried = NULL;
+	int i, pt = 0, mf;
+
+	if (f == f_reading && f) { slot = &more_reading; tried = &more_reading_tried; pt = reading_pt; }
+	for (i = 0; !slot && i < UI_F_COUNT; i++)
+		if (fonts[i] == f) {
+			slot = &more[i];
+			tried = &more_tried[i];
+			pt = (int)(FONT_BASE * font_mul[i] + 0.5f);
+		}
+	if (!slot || !(mf = px_missing(f, s))) return f;
+	if (!*slot && !*tried) { *tried = true; *slot = more_open(pt); }
+	if (!*slot) return f;
+	return px_missing(*slot, s) < mf ? *slot : f;
+}
+
 TTF_Font *ui_font_for(TTF_Font *f, const char *s)
 {
 	int i, mf, ma;
 	bool head;
 
-	if (!px_on || !f || !s) return f;
+	if (!f || !s) return f;
+	if (!px_on) return more_for(f, s);
 	for (i = 0; i < UI_F_COUNT; i++) if (px_fonts[i] == f) break;
 	if (i == UI_F_COUNT) return f;
 	if (!(mf = px_missing(f, s))) return f;
@@ -288,6 +334,8 @@ static struct text_entry *text_get(SDL_Renderer *r, TTF_Font *f, const char *s,
 	unsigned rgb = ((unsigned)col.r << 16) | ((unsigned)col.g << 8) | col.b;
 	int i, oldest = 0;
 
+	TTF_Font *asked = f;
+
 	if (!f || !s || !*s) return NULL;
 	f = ui_font_for(f, s);
 	for (i = 0; i < TEXT_CACHE; i++) {
@@ -312,6 +360,7 @@ fill:
 	}
 	if (!cache[oldest].tex) return NULL;
 	cache[oldest].font = f;
+	cache[oldest].dy = f != asked ? TTF_FontAscent(asked) - TTF_FontAscent(f) : 0;
 	cache[oldest].rgb = rgb;
 	snprintf(cache[oldest].str, sizeof cache[oldest].str, "%s", s);
 	cache[oldest].used = ++cache_clock;
@@ -327,7 +376,7 @@ int ui_text(SDL_Renderer *r, TTF_Font *f, const char *s, int x, int y,
 	dst.w = e->w;
 	dst.h = e->h;
 	dst.x = anchor == 0 ? x - e->w / 2 : (anchor > 0 ? x - e->w : x);
-	dst.y = y;
+	dst.y = y + e->dy;
 	SDL_SetTextureAlphaMod(e->tex, col.a);
 	SDL_RenderCopy(r, e->tex, NULL, &dst);
 	return e->w;
@@ -622,7 +671,7 @@ void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
 		SDL_Rect dst;
 
 		if (!e) { SDL_RenderSetClipRect(r, had ? &was : NULL); return; }
-		dst.x = x - off; dst.y = y; dst.w = e->w; dst.h = e->h;
+		dst.x = x - off; dst.y = y + e->dy; dst.w = e->w; dst.h = e->h;
 
 		/* A FADE MEANS "MORE TEXT THIS WAY", so each side only fades when
 		 * there is something hidden on it. Both faded unconditionally at
@@ -1267,6 +1316,25 @@ static SDL_Texture *make_card(SDL_Renderer *r, const char *over, const char *tit
 		if (!f_over && font_path_kept[0])
 			f_over = TTF_OpenFont(font_path_kept, (int)(FONT_BASE * font_mul[UI_F_CARD] * 0.62f + 0.5f));
 		of = f_over;
+	}
+	/* ChaOS: a title Josefin can't draw whole (Cyrillic) in its fallback,
+	 * the big letter and a book's author too */
+	if (!px_on) {
+		static TTF_Font *more_mark, *more_over;
+		static bool tried_mark, tried_over;
+
+		tf = ui_font_for(tf, title);
+		if (mk && title && px_missing(mk, title)) {
+			if (!more_mark && !tried_mark) { tried_mark = true; more_mark = more_open(560); }
+			if (more_mark) mk = more_mark;
+		}
+		if (of && over && px_missing(of, over)) {
+			if (!more_over && !tried_over) {
+				tried_over = true;
+				more_over = more_open((int)(FONT_BASE * font_mul[UI_F_CARD] * 0.62f + 0.5f));
+			}
+			if (more_over) of = more_over;
+		}
 	}
 	if (!(s = card_surface(tf, mk, of, over, title, rgb, cw, ch, round)))
 		return NULL;

@@ -243,6 +243,9 @@ install -m 644 "$ROOT/config/systems.cfg" "$C/TortOS/systems.cfg"
 # licenses (res/fonts/PIXEL-FONTS.md); mk/payload.sh does the same
 install -m 644 "$ROOT/res/fonts/pixel.ttf" "$ROOT/res/fonts/pixel-head.ttf" "$C/TortOS/"
 install -m 644 "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$C/Licenses/"
+# ChaOS: the menu face's fallback (Jost, OFL), for letters Josefin Sans lacks
+install -m 644 "$ROOT/res/fonts/menu-more.ttf" "$C/TortOS/"
+install -m 644 "$ROOT/res/fonts/OFL-jost.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
 for set in classic fancy; do
 	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS; do

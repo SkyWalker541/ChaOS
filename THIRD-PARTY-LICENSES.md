@@ -69,6 +69,9 @@ glibc. Their versions and licenses are in plastron's package list,
   and thin italic for the wordmark), by Santiago Orozco, SIL Open Font License
   1.1; full text in `res/fonts/OFL.txt`. TortOS's UI face, the in-game menu's,
   and the one the boot animation and the system cards are lettered in.
+- `res/fonts/menu-more.ttf` - **Jost** (regular), by Owen Earl (indestructible
+  type), SIL Open Font License 1.1; full text in `res/fonts/OFL-jost.txt`.
+  ChaOS: drawn only for a line Josefin Sans can't, such as Cyrillic.
 - `res/ssl/cacert.pem`, shipped as `TortOS/cacert.pem` - **Mozilla's root
   certificate list**, as the curl project publishes it
   (https://curl.se/ca/cacert.pem), Mozilla Public License 2.0. It lets TortOS
