@@ -1717,7 +1717,10 @@ static int g_sleep_pick;
 /* ChaOS: the timer's power off after its pause (src/sleepoff.h), which
  * idle_due does; never armed during a game, and called off when one starts */
 static sleepoff g_sleep_off;
-static bool g_game_tick;                /* muse_poll from on_game_tick */
+static bool g_game_ticking;     /* inside on_game_tick: a game is running */
+static bool g_game_tick;        /* muse_poll from on_game_tick (g_game_ticking is aout_apply's only) */
+static bool g_game_menu_up;     /* the in-game menu (and Muse over it) is up */
+static Uint32 g_sleep_fired;    /* when it powered off: idle_due says so again for 250 ms */
 static bool g_muse_locked_now;          /* in muse_locked: power is the pocket's */
 
 static int sleep_left_min(void)
@@ -1750,7 +1753,7 @@ static void sleep_check(void)
 	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return;
 	if (musec_playing()) {
 		musec_toggle();
-		if (g_game_tick) {
+		if (g_game_tick || g_game_menu_up) {
 			fprintf(stderr, "muse: sleep timer paused it, in a game: left on\n");
 		} else {
 			sleepoff_arm(&g_sleep_off, plat_now_ms());
@@ -3330,7 +3333,6 @@ static void aout_tell_diatom(const aout_state *s, const char *dev, bool force,
  * the Brick's level. One way only: a headset's own buttons move the headset
  * and not this level. A send that fails - no control yet, right after a
  * connect - waits two seconds before the next, because each is a mixer open. */
-static bool g_game_ticking;     /* inside on_game_tick: a game is running */
 
 static void bt_volume_follow(const char *out, bool fresh)
 {
@@ -4467,12 +4469,22 @@ static bool idle_due(app *a)
 		 * rest, power's included, kept putting Auto Off and the Sleep
 		 * Timer's power off off (the separate reviews) */
 		if (g_muse_locked_now && b != IN_VOLUP && b != IN_VOLDN && b != IN_F1 && b != IN_F2) continue;
+		/* F1 and F2 only together, the unlock: one alone is a pocket's
+		 * (the fourth review) */
+		if (g_muse_locked_now && (b == IN_F1 || b == IN_F2) && !(a->in.down[IN_F1] && a->in.down[IN_F2]))
+			continue;
 		if (a->in.pressed[b] || a->in.down[b]) break;
 	}
+	/* a second ask in the same pass (the Update screen asks twice) hears
+	 * the Sleep Timer's power off again, not nothing (the fourth review) */
+	if (g_sleep_fired && plat_now_ms() - g_sleep_fired < 250) return true;
+	g_sleep_fired = 0;
 	/* ChaOS: the Sleep Timer's power off, a few seconds after its pause */
 	switch (sleepoff_step(&g_sleep_off, plat_now_ms(), b < IN_COUNT, musec_playing(), musec_heard())) {
 	case SO_POWER_OFF:
 		fprintf(stderr, "muse: sleep timer: powering off\n");
+		g_sleep_fired = plat_now_ms();
+		if (!g_sleep_fired) g_sleep_fired = 1;
 		return true;
 	case SO_CALLED_OFF:
 		fprintf(stderr, "muse: sleep timer's power off called off: a button, or playing again\n");
@@ -20652,9 +20664,12 @@ static void game_menu(app *a)
 	 * MENU_LEFT_BACK too, so it is Continue from there as well. */
 	g_menu_closing = false;
 	c.st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
+	g_game_menu_up = true;      /* the Sleep Timer pauses here, never powers off */
+	sleepoff_cancel(&g_sleep_off);
 	if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
 	g_menu_closing = false;
+	g_game_menu_up = false;
 
 	if (c.bg) SDL_DestroyTexture(c.bg);
 	if (c.ov) SDL_DestroyTexture(c.ov);
