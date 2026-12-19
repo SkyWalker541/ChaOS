@@ -381,8 +381,6 @@ static bool overlay_fits(const app *a, int sys, int mode, const char *file);
 static void look_load_one(app *a, int i);
 static void look_size_sync(app *a, int i);
 typedef struct menu_style menu_style;
-static bool pt_falls_back(const app *a, int sys);
-static void pt_notice(app *a, int sys);
 static void grid_notice(app *a);
 
 static bool look_load_param(const char *key, const char *value, void *ctx)
@@ -437,9 +435,9 @@ static void display_load_one(app *a, int i)
 }
 
 /* ChaOS: whether the console's Display Mode draws at a whole-number scale,
- * told to its look (look.h, any_size): PT SkyWalker541 is drawn only at
- * Integer, and a Game Boy console at Aspect or Stretch is drawn with lcd3x
- * (look_active_shader). Kept true wherever the mode is read or changed, and
+ * told to its look (look.h, any_size). Until 2026-12-19 PT was drawn only
+ * at Integer, and lcd3x stood in for it at Aspect and Stretch; Diatom 0.9.32
+ * draws PT's Grid and LCD Dot at any scale, so PT is drawn at all three. Kept true wherever the mode is read or changed, and
  * after the look is reset, so every row, the shader file Diatom is sent and
  * the core's colours (pt_system_of) say what is drawn. Before this the
  * Shader row read PT at Aspect and Stretch while PT drew no grid there (the
@@ -895,7 +893,6 @@ static bool overlay_none_at_all(const app *a, int sys)
 /* What the Shader row says under the menu when it can't be turned on */
 #define SHADER_BLOCKED_HINT "Not with a grid overlay: choose another first"
 /* ...and the Style row of a Game Boy console away from Integer */
-#define PT_AT_INTEGER_HINT "PT shows at Integer only: lcd3x here"
 
 /* The overlay as Diatom's SETBEZEL takes it: the screen's size, straight
  * alpha, as bytes B, G, R, A after an 8-byte DTOV header. Written to /tmp,
@@ -985,7 +982,7 @@ static int pt_system_of(const app *a, int sys)
 	const look_settings *l = &a->view[sys].look;
 	look_console c = look_console_of(a->sys.systems[sys].tag);
 
-	/* PT as drawn: not lcd3x, chosen or at Aspect or Stretch (look_size_sync) */
+	/* PT as drawn: not lcd3x chosen (PT is drawn at every Display Mode) */
 	if (c == LOOK_NONE || look_shader_of(c) != LS_PT || !l->on || look_active_shader(c, l) != LS_PT)
 		return -1;
 	return (int)(l->v[LP_GAME_SYSTEM] + 0.5f);
@@ -13423,14 +13420,10 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		if (sel == SM_DISPLAY) {
 			sysview *v = &a->view[a->sys_cursor];
 			if (d || key == IN_ACCEPT) {
-				bool was_lcd = pt_falls_back(a, a->sys_cursor);
-
 				v->dmode = (v->dmode + (d ? d : 1) + DMODE_COUNT) % DMODE_COUNT;
 				look_size_sync(a, a->sys_cursor);
 				display_save(a, a->sys_cursor);
 				overlay_reload(a, a->sys_cursor);   /* that mode's */
-				if (pt_falls_back(a, a->sys_cursor) && !was_lcd)
-					pt_notice(a, a->sys_cursor);
 			}
 			return MENU_STAY;
 		}
@@ -19418,42 +19411,12 @@ static void gm_apply_shader(gm_ctx *c)
  * over, as the shader's cost moves with the size. */
 static void gm_apply_overlay(gm_ctx *c);
 
-/* ChaOS: PT chosen for a Game Boy console, but its Display Mode isn't
- * Integer, so lcd3x is drawn (look_size_sync) */
-static bool pt_falls_back(const app *a, int sys)
-{
-	const look_settings *l = &a->view[sys].look;
-	look_console lc = look_console_of(a->sys.systems[sys].tag);
-
-	return lc != LOOK_NONE && look_shader_of(lc) == LS_PT && l->on && l->any_size &&
-	       (int)(l->v[LP_PT_STYLE] + 0.5f) == 0;
-}
-
-/* ChaOS: the notices for the two pairs that can't go together (the
- * maintainer, 2026-12-10: "obvious and easy to understand") */
-static void pt_notice_text(const app *a, int sys, char *msg, size_t n)
-{
-	snprintf(msg, n,
-	         "PT draws only at Integer scale.\n"
-	         "At %s, the shader is lcd3x.\n"
-	         "Your PT settings are kept, and PT\n"
-	         "comes back at Integer.",
-	         DMODES[a->view[sys].dmode].label);
-}
-#define PT_NOTICE_HEAD   "Shader: lcd3x Here"
 #define GRID_NOTICE_HEAD "Shader Not Available"
 #define GRID_NOTICE_TEXT "A grid overlay is in use, and every\n" \
                          "shader draws a pattern of its own.\n"  \
                          "Choose a frame or None in Overlay\n"   \
                          "to turn the shader on."
 
-static void pt_notice(app *a, int sys)
-{
-	char msg[256];
-
-	pt_notice_text(a, sys, msg, sizeof msg);
-	notice_run(a, PT_NOTICE_HEAD, msg);
-}
 
 static void grid_notice(app *a)
 {
@@ -19470,9 +19433,10 @@ static void notice_shot(app *a, int sys, bool grid)
 	int n;
 
 	memset(&c, 0, sizeof c);
-	if (grid) snprintf(msg, sizeof msg, "%s", GRID_NOTICE_TEXT);
-	else      pt_notice_text(a, sys, msg, sizeof msg);
-	notice_fill(&c, grid ? GRID_NOTICE_HEAD : PT_NOTICE_HEAD, msg);
+	(void)sys;
+	(void)grid;   /* ChaOS: the grid's notice; PT's went with lcd3x's stand-in */
+	snprintf(msg, sizeof msg, "%s", GRID_NOTICE_TEXT);
+	notice_fill(&c, GRID_NOTICE_HEAD, msg);
 	n = notice_build(&c, rows, 8, &heading);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
@@ -19485,8 +19449,6 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	app *a = c->a;
 	int o = gm_owner(a);
 	sysview *v = &a->view[o];
-	bool was_lcd = pt_falls_back(a, o);
-
 	v->dmode = (v->dmode + d + DMODE_COUNT) % DMODE_COUNT;
 	look_size_sync(a, o);
 	display_save(a, o);
@@ -19496,7 +19458,6 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	gm_apply_overlay(c);
 	if (look_console_of(a->sys.systems[o].tag) != LOOK_NONE && v->look.on) gm_apply_shader(c);
 	else gm_load_bg(c);
-	if (pt_falls_back(a, o) && !was_lcd) pt_notice(a, o);
 }
 
 /* And the overlay: to Diatom for when the game goes on, and to the backdrop. */
@@ -20315,16 +20276,7 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		if (ls->on) {
 			/* A CRT console chooses between two, and so does a Game Boy
 			 * console; the others have one. */
-			if (own == LS_PT && ls->any_size) {
-				/* PT is drawn only at Integer: here lcd3x is, and the
-				 * row says so rather than offering PT (look_size_sync).
-				 * The choice is kept, and PT comes back at Integer.
-				 * Live, so A on it can say why (pt_notice); it
-				 * neither cycles nor toggles. */
-				c->ids[n] = SH_NAME;
-				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true,
-				                        .hint = PT_AT_INTEGER_HINT };
-			} else if (own == LS_CRT || own == LS_PT) {
+			if (own == LS_CRT || own == LS_PT) {
 				c->ids[n] = SH_NONE + 1 + (int)(own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE);
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true, .cycles = true,
 				                        .hint = look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
@@ -20361,9 +20313,6 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 				static const look_param SUMMARY[LG_COUNT] = {
 					LP_BACKING_COLOR, LP_PIXEL_EFFECT, LP_SHADOW_OPACITY, LP_GLARE_AND_SHEEN
 				};
-				/* Pixels holds the Pixel Effect alone, which is drawn
-				 * only at Integer */
-				if (g == LG_PIXELS && ls->any_size) continue;
 				c->ids[n] = SH_GROUP + g;
 				look_format(ls, SUMMARY[g], c->vals[n], sizeof c->vals[n]);
 				rows[n] = (menu_row){ look_group_label((look_group)g), c->vals[n], true, true,
@@ -20472,12 +20421,8 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 		ls->on = !ls->on;
 		shader_changed(c);
 		if (c->refused) grid_notice(a);
-		else if (pt_falls_back(a, c->sys)) pt_notice(a, c->sys);
 		/* power with a notice up, in a game: the game is stopping, so this
 		 * page goes, and the in-game menu after it (gm_key) */
-		if (plat_run_power_pressed()) return MENU_DONE;
-	} else if (id == SH_NAME && key == IN_ACCEPT && pt_falls_back(a, c->sys)) {
-		pt_notice(a, c->sys);
 		if (plat_run_power_pressed()) return MENU_DONE;
 	} else if (id == SH_SYSTEM && (d || key == IN_ACCEPT)) {
 		if (look_step(ls, LP_GAME_SYSTEM, d ? d : 1, 1)) shader_changed(c);
@@ -22466,7 +22411,7 @@ static const char *const STK_SAY[] = {
 
 static int g_sticks_shot = -1;   /* --sticks STEP: one frame of a step */
 static bool shot_gmstick;         /* --gmstick: the in-game menu with the Brick Pro's row */
-static const char *shot_shnotice;  /* --shader-notice pt|grid: the shader's notices (pt_notice, grid_notice) */
+static const char *shot_shnotice;  /* --shader-notice grid: the grid's notice (grid_notice) */
 
 static void stk_draw(app *a, int step, const plat_stick_cal *cal, const int raw[4], float hold)
 {
@@ -31171,19 +31116,20 @@ static int display_check(app *a)
 				printf("FAIL %s at %s: any_size %d\n", tag, DMODES[m].name, a->view[i].look.any_size);
 				bad++;
 			}
-			if ((pt_system_of(a, i) >= 0) != integer || pt_falls_back(a, i) == integer) {
-				printf("FAIL %s at %s: mGBA's colours or the notice not as drawn\n", tag, DMODES[m].name);
+			/* ChaOS: PT at every mode since Diatom 0.9.32 (2026-12-19) */
+			if (pt_system_of(a, i) < 0) {
+				printf("FAIL %s at %s: mGBA's colours not PT's, as drawn\n", tag, DMODES[m].name);
 				bad++;
 			}
 			look_files(a, i, &cfg, &dtov, &dx, &dy, &over);
 			if (cfg[0] && (f = fopen(cfg, "r"))) {
 				char line[128];
 				while (fgets(line, sizeof line, f))
-					if (!strcmp(line, integer ? "style = pt\n" : "style = lcd3x\n")) sty = true;
+					if (!strcmp(line, "style = pt\n")) sty = true;
 				fclose(f);
 			}
 			if (!sty) {
-				printf("FAIL %s at %s: Diatom isn't sent %s\n", tag, DMODES[m].name, integer ? "PT" : "lcd3x");
+				printf("FAIL %s at %s: Diatom isn't sent PT\n", tag, DMODES[m].name);
 				bad++;
 			}
 			if ((c = calloc(1, sizeof *c))) {
@@ -31193,12 +31139,12 @@ static int display_check(app *a)
 					if (rows[r].label && !strcmp(rows[r].label, "Style")) {
 						style_id = c->ids[r];
 						style_live = rows[r].live;
-						if (strcmp(rows[r].value, integer ? "PT SkyWalker541" : "lcd3x")) {
+						if (strcmp(rows[r].value, "PT SkyWalker541")) {
 							printf("FAIL %s at %s: Style reads %s\n", tag, DMODES[m].name, rows[r].value);
 							bad++;
 						}
 					}
-				if (!style_live || style_id != (integer ? SH_NONE + 1 + (int)LP_PT_STYLE : SH_NAME)) {
+				if (!style_live || style_id != SH_NONE + 1 + (int)LP_PT_STYLE) {
 					printf("FAIL %s at %s: the Style row's id %d, live %d\n", tag, DMODES[m].name,
 					       style_id, style_live);
 					bad++;

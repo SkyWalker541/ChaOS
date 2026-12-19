@@ -1778,8 +1778,8 @@ static void look_rows(void)
 	for (i = 0, ok = true; i < n; i++) if (ps[i] == LP_DOT_SIZE) ok = false;
 	ck(ok, "no LCD Dot rows: it is gone");
 	st.any_size = true;
-	ck(look_group_rows(&st, LS_PT, LG_PIXELS, ps) == 0,
-	   "Aspect or Stretch: no Pixel Effect rows, as it is drawn only at Integer");
+	ck(look_group_rows(&st, LS_PT, LG_PIXELS, ps) == 4,
+	   "Aspect or Stretch: the same Pixel Effect rows, as it is drawn there too (2026-12-19)");
 	st.any_size = false;
 	st.v[LP_PIXEL_EFFECT] = 0;
 	ck(look_group_rows(&st, LS_PT, LG_PIXELS, ps) == 1, "Off: only the effect itself");
@@ -1874,39 +1874,36 @@ static void look_rows(void)
 	}
 	ck(ok && n == 2, "Diatom gets style = lcd3x and lcd3x's two, none of PT's");
 
-	/* The bug (the maintainer, 2026-12-10): at Aspect or Stretch the Style
-	 * read PT and Diatom was sent PT, which draws its grid only at a
-	 * whole-number scale, so the shader read on and showed next to nothing.
-	 * Now lcd3x is drawn there and named, and PT comes back at Integer. */
-	printf("PT only at Integer: lcd3x at Aspect and Stretch:\n");
+	/* PT at every Display Mode (the maintainer, 2026-12-19): Diatom 0.9.32
+	 * draws its Grid and LCD Dot at any scale, so PT is drawn and named at
+	 * Aspect and Stretch as at Integer, and Diatom is sent PT. (2026-12-10
+	 * to 12-19, lcd3x stood in for it there.) */
+	printf("PT at Integer, Aspect and Stretch:\n");
 	{
 		static const look_console GBS[] = { LOOK_GB, LOOK_GBC, LOOK_GBA };
-		int g;
+		int g, k;
 
-		for (g = 0, ok = true; g < 3; g++) {
-			bool sty = false, pt = false;
+		for (g = 0, ok = true; g < 3; g++)
+			for (k = 0; k < 2; k++) {
+				bool sty = false, pt = false;
 
-			look_recommended(GBS[g], &st);
-			if (look_active_shader(GBS[g], &st) != LS_PT) ok = false;      /* Integer: PT */
-			st.any_size = true;
-			if (look_active_shader(GBS[g], &st) != LS_LCD ||
-			    strcmp(look_style_name(GBS[g], &st), "lcd3x")) ok = false;
-			if (look_write_cfg("/tmp/menu-check-look.cfg", GBS[g], &st) &&
-			    (f = fopen("/tmp/menu-check-look.cfg", "r"))) {
-				char line[128];
-				while (fgets(line, sizeof line, f)) {
-					if (!strcmp(line, "style = lcd3x\n")) sty = true;
-					if (!strncmp(line, "PT_", 3)) pt = true;
+				look_recommended(GBS[g], &st);
+				st.any_size = k;
+				if (look_active_shader(GBS[g], &st) != LS_PT ||
+				    strcmp(look_style_name(GBS[g], &st), "PT SkyWalker541")) ok = false;
+				if (!look_param_shown(&st, LP_PIXEL_EFFECT)) ok = false;   /* Pixel Effect offered */
+				if (look_write_cfg("/tmp/menu-check-look.cfg", GBS[g], &st) &&
+				    (f = fopen("/tmp/menu-check-look.cfg", "r"))) {
+					char line[128];
+					while (fgets(line, sizeof line, f)) {
+						if (!strcmp(line, "style = pt\n")) sty = true;
+						if (!strncmp(line, "PT_PIXEL_EFFECT", 15)) pt = true;
+					}
+					fclose(f);
 				}
-				fclose(f);
+				if (!sty || !pt) ok = false;
 			}
-			if (!sty || pt) ok = false;
-			if ((int)(st.v[LP_PT_STYLE] + 0.5f) != 0) ok = false;           /* PT still chosen */
-			st.any_size = false;
-			if (look_active_shader(GBS[g], &st) != LS_PT ||
-			    strcmp(look_style_name(GBS[g], &st), "PT SkyWalker541")) ok = false;
-		}
-		ck(ok, "Game Boy, Color and Advance: lcd3x drawn and named away from Integer, PT kept for it");
+		ck(ok, "Game Boy, Color and Advance: PT drawn, named and sent, its Pixel Effect offered, at every scale");
 		look_recommended(LOOK_MD, &st);
 		st.any_size = true;
 		ck(look_active_shader(LOOK_MD, &st) == LS_CRT, "a CRT console is drawn as chosen at any size");
