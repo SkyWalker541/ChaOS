@@ -454,9 +454,10 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    no code. Three bugs found, in Known bugs ("Muse: found in the iPod
    audit"). Both leads read and their licences checked: nothing taken
    (Y2Linux mostly GPL-2.0-only; ipod-things GPL-3.0-only, Apple's firmware
-   and look). **Next: his seven decisions** (the plan's section 3: the
+   and look). **Next: his decisions** (the plan's section 3: the
    slider, Shelf or Classic, hold L1/R1, X on Now Playing, a tag index,
-   whole-library shuffle, extras), then phase 0, the bugs, if he says.
+   queues across albums with a cover per track, whole-library shuffle,
+   extras), then phase 0, the bugs, if he says.
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
@@ -1420,6 +1421,16 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   album's. Plan: phase 0 the bugs; 2 tap/hold and the slider; 3 shared
   Classic parts in new files; 4 Muse Classic beside the shelf (a Muse Style
   switch); 5 Lore Classic, scroll and follow; 6 sleep and power; 7 extras.
+  **A player's case it must fix** (Discord, 2026-12-18): about 270 tracks,
+  nearly each its own artist and album. Filed by artist and album, the
+  music stops after every one-track album; flattened into Singles, it plays
+  on with Singles' one cover for every track. Not a bug, how it works: a
+  queue is one album, a cover belongs to an album. Phase 4 fixes both:
+  queues across albums (Songs, an artist, Shuffle Songs, playing on into
+  the next album) and the playing track's own cover (a Singles track's own
+  embedded picture, extracted per file as an album's is). Its test: 250
+  one-track albums, and the same in Singles, played through, every cover
+  right.
 
 - **Languages (i18n):** a language row, strings by key with English as the
   fallback, translation files on the card, completeness shown per
