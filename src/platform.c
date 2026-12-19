@@ -402,6 +402,8 @@ bool plat_port_usage(long *maxrss_kb, int *cpu_pct, unsigned *secs)
 void (*plat_port_volume_hook)(void);
 int (*plat_port_battery_hook)(void);
 bool plat_port_battery_asks;
+void (*plat_port_rest_hook)(bool rest);
+#define PORT_REST(on) do { if (plat_port_rest_hook) plat_port_rest_hook(on); } while (0)
 
 int plat_run_port(char *const argv[], const char *const envkv[], const char *workdir,
                   int *how, int (*on_power)(void *ctx), void *ctx)
@@ -486,6 +488,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			if (press && paused) {
 				paused = false;
 				plat_backlight(true);
+				PORT_REST(false);
 				kill(-pid, SIGCONT);
 				memset(&in, 0, sizeof in);
 				continue;
@@ -495,6 +498,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 
 				warned = warned || batt == PORT_BATT_LOW;
 				kill(-pid, SIGSTOP);
+				PORT_REST(true);
 				plat_port_battery_asks = !press;
 				said = on_power ? on_power(ctx) : -1;
 				plat_port_battery_asks = false;
@@ -508,7 +512,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 					port_group_end(pid, &status);
 					break;
 				}
-				if (said == 0) { kill(-pid, SIGCONT); continue; }
+				if (said == 0) { PORT_REST(false); kill(-pid, SIGCONT); continue; }
 				paused = true;
 				plat_backlight(false);
 				continue;

@@ -16,7 +16,10 @@
 #include <string.h>
 #include <unistd.h>
 
-static int fails, asked, answer, polls, low_at, empty_at, press_at, light = -1;
+static int fails, asked, answer, polls, low_at, empty_at, press_at, press2_at, light = -1;
+/* What the clock floor was told, in order: R rests (frozen), G goes on */
+static char rests[16];
+static void rest(bool on) { size_t n = strlen(rests); if (n + 1 < sizeof rests) { rests[n] = on ? 'R' : 'G'; rests[n + 1] = 0; } }
 static char out[] = "/tmp/portbattXXXXXX";
 
 #define CHECK(cond, ...) do { \
@@ -25,7 +28,7 @@ static char out[] = "/tmp/portbattXXXXXX";
 
 /* the device: no buttons, one press of power at `press_at` */
 bool device_power_pressed(void) { return false; }
-bool device_power_event(bool *down) { if (down) *down = false; return down && press_at && polls == press_at; }
+bool device_power_event(bool *down) { if (down) *down = false; return down && ((press_at && polls == press_at) || (press2_at && polls == press2_at)); }
 void device_child_poll(in_state *st) { (void)st; }
 void device_child_grab(bool on) { (void)on; }
 bool device_child_held(void) { return false; }
@@ -53,7 +56,7 @@ static int run(const char *secs, int low, int empty, int press, int ans, char *e
 	FILE *f;
 
 	low_at = low; empty_at = empty; press_at = press; answer = ans;
-	asked = polls = 0; light = -1;
+	asked = polls = 0; light = -1; rests[0] = 0;
 	unlink(out);
 	snprintf(script, sizeof script, "trap 'echo S > %s; exit 0' TERM; i=0; while [ $i -lt %s ]; do sleep 0.1; i=$((i+1)); done; echo D > %s",
 	         out, secs, out);
@@ -125,6 +128,27 @@ int main(void)
 		run_game("100", 5, &end, &off);
 		CHECK(end == 'S' && off, "a game at empty: asked to end, it saves, then power off (%c %d)", end, off);
 	}
+	/* The clock floor while frozen (2026-12-18): a port's raised floor
+	 * (1608 or 1800 MHz) stayed while it was frozen, its screen off, for as
+	 * long as it was left. It rests at every freeze and comes back at every
+	 * going on; an end puts the clock back by itself. */
+	plat_port_rest_hook = rest;
+	press2_at = 0;
+	how = run("15", 4, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && !strcmp(rests, "RG"), "low, gone on with: rests then goes on (%s)", rests);
+	press2_at = 12;
+	how = run("40", 0, 0, 5, -1, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && !strcmp(rests, "RG"),
+	      "frozen with its screen off, then woken: rests then goes on (%d %c %s)", how, end, rests);
+	press2_at = 0;
+	how = run("100", 0, 0, 5, 1, &end);
+	CHECK(how == PORT_POWER && end == 'S' && !strcmp(rests, "R"), "frozen, then Power Off: rests, no going on (%s)", rests);
+	how = run("100", 0, 14, 5, -1, &end);
+	CHECK(how == PORT_BATTERY && !strcmp(rests, "R"), "frozen, then empty: rests, no going on (%s)", rests);
+	how = run("8", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && !rests[0], "never frozen: never rests (%s)", rests);
+	plat_port_rest_hook = NULL;
+
 	unlink(out);
 	if (!fails) printf("ok: a port is warned of a low battery once, and ended cleanly at empty; a game run outright too\n");
 	return fails != 0;

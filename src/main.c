@@ -926,6 +926,8 @@ static char g_running_file[LIB_PATH];
 static int g_game_cpu = -2;
 static void port_cpu_begin(int mode, bool port);   /* with the ports */
 static void port_cpu_end(void);
+static void port_cpu_rest(bool on);
+static bool port_cpu_resting(void);
 
 static int pt_system_of(const app *a, int sys)
 {
@@ -16980,9 +16982,12 @@ static void gm_apply_shader(gm_ctx *c)
 		int m = cpu_mode_playing(a, o, g_running_file, g_game_cpu);
 
 		if (m != g_game_cpu) {
+			bool rest = port_cpu_resting();
+
 			port_cpu_end();
 			g_game_cpu = m;
 			port_cpu_begin(m, false);
+			if (rest) port_cpu_rest(true);   /* still in its menu */
 		}
 	}
 	if (plat_resident_sync_shaded(2000)) gm_load_bg(c);
@@ -18166,6 +18171,7 @@ static void game_menu(app *a)
 	gm_ctx c = { 0 };
 
 	c.a = a;
+	port_cpu_rest(true);   /* ChaOS: paused, its raised floor rests */
 	c.shots = gm_count_shots();
 	{
 		sysview *sv = &a->view[a->sys_cursor];
@@ -18278,6 +18284,7 @@ static void game_menu(app *a)
 		 * does, leaves Diatom nothing to guess. The mute goes first, or the
 		 * level would turn the sound back on with the switch still down. */
 		plat_resident_line("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
+		port_cpu_rest(false);   /* ChaOS: its floor back before it runs */
 		plat_resident_line("RESUME");
 		{
 			int vol = plat_volume_get();
@@ -18672,7 +18679,9 @@ static bool port_game_dir(const char *script, char *out, size_t n)
  * and by run.sh as the port ends, in case the launcher is the one that died.
  * One line: governor, floor and top in kHz. */
 #define PORT_CPU_SAVED "/tmp/chaos-port-cpu"
-static struct { bool set; char gov[32]; long min, max; } g_port_cpu;
+/* lo: the floor the plan raised it to; rest: that floor set aside while the
+ * game or port rests (port_cpu_rest); port: whose it is, for the log */
+static struct { bool set, rest, port; char gov[32]; long min, max, lo; } g_port_cpu;
 
 static bool cpu_read(const char *name, char *out, size_t n)
 {
@@ -18729,6 +18738,9 @@ static void port_cpu_begin(int mode, bool port)
 		if (fclose(f) != 0) { unlink(PORT_CPU_SAVED); return; }
 	}
 	g_port_cpu.set = true;
+	g_port_cpu.rest = false;
+	g_port_cpu.port = port;
+	g_port_cpu.lo = lo;
 	/* the floor down first when the top is coming down, the top up first
 	 * when the floor is going up: never a floor above the top */
 	snprintf(b, sizeof b, "%ld", lo);
@@ -18767,6 +18779,29 @@ static void port_cpu_end(void)
 	unlink(PORT_CPU_SAVED);
 	fprintf(stderr, "cpu: back to %s, %ld-%ld MHz\n", g_port_cpu.gov,
 	        g_port_cpu.min / 1000, g_port_cpu.max / 1000);
+}
+
+static bool port_cpu_resting(void) { return g_port_cpu.set && g_port_cpu.rest; }
+
+/* ChaOS: the raised floor set aside while the game or port rests (true): a
+ * port frozen by the power button, a game paused in its menu; and back as it
+ * goes on (false). cpumode_rest_floor has why. Only the floor moves: the
+ * top, the governor and the saved line stay, so an end or a crash puts
+ * everything back as before. Nothing when nothing was raised. */
+static void port_cpu_rest(bool on)
+{
+	char b[32];
+	long floor, top = g_port_cpu.max;
+
+	if (!g_port_cpu.set || g_port_cpu.rest == on) return;
+	if (cpu_read(PORT_CPU_DIR "scaling_max_freq", b, sizeof b)) top = atol(b);
+	if (!cpumode_rest_floor(g_port_cpu.lo, g_port_cpu.min, top, &floor)) return;
+	snprintf(b, sizeof b, "%ld", on ? floor : g_port_cpu.lo);
+	if (!cpu_write(PORT_CPU_DIR "scaling_min_freq", b)) return;
+	g_port_cpu.rest = on;
+	fprintf(stderr, on ? "cpu: floor %ld MHz while the %s rests\n"
+	                   : "cpu: floor %ld MHz again, the %s goes on\n",
+	        (on ? floor : g_port_cpu.lo) / 1000, g_port_cpu.port ? "port" : "game");
 }
 
 /* ChaOS: a port's save folders, bound from Saves/Ports while it ran
@@ -30361,6 +30396,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_tick(on_game_tick);
 		plat_resident_on_battery_empty(battery_empty);
 		plat_port_battery_hook = port_battery;
+		plat_port_rest_hook = port_cpu_rest;
 		/* tools/battery-check.py: what the launcher makes of the battery */
 		if (g_battery_say) {
 			power_state pw = POWER_BATTERY;

@@ -142,6 +142,11 @@ enum { PORT_BATT_OK, PORT_BATT_LOW, PORT_BATT_EMPTY };
 extern int (*plat_port_battery_hook)(void);
 /* Set while on_power is asked because the battery is low, not for a press */
 extern bool plat_port_battery_asks;
+/* ChaOS: told when the port is frozen (true) and when it goes on again
+ * (false), when set: the clock floor raised for it rests meanwhile
+ * (main.c port_cpu_rest). Not told when it is ended: its end puts the clock
+ * back anyway. */
+extern void (*plat_port_rest_hook)(bool rest);
 /* Say that something equivalent to a power press has happened, for the paths
  * the evdev watchdog cannot see: a screen the launcher is drawing over a
  * paused game, where plat_resident_wait is not running and so nothing is
