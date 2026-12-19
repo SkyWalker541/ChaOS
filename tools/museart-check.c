@@ -175,16 +175,18 @@ static void the_sizes(void)
  * request that never reached a server, or 200 with `body` (NULL writes a small
  * JPEG). */
 typedef struct { int http; const char *body; } answer;
-static answer   g_script[16];
+static answer   g_script[64];
 static int      g_nscript, g_at, g_http = 200;
-static char     g_path[1024], g_urls[16][2400];
+static char     g_path[1024], g_urls[64][2400];
 static int      g_nurls;
-static unsigned g_when[16], g_now;
+static unsigned g_when[64], g_now;
+static unsigned g_offline_until;   /* ChaOS: Wi-Fi away until then */
+static bool     g_offline_always;
 
 bool net_get_async(const char *url, const char *path, int timeout_s)
 {
 	(void)timeout_s;
-	if (g_nurls < 16) {
+	if (g_nurls < 64) {
 		snprintf(g_urls[g_nurls], sizeof g_urls[0], "%s", url);
 		g_when[g_nurls++] = g_now;
 	}
@@ -210,6 +212,9 @@ int net_async_poll(void)
 }
 
 int net_async_http(void) { return g_http; }
+int net_async_ms(void) { return 0; }
+int net_async_exit(void) { return g_http == 0 ? 7 : 22; }
+bool net_online(void) { return !g_offline_always && (int)(g_now - g_offline_until) >= 0; }
 void net_async_abort(void) { }
 
 static const char *ONE = "{\"releases\":[{\"score\":100,\"track-count\":3,"
@@ -314,14 +319,79 @@ static void the_run(void)
 		      "the edition dropped, a second after the first: %s", g_urls[1]);
 	}
 
-	/* Three failures in a row is a network that has gone. */
+	/* ChaOS: a failed search asked again, 2 s on, and found (the
+	 * maintainer's card, 2026-12-19: one failure each and three in a row
+	 * ended the run) */
+	g_nscript = 0;
+	g_script[g_nscript++] = (answer){ 0, NULL };
+	g_script[g_nscript++] = (answer){ 200, ONE };
+	g_script[g_nscript++] = (answer){ 0, NULL };     /* the cover fails once */
+	g_script[g_nscript++] = (answer){ 200, NULL };
+	g_at = g_nurls = 0;
+	museart_begin(jobs, 1, "/tmp/museart-check.reply");
+	run(50, &st, landed, 0);
+	CHECK(st.found == 1 && st.failed == 0 && g_nurls == 4,
+	      "a search and a cover each failing once: found, %d found %d failed, %d requests",
+	      st.found, st.failed, g_nurls);
+	CHECK(g_nurls == 4 && g_when[1] - g_when[0] >= 2000 && g_when[3] - g_when[2] >= 2000,
+	      "each asked again 2 s on: %u, %u ms", g_when[1] - g_when[0], g_when[3] - g_when[2]);
+	CHECK(g_nurls == 4 && !strcmp(g_urls[2], g_urls[3]) && strstr(g_urls[3], "coverartarchive"),
+	      "the cover asked again, the same one: %s", g_urls[3]);
+
+	/* an album failing every time: four tries, 2, 5 and 10 s apart, then
+	 * failed, and the run goes on */
 	g_nscript = 0;
 	for (i = 0; i < 4; i++) g_script[g_nscript++] = (answer){ 0, NULL };
+	g_script[g_nscript++] = (answer){ 200, ONE };
+	g_script[g_nscript++] = (answer){ 200, NULL };
 	g_at = g_nurls = 0;
-	museart_begin(jobs, 4, "/tmp/museart-check.reply");
+	museart_begin(jobs, 2, "/tmp/museart-check.reply");
 	run(50, &st, landed, 0);
-	CHECK(st.failed == 3 && st.problem[0], "stops after three failures: %d, \"%s\"",
-	      st.failed, st.problem);
+	CHECK(st.failed == 1 && st.found == 1 && !st.problem[0],
+	      "one album failed after its retries, the next found: %d failed %d found \"%s\"",
+	      st.failed, st.found, st.problem);
+	CHECK(g_nurls == 6 && g_when[3] - g_when[0] >= 17000,
+	      "four tries over at least 17 s: %u ms", g_nurls >= 4 ? g_when[3] - g_when[0] : 0);
+
+	/* Five albums failing in a row, each after its retries: the network has
+	 * gone, and the run stops */
+	{
+		museart_job six[6];
+
+		for (i = 0; i < 6; i++) six[i] = jobs[i % 4];
+		g_nscript = 0;
+		for (i = 0; i < 24 && g_nscript < 64; i++) g_script[g_nscript++] = (answer){ 0, NULL };
+		g_at = g_nurls = 0;
+		museart_begin(six, 6, "/tmp/museart-check.reply");
+		run(50, &st, landed, 0);
+		CHECK(st.failed == 5 && st.problem[0], "stops after five failed albums: %d, \"%s\"",
+		      st.failed, st.problem);
+	}
+
+	/* Wi-Fi away 40 s: waited for, then found */
+	g_nscript = 0;
+	g_script[g_nscript++] = (answer){ 200, ONE };
+	g_script[g_nscript++] = (answer){ 200, NULL };
+	g_at = g_nurls = 0;
+	g_offline_until = g_now + 40000;
+	museart_begin(jobs, 1, "/tmp/museart-check.reply");
+	{
+		unsigned from = g_now;
+
+		run(50, &st, landed, 0);
+		CHECK(st.found == 1 && g_nurls == 2 && g_when[0] - from >= 40000,
+		      "Wi-Fi away 40 s: waited, then found (%d found, first ask after %u ms)",
+		      st.found, g_nurls ? g_when[0] - from : 0);
+	}
+
+	/* and gone for good: stopped after 90 s, said */
+	g_at = g_nurls = 0;
+	g_offline_always = true;
+	museart_begin(jobs, 1, "/tmp/museart-check.reply");
+	run(50, &st, landed, 0);
+	g_offline_always = false;
+	CHECK(g_nurls == 0 && !strcmp(st.problem, "Wi-Fi went away"),
+	      "Wi-Fi gone: nothing asked, stopped, said: \"%s\"", st.problem);
 
 	{
 		char cmd[128];
