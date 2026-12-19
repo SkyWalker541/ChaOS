@@ -237,7 +237,6 @@ static int leading_number(const char *s)
 /* The tag at the front, and a second straight after it, as some rips carry:
  * an album's artist found only in the second (2026-11-16, 12 files of one
  * album in Eric's old library) */
-
 static bool id3(FILE *f, off_t size, file_tags *t)
 {
 	off_t next = 0, again;

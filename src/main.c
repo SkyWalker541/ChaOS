@@ -1509,17 +1509,16 @@ static bool book_tags(int al, file_tags *t)
 		return false;
 	}
 
-	if (b->read_along) read_along_tags(path, t);
-	else tags_read(path, t);
 	/* ChaOS: a book's names from MP3 and M4B tags only, as before Muse
 	 * Classic taught the reader FLAC, Ogg and Opus (the separate review:
 	 * those books would be named, and sorted, differently on a new card) */
-	if (!b->read_along) {
+	{
 		const char *dot = strrchr(path, '.');
+		bool vorbis = dot && (!strcasecmp(dot, ".flac") || !strcasecmp(dot, ".ogg") ||
+		                      !strcasecmp(dot, ".oga") || !strcasecmp(dot, ".opus"));
 
-		if (dot && (!strcasecmp(dot, ".flac") || !strcasecmp(dot, ".ogg") ||
-		            !strcasecmp(dot, ".oga") || !strcasecmp(dot, ".opus")))
-			memset(t, 0, sizeof *t);
+		if (b->read_along) read_along_tags(path, t);
+		else if (!vorbis) tags_read(path, t);
 	}
 	k = 0;
 	snprintf(kept, sizeof kept, "%lld", (long long)st.st_size);
@@ -1727,36 +1726,29 @@ static const char *sleep_label(void)
 	return s;
 }
 
-/* Run out while the music was held for a port, which plays it on after:
- * that resume is skipped instead (sleep_owed). Anything else that plays it
- * in the meantime is the player's own doing, and pays the debt. */
-static bool g_sleep_owed;
-
 static void sleep_check(void)
 {
-	if (g_sleep_owed && musec_playing()) g_sleep_owed = false;
 	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return;
 	if (musec_playing()) {
 		musec_toggle();
 		fprintf(stderr, "muse: sleep timer paused it\n");
 	} else if (musec_heard()) {
 		return;                       /* a resume on its way: next poll */
-	} else if (musec_now()->state == MU_PAUSED) {
-		g_sleep_owed = true;          /* paused for a port, perhaps */
 	}
 	g_sleep_at = 0;
 	g_sleep_pick = 0;
 }
 
-/* For a port's return: true when the timer ran out while it ran, so the
- * music it paused stays paused */
-static bool sleep_owed_take(void)
+/* For a port's or a game's return, which plays on the music it paused:
+ * true when the timer ran out meanwhile (nothing polls Muse while it
+ * runs), so the music stays paused and the timer is done */
+static bool sleep_ran_out(void)
 {
-	bool owed = g_sleep_owed;
-
-	g_sleep_owed = false;
-	if (owed) fprintf(stderr, "muse: sleep timer ran out meanwhile, left paused\n");
-	return owed;
+	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return false;
+	g_sleep_at = 0;
+	g_sleep_pick = 0;
+	fprintf(stderr, "muse: sleep timer ran out meanwhile, left paused\n");
+	return true;
 }
 
 /* Muse, polled: what the daemon said, and a book's place kept. Everything that
@@ -15733,7 +15725,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	 * page and the line along the top with the chapter in it; the same
 	 * words, pages and timing */
 	bool cl = g_muse_classic;
-	SDL_Color c_text = cl ? CL_INK : UI_TEXT, c_dim = cl ? (SDL_Color){ 0x9E, 0x9E, 0x9A, 255 } : UI_TEXT_DIM;
+	SDL_Color c_text = cl ? CL_INK : UI_TEXT, c_dim = cl ? (SDL_Color){ 0x7C, 0x7C, 0x78, 255 } : UI_TEXT_DIM;
 	SDL_Color c_soft = cl ? CL_SOFT : UI_TEXT_SOFT, c_head = cl ? CL_SOFT : acc;
 	SDL_Color c_head_lit = cl ? CL_INK : (SDL_Color){ 0xF0, 0xDC, 0xB8, 255 };
 
@@ -16422,6 +16414,7 @@ static void muse_restore(bool books)
 	const char *track = val;
 	double at = 0, speed = 1.0;
 	int al, i, start = -1;
+	char qk[160] = "";                  /* muse.queue: how the queue was made */
 
 	if (mn->state == MU_PLAYING) return;
 	if (mn->state == MU_PAUSED && musec_is_book() == books) return;
@@ -16440,7 +16433,7 @@ static void muse_restore(bool books)
 		start = book_place(al, &at);
 		speed = book_speed(al);
 	} else {
-		char q[160];
+		char *q = qk;
 		bool gen = false, com = false;
 
 		for (i = 0; i < b->n; i++)
@@ -16448,7 +16441,7 @@ static void muse_restore(bool books)
 		at = atof(val);
 		/* ChaOS: a queue of every song, or a genre's or a composer's,
 		 * brought back as that (MUSIC_QUEUE) */
-		db_get_str(db_dev(), MUSIC_QUEUE, q, sizeof q, "");
+		db_get_str(db_dev(), MUSIC_QUEUE, qk, sizeof qk, "");
 		gen = !strncmp(q, "genre\t", 6);
 		com = !strncmp(q, "composer\t", 9);
 		if ((gen || com) && start >= 0) {
@@ -16483,9 +16476,10 @@ static void muse_restore(bool books)
 	}
 	if (start < 0 || !(paths = calloc((size_t)b->n, sizeof *paths))) return;
 	for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
-	/* ChaOS: music in the order it played, which the tags may give
-	 * (cl_album_order): the separate review, it came back by file name */
-	if (!books) {
+	/* ChaOS: an album Classic played, in the order it played it, which the
+	 * tags may give (cl_album_order); the shelf's plays by file name, and
+	 * comes back so (both separate reviews) */
+	if (!books && !strcmp(qk, "tracks")) {
 		int *ord = malloc((size_t)b->n * sizeof *ord);
 
 		if (ord) {
@@ -16947,7 +16941,11 @@ static bool ti_loaded(void)
 {
 	char file[CFG_STR * 2];
 
-	if (!g_ti_loaded) {
+	static bool tried;
+
+	/* once: a load that failed is not read again on every lookup */
+	if (!g_ti_loaded && !tried) {
+		tried = true;
 		ti_file(file, sizeof file);
 		g_ti_loaded = ti_load(&g_ti, file);
 	}
@@ -17617,8 +17615,10 @@ static muse_exit cl_play_album(app *a, int al, int track)
 			if (ord[i] == track) sel = i;
 		}
 		free(ord);
+		g_queue_kind = "tracks";       /* in cl_album_order, brought back so */
 		muse_play(paths, b->n, sel, 0, false, 1.0,
 		          g_muse.artists[muse_artist_of(al)].name, b->name);
+		g_queue_kind = NULL;
 		free(paths);
 	}
 	return muse_now_screen(a);
@@ -17865,6 +17865,9 @@ static void muse_classic_screen(app *a, bool now, bool books)
 					how = g_muse_gone || !a->running || g_muse_shut ? MUSE_CLOSE
 					    : g_muse_switch >= 0 ? MUSE_CLOSE : MUSE_BACK;
 					if (how == MUSE_CLOSE) break;
+					/* Style turned to Shelf there: Muse opens again so
+					 * (the separate review: B came back to Classic) */
+					if (!g_muse_classic) { g_muse_switch = books; g_muse_restyle = true; how = MUSE_CLOSE; break; }
 					/* a rescan there: found again, and the lists anew */
 					if (!(nv = muse_shelf_refind(a, books))) { how = MUSE_CLOSE; break; }
 					v = nv;
@@ -20880,7 +20883,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	prime_sys_window(a);
 	prime_window(a, a->sys_cursor);
 	respawn_resident(a);
-	if (music && !sleep_owed_take()) musec_toggle();
+	if (music && !sleep_ran_out()) musec_toggle();
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -21056,7 +21059,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	prime_sys_window(a);
 	prime_window(a, a->sys_cursor);
 	respawn_resident(a);
-	if (music && !sleep_owed_take()) musec_toggle();
+	if (music && !sleep_ran_out()) musec_toggle();
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);

@@ -139,7 +139,7 @@ bool ti_load(ti_index *ix, const char *file)
 		}
 		path = field(&p); size = field(&p); mt = field(&p); tr = field(&p); dc = field(&p);
 		yr = field(&p); ge = field(&p); co = field(&p); aa = field(&p); ti = field(&p);
-		if (!ti || !path[0]) continue;
+		if (!ti || !path[0] || strpbrk(path, "\r\n")) continue;
 		memset(&t, 0, sizeof t);
 		t.track = atoi(tr);
 		t.disc = atoi(dc);
@@ -148,7 +148,8 @@ bool ti_load(ti_index *ix, const char *file)
 		snprintf(t.composer, sizeof t.composer, "%s", co);
 		snprintf(t.album_artist, sizeof t.album_artist, "%s", aa);
 		snprintf(t.title, sizeof t.title, "%s", ti);
-		if (!(e = ti_put(ix, path, atoll(size), atoll(mt), &t))) { fclose(f); return false; }
+		/* out of memory: nothing half-built kept (the separate review) */
+		if (!(e = ti_put(ix, path, atoll(size), atoll(mt), &t))) { fclose(f); ti_free(ix); return false; }
 		e->seen = false;
 	}
 	fclose(f);

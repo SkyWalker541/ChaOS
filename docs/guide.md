@@ -513,8 +513,8 @@ already running still runs out. Run out while a port or a game held the
 music, the music stays paused when it ends.
 
 **Lore Classic** is Lore the same way: **Now Playing** while a book is loaded,
-**Chapters** (the playing book's chapters, or its files, when it has more
-than one), **Covers**, **Books** in the shelf's order, **Authors** and their
+**Chapters** (the chapters of the file playing when it has them, else the
+book's files, when there is more than one), **Covers**, **Books** in the shelf's order, **Authors** and their
 books, and the Sleep Timer. A on a book plays it from where it was left, on
 the book's own Now Playing, with its chapters and speed as before; A on a
 chapter goes to its start. A read-along book's page is drawn in the same
