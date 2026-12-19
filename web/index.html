@@ -331,7 +331,7 @@
   <div class="cards3 tight">
     <div class="tip"><h4>Scanlines for speed</h4><p>Scanlines costs about a tenth of crt-lottes-fast. If a heavy SNES game slows down with the CRT, try it.</p></div>
     <div class="tip"><h4>Curvature costs</h4><p>The CRT starts flat. Curvature works, but takes about twice the CPU, so check the speed after turning it on.</p></div>
-    <div class="tip"><h4>PT wants Integer</h4><p>PT's grid follows the game's pixels, so PT is drawn in Display Mode <b>Integer</b> only. In Aspect or Stretch the Game Boys use lcd3x instead, and ChaOS says so; your PT settings are kept for Integer.</p></div>
+    <div class="tip"><h4>PT at every Display Mode</h4><p>PT's grid follows the game's pixels. In Aspect or Stretch PT is drawn as it is at <b>Integer</b>, at the largest whole scale that fits, and then scaled smoothly to the screen, so the grid lines, LCD Dot and drop shadow look as they do at Integer, a little softer.</p></div>
   </div>
   <div class="callout">
     <div class="callout-icon" aria-hidden="true">i</div>
@@ -388,7 +388,7 @@
     <div class="feature-text">
       <h3>Display Mode and overlays <span class="tag">ChaOS</span></h3>
       <ul>
-        <li><b>Display Mode</b> per console: <b>Integer</b> (whole-number scaling, every pixel the same size), <b>Aspect</b> (as large as the game's shape allows) or <b>Stretch</b> (the whole screen). TV consoles start in Aspect. Every shader works in all three but PT, which is Integer's: the Game Boys use lcd3x in the other two. Changed in a game, it changes as you press.</li>
+        <li><b>Display Mode</b> per console: <b>Integer</b> (whole-number scaling, every pixel the same size), <b>Aspect</b> (as large as the game's shape allows) or <b>Stretch</b> (the whole screen). TV consoles start in Aspect. Every shader works in all three; PT keeps Integer's look in the other two. Changed in a game, it changes as you press.</li>
         <li><b>Overlays</b>: frames drawn around the picture. Included for Game Boy, Game Boy Color and Game Boy Advance (by SkyWalker541 and KrutzOtrem), Game Gear and Neo Geo Pocket Color (by KrutzOtrem), and PICO-8 (by SkyWalker541).</li>
         <li><b>Grids, tints and shaders</b>: an overlay can lay a pattern over the game (an LCD grid: STN, PixelPop, LCD Grid, DMG Grid) or a plain colour. Every shader draws a pattern of its own, so a grid overlay and a shader never go together: with a shader on, grid overlays aren't in the Overlay list, and with one chosen, the Shader can't be turned on. The rows say so. Frames and colour tints go with any shader.</li>
         <li><b>Add your own</b>: every console has a folder in <code>Overlays/</code>. Use PNGs with a transparent window for the game (<b>1024×768</b>, or another size, which is scaled to fit). An overlay is offered at the Display Mode whose picture its window matches in size; one whose window isn't in the middle has the game moved into it. Your own grids and tints are told apart the same way. The <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a> has many more.</li>

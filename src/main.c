@@ -393,9 +393,9 @@ static bool look_load_param(const char *key, const char *value, void *ctx)
 
 /* ChaOS: how a console's games fill the screen, by Diatom's names
  * (ChaOS-diatom src/scale.c). Integer first: whole-number steps, square
- * pixels, and the only one at which PT's Grid is drawn. Aspect fills what the
- * game's shape allows; Stretch fills the screen. Every shader draws at all
- * three. Kept per console as "chaos.display.<tag>": a new key, so a mode
+ * pixels. Aspect fills what the game's shape allows; Stretch fills the
+ * screen. Every shader draws at all three; PT at the other two is Integer's
+ * picture scaled (Diatom 0.9.32, cpu_shader.c). Kept per console as "chaos.display.<tag>": a new key, so a mode
  * TortOS kept under "display." is not picked up. */
 static const struct { const char *name, *label; } DMODES[] = {
 	{ "integer", "Integer" },
