@@ -492,14 +492,31 @@ menus, as a music player's were, with the cover of whatever is highlighted
 beside them, and along the top the time, what is playing, and the battery.
 **Now Playing** (while something is loaded), **Cover Flow** (the shelf of
 covers below), **Artists** and their albums, **Albums** in the shelf's order,
-**Songs**, every song on the card, and **Shuffle Songs**. A opens a list or
-plays; B goes back a list, and out of Muse from the top. A song chosen in
+**Songs**, every song on the card, **Genres** and **Composers** (once Muse has
+read the songs' tags, a few seconds the first time and then kept), **Shuffle
+Songs** and **Sleep Timer**. A opens a list or plays; B goes back a list, and
+out of Muse from the top. An album plays in its tags' disc and track order
+when every song has a number, and by file name otherwise. A song chosen in
 Songs plays on through the whole card, album after album, each with its own
 cover, in the play mode Muse is in, and Shuffle Songs shuffles all of it and
 turns shuffle on, as Y would; after a power-off it comes back as the whole
-card, paused on that song. A song in Singles shows its own picture on Now Playing when its file
-carries one. **Style** set to Shelf opens Muse on its covers instead, as
-before; Lore opens on its covers either way.
+card, paused on that song. A song in Singles shows its own picture, beside
+the list and on Now Playing, when its file carries one. Now Playing is drawn
+in the same light style: the cover, where in the queue, the song, its artist
+and album, and the time gone and left.
+
+**Sleep Timer** pauses the music or the book after 15, 30, 45, 60 or 90
+minutes: A on it steps through them and back to Off, and the row counts the
+minutes left. It pauses rather than stops, so A plays on from there, and it
+is off again after a power-off.
+
+**Lore Classic** is Lore the same way: **Now Playing** while a book is loaded,
+**Covers**, **Books** in the shelf's order, **Authors** and their books, and
+the Sleep Timer. A on a book plays it from where it was left, on the book's
+own Now Playing, with its chapters and speed as before.
+
+**Style** set to Shelf opens Muse, or Lore, on its covers instead, as before;
+each card's MENU has it, and it is one setting for both.
 
 **Sort By** puts the shelf in order by artist, the way the folders are, or by
 album title, two of the same title going in their artists' order. The jump

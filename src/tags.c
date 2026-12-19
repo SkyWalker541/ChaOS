@@ -5,7 +5,10 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <stddef.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -107,22 +110,71 @@ static uint32_t syncsafe(const unsigned char *b)
 	       (uint32_t)(b[2] & 127) << 7 | (b[3] & 127);
 }
 
-/* Which of the four fields a frame is, by its name in that version */
-static char *id3_field(int v, const unsigned char *id, file_tags *t)
+/* ChaOS: the extra fields' text, before they are numbers */
+typedef struct { char track[16], disc[16], year_v23[8], year_v24[16]; } id3_more;
+
+/* Which field a frame is, by its name in that version. The year is TYER in
+ * 2.3 (TYE in 2.2) and TDRC in 2.4, a date that starts with it. */
+static char *id3_field(int v, const unsigned char *id, file_tags *t, id3_more *m, size_t *n)
 {
-	static const char *const two[] = { "TT2", "TP1", "TAL", "TP2" };
-	static const char *const more[] = { "TIT2", "TPE1", "TALB", "TPE2" };
-	char *fields[] = { t->title, t->artist, t->album, t->album_artist };
+	static const char *const two[] = { "TT2", "TP1", "TAL", "TP2", "TCM", "TCO", "TRK", "TPA", "TYE", "" };
+	static const char *const more[] = { "TIT2", "TPE1", "TALB", "TPE2", "TCOM", "TCON", "TRCK", "TPOS", "TYER", "TDRC" };
+	char *fields[] = { t->title, t->artist, t->album, t->album_artist, t->composer, t->genre,
+	                   m->track, m->disc, m->year_v23, m->year_v24 };
+	size_t sizes[] = { sizeof t->title, sizeof t->artist, sizeof t->album, sizeof t->album_artist,
+	                   sizeof t->composer, sizeof t->genre, sizeof m->track, sizeof m->disc,
+	                   sizeof m->year_v23, sizeof m->year_v24 };
 	int i;
 
-	for (i = 0; i < 4; i++)
-		if (v == 2 ? !memcmp(id, two[i], 3) : !memcmp(id, more[i], 4)) return fields[i];
+	for (i = 0; i < 10; i++)
+		if (v == 2 ? (two[i][0] && !memcmp(id, two[i], 3)) : !memcmp(id, more[i], 4)) {
+			*n = sizes[i];
+			return fields[i];
+		}
 	return NULL;
+}
+
+/* ID3v1's genres by number, which an ID3v2 TCON may give as "(17)" or "17" */
+static const char *const v1_genres[] = {
+	"Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz",
+	"Metal", "New Age", "Oldies", "Other", "Pop", "R&B", "Rap", "Reggae", "Rock", "Techno",
+	"Industrial", "Alternative", "Ska", "Death Metal", "Pranks", "Soundtrack", "Euro-Techno",
+	"Ambient", "Trip-Hop", "Vocal", "Jazz+Funk", "Fusion", "Trance", "Classical", "Instrumental",
+	"Acid", "House", "Game", "Sound Clip", "Gospel", "Noise", "Alternative Rock", "Bass", "Soul",
+	"Punk", "Space", "Meditative", "Instrumental Pop", "Instrumental Rock", "Ethnic", "Gothic",
+	"Darkwave", "Techno-Industrial", "Electronic", "Pop-Folk", "Eurodance", "Dream",
+	"Southern Rock", "Comedy", "Cult", "Gangsta", "Top 40", "Christian Rap", "Pop/Funk", "Jungle",
+	"Native American", "Cabaret", "New Wave", "Psychedelic", "Rave", "Showtunes", "Trailer",
+	"Lo-Fi", "Tribal", "Acid Punk", "Acid Jazz", "Polka", "Retro", "Musical", "Rock & Roll",
+	"Hard Rock",
+};
+
+/* A genre as people read it: "(17)", "(17)Rock" or "17" by its name */
+static void genre_name(char *g, size_t n)
+{
+	char *end;
+	long k;
+
+	if (g[0] == '(') {
+		k = strtol(g + 1, &end, 10);
+		if (*end == ')') {
+			if (end[1]) { memmove(g, end + 1, strlen(end + 1) + 1); return; }
+			if (k >= 0 && k < (long)(sizeof v1_genres / sizeof v1_genres[0]))
+				snprintf(g, n, "%s", v1_genres[k]);
+			else g[0] = '\0';
+			return;
+		}
+	}
+	if (g[0] >= '0' && g[0] <= '9') {
+		k = strtol(g, &end, 10);
+		if (!*end && k >= 0 && k < (long)(sizeof v1_genres / sizeof v1_genres[0]))
+			snprintf(g, n, "%s", v1_genres[k]);
+	}
 }
 
 /* One ID3v2 tag starting at `at`, filling the fields still empty; where the
  * next one could start in `next`. False when there is no tag there. */
-static bool id3_at(FILE *f, off_t at, off_t size, file_tags *t, off_t *next)
+static bool id3_at(FILE *f, off_t at, off_t size, file_tags *t, id3_more *m, off_t *next)
 {
 	unsigned char h[10], fh[10], body[TEXT_MAX];
 	off_t pos, end;
@@ -149,6 +201,7 @@ static bool id3_at(FILE *f, off_t at, off_t size, file_tags *t, off_t *next)
 		int hl = v == 2 ? 6 : 10;
 		off_t fs;
 		char *dst;
+		size_t dn = 0;
 
 		if (pos + hl > end || fread(fh, 1, (size_t)hl, f) != (size_t)hl || !fh[0]) break;
 		if (v == 2) fs = (off_t)fh[3] << 16 | (off_t)fh[4] << 8 | fh[5];
@@ -161,11 +214,11 @@ static bool id3_at(FILE *f, off_t at, off_t size, file_tags *t, off_t *next)
 		 * past it, where stopping lost every name after it */
 		if (fs == 0) continue;
 		if (fs < 0 || pos + fs > end) break;
-		if ((dst = id3_field(v, fh, t)) && !dst[0]) {
+		if ((dst = id3_field(v, fh, t, m, &dn)) && !dst[0]) {
 			size_t want = fs > TEXT_MAX ? TEXT_MAX : (size_t)fs;
 
 			if (fread(body, 1, want, f) != want) break;
-			id3_text(body, want, dst, sizeof t->title);
+			id3_text(body, want, dst, dn);
 		}
 		pos += fs;
 		if (fseeko(f, pos, SEEK_SET)) break;
@@ -176,12 +229,26 @@ static bool id3_at(FILE *f, off_t at, off_t size, file_tags *t, off_t *next)
 /* The tag at the front, and a second straight after it, as some rips carry:
  * an album's artist found only in the second (2026-11-16, 12 files of one
  * album in Eric's old library) */
+/* "3/12" or "3": the number before any slash */
+static int leading_number(const char *s)
+{
+	long k = strtol(s, NULL, 10);
+
+	return k > 0 && k < 10000 ? (int)k : 0;
+}
+
 static bool id3(FILE *f, off_t size, file_tags *t)
 {
 	off_t next = 0, again;
+	id3_more m;
 
-	if (!id3_at(f, 0, size, t, &next)) return false;
-	if (next + 10 <= size) id3_at(f, next, size, t, &again);
+	memset(&m, 0, sizeof m);
+	if (!id3_at(f, 0, size, t, &m, &next)) return false;
+	if (next + 10 <= size) id3_at(f, next, size, t, &m, &again);
+	t->track = leading_number(m.track);
+	t->disc = leading_number(m.disc);
+	snprintf(t->year, sizeof t->year, "%.4s", m.year_v23[0] ? m.year_v23 : m.year_v24);
+	genre_name(t->genre, sizeof t->genre);
 	return true;
 }
 
@@ -248,6 +315,46 @@ static bool mp4(FILE *f, off_t size, file_tags *t)
 		char dt[5];
 
 		if (!atom_at(f, at, ie, type, &body, &stop)) break;
+		/* ChaOS: the numbers and the other names (trkn, disk: two bytes
+		 * of nothing, then the number and the count; gnre: ID3v1's
+		 * number, one more) */
+		if (!strcmp(type, "trkn") || !strcmp(type, "disk") || !strcmp(type, "gnre")) {
+			unsigned char d[8];
+
+			if (atom_at(f, body, stop, dt, &db, &de) && !strcmp(dt, "data") && de - db >= 8 + 2 &&
+			    !fseeko(f, db + 8, SEEK_SET)) {
+				size_t got = fread(d, 1, de - db - 8 > 8 ? 8 : (size_t)(de - db - 8), f);
+
+				if (!strcmp(type, "gnre") && got >= 2 && !t->genre[0]) {
+					int k = (d[0] << 8 | d[1]) - 1;
+
+					if (k >= 0 && k < (int)(sizeof v1_genres / sizeof v1_genres[0]))
+						snprintf(t->genre, sizeof t->genre, "%s", v1_genres[k]);
+				} else if (got >= 4) {
+					int k = d[2] << 8 | d[3];
+
+					if (!strcmp(type, "trkn") && !t->track) t->track = k;
+					if (!strcmp(type, "disk") && !t->disc) t->disc = k;
+				}
+			}
+			continue;
+		}
+		{
+			static const char *const extra[] = { "\251gen", "\251wrt", "\251day" };
+			char *ef[] = { t->genre, t->composer, t->year };
+			size_t en[] = { sizeof t->genre, sizeof t->composer, sizeof t->year };
+
+			for (i = 0; i < 3; i++) {
+				unsigned char text[TEXT_MAX];
+				size_t want;
+
+				if (strcmp(type, extra[i]) || ef[i][0]) continue;
+				if (!atom_at(f, body, stop, dt, &db, &de) || strcmp(dt, "data") || de - db < 8) break;
+				want = de - db - 8 > TEXT_MAX ? TEXT_MAX : (size_t)(de - db - 8);
+				if (fseeko(f, db + 8, SEEK_SET) || fread(text, 1, want, f) != want) break;
+				put_utf8(ef[i], en[i], text, want);
+			}
+		}
 		for (i = 0; i < 4; i++) {
 			unsigned char text[TEXT_MAX];
 			size_t want;
@@ -260,6 +367,130 @@ static bool mp4(FILE *f, off_t size, file_tags *t)
 			put_utf8(fields[i], sizeof t->title, text, want);
 		}
 	}
+	return true;
+}
+
+/* ---- ChaOS: FLAC, Ogg Vorbis, Opus: Vorbis comments ------------------ */
+
+static uint32_t le32(const unsigned char *b)
+{
+	return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+}
+
+/* One comment list, as a FLAC block or an Ogg packet carries it: a vendor
+ * string, a count, and that many "KEY=value", each with its length first */
+static void vorbis_comments(const unsigned char *b, size_t n, file_tags *t)
+{
+	size_t at = 0;
+	uint32_t count, i;
+	char track[16] = "", disc[16] = "", date[16] = "";
+
+	if (n < 8) return;
+	at = 4 + le32(b);
+	if (at + 4 > n || at < 4) return;
+	count = le32(b + at);
+	at += 4;
+	for (i = 0; i < count && at + 4 <= n; i++) {
+		uint32_t len = le32(b + at);
+		const unsigned char *c = b + at + 4, *eq;
+		static const struct { const char *key; size_t off, size; } keys[] = {
+			{ "TITLE", offsetof(file_tags, title), sizeof ((file_tags *)0)->title },
+			{ "ARTIST", offsetof(file_tags, artist), sizeof ((file_tags *)0)->artist },
+			{ "ALBUM", offsetof(file_tags, album), sizeof ((file_tags *)0)->album },
+			{ "ALBUMARTIST", offsetof(file_tags, album_artist), sizeof ((file_tags *)0)->album_artist },
+			{ "ALBUM ARTIST", offsetof(file_tags, album_artist), sizeof ((file_tags *)0)->album_artist },
+			{ "GENRE", offsetof(file_tags, genre), sizeof ((file_tags *)0)->genre },
+			{ "COMPOSER", offsetof(file_tags, composer), sizeof ((file_tags *)0)->composer },
+		};
+		size_t k, kl;
+
+		at += 4;
+		if (len > n - at) break;
+		at += len;
+		if (!(eq = memchr(c, '=', len))) continue;
+		kl = (size_t)(eq - c);
+		for (k = 0; k < sizeof keys / sizeof keys[0]; k++) {
+			char *dst = (char *)t + keys[k].off;
+
+			if (strlen(keys[k].key) == kl && !strncasecmp((const char *)c, keys[k].key, kl) && !dst[0])
+				put_utf8(dst, keys[k].size, eq + 1, len - kl - 1);
+		}
+		if (kl == 11 && !strncasecmp((const char *)c, "TRACKNUMBER", 11) && !track[0])
+			put_utf8(track, sizeof track, eq + 1, len - kl - 1);
+		if (kl == 10 && !strncasecmp((const char *)c, "DISCNUMBER", 10) && !disc[0])
+			put_utf8(disc, sizeof disc, eq + 1, len - kl - 1);
+		if (kl == 4 && !strncasecmp((const char *)c, "DATE", 4) && !date[0])
+			put_utf8(date, sizeof date, eq + 1, len - kl - 1);
+	}
+	if (!t->track) t->track = leading_number(track);
+	if (!t->disc) t->disc = leading_number(disc);
+	if (!t->year[0]) snprintf(t->year, sizeof t->year, "%.4s", date);
+}
+
+/* The comments are near the front: FLAC's in a metadata block after the
+ * stream's info, Ogg's in the second packet, in the first pages. The first
+ * 64 KB are read, and comments a picture pushes past them are left. */
+#define VC_READ (64 * 1024)
+
+static bool flac(FILE *f, off_t size, file_tags *t)
+{
+	unsigned char h[4];
+	off_t at = 4;
+
+	if (fseeko(f, 0, SEEK_SET) || fread(h, 1, 4, f) != 4 || memcmp(h, "fLaC", 4)) return false;
+	for (;;) {
+		unsigned char bh[4];
+		uint32_t len;
+		bool last;
+
+		if (at + 4 > size || fseeko(f, at, SEEK_SET) || fread(bh, 1, 4, f) != 4) break;
+		last = bh[0] & 0x80;
+		len = (uint32_t)bh[1] << 16 | (uint32_t)bh[2] << 8 | bh[3];
+		if ((bh[0] & 0x7F) == 4 && len <= VC_READ) {
+			unsigned char *b = malloc(len ? len : 1);
+
+			if (b && fread(b, 1, len, f) == len) vorbis_comments(b, len, t);
+			free(b);
+			break;
+		}
+		at += 4 + (off_t)len;
+		if (last) break;
+	}
+	return true;
+}
+
+static bool ogg(FILE *f, file_tags *t)
+{
+	unsigned char *b = malloc(VC_READ), *p, *q;
+	size_t n, k, pk = 0;
+	unsigned char *pkt;
+
+	if (!b) return false;
+	if (fseeko(f, 0, SEEK_SET) || (n = fread(b, 1, VC_READ, f)) < 4 || memcmp(b, "OggS", 4)) {
+		free(b);
+		return false;
+	}
+	/* The pages' bodies end to end, without their headers, so a packet that
+	 * runs from one page into the next reads whole */
+	pkt = malloc(n);
+	for (p = b; pkt && p + 27 <= b + n && !memcmp(p, "OggS", 4); ) {
+		int segs = p[26], i;
+		size_t body = 0;
+
+		if (p + 27 + segs > b + n) break;
+		for (i = 0; i < segs; i++) body += p[27 + i];
+		q = p + 27 + segs;
+		if (q + body > b + n) body = (size_t)(b + n - q);
+		memcpy(pkt + pk, q, body);
+		pk += body;
+		p = q + body;
+	}
+	for (k = 0; pkt && k + 8 <= pk; k++) {
+		if (!memcmp(pkt + k, "\x03vorbis", 7)) { vorbis_comments(pkt + k + 7, pk - k - 7, t); break; }
+		if (!memcmp(pkt + k, "OpusTags", 8))    { vorbis_comments(pkt + k + 8, pk - k - 8, t); break; }
+	}
+	free(pkt);
+	free(b);
 	return true;
 }
 
@@ -280,6 +511,10 @@ bool tags_read(const char *path, file_tags *out)
 		memset(out, 0, sizeof *out);
 		ok = mp4(f, st.st_size, out);
 	}
+	/* ChaOS: FLAC, Ogg Vorbis and Opus, for Muse Classic */
+	if (!ok) { memset(out, 0, sizeof *out); ok = flac(f, st.st_size, out); }
+	if (!ok) { memset(out, 0, sizeof *out); ok = ogg(f, out); }
+	out->year[4] = '\0';       /* the year of a date, "2011-01-01" */
 	fclose(f);
 	return ok;
 }

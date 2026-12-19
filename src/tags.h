@@ -20,6 +20,13 @@
  * tools/tags-check.c can hand it files it builds. */
 typedef struct {
 	char title[128], artist[128], album[128], album_artist[128];
+	/* ChaOS: for Muse Classic's lists (the iPod work): the track and disc
+	 * numbers (0 when the file has none), the genre, the composer and the
+	 * year, from ID3v2, an MP4's ilst, or a FLAC's, an Ogg Vorbis' or an
+	 * Opus' comments. A book's four names come from the same reads as
+	 * before. */
+	int  track, disc;
+	char genre[64], composer[128], year[8];
 } file_tags;
 
 bool tags_read(const char *path, file_tags *out);
