@@ -28,7 +28,24 @@ reads a run), tried here in BusyBox ash and bash against made-up sysfs; not
 on a Brick. Step 2, his: the kit on a Brick and a Pro through the protocol
 in Known bugs, "Battery drain: suspects". Step 3: fix what the numbers
 show, suspects first, by test image (2.9.2-test-image1 on), each with its
-checks and the separate review. No code changed yet.
+checks and the separate review.
+**Image 1 (2026-12-18, e09186b; Diatom 0.9.31, chaos-diatom
+`wip/battery-0.9.31` 5e2b02a, from `wip/bugs-0.9.30`, which is what 2.9.0
+ships): suspects 1 and 3 fixed** (his word, without waiting for the kit's
+numbers): the plain Brick lets the codec go between games as the Pro does;
+a frozen port's raised floor rests at the device's own until it goes on;
+a game at Performance rests the same in its menu. CHAOS_VERSION 2.9.2-test
+on the branch only. The kit now reads Wi-Fi's power save too (iw, then
+iwconfig; "unknown" when neither is there). To try on a Brick: sound at a
+game's start and end and in Muse, no pop (plain Brick); `cpu: floor`
+lines in chaos.log at a port's freeze and Resume and at a game's menu
+(Performance), and with the heavy CRT look turned on there in Auto; then
+the kit's 10-minute runs. The separate review: one fix taken (that last
+case kept 1800 MHz), none left that must be fixed; to time once on a
+Brick, a large PlayStation state saved from the menu at Performance (now at
+the rested floor), and a game's menu opening (up to 125 ms for the queue,
+as on the Pro). Next, after his word: Wi-Fi
+power save, if the kit says it is off and the driver takes it.
 
 **Was (2026-12-17): the Brick Pro's kernel for the squelch, on
 `wip/pro-kernel`** (from wip/bugs-2.8.16; pushed, not drafted). 36be893, the
