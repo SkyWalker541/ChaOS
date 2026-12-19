@@ -556,8 +556,9 @@ without being unpacked, and it keeps its place. On its Now Playing, **X** opens
 the text of the chapter being read, with the words being spoken bright and the
 rest dim, turning the page as the reading goes on, at any speed. There, L1 and
 R1 move by sentence (held, they seek), and past a chapter's first or last one into the chapter or
-file before or after; Left and Right seek; A pauses; B, or X again, goes back
-to Now Playing. A part of the book with no text, such as a spoken introduction,
+file before or after; Left and Right seek; A pauses; Up and Down turn the page by hand while the
+book reads on, and Y, or five seconds without a turn, goes back to where the
+voice is; B, or X again, goes back to Now Playing. A part of the book with no text, such as a spoken introduction,
 says "No text for this part". An EPUB with no narration is left off the shelf,
 and so is one whose audio is compressed inside it. It is tested with a book
 made by [Storyteller](https://storyteller-platform.dev/) at its default

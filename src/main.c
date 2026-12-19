@@ -15284,6 +15284,7 @@ static struct {
 	/* the page on screen, a line a texture, in white to be tinted */
 	struct { SDL_Texture *tex; int w, h, line; } row[RD_PAGE_LINES];
 	int        nrows, row_page;
+	bool       manual;            /* ChaOS: a page turned by hand */
 } g_rd;
 
 static int rd_measure(void *ctx, const char *s, int n, bool heading)
@@ -15653,7 +15654,8 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 		ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, UI_TEXT_SOFT);
 	}
 	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0, acc);
-	ui_text(r, fs, hint_locked(paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
+	ui_text(r, fs, g_rd.manual ? "Up/Down: page    Y: back to the voice    B: back"
+	        : hint_locked(paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
 	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back", line, sizeof line),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, UI_TEXT_DIM);
 	return draw_low_battery_chrome(r);
@@ -15665,7 +15667,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
  * Rescan Folder replaced the library, as on Now Playing. */
 static muse_exit lore_read_screen(app *a)
 {
-	struct { mu_state st; int sec, len, index, chapter, cur, page, locked; } shown, drawn;
+	struct { mu_state st; int sec, len, index, chapter, cur, page, locked, manual; } shown, drawn;
 	/* The daemon says where it is once a second, to a tenth, and a word can
 	 * be a quarter of one: between two reports the place is carried forward
 	 * on the clock, at the book's speed. */
@@ -15675,6 +15677,13 @@ static muse_exit lore_read_screen(app *a)
 	int al = ml_album_of(&g_muse, musec_track(musec_now()->index)), cur = -1;
 	const ml_book_names *bn = book_names(al);
 	muse_exit how = MUSE_BACK;
+	/* ChaOS: a page turned to by hand (Up and Down), -1 while the page
+	 * follows the voice, and when it was turned: following comes back
+	 * RD_FOLLOW_MS after the last turn, or at once on Y (the iPod work,
+	 * phase 5; the lyrics viewer's snap-back, an idea from ipod-things) */
+	int man_page = -1, man_chapter = -1;
+	Uint32 man_ms = 0;
+#define RD_FOLLOW_MS 5000
 
 	if (!rd_open(al)) return MUSE_BACK;
 	memset(&drawn, 0xff, sizeof drawn);
@@ -15772,6 +15781,28 @@ static muse_exit lore_read_screen(app *a)
 		if (c >= 0 && g_rd.chapter == c) cur = rd_piece_at(audio, at, cur, &page);
 		else                             cur = -1;
 
+		/* ChaOS: Up and Down turn the page by hand, the book reading on;
+		 * Y, or five seconds without a turn, back to where the voice is */
+		if (page >= 0 && g_rd.pages.npages > 0) {
+			int up = in_repeat(&a->in, IN_UP), dn = in_repeat(&a->in, IN_DOWN);
+
+			if (man_page >= 0 && man_chapter != g_rd.chapter) man_page = -1;
+			if (up || dn) {
+				if (man_page < 0) man_page = page;
+				man_page += dn ? 1 : -1;
+				if (man_page < 0) man_page = 0;
+				if (man_page > g_rd.pages.npages - 1) man_page = g_rd.pages.npages - 1;
+				man_chapter = g_rd.chapter;
+				man_ms = now;
+			}
+			if (a->in.pressed[IN_Y]) man_page = -1;
+			if (man_page >= 0 && now - man_ms >= RD_FOLLOW_MS) man_page = -1;
+			if (man_page >= 0) page = man_page;
+		} else {
+			man_page = -1;
+		}
+		g_rd.manual = man_page >= 0;
+
 		memset(&shown, 0, sizeof shown);
 		shown.st = mn->state;
 		shown.sec = (int)(mn->at + 0.5);
@@ -15781,6 +15812,7 @@ static muse_exit lore_read_screen(app *a)
 		shown.cur = cur;
 		shown.page = page;
 		shown.locked = shoulders_locked();
+		shown.manual = man_page >= 0;
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
 
@@ -15794,11 +15826,14 @@ static muse_exit lore_read_screen(app *a)
 			drawn = shown;
 			due = now + (wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
+			/* the moment following comes back */
+			if (man_page >= 0 && (int)(man_ms + RD_FOLLOW_MS - due) < 0) due = man_ms + RD_FOLLOW_MS;
 			SDL_Delay(8);
 		} else {
 			SDL_Delay(16);
 		}
 	}
+#undef RD_FOLLOW_MS
 
 	rd_close();
 	plat_input_flush();
