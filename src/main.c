@@ -15077,14 +15077,15 @@ static const char *hint_locked(const char *hint, char *buf, size_t n)
  *
  * #51, Eric's design, 2026-09-30. Held F1+F2 - the front function keys, L3/R3
  * in some other CFWs - for a second inside Muse while music plays, or MENU's
- * Lock Screen, puts the backlight out and ignores every button but volume,
- * power and the pair that unlocks. A headset's play, pause and skip still
- * work: musec_poll reads them, and it runs here as everywhere.
+ * Lock Screen, puts the backlight out and ignores every button but volume
+ * and the pair that unlocks. A headset's play, pause and skip still work:
+ * musec_poll reads them, and it runs here as everywhere.
  *
- * Power stays power, by Eric's call - powering off is far more common than
- * pocketing a game handheld for music - so a press in a pocket turns the Brick
- * off, cleanly, with a book's place saved, as it would with the screen on.
- * Nothing lights the screen short of unlocking: anything that did would light
+ * Power is locked too (the maintainer, 2026-12-19: a press in a pocket
+ * turned the Brick off; it had stayed power by Eric's call, 2026-09-30).
+ * Auto Off still turns it off, cleanly, once the music has stayed stopped
+ * past it, and a press after unlocking is power as ever. Nothing lights the
+ * screen short of unlocking: anything that did would light
  * it in the pocket. Measured before building: a book playing drew about 470
  * mA with the backlight on and 300 with it off. */
 
@@ -15141,8 +15142,9 @@ static bool muse_keys(app *a)
 	return false;
 }
 
-/* Locked, until F1+F2 again, power, or Auto Off. Nothing is drawn: the panel
- * is dark and a present would be work for nobody. */
+/* Locked, until F1+F2 again or Auto Off; power is locked with the rest.
+ * Nothing is drawn: the panel is dark and a present would be work for
+ * nobody. */
 static void muse_locked(app *a)
 {
 	fprintf(stderr, "muse: locked\n");
@@ -15153,9 +15155,11 @@ static void muse_locked(app *a)
 		muse_screen_poll();
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
-		/* Power, or Auto Off once the music has stopped long enough. The
-		 * light first, so the power-off animation is seen. */
-		if (a->in.pressed[IN_POWER] || idle_due(a)) {
+		/* Auto Off once the music has stopped long enough; the light
+		 * first, so the power-off animation is seen. A power press is
+		 * passed over: locked, it is a pocket's */
+		if (a->in.pressed[IN_POWER]) fprintf(stderr, "muse: power pressed while locked, passed over\n");
+		if (idle_due(a)) {
 			plat_backlight(true);
 			muse_power(a);
 			break;

@@ -628,12 +628,13 @@ for the screen scrolls there instead.
 second anywhere in Muse or Lore while something is playing - the two front
 function keys, which some other firmwares call L3 and R3 - or pick Lock Screen
 in its menu. The screen goes dark, which on a book playing measured about 6 hours of
-listening becoming 10, and every button is ignored except the volume keys,
-power, and a Bluetooth headset's play, pause and skip. Hold F1+F2 again to
+listening becoming 10, and every button is ignored except the volume keys
+and a Bluetooth headset's play, pause and skip; power is locked too, so a
+press in a pocket can't turn the Brick off. Hold F1+F2 again to
 unlock. On the Pixel 2, which has no F1 or F2, it is FUNCTION with both volume
-keys, held for a second, to lock and to unlock. Power still turns the Brick
-off, with the music's place or a book's saved, and if the music stays paused
-past Auto Off the Brick turns itself off the same way.
+keys, held for a second, to lock and to unlock. Unlock first to turn the
+Brick off; if the music stays paused past Auto Off, the Brick turns itself
+off, with the music's place or a book's saved.
 
 With something playing or paused, SELECT - or START, for a book - goes
 straight to **Now Playing**: the cover, the track, where in it you are, and
