@@ -495,6 +495,21 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    song, album, artist, genre or composer, in Classic, on the Shelf and on
    Now Playing; the keyboard light in Classic, dark otherwise
    (src/playlist.c, check-playlist). Bugs from image 5 come first.
+   **Test image 6 sent** (f54f6d7, playlists). **Image 7, building**
+   (2026-12-19, everything since Public 2.9.0, his word): his image 5
+   report fixed (Singles read as artist and album "Singles": the index
+   keeps each song's own artist and album; Album Art asks for Singles by
+   their tags, never covering one with its own picture; a song named
+   "...Baby One More Time" passed over); **his decisions**: Classic is
+   Muse's and Lore's only look (Style, Shelf and the old screens gone),
+   Cover Flow inside Classic as the iPod's, Settings in Classic (Play
+   Order, the MENU's rows, Album Art with a bar), no seek on L1/R1 (Left
+   and Right seek); Aquilus's reports (a port's own tee capped, Einhaender's
+   box art); **PT at Aspect and Stretch** (his ask: Integer's picture,
+   scaled smoothly; LCD Dot kept if it holds full speed): Diatom 0.9.32,
+   chaos-diatom `wip/pt-aspect-0.9.32` 982ff40, check-ptpre; frame cost on
+   a Brick not yet measured. The image 7 batch's separate review: every
+   finding fixed (f38a8fa); a second one on PT and the fixes running.
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
@@ -525,6 +540,18 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **ChaOS Installer's Windows build is flagged by Defender as
+  Trojan:Win32/Bearfoos.B!ml** (Aquilus, 2026-12-19; chaos-installer 1.1.1):
+  a machine-learning heuristic on an unsigned tool that downloads images
+  and writes whole drives, likely a false positive. **Signing: decided
+  against** (the maintainer, 2026-12-19: not worth it). Left: a false
+  positive submission to Microsoft per version, his, if he wants.
+- **A port's own tee wrote an 800 MB log** (Aquilus, doukutsu-rs): fixed
+  for image 7, res/ports/bin/tee, 8 MB a file, check-teecap. PICO-8's
+  last.log is not capped yet (noted, not reported).
+- **Einhaender (USA).chd found no box art** (Aquilus): the loose match
+  reads ae, oe, ue as the umlauted vowel, for image 7; the manual search
+  (X, Box Art, Search LaunchBox) was already there.
 - **The codec's DAC compressor evens out the sound, on every device's
   speaker and wired headphones: off in test image 2** (334866e: both trees
   dacdrc_cfg 0, ChaOS's brick.dtb shipped, PLASTRON_REV p6; not yet heard) (a player on Discord, 2026-12-18,
