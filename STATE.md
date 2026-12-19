@@ -40,7 +40,10 @@ iwconfig; "unknown" when neither is there). To try on a Brick: sound at a
 game's start and end and in Muse, no pop (plain Brick); `cpu: floor`
 lines in chaos.log at a port's freeze and Resume and at a game's menu
 (Performance), and with the heavy CRT look turned on there in Auto; then
-the kit's 10-minute runs. The separate review: one fix taken (that last
+the kit's 10-minute runs (the kit as `ChaOS Power Baseline.zip`, unzipped
+into Roms/Ports: the script and its folder with `wifips`, a read-only
+nl80211 reader of Wi-Fi's power save, as the Brick has neither iw nor
+iwconfig; it says what cfg80211 holds, not whether the XR829 dozes). The separate review: one fix taken (that last
 case kept 1800 MHz), none left that must be fixed; to time once on a
 Brick, a large PlayStation state saved from the menu at Performance (now at
 the rested floor), and a game's menu opening (up to 125 ms for the queue,
@@ -444,6 +447,12 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    the headphones bug**, in a Pre-Release of its own (the maintainer,
    2026-12-09). One chat per task. Brick Pro support is a priority.
 3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
+   In a new chat (the maintainer, 2026-12-18), beside the battery work:
+   both go into the same next drafts (2.9.2-test on), worked through as
+   they come. His
+   brief, "ChaOS Muse & Lore, Complete iPod Classic Experience", is in
+   ChaOS-Private's `iPod/` (his copy: `ChaOS_iPod.md`; its phase 1: the
+   audit and a plan).
    The maintainer's leads for it (2026-12-09), to read then, not yet read:
    github.com/SchulzCode/Y2Linux and github.com/aurelian-th/ipod-things.
    Ideas only: a licence checked before anything is taken.
