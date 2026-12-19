@@ -18307,6 +18307,7 @@ static muse_exit muse_pl_tracks(app *a, const char *name_in)
 	bool done = false;
 	struct { int sel, n, playing; unsigned gen; mu_state st; } now_shown, drawn = { -1, -1, -2, 0, MU_OFF };
 	Uint32 due = 0;
+	unsigned seen_gen = 0;
 
 	snprintf(name, sizeof name, "%s", name_in);
 	snprintf(heading, sizeof heading, "%s\nPlaylist", name);
@@ -18322,7 +18323,12 @@ static muse_exit muse_pl_tracks(app *a, const char *name_in)
 		mn = musec_now();
 		playing = musec_path();
 		plat_input_poll(&a->in);
-		if (!pl_exists(g_muse_root, name)) break;     /* deleted from under it */
+		/* deleted or renamed in X's menus: back to the shelf. Asked of the
+		 * card only after an edit, not every pass */
+		if (seen_gen != g_pl_gen) {
+			seen_gen = g_pl_gen;
+			if (!pl_exists(g_muse_root, name)) break;
+		}
 		n = plc_load(name);
 		if (n + 1 > cap) {
 			menu_row *more = realloc(rows, (size_t)(n + 1) * sizeof *rows);
