@@ -63,10 +63,11 @@ int main(void)
 
 	memset(&st, 0, sizeof st);
 	n = run(&st, 1000, 2000, 200, 1);
-	CHECK(n.taps == 0, "held two seconds: %d skips (want 0; it raced through the album)", n.taps);
-	CHECK(n.seeks >= 15 && n.seeks <= 18, "held two seconds: %d seek steps (want about 16, one every 90 ms from 500)",
+	/* ChaOS: a hold no longer seeks (2026-12-19): one skip on its release,
+	 * never one a pass */
+	CHECK(n.taps == 1, "held two seconds: %d skips (want 1, on its release; it raced through the album)", n.taps);
+	CHECK(n.seeks == 0, "held two seconds: %d seek steps (want 0: Left and Right seek)",
 	      n.seeks);
-	CHECK(n.first_seek_at >= 500 && n.first_seek_at < 520, "the first seek at %d ms (want 500)", n.first_seek_at);
 
 	memset(&st, 0, sizeof st);
 	n = run(&st, 1000, 480, 200, 1);
@@ -98,6 +99,6 @@ int main(void)
 	CHECK(n.taps == 1 && n.seeks == 0, "a tap over the clock's wrap: %d skips, %d seeks", n.taps, n.seeks);
 
 	if (bad) { printf("shoulder: FAILED\n"); return 1; }
-	printf("ok: L1/R1 tap skips, hold seeks, never both\n");
+	printf("ok: L1/R1 skip once on release, a hold seeks nothing\n");
 	return 0;
 }

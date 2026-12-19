@@ -227,7 +227,7 @@ static int muse(menu_row *out)
 	 * These are the player's own buttons, the ones a shelf does not have. */
 	out[n++] = (menu_row){ "A",          "Play or pause", false };
 	/* ChaOS: a tap skips, held they seek (src/shoulder.h) */
-	out[n++] = (menu_row){ "L1/R1",      "Track, held seeks", false };
+	out[n++] = (menu_row){ "L1/R1",      "Previous, next", false };
 	/* Ten seconds a tap and further held - see seek_step in main.c. Said as
 	 * what it does, since the numbers do not fit in a value. */
 	out[n++] = (menu_row){ "Left/Right", "Seek, faster held", false };

@@ -481,62 +481,34 @@ its own at the end of the shelf, Lore's before Muse's. A card is there when the
 card has music, or books, and its Show switch (Appearance > Shelves) is on.
 Muse's card opens Muse the same as SELECT does, and Lore's opens Lore the same
 as START does: Now Playing when something of its kind is playing or paused,
-and otherwise a shelf of covers, the way a console's opens onto its games - in
-all three layouts, with the other axis jumping from one initial to the next. A
-on an album opens its tracks. MENU, anywhere in either, has the count, Sort By,
-Lock Screen, Album Art (in Muse, below), and Rescan Folder for music or books
-copied on while the Brick was running.
+and otherwise its menus. A on an album's card on the shelves' Muse row opens
+that album's songs. MENU, anywhere in either, is **Settings**.
 
-**Muse Classic** is how Muse opens unless its MENU's **Style** says Shelf:
-menus, as a music player's were, with the cover of whatever is highlighted
-beside them, and along the top the time, what is playing, and the battery.
-**Now Playing** (while something is loaded), **Cover Flow** (the shelf of
-covers below), **Artists** and their albums, **Albums** in the shelf's order,
-**Songs**, every song on the card, **Genres** and **Composers** (once Muse has
-read the songs' tags, a few seconds the first time and then kept), **Shuffle
-Songs** and **Sleep Timer**. A opens a list or plays; B goes back a list, and
-out of Muse from the top. An album plays in its tags' disc and track order
+**Muse** is menus, as a music player's were, with the cover of whatever is
+highlighted beside them, and along the top the time, what is playing, and the
+battery: **Now Playing** (while something is loaded), **Cover Flow**, **Artists**
+and their albums, **Albums** in Sort By's order, **Songs**, every song on the
+card, **Genres** and **Composers** (once Muse has read the songs' tags, a few
+seconds the first time and then kept), **Playlists**, **Shuffle Songs**,
+**Sleep Timer** and **Settings**. A opens a list or plays; B goes back a list,
+and out of Muse from the top. An album plays in its tags' disc and track order
 when every song has a number, and by file name otherwise. A song chosen in
 Songs plays on through the whole card, album after album, each with its own
-cover, in the play mode Muse is in, and Shuffle Songs shuffles all of it and
-turns shuffle on, as Y would; after a power-off it comes back as the whole
-card, paused on that song. A song in Singles shows its own picture, beside
-the list and on Now Playing, when its file carries one. Now Playing is drawn
-in the same light style: the cover, where in the queue, the song, its artist
-and album, and the time gone and left.
+cover, in the play order Muse is in, and Shuffle Songs shuffles all of it;
+after a power-off it comes back as the whole card, paused on that song. A song
+in Singles shows its own artist, album and picture, from its tags and its file.
+Now Playing shows the cover, where in the queue, the song, its artist and
+album, and the time gone and left.
 
-**Playlists.** X on a song (in Songs, an album's tracks, a genre, a composer
-or Now Playing), on an album, an artist, a genre or a composer, in Classic or
-on the Shelf, asks what to add: the song, or its album or artist. Then choose
-a playlist, or **New Playlist...** and name it on the keyboard (START when
-done). A song already in a playlist isn't added twice, and adding an artist
-or a genre adds the songs it has now. Playlists are listed under **Playlists**
-in Classic and as cards after the albums on the Shelf; A plays one from the
-song chosen, and it comes back as that playlist after a power-off. X on a song
-in a playlist offers **Remove from Playlist**; X on a playlist offers **Rename**
-and **Delete**, which asks first and leaves the songs on the card. They are
-M3U files in **Music/Playlists**, so other players and a computer can read
-them, and Muse reads ones you copy there too (a song not on the card is
-passed over).
+**Cover Flow** is the covers in a row, as an iPod showed them: Left and Right
+move, A on an album opens its songs, B goes back to the menus.
 
-**Sleep Timer** pauses the music or the book after 15, 30, 45, 60 or 90
-minutes: A on it steps through them and back to Off, and the row counts the
-minutes left. It pauses rather than stops, so A plays on from there, and it
-is off again after a power-off. It is set from Classic; set to Shelf, a timer
-already running still runs out. Run out while a port or a game held the
-music, the music stays paused when it ends.
-
-**Lore Classic** is Lore the same way: **Now Playing** while a book is loaded,
-**Chapters** (the chapters of the file playing when it has them, else the
-book's files, when there is more than one), **Covers**, **Books** in the shelf's order, **Authors** and their
-books, and the Sleep Timer. A on a book plays it from where it was left, on
-the book's own Now Playing, with its chapters and speed as before; A on a
-chapter goes to its start. A read-along book's page is drawn in the same
-light style, and **Reading Size** in Lore's MENU makes its words Small,
-Medium or Large.
-
-**Style** set to Shelf opens Muse, or Lore, on its covers instead, as before;
-each card's MENU has it, and it is one setting for both.
+**Settings** has Play Order (In Order, Repeat All, Repeat One, Shuffle; Y on
+Now Playing steps it too), the count, Sort By, Lock Screen, Album Art, and
+Rescan Folder for music copied on while the Brick was running. **Album Art**
+looks covers up online, on Wi-Fi: every album with none, or a small one, and
+Singles by each song's own artist and album, showing which one it is on, how
+far it has got, and what it found. In Lore, Reading Size takes Album Art's place.
 
 **Sort By** puts the shelf in order by artist, the way the folders are, or by
 album title, two of the same title going in their artists' order. The jump
@@ -643,7 +615,7 @@ opens the shelf instead.
 | | |
 |---|---|
 | **A** | pause, or play |
-| **L1/R1** | previous / next track, or chapter in a book that has them, when you let go. More than three seconds in, L1 starts the track or chapter over. Held, they seek back or ahead instead, as Left/Right do, and never skip |
+| **L1/R1** | previous / next track, or chapter in a book that has them, when you let go. More than three seconds in, L1 starts the track or chapter over. Holding them does nothing more: Left/Right seek |
 | **Left/Right** | back or ahead ten seconds; held, a minute a step after a second and five minutes after three |
 | **Y** | the play mode for music; the speed for a book, 1x to 2x and 0.75x, kept for each book |
 | **B** | the album's tracks |
@@ -653,7 +625,7 @@ opens the shelf instead.
 **Slider**, in MENU on Muse's or Lore's shelf (a Brick, not yet the Pro or
 the Pixel 2), is what the mute switch does: **Mute**, as it always has, or
 **Lock L1/R1**. Set to lock, the switch mutes nothing anywhere, and while it
-is down L1 and R1 neither skip nor seek in Muse and Lore, so a pocket can't
+is down L1 and R1 don't skip in Muse and Lore, so a pocket can't
 move the music on; Now Playing says "L1/R1: locked". Everything else works as
 before.
 

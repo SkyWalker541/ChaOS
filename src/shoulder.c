@@ -11,14 +11,11 @@ shoulder_act shoulder_step(shoulder_state *st, bool pressed, bool down,
 		/* a press and its release in one pass is let go below */
 		if (down) return SHO_NONE;
 	}
-	if (down) {
-		if (!st->since || st->since != down_since) return SHO_NONE;
-		if (now - st->since < SHOULDER_HOLD_MS) return SHO_NONE;
-		if (st->seeking && now - st->last_seek < SHOULDER_SEEK_MS) return SHO_NONE;
-		st->seeking = true;
-		st->last_seek = now;
-		return SHO_SEEK;
-	}
+	/* ChaOS: held, nothing: the d-pad's Left and Right seek, so a hold no
+	 * longer does (the maintainer, 2026-12-19); one skip when it is let go,
+	 * however long, and never one a pass (the race this was made for) */
+	(void)now;
+	if (down) return SHO_NONE;
 	/* let go: a tap, unless it held long enough to seek */
 	if (st->since && st->since == down_since) {
 		bool tap = !st->seeking;

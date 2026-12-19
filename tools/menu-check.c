@@ -709,9 +709,8 @@ static void system_menu(void)
 		m.wifi = WIFI_CONNECTED;     /* the case above left the radio down */
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
-		ck(mn == 6, "six rows with only music (Style among them)");
-		ck(!strcmp(mrows[3].label, "Style") && !strcmp(val(&mrows[3]), "Classic") && mrows[3].live,
-		   "Style after Lock Screen, Classic when nothing says otherwise");
+		/* ChaOS: no Style row (2026-12-19): Classic is the one look */
+		ck(mn == 5, "five rows with only music");
 		ck(!strcmp(mrows[0].label, "Albums") && !strcmp(val(&mrows[0]), "7"),
 		   "how many albums");
 		ck(!strcmp(mrows[1].label, "Sort By") && mrows[1].live &&
@@ -720,9 +719,9 @@ static void system_menu(void)
 		ck(!strcmp(mrows[2].label, "Lock Screen") && !mrows[2].live &&
 		   !strcmp(val(&mrows[2]), "while playing"),
 		   "Lock Screen, dead and saying why with nothing playing");
-		ck(!strcmp(mrows[4].label, "Album Art") && mrows[4].live,
+		ck(!strcmp(mrows[3].label, "Album Art") && mrows[3].live,
 		   "covers to fetch, on a network");
-		ck(!strcmp(mrows[5].label, "Rescan Folder") && mrows[5].live,
+		ck(!strcmp(mrows[4].label, "Rescan Folder") && mrows[4].live,
 		   "and a rescan that works");
 		m.muse_playing = true;
 		sys_menu_build(&m, mrows, &mb, &mhead);
@@ -732,9 +731,9 @@ static void system_menu(void)
 		m.wifi = WIFI_OFF;
 		sys_menu_build(&m, mrows, &mb, &mhead);
 		ck(!strcmp(val(&mrows[1]), "Album"), "the order it is in");
-		ck(!mrows[4].live && !strcmp(val(&mrows[4]), "needs Wi-Fi"),
+		ck(!mrows[3].live && !strcmp(val(&mrows[3]), "needs Wi-Fi"),
 		   "Album Art says why it cannot, off the network");
-		ck(mrows[1].live && mrows[5].live,
+		ck(mrows[1].live && mrows[4].live,
 		   "and neither Sort By nor Rescan Folder needs one");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Core") != 0, "no Core: it has none");
@@ -750,17 +749,17 @@ static void system_menu(void)
 		m.muse_books = true;
 		m.game_count = 2;
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		/* and Style (2.9.2-test): Lore has a Classic of its own too; and
-		 * Text Size, the read-along page's words, Lore's alone */
-		ck(mn == 6, "six rows on Lore's card");
+		/* and Reading Size, the read-along page's words, Lore's alone; no
+		 * Style (2026-12-19) */
+		ck(mn == 5, "five rows on Lore's card");
 		ck(!strcmp(mrows[0].label, "Books") && !strcmp(val(&mrows[0]), "2"),
 		   "how many books");
 		ck(!strcmp(mrows[1].label, "Sort By") && !strcmp(val(&mrows[1]), "Author"),
 		   "by author when nothing says otherwise");
-		ck(!strcmp(mrows[2].label, "Lock Screen") && !strcmp(mrows[3].label, "Style") &&
-		   !strcmp(mrows[4].label, "Reading Size") && !strcmp(val(&mrows[4]), "Medium") &&
-		   !strcmp(mrows[5].label, "Rescan Folder"),
-		   "then Lock Screen, Style, Reading Size (Medium) and Rescan Folder");
+		ck(!strcmp(mrows[2].label, "Lock Screen") &&
+		   !strcmp(mrows[3].label, "Reading Size") && !strcmp(val(&mrows[3]), "Medium") &&
+		   !strcmp(mrows[4].label, "Rescan Folder"),
+		   "then Lock Screen, Reading Size (Medium) and Rescan Folder");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Album Art") != 0,
 			   "no Album Art on books: MusicBrainz knows records");
@@ -769,10 +768,9 @@ static void system_menu(void)
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, false, false, ids) == 6 && ids[1] == SMM_SORT &&
-			   ids[2] == SMM_LOCK && ids[3] == SMM_STYLE && ids[4] == SMM_TEXT &&
-			   ids[5] == SMM_RESCAN,
-			   "books: the count, Sort By, Lock Screen, Style, Reading Size and Rescan Folder");
+			ck(sys_menu_muse_rows(true, false, false, ids) == 5 && ids[1] == SMM_SORT &&
+			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_RESCAN,
+			   "books: the count, Sort By, Lock Screen, Reading Size and Rescan Folder");
 			ck(sys_menu_muse_rows(true, false, true, ids) <= SM_MUSE_ROWS,
 			   "books with the slider: no more rows than SM_MUSE_ROWS");
 			ck(sys_menu_muse_rows(false, false, true, ids) == SM_MUSE_ROWS,
