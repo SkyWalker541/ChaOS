@@ -263,6 +263,7 @@ static char g_flow_name[256];
 static void muse_classic_screen(app *a, bool now, bool books);   /* ChaOS: Muse and Lore Classic */
 static bool pl_x_now(app *a);   /* ChaOS: X on music's Now Playing: playlists */
 static muse_exit cl_settings(app *a, bool books);   /* ChaOS: Muse's and Lore's Settings */
+static void cl_wait(app *a, const char *heading, const char *msg);   /* ChaOS: Classic's "one moment" page */
 static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next);
 static const char *np_artist(const mu_now *mn);   /* ChaOS: a Single's own, from its tags */
 static const char *ti_title(int track);
@@ -13432,7 +13433,9 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (key != IN_ACCEPT) return MENU_STAY;
 				if (id == SMM_ART) { album_art_screen(a); return MENU_STAY; }
 				if (id != SMM_RESCAN) return MENU_STAY;
-				wait_panel(a, "Muse", "Scanning...");
+				/* Classic's page, not the old shelf behind a panel (the
+				 * maintainer, 2026-12-19: the old Muse showed through) */
+				cl_wait(a, g_muse_kind ? "Lore" : "Muse", "Looking for music and books...");
 				rescan_all(a);
 				return MENU_DONE;
 			}
@@ -17193,6 +17196,22 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 	if (mn->state == MU_PLAYING || mn->state == MU_PAUSED)
 		cl_play_mark(r, x - h * 2 / 3, y + h / 6, h * 2 / 3, mn->state == MU_PAUSED, CL_INK);
 	return tm ? tm->tm_min : -1;
+}
+
+/* ChaOS: a Classic page saying what it is doing, drawn once, for work that
+ * holds the screen a moment (Rescan Folder) */
+static void cl_wait(app *a, const char *heading, const char *msg)
+{
+	SDL_Renderer *r = a->r;
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderClear(r);
+	cl_top(r, heading);
+	ui_text(r, ui_font(UI_F_MENU), msg, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - 20, 0, CL_SOFT);
+	(void)draw_low_battery_chrome(r);
+	plat_draw_osd(r);
+	plat_present();
 }
 
 /* The panel's cover: the album's card on Muse's shelf, from its loader */
