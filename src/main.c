@@ -253,10 +253,35 @@ static void muse_shelf_screen(app *a, bool now, bool kind);
 static void muse_classic_screen(app *a, bool now, bool books);   /* ChaOS: Muse and Lore Classic */
 static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next);
 static int cl_songs(const char **out);
+static void cl_album_order(int al, int *out);
+static int cl_tag_songs(bool genre, const char *want, const int **out);
+static int cl_seq_track(int k);
 static bool g_muse_classic = true;                     /* ChaOS: Style, Classic or Shelf */
 static bool g_muse_restyle;   /* ChaOS: Muse opening again for a Style change */
 static bool g_muse_shut;      /* ChaOS: the shelf closed by its own button (SELECT) */
 static void muse_style_toggle(void);
+/* ChaOS: Lore's Reading Size, the read-along page's words */
+static const struct { const char *name, *key; int pt; } TEXT_SIZES[] = {
+	{ "Small", "small", 32 }, { "Medium", "medium", 40 }, { "Large", "large", 48 },
+};
+#define TEXT_SIZE_KEY "lore.textsize"
+static int g_text_size = 1;
+static void text_size_load(void)
+{
+	char v[16];
+	int i;
+
+	db_get_str(db_dev(), TEXT_SIZE_KEY, v, sizeof v, "medium");
+	for (i = 0; i < 3; i++) if (!strcmp(v, TEXT_SIZES[i].key)) g_text_size = i;
+	ui_reading_pt(TEXT_SIZES[g_text_size].pt);
+}
+static void text_size_step(int d)
+{
+	g_text_size = (g_text_size + 3 + d) % 3;
+	db_set_str(db_dev(), TEXT_SIZE_KEY, TEXT_SIZES[g_text_size].key);
+	ui_reading_pt(TEXT_SIZES[g_text_size].pt);
+	fprintf(stderr, "lore: reading size %s\n", TEXT_SIZES[g_text_size].name);
+}
 static void muse_back_to(app *a, int screen, int sys, const char *tag);
 static int  muse_artist_of(int al);
 static int  shelf_letter_jump(sysview *v, int dir);
@@ -1486,6 +1511,16 @@ static bool book_tags(int al, file_tags *t)
 
 	if (b->read_along) read_along_tags(path, t);
 	else tags_read(path, t);
+	/* ChaOS: a book's names from MP3 and M4B tags only, as before Muse
+	 * Classic taught the reader FLAC, Ogg and Opus (the separate review:
+	 * those books would be named, and sorted, differently on a new card) */
+	if (!b->read_along) {
+		const char *dot = strrchr(path, '.');
+
+		if (dot && (!strcasecmp(dot, ".flac") || !strcasecmp(dot, ".ogg") ||
+		            !strcasecmp(dot, ".oga") || !strcasecmp(dot, ".opus")))
+			memset(t, 0, sizeof *t);
+	}
 	k = 0;
 	snprintf(kept, sizeof kept, "%lld", (long long)st.st_size);
 	tag_put(val, sizeof val, &k, kept);
@@ -1692,15 +1727,36 @@ static const char *sleep_label(void)
 	return s;
 }
 
+/* Run out while the music was held for a port, which plays it on after:
+ * that resume is skipped instead (sleep_owed). Anything else that plays it
+ * in the meantime is the player's own doing, and pays the debt. */
+static bool g_sleep_owed;
+
 static void sleep_check(void)
 {
+	if (g_sleep_owed && musec_playing()) g_sleep_owed = false;
 	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return;
-	g_sleep_at = 0;
-	g_sleep_pick = 0;
 	if (musec_playing()) {
 		musec_toggle();
 		fprintf(stderr, "muse: sleep timer paused it\n");
+	} else if (musec_heard()) {
+		return;                       /* a resume on its way: next poll */
+	} else if (musec_now()->state == MU_PAUSED) {
+		g_sleep_owed = true;          /* paused for a port, perhaps */
 	}
+	g_sleep_at = 0;
+	g_sleep_pick = 0;
+}
+
+/* For a port's return: true when the timer ran out while it ran, so the
+ * music it paused stays paused */
+static bool sleep_owed_take(void)
+{
+	bool owed = g_sleep_owed;
+
+	g_sleep_owed = false;
+	if (owed) fprintf(stderr, "muse: sleep timer ran out meanwhile, left paused\n");
+	return owed;
 }
 
 /* Muse, polled: what the daemon said, and a book's place kept. Everything that
@@ -1764,7 +1820,9 @@ static void book_cycle_speed(void)
  * track's album, a single song on a card of one-song albums), or "" for an
  * album's. Set by cl_play_songs around its muse_play. */
 #define MUSIC_QUEUE "muse.queue"
-static bool g_queue_songs;
+/* "songs", "genre\t<name>" or "composer\t<name>" (the separate review: a
+ * genre's queue came back as one album), or NULL for an album's */
+static const char *g_queue_kind;
 
 static void muse_play(const char *const *paths, int n, int start, double at,
                       bool book, double speed, const char *artist, const char *album)
@@ -1772,11 +1830,11 @@ static void muse_play(const char *const *paths, int n, int start, double at,
 	place_keep(true);
 	g_bk.al = -1;
 	if (!book) {
-		char was[16];
+		char was[160];
+		const char *kind = g_queue_kind ? g_queue_kind : "";
 
 		db_get_str(db_dev(), MUSIC_QUEUE, was, sizeof was, "");
-		if (strcmp(was, g_queue_songs ? "songs" : ""))
-			db_set_str(db_dev(), MUSIC_QUEUE, g_queue_songs ? "songs" : "");
+		if (strcmp(was, kind)) db_set_str(db_dev(), MUSIC_QUEUE, kind);
 	}
 	musec_play(paths, n, start, at, book, speed, artist, album);
 }
@@ -7274,6 +7332,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.slider = u.muse && plat_has_slider();
 		u.slider_mode = g_slider_lock ? "Lock L1/R1" : "Mute";
 		u.muse_style = g_muse_classic ? "Classic" : "Shelf";
+		u.text_size  = TEXT_SIZES[g_text_size].name;
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -13308,6 +13367,12 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				 * menu closes (muse_classic_screen, muse_shelf_screen) */
 				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) muse_style_toggle();
 				return MENU_STAY;
+			} else if (id == SMM_TEXT) {
+				/* ChaOS: Small, Medium, Large; the read screen lays its
+				 * chapter out again when the menu closes */
+				if (key == IN_ACCEPT || key == IN_RIGHT) text_size_step(+1);
+				else if (key == IN_LEFT) text_size_step(-1);
+				return MENU_STAY;
 			} else if (id == SMM_LOCK) {
 				/* Closes the menu; the screen underneath locks. */
 				if (key != IN_ACCEPT) return MENU_STAY;
@@ -15642,6 +15707,18 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 	SDL_RenderCopy(r, t, &src, &dst);
 }
 
+/* ChaOS: Muse and Lore Classic's colours: white and greys, a dark line for
+ * the words. Here, ahead of Classic, for the read screen's Classic look. */
+/* The colours: white and greys, a dark line for the words */
+#define CL_BG      (SDL_Color){ 0xF4, 0xF4, 0xF1, 255 }
+#define CL_BAR     (SDL_Color){ 0xE2, 0xE2, 0xDE, 255 }
+#define CL_RULE    (SDL_Color){ 0xBE, 0xBE, 0xB8, 255 }
+#define CL_INK     (SDL_Color){ 0x1C, 0x1C, 0x1E, 255 }
+#define CL_SOFT    (SDL_Color){ 0x6A, 0x6A, 0x68, 255 }
+#define CL_HI      (SDL_Color){ 0x9C, 0x9E, 0xA4, 255 }
+#define CL_HI_INK  (SDL_Color){ 0xFF, 0xFF, 0xFF, 255 }
+static int cl_top(SDL_Renderer *r, const char *heading);
+
 /* `cur` is the piece being read, -1 for none; `page` -1 when this part of the
  * book has no text. */
 static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, int page)
@@ -15652,16 +15729,31 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	bool paused = mn->state != MU_PLAYING;
 	int bar = TORTOS_SCREEN_H - 128, fill, i;
 	char t0[16], t1[20], line[400];
+	/* ChaOS: Lore Classic's read screen, when Style says Classic: the light
+	 * page and the line along the top with the chapter in it; the same
+	 * words, pages and timing */
+	bool cl = g_muse_classic;
+	SDL_Color c_text = cl ? CL_INK : UI_TEXT, c_dim = cl ? (SDL_Color){ 0x9E, 0x9E, 0x9A, 255 } : UI_TEXT_DIM;
+	SDL_Color c_soft = cl ? CL_SOFT : UI_TEXT_SOFT, c_head = cl ? CL_SOFT : acc;
+	SDL_Color c_head_lit = cl ? CL_INK : (SDL_Color){ 0xF0, 0xDC, 0xB8, 255 };
 
-	SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
-	SDL_RenderClear(r);
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	ui_glow(r, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 }, LORE_ACCENT, 34, 1.7f);
+	if (cl) {
+		SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+		SDL_RenderClear(r);
+		cl_top(r, page > 0 && g_rd.heading[0] ? g_rd.heading : title);
+		acc = CL_INK;
+	} else {
+		SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
+		SDL_RenderClear(r);
+		ui_glow(r, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 }, LORE_ACCENT, 34, 1.7f);
+	}
 
 	/* The book and the chapter, over every page but the one the chapter's
 	 * own heading opens. Cut short with dots when it is too long: it is a
-	 * label, and the words under it are what is being read. */
-	if (page != 0) {
+	 * label, and the words under it are what is being read. Classic has
+	 * them in its top line instead. */
+	if (page != 0 && !cl) {
 		size_t n;
 
 		if (page > 0 && g_rd.heading[0]) snprintf(line, sizeof line, "%s  -  %s", title, g_rd.heading);
@@ -15677,7 +15769,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 		TTF_Font *f = ui_font(UI_F_LABEL);
 
 		ui_text(r, f, "No text for this part", TORTOS_SCREEN_W / 2,
-		        (RD_TOP + RD_BOT) / 2 - TTF_FontHeight(f) / 2, 0, UI_TEXT_DIM);
+		        (RD_TOP + RD_BOT) / 2 - TTF_FontHeight(f) / 2, 0, c_dim);
 	} else {
 		const epub_mark *m = cur >= 0 ? &g_rd.text.marks[cur] : NULL;
 
@@ -15687,8 +15779,8 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 			SDL_Texture *t = g_rd.row[i].tex;
 			int w = g_rd.row[i].w, h = g_rd.row[i].h, y = RD_TOP + l->y, x0 = 0, x1 = 0;
 			/* a heading wears Lore's parchment, lighter while it is read */
-			SDL_Color dim = l->heading ? acc : UI_TEXT_DIM;
-			SDL_Color lit = l->heading ? (SDL_Color){ 0xF0, 0xDC, 0xB8, 255 } : UI_TEXT;
+			SDL_Color dim = l->heading ? c_head : c_dim;
+			SDL_Color lit = l->heading ? c_head_lit : c_text;
 
 			if (m && m->from >= 0 && m->from < l->to && m->to > l->from) {
 				int from = m->from > l->from ? m->from : l->from;
@@ -15708,24 +15800,26 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	/* Where in the file, as on Now Playing */
 	fill = mn->len > 0 ? (int)(RD_W * (mn->at / mn->len)) : 0;
 	if (fill > RD_W) fill = RD_W;
-	ui_round_rect(r, &(SDL_Rect){ RD_X, bar, RD_W, UI_BAR_H }, UI_BAR_H / 2, (SDL_Color){ 255, 255, 255, 34 });
+	ui_round_rect(r, &(SDL_Rect){ RD_X, bar, RD_W, UI_BAR_H }, UI_BAR_H / 2,
+	              cl ? CL_RULE : (SDL_Color){ 255, 255, 255, 34 });
 	if (fill > 0)
 		ui_round_rect(r, &(SDL_Rect){ RD_X, bar, fill, UI_BAR_H }, UI_BAR_H / 2,
-		              paused ? ui_fade(acc, 0.45f) : acc);
+		              cl ? (paused ? CL_SOFT : CL_INK) : paused ? ui_fade(acc, 0.45f) : acc);
 	mmss(t0, sizeof t0, mn->at);
-	ui_text(r, fs, t0, RD_X, bar + 16, -1, UI_TEXT_SOFT);
+	ui_text(r, fs, t0, RD_X, bar + 16, -1, c_soft);
 	/* ChaOS: what is left only when the length is known, as on Now
 	 * Playing: it read "-0:00" before the daemon had said */
 	if (mn->len > 0) {
 		t1[0] = '-';
 		mmss(t1 + 1, sizeof t1 - 1, mn->len > mn->at ? mn->len - mn->at : 0);
-		ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, UI_TEXT_SOFT);
+		ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, c_soft);
 	}
-	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0, acc);
+	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0,
+	                    cl ? CL_SOFT : acc);
 	ui_text(r, fs, g_rd.manual ? "Up/Down: page    Y: back to the voice    B: back"
 	        : hint_locked(paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
 	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back", line, sizeof line),
-	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, UI_TEXT_DIM);
+	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, cl ? CL_SOFT : UI_TEXT_DIM);
 	return draw_low_battery_chrome(r);
 }
 
@@ -15775,8 +15869,13 @@ static muse_exit lore_read_screen(app *a)
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_X]) break;
 		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_MENU]) {
+			int ts = g_text_size;
+
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
+			/* ChaOS: Reading Size changed in it: the chapter laid out again
+			 * at the new size, from the piece being read */
+			if (g_text_size != ts) { rd_chapter_free(); man_page = -1; }
 			memset(&drawn, 0xff, sizeof drawn);  /* the menu drew over it */
 			continue;
 		}
@@ -16341,13 +16440,33 @@ static void muse_restore(bool books)
 		start = book_place(al, &at);
 		speed = book_speed(al);
 	} else {
-		char q[16];
+		char q[160];
+		bool gen = false, com = false;
 
 		for (i = 0; i < b->n; i++)
 			if (!strcmp(g_muse.tracks[b->first + i].path, track)) start = i;
 		at = atof(val);
-		/* ChaOS: a queue of every song, brought back as that (MUSIC_QUEUE) */
+		/* ChaOS: a queue of every song, or a genre's or a composer's,
+		 * brought back as that (MUSIC_QUEUE) */
 		db_get_str(db_dev(), MUSIC_QUEUE, q, sizeof q, "");
+		gen = !strncmp(q, "genre\t", 6);
+		com = !strncmp(q, "composer\t", 9);
+		if ((gen || com) && start >= 0) {
+			const int *ts;
+			int nt = cl_tag_songs(gen, q + (gen ? 6 : 9), &ts), k = -1;
+
+			if (nt > 0 && (paths = calloc((size_t)nt, sizeof *paths))) {
+				for (i = 0; i < nt; i++) {
+					paths[i] = g_muse.tracks[cl_seq_track(ts[i])].path;
+					if (k < 0 && !strcmp(paths[i], track)) k = i;
+				}
+				if (mn->state == MU_PAUSED) { place_keep(true); g_bk.al = -1; }
+				fprintf(stderr, "muse: back to a %s, song %d at %.1f\n", gen ? "genre" : "composer", k + 1, at);
+				if (k >= 0) musec_cue(paths, nt, k, at, false, 1.0, "", "");
+				free(paths);
+				if (k >= 0) return;
+			}
+		}
 		if (!strcmp(q, "songs") && start >= 0) {
 			int ns = cl_songs(NULL), k = -1;
 
@@ -16364,6 +16483,20 @@ static void muse_restore(bool books)
 	}
 	if (start < 0 || !(paths = calloc((size_t)b->n, sizeof *paths))) return;
 	for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
+	/* ChaOS: music in the order it played, which the tags may give
+	 * (cl_album_order): the separate review, it came back by file name */
+	if (!books) {
+		int *ord = malloc((size_t)b->n * sizeof *ord);
+
+		if (ord) {
+			cl_album_order(al, ord);
+			for (i = 0; i < b->n; i++) {
+				paths[i] = g_muse.tracks[ord[i]].path;
+				if (!strcmp(paths[i], track)) start = i;
+			}
+			free(ord);
+		}
+	}
 	if (mn->state == MU_PAUSED) {
 		place_keep(true);
 		g_bk.al = -1;
@@ -16610,10 +16743,13 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 			/* Muse's own menu. Sort By reorders this shelf and Rescan
 			 * Folder rebuilds it, so it is found again either way. */
 			sysview *nv;
+			bool style = g_muse_classic;
 
 			if (muse_menu(a) == MUSE_CLOSE) break;
-			/* ChaOS: Style turned to Classic in it: Muse opens again so */
-			if (g_muse_classic) { g_muse_switch = books; g_muse_restyle = true; break; }
+			/* ChaOS: Style turned to Classic in it: Muse opens again so;
+			 * only a change, so Cover Flow opened from Classic stays put
+			 * through Sort By (the separate review) */
+			if (g_muse_classic && !style) { g_muse_switch = books; g_muse_restyle = true; break; }
 			if (!(nv = muse_shelf_refind(a, books))) break;
 			v = nv;
 			redraw_now();
@@ -16702,9 +16838,12 @@ static void muse_style_toggle(void)
  * Now Playing is there only while something is loaded) */
 typedef enum { CL_ROOT, CL_ARTISTS, CL_ARTIST, CL_ALBUMS, CL_SONGS, CL_TRACKS,
                CL_GENRES, CL_GENRE, CL_COMPOSERS, CL_COMPOSER,
-               CL_BOOKS, CL_AUTHORS, CL_AUTHOR } cl_level;
+               CL_BOOKS, CL_AUTHORS, CL_AUTHOR, CL_CHAPTERS } cl_level;
 typedef enum { CR_NOW, CR_FLOW, CR_ARTISTS, CR_ALBUMS, CR_SONGS, CR_GENRES, CR_COMPOSERS,
-               CR_SHUFFLE, CR_BOOKS, CR_AUTHORS, CR_SLEEP } cl_root;
+               CR_SHUFFLE, CR_BOOKS, CR_AUTHORS, CR_SLEEP, CR_CHAPTERS } cl_root;
+/* ChaOS: the names in Lore Classic's Chapters, kept while the list is shown */
+#define CL_MAX_CHAPTERS 400
+static char (*g_cl_chap)[96];
 /* ChaOS: which Classic is on screen, Lore's books or Muse's music */
 static bool g_cl_books;
 
@@ -16723,14 +16862,7 @@ typedef struct { cl_level lv; int arg, sel, first; } cl_place;
 #define CL_LIST_W 552                       /* the list's pane */
 #define CL_ROWS   ((TORTOS_SCREEN_H - CL_TOP) / CL_ROW_H)
 
-/* The colours: white and greys, a dark line for the words */
-#define CL_BG      (SDL_Color){ 0xF4, 0xF4, 0xF1, 255 }
-#define CL_BAR     (SDL_Color){ 0xE2, 0xE2, 0xDE, 255 }
-#define CL_RULE    (SDL_Color){ 0xBE, 0xBE, 0xB8, 255 }
-#define CL_INK     (SDL_Color){ 0x1C, 0x1C, 0x1E, 255 }
-#define CL_SOFT    (SDL_Color){ 0x6A, 0x6A, 0x68, 255 }
-#define CL_HI      (SDL_Color){ 0x9C, 0x9E, 0xA4, 255 }
-#define CL_HI_INK  (SDL_Color){ 0xFF, 0xFF, 0xFF, 255 }
+/* The colours: with the read screen's, above (CL_BG and the rest) */
 
 /* ChaOS: THE TAG INDEX (src/tagindex.h), read a few milliseconds a pass
  * while Muse Classic is on screen and nowhere else, so no game ever waits on
@@ -16753,18 +16885,29 @@ static int ti_cmp(const void *a, const void *b)
 	return strcasecmp(*(char *const *)a, *(char *const *)b);
 }
 
+/* each track's album, for ti_distinct; filled by it */
+static int *ti_album_of;
+
 /* The distinct values of one field among the music's songs */
 static void ti_distinct(bool genre, char ***out, int *n)
 {
-	int i, k = 0, cap = 0;
+	int i, k = 0, cap = 0, al;
 	char **v = NULL;
+
+	free(ti_album_of);
+	if (!(ti_album_of = malloc((size_t)(g_muse.ntracks > 0 ? g_muse.ntracks : 1) * sizeof *ti_album_of))) return;
+	for (i = 0; i < g_muse.ntracks; i++) ti_album_of[i] = -1;
+	for (al = 0; al < g_muse.nalbums; al++)
+		for (i = 0; i < g_muse.albums[al].n; i++) ti_album_of[g_muse.albums[al].first + i] = al;
 
 	for (i = 0; i < *n; i++) free((*out)[i]);
 	free(*out);
 	*out = NULL;
 	*n = 0;
+	/* by album, so no lookup of each song's album (the separate review:
+	 * that was songs times albums, a freeze on a big card) */
 	for (i = 0; i < g_muse.ntracks; i++) {
-		int al = ml_album_of(&g_muse, g_muse.tracks[i].path);
+		int al = ti_album_of[i];
 		ti_entry *e;
 		const char *f;
 
@@ -16795,6 +16938,22 @@ static void ti_distinct(bool genre, char ***out, int *n)
 	*n = k;
 }
 
+/* Passes finished: Classic's song order (cl_order) is built again after each */
+static unsigned g_ti_done;
+
+/* The index as it was written, read once; what is in it orders the songs
+ * at once, a pass through the card bringing it up to date */
+static bool ti_loaded(void)
+{
+	char file[CFG_STR * 2];
+
+	if (!g_ti_loaded) {
+		ti_file(file, sizeof file);
+		g_ti_loaded = ti_load(&g_ti, file);
+	}
+	return g_ti_loaded;
+}
+
 /* One step, at most `budget_ms`; true when the lists just changed */
 static bool ti_step(unsigned budget_ms)
 {
@@ -16802,11 +16961,7 @@ static bool ti_step(unsigned budget_ms)
 	unsigned t0 = plat_now_ms();
 	int read = 0;
 
-	if (!g_ti_loaded) {
-		ti_file(file, sizeof file);
-		g_ti_loaded = ti_load(&g_ti, file);
-		if (!g_ti_loaded) return false;
-	}
+	if (!ti_loaded()) return false;
 	if (g_ti_gen != g_muse_gen) {        /* a new library: through it again */
 		g_ti_gen = g_muse_gen;
 		g_ti_pos = 0;
@@ -16837,6 +16992,7 @@ static bool ti_step(unsigned budget_ms)
 	}
 	ti_distinct(true, &g_ti_genres, &g_ti_ngenres);
 	ti_distinct(false, &g_ti_composers, &g_ti_ncomposers);
+	g_ti_done++;
 	fprintf(stderr, "muse: tags of %d songs, %d genres, %d composers\n", g_ti.n, g_ti_ngenres,
 	        g_ti_ncomposers);
 	(void)read;
@@ -16846,7 +17002,7 @@ static bool ti_step(unsigned budget_ms)
 /* A song's title from its tags, or its name from its file */
 static const char *ti_title(int track)
 {
-	ti_entry *e = g_ti_ready ? ti_find(&g_ti, g_muse.tracks[track].path) : NULL;
+	ti_entry *e = ti_loaded() ? ti_find(&g_ti, g_muse.tracks[track].path) : NULL;
 
 	return e && e->title[0] ? e->title : g_muse.tracks[track].name;
 }
@@ -16867,7 +17023,7 @@ static int ti_track_cmp(const void *a, const void *b)
 static void cl_album_order(int al, int *out)
 {
 	const ml_album *b = &g_muse.albums[al];
-	bool all = g_ti_ready;
+	bool all = ti_loaded();
 	int i;
 
 	for (i = 0; i < b->n; i++) {
@@ -16895,23 +17051,103 @@ static int cl_artist_album(int ar)
 
 /* Every music track, in the library's order: artist, album, file. Books are
  * Lore's. `out` NULL counts them. */
-static int cl_songs(const char **out)
-{
-	int al, i, n = 0;
+/* ChaOS: CLASSIC'S SONG ORDER, worked out once for each library and each
+ * pass of the tag index, not on every pass of the screen (the separate
+ * review: Songs sorted and looked up 5000 songs twice a frame). Every music
+ * song, album by album, each album in cl_album_order; with each its album
+ * and its title. Songs, an album's tracks, the queue of every song and its
+ * return after a power-off all read this one order. */
+static struct {
+	unsigned gen, done;
+	bool built;
+	int n;
+	int *seq, *alb;        /* the order; each one's album */
+	int *at;               /* album -> where its songs start in seq, -1 a book */
+	const char **title;    /* per track */
+} g_clo;
 
+static void cl_order(void)
+{
+	int al, i, k = 0;
+
+	if (g_clo.built && g_clo.gen == g_muse_gen && g_clo.done == g_ti_done) return;
+	free(g_clo.seq); free(g_clo.alb); free(g_clo.at); free(g_clo.title);
+	memset(&g_clo, 0, sizeof g_clo);
+	g_clo.gen = g_muse_gen;
+	g_clo.done = g_ti_done;
+	g_clo.built = true;
+	g_clo.seq = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_clo.seq);
+	g_clo.alb = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_clo.alb);
+	g_clo.at = malloc((size_t)(g_muse.nalbums + 1) * sizeof *g_clo.at);
+	g_clo.title = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_clo.title);
+	if (!g_clo.seq || !g_clo.alb || !g_clo.at || !g_clo.title) {
+		free(g_clo.seq); free(g_clo.alb); free(g_clo.at); free(g_clo.title);
+		g_clo.seq = g_clo.alb = g_clo.at = NULL;
+		g_clo.title = NULL;
+		g_clo.built = false;           /* tried again next time */
+		return;
+	}
+	for (i = 0; i < g_muse.ntracks; i++) g_clo.title[i] = ti_title(i);
 	for (al = 0; al < g_muse.nalbums; al++) {
 		const ml_album *b = &g_muse.albums[al];
-		int *ord;
 
+		g_clo.at[al] = -1;
 		if (b->book) continue;
-		/* each album in its tracks' order, as Songs lists them */
-		if (!out) { n += b->n; continue; }
-		if (!(ord = malloc((size_t)b->n * sizeof *ord))) continue;
-		cl_album_order(al, ord);
-		for (i = 0; i < b->n; i++, n++) out[n] = g_muse.tracks[ord[i]].path;
-		free(ord);
+		g_clo.at[al] = k;
+		cl_album_order(al, g_clo.seq + k);
+		for (i = 0; i < b->n; i++) g_clo.alb[k + i] = al;
+		k += b->n;
 	}
-	return n;
+	g_clo.n = k;
+}
+
+/* the title cl_order kept for a track (its file's name until it is built) */
+static const char *cl_title(int t)
+{
+	return g_clo.title && t >= 0 && t < g_muse.ntracks ? g_clo.title[t] : g_muse.tracks[t].name;
+}
+
+/* the track at place `k` of Classic's order */
+static int cl_seq_track(int k)
+{
+	return g_clo.seq[k];
+}
+
+static int cl_songs(const char **out)
+{
+	int i;
+
+	cl_order();
+	if (out)
+		for (i = 0; i < g_clo.n; i++) out[i] = g_muse.tracks[g_clo.seq[i]].path;
+	return g_clo.n;
+}
+
+/* A genre's or a composer's songs, in Classic's order, as places in
+ * g_clo.seq; worked out again only when the list asked for or the order
+ * changes */
+static struct { bool genre, built; char want[128]; unsigned gen, done; int n, *t; } g_clt;
+
+static int cl_tag_songs(bool genre, const char *want, const int **out)
+{
+	int i;
+
+	cl_order();
+	if (!g_clt.built || g_clt.genre != genre || strcmp(g_clt.want, want) ||
+	    g_clt.gen != g_clo.gen || g_clt.done != g_clo.done) {
+		free(g_clt.t);
+		g_clt.t = malloc((size_t)(g_clo.n + 1) * sizeof *g_clt.t);
+		g_clt.n = 0;
+		g_clt.built = g_clt.t != NULL;
+		g_clt.genre = genre;
+		snprintf(g_clt.want, sizeof g_clt.want, "%s", want);
+		g_clt.gen = g_clo.gen;
+		g_clt.done = g_clo.done;
+		for (i = 0; g_clt.t && i < g_clo.n; i++)
+			if (ti_has(g_clo.seq[i], genre, want)) g_clt.t[g_clt.n++] = i;
+	}
+	*out = g_clt.t;
+	return g_clt.t ? g_clt.n : 0;
 }
 
 /* The rows of a level; `rows` holds as many as it can, the count is all of
@@ -16931,6 +17167,10 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 		if ((mn->state == MU_PLAYING || mn->state == MU_PAUSED) && musec_is_book() == g_cl_books)
 			CL_ADD("Now Playing", CR_NOW, playing, true);
 		if (g_cl_books) {
+			/* only with something to choose: chapters in its file, or files */
+			if ((mn->state == MU_PLAYING || mn->state == MU_PAUSED) && musec_is_book() && playing >= 0 &&
+			    (musec_chapters() > 1 || g_muse.albums[playing].n > 1))
+				CL_ADD("Chapters", CR_CHAPTERS, playing, true);
 			CL_ADD("Covers", CR_FLOW, v->album && v->list.count ? v->album[v->cursor] : -1, true);
 			CL_ADD("Books", CR_BOOKS, -1, true);
 			CL_ADD("Authors", CR_AUTHORS, -1, true);
@@ -16965,26 +17205,18 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 		break;
 	case CL_SONGS:
 		/* cl_songs' order, which a song's place in it is played by */
-		for (al = 0; al < g_muse.nalbums; al++) {
-			const ml_album *b = &g_muse.albums[al];
-			int *ord;
+		cl_order();
+		for (i = 0; i < g_clo.n; i++) CL_ADD(cl_title(g_clo.seq[i]), g_clo.seq[i], g_clo.alb[i], false);
+		break;
+	case CL_TRACKS:
+		cl_order();
+		if (!g_clo.at || g_clo.at[p->arg] < 0) break;
+		for (i = 0; i < g_muse.albums[p->arg].n; i++) {
+			int t = g_clo.seq[g_clo.at[p->arg] + i];
 
-			if (b->book || !(ord = malloc((size_t)b->n * sizeof *ord))) continue;
-			cl_album_order(al, ord);
-			for (i = 0; i < b->n; i++) CL_ADD(ti_title(ord[i]), ord[i], al, false);
-			free(ord);
+			CL_ADD(cl_title(t), t, p->arg, false);
 		}
 		break;
-	case CL_TRACKS: {
-		int *ord = malloc((size_t)g_muse.albums[p->arg].n * sizeof *ord);
-
-		if (!ord) break;
-		cl_album_order(p->arg, ord);
-		for (i = 0; i < g_muse.albums[p->arg].n; i++)
-			CL_ADD(ti_title(ord[i]), ord[i], p->arg, false);
-		free(ord);
-		break;
-	}
 	case CL_BOOKS:
 		/* the shelf's order, which Sort By sets; a book's name as its card has it */
 		for (i = 0; v->album && i < v->list.count; i++) {
@@ -17007,6 +17239,24 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 			CL_ADD(bn && bn->title[0] ? bn->title : g_muse.albums[al].name, al, al, false);
 		}
 		break;
+	case CL_CHAPTERS: {
+		/* the playing book's: its file's chapters when it has them, else
+		 * its files; nothing once something else is playing */
+		int pl = muse_playing_album(NULL), nch = musec_chapters();
+
+		if (!musec_is_book() || pl < 0 || !g_muse.albums[pl].book) break;
+		if (nch > 1) {
+			if (!g_cl_chap && !(g_cl_chap = calloc(CL_MAX_CHAPTERS, sizeof *g_cl_chap))) break;
+			for (i = 0; i < nch && i < CL_MAX_CHAPTERS; i++) {
+				chapter_label(i, g_cl_chap[i], sizeof g_cl_chap[i]);
+				CL_ADD(g_cl_chap[i], i, pl, false);
+			}
+		} else {
+			for (i = 0; i < g_muse.albums[pl].n; i++)
+				CL_ADD(g_muse.tracks[g_muse.albums[pl].first + i].name, -1 - i, pl, false);
+		}
+		break;
+	}
 	case CL_GENRES:
 		for (i = 0; i < g_ti_ngenres; i++) CL_ADD(g_ti_genres[i], i, -1, true);
 		break;
@@ -17019,13 +17269,11 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 		const char *want = g ? (p->arg < g_ti_ngenres ? g_ti_genres[p->arg] : "")
 		                     : (p->arg < g_ti_ncomposers ? g_ti_composers[p->arg] : "");
 
-		for (al = 0; al < g_muse.nalbums; al++) {
-			const ml_album *b = &g_muse.albums[al];
+		const int *ts;
+		int nt = cl_tag_songs(g, want, &ts);
 
-			if (b->book) continue;
-			for (i = 0; i < b->n; i++)
-				if (ti_has(b->first + i, g, want)) CL_ADD(ti_title(b->first + i), b->first + i, al, false);
-		}
+		for (i = 0; i < nt; i++)
+			CL_ADD(cl_title(g_clo.seq[ts[i]]), g_clo.seq[ts[i]], g_clo.alb[ts[i]], false);
 		break;
 	}
 	}
@@ -17039,6 +17287,7 @@ static const char *cl_heading(const cl_place *p)
 	case CL_ROOT:    return g_cl_books ? "Lore" : "Music";
 	case CL_BOOKS:   return "Books";
 	case CL_AUTHORS: return "Authors";
+	case CL_CHAPTERS: return "Chapters";
 	case CL_AUTHOR:  return g_muse.artists[p->arg].name;
 	case CL_ARTISTS: return "Artists";
 	case CL_ARTIST:  return g_muse.artists[p->arg].name;
@@ -17280,9 +17529,9 @@ static muse_exit cl_play_songs(app *a, int start, bool shuffle)
 		}
 	}
 	/* no one artist or album: each track's own names (musec, show_track) */
-	g_queue_songs = true;
+	g_queue_kind = "songs";
 	muse_play(paths, n, start < 0 || start >= n ? 0 : start, 0, false, 1.0, "", "");
-	g_queue_songs = false;
+	g_queue_kind = NULL;
 	free(paths);
 	how = muse_now_screen(a);
 	return how;
@@ -17311,16 +17560,38 @@ static muse_exit cl_play_book(app *a, int al)
 	return muse_now_screen(a);
 }
 
+/* A on a row of Chapters: that chapter of the file playing (id >= 0), or
+ * file -1-id of the book from its start; then its Now Playing */
+static muse_exit cl_play_chapter(app *a, int id, int al)
+{
+	if (id >= 0) {
+		(void)musec_chapter_go(id);
+	} else if (al >= 0 && al < g_muse.nalbums && -1 - id < g_muse.albums[al].n) {
+		const ml_album *b = &g_muse.albums[al];
+		const char **paths = calloc((size_t)b->n, sizeof *paths);
+		int i;
+
+		if (!paths) return MUSE_BACK;
+		for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
+		muse_play(paths, b->n, -1 - id, 0, true, book_speed(al),
+		          g_muse.artists[muse_artist_of(al)].name, b->name);
+		free(paths);
+	}
+	return muse_now_screen(a);
+}
+
 /* A song in a genre's or a composer's list: that list, from it, across
  * albums as Songs plays */
-static muse_exit cl_play_rows(app *a, const cl_row *rows, int n, int start)
+static muse_exit cl_play_rows(app *a, const cl_row *rows, int n, int start, const char *kind)
 {
 	const char **paths = calloc((size_t)(n > 0 ? n : 1), sizeof *paths);
 	int i;
 
 	if (!paths || n <= 0) { free(paths); return MUSE_BACK; }
 	for (i = 0; i < n; i++) paths[i] = g_muse.tracks[rows[i].id].path;
+	g_queue_kind = kind;
 	muse_play(paths, n, start, 0, false, 1.0, "", "");
+	g_queue_kind = NULL;
 	free(paths);
 	return muse_now_screen(a);
 }
@@ -17458,6 +17729,9 @@ static void muse_classic_screen(app *a, bool now, bool books)
 	struct { cl_level lv; int arg, sel, first, n, minute, locked, pct, playing, sleep; mu_state st;
 	         SDL_Texture *art; } shown, drawn;
 	int root_id = -1;                   /* the root's row, by its cl_root */
+	/* a song list's highlighted song, kept by what it is across a change
+	 * of order (a tag pass finishing reorders it: the separate review) */
+	struct { cl_level lv; int arg, id; unsigned done; } song_sel = { CL_ROOT, -1, -1, 0 };
 	Uint32 due = 0;
 
 	muse = muse_card(a, books);
@@ -17518,6 +17792,16 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		if (p->lv == CL_ROOT && root_id >= 0)
 			for (i = 0; i < n; i++)
 				if (rows[i].id == root_id) { p->sel = i; break; }
+		if ((p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER) &&
+		    song_sel.lv == p->lv && song_sel.arg == p->arg && song_sel.done != g_ti_done) {
+			for (i = 0; i < n; i++)
+				if (rows[i].id == song_sel.id) {
+					p->sel = i;
+					if (p->sel < p->first || p->sel >= p->first + CL_ROWS)
+						p->first = p->sel >= CL_ROWS / 2 ? p->sel - CL_ROWS / 2 : 0;
+					break;
+				}
+		}
 		if (p->sel >= n) p->sel = n ? n - 1 : 0;
 
 		if (n > 0) {
@@ -17525,6 +17809,10 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			if (in_repeat(&a->in, IN_DOWN)) p->sel = (p->sel + 1) % n;
 		}
 		if (p->lv == CL_ROOT && n > 0) root_id = rows[p->sel].id;
+		song_sel.lv = p->lv;
+		song_sel.arg = p->arg;
+		song_sel.id = n > 0 ? rows[p->sel].id : -1;
+		song_sel.done = g_ti_done;
 		if (p->sel < p->first) p->first = p->sel;
 		if (p->sel >= p->first + CL_ROWS) p->first = p->sel - CL_ROWS + 1;
 		if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
@@ -17594,6 +17882,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 				case CR_BOOKS:   to = CL_BOOKS; break;
 				case CR_AUTHORS: to = CL_AUTHORS; break;
 				case CR_SLEEP:   sleep_cycle(); break;
+				case CR_CHAPTERS: to = CL_CHAPTERS; break;
 				default: break;
 				}
 				break;
@@ -17609,10 +17898,20 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			case CL_BOOKS:
 			case CL_AUTHOR:  how = cl_play_book(a, row->id); break;
 			case CL_AUTHORS: to = CL_AUTHOR; arg = row->id; break;
+			case CL_CHAPTERS: how = cl_play_chapter(a, row->id, row->album); break;
 			case CL_GENRES:  to = CL_GENRE; arg = row->id; break;
 			case CL_COMPOSERS: to = CL_COMPOSER; arg = row->id; break;
 			case CL_GENRE:
-			case CL_COMPOSER: how = cl_play_rows(a, rows, n, p->sel); break;
+			case CL_COMPOSER: {
+				bool g = p->lv == CL_GENRE;
+				char kind[160];
+
+				snprintf(kind, sizeof kind, "%s\t%s", g ? "genre" : "composer",
+				         g ? (p->arg < g_ti_ngenres ? g_ti_genres[p->arg] : "")
+				           : (p->arg < g_ti_ncomposers ? g_ti_composers[p->arg] : ""));
+				how = cl_play_rows(a, rows, n, p->sel, kind);
+				break;
+			}
 			}
 			if (how == MUSE_CLOSE || g_muse_gone) break;
 			if (how == MUSE_REBUILT) {
@@ -20582,7 +20881,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	prime_sys_window(a);
 	prime_window(a, a->sys_cursor);
 	respawn_resident(a);
-	if (music) musec_toggle();
+	if (music && !sleep_owed_take()) musec_toggle();
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -20758,7 +21057,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	prime_sys_window(a);
 	prime_window(a, a->sys_cursor);
 	respawn_resident(a);
-	if (music) musec_toggle();
+	if (music && !sleep_owed_take()) musec_toggle();
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -29690,7 +29989,9 @@ static void np_shot(app *a)
 		}
 	}
 	np_cover(a, shot_np);
-	np_draw(a, &mn, next);
+	/* as Now Playing draws it: Classic's for music when Style says so */
+	if (g_muse_classic && !al->book) np_draw_classic(a, &mn, next);
+	else np_draw(a, &mn, next);
 }
 
 /* For a shot: every cover not on the card is a cover the music does not
@@ -30389,7 +30690,7 @@ static int muse_menu_check(app *a)
 		}
 		for (i = 0; i < n; i++) {
 			bool sl0 = g_slider_lock, st0 = g_muse_classic;
-			int so0 = a->view[card].sort, j, n2;
+			int so0 = a->view[card].sort, j, n2, rs0 = g_text_size;
 			const char *lab = rows[i].label;
 			menu_row after[MENU_MAX_ROWS];
 			in_button key;
@@ -30411,10 +30712,16 @@ static int muse_menu_check(app *a)
 				MMC(g_muse_classic != st0 && g_slider_lock == sl0 && a->view[card].sort == so0,
 				    "%s: Style moved the style, and only it", books ? "Lore" : "Muse");
 			else if (!strcmp(lab, "Sort By"))
-				MMC(a->view[card].sort != so0 && g_slider_lock == sl0 && g_muse_classic == st0,
+				MMC(a->view[card].sort != so0 && g_slider_lock == sl0 && g_muse_classic == st0 &&
+				    g_text_size == rs0,
 				    "%s: Sort By moved the order, and only it", books ? "Lore" : "Muse");
+			else if (!strcmp(lab, "Reading Size"))
+				MMC(books && g_text_size != rs0 && a->view[card].sort == so0 && g_slider_lock == sl0 &&
+				    g_muse_classic == st0,
+				    "%s: Reading Size moved the size, and only it", books ? "Lore" : "Muse");
 			else
-				MMC(a->view[card].sort == so0 && g_slider_lock == sl0 && g_muse_classic == st0,
+				MMC(a->view[card].sort == so0 && g_slider_lock == sl0 && g_muse_classic == st0 &&
+				    g_text_size == rs0,
 				    "%s: %s moved nothing", books ? "Lore" : "Muse", lab);
 			/* and its value says what it is now */
 			card = muse_card(a, books);
@@ -30428,6 +30735,9 @@ static int muse_menu_check(app *a)
 				if (!strcmp(lab, "Style"))
 					MMC(!strcmp(after[j].value, g_muse_classic ? "Classic" : "Shelf"),
 					    "Style says %s", after[j].value);
+				if (!strcmp(lab, "Reading Size"))
+					MMC(!strcmp(after[j].value, TEXT_SIZES[g_text_size].name),
+					    "Reading Size says %s", after[j].value);
 			}
 			n = menu_build(a, SCREEN_GAMES, card, rows, &bufs, &heading);
 		}
@@ -32007,6 +32317,7 @@ int main(int argc, char *argv[])
 	 * not, since a slider set to lock mutes nothing */
 	slider_load();
 	muse_style_load();   /* ChaOS: Classic or Shelf */
+	text_size_load();    /* ChaOS: Lore's Reading Size */
 	t_mark("muse+accounts");
 
 	/* Scan every system now, not when one is opened: it is three directory

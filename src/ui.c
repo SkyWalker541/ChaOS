@@ -134,15 +134,22 @@ bool ui_init(SDL_Renderer *r, const char *font_path)
 	return fonts[UI_F_TITLE] != NULL;
 }
 
-#define READING_PT 40
+static int reading_pt = 40;
 static TTF_Font *f_reading;
+
+void ui_reading_pt(int pt)
+{
+	if (pt == reading_pt) return;
+	reading_pt = pt;
+	if (f_reading) { TTF_CloseFont(f_reading); f_reading = NULL; }
+}
 
 TTF_Font *ui_font_reading(void)
 {
 	if (!f_reading && font_path_kept[0]) {
-		f_reading = TTF_OpenFont(font_path_kept, READING_PT);
+		f_reading = TTF_OpenFont(font_path_kept, reading_pt);
 		if (!f_reading)
-			fprintf(stderr, "font %s @%d: %s\n", font_path_kept, READING_PT, TTF_GetError());
+			fprintf(stderr, "font %s @%d: %s\n", font_path_kept, reading_pt, TTF_GetError());
 	}
 	return f_reading;
 }

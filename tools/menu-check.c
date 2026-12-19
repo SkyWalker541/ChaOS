@@ -750,14 +750,17 @@ static void system_menu(void)
 		m.muse_books = true;
 		m.game_count = 2;
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		/* and Style (2.9.2-test): Lore has a Classic of its own too */
-		ck(mn == 5, "five rows on Lore's card");
+		/* and Style (2.9.2-test): Lore has a Classic of its own too; and
+		 * Text Size, the read-along page's words, Lore's alone */
+		ck(mn == 6, "six rows on Lore's card");
 		ck(!strcmp(mrows[0].label, "Books") && !strcmp(val(&mrows[0]), "2"),
 		   "how many books");
 		ck(!strcmp(mrows[1].label, "Sort By") && !strcmp(val(&mrows[1]), "Author"),
 		   "by author when nothing says otherwise");
 		ck(!strcmp(mrows[2].label, "Lock Screen") && !strcmp(mrows[3].label, "Style") &&
-		   !strcmp(mrows[4].label, "Rescan Folder"), "then Lock Screen, Style and Rescan Folder");
+		   !strcmp(mrows[4].label, "Reading Size") && !strcmp(val(&mrows[4]), "Medium") &&
+		   !strcmp(mrows[5].label, "Rescan Folder"),
+		   "then Lock Screen, Style, Reading Size (Medium) and Rescan Folder");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Album Art") != 0,
 			   "no Album Art on books: MusicBrainz knows records");
@@ -766,9 +769,12 @@ static void system_menu(void)
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, false, false, ids) == 5 && ids[1] == SMM_SORT &&
-			   ids[2] == SMM_LOCK && ids[3] == SMM_STYLE && ids[4] == SMM_RESCAN,
-			   "books: the count, Sort By, Lock Screen, Style and Rescan Folder");
+			ck(sys_menu_muse_rows(true, false, false, ids) == 6 && ids[1] == SMM_SORT &&
+			   ids[2] == SMM_LOCK && ids[3] == SMM_STYLE && ids[4] == SMM_TEXT &&
+			   ids[5] == SMM_RESCAN,
+			   "books: the count, Sort By, Lock Screen, Style, Reading Size and Rescan Folder");
+			ck(sys_menu_muse_rows(true, false, true, ids) <= SM_MUSE_ROWS,
+			   "books with the slider: no more rows than SM_MUSE_ROWS");
 			ck(sys_menu_muse_rows(false, false, true, ids) == SM_MUSE_ROWS,
 			   "music with the slider: every row, Album Art included");
 			ck(sys_menu_muse_rows(false, false, false, ids) == SM_MUSE_ROWS - 1,

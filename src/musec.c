@@ -663,6 +663,16 @@ static void seek_to(double t)
 	sendf("SEEK\tat=%.1f", t);
 }
 
+/* ChaOS: a chapter of the book's file playing, from its start (Lore
+ * Classic's Chapters); false when there is no such chapter */
+bool musec_chapter_go(int c)
+{
+	if (!g_book || c < 0 || c >= g_nch) return false;
+	if (g_now.state != MU_PLAYING && g_now.state != MU_PAUSED) return false;
+	seek_to(g_ch_at[c]);
+	return true;
+}
+
 void musec_prev(void)
 {
 	/* The way every player does it: three seconds in, "back" means the start

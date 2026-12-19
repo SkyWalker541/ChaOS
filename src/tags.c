@@ -226,9 +226,6 @@ static bool id3_at(FILE *f, off_t at, off_t size, file_tags *t, id3_more *m, off
 	return true;
 }
 
-/* The tag at the front, and a second straight after it, as some rips carry:
- * an album's artist found only in the second (2026-11-16, 12 files of one
- * album in Eric's old library) */
 /* "3/12" or "3": the number before any slash */
 static int leading_number(const char *s)
 {
@@ -236,6 +233,10 @@ static int leading_number(const char *s)
 
 	return k > 0 && k < 10000 ? (int)k : 0;
 }
+
+/* The tag at the front, and a second straight after it, as some rips carry:
+ * an album's artist found only in the second (2026-11-16, 12 files of one
+ * album in Eric's old library) */
 
 static bool id3(FILE *f, off_t size, file_tags *t)
 {

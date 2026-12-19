@@ -111,6 +111,7 @@ int sys_menu_muse_rows(bool books, bool no_wifi, bool slider, sm_muse_row *out)
 	out[n++] = SMM_LOCK;
 	if (slider) out[n++] = SMM_SLIDER;
 	out[n++] = SMM_STYLE;      /* Muse's and Lore's alike */
+	if (books) out[n++] = SMM_TEXT;      /* the read-along page's words */
 	if (!books && !no_wifi) out[n++] = SMM_ART;
 	out[n++] = SMM_RESCAN;
 	return n;
@@ -164,6 +165,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					out[k] = (menu_row){ "Style", u->muse_style ? u->muse_style : "Classic",
 					                     true, .cycles = true,
 					                     .hint = "Menus with the cover beside, or a shelf" };
+					break;
+				case SMM_TEXT:
+					out[k] = (menu_row){ "Reading Size", u->text_size ? u->text_size : "Medium",
+					                     true, .cycles = true,
+					                     .hint = "The read-along page's words" };
 					break;
 				case SMM_ART:
 					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(net), net,

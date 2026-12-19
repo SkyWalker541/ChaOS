@@ -91,6 +91,8 @@ const char *ui_font_path(bool head);
  * than any role's: a page of it is read at arm's length for an hour. Opened
  * the first time it is asked for. NULL if it cannot be. */
 TTF_Font *ui_font_reading(void);
+/* ChaOS: the reading font's size in points; the font reopens at it when next asked */
+void ui_reading_pt(int pt);
 /* Baseline-to-baseline distance for a role, the unit menu rows are laid out in. */
 int ui_font_line(ui_font_role role);
 

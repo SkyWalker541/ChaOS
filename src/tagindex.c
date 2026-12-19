@@ -70,6 +70,10 @@ ti_entry *ti_put(ti_index *ix, const char *path, long long size, long long mtime
 	int k = where(ix, path, &found);
 	ti_entry n, *e;
 
+	/* a path the file could not hold as it is is not kept: cleaned, it
+	 * would be filed out of order (the separate review; FAT and exFAT
+	 * have no such names) */
+	if (strpbrk(path, "\t\n\r")) return NULL;
 	memset(&n, 0, sizeof n);
 	n.path = dup_clean(path);
 	n.genre = dup_clean(t ? t->genre : "");

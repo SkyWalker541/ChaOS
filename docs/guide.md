@@ -508,12 +508,18 @@ and album, and the time gone and left.
 **Sleep Timer** pauses the music or the book after 15, 30, 45, 60 or 90
 minutes: A on it steps through them and back to Off, and the row counts the
 minutes left. It pauses rather than stops, so A plays on from there, and it
-is off again after a power-off.
+is off again after a power-off. It is set from Classic; set to Shelf, a timer
+already running still runs out. Run out while a port or a game held the
+music, the music stays paused when it ends.
 
 **Lore Classic** is Lore the same way: **Now Playing** while a book is loaded,
-**Covers**, **Books** in the shelf's order, **Authors** and their books, and
-the Sleep Timer. A on a book plays it from where it was left, on the book's
-own Now Playing, with its chapters and speed as before.
+**Chapters** (the playing book's chapters, or its files, when it has more
+than one), **Covers**, **Books** in the shelf's order, **Authors** and their
+books, and the Sleep Timer. A on a book plays it from where it was left, on
+the book's own Now Playing, with its chapters and speed as before; A on a
+chapter goes to its start. A read-along book's page is drawn in the same
+light style, and **Reading Size** in Lore's MENU makes its words Small,
+Medium or Large.
 
 **Style** set to Shelf opens Muse, or Lore, on its covers instead, as before;
 each card's MENU has it, and it is one setting for both.
