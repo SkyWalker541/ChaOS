@@ -923,6 +923,8 @@ static const struct { const char *file, *artist, *album; int disc, track; } SPLI
 	{ "Music/Singles/Toxic.mp3", "Britney Spears", "In the Zone", 0, 4 },
 	{ "Music/Singles/Everytime.mp3", "britney spears", "In The Zone", 0, 2 },   /* case aside */
 	{ "Music/Singles/Song 2.mp3", "Blur", "Blur", 0, 2 },                       /* a folder artist too */
+	{ "Music/Singles/Intro.mp3", "Various", "Hits", 1, 1 },                     /* no picture */
+	{ "Music/Singles/Outro.mp3", "Various", "Hits", 0, 2 },                     /* disc 0 is disc 1 */
 };
 static bool split_tags(void *ctx, const char *path, ml_song_tags *out)
 {
@@ -936,6 +938,7 @@ static bool split_tags(void *ctx, const char *path, ml_song_tags *out)
 			snprintf(out->album, sizeof out->album, "%s", SPLIT_TAGS[i].album);
 			out->disc = SPLIT_TAGS[i].disc;
 			out->track = SPLIT_TAGS[i].track;
+			out->picture = strcmp(SPLIT_TAGS[i].file, "Music/Singles/Intro.mp3") != 0;
 			return true;
 		}
 	return false;
@@ -1018,6 +1021,12 @@ static void split(void)
 	      "a folder album's by its folder, as before");
 	ml_cover_base("/c", &l, cz, base, sizeof base);
 	CHECK(!strcmp(base, "/c/Music/Singles/.media/My Love.mp3"), "a tagged album's cover is its first song's: %s", base);
+	k = album_named(&l, "Hits");
+	CHECK(k >= 0 && l.albums[k].n == 2 && !strcmp(l.tracks[l.albums[k].first].path, "Music/Singles/Intro.mp3"),
+	      "disc 0 counted as disc 1: Intro (1/1) before Outro (0/2)");
+	ml_cover_base("/c", &l, k, base, sizeof base);
+	CHECK(!strcmp(base, "/c/Music/Singles/.media/Outro.mp3"),
+	      "a tagged album's cover is its first song with a picture: %s", base);
 	ml_cover_base("/c", &l, sg, base, sizeof base);
 	CHECK(!strcmp(base, "/c/Music/.media/Singles"), "Singles' is its own: %s", base);
 	/* nothing tagged: the library as it was */

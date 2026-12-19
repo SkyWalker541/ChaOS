@@ -14672,7 +14672,8 @@ static bool cover_file(int al, char *out, size_t n)
 		if (ml_folder_image(g_muse_root, &g_muse, al, out, n)) c->st = COV_FOLDER;
 		return c->st == COV_FOLDER;
 	}
-	if (musec_cover_ask(g_muse.tracks[g_muse.albums[al].first].path, base)) {
+	if (musec_cover_ask(g_muse.tracks[g_muse.albums[al].first +
+	                                  (g_muse.albums[al].tagged ? g_muse.albums[al].cover : 0)].path, base)) {
 		c->st = COV_ASKED;
 		c->asked_ms = now;
 	}
@@ -14717,7 +14718,7 @@ enum { TRK_UNKNOWN, TRK_ASKED, TRK_FILE, TRK_NONE };
 static struct { char track[LIB_PATH]; char base[LIB_PATH * 2]; int st; unsigned asked_ms; } g_trk;
 /* ChaOS: the Singles picture being taken out ahead (cl_extract_step) */
 static unsigned g_ex_landed;
-static struct { char base[LIB_PATH * 2]; unsigned asked, wait; int at; unsigned gen; bool done; } g_ex;
+static struct { char base[LIB_PATH * 2]; unsigned asked, wait; int at, fails, refused; unsigned gen; bool done; } g_ex;
 
 static bool track_cover_file(const char *track, char *out, size_t n)
 {
@@ -14842,6 +14843,33 @@ static SDL_Texture *load_cover_max(SDL_Renderer *r, const char *path, int max)
 	SDL_FreeSurface(raw);
 	if (!s) return NULL;
 	cover_shape(&s, false);
+	/* halved by averaging each 2x2 while it is still twice too big, so a
+	 * 3000 px cover's text isn't jagged (nearest-pixel scaling alone was,
+	 * the review; src/artshrink.c averages for the same reason) */
+	while (s->w >= 2 * max && s->h >= 2 * max) {
+		SDL_Surface *h = SDL_CreateRGBSurfaceWithFormat(0, s->w / 2, s->h / 2, 32, SDL_PIXELFORMAT_ARGB8888);
+		int x, y;
+
+		if (!h || SDL_LockSurface(s) || SDL_LockSurface(h)) { if (h) SDL_FreeSurface(h); break; }
+		for (y = 0; y < h->h; y++) {
+			const Uint32 *r0 = (const Uint32 *)((const Uint8 *)s->pixels + (size_t)(2 * y) * s->pitch);
+			const Uint32 *r1 = (const Uint32 *)((const Uint8 *)s->pixels + (size_t)(2 * y + 1) * s->pitch);
+			Uint32 *o = (Uint32 *)((Uint8 *)h->pixels + (size_t)y * h->pitch);
+
+			for (x = 0; x < h->w; x++) {
+				Uint32 p0 = r0[2 * x], p1 = r0[2 * x + 1], p2 = r1[2 * x], p3 = r1[2 * x + 1], v = 0;
+				int c;
+
+				for (c = 0; c < 32; c += 8)
+					v |= ((((p0 >> c) & 255) + ((p1 >> c) & 255) + ((p2 >> c) & 255) + ((p3 >> c) & 255) + 2) / 4) << c;
+				o[x] = v;
+			}
+		}
+		SDL_UnlockSurface(h);
+		SDL_UnlockSurface(s);
+		SDL_FreeSurface(s);
+		s = h;
+	}
 	if (s->w > max || s->h > max) {
 		SDL_Surface *d = SDL_CreateRGBSurfaceWithFormat(0, max, max, 32, SDL_PIXELFORMAT_ARGB8888);
 
@@ -16747,7 +16775,11 @@ static int ti_track_cmp(const void *a, const void *b)
 	const ti_entry *x = ti_find(&g_ti, g_muse.tracks[*(const int *)a].path);
 	const ti_entry *y = ti_find(&g_ti, g_muse.tracks[*(const int *)b].path);
 
-	if (x->disc != y->disc) return (x->disc ? x->disc : 1) - (y->disc ? y->disc : 1);
+	int dx = x->disc ? x->disc : 1, dy = y->disc ? y->disc : 1;
+
+	/* disc 0 is disc 1, and then the tracks decide: a 0 against a 1
+	 * returned "equal" here, which qsort may not be told (the review) */
+	if (dx != dy) return dx - dy;
 	if (x->track != y->track) return x->track - y->track;
 	return *(const int *)a - *(const int *)b;
 }
@@ -17441,14 +17473,22 @@ static void cl_extract_step(void)
 
 		if (al < 0 || !g_muse.albums[al].singles) continue;
 		/* a tagged album's cover is its first song's: that one alone */
-		if (g_muse.albums[al].tagged && g_ex.at != g_muse.albums[al].first) continue;
+		if (g_muse.albums[al].tagged && g_ex.at != g_muse.albums[al].first + g_muse.albums[al].cover) continue;
 		if (!song_has_pic(tp) || song_pic_file(tp, path, sizeof path)) continue;
 		f = strrchr(tp, '/');
 		snprintf(g_ex.base, sizeof g_ex.base, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f ? f + 1 : tp);
 		/* asked, the next song after its answer; not asked (Muse still
 		 * starting), this one again in a while (the review) */
-		if (musec_cover_ask(tp, g_ex.base)) { g_ex.asked = plat_now_ms(); g_ex.at++; }
-		else { g_ex.base[0] = '\0'; g_ex.wait = plat_now_ms(); }
+		if (musec_cover_ask(tp, g_ex.base)) { g_ex.asked = plat_now_ms(); g_ex.at++; g_ex.fails = 0; }
+		else {
+			g_ex.base[0] = '\0';
+			g_ex.wait = plat_now_ms();
+			/* three refusals: a name Muse can't be asked about, or no Muse;
+			 * on past it, and after ten in all, done for this library
+			 * (the review: one stalled it for good) */
+			if (++g_ex.fails >= 3) { g_ex.at++; g_ex.fails = 0; g_ex.refused++; }
+			if (g_ex.refused >= 10) g_ex.done = true;
+		}
 		return;
 	}
 	if (g_ex.at >= g_muse.ntracks) {
@@ -30379,6 +30419,7 @@ static bool muse_song_tags(void *ctx, const char *path, ml_song_tags *out)
 	snprintf(out->album, sizeof out->album, "%s", e->album);
 	out->disc = e->disc;
 	out->track = e->track;
+	out->picture = e->picture;
 	return out->artist[0] && out->album[0];
 }
 

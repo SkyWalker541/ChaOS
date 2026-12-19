@@ -490,7 +490,9 @@ void ml_cover_base(const char *root, const ml_lib *l, int al, char *out, size_t 
 	out[0] = '\0';
 	if (al < 0 || al >= l->nalbums || l->albums[al].n <= 0) return;
 	p = l->tracks[l->albums[al].first].path;
-	if (l->albums[al].tagged) {             /* its first song's own (ChaOS) */
+	if (l->albums[al].tagged) {             /* its first pictured song's own (ChaOS) */
+		if (l->albums[al].cover > 0 && l->albums[al].cover < l->albums[al].n)
+			p = l->tracks[l->albums[al].first + l->albums[al].cover].path;
 		const char *f = strrchr(p, '/');
 
 		snprintf(out, n, "%s/%.*s/.media/%s", root, (int)(f ? f - p : 0), p, f ? f + 1 : p);
@@ -631,6 +633,7 @@ static void add_album(ml_lib *l, int *acap, int *tcap, bool book, bool read_alon
 	al->book = book;
 	al->singles = false;
 	al->tagged = false;
+	al->cover = 0;
 	al->read_along = read_along;
 	al->folder = (int)strlen(rel);
 	al->first = l->ntracks;
@@ -828,6 +831,9 @@ bool ml_folder_image(const char *root, const ml_lib *l, int al, char *out, size_
 	const char *p;
 	DIR *d;
 	struct dirent *e;
+
+	/* ChaOS: a tagged album's folder is Singles': no picture there is its */
+	if (al >= 0 && al < l->nalbums && l->albums[al].tagged) return false;
 	int pictures = 0, k;
 	bool found = false;
 
@@ -1015,6 +1021,9 @@ bool ml_split_singles(ml_lib *l, ml_tags_fn tags, void *ctx)
 			b->tagged = true;
 			b->first = nt;
 			b->n = g->n;
+			b->cover = 0;
+			for (k = 0; k < g->n; k++)
+				if (songs[g->songs[k]].t.picture) { b->cover = k; break; }
 			for (k = 0; k < g->n; k++) tracks[nt++] = l->tracks[songs[g->songs[k]].track];
 		}
 	}

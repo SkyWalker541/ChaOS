@@ -536,6 +536,10 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    moves files into Artist/Album folders (asked, "we'll come back to that
    later"); Cover Flow with Classic's top bar, the old looks' dead code,
    and a Dark mode for Muse and Lore (proposed to him, not yet answered).
+   **Image 8 sent** (db17092). Its last review's should-fix, done since
+   for image 9: picture extraction no longer stalls on a song Muse refuses;
+   a tagged album's cover is its first song with a picture; covers shrunk
+   by averaging; the tracks' disc 0 against 1 compared by track (older).
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)

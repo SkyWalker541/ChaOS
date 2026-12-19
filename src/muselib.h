@@ -62,6 +62,7 @@ typedef struct {
 	int first, n;                   /* tracks[first..] */
 	bool book, singles, read_along, tagged;
 	int folder;
+	int cover;                      /* ChaOS: a tagged album's cover is tracks[first + cover]'s */
 } ml_album;
 #define ML_SINGLES "Singles"
 typedef struct { char name[128]; int first, n; bool book; } ml_artist; /* albums[first..] */
@@ -176,7 +177,7 @@ int ml_album_of(const ml_lib *l, const char *track);
  * under an artist after its folders' own, by name. Books are left as they
  * are. `tags` answers for a song's path (relative to the card), false for
  * none. False only without memory, the library then as it was. */
-typedef struct { char artist[128], album[128]; int disc, track; } ml_song_tags;
+typedef struct { char artist[128], album[128]; int disc, track; bool picture; } ml_song_tags;
 typedef bool (*ml_tags_fn)(void *ctx, const char *path, ml_song_tags *out);
 bool ml_split_singles(ml_lib *l, ml_tags_fn tags, void *ctx);
 
@@ -186,7 +187,8 @@ bool ml_split_singles(ml_lib *l, ml_tags_fn tags, void *ctx);
  * Music/Radiohead/.media/The Bends.jpg, and a folder of tracks straight under
  * the root keeps its in Music/.media. The scan skips dot folders, so a .media
  * is never taken for an album. "" for an album with no tracks. A tagged
- * album's is its first song's own: Music/Singles/.media/<the file's name>,
+ * album's is its first song with a picture's own (its first's when none
+ * has one): Music/Singles/.media/<the file's name>,
  * where Muse writes a song's picture (ChaOS). */
 void ml_cover_base(const char *root, const ml_lib *l, int al, char *out, size_t n);
 
