@@ -927,7 +927,6 @@ static int g_game_cpu = -2;
 static void port_cpu_begin(int mode, bool port);   /* with the ports */
 static void port_cpu_end(void);
 static void port_cpu_rest(bool on);
-static bool port_cpu_resting(void);
 
 static int pt_system_of(const app *a, int sys)
 {
@@ -16982,12 +16981,13 @@ static void gm_apply_shader(gm_ctx *c)
 		int m = cpu_mode_playing(a, o, g_running_file, g_game_cpu);
 
 		if (m != g_game_cpu) {
-			bool rest = port_cpu_resting();
-
 			port_cpu_end();
 			g_game_cpu = m;
 			port_cpu_begin(m, false);
-			if (rest) port_cpu_rest(true);   /* still in its menu */
+			/* still in its menu (only game_menu calls this): a floor
+			 * raised here, as Auto's heavy look raises 1800, rests until
+			 * RESUME too; the separate review, 2026-12-18 */
+			port_cpu_rest(true);
 		}
 	}
 	if (plat_resident_sync_shaded(2000)) gm_load_bg(c);
@@ -18781,8 +18781,6 @@ static void port_cpu_end(void)
 	        g_port_cpu.min / 1000, g_port_cpu.max / 1000);
 }
 
-static bool port_cpu_resting(void) { return g_port_cpu.set && g_port_cpu.rest; }
-
 /* ChaOS: the raised floor set aside while the game or port rests (true): a
  * port frozen by the power button, a game paused in its menu; and back as it
  * goes on (false). cpumode_rest_floor has why. Only the floor moves: the
@@ -18797,7 +18795,10 @@ static void port_cpu_rest(bool on)
 	if (cpu_read(PORT_CPU_DIR "scaling_max_freq", b, sizeof b)) top = atol(b);
 	if (!cpumode_rest_floor(g_port_cpu.lo, g_port_cpu.min, top, &floor)) return;
 	snprintf(b, sizeof b, "%ld", on ? floor : g_port_cpu.lo);
-	if (!cpu_write(PORT_CPU_DIR "scaling_min_freq", b)) return;
+	if (!cpu_write(PORT_CPU_DIR "scaling_min_freq", b)) {
+		fprintf(stderr, "cpu: the floor couldn't be set to %s kHz; left as it was\n", b);
+		return;
+	}
 	g_port_cpu.rest = on;
 	fprintf(stderr, on ? "cpu: floor %ld MHz while the %s rests\n"
 	                   : "cpu: floor %ld MHz again, the %s goes on\n",
