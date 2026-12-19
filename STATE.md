@@ -462,14 +462,22 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    the clock first. **Phase 0 done (2fa22a7):** the three Muse bugs
    (Known bugs). **With it, the codec's DAC compressor off** (334866e, his
    word 17:15; Known bugs). Both in **test image 2**
-   (ChaOS-v2.9.2-test-image2, on top of image 1). The separate review:
-   one blocking (the tracks' highlight and scroll stopped partway after a
-   tap: menu_draw_ex now asks for frames while they move) and two
-   should-fix (a cover landing on the tracks screen; chaos-image.sh refuses
-   a TortOS whose brick.dtb isn't 2.3.0's), all fixed; none left. When
-   check-pro-detect reaches main, brick.dtb and p6 go with it. Next: his listening
-   tests (Known bugs, the compressor), then phase 2 (the slider setting
-   and its lock mark).
+   (ChaOS-v2.9.2-test-image2, on top of image 1); its separate review's
+   three fixed. **Since, his word (18:24), all in test image 4**
+   (ChaOS-v2.9.2-test-image4, 4ed06d6): the Pro's speaker trim cuts the
+   digital volume less instead of boosting the DAC (p7, 33f40a0, dad34d9:
+   image 2 distorted below step 23 of 28); phase 2, the Slider row
+   (d7149db); phases 3 and 4, Muse Classic as the front door (Now Playing,
+   Cover Flow, Artists, Albums, Songs, Shuffle Songs; the cover beside;
+   Style row to go back to Shelf), Songs across albums with each track's
+   own cover and a Singles song's own picture, a queue of every song kept
+   through a power-off (245fc35, 4ed06d6); phase 5's first part, the
+   read-along page by hand (83ccadd). Each through a separate review, all
+   found fixed, a second look clean. **Left of the plan:** a Classic Now
+   Playing (it is the dark one still), Lore Classic (Lore opens on its
+   shelf), the tag index (track numbers, discs, Genres, Composers, Album
+   Artist), the Singles song's cover in the list's panel, extras (a sleep
+   timer first). Next: his tests of image 4.
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
@@ -538,7 +546,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   change either way: listen to that on the speaker and headphones, with it
   on and off, and the Pro's silence between sounds (the squelch still gone).
   Which release: the maintainer's.
-- **The Pro's speaker distorts at lower volumes in test image 2** (the
+- **The Pro's speaker distorts at lower volumes in test image 2: fixed in
+  image 4** (p7, 33f40a0 and dad34d9; not yet heard) (the
   maintainer, 2026-12-18, Muse on the Pro's speaker, Night mode on, so 29
   steps): clear from step 23 up, distorted below. The log shows the volume
   left at 23. Read from patch 0060's trim against the volume ladder
