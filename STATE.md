@@ -446,16 +446,17 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    and pops: fixed and confirmed (below). **Then
    the headphones bug**, in a Pre-Release of its own (the maintainer,
    2026-12-09). One chat per task. Brick Pro support is a priority.
-3. **Then the iPod work** on Muse and Lore: its audit and plan first, no code.
-   In a new chat (the maintainer, 2026-12-18), beside the battery work:
-   both go into the same next drafts (2.9.2-test on), worked through as
-   they come. His
-   brief, "ChaOS Muse & Lore, Complete iPod Classic Experience", is in
-   ChaOS-Private's `iPod/` (his copy: `ChaOS_iPod.md`; its phase 1: the
-   audit and a plan).
-   The maintainer's leads for it (2026-12-09), to read then, not yet read:
-   github.com/SchulzCode/Y2Linux and github.com/aurelian-th/ipod-things.
-   Ideas only: a licence checked before anything is taken.
+3. **The iPod work** on Muse and Lore, on `wip/ipod-2.9.2` (from
+   `wip/battery-2.9.2`; the battery fixes untouched), beside the battery
+   work: both go into the same next drafts (2.9.2-test on). His brief is in
+   ChaOS-Private's `iPod/`. **Phase 1 done (2026-12-18): the audit and a
+   phased plan**, `iPod/ChaOS Muse and Lore iPod audit and plan.md` there;
+   no code. Three bugs found, in Known bugs ("Muse: found in the iPod
+   audit"). Both leads read and their licences checked: nothing taken
+   (Y2Linux mostly GPL-2.0-only; ipod-things GPL-3.0-only, Apple's firmware
+   and look). **Next: his seven decisions** (the plan's section 3: the
+   slider, Shelf or Classic, hold L1/R1, X on Now Playing, a tag index,
+   whole-library shuffle, extras), then phase 0, the bugs, if he says.
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
@@ -486,6 +487,23 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **Muse: found in the iPod audit (2026-12-18, read from the source, not
+  seen on a Brick; which release is the maintainer's to say):**
+  1. **Muse's shelf and an album's tracks list draw every pass.** Their
+     loops (main.c muse_shelf_screen and muse_tracks) draw, present and
+     sleep 8 ms each pass, whatever changed: a full frame about sixty times
+     a second (if vsync holds) for as long as either is open, music playing
+     or not. Now Playing and the read screen draw only on change, and the
+     main shelf has the redraw clock. A battery drain beside the suspects
+     below; the protocol's Muse half-hour is with the screen locked, so it
+     would not show this. To fix as Now Playing does, keeping Cover Flow's moves.
+  2. **A held L1 or R1 races through tracks or chapters.** in_repeat
+     repeats them after 300 ms every 90 ms on Muse's tracks, Now Playing
+     and the read screen: about eleven skips a second, a book's place
+     written where it stops. A shoulder pressed in a pocket, or held for a
+     seek as on other players, loses the place.
+  3. **The read screen shows "-0:00" left when the length is not known**
+     (rd_draw writes it unconditionally; Now Playing leaves it out). Small.
 - **Battery drain: suspects, read from the source (2026-12-18), not yet
   measured** (`wip/battery-2.9.2`). Each to be shown or ruled out by the
   baseline kit before anything is changed:
@@ -1391,6 +1409,17 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   - ChaOS's own drawing in the iPod's spirit: no Apple artwork, icons, fonts
     or logos, nor a pixel copy of its screens.
   - src/coverflow.c draws tilted cards already: to reuse.
+  **Phase 1 done 2026-12-18** (the audit and plan in ChaOS-Private's
+  `iPod/`). Settled from the source: the slider is the mute switch, read
+  once a frame already (brick.c 824), and it mutes Muse and Lore too, so a
+  lock collides with it (his choice; the Pro's switch unconfirmed, none on
+  the Pixel 2); ChaOS has no suspend, the "sleep screen" is the F1+F2 pocket
+  lock; music and books already come back paused at their place after
+  power-on; the read screen has no manual scroll; tracks are ordered by
+  file name, no track number, genre or composer read; shuffle is one
+  album's. Plan: phase 0 the bugs; 2 tap/hold and the slider; 3 shared
+  Classic parts in new files; 4 Muse Classic beside the shelf (a Muse Style
+  switch); 5 Lore Classic, scroll and follow; 6 sleep and power; 7 extras.
 
 - **Languages (i18n):** a language row, strings by key with English as the
   fallback, translation files on the card, completeness shown per
