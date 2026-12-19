@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -264,6 +264,16 @@ check-proamp: FORCE
 	@$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Werror -O1 -DGATE_C='"proamp-gate.c"' \
 		-Ibuild-native -o build-native/proamp-check tools/proamp-check.c
 	@./build-native/proamp-check
+
+# ChaOS: the Pro's speaker trim (0060) never boosting: it raised the DAC's
+# gain and loud music clipped once the compressor was off (2026-12-18)
+check-protrim: FORCE
+	@mkdir -p build-native
+	@sed -n '/^+ \* ChaOS: the gain trim/,/^+EXPORT_SYMBOL_GPL(sunxi_codec_trim_apply);/p' $(PROAMP_PATCH) | \
+		sed 's/^+//' | { echo '/*'; tail -n +2; } > build-native/protrim-trim.c
+	@$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Werror -O1 -DTRIM_C='"protrim-trim.c"' \
+		-Ibuild-native -o build-native/protrim-check tools/protrim-check.c
+	@./build-native/protrim-check
 
 check-pro-detect: FORCE
 	@sh tools/pro-detect-check.sh .
