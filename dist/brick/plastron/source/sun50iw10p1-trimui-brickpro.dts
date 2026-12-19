@@ -16,7 +16,7 @@
  * ChaOS's patch 0011, and boot.cmd). The model names it, for whatever in
  * Linux wants to know (/proc/device-tree/model).
  */
-/include/ "sun50iw10p1-trimui-brick.dts"
+/include/ "sun50iw10p1-trimui-brick-chaos.dts"
 
 / {
 	model = "TrimUI Brick Pro";

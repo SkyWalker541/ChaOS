@@ -50,6 +50,22 @@ if [ -s "$P/boot.scr" ]; then
 		fail "boot.scr isn't source/boot.cmd's (mkimage -A arm64 -T script -C none -n \"Brick boot\")"
 fi
 cmp -s "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" && fail "the fallback kernel is the kernel itself"
+# The codec's DAC compressor off in both trees, from p6: with dacdrc_cfg 2
+# the driver turned it on whenever the speaker's path powered up, and every
+# sound through the codec was evened out, coins in Super Mario Bros. at
+# different loudness, music's dynamics squashed (a player, 2026-12-18).
+# brick.dtb is ChaOS's from p6 (source/sun50iw10p1-trimui-brick-chaos.dts):
+# an image with TortOS's would have it on again on every Brick.
+[ -s "$P/brick.dtb" ] || fail "no brick.dtb in dist/brick/plastron (the Brick's tree, from p6)"
+for t in brick.dtb brickpro.dtb; do
+	[ -s "$P/$t" ] || continue
+	v=$(python3 "$ROOT/tools/dtbprop.py" "$P/$t" /soc@03000000/codec@0x05096000 dacdrc_cfg) ||
+		{ fail "$t: the codec's dacdrc_cfg can't be read"; continue; }
+	[ "$v" = 0x0 ] || fail "$t turns the codec's DAC compressor on (dacdrc_cfg $v)"
+done
+grep -q '"$P/brick.dtb"' "$ROOT/tools/chaos-image.sh" || fail "chaos-image.sh doesn't put ChaOS's brick.dtb on the card"
+grep -q '^/include/ "sun50iw10p1-trimui-brick-chaos.dts"$' "$P/source/sun50iw10p1-trimui-brickpro.dts" ||
+	fail "the Pro's tree doesn't include ChaOS's Brick tree"
 grep -q "plat_boot_reached();" "$ROOT/src/main.c" || fail "the launcher no longer clears the start count"
 # the Pro's speaker amp on only while sound plays: without 0060 the board's
 # noise was amplified into a squelch whenever a stream was open (2026-12-17)

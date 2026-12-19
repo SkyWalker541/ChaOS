@@ -90,13 +90,15 @@ install -m 755 "$ROOT/dist/brick/muse" "$C/TortOS/muse"
 # its boot script, which loads the Pro's device tree on a Pro; that tree; and
 # the button driver, which reads the Pro's L3, R3 and sticks; and the Pro's
 # own kernel, ImagePro.lz4, TortOS's with the Pro's panel added, which only a
-# Pro boots. TortOS's kernel, its brick.dtb and every other module stay as they
-# are: a Brick boots what it did. The boot partition is FAT, written with mtools; the boot loader goes
+# Pro boots. And the Brick's tree, brick.dtb: TortOS's with the codec's DAC
+# compressor off (source/sun50iw10p1-trimui-brick-chaos.dts, PLASTRON_REV p6),
+# which the Pro's includes. TortOS's kernel and every other module stay as they
+# are. The boot partition is FAT, written with mtools; the boot loader goes
 # 128 KiB into the card, ahead of the partitions.
 # Only where PLASTRON_REV says this release carries them (from 2.6.0)
 if [ -f "$ROOT/PLASTRON_REV" ]; then
 	P=$ROOT/dist/brick/plastron
-	for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 ImageProSafe.lz4; do
+	for f in boot.scr brick.dtb brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 ImageProSafe.lz4; do
 		[ -f "$P/$f" ] || { echo "no $f in dist/brick/plastron" >&2; exit 1; }
 	done
 	[ -f "$W/root/usr/lib/brick/brick-pad.ko" ] || { echo "no brick-pad.ko in the root: check plastron" >&2; exit 1; }
@@ -116,7 +118,9 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	mdir -i "$W/card.img@@$BOOT_AT" ::/brick.dtb > /dev/null || { echo "no brick.dtb on the boot partition" >&2; exit 1; }
 	# ImageProSafe.lz4: the Pro's kernel before, which boot.scr boots after two
 	# starts that never reached the shelf (the fallback kernel)
-	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brickpro.dtb" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
+	# brick.dtb: the Brick's tree, TortOS's but for the codec's DAC
+	# compressor, off (source/sun50iw10p1-trimui-brick-chaos.dts)
+	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brick.dtb" "$P/brickpro.dtb" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
 	# usbrole, which inittab respawns from TortOS 2.3.0 on, only where the
