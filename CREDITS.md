@@ -142,6 +142,14 @@ Programs ports ask the Brick for, which it hasn't got. Each one's licence text g
 ## Ideas from players
 
 - **Trebuchet**: Turbo Speed, how fast a turbo button presses (Button Mapping). Thank you.
+- **ppy** (on Discord): found that the codec's DAC compressor squashed the
+  sound on the Brick's speaker and headphones (Super Mario Bros.' coins at
+  different loudness, a crescendo in Muse flattened), and how to turn it
+  off. ChaOS turns it off in the device tree, on the Brick and the Brick
+  Pro (2.9.2-test). Thank you.
+- **Aquilus** (on Discord): a port's log grown to 800 MB, now capped at
+  8 MB; Einhänder's box art, now found when a card writes it "Einhaender";
+  and the Windows installer's false alarm. Thank you.
 
 ## Art, fonts and data
 

@@ -17,7 +17,19 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-18): battery drain and power, on `wip/battery-2.9.2`, for
+**Now (2026-12-19): 2.9.2-test pushed to `testing` for its draft** (his
+word: "make this the pre-release", with notes of everything since the last
+Pre-Release, ppy and Aquilus credited in the notes and CREDITS.md).
+release.yml drafts it; he publishes it, on GitHub or by "publish 2.9.2-test".
+Gates: the four ports played with sound on image 7 or 8 (his answer);
+upstream TortOS v2.3.0 and Diatom tortos-v2.0.0 still the newest; full
+`make check` passed but check-wifilock, which failed once under the full
+run's load and passed alone three times (a timing check, untouched here:
+noted in Known bugs); dist/brick/tortos.elf built from the release's
+source. Diatom 0.9.32 to a new chaos-diatom `testing` (his answer). Not
+measured on a Brick yet, for Public: PT's frame time at Aspect and Stretch.
+
+**Was (2026-12-18): battery drain and power, on `wip/battery-2.9.2`, for
 the next Pre-Release, 2.9.2-test** (the maintainer: bugs first, measure
 before changing anything; nothing to main or testing, no draft, without his
 word). Public 2.9.0 is published; the 2.8.17-test draft is superseded (his
@@ -570,6 +582,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **check-wifilock failed once in a full `make check`** ("2 start(s), 1
+  client(s), or a lock still held" under sh) and passed alone three times
+  (2026-12-19): a timing check that can lose under load. Not a change of
+  this release's; to look at.
 - **Rescan Folder in Muse's or Lore's Settings is reachable over a paused
   game's menu** (SELECT there opens Muse), and rescans every system under
   the game (found by the separate review, 2026-12-19; older than 2.9.2).
