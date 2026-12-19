@@ -803,6 +803,12 @@ static in_button map_key(SDL_Keycode k)
 	case SDLK_BACKSPACE: return IN_BACK;
 	case SDLK_MINUS: return IN_VOLDN;
 	case SDLK_EQUALS: return IN_VOLUP;
+	/* ChaOS: the face and menu buttons too, so a host build can drive the
+	 * screens that need them (X's playlists, the keyboard's START) */
+	case SDLK_x: return IN_X;
+	case SDLK_y: return IN_Y;
+	case SDLK_s: return IN_START;
+	case SDLK_m: return IN_MENU;
 	default: return IN_NONE;
 	}
 }

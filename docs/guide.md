@@ -505,6 +505,20 @@ the list and on Now Playing, when its file carries one. Now Playing is drawn
 in the same light style: the cover, where in the queue, the song, its artist
 and album, and the time gone and left.
 
+**Playlists.** X on a song (in Songs, an album's tracks, a genre, a composer
+or Now Playing), on an album, an artist, a genre or a composer, in Classic or
+on the Shelf, asks what to add: the song, or its album or artist. Then choose
+a playlist, or **New Playlist...** and name it on the keyboard (START when
+done). A song already in a playlist isn't added twice, and adding an artist
+or a genre adds the songs it has now. Playlists are listed under **Playlists**
+in Classic and as cards after the albums on the Shelf; A plays one from the
+song chosen, and it comes back as that playlist after a power-off. X on a song
+in a playlist offers **Remove from Playlist**; X on a playlist offers **Rename**
+and **Delete**, which asks first and leaves the songs on the card. They are
+M3U files in **Music/Playlists**, so other players and a computer can read
+them, and Muse reads ones you copy there too (a song not on the card is
+passed over).
+
 **Sleep Timer** pauses the music or the book after 15, 30, 45, 60 or 90
 minutes: A on it steps through them and back to Off, and the row counts the
 minutes left. It pauses rather than stops, so A plays on from there, and it

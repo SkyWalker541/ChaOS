@@ -488,6 +488,13 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    jobs, scrub and shuffle, are already Left/Right and Y); Playlists (no
    M3U read). Phase 8 is his: the brief's list on a Brick and a Pro.
    Next: his tests of image 5.
+   **Playlists with X** (his ask, 2026-12-19, a new feature while he
+   tests image 5; his answers: M3U files in Music/Playlists, songs as they
+   are at the moment, Remove plus Rename and Delete, Classic's Playlists
+   and cards on the Shelf): built for test image 6 on this branch. X on a
+   song, album, artist, genre or composer, in Classic, on the Shelf and on
+   Now Playing; the keyboard light in Classic, dark otherwise
+   (src/playlist.c, check-playlist). Bugs from image 5 come first.
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)

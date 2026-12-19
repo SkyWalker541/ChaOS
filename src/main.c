@@ -53,6 +53,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "musec.h"
 #include "shoulder.h"
 #include "tagindex.h"
+#include "playlist.h"
 #include "museart.h"
 #include "muselib.h"
 #include "epub.h"
@@ -247,15 +248,23 @@ static void muse_shelf_set(app *a);
  * stale and the shelf has to find itself again. */
 typedef enum { MUSE_BACK, MUSE_CLOSE, MUSE_REBUILT } muse_exit;
 static muse_exit muse_tracks(app *a, int album, bool now);
+static muse_exit muse_pl_tracks(app *a, const char *name);   /* ChaOS: a playlist, on the shelf */
+static void pl_x_shelf_song(app *a, int track, int line, void (*under)(app *, void *), void *ctx);
+static void pl_x_shelf_album(app *a, int album);
+static void pl_x_shelf_playlist(app *a, const char *name);
+static unsigned g_pl_gen;          /* ChaOS: playlists changed (set below) */
 /* Muse's shelf borrows the games shelf's cards and its letter jump, both of
  * which live down with the shelf code. */
 static void muse_shelf_screen(app *a, bool now, bool kind);
 static void muse_classic_screen(app *a, bool now, bool books);   /* ChaOS: Muse and Lore Classic */
+static bool pl_x_now(app *a);   /* ChaOS: X on music's Now Playing: playlists */
 static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next);
 static int cl_songs(const char **out);
 static void cl_album_order(int al, int *out);
 static int cl_tag_songs(bool genre, const char *want, const int **out);
 static int cl_seq_track(int k);
+static int plc_load(const char *name);   /* ChaOS: a playlist's songs on the card */
+static int plc_track(int i);
 static bool g_muse_classic = true;                     /* ChaOS: Style, Classic or Shelf */
 static bool g_muse_restyle;   /* ChaOS: Muse opening again for a Style change */
 static bool g_muse_shut;      /* ChaOS: the shelf closed by its own button (SELECT) */
@@ -289,6 +298,9 @@ static int  shelf_letter_jump(sysview *v, int dir);
  * And sorting puts Muse's shelf in order by its own. */
 static bool is_muse(const system_cfg *s);
 static void muse_order_view(sysview *v);
+static int  muse_view_playlists(const sysview *v);   /* ChaOS: playlists' cards */
+static void muse_replaylist(sysview *v);
+static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are from */
 /* The pocket lock's gate and MENU's way in, defined with the lock itself. */
 static bool lock_allowed(void);
 static bool g_slider_lock;            /* ChaOS: the slider locks L1/R1 (slider_load) */
@@ -7291,6 +7303,8 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.muse       = is_muse(sc);
 		u.fav        = !u.muse && sc->core[0] == '\0' && sc->folder[0] == '\0';
 		u.game_count = a->view[sys].list.count;
+		/* ChaOS: Muse's playlists' cards are not albums */
+		if (is_muse(&a->sys.systems[sys])) u.game_count -= muse_view_playlists(&a->view[sys]);
 		/* ChaOS: PortMaster's and Splore's cards aren't games */
 		if (u.game_count > 0 && pm_is_entry(a->view[sys].list.items[0].file)) u.game_count--;
 		/* ChaOS: the shader row only for a console with a shader made for
@@ -14853,6 +14867,12 @@ static void muse_card_want(app *a, int s, int i)
 
 	if (!v->album || i < 0 || i >= v->list.count) return;
 	al = v->album[i];
+	/* ChaOS: a playlist's card, made from its name, in Muse's colour */
+	if (al <= -2) {
+		v->tex[i] = ui_make_cover(a->r, v->list.items[i].title, MUSE_ACCENT, &v->tw[i], &v->th[i]);
+		v->cb[i] = 1.0f;
+		return;
+	}
 	if (al < 0 || al >= g_muse.nalbums) return;
 	if (cover_file(al, path, sizeof path)) {
 		if (texload_want(s, i, path, NULL)) return;
@@ -15240,8 +15260,9 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next)
 	                    : "A: pause    L1/R1: chapter    Left/Right: seek    Y: speed")
 	           : (state ? "A: play    L1/R1: file    Left/Right: seek    Y: speed"
 	                    : "A: pause    L1/R1: file    Left/Right: seek    Y: speed"))
-	        : (state ? "A: play    L1/R1: track    Left/Right: seek    Y: mode"
-	                 : "A: pause    L1/R1: track    Left/Right: seek    Y: mode"),
+	        /* ChaOS: X for playlists, in seek's place, as a book's text has it */
+	        : (state ? "A: play    X: playlist    L1/R1: track    Y: mode"
+	                 : "A: pause    X: playlist    L1/R1: track    Y: mode"),
 	        line, sizeof line),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, UI_TEXT_DIM);
 	{
@@ -16003,6 +16024,19 @@ static muse_exit lore_read_screen(app *a)
 /* MUSE_CLOSE for SELECT and the power button, which leave Muse altogether;
  * MUSE_BACK for B, which is the album's tracks underneath; MUSE_REBUILT when
  * MENU's Rescan Folder replaced the library. MENU otherwise comes back here. */
+/* ChaOS: the screen X's playlist menus are drawn over (pl_backdrop), and
+ * Now Playing as that screen */
+static struct { void (*fn)(app *a, void *ctx); void *ctx; } g_plu;
+typedef struct { const mu_now *mn; const char *next; } np_under_ctx;
+
+static void np_under(app *a, void *ctx)
+{
+	np_under_ctx *c = ctx;
+
+	if (g_muse_classic && !musec_is_book()) (void)np_draw_classic(a, c->mn, c->next);
+	else (void)np_draw(a, c->mn, c->next);
+}
+
 static muse_exit muse_now_screen(app *a)
 {
 	struct {
@@ -16046,13 +16080,25 @@ static muse_exit muse_now_screen(app *a)
 		 * which made one button mean two things a screen apart; it is left
 		 * free in Muse for something that needs it. Eric's call, 2026-09-19. */
 		if (a->in.pressed[IN_ACCEPT])       musec_toggle();
-		/* What X was left free for: a book that has its text shows it (#102) */
+		/* What X was left free for: a book that has its text shows it (#102);
+		 * ChaOS: on music, the song to a playlist */
 		if (a->in.pressed[IN_X]) {
 			int al = ml_album_of(&g_muse, musec_track(mn->index));
 
 			if (musec_is_book() && al >= 0 && g_muse.albums[al].read_along) {
 				how = lore_read_screen(a);
 				if (how != MUSE_BACK) break;
+				memset(&drawn, 0, sizeof drawn);
+				continue;
+			}
+			if (!musec_is_book()) {
+				np_under_ctx uc = { mn, next };
+
+				g_plu.fn = np_under;
+				g_plu.ctx = &uc;
+				(void)pl_x_now(a);
+				g_plu.fn = NULL;
+				if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
 				memset(&drawn, 0, sizeof drawn);
 				continue;
 			}
@@ -16193,6 +16239,17 @@ static int muse_playing_album(int *row)
  * from there lands on the album it is playing. Returns how it was left, so
  * the shelf can close too when SELECT closed Muse - it used to be told
  * nothing, and SELECT from Now Playing landed on the shelf instead. */
+/* ChaOS: the track list drawn behind X's menus */
+typedef struct { app *a; const char *heading; const menu_row *rows; int n, sel; unsigned accent; } mt_under_ctx;
+
+static void mt_under(app *a, void *ctx)
+{
+	mt_under_ctx *c = ctx;
+
+	muse_backdrop(a);
+	menu_draw(a, c->heading, c->rows, c->n, c->sel, menu_std_width(a), c->accent);
+}
+
 static muse_exit muse_tracks(app *a, int album, bool now)
 {
 	int sel = 0, done = 0, art, i;
@@ -16298,6 +16355,15 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 				}
 			}
 			open_now = true;
+		}
+		/* ChaOS: X, a song to a playlist (music's; a book plays as one) */
+		if (a->in.pressed[IN_X] && items > 0 && !al->book) {
+			mt_under_ctx uc = { a, heading, rows, n, sel, MUSE_ACCENT };
+
+			pl_x_shelf_song(a, al->first + sel, -1, mt_under, &uc);
+			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+			drawn.sel = -1;
+			continue;
 		}
 		if (a->in.pressed[IN_BACK]) done = 1;
 		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
@@ -16444,6 +16510,22 @@ static void muse_restore(bool books)
 		db_get_str(db_dev(), MUSIC_QUEUE, qk, sizeof qk, "");
 		gen = !strncmp(q, "genre\t", 6);
 		com = !strncmp(q, "composer\t", 9);
+		/* a playlist's, as its file says now, songs gone passed over */
+		if (!strncmp(q, "playlist\t", 9) && start >= 0) {
+			int np = plc_load(q + 9), k = -1;
+
+			if (np > 0 && (paths = calloc((size_t)np, sizeof *paths))) {
+				for (i = 0; i < np; i++) {
+					paths[i] = g_muse.tracks[plc_track(i)].path;
+					if (k < 0 && !strcmp(paths[i], track)) k = i;
+				}
+				if (mn->state == MU_PAUSED) { place_keep(true); g_bk.al = -1; }
+				fprintf(stderr, "muse: back to a playlist, song %d at %.1f\n", k + 1, at);
+				if (k >= 0) musec_cue(paths, np, k, at, false, 1.0, "", "");
+				free(paths);
+				if (k >= 0) return;
+			}
+		}
 		if ((gen || com) && start >= 0) {
 			const int *ts;
 			int nt = cl_tag_songs(gen, q + (gen ? 6 : 9), &ts), k = -1;
@@ -16593,6 +16675,7 @@ static muse_exit muse_book(app *a, int al)
 static muse_exit muse_album(app *a, const sysview *v, int k)
 {
 	if (!v->album || k < 0 || k >= v->list.count) return MUSE_BACK;
+	if (v->album[k] <= -2) return muse_pl_tracks(a, v->list.items[k].title);   /* ChaOS */
 	if (g_muse.albums[v->album[k]].book) return muse_book(a, v->album[k]);
 	return muse_tracks(a, v->album[k], false);
 }
@@ -16703,6 +16786,9 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 		 * the level below. The other kind's button switches to it. */
 		if (a->in.pressed[IN_BACK]) break;
 		if (muse_kind_button(a)) { g_muse_shut = true; break; }
+		/* ChaOS: the playlists' cards made again after a change in X's menus
+		 * (here, in a list it opened, or in Classic) */
+		if (!v->books && g_pl_shelf != g_pl_gen) { muse_replaylist(v); n = v->list.count; redraw_now(); }
 
 		if (n > 0) {
 			if (in_repeat(&a->in, back)) { v->cursor = (v->cursor - 1 + n) % n; dir = -1; }
@@ -16717,6 +16803,15 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 			muse_locked(a);
 			if (!a->running || g_muse_gone) break;
 			redraw_now();                    /* the screen is back: draw it */
+			continue;
+		}
+		/* ChaOS: X on an album's card, to a playlist; on a playlist's, its
+		 * Rename and Delete */
+		if (a->in.pressed[IN_X] && n > 0 && !v->books) {
+			if (v->album[v->cursor] >= 0) pl_x_shelf_album(a, v->album[v->cursor]);
+			else pl_x_shelf_playlist(a, v->list.items[v->cursor].title);
+			if (!a->running || g_muse_gone) break;
+			redraw_now();
 			continue;
 		}
 
@@ -16832,9 +16927,9 @@ static void muse_style_toggle(void)
  * Now Playing is there only while something is loaded) */
 typedef enum { CL_ROOT, CL_ARTISTS, CL_ARTIST, CL_ALBUMS, CL_SONGS, CL_TRACKS,
                CL_GENRES, CL_GENRE, CL_COMPOSERS, CL_COMPOSER,
-               CL_BOOKS, CL_AUTHORS, CL_AUTHOR, CL_CHAPTERS } cl_level;
+               CL_BOOKS, CL_AUTHORS, CL_AUTHOR, CL_CHAPTERS, CL_PLAYLISTS, CL_PLAYLIST } cl_level;
 typedef enum { CR_NOW, CR_FLOW, CR_ARTISTS, CR_ALBUMS, CR_SONGS, CR_GENRES, CR_COMPOSERS,
-               CR_SHUFFLE, CR_BOOKS, CR_AUTHORS, CR_SLEEP, CR_CHAPTERS } cl_root;
+               CR_SHUFFLE, CR_BOOKS, CR_AUTHORS, CR_SLEEP, CR_CHAPTERS, CR_PLAYLISTS } cl_root;
 /* ChaOS: the names in Lore Classic's Chapters, kept while the list is shown */
 #define CL_MAX_CHAPTERS 400
 static char (*g_cl_chap)[96];
@@ -17148,6 +17243,113 @@ static int cl_tag_songs(bool genre, const char *want, const int **out)
 /* The rows of a level; `rows` holds as many as it can, the count is all of
  * them. The list of like items indexes the array its build used (the row
  * rule): a row's id is its artist, album or track, never its place. */
+/* ChaOS: PLAYLISTS (the maintainer, 2026-12-19): M3U files in
+ * Music/Playlists (src/playlist.c), made and added to with X on a song, an
+ * album, an artist, a genre or a composer, in Classic, on the shelf and on
+ * Now Playing; played from Classic's Playlists and the shelf's.
+ *
+ * A song is found from its path by a sorted list of every track's path,
+ * made once a library (g_tm); and its album from the same. */
+static struct { unsigned gen; bool built; int *by_path, *alb; } g_tm;
+
+static int tm_cmp(const void *x, const void *y)
+{
+	return strcmp(g_muse.tracks[*(const int *)x].path, g_muse.tracks[*(const int *)y].path);
+}
+
+static void tm_build(void)
+{
+	int al, i;
+
+	if (g_tm.built && g_tm.gen == g_muse_gen) return;
+	free(g_tm.by_path);
+	free(g_tm.alb);
+	g_tm.by_path = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_tm.by_path);
+	g_tm.alb = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_tm.alb);
+	g_tm.built = g_tm.by_path && g_tm.alb;
+	g_tm.gen = g_muse_gen;
+	if (!g_tm.built) return;
+	for (i = 0; i < g_muse.ntracks; i++) { g_tm.by_path[i] = i; g_tm.alb[i] = -1; }
+	qsort(g_tm.by_path, (size_t)g_muse.ntracks, sizeof *g_tm.by_path, tm_cmp);
+	for (al = 0; al < g_muse.nalbums; al++)
+		for (i = 0; i < g_muse.albums[al].n; i++) g_tm.alb[g_muse.albums[al].first + i] = al;
+}
+
+/* the track at that path, -1 for none (a song gone from the card) */
+static int track_at(const char *path)
+{
+	int lo = 0, hi;
+
+	tm_build();
+	if (!g_tm.built) return -1;
+	hi = g_muse.ntracks - 1;
+	while (lo <= hi) {
+		int mid = (lo + hi) / 2, c = strcmp(path, g_muse.tracks[g_tm.by_path[mid]].path);
+
+		if (!c) return g_tm.by_path[mid];
+		if (c < 0) hi = mid - 1; else lo = mid + 1;
+	}
+	return -1;
+}
+
+static int track_album(int t)
+{
+	tm_build();
+	return g_tm.built && t >= 0 && t < g_muse.ntracks ? g_tm.alb[t] : -1;
+}
+
+/* The playlists' names, read again after an edit here (g_pl_gen) and each
+ * time their list is opened, not every pass */
+static unsigned g_pl_gen = 1;
+static struct { unsigned gen; int n; char (*names)[PL_NAME]; } g_pls;
+
+static void pls_refresh(void)
+{
+	if (g_pls.gen == g_pl_gen) return;
+	if (!g_pls.names && !(g_pls.names = calloc(PL_MAX, sizeof *g_pls.names))) return;
+	g_pls.n = pl_list(g_muse_root, g_pls.names, PL_MAX);
+	g_pls.gen = g_pl_gen;
+}
+
+/* One playlist's songs that are on the card: tracks, and each one's line
+ * in the file (for Remove); a song gone from the card is left in the file
+ * and not listed */
+static struct { unsigned gen, mgen; char name[PL_NAME]; int n, *t, *line; } g_plc;
+
+static int plc_load(const char *name)
+{
+	char **songs = NULL;
+	int ns, i;
+
+	if (g_plc.gen == g_pl_gen && g_plc.mgen == g_muse_gen && !strcmp(g_plc.name, name)) return g_plc.n;
+	free(g_plc.t);
+	free(g_plc.line);
+	memset(&g_plc, 0, sizeof g_plc);
+	snprintf(g_plc.name, sizeof g_plc.name, "%s", name);
+	g_plc.gen = g_pl_gen;
+	g_plc.mgen = g_muse_gen;
+	ns = pl_read(g_muse_root, name, &songs);
+	if (ns <= 0) { pl_free(songs, ns > 0 ? ns : 0); return 0; }
+	g_plc.t = malloc((size_t)ns * sizeof *g_plc.t);
+	g_plc.line = malloc((size_t)ns * sizeof *g_plc.line);
+	for (i = 0; g_plc.t && g_plc.line && i < ns; i++) {
+		int t = track_at(songs[i]), al = track_album(t);
+
+		if (t < 0 || al < 0 || g_muse.albums[al].book) continue;
+		g_plc.t[g_plc.n] = t;
+		g_plc.line[g_plc.n++] = i;
+	}
+	pl_free(songs, ns);
+	return g_plc.n;
+}
+
+static void pl_changed(void) { g_pl_gen++; }
+static int plc_track(int i) { return g_plc.t[i]; }
+
+/* the playlist open in Classic, by its name: the list of names moves when
+ * one is made or renamed, so a place in it would point at another */
+static char g_cl_open[PL_NAME];
+
 static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 {
 	int n = 0, i, al;
@@ -17166,19 +17368,20 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 			if ((mn->state == MU_PLAYING || mn->state == MU_PAUSED) && musec_is_book() && playing >= 0 &&
 			    (musec_chapters() > 1 || g_muse.albums[playing].n > 1))
 				CL_ADD("Chapters", CR_CHAPTERS, playing, true);
-			CL_ADD("Covers", CR_FLOW, v->album && v->list.count ? v->album[v->cursor] : -1, true);
+			CL_ADD("Covers", CR_FLOW, v->album && v->list.count && v->album[v->cursor] >= 0 ? v->album[v->cursor] : -1, true);
 			CL_ADD("Books", CR_BOOKS, -1, true);
 			CL_ADD("Authors", CR_AUTHORS, -1, true);
 			CL_ADD(sleep_label(), CR_SLEEP, -1, false);
 			break;
 		}
-		CL_ADD("Cover Flow", CR_FLOW, v->album && v->list.count ? v->album[v->cursor] : -1, true);
+		CL_ADD("Cover Flow", CR_FLOW, v->album && v->list.count && v->album[v->cursor] >= 0 ? v->album[v->cursor] : -1, true);
 		CL_ADD("Artists", CR_ARTISTS, -1, true);
 		CL_ADD("Albums", CR_ALBUMS, -1, true);
 		CL_ADD("Songs", CR_SONGS, -1, true);
 		/* from the tags, once they have been read through (ti_step) */
 		if (g_ti_ready && g_ti_ngenres) CL_ADD("Genres", CR_GENRES, -1, true);
 		if (g_ti_ready && g_ti_ncomposers) CL_ADD("Composers", CR_COMPOSERS, -1, true);
+		CL_ADD("Playlists", CR_PLAYLISTS, -1, true);
 		CL_ADD("Shuffle Songs", CR_SHUFFLE, -1, false);
 		CL_ADD(sleep_label(), CR_SLEEP, -1, false);
 		break;
@@ -17196,7 +17399,8 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 	case CL_ALBUMS:
 		/* the shelf's order, which Sort By sets */
 		for (i = 0; v->album && i < v->list.count; i++)
-			CL_ADD(g_muse.albums[v->album[i]].name, v->album[i], v->album[i], true);
+			if (v->album[i] >= 0)       /* a playlist's card is in Playlists */
+				CL_ADD(g_muse.albums[v->album[i]].name, v->album[i], v->album[i], true);
 		break;
 	case CL_SONGS:
 		/* cl_songs' order, which a song's place in it is played by */
@@ -17253,6 +17457,16 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 		}
 		break;
 	}
+	case CL_PLAYLISTS:
+		pls_refresh();
+		for (i = 0; i < g_pls.n; i++) CL_ADD(g_pls.names[i], i, -1, true);
+		/* none yet: how to make one, a row that does nothing */
+		if (!g_pls.n) CL_ADD("None yet: X adds", -1, -1, false);
+		break;
+	case CL_PLAYLIST:
+		plc_load(g_cl_open);
+		for (i = 0; i < g_plc.n; i++) CL_ADD(NULL, g_plc.t[i], track_album(g_plc.t[i]), false);
+		break;
 	case CL_GENRES:
 		for (i = 0; i < g_ti_ngenres; i++) CL_ADD(g_ti_genres[i], i, -1, true);
 		break;
@@ -17284,6 +17498,8 @@ static const char *cl_heading(const cl_place *p)
 	case CL_BOOKS:   return "Books";
 	case CL_AUTHORS: return "Authors";
 	case CL_CHAPTERS: return "Chapters";
+	case CL_PLAYLISTS: return "Playlists";
+	case CL_PLAYLIST:  return g_cl_open;
 	case CL_AUTHOR:  return g_muse.artists[p->arg].name;
 	case CL_ARTISTS: return "Artists";
 	case CL_ARTIST:  return g_muse.artists[p->arg].name;
@@ -17470,7 +17686,8 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 	/* the cover of what is highlighted */
 	if (n > 0 && p->sel < n) {
 		const cl_row *hr = &rows[p->sel];
-		bool song = p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER;
+		bool song = p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER ||
+		            p->lv == CL_PLAYLIST;
 
 		if (song && hr->album >= 0 && g_muse.albums[hr->album].singles)
 			tex = cl_song_cover(a, hr->id, &w, &h, &wait);
@@ -17704,8 +17921,8 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 		snprintf(line, sizeof line, "Next: %s", next);
 		npc_line(r, fs, line, NPC_Y + NPC_SIDE - th, phase, CL_SOFT, &wait);
 	}
-	ui_text(r, fs, hint_locked(state ? "A: play    L1/R1: track    Left/Right: seek    Y: mode"
-	                                 : "A: pause    L1/R1: track    Left/Right: seek    Y: mode",
+	ui_text(r, fs, hint_locked(state ? "A: play    X: playlist    L1/R1: track    Y: mode"
+	                                 : "A: pause    X: playlist    L1/R1: track    Y: mode",
 	                           line, sizeof line),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
 	{
@@ -17714,6 +17931,521 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 		if (dot < wait) wait = dot;
 	}
 	return wait;
+}
+
+/* ChaOS: X, PLAYLISTS' FRONT DOOR. What X was pressed on (pl_target), what it
+ * can do with it (a small menu, its rows by id), which playlist (or a new
+ * one, named on the keyboard: light in Classic, Muse's own dark otherwise),
+ * and a line saying what was done. The screen it was pressed on is drawn
+ * behind, dimmed, through g_plu. */
+typedef enum { PT_SONG, PT_ALBUM, PT_ARTIST, PT_GENRE, PT_COMPOSER, PT_PLAYLIST } pt_kind;
+typedef struct {
+	pt_kind kind;
+	int     track, album, artist;     /* -1 where none */
+	char    name[128];                /* a genre's, a composer's or a playlist's */
+	int     line;                     /* a song in a playlist: its line, else -1 */
+} pl_target;
+
+typedef enum { PA_SONG, PA_ALBUM, PA_ARTIST, PA_GENRE, PA_COMPOSER, PA_REMOVE, PA_RENAME,
+               PA_DELETE } pl_action;
+
+
+static void pl_backdrop(app *a, void *ctx)
+{
+	(void)ctx;
+	if (g_plu.fn) g_plu.fn(a, g_plu.ctx);
+	else {
+		SDL_SetRenderDrawColor(a->r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
+		SDL_RenderClear(a->r);
+	}
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+	SDL_RenderFillRect(a->r, NULL);
+}
+
+static void pl_kb_backdrop(void *ctx) { pl_backdrop((app *)ctx, NULL); }
+
+/* the small menus: rows given, the one pressed handed back by its id */
+typedef struct { const char *heading; menu_row rows[PL_MAX + 4]; int n, picked, start; } pl_menu;
+
+static int pl_menu_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	pl_menu *m = ctx;
+	int i;
+
+	*heading = m->heading;
+	for (i = 0; i < m->n && i < max; i++) rows[i] = m->rows[i];
+	return i;
+}
+
+static menu_result pl_menu_key(app *a, void *ctx, in_button key, int sel)
+{
+	pl_menu *m = ctx;
+
+	(void)a; (void)sel;
+	if (key != IN_ACCEPT || menu_id() < 0) return MENU_STAY;
+	m->picked = menu_id();
+	return MENU_DONE;
+}
+
+/* -1 for B or MENU */
+static int pl_menu_run(app *a, pl_menu *m)
+{
+	menu_style st = { 0 };
+
+	st.accent = MUSE_ACCENT;
+	st.backdrop = pl_backdrop;
+	st.fixed_w = 0;
+	st.start_sel = m->start;
+	m->picked = -1;
+	menu_run(a, &st, pl_menu_build, pl_menu_key, m);
+	return a->running ? m->picked : -1;
+}
+
+/* a few lines and OK */
+static void pl_say(app *a, const char *heading, const char *msg)
+{
+	pl_menu m;
+
+	memset(&m, 0, sizeof m);
+	m.heading = heading;
+	m.rows[m.n++] = (menu_row){ msg, NULL, false };
+	m.rows[m.n++] = (menu_row){ "OK", NULL, true, .id = MENU_ID(0) };
+	(void)pl_menu_run(a, &m);
+}
+
+/* a question, on Cancel to start as confirm_panel is: a press that
+ * goes straight through deletes nothing */
+static bool pl_ask(app *a, const char *heading, const char *line1, const char *line2, const char *yes)
+{
+	pl_menu m;
+
+	memset(&m, 0, sizeof m);
+	m.heading = heading;
+	m.rows[m.n++] = (menu_row){ line1, NULL, false };
+	if (line2) m.rows[m.n++] = (menu_row){ line2, NULL, false };
+	m.rows[m.n++] = (menu_row){ yes, NULL, true, .id = MENU_ID(1) };
+	m.start = m.n;
+	m.rows[m.n++] = (menu_row){ "Cancel", NULL, true, .id = MENU_ID(0) };
+	return pl_menu_run(a, &m) == 1;
+}
+
+/* The keyboard, in the look Style says, for a name: false for cancel */
+static bool pl_name_entry(app *a, const char *title, char *name, int cap)
+{
+	char typed[PL_NAME];
+	kb_result kr;
+
+	snprintf(typed, sizeof typed, "%s", name);
+	kb_light(g_muse_classic);
+	kr = kb_prompt(a->r, &a->in, title, typed, (int)sizeof typed, MUSE_ACCENT,
+	               pl_kb_backdrop, idle_due_ctx, a);
+	kb_light(false);
+	if (kr == KB_POWER) { power_off(a); return false; }
+	if (kr != KB_ACCEPT) return false;
+	if (!pl_clean_name(typed, name, cap)) {
+		pl_say(a, title, "That name has nothing a card can keep");
+		return false;
+	}
+	return true;
+}
+
+/* The songs an action adds, as paths from the card's root, in the order
+ * Classic plays them; NULL-free array, freed by the caller */
+static int pl_songs_of(const pl_target *t, pl_action act, char ***out)
+{
+	char **v;
+	int n = 0, i, al, cap = 0;
+
+	*out = NULL;
+	switch (act) {
+	case PA_SONG:   cap = 1; break;
+	case PA_ALBUM:  cap = t->album >= 0 ? g_muse.albums[t->album].n : 0; break;
+	case PA_ARTIST:
+		for (i = 0; t->artist >= 0 && i < g_muse.artists[t->artist].n; i++)
+			cap += g_muse.albums[g_muse.artists[t->artist].first + i].n;
+		break;
+	case PA_GENRE: case PA_COMPOSER: {
+		const int *ts;
+
+		cap = cl_tag_songs(act == PA_GENRE, t->name, &ts);
+		break;
+	}
+	default: return 0;
+	}
+	if (cap <= 0 || !(v = calloc((size_t)cap, sizeof *v))) return 0;
+	switch (act) {
+	case PA_SONG:
+		if (t->track >= 0) v[n++] = g_muse.tracks[t->track].path;
+		break;
+	case PA_ALBUM: case PA_ARTIST: {
+		int from = act == PA_ALBUM ? t->album : g_muse.artists[t->artist].first;
+		int na = act == PA_ALBUM ? 1 : g_muse.artists[t->artist].n;
+
+		for (al = from; al < from + na; al++) {
+			int *ord = malloc((size_t)g_muse.albums[al].n * sizeof *ord);
+
+			if (g_muse.albums[al].book || !ord) { free(ord); continue; }
+			cl_album_order(al, ord);
+			for (i = 0; i < g_muse.albums[al].n && n < cap; i++) v[n++] = g_muse.tracks[ord[i]].path;
+			free(ord);
+		}
+		break;
+	}
+	case PA_GENRE: case PA_COMPOSER: {
+		const int *ts;
+		int nt = cl_tag_songs(act == PA_GENRE, t->name, &ts);
+
+		for (i = 0; i < nt && n < cap; i++) v[n++] = g_muse.tracks[cl_seq_track(ts[i])].path;
+		break;
+	}
+	default: break;
+	}
+	*out = v;
+	return n;
+}
+
+/* Which playlist: an existing one, or New Playlist named on the keyboard */
+static bool pl_choose(app *a, const char *heading, char *name, int cap)
+{
+	pl_menu *m = calloc(1, sizeof *m);
+	int i, k;
+
+	if (!m) return false;
+	g_pl_gen++;                 /* read the folder afresh */
+	pls_refresh();
+	m->heading = heading;
+	m->rows[m->n++] = (menu_row){ "New Playlist...", NULL, true, .id = MENU_ID(0) };
+	for (i = 0; i < g_pls.n; i++)
+		m->rows[m->n++] = (menu_row){ g_pls.names[i], NULL, true, .id = MENU_ID(1 + i) };
+	k = pl_menu_run(a, m);
+	free(m);
+	if (k < 0) return false;
+	if (k > 0) {
+		snprintf(name, (size_t)cap, "%s", g_pls.names[k - 1]);
+		return true;
+	}
+	name[0] = '\0';
+	return pl_name_entry(a, "Name the New Playlist", name, cap);
+}
+
+static void pl_do_add(app *a, const pl_target *t, pl_action act)
+{
+	static const char *what[] = { "Song", "Album", "Artist", "Genre", "Composer" };
+	char name[PL_NAME], heading[64], msg[200], **songs = NULL;
+	int n, added;
+
+	snprintf(heading, sizeof heading, "Add %s to", what[act]);
+	if (!pl_choose(a, heading, name, sizeof name)) return;
+	n = pl_songs_of(t, act, &songs);
+	if (n <= 0) { free(songs); pl_say(a, name, "No songs to add"); return; }
+	added = pl_add(g_muse_root, name, songs, n);
+	free(songs);
+	pl_changed();
+	if (added < 0) snprintf(msg, sizeof msg, "Couldn't write the playlist to the card");
+	else if (!added) snprintf(msg, sizeof msg, n == 1 ? "Already in it" : "All already in it");
+	else snprintf(msg, sizeof msg, added == 1 ? "Added 1 song" : "Added %d songs", added);
+	fprintf(stderr, "muse: playlist: %d of %d songs added\n", added, n);
+	pl_say(a, name, msg);
+}
+
+/* X: the menu of what can be done with what X was pressed on, then that */
+static void pl_x(app *a, const pl_target *t)
+{
+	pl_menu m;
+	char head[140];
+	int k;
+
+	memset(&m, 0, sizeof m);
+	switch (t->kind) {
+	case PT_SONG: {
+		bool single = t->album >= 0 && g_muse.albums[t->album].singles;
+
+		snprintf(head, sizeof head, "%s", ti_title(t->track));
+		if (t->line >= 0) m.rows[m.n++] = (menu_row){ "Remove from Playlist", NULL, true, .id = MENU_ID(PA_REMOVE) };
+		m.rows[m.n++] = (menu_row){ "Add Song to a Playlist", NULL, true, .id = MENU_ID(PA_SONG) };
+		/* a Single's album and artist are every Single: not offered */
+		if (t->album >= 0 && !single)
+			m.rows[m.n++] = (menu_row){ "Add Its Album", NULL, true, .id = MENU_ID(PA_ALBUM) };
+		if (t->artist >= 0 && !single)
+			m.rows[m.n++] = (menu_row){ "Add Its Artist", NULL, true, .id = MENU_ID(PA_ARTIST) };
+		break;
+	}
+	case PT_ALBUM:
+		snprintf(head, sizeof head, "%s", g_muse.albums[t->album].name);
+		m.rows[m.n++] = (menu_row){ "Add Album to a Playlist", NULL, true, .id = MENU_ID(PA_ALBUM) };
+		break;
+	case PT_ARTIST:
+		snprintf(head, sizeof head, "%s", g_muse.artists[t->artist].name);
+		m.rows[m.n++] = (menu_row){ "Add Artist to a Playlist", NULL, true, .id = MENU_ID(PA_ARTIST) };
+		break;
+	case PT_GENRE:
+		snprintf(head, sizeof head, "%s", t->name);
+		m.rows[m.n++] = (menu_row){ "Add Genre to a Playlist", NULL, true, .id = MENU_ID(PA_GENRE) };
+		break;
+	case PT_COMPOSER:
+		snprintf(head, sizeof head, "%s", t->name);
+		m.rows[m.n++] = (menu_row){ "Add Composer to a Playlist", NULL, true, .id = MENU_ID(PA_COMPOSER) };
+		break;
+	case PT_PLAYLIST:
+		snprintf(head, sizeof head, "%s", t->name);
+		m.rows[m.n++] = (menu_row){ "Rename Playlist", NULL, true, .id = MENU_ID(PA_RENAME) };
+		m.rows[m.n++] = (menu_row){ "Delete Playlist", NULL, true, .id = MENU_ID(PA_DELETE) };
+		break;
+	}
+	m.heading = head;
+	if ((k = pl_menu_run(a, &m)) < 0) return;
+	switch ((pl_action)k) {
+	case PA_REMOVE: {
+		char pl[PL_NAME];
+
+		snprintf(pl, sizeof pl, "%s", g_plc.name);
+		if (!pl_remove(g_muse_root, pl, t->line)) pl_say(a, pl, "Couldn't write the playlist to the card");
+		pl_changed();
+		break;
+	}
+	case PA_RENAME: {
+		char to[PL_NAME];
+
+		snprintf(to, sizeof to, "%.*s", PL_NAME - 1, t->name);
+		if (!pl_name_entry(a, "Rename the Playlist", to, sizeof to)) break;
+		if (strcmp(to, t->name) && !pl_rename(g_muse_root, t->name, to))
+			pl_say(a, t->name, pl_exists(g_muse_root, to) ? "A playlist has that name already"
+			                                               : "Couldn't rename it on the card");
+		pl_changed();
+		break;
+	}
+	case PA_DELETE: {
+		char q[200];
+
+		snprintf(q, sizeof q, "Delete %s?", t->name);
+		if (!pl_ask(a, "Delete Playlist", q, "Its songs stay on the card", "Delete")) break;
+		if (!pl_delete(g_muse_root, t->name)) pl_say(a, t->name, "Couldn't delete it on the card");
+		pl_changed();
+		break;
+	}
+	default:
+		pl_do_add(a, t, (pl_action)k);
+		break;
+	}
+}
+
+/* a song as a target: its album and artist from the library */
+static pl_target pl_song(int track, int line)
+{
+	pl_target t = { PT_SONG, track, track_album(track), -1, "", line };
+
+	if (t.album >= 0) t.artist = muse_artist_of(t.album);
+	return t;
+}
+
+/* X on music's Now Playing: the song playing. False when it isn't one
+ * (a book, or nothing), so X does what it did. */
+static bool pl_x_now(app *a)
+{
+	const mu_now *mn = musec_now();
+	int t;
+	pl_target pt;
+
+	/* stopped too: the song is still the one shown */
+	if (musec_is_book() || mn->count <= 0) return false;
+	if ((t = track_at(musec_track(mn->index))) < 0) return false;
+	pt = pl_song(t, -1);
+	pl_x(a, &pt);
+	return true;
+}
+
+/* ChaOS: the shelf's X: Muse's shelf behind the menus */
+static void shelf_under(app *a, void *ctx)
+{
+	(void)ctx;
+	draw_shelf(a);
+}
+
+static void pl_x_shelf_album(app *a, int album)
+{
+	pl_target t = { PT_ALBUM, -1, album, -1, "", -1 };
+
+	if (album < 0 || album >= g_muse.nalbums || g_muse.albums[album].book) return;
+	g_plu.fn = shelf_under;
+	g_plu.ctx = NULL;
+	pl_x(a, &t);
+	g_plu.fn = NULL;
+}
+
+static void pl_x_shelf_playlist(app *a, const char *name)
+{
+	pl_target t = { PT_PLAYLIST, -1, -1, -1, "", -1 };
+
+	snprintf(t.name, sizeof t.name, "%.*s", PL_NAME - 1, name);
+	g_plu.fn = shelf_under;
+	g_plu.ctx = NULL;
+	pl_x(a, &t);
+	g_plu.fn = NULL;
+}
+
+static void pl_x_shelf_song(app *a, int track, int line, void (*under)(app *, void *), void *ctx)
+{
+	pl_target t = pl_song(track, line);
+
+	g_plu.fn = under;
+	g_plu.ctx = ctx;
+	pl_x(a, &t);
+	g_plu.fn = NULL;
+}
+
+/* ChaOS: A PLAYLIST ON THE SHELF, as an album's tracks are listed there:
+ * Muse's own look; A plays it from that song (and keeps it as a playlist
+ * through a power-off), X on a song takes it out or adds it elsewhere. */
+static muse_exit muse_pl_tracks(app *a, const char *name_in)
+{
+	char name[PL_NAME], heading[PL_NAME + 16];
+	int sel = 0, i;
+	muse_exit how = MUSE_BACK;
+	menu_row *rows = NULL;
+	int cap = 0;
+	bool done = false;
+	struct { int sel, n, playing; unsigned gen; mu_state st; } now_shown, drawn = { -1, -1, -2, 0, MU_OFF };
+	Uint32 due = 0;
+
+	snprintf(name, sizeof name, "%s", name_in);
+	snprintf(heading, sizeof heading, "%s\nPlaylist", name);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!done && !want_quit && a->running) {
+		const mu_now *mn;
+		const char *playing;
+		int n;
+
+		muse_screen_poll();
+		if (cover_answers()) redraw_now();
+		mn = musec_now();
+		playing = musec_path();
+		plat_input_poll(&a->in);
+		if (!pl_exists(g_muse_root, name)) break;     /* deleted from under it */
+		n = plc_load(name);
+		if (n + 1 > cap) {
+			menu_row *more = realloc(rows, (size_t)(n + 1) * sizeof *rows);
+
+			if (!more) break;
+			rows = more;
+			cap = n + 1;
+		}
+		for (i = 0; i < n; i++) {
+			int t = plc_track(i);
+			const char *v = playing[0] && !strcmp(playing, g_muse.tracks[t].path)
+			              ? (mn->state == MU_PAUSED ? "paused" : "playing") : "";
+
+			rows[i] = (menu_row){ ti_title(t), v, true };
+		}
+		if (!n) rows[n++] = (menu_row){ "No songs here on this card", "", false };
+		if (sel >= n) sel = n - 1;
+		if (n > 0 && rows[0].live) {
+			if (in_repeat(&a->in, IN_UP))   sel = (sel + n - 1) % n;
+			if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % n;
+		}
+		if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
+		if (in_repeat(&a->in, IN_RIGHT)) musec_seek_by(+seek_step(&a->in, IN_RIGHT));
+		shoulders_transport(&a->in);
+		if (muse_keys(a)) {
+			muse_locked(a);
+			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+			drawn.sel = -1;
+			continue;
+		}
+		if (a->in.pressed[IN_BACK]) break;
+		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
+		if (a->in.pressed[IN_MENU]) {
+			how = muse_menu(a);
+			if (how != MUSE_BACK) break;
+			drawn.sel = -1;
+			continue;
+		}
+		if (a->in.pressed[IN_X] && rows[0].live) {
+			mt_under_ctx uc = { a, heading, rows, n, sel, MUSE_ACCENT };
+			int line = g_plc.line[sel];
+
+			pl_x_shelf_song(a, plc_track(sel), line, mt_under, &uc);
+			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+			drawn.sel = -1;
+			continue;
+		}
+		if (a->in.pressed[IN_ACCEPT] && rows[0].live) {
+			const char **paths = calloc((size_t)n, sizeof *paths);
+
+			if (paths) {
+				char kind[PL_NAME + 16];
+
+				for (i = 0; i < n; i++) paths[i] = g_muse.tracks[plc_track(i)].path;
+				snprintf(kind, sizeof kind, "playlist\t%s", name);
+				g_queue_kind = kind;
+				if (!(mn->state == MU_PLAYING || mn->state == MU_PAUSED) || strcmp(playing, paths[sel]))
+					muse_play(paths, n, sel, 0, false, 1.0, "", "");
+				g_queue_kind = NULL;
+				free(paths);
+			}
+			how = muse_now_screen(a);
+			if (how != MUSE_BACK) break;
+			drawn.sel = -1;
+			continue;
+		}
+		{
+			Uint32 now = plat_now_ms();
+			bool touched = false;
+			int b;
+
+			for (b = 0; b < IN_COUNT && !touched; b++) touched = a->in.pressed[b] || a->in.down[b];
+			memset(&now_shown, 0, sizeof now_shown);
+			now_shown.sel = sel;
+			now_shown.n = n;
+			now_shown.gen = g_pl_gen;
+			now_shown.playing = -1;
+			for (i = 0; playing[0] && rows[0].live && i < n; i++)
+				if (!strcmp(playing, g_muse.tracks[plc_track(i)].path)) now_shown.playing = i;
+			now_shown.st = mn->state;
+			if (touched || memcmp(&now_shown, &drawn, sizeof now_shown) || texload_ready() ||
+			    (int)(now - due) >= 0 || now >= g_redraw_at) {
+				unsigned wait;
+
+				g_redraw_at = REDRAW_NEVER;
+				ui_marquee_wait();
+				muse_backdrop(a);
+				menu_draw(a, heading, rows, n, sel, menu_std_width(a), MUSE_ACCENT);
+				wait = ui_marquee_wait();
+				plat_draw_osd(a->r);
+				plat_present();
+				drawn = now_shown;
+				due = now + (wait < 1000 ? wait : 1000);
+				SDL_Delay(8);
+			} else {
+				SDL_Delay(16);
+			}
+		}
+	}
+	free(rows);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return how;
+}
+
+/* A playlist played from its list, kept as that through a power-off */
+static muse_exit cl_play_playlist(app *a, const cl_row *rows, int n, int start, const char *name)
+{
+	char kind[PL_NAME + 16];
+
+	snprintf(kind, sizeof kind, "playlist\t%s", name);
+	return cl_play_rows(a, rows, n, start, kind);
+}
+
+/* Classic's list, drawn behind X's menus */
+typedef struct { sysview *v; cl_place *p; cl_row *rows; int n; SDL_Texture *art; } cl_under_ctx;
+
+static void cl_under(app *a, void *ctx)
+{
+	cl_under_ctx *c = ctx;
+
+	(void)cl_draw(a, c->v, c->p, c->rows, c->n, &c->art);
 }
 
 static void muse_classic_screen(app *a, bool now, bool books)
@@ -17844,6 +18576,57 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			memset(&drawn, 0xff, sizeof drawn);
 			continue;
 		}
+		/* ChaOS: X, playlists: what it was pressed on, by what the row is */
+		if (a->in.pressed[IN_X] && n > 0 && !books) {
+			const cl_row *row = &rows[p->sel];
+			pl_target t = { PT_SONG, -1, -1, -1, "", -1 };
+			bool ok = true, now_song = false;
+
+			switch (p->lv) {
+			case CL_SONGS: case CL_TRACKS: case CL_GENRE: case CL_COMPOSER:
+				t = pl_song(row->id, -1); break;
+			case CL_PLAYLIST:
+				t = pl_song(row->id, p->sel < g_plc.n ? g_plc.line[p->sel] : -1); break;
+			case CL_ALBUMS: case CL_ARTIST:
+				t.kind = PT_ALBUM; t.album = row->id; break;
+			case CL_ARTISTS:
+				t.kind = PT_ARTIST; t.artist = row->id; break;
+			case CL_GENRES:
+				t.kind = PT_GENRE;
+				ok = row->id >= 0 && row->id < g_ti_ngenres;
+				if (ok) snprintf(t.name, sizeof t.name, "%s", g_ti_genres[row->id]);
+				break;
+			case CL_COMPOSERS:
+				t.kind = PT_COMPOSER;
+				ok = row->id >= 0 && row->id < g_ti_ncomposers;
+				if (ok) snprintf(t.name, sizeof t.name, "%s", g_ti_composers[row->id]);
+				break;
+			case CL_PLAYLISTS:
+				t.kind = PT_PLAYLIST;
+				ok = row->id >= 0 && row->id < g_pls.n;
+				if (ok) snprintf(t.name, sizeof t.name, "%s", g_pls.names[row->id]);
+				break;
+			case CL_ROOT:
+				ok = false;
+				now_song = row->id == CR_NOW;
+				break;
+			default: ok = false; break;
+			}
+			if (ok || now_song) {
+				cl_under_ctx uc = { v, p, rows, n, NULL };
+
+				g_plu.fn = cl_under;
+				g_plu.ctx = &uc;
+				if (ok) pl_x(a, &t);
+				else (void)pl_x_now(a);
+				g_plu.fn = NULL;
+				if (!a->running || g_muse_gone) break;
+				/* the open playlist renamed or deleted: back to the list */
+				if (p->lv == CL_PLAYLIST && !pl_exists(g_muse_root, g_cl_open) && depth > 0) depth--;
+				memset(&drawn, 0xff, sizeof drawn);
+				continue;
+			}
+		}
 		if (a->in.pressed[IN_ACCEPT] && n > 0) {
 			const cl_row *row = &rows[p->sel];
 			muse_exit how = MUSE_BACK;
@@ -17885,6 +18668,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 				case CR_AUTHORS: to = CL_AUTHORS; break;
 				case CR_SLEEP:   sleep_cycle(); break;
 				case CR_CHAPTERS: to = CL_CHAPTERS; break;
+				case CR_PLAYLISTS: pl_changed(); to = CL_PLAYLISTS; break;
 				default: break;
 				}
 				break;
@@ -17901,6 +18685,13 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			case CL_AUTHOR:  how = cl_play_book(a, row->id); break;
 			case CL_AUTHORS: to = CL_AUTHOR; arg = row->id; break;
 			case CL_CHAPTERS: how = cl_play_chapter(a, row->id, row->album); break;
+			case CL_PLAYLISTS:
+				if (row->id >= 0 && row->id < g_pls.n) {
+					snprintf(g_cl_open, sizeof g_cl_open, "%s", g_pls.names[row->id]);
+					to = CL_PLAYLIST;
+				}
+				break;
+			case CL_PLAYLIST: how = cl_play_playlist(a, rows, n, p->sel, g_cl_open); break;
 			case CL_GENRES:  to = CL_GENRE; arg = row->id; break;
 			case CL_COMPOSERS: to = CL_COMPOSER; arg = row->id; break;
 			case CL_GENRE:
@@ -29073,9 +29864,10 @@ static void refresh_virtual_shelves(app *a)
  * sort_all once the setting has been read, the way every shelf's is. */
 static void muse_fill_view(sysview *v)
 {
-	int n = g_muse.nalbums;
+	/* ChaOS: and a card for each playlist, after the albums (muse_order_view) */
+	int n = g_muse.nalbums + PL_MAX;
 
-	if (n <= 0) return;
+	if (g_muse.nalbums <= 0) return;
 	v->list.items = calloc((size_t)n, sizeof *v->list.items);
 	v->tex = calloc((size_t)n, sizeof *v->tex);
 	v->tw = calloc((size_t)n, sizeof *v->tw);
@@ -29124,7 +29916,65 @@ static void muse_order_view(sysview *v)
 		}
 		muse_album_dir(al, e->file, sizeof e->file);
 	}
+	/* ChaOS: then a card for each playlist, music's shelf only, whatever
+	 * the order: album -2 - its place among g_pls's names. The albums' cards
+	 * before them don't move when one is made or deleted (muse_replaylist) */
+	if (!v->books) {
+		int i;
+
+		pls_refresh();
+		for (i = 0; i < g_pls.n && i < PL_MAX; i++) {
+			game_entry *e = &v->list.items[v->list.count];
+
+			v->album[v->list.count] = -2 - i;
+			snprintf(e->name, sizeof e->name, "Playlist");
+			snprintf(e->title, sizeof e->title, "%s", g_pls.names[i]);
+			cut_ok(snprintf(e->file, sizeof e->file, "playlist:%s", g_pls.names[i]));
+			v->list.count++;
+		}
+	}
+	g_pl_shelf = g_pl_gen;
 	v->jump_by_name = v->sort == ML_BY_ARTIST;
+}
+
+/* ChaOS: how many of the shelf's cards are playlists' (all at its end) */
+static int muse_view_playlists(const sysview *v)
+{
+	int k, n = 0;
+
+	for (k = 0; v->album && k < v->list.count; k++) if (v->album[k] <= -2) n++;
+	return n;
+}
+
+/* ChaOS: the playlists' cards made again after a change (g_pl_gen): their
+ * pictures dropped, the albums' kept where they are */
+static void muse_replaylist(sysview *v)
+{
+	int k, first = v->list.count - muse_view_playlists(v);
+
+	if (!v->album || v->books) return;
+	for (k = first; k < v->list.count; k++) {
+		if (v->tex && v->tex[k]) { SDL_DestroyTexture(v->tex[k]); v->tex[k] = NULL; }
+		if (v->cb) v->cb[k] = 0;
+	}
+	v->list.count = first;
+	{
+		int i;
+
+		pls_refresh();
+		for (i = 0; i < g_pls.n && i < PL_MAX; i++) {
+			game_entry *e = &v->list.items[v->list.count];
+
+			v->album[v->list.count] = -2 - i;
+			snprintf(e->name, sizeof e->name, "Playlist");
+			snprintf(e->title, sizeof e->title, "%s", g_pls.names[i]);
+			cut_ok(snprintf(e->file, sizeof e->file, "playlist:%s", g_pls.names[i]));
+			v->list.count++;
+		}
+	}
+	g_pl_shelf = g_pl_gen;
+	if (v->cursor >= v->list.count) v->cursor = v->list.count ? v->list.count - 1 : 0;
+	cf_reset(&v->cf, v->cursor);
 }
 
 /* A free name for `name` in `dir`: itself, or with " (2)", " (3)" ... before

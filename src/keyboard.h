@@ -51,6 +51,10 @@ kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
                     char *buf, int cap, unsigned accent,
                     kb_backdrop backdrop, kb_idle idle, void *ctx);
 
+/* ChaOS: draw the next prompts light (Muse Classic's look) or as always
+ * (false). The caller sets it back when done. */
+void kb_light(bool on);
+
 /* One frame, no loop, for the --keyboard shot harness. The panel is dense
  * enough that laying it out against a screenshot beats laying it out against
  * a device, and the same argument already justifies --menu and --slots.
