@@ -538,6 +538,24 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   change either way: listen to that on the speaker and headphones, with it
   on and off, and the Pro's silence between sounds (the squelch still gone).
   Which release: the maintainer's.
+- **The Pro's speaker distorts at lower volumes in test image 2** (the
+  maintainer, 2026-12-18, Muse on the Pro's speaker, Night mode on, so 29
+  steps): clear from step 23 up, distorted below. The log shows the volume
+  left at 23. Read from patch 0060's trim against the volume ladder
+  (SPK 0-55 over 28 steps): the trim moves one 6 dB step from the
+  headphone stage to the DAC's own gain (DAC_VOL, a boost) from raw 6
+  (steps 23 to 25) and two from raw 11 (step 22 and below), exactly where
+  he hears it change. Its rule, "never past full scale", counted the
+  digital volume's cut (DPC DVOL), so it holds only if DVOL is applied
+  before DAC_VOL in the chip; the distortion says it isn't, or the DRC's
+  limiter sat between and held the boosted peaks down, which is why image 2
+  of the Pro kernel (DRC on) sounded right at every step. So the change
+  exposed a bug in ChaOS's own 0060, not TortOS's. **Fix to propose:** take
+  the trim's gain by cutting DVOL less instead of boosting DAC_VOL (DVOL
+  only attenuates, so nothing can pass full scale), the same loudness and
+  the same noise gain; a Pro kernel rebuild (p7), and kept with the
+  compressor off. To confirm first, if wanted: spk_trim at 0
+  (/sys/module/sun50iw10_codec/parameters) should make 22 and below clean.
 - **Muse: found in the iPod audit (2026-12-18, read from the source, not
   seen on a Brick): all three fixed in test image 2** (2fa22a7; on a
   host build under Xvfb, 5 s idle: Muse's shelf 295 CPU ticks to 7, the
