@@ -495,8 +495,9 @@ covers below), **Artists** and their albums, **Albums** in the shelf's order,
 **Songs**, every song on the card, and **Shuffle Songs**. A opens a list or
 plays; B goes back a list, and out of Muse from the top. A song chosen in
 Songs plays on through the whole card, album after album, each with its own
-cover, and Shuffle Songs shuffles all of it; choosing a song turns shuffle
-off. A song in Singles shows its own picture on Now Playing when its file
+cover, in the play mode Muse is in, and Shuffle Songs shuffles all of it and
+turns shuffle on, as Y would; after a power-off it comes back as the whole
+card, paused on that song. A song in Singles shows its own picture on Now Playing when its file
 carries one. **Style** set to Shelf opens Muse on its covers instead, as
 before; Lore opens on its covers either way.
 
