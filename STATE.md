@@ -526,6 +526,16 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    during a game, called off when one starts; locked, only the volume keys
    and F1, F2 count as someone there). His answer on a setting to keep a paused Muse
    on: not needed (playing already holds Auto Off).
+   **Image 7 report (his card, 2026-12-19), for image 8:** the old Muse
+   behind Rescan Folder (a Classic page now, 8bd6030); Cyrillic names blank
+   (Jost as Josefin's fallback, 5ac4967); Album Art stopping a few albums in
+   (retries, Wi-Fi waited for, 75686fd); every song under Singles (Singles'
+   songs into albums and artists by their tags, no file moved, bab4f8a);
+   covers slow (kept, decoded ahead, taken out ahead, c8a1798). A separate
+   review running. **Later, his word:** a "Sort Files by Tags" row that
+   moves files into Artist/Album folders (asked, "we'll come back to that
+   later"); Cover Flow with Classic's top bar, the old looks' dead code,
+   and a Dark mode for Muse and Lore (proposed to him, not yet answered).
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
