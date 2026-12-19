@@ -283,6 +283,7 @@ static void mp3s(void)
 		id3_file("cover.mp3", 3, &fr, 500, 0);
 		CHECK(read_back("cover.mp3", &t), "a tag with a picture reads");
 		SAME(album, "The Hydrogen Sonata (Culture book 10)", "after a 200 KB picture");
+		CHECK(t.picture, "ID3's APIC: a picture of its own");
 		free(fr.b);
 		free(pic.b);
 	}
@@ -482,6 +483,7 @@ static void classic_fields(void)
 	CHECK(t.track == 11 && t.disc == 0, "ID3v2.4: track %d disc %d", t.track, t.disc);
 	SAME(genre, "Shoegaze", "ID3v2.4");
 	SAME(year, "2003", "ID3v2.4's TDRC");
+	CHECK(!t.picture, "ID3 without APIC: no picture");
 	free(fr.b); fr = (buf){ 0 };
 	/* FLAC: fLaC, a STREAMINFO block, then the comments, last */
 	{
@@ -505,7 +507,59 @@ static void classic_fields(void)
 		SAME(genre, "Jazz", "FLAC");
 		SAME(composer, "Someone", "FLAC");
 		SAME(year, "1999", "FLAC's DATE");
+		CHECK(!t.picture, "FLAC without a PICTURE block: no picture");
 		free(x.b); free(vc.b);
+	}
+	/* ChaOS: a FLAC's picture in a PICTURE block after its comments (the
+	 * separate review, 2026-12-19: Album Art covered a Single's own) */
+	{
+		buf x = { 0 }, vc = { 0 };
+		unsigned char si[4] = { 0, 0, 0, 34 }, vh[4], ph[4] = { 0x80 | 6, 0, 0x10, 0 };
+
+		put(&x, "fLaC", 4);
+		put(&x, si, 4);
+		zeros(&x, 34);
+		vc_list(&vc, kv, 9);
+		vh[0] = 4;
+		vh[1] = (unsigned char)(vc.n >> 16); vh[2] = (unsigned char)(vc.n >> 8); vh[3] = (unsigned char)vc.n;
+		put(&x, vh, 4);
+		put(&x, vc.b, vc.n);
+		put(&x, ph, 4);
+		zeros(&x, 0x1000);
+		zeros(&x, 200);
+		raw_file("cp.flac", x.b, x.n);
+		CHECK(read_back("cp.flac", &t), "FLAC with a picture read");
+		SAME(title, "Song", "FLAC with a picture after its comments");
+		CHECK(t.picture, "FLAC's PICTURE block after the comments: a picture of its own");
+		free(x.b); free(vc.b);
+	}
+	/* and an Ogg's, in its comments, bigger than what is read */
+	{
+		buf x = { 0 }, pk = { 0 };
+		unsigned char ph[27] = { 'O', 'g', 'g', 'S' }, seg;
+
+		ph[26] = 1;
+		put(&x, ph, 27);
+		put(&x, "\x1e", 1);
+		zeros(&x, 30);
+		put(&pk, "\x03vorbis", 7);
+		le32b(&pk, 5);
+		put(&pk, "ChaOS", 5);
+		le32b(&pk, 2);
+		le32b(&pk, 10);
+		put(&pk, "TITLE=Song", 10);
+		le32b(&pk, 300000);
+		put(&pk, "METADATA_BLOCK_PICTURE=AAAAAwAAAAppbWFnZS9qcGVn", 47);
+		seg = (unsigned char)pk.n;
+		put(&x, ph, 27);
+		x.b[x.n - 1] = 1;
+		put(&x, &seg, 1);
+		put(&x, pk.b, pk.n);
+		raw_file("cp.ogg", x.b, x.n);
+		CHECK(read_back("cp.ogg", &t), "Ogg with a picture read");
+		SAME(title, "Song", "Ogg with a picture");
+		CHECK(t.picture, "Ogg's METADATA_BLOCK_PICTURE: a picture of its own");
+		free(x.b); free(pk.b);
 	}
 	/* Ogg Vorbis and Opus: an identification page, then the comments in
 	 * the second, across two pages for the Opus one */
@@ -545,6 +599,7 @@ static void classic_fields(void)
 			SAME(artist, "Band", opus ? "Opus" : "Ogg Vorbis");
 			CHECK(t.track == 7, "%s: track %d, wanted 7", opus ? "Opus" : "Ogg Vorbis", t.track);
 			SAME(composer, "Someone", opus ? "Opus, across two pages" : "Ogg Vorbis");
+			CHECK(!t.picture, "%s without one: no picture", opus ? "Opus" : "Ogg Vorbis");
 			free(x.b); free(pk.b);
 		}
 	}
@@ -569,6 +624,7 @@ static void classic_fields(void)
 			atom(&ilst, types[i], &item);
 			free(data.b); free(item.b);
 		}
+		ilst_item(&ilst, "covr", "\xff\xd8\xff\xe0 a picture");
 		ilst_item(&ilst, "\251gen", "Folk");
 		ilst_item(&ilst, "\251wrt", "Writer");
 		ilst_item(&ilst, "\251day", "2011-01-01");
@@ -590,6 +646,7 @@ static void classic_fields(void)
 		SAME(genre, "Folk", "M4A");
 		SAME(composer, "Writer", "M4A");
 		SAME(year, "2011", "M4A");
+		CHECK(t.picture, "M4A's covr: a picture of its own");
 		free(ftyp.b); free(ilst.b); free(meta.b); free(udta.b); free(moovb.b); free(moov.b);
 		free(x.b); free(hdlr.b);
 	}

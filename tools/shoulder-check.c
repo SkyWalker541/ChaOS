@@ -42,7 +42,7 @@ static tally run(shoulder_state *st, unsigned t0, unsigned hold, unsigned after,
 #endif
 		first = 0;
 		if (a == SHO_TAP) n.taps++;
-		if (a == SHO_SEEK) { if (n.first_seek_at < 0) n.first_seek_at = (int)(t - t0); n.seeks++; }
+		/* no seek: the d-pad's (SHO_SEEK went, 2026-12-19); seeks stay 0 */
 	}
 	return n;
 }

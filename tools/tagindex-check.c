@@ -36,8 +36,9 @@ int main(void)
 	snprintf(t.artist, sizeof t.artist, "Westlife");
 	snprintf(t.album, sizeof t.album, "Coast to Coast");
 	/* out of order on purpose */
-	ti_put(&ix, "Music/B/x/02.mp3", 100, 5, &t);
 	ti_put(&ix, "Music/A/y/01.mp3", 200, 6, &t);
+	t.picture = true;
+	ti_put(&ix, "Music/B/x/02.mp3", 100, 5, &t);
 	ti_put(&ix, "Music/C/z/03.mp3", 300, 7, NULL);
 	for (i = 1; i < ix.n; i++)
 		CHECK(strcmp(ix.e[i - 1].path, ix.e[i].path) < 0, "kept in order");
@@ -52,6 +53,9 @@ int main(void)
 	 * Single read as artist and album "Singles") */
 	CHECK(e && !strcmp(e->artist, "Westlife") && !strcmp(e->album, "Coast to Coast"),
 	      "its artist and album kept");
+	CHECK(e && e->picture, "that it carries a picture, kept");
+	e = ti_find(&back, "Music/A/y/01.mp3");
+	CHECK(e && !e->picture, "and that one doesn't");
 	e = ti_find(&back, "Music/C/z/03.mp3");
 	CHECK(e && e->track == 0 && !e->genre[0], "a song with no tags");
 	CHECK(!ti_stale(&back, "Music/A/y/01.mp3", 200, 6), "the same size and time: not read again");
@@ -68,15 +72,20 @@ int main(void)
 
 	/* a damaged file: lines that don't parse, one far too long */
 	f = fopen(file, "w");
-	fprintf(f, "garbage\nMusic/ok.mp3\t1\t2\t4\t0\t\t\t\t\tTitle\t\t\n\t\t\n");
+	fprintf(f, "garbage\nMusic/ok.mp3\t1\t2\t4\t0\t\t\t\t\tTitle\t\t\t0\n\t\t\n");
 	for (i = 0; i < 5000; i++) fputc('x', f);
-	fprintf(f, "\nMusic/after.mp3\t1\t2\t5\t0\t\t\t\t\tAfter\tAn Artist\tAn Album\n");
+	fprintf(f, "\nMusic/after.mp3\t1\t2\t5\t0\t\t\t\t\tAfter\tAn Artist\tAn Album\t1\n");
+	/* a line as image 6 wrote it, without the picture: read again */
+	fprintf(f, "Music/six.mp3\t1\t2\t5\t0\t\t\t\t\tSix\tAn Artist\tAn Album\n");
 	/* a line as image 5 wrote it, without the artist and album: read again */
 	fprintf(f, "Music/old.mp3\t1\t2\t5\t0\t\t\t\t\tOld\n");
 	fclose(f);
 	CHECK(ti_load(&back, file) && back.n == 2 && ti_find(&back, "Music/ok.mp3") &&
 	      ti_find(&back, "Music/after.mp3"), "the lines that parse, and none of the rest (%d)", back.n);
 	CHECK(!ti_find(&back, "Music/old.mp3"), "a line from before the artist was kept: read again");
+	CHECK(!ti_find(&back, "Music/six.mp3"), "a line from before the picture was kept: read again");
+	CHECK(ti_find(&back, "Music/after.mp3") && ti_find(&back, "Music/after.mp3")->picture,
+	      "a picture read back from the file");
 	ti_free(&back);
 
 	/* a folder that can't take the new file: the old one left as it was */

@@ -7,7 +7,6 @@ shoulder_act shoulder_step(shoulder_state *st, bool pressed, bool down,
 {
 	if (pressed) {
 		st->since = down_since;
-		st->seeking = false;
 		/* a press and its release in one pass is let go below */
 		if (down) return SHO_NONE;
 	}
@@ -16,15 +15,11 @@ shoulder_act shoulder_step(shoulder_state *st, bool pressed, bool down,
 	 * however long, and never one a pass (the race this was made for) */
 	(void)now;
 	if (down) return SHO_NONE;
-	/* let go: a tap, unless it held long enough to seek */
+	/* let go: the press followed from its start */
 	if (st->since && st->since == down_since) {
-		bool tap = !st->seeking;
-
 		st->since = 0;
-		st->seeking = false;
-		return tap ? SHO_TAP : SHO_NONE;
+		return SHO_TAP;
 	}
 	st->since = 0;
-	st->seeking = false;
 	return SHO_NONE;
 }

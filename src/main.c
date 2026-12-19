@@ -13367,6 +13367,9 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 
 			if (id == SMM_SORT) {
 				sel = SM_SORT;
+				/* A steps it on too, as Muse's other cycling rows do
+				 * (the separate review: in Classic's Settings A did nothing) */
+				if (key == IN_ACCEPT) d = 1;
 			} else if (id == SMM_SLIDER) {
 				/* ChaOS: Mute or Lock L1/R1, either way round */
 				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) slider_toggle();
@@ -15015,8 +15018,8 @@ static shoulder_act shoulder_unlocked(in_state *in, in_button b)
 	return shoulders_locked() ? SHO_NONE : act;
 }
 
-/* The shoulders on Now Playing and an album's tracks: previous and next on a
- * tap, a seek while held; nothing while the slider locks them. */
+/* The shoulders on Now Playing and an album's tracks: previous and next, on
+ * a press's release; nothing while the slider locks them. */
 static void shoulders_transport(in_state *in)
 {
 	shoulder_act l = shoulder_unlocked(in, IN_L1), r = shoulder_unlocked(in, IN_R1);
@@ -15814,7 +15817,7 @@ static muse_exit lore_read_screen(app *a)
 /* MUSE_CLOSE for SELECT and the power button, which leave Muse altogether;
  * MUSE_BACK for B, which is the album's tracks underneath; MUSE_REBUILT when
  * MENU's Rescan Folder replaced the library. MENU otherwise comes back here. */
-/* ChaOS: the screen X's playlist menus are drawn over (pl_backdrop), and
+/* ChaOS: the screen the playlist keyboard is drawn over (pl_backdrop), and
  * Now Playing as that screen */
 static struct { void (*fn)(app *a, void *ctx); void *ctx; } g_plu;
 typedef struct { const mu_now *mn; const char *next; } np_under_ctx;
@@ -16235,8 +16238,11 @@ static void muse_open_card(app *a, int sys)
  * (g_classic_album, taken by muse_classic_screen) */
 static void muse_open_album(app *a, const sysview *v, int k)
 {
-	if (!v->album || k < 0 || k >= v->list.count || v->album[k] < 0) return;
+	if (!v->album || k < 0 || k >= v->list.count || v->album[k] == -1) return;
 	g_classic_album = v->album[k];
+	/* ChaOS: a playlist's card, by its name (the separate review: A on
+	 * one here did nothing) */
+	if (v->album[k] <= -2) snprintf(g_flow_name, sizeof g_flow_name, "%s", v->list.items[k].title);
 	muse_open_kind(a, NULL, NULL, v->books);
 	g_classic_album = -1;
 }
@@ -17544,10 +17550,10 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 }
 
 /* ChaOS: X, PLAYLISTS' FRONT DOOR. What X was pressed on (pl_target), what it
- * can do with it (a small menu, its rows by id), which playlist (or a new
- * one, named on the keyboard: light in Classic, Muse's own dark otherwise),
- * and a line saying what was done. The screen it was pressed on is drawn
- * behind, dimmed, through g_plu. */
+ * can do with it (a Classic list, its rows by id: pl_menu_run), which
+ * playlist (or a new one, named on the keyboard, light), and a line saying
+ * what was done. The keyboard has the screen it was pressed on behind it,
+ * dimmed, through g_plu. */
 typedef enum { PT_SONG, PT_ALBUM, PT_ARTIST, PT_GENRE, PT_COMPOSER, PT_PLAYLIST } pt_kind;
 typedef struct {
 	pt_kind kind;
@@ -17578,38 +17584,92 @@ static void pl_kb_backdrop(void *ctx) { pl_backdrop((app *)ctx, NULL); }
 /* the small menus: rows given, the one pressed handed back by its id */
 typedef struct { const char *heading; menu_row rows[PL_MAX + 4]; int n, picked, start; } pl_menu;
 
-static int pl_menu_build(void *ctx, menu_row *rows, int max, const char **heading)
-{
-	pl_menu *m = ctx;
-	int i;
-
-	*heading = m->heading;
-	for (i = 0; i < m->n && i < max; i++) rows[i] = m->rows[i];
-	return i;
-}
-
-static menu_result pl_menu_key(app *a, void *ctx, in_button key, int sel)
-{
-	pl_menu *m = ctx;
-
-	(void)a; (void)sel;
-	if (key != IN_ACCEPT || menu_id() < 0) return MENU_STAY;
-	m->picked = menu_id();
-	return MENU_DONE;
-}
-
-/* -1 for B or MENU */
+/* -1 for B or MENU. Drawn as Classic's own list, full width, light, as
+ * every Muse screen is now (the separate review: a dark panel over Classic's
+ * light screens), and scrolled, so every playlist can be chosen however
+ * many there are (menu_run kept 48 rows: playlists past the 47th couldn't
+ * be added to). Rows are given back by their id, never by place; rows
+ * without one are lines to read, passed over. */
 static int pl_menu_run(app *a, pl_menu *m)
 {
-	menu_style st = { 0 };
+	TTF_Font *f = ui_font(UI_F_MENU);
+	int th = ui_font_height(UI_F_MENU), sel = m->start, first = 0, i, live = 0, picked = -1;
+	struct { int sel, first; } shown, drawn = { -1, -1 };
+	Uint32 due = 0;
 
-	st.accent = MUSE_ACCENT;
-	st.backdrop = pl_backdrop;
-	st.fixed_w = 0;
-	st.start_sel = m->start;
-	m->picked = -1;
-	menu_run(a, &st, pl_menu_build, pl_menu_key, m);
-	return a->running ? m->picked : -1;
+	for (i = 0; i < m->n; i++) live += m->rows[i].live && m->rows[i].id > 0;
+	if (sel < 0 || sel >= m->n) sel = 0;
+	for (i = 0; live && i < m->n && !(m->rows[sel].live && m->rows[sel].id > 0); i++) sel = (sel + 1) % m->n;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (a->running) {
+		bool touched = false;
+		int b;
+
+		muse_screen_poll();
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested || want_quit) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
+		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
+		if (live) {
+			if (in_repeat(&a->in, IN_UP))
+				do sel = (sel + m->n - 1) % m->n; while (!(m->rows[sel].live && m->rows[sel].id > 0));
+			if (in_repeat(&a->in, IN_DOWN))
+				do sel = (sel + 1) % m->n; while (!(m->rows[sel].live && m->rows[sel].id > 0));
+			if (a->in.pressed[IN_ACCEPT]) { picked = m->rows[sel].id - 1; break; }
+		}
+		/* the highlight kept in view, and the lines above the first row
+		 * that can be chosen with it when they fit */
+		if (sel < first) first = sel;
+		if (sel >= first + CL_ROWS) first = sel - CL_ROWS + 1;
+		if (first > 0 && sel < CL_ROWS) first = 0;
+		shown.sel = sel;
+		shown.first = first;
+		for (b = 0; b < IN_COUNT && !touched; b++) touched = a->in.pressed[b];
+		if (touched || memcmp(&shown, &drawn, sizeof shown) || (int)(plat_now_ms() - due) >= 0) {
+			SDL_Renderer *r = a->r;
+			unsigned wait;
+			int y;
+
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+			SDL_RenderClear(r);
+			cl_top(r, m->heading ? m->heading : "");
+			for (i = first, y = CL_TOP; i < m->n && i < first + CL_ROWS; i++, y += CL_ROW_H) {
+				const menu_row *row = &m->rows[i];
+				bool can = row->live && row->id > 0, hi = can && i == sel;
+				SDL_Color ink = hi ? CL_HI_INK : can ? CL_INK : CL_SOFT;
+				int room = TORTOS_SCREEN_W - 48, ty = y + (CL_ROW_H - th) / 2;
+
+				if (hi) {
+					SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
+					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, TORTOS_SCREEN_W, CL_ROW_H });
+					ui_text_marquee(r, f, row->label, 24, ty, room, mq_phase(MQ_MENU, -7, i), ink);
+				} else {
+					char fit[256];
+
+					ui_fit_text(f, row->label, fit, sizeof fit, room);
+					ui_text(r, f, fit, can ? 24 : TORTOS_SCREEN_W / 2, ty, can ? -1 : 0, ink);
+				}
+			}
+			wait = ui_marquee_wait();
+			{
+				unsigned dot = draw_low_battery_chrome(r);
+
+				if (dot < wait) wait = dot;
+			}
+			plat_draw_osd(r);
+			plat_present();
+			drawn = shown;
+			due = plat_now_ms() + (wait < 1000 ? wait : 1000);
+			SDL_Delay(8);
+		} else {
+			SDL_Delay(16);
+		}
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return a->running ? picked : -1;
 }
 
 /* a few lines and OK */
@@ -17736,7 +17796,19 @@ static bool pl_choose(app *a, const char *heading, char *name, int cap)
 		return true;
 	}
 	name[0] = '\0';
-	return pl_name_entry(a, "Name the New Playlist", name, cap);
+	if (!pl_name_entry(a, "Name the New Playlist", name, cap)) return false;
+	/* a name the card has already, letters' case apart (FAT keeps one):
+	 * that playlist, said, under its own name (the separate review) */
+	for (i = 0; i < g_pls.n; i++)
+		if (!strcasecmp(g_pls.names[i], name)) {
+			char q[200];
+
+			snprintf(q, sizeof q, "%s is a playlist already", g_pls.names[i]);
+			if (!pl_ask(a, "New Playlist", q, NULL, "Add to It")) return false;
+			snprintf(name, (size_t)cap, "%s", g_pls.names[i]);
+			break;
+		}
+	return true;
 }
 
 static void pl_do_add(app *a, const pl_target *t, pl_action act)
@@ -17819,9 +17891,21 @@ static void pl_x(app *a, const pl_target *t)
 
 		snprintf(to, sizeof to, "%.*s", PL_NAME - 1, t->name);
 		if (!pl_name_entry(a, "Rename the Playlist", to, sizeof to)) break;
-		if (strcmp(to, t->name) && !pl_rename(g_muse_root, t->name, to))
+		if (strcmp(to, t->name) && !pl_rename(g_muse_root, t->name, to)) {
 			pl_say(a, t->name, pl_exists(g_muse_root, to) ? "A playlist has that name already"
 			                                               : "Couldn't rename it on the card");
+		} else {
+			/* the queue kept to come back to follows the new name (the
+			 * separate review: it came back as the album instead) */
+			char was[160], now[160];
+
+			snprintf(now, sizeof now, "playlist\t%s", t->name);
+			db_get_str(db_dev(), MUSIC_QUEUE, was, sizeof was, "");
+			if (!strcmp(was, now)) {
+				snprintf(now, sizeof now, "playlist\t%s", to);
+				db_set_str(db_dev(), MUSIC_QUEUE, now);
+			}
+		}
 		pl_changed();
 		break;
 	}
@@ -17952,7 +18036,7 @@ static muse_exit cl_settings(app *a, bool books)
 
 		muse_screen_poll();
 		plat_input_poll(&a->in);
-		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
+		if (a->in.quit_requested || want_quit) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
 		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
@@ -18093,6 +18177,15 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			if (how == MUSE_CLOSE || g_muse_gone) done = true;
 		} else {
 			stack[1] = (cl_place){ CL_TRACKS, al, 0, 0 };
+			depth = 1;
+		}
+	} else if (g_classic_album <= -2 && !books) {
+		/* a playlist's card on the shelves' Muse row: its songs, if it is
+		 * still on the card */
+		g_classic_album = -1;
+		if (pl_exists(g_muse_root, g_flow_name)) {
+			snprintf(g_cl_open, sizeof g_cl_open, "%.*s", PL_NAME - 1, g_flow_name);
+			stack[1] = (cl_place){ CL_PLAYLIST, 0, 0, 0 };
 			depth = 1;
 		}
 	} else if (now && musec_is_book() == books) {
@@ -18470,7 +18563,11 @@ static int singles_groups(void)
 			const ti_entry *e = ti_find(&g_ti, g_muse.tracks[t].path);
 			const char *ar;
 
-			if (!e || !e->album[0]) continue;
+			/* a Single carrying a picture of its own shows that one, and is
+			 * never given its group's (the separate review: one never
+			 * played had none written out yet, and was given a web cover
+			 * that hid its own for good) */
+			if (!e || !e->album[0] || e->picture) continue;
 			ar = e->artist[0] ? e->artist : e->album_artist;
 			if (!ar[0]) continue;
 			single_cover_base(t, base, sizeof base);
@@ -18745,8 +18842,9 @@ static void album_art_screen(app *a)
 	museart_job *jobs;
 	museart_status st;
 	menu_row rows[3];
-	char head[300], fit[200], where[64], counts[96];
+	char fit[200], where[64], counts[96];
 	bool working, done = false;
+	unsigned next_frame = 0;
 	int n;
 
 	if (!net_online()) {
@@ -18790,7 +18888,6 @@ static void album_art_screen(app *a)
 		            : st.problem[0] ? st.problem
 		            : n == 0 ? "Every album has a crisp cover" : "Done",
 		            fit, sizeof fit, TORTOS_SCREEN_W * 3 / 4);
-		snprintf(head, sizeof head, "Album Art\n%s", fit);
 		snprintf(where, sizeof where, "%d of %d", st.done, st.n);
 		if (st.failed)
 			snprintf(counts, sizeof counts, "%d found, %d not found, %d failed",
@@ -18821,13 +18918,16 @@ static void album_art_screen(app *a)
 
 		/* ChaOS: Classic's light page, Muse's one look (2026-12-19): what is
 		 * being looked up, how far, what came of it, and a bar, so it can be
-		 * seen working. A frame every 100 ms: it is a page to watch. */
-		{
+		 * seen working. A frame every 100 ms, and the lookups stepped
+		 * every 10 ms between (the separate review: stepped only with a
+		 * frame, each answer waited up to 100 ms more) */
+		if ((int)(plat_now_ms() - next_frame) < 0) {
+			SDL_Delay(10);
+		} else {
 			SDL_Renderer *r = a->r;
 			TTF_Font *f = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
 			int bx = 60, bw = TORTOS_SCREEN_W - 120, by = 340, i;
 
-			(void)head;
 			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
 			SDL_RenderClear(r);
@@ -18852,7 +18952,8 @@ static void album_art_screen(app *a)
 			}
 			plat_draw_osd(r);
 			plat_present();
-			SDL_Delay(100);
+			next_frame = plat_now_ms() + 100;
+			SDL_Delay(10);
 		}
 	}
 	museart_cancel();
@@ -29714,8 +29815,10 @@ static void muse_order_view(sysview *v)
 			cut_ok(snprintf(e->file, sizeof e->file, "playlist:%s", g_pls.names[i]));
 			v->list.count++;
 		}
+		/* music's own: Lore's view built marked Muse's cards current
+		 * (the separate review) */
+		g_pl_shelf = g_pl_gen;
 	}
-	g_pl_shelf = g_pl_gen;
 	v->jump_by_name = v->sort == ML_BY_ARTIST;
 }
 

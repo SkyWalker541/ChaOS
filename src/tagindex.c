@@ -91,6 +91,7 @@ ti_entry *ti_put(ti_index *ix, const char *path, long long size, long long mtime
 	n.mtime = mtime;
 	n.track = t ? t->track : 0;
 	n.disc = t ? t->disc : 0;
+	n.picture = t && t->picture;
 	snprintf(n.year, sizeof n.year, "%s", t ? t->year : "");
 	n.seen = true;
 	if (found) {
@@ -133,7 +134,7 @@ bool ti_load(ti_index *ix, const char *file)
 	memset(ix, 0, sizeof *ix);
 	if (!(f = fopen(file, "r"))) return true;
 	while (fgets(line, sizeof line, f)) {
-		char *p = line, *path, *size, *mt, *tr, *dc, *yr, *ge, *co, *aa, *ti, *ar, *al;
+		char *p = line, *path, *size, *mt, *tr, *dc, *yr, *ge, *co, *aa, *ti, *ar, *al, *pc;
 		file_tags t;
 		ti_entry *e;
 
@@ -145,10 +146,11 @@ bool ti_load(ti_index *ix, const char *file)
 		}
 		path = field(&p); size = field(&p); mt = field(&p); tr = field(&p); dc = field(&p);
 		yr = field(&p); ge = field(&p); co = field(&p); aa = field(&p); ti = field(&p);
-		ar = field(&p); al = field(&p);
+		ar = field(&p); al = field(&p); pc = field(&p);
 		/* a line from before the artist and album were kept (2.9.2-test
-		 * image 5) is passed over, so its song is read again */
-		if (!al || !path[0] || strpbrk(path, "\r\n")) continue;
+		 * image 5), or whether it has a picture (image 6), is passed over,
+		 * so its song is read again */
+		if (!pc || !path[0] || strpbrk(path, "\r\n")) continue;
 		memset(&t, 0, sizeof t);
 		t.track = atoi(tr);
 		t.disc = atoi(dc);
@@ -159,6 +161,7 @@ bool ti_load(ti_index *ix, const char *file)
 		snprintf(t.title, sizeof t.title, "%s", ti);
 		snprintf(t.artist, sizeof t.artist, "%s", ar);
 		snprintf(t.album, sizeof t.album, "%s", al);
+		t.picture = pc[0] == '1';
 		/* out of memory: nothing half-built kept (the separate review) */
 		if (!(e = ti_put(ix, path, atoll(size), atoll(mt), &t))) { fclose(f); ti_free(ix); return false; }
 		e->seen = false;
@@ -187,9 +190,9 @@ bool ti_save(ti_index *ix, const char *file, bool drop_unseen)
 	for (i = 0; i < ix->n; i++) {
 		const ti_entry *e = &ix->e[i];
 
-		fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e->path, e->size,
+		fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", e->path, e->size,
 		        e->mtime, e->track, e->disc, e->year, e->genre, e->composer, e->album_artist, e->title,
-		        e->artist, e->album);
+		        e->artist, e->album, e->picture);
 	}
 	ok = fflush(f) == 0 && !ferror(f);
 	ok = fclose(f) == 0 && ok;

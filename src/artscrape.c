@@ -922,12 +922,18 @@ void art_norm_loose(const char *in, char *out, size_t outn)
 	 * through this, so a name that only looks like one still matches itself. */
 	{
 		size_t r, k = 0;
+		char prev = ' ';     /* the letter before, as it was: flat[r - 1] may be written over */
 
 		for (r = 0; flat[r]; r++) {
-			flat[k++] = flat[r];
-			if (r > 0 && isalpha((unsigned char)flat[r - 1]) && flat[r + 1] == 'e' &&
-			    (flat[r] == 'a' || flat[r] == 'o' || flat[r] == 'u'))
+			char c = flat[r];
+
+			flat[k++] = c;
+			if (isalpha((unsigned char)prev) && flat[r + 1] == 'e' && (c == 'a' || c == 'o' || c == 'u')) {
+				prev = 'e';
 				r++;
+				continue;
+			}
+			prev = c;
 		}
 		flat[k] = '\0';
 	}

@@ -139,6 +139,10 @@ static void check_loose(void)
 	LOOSE("Einhaender (USA)", "Einhander (USA)", true);
 	LOOSE("Moerderische Entscheidung (Germany)", "M\xC3\xB6rderische Entscheidung (Germany)", true);
 	LOOSE("Aerobiz (USA)", "Arobiz (USA)", false);
+	/* the letter before each fold is the name's own, not one already
+	 * folded over (the separate review: "Aerobiz" after a fold lost its e) */
+	LOOSE("Einhaender Aerobiz (USA)", "Einh\xC3\xA4nder Arobiz (USA)", false);
+	LOOSE("Einhaender Aerobiz (USA)", "Einh\xC3\xA4nder Aerobiz (USA)", true);
 	LOOSE("Sonic and Knuckles (W)", "Sonic _ Knuckles (World)", true);
 	/* Accents folded rather than dropped. */
 	LOOSE("Pok\xc3\xa9mon Pinball (U)", "Pokemon Pinball (USA)", true);

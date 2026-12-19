@@ -27,6 +27,11 @@ typedef struct {
 	 * before. */
 	int  track, disc;
 	char genre[64], composer[128], year[8];
+	/* ChaOS: the file carries a picture of its own (ID3's APIC or PIC, an
+	 * MP4's covr, a FLAC PICTURE block, an Ogg METADATA_BLOCK_PICTURE), so
+	 * Album Art leaves a Single that has one alone (the separate review,
+	 * 2026-12-19). Only that one is there; the picture isn't read. */
+	bool picture;
 } file_tags;
 
 bool tags_read(const char *path, file_tags *out);

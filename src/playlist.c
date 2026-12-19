@@ -271,24 +271,53 @@ static bool raw_write(const char *card, const char *name, char *const *lines, in
 	return true;
 }
 
+static int cmp_str(const void *a, const void *b)
+{
+	return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static char *const *g_add;   /* qsort has no context: pl_add's list, while it sorts */
+static int cmp_add(const void *a, const void *b)
+{
+	int x = *(const int *)a, y = *(const int *)b, c = strcmp(g_add[x], g_add[y]);
+
+	return c ? c : (x > y) - (x < y);
+}
+
+/* The songs kept already are read once and sorted, and the new ones
+ * sorted, so adding a genre of thousands to a playlist of thousands is
+ * quick (the separate review: each new song read every line, new ones
+ * included, about a second for 3000 on a PC, several on the Brick, the
+ * screen still) */
 int pl_add(const char *card, const char *name, char *const *add, int na)
 {
-	char **raw, **all, path[1024], buf[1100];
-	int n, i, k, added = 0, keep;
-	bool ok;
+	char **raw, **all, **seen = NULL, path[1024], buf[1100];
+	int n, i, k, added = 0, keep, ns = 0, *ord = NULL;
+	bool ok, *dup = NULL;
 
 	raw = raw_lines(card, name, &n, &ok);
 	if (!ok) { pl_free(raw, n); return -1; }
-	if (!(all = calloc((size_t)(n + na + 1), sizeof *all))) { pl_free(raw, n); return -1; }
+	if (!(all = calloc((size_t)(n + na + 1), sizeof *all)) ||
+	    !(seen = calloc((size_t)n + 1, sizeof *seen)) ||
+	    !(ord = calloc((size_t)na + 1, sizeof *ord)) || !(dup = calloc((size_t)na + 1, sizeof *dup))) {
+		free(all); free(seen); free(ord); free(dup);
+		pl_free(raw, n);
+		return -1;
+	}
 	for (i = 0; i < n; i++) all[i] = raw[i];
 	keep = n;
-	for (i = 0; i < na; i++) {
-		bool there = false;
-
-		/* in it already, however it was written */
-		for (k = 0; k < keep && !there; k++)
-			there = pl_resolve(card, all[k], path, sizeof path) && !strcmp(path, add[i]);
-		if (there) continue;
+	/* in it already, however it was written */
+	for (i = 0; i < n; i++)
+		if (pl_resolve(card, raw[i], path, sizeof path) && !(seen[ns++] = strdup(path))) { added = -1; ns--; }
+	qsort(seen, (size_t)ns, sizeof *seen, cmp_str);
+	/* a song given twice is added once, where it first comes */
+	for (i = 0; i < na; i++) ord[i] = i;
+	g_add = add;
+	qsort(ord, (size_t)na, sizeof *ord, cmp_add);
+	g_add = NULL;
+	for (k = 1; k < na; k++) if (!strcmp(add[ord[k]], add[ord[k - 1]])) dup[ord[k]] = true;
+	for (i = 0; i < na && added >= 0; i++) {
+		if (dup[i] || bsearch(&add[i], seen, (size_t)ns, sizeof *seen, cmp_str)) continue;
 		if (!strncmp(add[i], "Music/", 6)) snprintf(buf, sizeof buf, "../%s", add[i] + 6);
 		else snprintf(buf, sizeof buf, "%s", add[i]);
 		if (!(all[keep] = strdup(buf))) { added = -1; break; }
@@ -297,7 +326,8 @@ int pl_add(const char *card, const char *name, char *const *add, int na)
 	}
 	if (added >= 0 && !raw_write(card, name, all, keep)) added = -1;
 	for (i = n; i < keep; i++) free(all[i]);
-	free(all);
+	for (i = 0; i < ns; i++) free(seen[i]);
+	free(all); free(seen); free(ord); free(dup);
 	pl_free(raw, n);
 	return added;
 }
@@ -343,14 +373,29 @@ bool pl_rename(const char *card, const char *from, const char *to)
 	}
 	ext = strrchr(a, '.');
 	if (!file_of(card, to, ext, b, sizeof b)) return false;
-	return !rename(a, b);
+	if (rename(a, b)) return false;
+	/* an .m3u8 of the same name beside the .m3u goes with it */
+	{
+		struct stat st;
+
+		if (!strcmp(ext, ".m3u") && file_of(card, from, ".m3u8", a, sizeof a) && !stat(a, &st) &&
+		    file_of(card, to, ".m3u8", b, sizeof b))
+			(void)rename(a, b);
+	}
+	return true;
 }
 
 bool pl_delete(const char *card, const char *name)
 {
 	char file[1024];
+	bool gone = false;
+	struct stat st;
 
-	return find_file(card, name, file, sizeof file) && !unlink(file);
+	/* both, where a computer left an .m3u and an .m3u8 of one name: the
+	 * other came back as the playlist deleted (the separate review) */
+	if (file_of(card, name, ".m3u", file, sizeof file) && !stat(file, &st)) gone = !unlink(file);
+	if (file_of(card, name, ".m3u8", file, sizeof file) && !stat(file, &st)) gone = !unlink(file) || gone;
+	return gone;
 }
 
 bool pl_clean_name(const char *in, char *out, int cap)

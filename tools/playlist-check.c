@@ -6,6 +6,7 @@
 #include "../src/playlist.h"
 
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -74,6 +75,37 @@ int main(void)
 		ck(n == 4 && !strcmp(got[3], "Music/Gamma/Three/03 Third.mp3"), "at the end");
 		pl_free(got, n);
 		ck(pl_add(card, "Fresh", more, 2) == 2 && pl_exists(card, "Fresh"), "added to a new one: made");
+	}
+
+	/* a big genre into a big playlist, in the order given, each once (the
+	 * separate review: adding compared every pair, seconds on a Brick) */
+	{
+		enum { BIG = 4000 };
+		char **big = calloc(BIG, sizeof *big);
+		struct timespec t0, t1;
+		int i, ok_order = 1;
+		double ms;
+
+		for (i = 0; i < BIG; i++) {
+			big[i] = malloc(64);
+			snprintf(big[i], 64, "Music/Big/Album %d/%02d Song %d.mp3", (i * 7919) % 97, i % 20, i);
+		}
+		ck(pl_add(card, "Big", big, BIG / 2) == BIG / 2, "half of them added");
+		clock_gettime(CLOCK_MONOTONIC, &t0);
+		/* the whole list again, the first half already there, and one given twice */
+		big[BIG - 1] = strcpy(big[BIG - 1], big[BIG - 2]);
+		ck(pl_add(card, "Big", big, BIG) == BIG / 2 - 1, "the rest added, once each");
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+		printf("  (4000 against 2000: %.0f ms)\n", ms);
+		ck(ms < 150, "4000 against 2000 in under 150 ms");
+		n = pl_read(card, "Big", &got);
+		for (i = 0; i < n && i < BIG - 1; i++) ok_order &= !strcmp(got[i], big[i]);
+		ck(n == BIG - 1 && ok_order, "every song once, in the order given");
+		pl_free(got, n);
+		for (i = 0; i < BIG; i++) free(big[i]);
+		free(big);
+		ck(pl_delete(card, "Big"), "and deleted, for the checks after");
 	}
 
 	/* taken out */
@@ -172,6 +204,20 @@ int main(void)
 	ck(!pl_clean_name(" ..  ", out, sizeof out), "nothing left: no name");
 	ck(pl_clean_name("Caf\xC3\xA9", out, 5) && !strcmp(out, "Caf"), "not cut mid-character");
 	ck(pl_clean_name("Caf\xC3\xA9", out, 6) && !strcmp(out, "Caf\xC3\xA9"), "whole when it fits");
+
+	/* an .m3u and an .m3u8 of one name: renamed and deleted together
+	 * (the separate review: the other came back) */
+	{
+		char f1[1100], f2[1100];
+
+		snprintf(f1, sizeof f1, "%s/Music/Playlists/Twin.m3u", card);
+		snprintf(f2, sizeof f2, "%s/Music/Playlists/Twin.m3u8", card);
+		put(f1, "#EXTM3U\n");
+		put(f2, "#EXTM3U\n");
+		ck(pl_rename(card, "Twin", "Pair"), "a doubled one renamed");
+		ck(!pl_exists(card, "Twin"), "neither file left under the old name");
+		ck(pl_delete(card, "Pair") && !pl_exists(card, "Pair"), "and deleted, both files");
+	}
 
 	{
 		char cmd[1100];

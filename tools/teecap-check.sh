@@ -24,6 +24,23 @@ echo kept > "$T/a.txt"
 printf 'one\ntwo\n' | sh "$TEE" -a "$T/a.txt" > /dev/null
 [ "$(cat "$T/a.txt")" = "$(printf 'kept\none\ntwo')" ] || fail "-a did not append"
 printf 'x\n' | sh "$TEE" -i > "$T/o2" && [ "$(cat "$T/o2")" = x ] || fail "no file, -i: not just stdout"
+# a file that can't be written: said, left out, the rest still written and
+# everything passed on (the separate review: awk stopped, the port died)
+printf 'p\nq\n' | sh "$TEE" "$T/no/such/dir/log.txt" "$T/ok.txt" > "$T/o3" 2> "$T/e3"
+[ "$(cat "$T/o3")" = "$(printf 'p\nq')" ] || fail "an unwritable file stopped stdout"
+[ "$(cat "$T/ok.txt")" = "$(printf 'p\nq')" ] || fail "an unwritable file stopped the others"
+grep -q "can't be written" "$T/e3" || fail "an unwritable file not said"
+# -a over runs: at most 8 MB and the line, however many runs (the review)
+: > "$T/ap.txt"
+for r in 1 2 3; do sh "$TEE" -a "$T/ap.txt" < "$T/in" > /dev/null; done
+s=$(wc -c < "$T/ap.txt")
+[ "$s" -le 8500000 ] || fail "-a over three runs left $s bytes"
+[ "$(grep -c 'the log stops here' "$T/ap.txt")" = 1 ] || fail "-a: the stop line not once"
+# an option after a file name is an option, as GNU tee takes it
+echo kept > "$T/b.txt"
+printf 'z\n' | sh "$TEE" "$T/b.txt" -a > /dev/null
+[ "$(cat "$T/b.txt")" = "$(printf 'kept\nz')" ] || fail "-a after the file name not taken"
+[ -e "$T/-a" ] && fail "-a made a file"
 rm -rf "$T"
 [ $bad = 0 ] && echo "ok: the ports' tee caps each log at 8 MB and passes everything on"
 exit $bad

@@ -214,6 +214,7 @@ static bool id3_at(FILE *f, off_t at, off_t size, file_tags *t, id3_more *m, off
 		 * past it, where stopping lost every name after it */
 		if (fs == 0) continue;
 		if (fs < 0 || pos + fs > end) break;
+		if (v == 2 ? !memcmp(fh, "PIC", 3) : !memcmp(fh, "APIC", 4)) t->picture = true;
 		if ((dst = id3_field(v, fh, t, m, &dn)) && !dst[0]) {
 			size_t want = fs > TEXT_MAX ? TEXT_MAX : (size_t)fs;
 
@@ -315,6 +316,7 @@ static bool mp4(FILE *f, off_t size, file_tags *t)
 		char dt[5];
 
 		if (!atom_at(f, at, ie, type, &body, &stop)) break;
+		if (!strcmp(type, "covr")) { t->picture = true; continue; }
 		/* ChaOS: the numbers and the other names (trkn, disk: two bytes
 		 * of nothing, then the number and the count; gnre: ID3v1's
 		 * number, one more) */
@@ -405,6 +407,10 @@ static void vorbis_comments(const unsigned char *b, size_t n, file_tags *t)
 		size_t k, kl;
 
 		at += 4;
+		/* a picture's name is seen even when the picture runs past what
+		 * was read (Ogg's: they are big, and come in the comments) */
+		if (n - at >= 23 && !strncasecmp((const char *)c, "METADATA_BLOCK_PICTURE=", 23))
+			t->picture = true;
 		if (len > n - at) break;
 		at += len;
 		if (!(eq = memchr(c, '=', len))) continue;
@@ -436,9 +442,13 @@ static bool flac(FILE *f, off_t size, file_tags *t)
 {
 	unsigned char h[4];
 	off_t at = 4;
+	int guard = 0;
+	bool comments = false;
 
 	if (fseeko(f, 0, SEEK_SET) || fread(h, 1, 4, f) != 4 || memcmp(h, "fLaC", 4)) return false;
-	for (;;) {
+	/* every block's header, for a PICTURE (6) after the comments too; only
+	 * the comments are read */
+	while (guard++ < 256) {
 		unsigned char bh[4];
 		uint32_t len;
 		bool last;
@@ -446,12 +456,13 @@ static bool flac(FILE *f, off_t size, file_tags *t)
 		if (at + 4 > size || fseeko(f, at, SEEK_SET) || fread(bh, 1, 4, f) != 4) break;
 		last = bh[0] & 0x80;
 		len = (uint32_t)bh[1] << 16 | (uint32_t)bh[2] << 8 | bh[3];
-		if ((bh[0] & 0x7F) == 4 && len <= VC_READ) {
+		if ((bh[0] & 0x7F) == 6) t->picture = true;
+		if ((bh[0] & 0x7F) == 4 && len <= VC_READ && !comments) {
 			unsigned char *b = malloc(len ? len : 1);
 
+			comments = true;
 			if (b && fread(b, 1, len, f) == len) vorbis_comments(b, len, t);
 			free(b);
-			break;
 		}
 		at += 4 + (off_t)len;
 		if (last) break;
