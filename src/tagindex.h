@@ -27,6 +27,7 @@ typedef struct {
 	int  track, disc;
 	char year[8];
 	char *genre, *composer, *album_artist, *title;
+	char *artist, *album;     /* ChaOS: a Single's own, shown for it (2026-12-19) */
 	bool seen;                /* found on the card in this pass */
 } ti_entry;
 

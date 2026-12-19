@@ -259,6 +259,9 @@ static void muse_shelf_screen(app *a, bool now, bool kind);
 static void muse_classic_screen(app *a, bool now, bool books);   /* ChaOS: Muse and Lore Classic */
 static bool pl_x_now(app *a);   /* ChaOS: X on music's Now Playing: playlists */
 static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next);
+static const char *np_artist(const mu_now *mn);   /* ChaOS: a Single's own, from its tags */
+static const char *ti_title(int track);
+static const char *np_album(const mu_now *mn);
 static int cl_songs(const char **out);
 static void cl_album_order(int al, int *out);
 static int cl_tag_songs(bool genre, const char *want, const int **out);
@@ -15211,9 +15214,9 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next)
 		}
 		np_line(r, ui_font(UI_F_TITLE), top, y, phase, UI_TEXT, &wait);
 		y += ui_font_line(UI_F_TITLE) + 10;
-		np_line(r, ui_font(UI_F_MENU), mn->artist, y, phase, UI_TEXT_SOFT, &wait);
+		np_line(r, ui_font(UI_F_MENU), np_artist(mn), y, phase, UI_TEXT_SOFT, &wait);
 		y += ui_font_line(UI_F_MENU);
-		np_line(r, ui_font(UI_F_MENU), mn->album, y, phase, UI_TEXT_DIM, &wait);
+		np_line(r, ui_font(UI_F_MENU), np_album(mn), y, phase, UI_TEXT_DIM, &wait);
 	}
 
 	/* Where in the track. What is left rather than the whole length on the
@@ -16315,7 +16318,9 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 
 			if (playing[0] && !strcmp(playing, t->path))
 				v = mn->state == MU_PAUSED ? "paused" : "playing";
-			rows[n] = (menu_row){ t->name, v, true };
+			/* ChaOS: a song by its tags' title, as Classic lists it ("001.
+			 * Alfred Brendel... - Fur Elise" was the file's name) */
+			rows[n] = (menu_row){ al->book ? t->name : ti_title(al->first + i), v, true };
 			/* Under a heading that names the book, "The Hobbit 01-03" is
 			 * "01-03" */
 			if (bn) rows[n].label = ml_drop_title(t->name, bn->title, shown[i], sizeof shown[i]);
@@ -17298,6 +17303,34 @@ static int track_album(int t)
 	return g_tm.built && t >= 0 && t < g_muse.ntracks ? g_tm.alb[t] : -1;
 }
 
+/* ChaOS: A SINGLE'S OWN NAMES. Singles is a folder, not a record, so the
+ * folder's names said "Singles" for artist and album on every song in it
+ * (the maintainer's card, 2026-12-19, 338 songs tagged Westlife, Blue...).
+ * Its tags' artist and album are shown instead, when the index has them. */
+static const ti_entry *np_tags(const mu_now *mn)
+{
+	int t, al;
+
+	if (musec_is_book() || mn->count <= 0 || !ti_loaded()) return NULL;
+	if ((t = track_at(musec_track(mn->index))) < 0 || (al = track_album(t)) < 0) return NULL;
+	if (!g_muse.albums[al].singles) return NULL;
+	return ti_find(&g_ti, g_muse.tracks[t].path);
+}
+
+static const char *np_artist(const mu_now *mn)
+{
+	const ti_entry *e = np_tags(mn);
+
+	return e && e->artist[0] ? e->artist : e && e->album_artist[0] ? e->album_artist : mn->artist;
+}
+
+static const char *np_album(const mu_now *mn)
+{
+	const ti_entry *e = np_tags(mn);
+
+	return e && e->album[0] ? e->album : mn->album;
+}
+
 /* The playlists' names, read again after an edit here (g_pl_gen) and each
  * time their list is opened, not every pass */
 static unsigned g_pl_gen = 1;
@@ -17894,9 +17927,9 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 	y += ui_font_line(UI_F_META) + 30;
 	npc_line(r, ui_font(UI_F_TITLE), mn->title, y, phase, CL_INK, &wait);
 	y += ui_font_line(UI_F_TITLE) + 12;
-	npc_line(r, ui_font(UI_F_MENU), mn->artist, y, phase, CL_SOFT, &wait);
+	npc_line(r, ui_font(UI_F_MENU), np_artist(mn), y, phase, CL_SOFT, &wait);
 	y += ui_font_line(UI_F_MENU) + 4;
-	npc_line(r, ui_font(UI_F_MENU), mn->album, y, phase, CL_SOFT, &wait);
+	npc_line(r, ui_font(UI_F_MENU), np_album(mn), y, phase, CL_SOFT, &wait);
 
 	/* where in the song: a bar, the time gone, and left */
 	bar = NPC_Y + NPC_SIDE - 120;
@@ -18809,6 +18842,89 @@ static void muse_album_dir(int al, char *out, size_t n)
  * rule, 2026-09-19. A cover the service gave is remembered, because its own
  * can be small too - La Strada's is 360px - and asking again would only fetch
  * the same one; an album it could not find is asked about on every run. */
+/* ChaOS: SINGLES' COVERS, looked up by each song's own tags. Singles is no
+ * record, so Album Art passed it over, and a Single whose file carries no
+ * picture had the Singles card for ever (the maintainer's card, 2026-12-19:
+ * 333 of 338). Its songs are grouped by their tags' artist and album, one
+ * search a group; the cover goes to the first song's own place
+ * (Music/Singles/.media/<file>.jpg, where Now Playing looks) and is copied to
+ * the rest when it lands (singles_art_landed). A song with a picture of its
+ * own, or no artist and album in its tags, isn't asked about. */
+typedef struct { char artist[128], album[128]; int n, cap, *t; } sg_group;
+static sg_group *g_sg;
+static int g_nsg;
+
+static void sg_free(void)
+{
+	int i;
+
+	for (i = 0; i < g_nsg; i++) free(g_sg[i].t);
+	free(g_sg);
+	g_sg = NULL;
+	g_nsg = 0;
+}
+
+/* the place a Single's own cover goes, without its extension */
+static void single_cover_base(int t, char *out, size_t n)
+{
+	const char *f = strrchr(g_muse.tracks[t].path, '/');
+
+	snprintf(out, n, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f ? f + 1 : g_muse.tracks[t].path);
+}
+
+static int singles_groups(void)
+{
+	int al, i, k;
+
+	sg_free();
+	if (!ti_loaded()) return 0;
+	for (al = 0; al < g_muse.nalbums; al++) {
+		if (!g_muse.albums[al].singles) continue;
+		for (i = 0; i < g_muse.albums[al].n; i++) {
+			int t = g_muse.albums[al].first + i;
+			char base[LIB_PATH * 2], p[LIB_PATH * 2 + 8];
+			const ti_entry *e = ti_find(&g_ti, g_muse.tracks[t].path);
+			const char *ar;
+
+			if (!e || !e->album[0]) continue;
+			ar = e->artist[0] ? e->artist : e->album_artist;
+			if (!ar[0]) continue;
+			single_cover_base(t, base, sizeof base);
+			snprintf(p, sizeof p, "%s.jpg", base);
+			if (file_nonempty(p)) continue;
+			snprintf(p, sizeof p, "%s.png", base);
+			if (file_nonempty(p)) continue;
+			for (k = 0; k < g_nsg; k++)
+				if (!strcasecmp(g_sg[k].artist, ar) && !strcasecmp(g_sg[k].album, e->album)) break;
+			if (k == g_nsg) {
+				sg_group *more = realloc(g_sg, (size_t)(g_nsg + 1) * sizeof *g_sg);
+
+				if (!more) return g_nsg;
+				g_sg = more;
+				memset(&g_sg[k], 0, sizeof g_sg[k]);
+				snprintf(g_sg[k].artist, sizeof g_sg[k].artist, "%s", ar);
+				snprintf(g_sg[k].album, sizeof g_sg[k].album, "%s", e->album);
+				g_nsg++;
+			}
+			if (g_sg[k].n == g_sg[k].cap) {
+				int *more = realloc(g_sg[k].t, (size_t)(g_sg[k].cap ? g_sg[k].cap * 2 : 4) * sizeof *more);
+
+				if (!more) continue;
+				g_sg[k].t = more;
+				g_sg[k].cap = g_sg[k].cap ? g_sg[k].cap * 2 : 4;
+			}
+			g_sg[k].t[g_sg[k].n++] = t;
+		}
+	}
+	return g_nsg;
+}
+
+/* how many jobs museart_jobs may make: the albums and Singles' groups */
+static int museart_jobs_max(void)
+{
+	return g_muse.nalbums + g_muse.ntracks + 1;
+}
+
 static int museart_jobs(museart_job *jobs, int max)
 {
 	int crisp = (int)(TORTOS_SCREEN_H * CF_LAYOUT_ALBUMS.size + 0.5f);
@@ -18842,7 +18958,55 @@ static int museart_jobs(museart_job *jobs, int max)
 		j->id = i;
 		n++;
 	}
+	/* ChaOS: then Singles' groups, ids from g_muse.nalbums on */
+	singles_groups();
+	for (i = 0; i < g_nsg && n < max; i++) {
+		museart_job *j = &jobs[n++];
+
+		snprintf(j->artist, sizeof j->artist, "%s", g_sg[i].artist);
+		snprintf(j->album, sizeof j->album, "%s", g_sg[i].album);
+		single_cover_base(g_sg[i].t[0], j->base, sizeof j->base);
+		/* the record's songs aren't all here: a usual album's count, so
+		 * the album is chosen over the single it may share a name with */
+		j->tracks = 12;
+		j->id = g_muse.nalbums + i;
+	}
 	return n;
+}
+
+/* ChaOS: a Single's group's cover landed on its first song: copied to the
+ * rest, each through a .new renamed over it; Now Playing and Classic's panel
+ * look again */
+static void singles_art_landed(int g)
+{
+	char src[LIB_PATH * 2 + 8], dst[LIB_PATH * 2 + 8], tmp[LIB_PATH * 2 + 16], base[LIB_PATH * 2];
+	int i;
+
+	if (g < 0 || g >= g_nsg) return;
+	single_cover_base(g_sg[g].t[0], base, sizeof base);
+	snprintf(src, sizeof src, "%s.jpg", base);
+	for (i = 1; i < g_sg[g].n; i++) {
+		FILE *in, *out;
+		char buf[16384];
+		size_t k;
+		bool ok = true;
+
+		single_cover_base(g_sg[g].t[i], base, sizeof base);
+		snprintf(dst, sizeof dst, "%s.jpg", base);
+		snprintf(tmp, sizeof tmp, "%s.new", dst);
+		if (!(in = fopen(src, "rb"))) break;
+		if (!(out = fopen(tmp, "wb"))) { fclose(in); continue; }
+		while ((k = fread(buf, 1, sizeof buf, in)) > 0) if (fwrite(buf, 1, k, out) != k) ok = false;
+		ok = !ferror(in) && ok;
+		fclose(in);
+		ok = !fflush(out) && ok;
+		ok = !fclose(out) && ok;
+		if (!ok || rename(tmp, dst)) remove(tmp);
+	}
+	fprintf(stderr, "album art: a Singles cover for %d song%s\n", g_sg[g].n, g_sg[g].n == 1 ? "" : "s");
+	g_trk.track[0] = '\0';        /* Now Playing asks again, and finds it */
+	np_forget();
+	cl_song_forget();
 }
 
 /* A cover arrived for album `al`: remember where it came from, and drop the old
@@ -18854,7 +19018,8 @@ static void album_art_landed(app *a, int al, const char *rg)
 	char dir[LIB_PATH], key[LIB_PATH + 16];
 	int s;
 
-	if (al < 0 || al >= g_muse.nalbums) return;
+	if (al >= g_muse.nalbums) { singles_art_landed(al - g_muse.nalbums); return; }   /* ChaOS */
+	if (al < 0) return;
 	muse_album_dir(al, dir, sizeof dir);
 	snprintf(key, sizeof key, "museart.%s", dir);
 	db_set_str(db_lib(), key, rg[0] ? rg : "fetched");
@@ -19012,9 +19177,9 @@ static void album_art_screen(app *a)
 		memset(&a->in, 0, sizeof a->in);
 		return;
 	}
-	jobs = calloc((size_t)(g_muse.nalbums > 0 ? g_muse.nalbums : 1), sizeof *jobs);
+	jobs = calloc((size_t)museart_jobs_max(), sizeof *jobs);
 	if (!jobs) return;
-	n = museart_jobs(jobs, g_muse.nalbums);
+	n = museart_jobs(jobs, museart_jobs_max());
 	/* The one async slot, which an account answer from a game just quit may
 	 * still be holding - the same reason Box Art gives it up first. */
 	sync_abandon();
@@ -30023,7 +30188,8 @@ static void muse_tidy_singles(void)
 	/* Listed first, moved after: renaming out of a folder being read is
 	 * allowed to show or skip entries. */
 	while ((e = readdir(d))) {
-		if (e->d_name[0] == '.' || !ml_is_audio(e->d_name)) continue;
+		/* ChaOS: macOS's ._ files, not a song named "...Baby One More Time" */
+		if ((e->d_name[0] == '.' && e->d_name[1] == '_') || !ml_is_audio(e->d_name)) continue;
 		if (snprintf(from, sizeof from, "%s/%s", music, e->d_name) >= (int)sizeof from ||
 		    stat(from, &st) != 0 || !S_ISREG(st.st_mode) ||
 		    strlen(e->d_name) >= sizeof loose[0])

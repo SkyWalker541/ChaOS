@@ -24,7 +24,10 @@ bool ml_is_audio(const char *name)
 	const char *dot = strrchr(name, '.');
 	int i;
 
-	if (!dot || name[0] == '.') return false;
+	/* A dot then a letter is a hidden file (macOS's ._ copies among them),
+	 * and a bare ".mp3" no song; ChaOS: but dots then a dot are a title,
+	 * "...Baby One More Time.mp3", never found until 2026-12-19 */
+	if (!dot || dot == name || (name[0] == '.' && name[1] != '.')) return false;
 	for (i = 0; AUDIO[i]; i++)
 		if (!strcasecmp(dot + 1, AUDIO[i])) return true;
 	return false;
@@ -531,7 +534,14 @@ static void list_dir(const char *dir, names *dirs, names *files, names *epubs)
 		struct stat st;
 		bool is_dir, is_reg;
 
-		if (e->d_name[0] == '.') continue;
+		/* ChaOS: a folder starting with a dot is hidden (.media, .Trashes,
+		 * .Spotlight-V100) and so is macOS's ._ beside each file; a song
+		 * whose name starts with dots is a song ("...Baby One More Time":
+		 * skipped, never found, the maintainer's card, 2026-12-19) */
+		if (e->d_name[0] == '.' &&
+		    (e->d_name[1] == '\0' || e->d_name[1] == '_' || !strcmp(e->d_name, "..") ||
+		     !ml_is_audio(e->d_name)))
+			continue;
 		if (snprintf(full, sizeof full, "%s/%s", dir, e->d_name) >= (int)sizeof full)
 			continue;
 		/* The listing says what each entry is, on the card's exFAT and FAT32
@@ -551,7 +561,7 @@ static void list_dir(const char *dir, names *dirs, names *files, names *epubs)
 			is_dir = S_ISDIR(st.st_mode);
 			is_reg = S_ISREG(st.st_mode);
 		}
-		if (is_dir) { if (dirs) names_add(dirs, e->d_name); }
+		if (is_dir) { if (dirs && e->d_name[0] != '.') names_add(dirs, e->d_name); }
 		else if (files && ml_is_audio(e->d_name)) names_add(files, e->d_name);
 		/* a file: the listing's word for it, or stat's (TortOS asked stat
 		 * alone; with the listing's word st is never filled in) */

@@ -122,6 +122,10 @@ static void names(void)
 	CHECK(ml_is_audio("01 Song.mp4") && ml_is_audio("01 Song.MP4"), "an mp4 plays");
 	CHECK(ml_is_audio("Book 3.m4b"), "an m4b plays");
 	CHECK(!ml_is_audio("01 Song.m4p"), "a locked m4p does not");
+	/* ChaOS: a song named with leading dots was never seen (2026-12-19) */
+	CHECK(ml_is_audio("...Baby One More Time.mp3"), "a song whose name starts with dots plays");
+	CHECK(!ml_is_audio("._01 Song.mp3"), "macOS's ._ copy of one does not");
+	CHECK(!ml_is_audio(".mp3"), "nor a bare extension");
 	CHECK(!ml_is_audio(".hidden.mp3"), "a hidden file does not");
 
 	/* The same as names on the card, for Tidy names */

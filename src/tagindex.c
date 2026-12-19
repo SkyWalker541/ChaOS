@@ -20,6 +20,7 @@ static char *dup_clean(const char *s)
 static void entry_free(ti_entry *e)
 {
 	free(e->path); free(e->genre); free(e->composer); free(e->album_artist); free(e->title);
+	free(e->artist); free(e->album);
 	memset(e, 0, sizeof *e);
 }
 
@@ -80,7 +81,12 @@ ti_entry *ti_put(ti_index *ix, const char *path, long long size, long long mtime
 	n.composer = dup_clean(t ? t->composer : "");
 	n.album_artist = dup_clean(t ? t->album_artist : "");
 	n.title = dup_clean(t ? t->title : "");
-	if (!n.path || !n.genre || !n.composer || !n.album_artist || !n.title) { entry_free(&n); return NULL; }
+	n.artist = dup_clean(t ? t->artist : "");
+	n.album = dup_clean(t ? t->album : "");
+	if (!n.path || !n.genre || !n.composer || !n.album_artist || !n.title || !n.artist || !n.album) {
+		entry_free(&n);
+		return NULL;
+	}
 	n.size = size;
 	n.mtime = mtime;
 	n.track = t ? t->track : 0;
@@ -127,7 +133,7 @@ bool ti_load(ti_index *ix, const char *file)
 	memset(ix, 0, sizeof *ix);
 	if (!(f = fopen(file, "r"))) return true;
 	while (fgets(line, sizeof line, f)) {
-		char *p = line, *path, *size, *mt, *tr, *dc, *yr, *ge, *co, *aa, *ti;
+		char *p = line, *path, *size, *mt, *tr, *dc, *yr, *ge, *co, *aa, *ti, *ar, *al;
 		file_tags t;
 		ti_entry *e;
 
@@ -139,7 +145,10 @@ bool ti_load(ti_index *ix, const char *file)
 		}
 		path = field(&p); size = field(&p); mt = field(&p); tr = field(&p); dc = field(&p);
 		yr = field(&p); ge = field(&p); co = field(&p); aa = field(&p); ti = field(&p);
-		if (!ti || !path[0] || strpbrk(path, "\r\n")) continue;
+		ar = field(&p); al = field(&p);
+		/* a line from before the artist and album were kept (2.9.2-test
+		 * image 5) is passed over, so its song is read again */
+		if (!al || !path[0] || strpbrk(path, "\r\n")) continue;
 		memset(&t, 0, sizeof t);
 		t.track = atoi(tr);
 		t.disc = atoi(dc);
@@ -148,6 +157,8 @@ bool ti_load(ti_index *ix, const char *file)
 		snprintf(t.composer, sizeof t.composer, "%s", co);
 		snprintf(t.album_artist, sizeof t.album_artist, "%s", aa);
 		snprintf(t.title, sizeof t.title, "%s", ti);
+		snprintf(t.artist, sizeof t.artist, "%s", ar);
+		snprintf(t.album, sizeof t.album, "%s", al);
 		/* out of memory: nothing half-built kept (the separate review) */
 		if (!(e = ti_put(ix, path, atoll(size), atoll(mt), &t))) { fclose(f); ti_free(ix); return false; }
 		e->seen = false;
@@ -176,8 +187,9 @@ bool ti_save(ti_index *ix, const char *file, bool drop_unseen)
 	for (i = 0; i < ix->n; i++) {
 		const ti_entry *e = &ix->e[i];
 
-		fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%s\t%s\t%s\t%s\t%s\n", e->path, e->size, e->mtime,
-		        e->track, e->disc, e->year, e->genre, e->composer, e->album_artist, e->title);
+		fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e->path, e->size,
+		        e->mtime, e->track, e->disc, e->year, e->genre, e->composer, e->album_artist, e->title,
+		        e->artist, e->album);
 	}
 	ok = fflush(f) == 0 && !ferror(f);
 	ok = fclose(f) == 0 && ok;

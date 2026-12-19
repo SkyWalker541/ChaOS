@@ -33,6 +33,8 @@ int main(void)
 	snprintf(t.composer, sizeof t.composer, "Some\tOne");      /* a tab in a tag */
 	snprintf(t.title, sizeof t.title, "A Song");
 	snprintf(t.year, sizeof t.year, "1999");
+	snprintf(t.artist, sizeof t.artist, "Westlife");
+	snprintf(t.album, sizeof t.album, "Coast to Coast");
 	/* out of order on purpose */
 	ti_put(&ix, "Music/B/x/02.mp3", 100, 5, &t);
 	ti_put(&ix, "Music/A/y/01.mp3", 200, 6, &t);
@@ -46,6 +48,10 @@ int main(void)
 	CHECK(e && e->track == 3 && e->disc == 1 && !strcmp(e->genre, "Jazz") && !strcmp(e->title, "A Song") &&
 	      !strcmp(e->year, "1999"), "the fields as they were");
 	CHECK(e && !strcmp(e->composer, "Some One"), "a tab in a tag kept as a space");
+	/* ChaOS: a Single's own artist and album, kept (2026-12-19: every
+	 * Single read as artist and album "Singles") */
+	CHECK(e && !strcmp(e->artist, "Westlife") && !strcmp(e->album, "Coast to Coast"),
+	      "its artist and album kept");
 	e = ti_find(&back, "Music/C/z/03.mp3");
 	CHECK(e && e->track == 0 && !e->genre[0], "a song with no tags");
 	CHECK(!ti_stale(&back, "Music/A/y/01.mp3", 200, 6), "the same size and time: not read again");
@@ -62,12 +68,15 @@ int main(void)
 
 	/* a damaged file: lines that don't parse, one far too long */
 	f = fopen(file, "w");
-	fprintf(f, "garbage\nMusic/ok.mp3\t1\t2\t4\t0\t\t\t\t\tTitle\n\t\t\n");
+	fprintf(f, "garbage\nMusic/ok.mp3\t1\t2\t4\t0\t\t\t\t\tTitle\t\t\n\t\t\n");
 	for (i = 0; i < 5000; i++) fputc('x', f);
-	fprintf(f, "\nMusic/after.mp3\t1\t2\t5\t0\t\t\t\t\tAfter\n");
+	fprintf(f, "\nMusic/after.mp3\t1\t2\t5\t0\t\t\t\t\tAfter\tAn Artist\tAn Album\n");
+	/* a line as image 5 wrote it, without the artist and album: read again */
+	fprintf(f, "Music/old.mp3\t1\t2\t5\t0\t\t\t\t\tOld\n");
 	fclose(f);
 	CHECK(ti_load(&back, file) && back.n == 2 && ti_find(&back, "Music/ok.mp3") &&
 	      ti_find(&back, "Music/after.mp3"), "the lines that parse, and none of the rest (%d)", back.n);
+	CHECK(!ti_find(&back, "Music/old.mp3"), "a line from before the artist was kept: read again");
 	ti_free(&back);
 
 	/* a folder that can't take the new file: the old one left as it was */
