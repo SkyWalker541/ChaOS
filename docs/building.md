@@ -33,6 +33,7 @@ exists because something once broke in a way nothing noticed:
 | `check-menus` | what each menu CONTAINS in a given state, with no renderer and no device |
 | `check-menu-hints` | every hint written in the source fits the widest panel, measured in the menu font and Pixel Burst's (`tools/menu-hints.py`, the launcher's `--fit-hints`) |
 | `check-audioout` | where sound goes given a cable, a headset and a setting - all eight combinations |
+| `check-shoulder` | L1 and R1 in Muse and Lore: a tap skips on release, a hold seeks and never skips (a held shoulder used to skip about eleven tracks a second) |
 | `check-idle` | the Auto Off clock, including the charger case and the counter wrapping |
 | `check-battlog` | the battery audit's boot line waits for the gauge's first percent, written once, with a give-up after 30 s |
 | `check-power` | plugged in, charging and running on the battery told apart from the kernel's own files; the low and empty points still watched with the cable in and not charging |

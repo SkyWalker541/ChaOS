@@ -51,6 +51,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "audioout.h"
 #include "menu.h"
 #include "musec.h"
+#include "shoulder.h"
 #include "museart.h"
 #include "muselib.h"
 #include "epub.h"
@@ -14715,6 +14716,32 @@ static double seek_step(const in_state *in, in_button b)
 	return held < 3000 ? 60 : 300;
 }
 
+/* ChaOS: L1 and R1 on Muse's and Lore's screens, a tap to skip and a hold to
+ * seek: src/shoulder.h */
+static shoulder_state g_sh[2];
+
+static shoulder_act shoulder(in_state *in, in_button b)
+{
+	return shoulder_step(&g_sh[b == IN_R1], in->pressed[b], in->down[b],
+	                     in->down_since[b], SDL_GetTicks());
+}
+
+/* The shoulders on Now Playing and an album's tracks: previous and next on a
+ * tap, a seek while held */
+static void shoulders_transport(in_state *in)
+{
+	switch (shoulder(in, IN_L1)) {
+	case SHO_TAP:  musec_prev(); break;
+	case SHO_SEEK: musec_seek_by(-seek_step(in, IN_L1)); break;
+	default: break;
+	}
+	switch (shoulder(in, IN_R1)) {
+	case SHO_TAP:  musec_next(); break;
+	case SHO_SEEK: musec_seek_by(+seek_step(in, IN_R1)); break;
+	default: break;
+	}
+}
+
 static void mmss(char *out, size_t n, double sec)
 {
 	int t = sec > 0 ? (int)(sec + 0.5) : 0;
@@ -15447,10 +15474,14 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 		ui_round_rect(r, &(SDL_Rect){ RD_X, bar, fill, UI_BAR_H }, UI_BAR_H / 2,
 		              paused ? ui_fade(acc, 0.45f) : acc);
 	mmss(t0, sizeof t0, mn->at);
-	t1[0] = '-';
-	mmss(t1 + 1, sizeof t1 - 1, mn->len - mn->at);
 	ui_text(r, fs, t0, RD_X, bar + 16, -1, UI_TEXT_SOFT);
-	ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, UI_TEXT_SOFT);
+	/* ChaOS: what is left only when the length is known, as on Now
+	 * Playing: it read "-0:00" before the daemon had said */
+	if (mn->len > 0) {
+		t1[0] = '-';
+		mmss(t1 + 1, sizeof t1 - 1, mn->len > mn->at ? mn->len - mn->at : 0);
+		ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, UI_TEXT_SOFT);
+	}
 	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0, acc);
 	ui_text(r, fs, paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
 	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back",
@@ -15548,14 +15579,25 @@ static muse_exit lore_read_screen(app *a)
 		}
 		/* By sentence, in a part that has its words; by file, as on Now
 		 * Playing, in one that has none */
-		b = in_repeat(&a->in, IN_R1) ? +1 : in_repeat(&a->in, IN_L1) ? -1 : 0;
-		if (b) {
-			int dir = b;
+		/* ChaOS: a tap moves by sentence, a hold seeks (shoulder) */
+		for (b = 0; b < 2; b++) {
+			in_button k = b ? IN_R1 : IN_L1;
+			int dir = b ? +1 : -1;
 
-			if (c >= 0 && g_rd.chapter == c) rd_step(audio, at, dir);
-			else if (dir > 0)                musec_next();
-			else                             musec_prev();
-			base_at = said_at = -1;              /* where it lands is a new place */
+			switch (shoulder(&a->in, k)) {
+			case SHO_TAP:
+				if (c >= 0 && g_rd.chapter == c) rd_step(audio, at, dir);
+				else if (dir > 0)                musec_next();
+				else                             musec_prev();
+				base_at = said_at = -1;      /* where it lands is a new place */
+				break;
+			case SHO_SEEK:
+				musec_seek_by(dir * seek_step(&a->in, k));
+				base_at = said_at = -1;
+				break;
+			default:
+				break;
+			}
 		}
 		if (c >= 0 && g_rd.chapter == c) cur = rd_piece_at(audio, at, cur, &page);
 		else                             cur = -1;
@@ -15656,8 +15698,7 @@ static muse_exit muse_now_screen(app *a)
 			if (musec_is_book()) book_cycle_speed();
 			else                 muse_cycle_mode();
 		}
-		if (in_repeat(&a->in, IN_L1))       musec_prev();
-		if (in_repeat(&a->in, IN_R1))       musec_next();
+		shoulders_transport(&a->in);
 		if (in_repeat(&a->in, IN_LEFT))     musec_seek_by(-seek_step(&a->in, IN_LEFT));
 		if (in_repeat(&a->in, IN_RIGHT))    musec_seek_by(+seek_step(&a->in, IN_RIGHT));
 		if (muse_keys(a)) {
@@ -15787,6 +15828,10 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 {
 	int sel = 0, done = 0, art, i;
 	muse_exit how = MUSE_BACK;
+	/* ChaOS: drawn when what it shows changes, as Now Playing is, not every
+	 * pass: what was last drawn, and when it next has to be anyway */
+	struct { int sel, playing; mu_state st; } now_shown, drawn = { -1, -2, MU_OFF };
+	Uint32 due = 0;
 	menu_row *rows;
 	char (*vals)[24];
 	char (*shown)[128];          /* a book's files, without its title in front */
@@ -15858,11 +15903,11 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 		}
 		if (in_repeat(&a->in, IN_LEFT))     musec_seek_by(-seek_step(&a->in, IN_LEFT));
 		if (in_repeat(&a->in, IN_RIGHT))    musec_seek_by(+seek_step(&a->in, IN_RIGHT));
-		if (in_repeat(&a->in, IN_L1))       musec_prev();
-		if (in_repeat(&a->in, IN_R1))       musec_next();
+		shoulders_transport(&a->in);
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+			drawn.sel = -1;                  /* the screen is back: draw it */
 			continue;
 		}
 
@@ -15893,6 +15938,7 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 		if (a->in.pressed[IN_MENU]) {
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
+			drawn.sel = -1;                      /* the menu drew over it */
 			continue;
 		}
 
@@ -15902,15 +15948,52 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 			how = muse_now_screen(a);
 			if (how != MUSE_BACK) break;
 			if (muse_playing_album(&i) == album) sel = i;
+			drawn.sel = -1;
 			continue;
 		}
 
-		muse_backdrop(a);
-		menu_draw(a, heading, rows, n, sel, menu_std_width(a),
-		          al->book ? LORE_ACCENT : MUSE_ACCENT);   /* a book's files in Lore's */
-		plat_draw_osd(a->r);
-		plat_present();
-		SDL_Delay(8);
+		/* ChaOS: drawn and presented every pass until 2.9.2-test, whatever
+		 * changed: a full frame each refresh for as long as an album's
+		 * tracks were open, music playing or not (the iPod audit,
+		 * 2026-12-18). Now when the selection or the marked track moves,
+		 * on input, when a cover lands or the shelf behind or a sliding
+		 * name asks for a frame, and once a second whatever happens, as Now
+		 * Playing does. Input still polled every pass. */
+		{
+			Uint32 now = plat_now_ms();
+			bool touched = false;
+			int b;
+
+			for (b = 0; b < IN_COUNT && !touched; b++)
+				touched = a->in.pressed[b] || a->in.down[b];
+			memset(&now_shown, 0, sizeof now_shown);
+			now_shown.sel = sel;
+			now_shown.playing = -1;
+			for (i = 0; playing[0] && i < al->n; i++)
+				if (!strcmp(playing, g_muse.tracks[al->first + i].path)) now_shown.playing = i;
+			now_shown.st = mn->state;
+			if (touched || memcmp(&now_shown, &drawn, sizeof now_shown) || texload_ready() ||
+			    (int)(now - due) >= 0 || now >= g_redraw_at) {
+				unsigned wait;
+				Uint32 osd;
+
+				g_redraw_at = REDRAW_NEVER;
+				ui_marquee_wait();               /* from before this frame */
+				muse_backdrop(a);
+				menu_draw(a, heading, rows, n, sel, menu_std_width(a),
+				          al->book ? LORE_ACCENT : MUSE_ACCENT);   /* a book's files in Lore's */
+				wait = ui_marquee_wait();
+				plat_draw_osd(a->r);
+				osd = plat_osd_until();
+				plat_present();
+				drawn = now_shown;
+				due = now + (wait < 1000 ? wait : 1000);
+				if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
+				SDL_Delay(8);
+			} else {
+				SDL_Delay(16);
+			}
+		}
 	}
 
 	free(rows);
@@ -16143,6 +16226,8 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 	sysview *v;
 	int muse, playing;
 	bool done = false, books, here;
+	/* ChaOS: when the shelf was last drawn, for the redraw clock below */
+	Uint32 last_render = 0;
 
 	/* The card of the kind asked for: books for Lore, music for Muse. */
 	playing = muse_playing_album(NULL);
@@ -16176,11 +16261,12 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 		}
 	}
 
+	redraw_now();
 	while (!done && !want_quit && a->running) {
 		int n = v->list.count, dir = 0;
 
 		muse_screen_poll();
-		cover_answers();
+		if (cover_answers()) redraw_now();
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
@@ -16201,6 +16287,7 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) break;
+			redraw_now();                    /* the screen is back: draw it */
 			continue;
 		}
 
@@ -16216,6 +16303,7 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 				if (!nv) break;
 				v = nv;
 			}
+			redraw_now();                    /* what it opened drew over it */
 		} else if (a->in.pressed[IN_MENU]) {
 			/* Muse's own menu. Sort By reorders this shelf and Rescan
 			 * Folder rebuilds it, so it is found again either way. */
@@ -16224,13 +16312,39 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 			if (muse_menu(a) == MUSE_CLOSE) break;
 			if (!(nv = muse_shelf_refind(a, books))) break;
 			v = nv;
+			redraw_now();
 		}
 
-		tick_tint(a);
-		draw_shelf(a);
-		plat_draw_osd(a->r);
-		plat_present();
-		SDL_Delay(8);
+		/* ChaOS: the main shelf's redraw clock (g_redraw_at) here too.
+		 * Drawn and presented every pass until 2.9.2-test, a full frame
+		 * each refresh for as long as Muse's or Lore's shelf was open (the
+		 * iPod audit, 2026-12-18). Now on input, when a move, a slide or the
+		 * tint asks for a frame (draw_shelf and render's rules, kept the
+		 * same), when a cover lands, and once a second whatever happens.
+		 * Input is still polled every pass. */
+		{
+			Uint32 now = plat_now_ms();
+			bool touched = false;
+			int b;
+
+			for (b = 0; b < IN_COUNT && !touched; b++)
+				touched = a->in.pressed[b] || a->in.down[b];
+			if (touched || texload_ready() || now >= g_redraw_at ||
+			    now - last_render >= 1000) {
+				g_redraw_at = REDRAW_NEVER;
+				tick_tint(a);
+				draw_shelf(a);
+				plat_draw_osd(a->r);
+				if (a->sys.count > 0 && a->tint != a->sys.systems[a->sys_cursor].accent)
+					redraw_now();
+				redraw_at(plat_osd_until());
+				plat_present();
+				last_render = plat_now_ms();
+				SDL_Delay(8);
+			} else {
+				SDL_Delay(16);
+			}
+		}
 	}
 
 	evict_far(v, TEX_KEEP_FAR);

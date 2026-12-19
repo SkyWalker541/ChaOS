@@ -542,7 +542,7 @@ other: its name, author and cover come from the EPUB, it plays where it sits
 without being unpacked, and it keeps its place. On its Now Playing, **X** opens
 the text of the chapter being read, with the words being spoken bright and the
 rest dim, turning the page as the reading goes on, at any speed. There, L1 and
-R1 move by sentence, and past a chapter's first or last one into the chapter or
+R1 move by sentence (held, they seek), and past a chapter's first or last one into the chapter or
 file before or after; Left and Right seek; A pauses; B, or X again, goes back
 to Now Playing. A part of the book with no text, such as a spoken introduction,
 says "No text for this part". An EPUB with no narration is left off the shelf,
@@ -591,7 +591,7 @@ opens the shelf instead.
 | | |
 |---|---|
 | **A** | pause, or play |
-| **L1/R1** | previous / next track, or chapter in a book that has them. More than three seconds in, L1 starts the track or chapter over |
+| **L1/R1** | previous / next track, or chapter in a book that has them, when you let go. More than three seconds in, L1 starts the track or chapter over. Held, they seek back or ahead instead, as Left/Right do, and never skip |
 | **Left/Right** | back or ahead ten seconds; held, a minute a step after a second and five minutes after three |
 | **Y** | the play mode for music; the speed for a book, 1x to 2x and 0.75x, kept for each book |
 | **B** | the album's tracks |

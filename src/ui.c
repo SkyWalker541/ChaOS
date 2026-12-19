@@ -555,6 +555,18 @@ static void fit_spy(TTF_Font *f, const char *s, int room)
 	if (on) fprintf(stderr, "FIT %d>%d %s\n", ui_text_width(f, s), room, s);
 }
 
+/* ChaOS: the soonest any line slid since ui_marquee_wait was last asked
+ * will move, for a screen that draws only when something changes */
+static unsigned g_mq_wait = (unsigned)-1;
+
+unsigned ui_marquee_wait(void)
+{
+	unsigned w = g_mq_wait;
+
+	g_mq_wait = (unsigned)-1;
+	return w;
+}
+
 void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
                      int x, int y, int w, unsigned phase, SDL_Color col)
 {
@@ -569,6 +581,11 @@ void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
 
 	over = tw - w;
 	off  = ui_pingpong(over, phase);
+	{
+		unsigned mw = ui_pingpong_wait(over, phase);
+
+		if (mw < g_mq_wait) g_mq_wait = mw;
+	}
 
 	/* Nested clips: the caller may already have one, and dropping it would
 	 * let this draw outside whatever panel it sits in. */

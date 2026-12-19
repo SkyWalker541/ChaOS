@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -295,6 +295,16 @@ build-native/xfer-check: tools/xfer-check.c src/xfer.c src/xfer.h FORCE
 # Auto Off's clock. It has broken five times, once in this arithmetic and four
 # times in wiring; this covers the arithmetic, and `grep -n idle_due src/main.c`
 # covers the wiring by listing every screen that honors it.
+# ChaOS: L1 and R1 in Muse and Lore, a tap to skip and a hold to seek: a
+# held shoulder used to skip eleven tracks a second (src/shoulder.h)
+check-shoulder: build-native/shoulder-check
+	@./build-native/shoulder-check
+
+build-native/shoulder-check: tools/shoulder-check.c src/shoulder.c src/shoulder.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/shoulder-check.c src/shoulder.c
+
 check-idle: build-native/idle-check
 	@./build-native/idle-check
 

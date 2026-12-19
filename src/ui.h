@@ -173,6 +173,11 @@ void ui_fit_text(TTF_Font *f, const char *src, char *dst, size_t dstn,
  * Costs nothing this launcher was not already paying. Every screen redraws
  * every frame, and ui_text caches the rendered texture per (font, string,
  * color) - so sliding it is a moving destination rect, not a re-render. */
+/* ChaOS: how long until the soonest line drawn by ui_text_marquee since the
+ * last ask would move, in ms: 0 while one slides, (unsigned)-1 for none.
+ * Asking starts the count again. For a screen drawn only on a change
+ * (Muse's tracks). */
+unsigned ui_marquee_wait(void);
 void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
                      int x, int y, int w, unsigned phase, SDL_Color col);
 
