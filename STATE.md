@@ -449,15 +449,27 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
 3. **The iPod work** on Muse and Lore, on `wip/ipod-2.9.2` (from
    `wip/battery-2.9.2`; the battery fixes untouched), beside the battery
    work: both go into the same next drafts (2.9.2-test on). His brief is in
-   ChaOS-Private's `iPod/`. **Phase 1 done (2026-12-18): the audit and a
-   phased plan**, `iPod/ChaOS Muse and Lore iPod audit and plan.md` there;
-   no code. Three bugs found, in Known bugs ("Muse: found in the iPod
-   audit"). Both leads read and their licences checked: nothing taken
-   (Y2Linux mostly GPL-2.0-only; ipod-things GPL-3.0-only, Apple's firmware
-   and look). **Next: his decisions** (the plan's section 3: the
-   slider, Shelf or Classic, hold L1/R1, X on Now Playing, a tag index,
-   queues across albums with a cover per track, whole-library shuffle,
-   extras), then phase 0, the bugs, if he says.
+   ChaOS-Private's `iPod/`, with the audit and phased plan beside it
+   (phase 1, done 2026-12-18). Leads read, licences checked, nothing taken.
+   **His decisions (2026-12-18):** the slider a setting in Muse, "Mute /
+   Lock L1 and R1", Mute by default (Brick; the Pro once its switch is
+   confirmed); Muse Style a switch, **Classic first** (new and updated
+   cards open on the two-pane list, the shelf one switch away); L1/R1 a
+   tap to skip and a hold to seek; tags by an index file. Taken as
+   recommended until he says otherwise: X on music's Now Playing for the
+   iPod's extra controls, queues across albums with each track's own cover
+   (the Discord case), Shuffle Songs in phase 4, extras a sleep timer and
+   the clock first. **Phase 0 done (2fa22a7):** the three Muse bugs
+   (Known bugs). **With it, the codec's DAC compressor off** (334866e, his
+   word 17:15; Known bugs). Both in **test image 2**
+   (ChaOS-v2.9.2-test-image2, on top of image 1). The separate review:
+   one blocking (the tracks' highlight and scroll stopped partway after a
+   tap: menu_draw_ex now asks for frames while they move) and two
+   should-fix (a cover landing on the tracks screen; chaos-image.sh refuses
+   a TortOS whose brick.dtb isn't 2.3.0's), all fixed; none left. When
+   check-pro-detect reaches main, brick.dtb and p6 go with it. Next: his listening
+   tests (Known bugs, the compressor), then phase 2 (the slider setting
+   and its lock mark).
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
@@ -489,7 +501,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 **Known bugs:**
 - **The codec's DAC compressor evens out the sound, on every device's
-  speaker and wired headphones** (a player on Discord, 2026-12-18,
+  speaker and wired headphones: off in test image 2** (334866e: both trees
+  dacdrc_cfg 0, ChaOS's brick.dtb shipped, PLASTRON_REV p6; not yet heard) (a player on Discord, 2026-12-18,
   checked against the source, not yet heard here). Super Mario Bros.' coins
   come out at different loudness; a quiet-to-loud passage in Muse is
   squashed. The player found the same on NextUI, and a USB-C DAC has none of
@@ -526,7 +539,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   on and off, and the Pro's silence between sounds (the squelch still gone).
   Which release: the maintainer's.
 - **Muse: found in the iPod audit (2026-12-18, read from the source, not
-  seen on a Brick; which release is the maintainer's to say):**
+  seen on a Brick): all three fixed in test image 2** (2fa22a7; on a
+  host build under Xvfb, 5 s idle: Muse's shelf 295 CPU ticks to 7, the
+  tracks list 487 to 14; check-shoulder; not on a Brick):
   1. **Muse's shelf and an album's tracks list draw every pass.** Their
      loops (main.c muse_shelf_screen and muse_tracks) draw, present and
      sleep 8 ms each pass, whatever changed: a full frame about sixty times

@@ -116,6 +116,12 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	BOOT_AT=$(($1 * 512))
 	[ "$BOOT_AT" -gt 0 ] || { echo "no boot partition in $IN" >&2; exit 1; }
 	mdir -i "$W/card.img@@$BOOT_AT" ::/brick.dtb > /dev/null || { echo "no brick.dtb on the boot partition" >&2; exit 1; }
+	# ChaOS's brick.dtb is TortOS 2.3.0's with one change (p6): a TortOS
+	# whose tree is another would have it replaced by a 2.3.0 one without a
+	# word (the separate review, 2026-12-18), so this one is checked first
+	mcopy -o -i "$W/card.img@@$BOOT_AT" ::/brick.dtb "$W/tortos-brick.dtb"
+	[ "$(sha256sum < "$W/tortos-brick.dtb" | cut -d' ' -f1)" = 4b9a1f30c4643d2649c7a7faf46709703590fd4cce60385a4a87683869ac25fc ] ||
+		{ echo "TortOS's brick.dtb isn't 2.3.0's: build ChaOS's from its tree (dist/brick/plastron/source)" >&2; exit 1; }
 	# ImageProSafe.lz4: the Pro's kernel before, which boot.scr boots after two
 	# starts that never reached the shelf (the fallback kernel)
 	# brick.dtb: the Brick's tree, TortOS's but for the codec's DAC

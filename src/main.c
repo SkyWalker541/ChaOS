@@ -6549,6 +6549,14 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			mm->pl_y  += (mm->pl_my - mm->pl_y) * k;
 			mm->pl_h  += (mm->pl_mh - mm->pl_h) * k;
 		}
+		/* ChaOS: a frame more while the plate or the window's give is still
+		 * moving, for a screen drawn only on a change (Muse's tracks): it
+		 * stopped partway after a quick tap, until the next second (the
+		 * separate review, 2026-12-18). A loop that draws every pass is
+		 * unchanged by it. */
+		if (fabsf(mm->pl_y - (float)ty_sel) >= 0.5f || fabsf(mm->pl_h - tgt_h) >= 0.5f ||
+		    fabsf(mm->wcur) >= 0.5f || fabsf(mm->wmid) >= 0.5f)
+			redraw_at(plat_now_ms() + 16);
 
 		/* A soft white plate, not the system's color. The accent already
 		 * frames the panel; using it again for the cursor made the two
@@ -15867,7 +15875,7 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 		const char *playing;
 
 		muse_screen_poll();
-		cover_answers();
+		if (cover_answers()) redraw_now();       /* a cover for the shelf behind */
 		mn = musec_now();
 		loaded = mn->state == MU_PLAYING || mn->state == MU_PAUSED;
 		playing = musec_path();
