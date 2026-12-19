@@ -102,13 +102,14 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 	return n;
 }
 
-int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out)
+int sys_menu_muse_rows(bool books, bool no_wifi, bool slider, sm_muse_row *out)
 {
 	int n = 0;
 
 	out[n++] = SMM_COUNT;
 	out[n++] = SMM_SORT;
 	out[n++] = SMM_LOCK;
+	if (slider) out[n++] = SMM_SLIDER;
 	if (!books && !no_wifi) out[n++] = SMM_ART;
 	out[n++] = SMM_RESCAN;
 	return n;
@@ -134,7 +135,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		}
 		if (u->muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int k, n = sys_menu_muse_rows(u->muse_books, u->no_wifi, ids);
+			int k, n = sys_menu_muse_rows(u->muse_books, u->no_wifi, u->slider, ids);
 
 			for (k = 0; k < n; k++)
 				switch (ids[k]) {
@@ -152,6 +153,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					                     u->muse_playing ? NULL : "while playing",
 					                     u->muse_playing,
 					                     .hint = "Screen off while it plays, the buttons locked" };
+					break;
+				case SMM_SLIDER:
+					out[k] = (menu_row){ "Slider", u->slider_mode ? u->slider_mode : "Mute",
+					                     true, .cycles = true,
+					                     .hint = "The mute switch: mute, or lock L1 and R1 here" };
 					break;
 				case SMM_ART:
 					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(net), net,

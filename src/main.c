@@ -258,6 +258,8 @@ static bool is_muse(const system_cfg *s);
 static void muse_order_view(sysview *v);
 /* The pocket lock's gate and MENU's way in, defined with the lock itself. */
 static bool lock_allowed(void);
+static bool g_slider_lock;            /* ChaOS: the slider locks L1/R1 (slider_load) */
+static void slider_toggle(void);
 static void muse_ask_lock(void);
 /* Muse's menu opens it, and the menu is up here. */
 static void album_art_screen(app *a);
@@ -7198,6 +7200,8 @@ static int menu_build(app *a, screen_id screen, int sys,
 		}
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
+		u.slider = u.muse && plat_has_slider();
+		u.slider_mode = g_slider_lock ? "Lock L1/R1" : "Mute";
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -12865,7 +12869,7 @@ static int menu_shelf_width(app *a)
 		n = menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
 		if (muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), ids);
+			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), plat_has_slider(), ids);
 
 			for (k = 0; k < nn; k++)
 				if (ids[k] == SMM_SORT) srow = k;
@@ -13223,6 +13227,10 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 
 			if (id == SMM_SORT) {
 				sel = SM_SORT;
+			} else if (id == SMM_SLIDER) {
+				/* ChaOS: Mute or Lock L1/R1, either way round */
+				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) slider_toggle();
+				return MENU_STAY;
 			} else if (id == SMM_LOCK) {
 				/* Closes the menu; the screen underneath locks. */
 				if (key != IN_ACCEPT) return MENU_STAY;
@@ -14734,16 +14742,51 @@ static shoulder_act shoulder(in_state *in, in_button b)
 	                     in->down_since[b], SDL_GetTicks());
 }
 
+/* ChaOS: THE SLIDER AS A LOCK (Muse's Slider row, the maintainer's call,
+ * 2026-12-18). Set to Lock L1/R1, the mute switch mutes nothing, anywhere,
+ * and while it is down L1 and R1 neither skip nor seek on Muse's and Lore's
+ * screens, so a pocket can't move the music on. Everything else works: A, B,
+ * the d-pad, SELECT and START, volume, the F1+F2 lock. Read once a frame
+ * with the input, as the switch always was; nothing more polls it. */
+#define SLIDER_KEY "muse.slider"
+
+static void slider_load(void)
+{
+	char v[16];
+
+	db_get_str(db_dev(), SLIDER_KEY, v, sizeof v, "mute");
+	g_slider_lock = plat_has_slider() && !strcmp(v, "lock");
+	plat_slider_lock(g_slider_lock);
+}
+
+static void slider_toggle(void)
+{
+	g_slider_lock = !g_slider_lock;
+	db_set_str(db_dev(), SLIDER_KEY, g_slider_lock ? "lock" : "mute");
+	plat_slider_lock(g_slider_lock);
+	fprintf(stderr, "muse: the slider %s\n", g_slider_lock ? "locks L1 and R1" : "mutes");
+}
+
+/* L1 and R1 locked now: set to lock, and the switch down */
+static bool shoulders_locked(void)
+{
+	return g_slider_lock && plat_slider_down();
+}
+
 /* The shoulders on Now Playing and an album's tracks: previous and next on a
- * tap, a seek while held */
+ * tap, a seek while held. Followed even while locked, so a press held across
+ * the switch is not a skip when it comes back. */
 static void shoulders_transport(in_state *in)
 {
-	switch (shoulder(in, IN_L1)) {
+	shoulder_act l = shoulder(in, IN_L1), r = shoulder(in, IN_R1);
+
+	if (shoulders_locked()) return;
+	switch (l) {
 	case SHO_TAP:  musec_prev(); break;
 	case SHO_SEEK: musec_seek_by(-seek_step(in, IN_L1)); break;
 	default: break;
 	}
-	switch (shoulder(in, IN_R1)) {
+	switch (r) {
 	case SHO_TAP:  musec_next(); break;
 	case SHO_SEEK: musec_seek_by(+seek_step(in, IN_R1)); break;
 	default: break;
@@ -14780,6 +14823,19 @@ static void chapter_label(int i, char *out, size_t n)
 	for (p = t; *p && (isdigit((unsigned char)*p) || *p == ' '); p++) { }
 	if (t[0] && *p) snprintf(out, n, "%s", t);
 	else            snprintf(out, n, "Chapter %d", i + 1);
+}
+
+/* ChaOS: a hint line with L1/R1 said to be locked, when the slider locks
+ * them: "L1/R1: track" becomes "L1/R1: locked" (Muse's Slider row) */
+static const char *hint_locked(const char *hint, char *buf, size_t n)
+{
+	const char *at = strstr(hint, "L1/R1: "), *end;
+
+	if (!at || !shoulders_locked()) return hint;
+	end = at + 7;
+	while (*end && *end != ' ') end++;
+	snprintf(buf, n, "%.*sL1/R1: locked%s", (int)(at - hint), hint, end);
+	return buf;
 }
 
 /* One line of the words, sliding when it is wider than the column. */
@@ -14942,7 +14998,7 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next)
 
 	/* A book with its text shows X, and has no room left to say that left
 	 * and right seek, which they still do: a fifth hint ran edge to edge. */
-	ui_text(r, fs, book >= 0 && g_muse.albums[book].read_along
+	ui_text(r, fs, hint_locked(book >= 0 && g_muse.albums[book].read_along
 	        ? (musec_chapters() > 1
 	           ? (state ? "A: play    X: text    L1/R1: chapter    Y: speed"
 	                    : "A: pause    X: text    L1/R1: chapter    Y: speed")
@@ -14956,6 +15012,7 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next)
 	                    : "A: pause    L1/R1: file    Left/Right: seek    Y: speed"))
 	        : (state ? "A: play    L1/R1: track    Left/Right: seek    Y: mode"
 	                 : "A: pause    L1/R1: track    Left/Right: seek    Y: mode"),
+	        line, sizeof line),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, UI_TEXT_DIM);
 	{
 		unsigned dot = draw_low_battery_chrome(r);
@@ -15491,8 +15548,8 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 		ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, UI_TEXT_SOFT);
 	}
 	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0, acc);
-	ui_text(r, fs, paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
-	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back",
+	ui_text(r, fs, hint_locked(paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
+	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back", line, sizeof line),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, UI_TEXT_DIM);
 	return draw_low_battery_chrome(r);
 }
@@ -15503,7 +15560,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
  * Rescan Folder replaced the library, as on Now Playing. */
 static muse_exit lore_read_screen(app *a)
 {
-	struct { mu_state st; int sec, len, index, chapter, cur, page; } shown, drawn;
+	struct { mu_state st; int sec, len, index, chapter, cur, page, locked; } shown, drawn;
 	/* The daemon says where it is once a second, to a tenth, and a word can
 	 * be a quarter of one: between two reports the place is carried forward
 	 * on the clock, at the book's speed. */
@@ -15592,7 +15649,10 @@ static muse_exit lore_read_screen(app *a)
 			in_button k = b ? IN_R1 : IN_L1;
 			int dir = b ? +1 : -1;
 
-			switch (shoulder(&a->in, k)) {
+			shoulder_act act = shoulder(&a->in, k);
+
+			if (shoulders_locked()) act = SHO_NONE;   /* the slider */
+			switch (act) {
 			case SHO_TAP:
 				if (c >= 0 && g_rd.chapter == c) rd_step(audio, at, dir);
 				else if (dir > 0)                musec_next();
@@ -15618,6 +15678,7 @@ static muse_exit lore_read_screen(app *a)
 		shown.chapter = page < 0 ? -1 : g_rd.chapter;
 		shown.cur = cur;
 		shown.page = page;
+		shown.locked = shoulders_locked();
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
 
@@ -15650,7 +15711,7 @@ static muse_exit muse_now_screen(app *a)
 {
 	struct {
 		mu_state st;
-		int at, len, index, count, mode, chapter, speed;
+		int at, len, index, count, mode, chapter, speed, locked;
 		char title[128], artist[128], album[128];
 		SDL_Texture *tex;
 	} shown, drawn;
@@ -15764,6 +15825,7 @@ static muse_exit muse_now_screen(app *a)
 		shown.mode = musec_is_book() ? -1 : (int)musec_mode();
 		shown.chapter = musec_chapter_now();
 		shown.speed = (int)(musec_speed() * 100 + 0.5);
+		shown.locked = shoulders_locked();      /* the hint says so */
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
 		now = plat_now_ms();
@@ -30591,6 +30653,9 @@ int main(int argc, char *argv[])
 				if (!strcmp(m, MUSE_MODES[k].key)) musec_set_mode((muq_mode)k);
 		}
 	}
+	/* ChaOS: what the slider does, Muse's Slider row: everywhere, music or
+	 * not, since a slider set to lock mutes nothing */
+	slider_load();
 	t_mark("muse+accounts");
 
 	/* Scan every system now, not when one is opened: it is three directory

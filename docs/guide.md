@@ -598,6 +598,13 @@ opens the shelf instead.
 | **MENU** | Muse's menu, or Lore's |
 | **SELECT/START** | its own button closes it - SELECT in Muse, START in Lore - and the other switches to the other |
 
+**Slider**, in MENU on Muse's or Lore's shelf (a Brick, not yet the Pro or
+the Pixel 2), is what the mute switch does: **Mute**, as it always has, or
+**Lock L1/R1**. Set to lock, the switch mutes nothing anywhere, and while it
+is down L1 and R1 neither skip nor seek in Muse and Lore, so a pocket can't
+move the music on; Now Playing says "L1/R1: locked". Everything else works as
+before.
+
 **Y changes the play mode on Now Playing**, and only there: in order, then
 repeat all, then repeat one, then shuffle, and round again. Its mark sits
 beside the track count on that screen, which is the one place a mode is shown -

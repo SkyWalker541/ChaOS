@@ -1552,9 +1552,32 @@ bool plat_update_handoff(void)
  * told to it, not by both of them reading the same pin. Deciding what a
  * physical control MEANS is the launcher's job; being quiet when asked is the
  * emulator's. */
+/* ChaOS: the slider set to lock L1 and R1 (plat_slider_lock): it mutes
+ * nothing then, here or in a game */
+static bool slider_locks;
+
+bool plat_has_slider(void)
+{
+	/* the Brick's; the Pro's switch isn't confirmed yet (the maintainer,
+	 * 2026-12-18) */
+	if (plat_is_brick_pro()) return false;
+	if (mute_fd < 0) mute_fd = open(MUTE_GPIO, O_RDONLY | O_CLOEXEC);
+	return mute_fd >= 0;
+}
+
+void plat_slider_lock(bool on)
+{
+	if (on == slider_locks) return;
+	slider_locks = on;
+	/* the next poll sees a change and applies it, muting or unmuting */
+	muted = -1;
+}
+
+bool plat_slider_down(void) { return mute_switch_down(); }
+
 bool plat_mute_poll(bool own_volume)
 {
-	int now = mute_switch_down() ? 1 : 0;
+	int now = !slider_locks && mute_switch_down() ? 1 : 0;
 
 	if (now == muted) return false;
 	muted = now;
@@ -1715,6 +1738,9 @@ void plat_audio_jack_poll(void) { }
 /* And no switch to flip. */
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
+bool plat_has_slider(void) { return false; }
+void plat_slider_lock(bool on) { (void)on; }
+bool plat_slider_down(void) { return false; }
 bool plat_headphones_present(void) { return false; }
 bool plat_usb_audio_present(void) { return false; }
 bool plat_cable_link(char *addr, size_t n)

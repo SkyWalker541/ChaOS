@@ -950,6 +950,9 @@ void plat_cable_slow_charge(bool on) { (void)on; }
 /* No mute switch on this device. */
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
+bool plat_has_slider(void) { return false; }
+void plat_slider_lock(bool on) { (void)on; }
+bool plat_slider_down(void) { return false; }
 
 void device_levels_forget(void) { jack_was = -1; }
 

@@ -403,6 +403,12 @@ void plat_audio_jack_poll(void);
  * so only the speaker switch may be touched and never the gain. */
 bool plat_mute_poll(bool own_volume);
 bool plat_muted(void);
+/* ChaOS: the slider as a lock instead (Muse's Slider row): whether the device
+ * has the switch, set it to lock (true) or mute (false), and whether it is
+ * down now, read from the pin whatever it is set to. Locked, it mutes nothing. */
+bool plat_has_slider(void);
+void plat_slider_lock(bool on);
+bool plat_slider_down(void);
 
 /* Is a cable in the headphone jack? SW_HEADPHONE_INSERT on the codec's input
  * node, the same switch the volume ladder above already follows.
