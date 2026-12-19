@@ -4469,6 +4469,11 @@ static bool idle_due(app *a)
 		if (b < IN_COUNT || musec_playing()) {
 			g_sleep_off = 0;
 			fprintf(stderr, "muse: sleep timer's power off called off\n");
+		} else if ((int)(plat_now_ms() - g_sleep_off) > 5000) {
+			/* long past: a game or a port ran meanwhile, and nothing
+			 * asked; someone was there, so it stays on */
+			g_sleep_off = 0;
+			fprintf(stderr, "muse: sleep timer's power off called off (a game or port meanwhile)\n");
 		} else if ((int)(plat_now_ms() - g_sleep_off) >= 0) {
 			g_sleep_off = 0;
 			fprintf(stderr, "muse: sleep timer: powering off\n");
