@@ -110,6 +110,7 @@ int sys_menu_muse_rows(bool books, bool no_wifi, bool slider, sm_muse_row *out)
 	out[n++] = SMM_SORT;
 	out[n++] = SMM_LOCK;
 	if (slider) out[n++] = SMM_SLIDER;
+	if (!books) out[n++] = SMM_STYLE;
 	if (!books && !no_wifi) out[n++] = SMM_ART;
 	out[n++] = SMM_RESCAN;
 	return n;
@@ -157,7 +158,12 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 				case SMM_SLIDER:
 					out[k] = (menu_row){ "Slider", u->slider_mode ? u->slider_mode : "Mute",
 					                     true, .cycles = true,
-					                     .hint = "The mute switch: mute, or lock L1 and R1 here" };
+					                     .hint = "The mute switch: mute, or lock L1/R1 (no mute)" };
+					break;
+				case SMM_STYLE:
+					out[k] = (menu_row){ "Style", u->muse_style ? u->muse_style : "Classic",
+					                     true, .cycles = true,
+					                     .hint = "Muse as menus with the cover beside, or a shelf" };
 					break;
 				case SMM_ART:
 					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(net), net,

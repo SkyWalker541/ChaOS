@@ -487,6 +487,19 @@ on an album opens its tracks. MENU, anywhere in either, has the count, Sort By,
 Lock Screen, Album Art (in Muse, below), and Rescan Folder for music or books
 copied on while the Brick was running.
 
+**Muse Classic** is how Muse opens unless its MENU's **Style** says Shelf:
+menus, as a music player's were, with the cover of whatever is highlighted
+beside them, and along the top the time, what is playing, and the battery.
+**Now Playing** (while something is loaded), **Cover Flow** (the shelf of
+covers below), **Artists** and their albums, **Albums** in the shelf's order,
+**Songs**, every song on the card, and **Shuffle Songs**. A opens a list or
+plays; B goes back a list, and out of Muse from the top. A song chosen in
+Songs plays on through the whole card, album after album, each with its own
+cover, and Shuffle Songs shuffles all of it; choosing a song turns shuffle
+off. A song in Singles shows its own picture on Now Playing when its file
+carries one. **Style** set to Shelf opens Muse on its covers instead, as
+before; Lore opens on its covers either way.
+
 **Sort By** puts the shelf in order by artist, the way the folders are, or by
 album title, two of the same title going in their artists' order. The jump
 goes by the initial of whichever it is: an artist's, or an album's.

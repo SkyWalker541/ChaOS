@@ -249,6 +249,9 @@ static muse_exit muse_tracks(app *a, int album, bool now);
 /* Muse's shelf borrows the games shelf's cards and its letter jump, both of
  * which live down with the shelf code. */
 static void muse_shelf_screen(app *a, bool now, bool kind);
+static void muse_classic_screen(app *a, bool now);   /* ChaOS: Muse Classic */
+static bool g_muse_classic = true;                     /* ChaOS: Style, Classic or Shelf */
+static void muse_style_toggle(void);
 static void muse_back_to(app *a, int screen, int sys, const char *tag);
 static int  muse_artist_of(int al);
 static int  shelf_letter_jump(sysview *v, int dir);
@@ -7202,6 +7205,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.muse_playing = u.muse && lock_allowed();
 		u.slider = u.muse && plat_has_slider();
 		u.slider_mode = g_slider_lock ? "Lock L1/R1" : "Mute";
+		u.muse_style = g_muse_classic ? "Classic" : "Shelf";
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -13231,6 +13235,11 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				/* ChaOS: Mute or Lock L1/R1, either way round */
 				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) slider_toggle();
 				return MENU_STAY;
+			} else if (id == SMM_STYLE) {
+				/* ChaOS: Classic or Shelf; Muse opens again in it when the
+				 * menu closes (muse_classic_screen, muse_shelf_screen) */
+				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) muse_style_toggle();
+				return MENU_STAY;
 			} else if (id == SMM_LOCK) {
 				/* Closes the menu; the screen underneath locks. */
 				if (key != IN_ACCEPT) return MENU_STAY;
@@ -14511,6 +14520,42 @@ static void cover_recheck(int al)
  * by album number, so an answer that lands after a rescan finds the album it
  * was about or none at all. True when anything landed, so a shelf that only
  * draws when something changes knows it has. */
+/* ChaOS: A SINGLES TRACK'S OWN COVER, on Now Playing. Singles is one album of
+ * songs that have nothing to do with one another, so its album cover is its
+ * own picture and never a song's (cover_file); played through, every song
+ * wore it (a player on Discord, 2026-12-18). Now Playing shows the song's own
+ * picture instead when it carries one: written beside the songs the first
+ * time, Music/Singles/.media/<the file's name>.jpg or .png, as an album's
+ * is, by Muse, and Singles' own when it carries none. One song at a time,
+ * the one playing. */
+enum { TRK_UNKNOWN, TRK_ASKED, TRK_FILE, TRK_NONE };
+static struct { char track[LIB_PATH]; char base[LIB_PATH * 2]; int st; unsigned asked_ms; } g_trk;
+
+static bool track_cover_file(const char *track, char *out, size_t n)
+{
+	const char *f = strrchr(track, '/'), *dot;
+
+	if (strcmp(track, g_trk.track)) {
+		snprintf(g_trk.track, sizeof g_trk.track, "%s", track);
+		g_trk.st = TRK_UNKNOWN;
+		f = f ? f + 1 : track;
+		dot = strrchr(f, '.');
+		snprintf(g_trk.base, sizeof g_trk.base, "%s/Music/" ML_SINGLES "/.media/%.*s", g_muse_root,
+		         dot ? (int)(dot - f) : (int)strlen(f), f);
+	}
+	if (g_trk.st == TRK_NONE) return false;
+	snprintf(out, n, "%s.jpg", g_trk.base);
+	if (file_nonempty(out)) { g_trk.st = TRK_FILE; return true; }
+	snprintf(out, n, "%s.png", g_trk.base);
+	if (file_nonempty(out)) { g_trk.st = TRK_FILE; return true; }
+	if (g_trk.st == TRK_ASKED && plat_now_ms() - g_trk.asked_ms < 5000) return false;
+	if (musec_cover_ask(track, g_trk.base)) {
+		g_trk.st = TRK_ASKED;
+		g_trk.asked_ms = plat_now_ms();
+	}
+	return false;
+}
+
 static bool cover_answers(void)
 {
 	char base[LIB_PATH * 2], file[LIB_PATH * 2 + 8], b[LIB_PATH * 2];
@@ -14521,6 +14566,11 @@ static bool cover_answers(void)
 	while (musec_cover_take(base, sizeof base, file, sizeof file)) {
 		landed = true;
 		fl = strlen(file);
+		/* ChaOS: the Singles song's own, asked by track_cover_file */
+		if (g_trk.st == TRK_ASKED && !strcmp(base, g_trk.base)) {
+			g_trk.st = fl > 0 ? TRK_FILE : TRK_NONE;
+			continue;
+		}
 		for (i = 0; g_cov && i < g_muse.nalbums; i++) {
 			char pic[LIB_PATH * 2 + 8];
 
@@ -14625,6 +14675,45 @@ static void np_cover(app *a, int al)
 		                              &w, &h);
 	}
 	g_np.done = g_np.tex != NULL;
+}
+
+/* ChaOS: Now Playing's cover for `track`: a Singles song's own picture when
+ * it carries one (track_cover_file), else its album's, as before. The cached
+ * texture keeps the album it was for, -2 for a song's own. */
+static void np_cover_track(app *a, const char *track)
+{
+	static char shown[LIB_PATH];
+	char path[LIB_PATH * 2 + 8];
+	int al = ml_album_of(&g_muse, track);
+
+	if (track && al >= 0 && g_muse.albums[al].singles) {
+		if (strcmp(shown, track) || g_np.album != -2) {
+			if (track_cover_file(track, path, sizeof path)) {
+				SDL_Texture *t = load_cover(a->r, path, false);
+
+				if (t) {
+					np_forget();
+					g_np.tex = t;
+					g_np.album = -2;
+					g_np.done = true;
+					snprintf(shown, sizeof shown, "%s", track);
+					return;
+				}
+				g_trk.st = TRK_NONE;          /* there, and not a picture */
+			}
+			if (g_trk.st == TRK_ASKED) {
+				/* Singles' own meanwhile, until the song's answer */
+				if (g_np.album == -2) np_forget();
+				np_cover(a, al);
+				return;
+			}
+		} else {
+			return;                           /* the song's own, on show */
+		}
+	}
+	shown[0] = '\0';
+	if (g_np.album == -2) np_forget();
+	np_cover(a, al);
 }
 
 /* Card `i` on Muse's shelf - game_get_tex's half for Muse. Its album's cover
@@ -14773,14 +14862,30 @@ static bool shoulders_locked(void)
 	return g_slider_lock && plat_slider_down();
 }
 
+/* A press that began while L1 and R1 were locked, or met the lock on its way,
+ * stays nothing until it is let go, so the switch going up under a finger is
+ * neither a skip nor a seek (the separate review) */
+static bool g_sh_held_locked[2];
+
+static shoulder_act shoulder_unlocked(in_state *in, in_button b)
+{
+	int k = b == IN_R1;
+	shoulder_act act = shoulder(in, b);
+
+	if (shoulders_locked() && (in->pressed[b] || in->down[b])) g_sh_held_locked[k] = true;
+	if (g_sh_held_locked[k]) {
+		if (!in->down[b]) g_sh_held_locked[k] = false;
+		return SHO_NONE;
+	}
+	return shoulders_locked() ? SHO_NONE : act;
+}
+
 /* The shoulders on Now Playing and an album's tracks: previous and next on a
- * tap, a seek while held. Followed even while locked, so a press held across
- * the switch is not a skip when it comes back. */
+ * tap, a seek while held; nothing while the slider locks them. */
 static void shoulders_transport(in_state *in)
 {
-	shoulder_act l = shoulder(in, IN_L1), r = shoulder(in, IN_R1);
+	shoulder_act l = shoulder_unlocked(in, IN_L1), r = shoulder_unlocked(in, IN_R1);
 
-	if (shoulders_locked()) return;
 	switch (l) {
 	case SHO_TAP:  musec_prev(); break;
 	case SHO_SEEK: musec_seek_by(-seek_step(in, IN_L1)); break;
@@ -15649,10 +15754,7 @@ static muse_exit lore_read_screen(app *a)
 			in_button k = b ? IN_R1 : IN_L1;
 			int dir = b ? +1 : -1;
 
-			shoulder_act act = shoulder(&a->in, k);
-
-			if (shoulders_locked()) act = SHO_NONE;   /* the slider */
-			switch (act) {
+			switch (shoulder_unlocked(&a->in, k)) {   /* the slider */
 			case SHO_TAP:
 				if (c >= 0 && g_rd.chapter == c) rd_step(audio, at, dir);
 				else if (dir > 0)                musec_next();
@@ -15779,7 +15881,7 @@ static muse_exit muse_now_screen(app *a)
 
 		/* The queue's track, not musec_path: that goes blank when an album
 		 * ends, and the screen should still show the album that just did. */
-		np_cover(a, ml_album_of(&g_muse, musec_track(mn->index)));
+		np_cover_track(a, musec_track(mn->index));
 		/* What the mode will actually play next. Repeat one says so with
 		 * its mark, and "Next:" naming the same song reads as a mistake. */
 		/* In a book with chapters, the next chapter, until the last. */
@@ -16175,7 +16277,12 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 
 		g_muse_switch = -1;
 		muse_restore(k);
-		muse_shelf_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED, k);
+		/* ChaOS: Muse Classic, the iPod's menus, for music when Style
+		 * says so (Lore stays on its shelf for now) */
+		if (!k && g_muse_classic)
+			muse_classic_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED);
+		else
+			muse_shelf_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED, k);
 	}
 	g_muse_switch = -1;
 	g_muse_visit = false;
@@ -16380,6 +16487,8 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 			sysview *nv;
 
 			if (muse_menu(a) == MUSE_CLOSE) break;
+			/* ChaOS: Style turned to Classic in it: Muse opens again so */
+			if (!books && g_muse_classic) { g_muse_switch = 0; break; }
 			if (!(nv = muse_shelf_refind(a, books))) break;
 			v = nv;
 			redraw_now();
@@ -16417,6 +16526,554 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 		}
 	}
 
+	evict_far(v, TEX_KEEP_FAR);
+	muse_back_to(a, prev_screen, prev_sys, prev_tag);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+/* ---- ChaOS: Muse Classic --------------------------------------------------
+ *
+ * THE iPod's MENUS, the maintainer's (2026-12-18, the iPod brief and its
+ * plan, phase 3 and 4). Muse's front door when Style (Muse's MENU) is
+ * Classic, which it is unless set to Shelf: a list on the left, the cover of
+ * what is highlighted on the right, a line along the top with where you are,
+ * the time, what plays and the battery. ChaOS's own drawing in the iPod's
+ * spirit: its own font and marks, no Apple artwork, icons, fonts or logos.
+ *
+ * Now Playing, Cover Flow (the shelf that was the front door), Artists,
+ * Albums, Songs and Shuffle Songs. Songs and Shuffle Songs play the whole
+ * library, across albums: a card of single-track albums plays on from one
+ * to the next, each with its own cover (a player on Discord, 2026-12-18),
+ * where an album's tracks stopped at the album's end. Settings are MENU, as
+ * everywhere in Muse.
+ *
+ * Built on what is there: the library (g_muse), the queue (musec), Now
+ * Playing, the covers through Muse's shelf view and its loader thread (the
+ * view's cursor follows the highlighted album, so Cover Flow opens on it and
+ * the covers kept are the ones near it). Drawn only when something changes.
+ * The buttons are Muse's: A opens or plays, B goes back a level and out at
+ * the top, Up and Down move, L1 and R1 skip and seek (src/shoulder.h), Left
+ * and Right seek, MENU is Muse's menu, SELECT closes, F1+F2 lock. */
+
+#define MUSE_STYLE_KEY "muse.style"
+
+static void muse_style_load(void)
+{
+	char v[16];
+
+	db_get_str(db_dev(), MUSE_STYLE_KEY, v, sizeof v, "classic");
+	g_muse_classic = strcmp(v, "shelf") != 0;
+}
+
+static void muse_style_toggle(void)
+{
+	g_muse_classic = !g_muse_classic;
+	db_set_str(db_dev(), MUSE_STYLE_KEY, g_muse_classic ? "classic" : "shelf");
+	fprintf(stderr, "muse: style %s\n", g_muse_classic ? "Classic" : "Shelf");
+}
+
+/* The levels, and the root's rows by what they are (never by position:
+ * Now Playing is there only while something is loaded) */
+typedef enum { CL_ROOT, CL_ARTISTS, CL_ARTIST, CL_ALBUMS, CL_SONGS, CL_TRACKS } cl_level;
+typedef enum { CR_NOW, CR_FLOW, CR_ARTISTS, CR_ALBUMS, CR_SONGS, CR_SHUFFLE, CR_COUNT } cl_root;
+
+typedef struct {
+	const char *label;
+	int  id;          /* the root's cl_root; else an artist, album or track */
+	int  album;       /* whose cover the panel shows, -1 for none */
+	bool more;        /* opens a list (the mark at its end) */
+} cl_row;
+
+typedef struct { cl_level lv; int arg, sel, first; } cl_place;
+
+#define CL_DEPTH  4
+#define CL_TOP    64                        /* the line along the top */
+#define CL_ROW_H  58
+#define CL_LIST_W 552                       /* the list's pane */
+#define CL_ROWS   ((TORTOS_SCREEN_H - CL_TOP) / CL_ROW_H)
+
+/* The colours: white and greys, a dark line for the words */
+#define CL_BG      (SDL_Color){ 0xF4, 0xF4, 0xF1, 255 }
+#define CL_BAR     (SDL_Color){ 0xE2, 0xE2, 0xDE, 255 }
+#define CL_RULE    (SDL_Color){ 0xBE, 0xBE, 0xB8, 255 }
+#define CL_INK     (SDL_Color){ 0x1C, 0x1C, 0x1E, 255 }
+#define CL_SOFT    (SDL_Color){ 0x6A, 0x6A, 0x68, 255 }
+#define CL_HI      (SDL_Color){ 0x9C, 0x9E, 0xA4, 255 }
+#define CL_HI_INK  (SDL_Color){ 0xFF, 0xFF, 0xFF, 255 }
+
+/* The first album of artist `ar`, for its cover */
+static int cl_artist_album(int ar)
+{
+	return g_muse.artists[ar].n > 0 ? g_muse.artists[ar].first : -1;
+}
+
+/* Every music track, in the library's order: artist, album, file. Books are
+ * Lore's. `out` NULL counts them. */
+static int cl_songs(const char **out)
+{
+	int al, i, n = 0;
+
+	for (al = 0; al < g_muse.nalbums; al++) {
+		const ml_album *b = &g_muse.albums[al];
+
+		if (b->book) continue;
+		for (i = 0; i < b->n; i++, n++)
+			if (out) out[n] = g_muse.tracks[b->first + i].path;
+	}
+	return n;
+}
+
+/* The rows of a level; `rows` holds as many as it can, the count is all of
+ * them. The list of like items indexes the array its build used (the row
+ * rule): a row's id is its artist, album or track, never its place. */
+static int cl_build(app *a, const sysview *v, const cl_place *p, cl_row *rows, int max)
+{
+	int n = 0, i, al;
+
+#define CL_ADD(...) do { if (n < max) rows[n] = (cl_row){ __VA_ARGS__ }; n++; } while (0)
+	(void)a;
+	switch (p->lv) {
+	case CL_ROOT: {
+		const mu_now *mn = musec_now();
+		int playing = muse_playing_album(NULL);
+
+		if (mn->state == MU_PLAYING || mn->state == MU_PAUSED)
+			CL_ADD("Now Playing", CR_NOW, playing, true);
+		CL_ADD("Cover Flow", CR_FLOW, v->album && v->list.count ? v->album[v->cursor] : -1, true);
+		CL_ADD("Artists", CR_ARTISTS, -1, true);
+		CL_ADD("Albums", CR_ALBUMS, -1, true);
+		CL_ADD("Songs", CR_SONGS, -1, true);
+		CL_ADD("Shuffle Songs", CR_SHUFFLE, -1, false);
+		break;
+	}
+	case CL_ARTISTS:
+		for (i = 0; i < g_muse.nartists; i++)
+			if (!g_muse.artists[i].book) CL_ADD(g_muse.artists[i].name, i, cl_artist_album(i), true);
+		break;
+	case CL_ARTIST:
+		for (i = 0; i < g_muse.artists[p->arg].n; i++) {
+			al = g_muse.artists[p->arg].first + i;
+			CL_ADD(g_muse.albums[al].name, al, al, true);
+		}
+		break;
+	case CL_ALBUMS:
+		/* the shelf's order, which Sort By sets */
+		for (i = 0; v->album && i < v->list.count; i++)
+			CL_ADD(g_muse.albums[v->album[i]].name, v->album[i], v->album[i], true);
+		break;
+	case CL_SONGS:
+		for (al = 0; al < g_muse.nalbums; al++) {
+			const ml_album *b = &g_muse.albums[al];
+
+			if (b->book) continue;
+			for (i = 0; i < b->n; i++)
+				CL_ADD(g_muse.tracks[b->first + i].name, b->first + i, al, false);
+		}
+		break;
+	case CL_TRACKS:
+		for (i = 0; i < g_muse.albums[p->arg].n; i++)
+			CL_ADD(g_muse.tracks[g_muse.albums[p->arg].first + i].name,
+			       g_muse.albums[p->arg].first + i, p->arg, false);
+		break;
+	}
+#undef CL_ADD
+	return n;
+}
+
+static const char *cl_heading(const cl_place *p)
+{
+	switch (p->lv) {
+	case CL_ROOT:    return "Music";
+	case CL_ARTISTS: return "Artists";
+	case CL_ARTIST:  return g_muse.artists[p->arg].name;
+	case CL_ALBUMS:  return "Albums";
+	case CL_SONGS:   return "Songs";
+	case CL_TRACKS:  return g_muse.albums[p->arg].name;
+	}
+	return "";
+}
+
+/* A play mark: a small triangle, drawn, not a font's */
+static void cl_play_mark(SDL_Renderer *r, int x, int y, int h, bool paused, SDL_Color c)
+{
+	if (paused) {
+		SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+		SDL_RenderFillRect(r, &(SDL_Rect){ x, y, h / 3, h });
+		SDL_RenderFillRect(r, &(SDL_Rect){ x + h / 2, y, h / 3, h });
+		return;
+	}
+	{
+		SDL_Vertex v[3] = {
+			{ { (float)x, (float)y }, c, { 0, 0 } },
+			{ { (float)x, (float)(y + h) }, c, { 0, 0 } },
+			{ { (float)(x + h * 0.85f), (float)y + h / 2.0f }, c, { 0, 0 } },
+		};
+
+		SDL_RenderGeometry(r, NULL, v, 3, NULL, 0);
+	}
+}
+
+/* The line along the top: where you are in the middle, the time on the
+ * left, what plays, the shoulders' lock and the battery on the right.
+ * Returns the minute it shows, for the redraw. */
+static int cl_top(SDL_Renderer *r, const char *heading)
+{
+	TTF_Font *fm = ui_font(UI_F_META), *fl = ui_font(UI_F_LABEL);
+	const mu_now *mn = musec_now();
+	time_t t = time(NULL);
+	struct tm *tm = localtime(&t);
+	char clk[16] = "", pct[16] = "";
+	int x = TORTOS_SCREEN_W - 24, h = ui_font_height(UI_F_META), y, p;
+	power_state pw;
+
+	SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, TORTOS_SCREEN_W, CL_TOP });
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ 0, CL_TOP - 2, TORTOS_SCREEN_W, 2 });
+	y = (CL_TOP - h) / 2;
+	if (tm) {
+		int h12 = tm->tm_hour % 12;
+
+		snprintf(clk, sizeof clk, "%d:%02d %s", h12 ? h12 : 12, tm->tm_min, tm->tm_hour < 12 ? "AM" : "PM");
+		ui_text(r, fm, clk, 24, y, -1, CL_INK);
+	}
+	{
+		char head[160];
+
+		ui_fit_text(fl, heading, head, sizeof head, TORTOS_SCREEN_W - 2 * 260);
+		ui_text(r, fl, head, TORTOS_SCREEN_W / 2, (CL_TOP - ui_font_height(UI_F_LABEL)) / 2, 0, CL_INK);
+	}
+	if (plat_battery(&p, &pw) && p >= 0) {
+		snprintf(pct, sizeof pct, "%d%%", p);
+		x -= ui_text(r, fm, pct, x, y, 1, CL_INK) + 14;
+	}
+	if (shoulders_locked()) {
+		x -= ui_text(r, fm, "L1/R1 locked", x, y, 1, CL_SOFT) + 14;
+	}
+	if (mn->state == MU_PLAYING || mn->state == MU_PAUSED)
+		cl_play_mark(r, x - h * 2 / 3, y + h / 6, h * 2 / 3, mn->state == MU_PAUSED, CL_INK);
+	return tm ? tm->tm_min : -1;
+}
+
+/* The panel's cover: the album's card on Muse's shelf, from its loader */
+static SDL_Texture *cl_cover(app *a, sysview *v, int album, int *w, int *h)
+{
+	int k = album >= 0 ? muse_card_of(v, album) : -1;
+
+	if (k < 0) return NULL;
+	if (v->cursor != k) { v->cursor = k; cf_reset(&v->cf, k); }
+	return game_get_tex(a, k, w, h, NULL);
+}
+
+static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *rows, int n,
+                        SDL_Texture **art)
+{
+	SDL_Renderer *r = a->r;
+	TTF_Font *f = ui_font(UI_F_MENU);
+	int i, y, th = ui_font_height(UI_F_MENU), w = 0, h = 0;
+	SDL_Texture *tex = NULL;
+	unsigned wait = (unsigned)-1;
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderClear(r);
+	cl_top(r, cl_heading(p));
+
+	/* the list */
+	for (i = p->first, y = CL_TOP; i < n && i < p->first + CL_ROWS; i++, y += CL_ROW_H) {
+		bool hi = i == p->sel;
+		SDL_Color ink = hi ? CL_HI_INK : CL_INK;
+		int room = CL_LIST_W - 48 - (rows[i].more ? 36 : 0), ty = y + (CL_ROW_H - th) / 2;
+
+		if (hi) {
+			SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
+			SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, CL_LIST_W, CL_ROW_H });
+		}
+		if (hi) {
+			ui_text_marquee(r, f, rows[i].label, 24, ty, room, mq_phase(MQ_MENU, p->lv, i), ink);
+		} else {
+			char fit[256];
+
+			ui_fit_text(f, rows[i].label, fit, sizeof fit, room);
+			ui_text(r, f, fit, 24, ty, -1, ink);
+		}
+		if (rows[i].more)
+			ui_text(r, f, ">", CL_LIST_W - 24, ty, 1, hi ? CL_HI_INK : CL_SOFT);
+	}
+	if (n == 0)
+		ui_text(r, f, "Nothing here", CL_LIST_W / 2, CL_TOP + CL_ROW_H, 0, CL_SOFT);
+	/* the rule between the panes */
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ CL_LIST_W, CL_TOP, 2, TORTOS_SCREEN_H - CL_TOP });
+
+	/* the cover of what is highlighted */
+	if (n > 0 && p->sel < n) tex = cl_cover(a, v, rows[p->sel].album, &w, &h);
+	if (tex && w > 0 && h > 0) {
+		int room = TORTOS_SCREEN_W - CL_LIST_W - 2 - 2 * 40, side = room;
+		int ch = TORTOS_SCREEN_H - CL_TOP - 2 * 40;
+		SDL_Rect q;
+
+		if (side > ch) side = ch;
+		/* whole, however tall: a book's or an odd one's */
+		q.w = w >= h ? side : side * w / h;
+		q.h = w >= h ? side * h / w : side;
+		q.x = CL_LIST_W + 2 + (TORTOS_SCREEN_W - CL_LIST_W - 2 - q.w) / 2;
+		q.y = CL_TOP + (TORTOS_SCREEN_H - CL_TOP - q.h) / 2;
+		SDL_RenderCopy(r, tex, NULL, &q);
+		SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+		SDL_RenderDrawRect(r, &q);
+	}
+	*art = tex;
+	wait = ui_marquee_wait();
+	{
+		unsigned dot = draw_low_battery_chrome(r);
+
+		if (dot < wait) wait = dot;
+	}
+	return wait;
+}
+
+/* Play the whole library from track `start` (its index in cl_songs), in
+ * order or shuffled; then Now Playing. Choosing one song turns shuffle off,
+ * as the iPod's did; Shuffle Songs turns it on. */
+static muse_exit cl_play_songs(app *a, int start, bool shuffle)
+{
+	int n = cl_songs(NULL);
+	const char **paths;
+	muse_exit how;
+
+	if (n <= 0 || !(paths = calloc((size_t)n, sizeof *paths))) return MUSE_BACK;
+	cl_songs(paths);
+	if (shuffle) {
+		start = (int)(plat_now_ms() % (unsigned)n);
+		if (musec_mode() != MUQ_SHUFFLE) {
+			musec_set_mode(MUQ_SHUFFLE);
+			db_set_str(db_dev(), "muse.mode", MUSE_MODES[MUQ_SHUFFLE].key);
+		}
+	} else if (musec_mode() == MUQ_SHUFFLE) {
+		musec_set_mode(MUQ_IN_ORDER);
+		db_set_str(db_dev(), "muse.mode", MUSE_MODES[MUQ_IN_ORDER].key);
+	}
+	/* no one artist or album: each track's own names (musec, show_track) */
+	muse_play(paths, n, start < 0 || start >= n ? 0 : start, 0, false, 1.0, "", "");
+	free(paths);
+	how = muse_now_screen(a);
+	return how;
+}
+
+/* A on a track of album `al`: the album from there, as its tracks list does,
+ * or only Now Playing for the one already playing */
+static muse_exit cl_play_album(app *a, int al, int track)
+{
+	const char *playing = musec_path();
+	const mu_now *mn = musec_now();
+	bool loaded = mn->state == MU_PLAYING || mn->state == MU_PAUSED;
+	const ml_album *b = &g_muse.albums[al];
+	int sel = track - b->first, i;
+
+	if (!loaded || strcmp(playing, g_muse.tracks[track].path)) {
+		const char **paths = calloc((size_t)b->n, sizeof *paths);
+
+		if (!paths) return MUSE_BACK;
+		for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
+		if (musec_mode() == MUQ_SHUFFLE) {
+			musec_set_mode(MUQ_IN_ORDER);
+			db_set_str(db_dev(), "muse.mode", MUSE_MODES[MUQ_IN_ORDER].key);
+		}
+		muse_play(paths, b->n, sel, 0, false, 1.0,
+		          g_muse.artists[muse_artist_of(al)].name, b->name);
+		free(paths);
+	}
+	return muse_now_screen(a);
+}
+
+static void muse_classic_screen(app *a, bool now)
+{
+	int prev_screen = a->screen, prev_sys = a->sys_cursor, muse, depth = 0, n, i;
+	char prev_tag[sizeof a->sys.systems[0].tag] = "";
+	cl_place stack[CL_DEPTH + 1];
+	cl_row *rows = NULL;
+	int cap = 0;
+	sysview *v;
+	bool done = false;
+	struct { cl_level lv; int arg, sel, first, n, minute, locked, pct; mu_state st; SDL_Texture *art; }
+		shown, drawn;
+	Uint32 due = 0;
+
+	muse = muse_card(a, false);
+	if (muse < 0 || a->view[muse].list.count <= 0) return;
+	g_muse_kind = false;
+	if (prev_sys >= 0 && prev_sys < a->sys.count)
+		snprintf(prev_tag, sizeof prev_tag, "%s", a->sys.systems[prev_sys].tag);
+	a->sys_cursor = muse;
+	enter_system(a);
+	v = &a->view[muse];
+	memset(&drawn, 0xff, sizeof drawn);
+	stack[0] = (cl_place){ CL_ROOT, 0, 0, 0 };
+
+	/* Something loaded: Now Playing first, the menu under it, as SELECT
+	 * has always opened Muse */
+	if (now) {
+		muse_exit how = muse_now_screen(a);
+
+		if (how == MUSE_CLOSE || g_muse_gone) done = true;
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+
+	while (!done && !want_quit && a->running) {
+		cl_place *p = &stack[depth];
+		SDL_Texture *art = NULL;
+		bool touched = false;
+		int b;
+		Uint32 nowms;
+
+		muse_screen_poll();
+		if (cover_answers()) memset(&drawn, 0xff, sizeof drawn);
+		texload_drain(a);
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
+		if (muse_kind_button(a)) break;
+
+		n = cl_build(a, v, p, NULL, 0);
+		if (n > cap) {
+			cl_row *more = realloc(rows, (size_t)n * sizeof *more);
+
+			if (!more) break;
+			rows = more;
+			cap = n;
+		}
+		cl_build(a, v, p, rows, cap);
+		if (p->sel >= n) p->sel = n ? n - 1 : 0;
+
+		if (n > 0) {
+			if (in_repeat(&a->in, IN_UP))   p->sel = (p->sel + n - 1) % n;
+			if (in_repeat(&a->in, IN_DOWN)) p->sel = (p->sel + 1) % n;
+		}
+		if (p->sel < p->first) p->first = p->sel;
+		if (p->sel >= p->first + CL_ROWS) p->first = p->sel - CL_ROWS + 1;
+		if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
+		if (in_repeat(&a->in, IN_RIGHT)) musec_seek_by(+seek_step(&a->in, IN_RIGHT));
+		shoulders_transport(&a->in);
+		if (muse_keys(a)) {
+			muse_locked(a);
+			if (!a->running || g_muse_gone) break;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
+		if (a->in.pressed[IN_MENU]) {
+			muse_exit how = muse_menu(a);
+			sysview *nv;
+
+			if (how == MUSE_CLOSE) break;
+			/* Style turned to Shelf in it: Muse opens again so */
+			if (!g_muse_classic) { g_muse_switch = 0; break; }
+			if (!(nv = muse_shelf_refind(a, false))) break;
+			v = nv;
+			/* a rescan or Sort By: the lists are new, back to the top */
+			if (how == MUSE_REBUILT) depth = 0;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
+		if (a->in.pressed[IN_BACK]) {
+			if (depth == 0) break;
+			depth--;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
+		if (a->in.pressed[IN_ACCEPT] && n > 0) {
+			const cl_row *row = &rows[p->sel];
+			muse_exit how = MUSE_BACK;
+			cl_level to = CL_ROOT;
+			int arg = 0;
+
+			switch (p->lv) {
+			case CL_ROOT:
+				switch ((cl_root)row->id) {
+				case CR_NOW:     how = muse_now_screen(a); break;
+				case CR_FLOW:
+					muse_shelf_screen(a, false, false);
+					how = g_muse_gone || !a->running ? MUSE_CLOSE
+					    : g_muse_switch >= 0 ? MUSE_CLOSE : MUSE_BACK;
+					/* the shelf put the screen back where Classic had it */
+					a->sys_cursor = muse;
+					a->screen = SCREEN_GAMES;
+					break;
+				case CR_ARTISTS: to = CL_ARTISTS; break;
+				case CR_ALBUMS:  to = CL_ALBUMS; break;
+				case CR_SONGS:   to = CL_SONGS; break;
+				case CR_SHUFFLE: how = cl_play_songs(a, -1, true); break;
+				default: break;
+				}
+				break;
+			case CL_ARTISTS: to = CL_ARTIST; arg = row->id; break;
+			case CL_ARTIST:
+			case CL_ALBUMS:  to = CL_TRACKS; arg = row->id; break;
+			case CL_SONGS: {
+				/* its place among every song: the list is cl_songs' order */
+				how = cl_play_songs(a, p->sel, false);
+				break;
+			}
+			case CL_TRACKS:  how = cl_play_album(a, p->arg, row->id); break;
+			}
+			if (how == MUSE_CLOSE || g_muse_gone) break;
+			if (how == MUSE_REBUILT) {
+				sysview *nv = muse_shelf_refind(a, false);
+
+				if (!nv) break;
+				v = nv;
+				depth = 0;
+			} else if (to != CL_ROOT && depth < CL_DEPTH) {
+				stack[++depth] = (cl_place){ to, arg, 0, 0 };
+			}
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
+
+		/* Drawn when what it shows changes, on input, when a cover lands,
+		 * when a sliding name moves, and at least once a second */
+		nowms = plat_now_ms();
+		for (b = 0; b < IN_COUNT && !touched; b++)
+			touched = a->in.pressed[b] || a->in.down[b];
+		memset(&shown, 0, sizeof shown);
+		shown.lv = p->lv; shown.arg = p->arg; shown.sel = p->sel; shown.first = p->first;
+		shown.n = n;
+		{
+			time_t t = time(NULL);
+			struct tm *tm = localtime(&t);
+			power_state pw;
+			int pc = -1;
+
+			shown.minute = tm ? tm->tm_min : -1;
+			if (plat_battery(&pc, &pw)) shown.pct = pc;
+		}
+		shown.locked = shoulders_locked();
+		shown.st = musec_now()->state;
+		shown.art = drawn.art;
+		if (touched || memcmp(&shown, &drawn, sizeof shown) || texload_ready() ||
+		    (int)(nowms - due) >= 0) {
+			unsigned wait;
+			Uint32 osd;
+
+			ui_marquee_wait();
+			wait = cl_draw(a, v, p, rows, n, &art);
+			plat_draw_osd(a->r);
+			osd = plat_osd_until();
+			plat_present();
+			shown.art = art;
+			drawn = shown;
+			due = nowms + (wait < 1000 ? wait : 1000);
+			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
+			SDL_Delay(8);
+		} else {
+			SDL_Delay(16);
+		}
+	}
+
+	free(rows);
+	(void)i;
 	evict_far(v, TEX_KEEP_FAR);
 	muse_back_to(a, prev_screen, prev_sys, prev_tag);
 	plat_input_flush();
@@ -29088,6 +29745,94 @@ static int menu_ids_check(app *a)
 	return bad ? 1 : 0;
 }
 
+/* ChaOS --muse-menu-check: Muse's MENU and Lore's, every row pressed as the
+ * runner presses one (its id set, then the handler), with the slider there
+ * (TORTOS_SLIDER_GPIO standing in for the pin) or not: Slider moves the
+ * slider and nothing else, Style the style and nothing else, Sort By the
+ * order and nothing else, the count nothing at all; each row's value says
+ * what it now is. The row rule (CLAUDE.md): Slider and Style are rows shown
+ * only sometimes, and every row after them must still do its own thing. On
+ * a card with music and books (make check-muse-menu). */
+static bool g_muse_menu_check;
+
+static int muse_menu_check(app *a)
+{
+	int bad = 0, books;
+
+#define MMC(c, ...) do { bool ok_ = (c); printf("%s ", ok_ ? "ok  " : "FAIL"); printf(__VA_ARGS__); \
+	putchar('\n'); if (!ok_) bad++; } while (0)
+	for (books = 0; books <= 1; books++) {
+		int card = muse_card(a, books), n, i;
+		menu_row rows[MENU_MAX_ROWS];
+		menu_bufs bufs;
+		const char *heading;
+		bool has_slider = plat_has_slider();
+
+		MMC(card >= 0, "%s's card", books ? "Lore" : "Muse");
+		if (card < 0) continue;
+		a->sys_cursor = card;
+		a->screen = SCREEN_GAMES;
+		n = menu_build(a, SCREEN_GAMES, card, rows, &bufs, &heading);
+		{
+			bool sl = false, st = false;
+
+			for (i = 0; i < n; i++) {
+				if (rows[i].label && !strcmp(rows[i].label, "Slider")) sl = true;
+				if (rows[i].label && !strcmp(rows[i].label, "Style")) st = true;
+			}
+			MMC(sl == has_slider, "%s: Slider %s, the switch %s", books ? "Lore" : "Muse",
+			    sl ? "shown" : "not shown", has_slider ? "there" : "not there");
+			MMC(st == !books, "%s: Style %s", books ? "Lore" : "Muse", st ? "shown" : "not shown");
+		}
+		for (i = 0; i < n; i++) {
+			bool sl0 = g_slider_lock, st0 = g_muse_classic;
+			int so0 = a->view[card].sort, j, n2;
+			const char *lab = rows[i].label;
+			menu_row after[MENU_MAX_ROWS];
+			in_button key;
+
+			if (!lab || !rows[i].live) continue;
+			/* the rows that open a screen or rescan are pressed by
+			 * check-menu-keys' rules elsewhere; here, only what changes a
+			 * setting, and that nothing else moves with it */
+			if (!strcmp(lab, "Lock Screen") || !strcmp(lab, "Album Art") ||
+			    !strcmp(lab, "Rescan Folder")) continue;
+			key = rows[i].cycles ? IN_RIGHT : IN_ACCEPT;
+			g_menu_id = rows[i].id - 1;
+			sysmenu_key(a, NULL, key, i);
+			g_menu_id = -1;
+			if (!strcmp(lab, "Slider"))
+				MMC(g_slider_lock != sl0 && g_muse_classic == st0 && a->view[card].sort == so0,
+				    "%s: Slider moved the slider, and only it", books ? "Lore" : "Muse");
+			else if (!strcmp(lab, "Style"))
+				MMC(g_muse_classic != st0 && g_slider_lock == sl0 && a->view[card].sort == so0,
+				    "%s: Style moved the style, and only it", books ? "Lore" : "Muse");
+			else if (!strcmp(lab, "Sort By"))
+				MMC(a->view[card].sort != so0 && g_slider_lock == sl0 && g_muse_classic == st0,
+				    "%s: Sort By moved the order, and only it", books ? "Lore" : "Muse");
+			else
+				MMC(a->view[card].sort == so0 && g_slider_lock == sl0 && g_muse_classic == st0,
+				    "%s: %s moved nothing", books ? "Lore" : "Muse", lab);
+			/* and its value says what it is now */
+			card = muse_card(a, books);
+			a->sys_cursor = card;
+			n2 = menu_build(a, SCREEN_GAMES, card, after, &bufs, &heading);
+			for (j = 0; j < n2; j++) {
+				if (!after[j].label || strcmp(after[j].label, lab)) continue;
+				if (!strcmp(lab, "Slider"))
+					MMC(!strcmp(after[j].value, g_slider_lock ? "Lock L1/R1" : "Mute"),
+					    "Slider says %s", after[j].value);
+				if (!strcmp(lab, "Style"))
+					MMC(!strcmp(after[j].value, g_muse_classic ? "Classic" : "Shelf"),
+					    "Style says %s", after[j].value);
+			}
+			n = menu_build(a, SCREEN_GAMES, card, rows, &bufs, &heading);
+		}
+	}
+#undef MMC
+	return bad ? 1 : 0;
+}
+
 /* ChaOS --shelf-switch-check: Show Lore and Show Muse, each pressed as the
  * runner presses a row (the row found by its label on the Shelves page, its
  * id set, then the handler), moving its own card and nothing else: off takes
@@ -29383,6 +30128,7 @@ static void take_shot(app *a)
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
 	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
+	if (g_muse_menu_check) exit(muse_menu_check(a));
 	if (g_list_under_check) exit(list_under_check(a));
 	if (g_display_check) exit(display_check(a));
 	SDL_Surface *out = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W,
@@ -30005,6 +30751,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--shelfnote") && i + 1 < argc) shot_shelfnote = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--menu-ids")) g_menu_ids = true;
 		else if (!strcmp(argv[i], "--shelf-switch-check")) g_shelf_switch_check = true;
+		else if (!strcmp(argv[i], "--muse-menu-check")) g_muse_menu_check = true;
 		else if (!strcmp(argv[i], "--list-under-check")) g_list_under_check = true;   /* check-list-under */
 		else if (!strcmp(argv[i], "--fit-hints") && i + 1 < argc) g_fit_hints = argv[++i];
 		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
@@ -30656,6 +31403,7 @@ int main(int argc, char *argv[])
 	/* ChaOS: what the slider does, Muse's Slider row: everywhere, music or
 	 * not, since a slider set to lock mutes nothing */
 	slider_load();
+	muse_style_load();   /* ChaOS: Classic or Shelf */
 	t_mark("muse+accounts");
 
 	/* Scan every system now, not when one is opened: it is three directory

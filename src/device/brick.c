@@ -1358,6 +1358,14 @@ static int jack_was = -1;         /* last state acted on; -1 = never asked */
  * which every screen calls once a frame. */
 #define MUTE_GPIO "/sys/class/gpio/gpio243/value"
 static int mute_fd = -1;
+/* ChaOS: the pin's file, or for checks on a computer (make check-muse-menu)
+ * a file standing in for it, named by TORTOS_SLIDER_GPIO */
+static const char *mute_path(void)
+{
+	const char *e = getenv("TORTOS_SLIDER_GPIO");
+
+	return e && *e ? e : MUTE_GPIO;
+}
 /* Tri-state: -1 means "not known", which is not the same as "not muted".
  *
  * The switch can be flipped DURING a game, when Diatom owns the codec and this
@@ -1372,7 +1380,7 @@ static bool mute_switch_down(void)
 {
 	char c = 0;
 
-	if (mute_fd < 0) mute_fd = open(MUTE_GPIO, O_RDONLY | O_CLOEXEC);
+	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
 	if (mute_fd < 0) return false;
 	if (pread(mute_fd, &c, 1, 0) != 1) return false;
 	return c == '1';
@@ -1560,8 +1568,11 @@ bool plat_has_slider(void)
 {
 	/* the Brick's; the Pro's switch isn't confirmed yet (the maintainer,
 	 * 2026-12-18) */
-	if (plat_is_brick_pro()) return false;
-	if (mute_fd < 0) mute_fd = open(MUTE_GPIO, O_RDONLY | O_CLOEXEC);
+	static int pro = -1;
+
+	if (pro < 0) pro = plat_is_brick_pro();
+	if (pro) return false;
+	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
 	return mute_fd >= 0;
 }
 

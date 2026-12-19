@@ -709,7 +709,9 @@ static void system_menu(void)
 		m.wifi = WIFI_CONNECTED;     /* the case above left the radio down */
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
-		ck(mn == 5, "five rows with only music");
+		ck(mn == 6, "six rows with only music (Style among them)");
+		ck(!strcmp(mrows[3].label, "Style") && !strcmp(val(&mrows[3]), "Classic") && mrows[3].live,
+		   "Style after Lock Screen, Classic when nothing says otherwise");
 		ck(!strcmp(mrows[0].label, "Albums") && !strcmp(val(&mrows[0]), "7"),
 		   "how many albums");
 		ck(!strcmp(mrows[1].label, "Sort By") && mrows[1].live &&
@@ -718,9 +720,9 @@ static void system_menu(void)
 		ck(!strcmp(mrows[2].label, "Lock Screen") && !mrows[2].live &&
 		   !strcmp(val(&mrows[2]), "while playing"),
 		   "Lock Screen, dead and saying why with nothing playing");
-		ck(!strcmp(mrows[3].label, "Album Art") && mrows[3].live,
+		ck(!strcmp(mrows[4].label, "Album Art") && mrows[4].live,
 		   "covers to fetch, on a network");
-		ck(!strcmp(mrows[4].label, "Rescan Folder") && mrows[4].live,
+		ck(!strcmp(mrows[5].label, "Rescan Folder") && mrows[5].live,
 		   "and a rescan that works");
 		m.muse_playing = true;
 		sys_menu_build(&m, mrows, &mb, &mhead);
@@ -730,9 +732,9 @@ static void system_menu(void)
 		m.wifi = WIFI_OFF;
 		sys_menu_build(&m, mrows, &mb, &mhead);
 		ck(!strcmp(val(&mrows[1]), "Album"), "the order it is in");
-		ck(!mrows[3].live && !strcmp(val(&mrows[3]), "needs Wi-Fi"),
+		ck(!mrows[4].live && !strcmp(val(&mrows[4]), "needs Wi-Fi"),
 		   "Album Art says why it cannot, off the network");
-		ck(mrows[1].live && mrows[4].live,
+		ck(mrows[1].live && mrows[5].live,
 		   "and neither Sort By nor Rescan Folder needs one");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Core") != 0, "no Core: it has none");

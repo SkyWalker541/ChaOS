@@ -131,8 +131,10 @@ typedef enum {
  * call 2026-12-18): Mute, as it always has, or Lock L1/R1, where it mutes
  * nothing and locks the shoulders' skip and seek on Muse's and Lore's
  * screens. Only on a device that has the switch (plat_has_slider). */
-typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_SLIDER, SMM_ART, SMM_RESCAN } sm_muse_row;
-#define SM_MUSE_ROWS 6
+/* ChaOS: Style, Muse's front door: Classic, the iPod's menus (the default),
+ * or Shelf, its covers. Music only, until Lore has a Classic of its own. */
+typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_SLIDER, SMM_STYLE, SMM_ART, SMM_RESCAN } sm_muse_row;
+#define SM_MUSE_ROWS 7
 
 /* Muse's rows in order, for Lore's books or Muse's music. Returns how many.
  * The build and the key handler both ask this, so the two cannot disagree
@@ -184,6 +186,7 @@ typedef struct {
 	bool muse_playing;       /* and music is playing, so it can lock */
 	bool slider;             /* ChaOS: and the device has the mute switch */
 	const char *slider_mode; /* ChaOS: "Mute" or "Lock L1/R1" */
+	const char *muse_style;  /* ChaOS: "Classic" or "Shelf" */
 
 	/* What the device HAS, rather than what state it is in. A radio that is
 	 * merely off keeps its rows, saying "needs Wi-Fi", because turning it on
