@@ -62,6 +62,11 @@ static TTF_Font *px_fb[UI_F_COUNT];
  * set on Josefin's (text_entry.dy). One a role, and one for reading. */
 static TTF_Font *more[UI_F_COUNT], *more_reading;
 static bool more_tried[UI_F_COUNT], more_reading_tried;
+/* a made-up cover's: Pixel Burst's big letter and author, and the
+ * fallback's; kept at file scope so ui_quit closes them (TTF_Quit frees
+ * every font: one kept past it was used freed after a port, the review) */
+static TTF_Font *f_mark_px, *f_over_px, *more_mark, *more_over;
+static bool tried_mark, tried_over;
 static const int px_fb_pt[UI_F_COUNT] = {
 	[UI_F_TITLE] = 40, [UI_F_MENU] = 40, [UI_F_LABEL] = 40,
 	[UI_F_META] = 30, [UI_F_CARD] = 48,
@@ -185,6 +190,13 @@ void ui_quit(void)
 	if (f_mark) { TTF_CloseFont(f_mark); f_mark = NULL; }
 	if (f_over) { TTF_CloseFont(f_over); f_over = NULL; }
 	if (f_reading) { TTF_CloseFont(f_reading); f_reading = NULL; }
+	if (more_reading) { TTF_CloseFont(more_reading); more_reading = NULL; }
+	more_reading_tried = false;
+	if (f_mark_px) { TTF_CloseFont(f_mark_px); f_mark_px = NULL; }
+	if (f_over_px) { TTF_CloseFont(f_over_px); f_over_px = NULL; }
+	if (more_mark) { TTF_CloseFont(more_mark); more_mark = NULL; }
+	if (more_over) { TTF_CloseFont(more_over); more_over = NULL; }
+	tried_mark = tried_over = false;
 	TTF_Quit();
 }
 
@@ -292,6 +304,21 @@ static TTF_Font *more_for(TTF_Font *f, const char *s)
 	return px_missing(*slot, s) < mf ? *slot : f;
 }
 
+TTF_Font *ui_font_fallback(TTF_Font *f)
+{
+	TTF_Font **slot = NULL;
+	bool *tried = NULL;
+	int i, pt = 0;
+
+	if (px_on || !f) return f;
+	if (f == f_reading) { slot = &more_reading; tried = &more_reading_tried; pt = reading_pt; }
+	for (i = 0; !slot && i < UI_F_COUNT; i++)
+		if (fonts[i] == f) { slot = &more[i]; tried = &more_tried[i]; pt = (int)(FONT_BASE * font_mul[i] + 0.5f); }
+	if (!slot) return f;
+	if (!*slot && !*tried) { *tried = true; *slot = more_open(pt); }
+	return *slot ? *slot : f;
+}
+
 TTF_Font *ui_font_for(TTF_Font *f, const char *s)
 {
 	int i, mf, ma;
@@ -360,7 +387,9 @@ fill:
 	}
 	if (!cache[oldest].tex) return NULL;
 	cache[oldest].font = f;
-	cache[oldest].dy = f != asked ? TTF_FontAscent(asked) - TTF_FontAscent(f) : 0;
+	/* the baseline set only for Jost: Pixel Burst's fallback is as it was
+	 * (the review) */
+	cache[oldest].dy = f != asked && !px_on ? TTF_FontAscent(asked) - TTF_FontAscent(f) : 0;
 	cache[oldest].rgb = rgb;
 	snprintf(cache[oldest].str, sizeof cache[oldest].str, "%s", s);
 	cache[oldest].used = ++cache_clock;
@@ -1291,7 +1320,6 @@ static SDL_Texture *make_card(SDL_Renderer *r, const char *over, const char *tit
 	SDL_Surface *s;
 	SDL_Texture *t;
 
-	static TTF_Font *f_mark_px;   /* Pixel Burst's, kept like f_mark */
 	TTF_Font *tf = fonts[UI_F_CARD], *mk, *of = NULL;
 
 	if (!f_mark && font_path_kept[0])
@@ -1307,8 +1335,6 @@ static SDL_Texture *make_card(SDL_Renderer *r, const char *over, const char *tit
 	/* A book's author over its title (TortOS 2.3.0), a size smaller; in
 	 * Pixel Burst in its heading font, as the title is */
 	if (over && px_on && px_fonts[UI_F_CARD]) {
-		static TTF_Font *f_over_px;   /* kept like f_mark_px */
-
 		if (!f_over_px)
 			f_over_px = TTF_OpenFont(ui_font_path(true), (int)(px_pt[UI_F_CARD] * 0.62f + 0.5f));
 		of = f_over_px;
@@ -1320,9 +1346,6 @@ static SDL_Texture *make_card(SDL_Renderer *r, const char *over, const char *tit
 	/* ChaOS: a title Josefin can't draw whole (Cyrillic) in its fallback,
 	 * the big letter and a book's author too */
 	if (!px_on) {
-		static TTF_Font *more_mark, *more_over;
-		static bool tried_mark, tried_over;
-
 		tf = ui_font_for(tf, title);
 		if (mk && title && px_missing(mk, title)) {
 			if (!more_mark && !tried_mark) { tried_mark = true; more_mark = more_open(560); }

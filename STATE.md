@@ -566,6 +566,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **Rescan Folder in Muse's or Lore's Settings is reachable over a paused
+  game's menu** (SELECT there opens Muse), and rescans every system under
+  the game (found by the separate review, 2026-12-19; older than 2.9.2).
+  The automatic regroup no longer runs there; the row still does.
 - **ChaOS Installer's Windows build is flagged by Defender as
   Trojan:Win32/Bearfoos.B!ml** (Aquilus, 2026-12-19; chaos-installer 1.1.1):
   a machine-learning heuristic on an unsigned tool that downloads images

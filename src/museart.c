@@ -325,6 +325,11 @@ int museart_step(unsigned now)
 	case S_NEXT: case S_COVER_AGAIN: {
 		bool waiting;
 
+		/* the waits first: Wi-Fi looked at only when a request is due
+		 * (getifaddrs every 10 ms was work for nothing, the review) */
+		if (g_until && (int)(now - g_until) < 0) return 1;
+		if (g_state == S_NEXT && g_asked && (int)(now - g_last_ms) < MB_GAP_MS) return 1;
+
 		if (!art_online(now, &waiting)) {
 			snprintf(g_st.problem, sizeof g_st.problem, "Wi-Fi went away");
 			fprintf(stderr, "album art: Wi-Fi gone %d s: stopped\n", ART_OFFLINE_MS / 1000);

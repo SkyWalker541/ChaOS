@@ -84,6 +84,9 @@ bool ui_pixel(void);
 /* The face to draw s in with f: f, or the theme's stand-in when f lacks a
  * letter of it (ui.c) */
 TTF_Font *ui_font_for(TTF_Font *f, const char *s);
+/* ChaOS: the menu face's fallback for `f`'s role (Jost), opened as needed;
+ * `f` when there is none (Pixel Burst, another font, no file) */
+TTF_Font *ui_font_fallback(TTF_Font *f);
 /* The font file for text that opens its own size (a heading-like one if
  * `head`): the theme's pixel fonts while it's on, else the menu font. */
 const char *ui_font_path(bool head);

@@ -147,6 +147,10 @@ Programs ports ask the Brick for, which it hasn't got. Each one's licence text g
 
 - **Josefin Sans** by **Santiago Orozco**: the UI and wordmark font. SIL Open
   Font License 1.1; full text in `res/fonts/OFL.txt`.
+- **Jost** by **Owen Earl** (indestructible type): ChaOS's fallback for the
+  letters Josefin Sans doesn't have, such as Cyrillic,
+  `res/fonts/menu-more.ttf`. SIL Open Font License 1.1; full text in
+  `res/fonts/OFL-jost.txt`.
 - **Galmuri11** (Lee Minseo) and **Tiny5** (the
   Tiny5 Project Authors, Stefan Schmidt): the ChaOS Pixel Burst theme's
   fonts, `res/fonts/pixel.ttf` and `pixel-head.ttf`. SIL Open Font License 1.1;

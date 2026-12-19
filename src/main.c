@@ -14717,7 +14717,7 @@ enum { TRK_UNKNOWN, TRK_ASKED, TRK_FILE, TRK_NONE };
 static struct { char track[LIB_PATH]; char base[LIB_PATH * 2]; int st; unsigned asked_ms; } g_trk;
 /* ChaOS: the Singles picture being taken out ahead (cl_extract_step) */
 static unsigned g_ex_landed;
-static struct { char base[LIB_PATH * 2]; unsigned asked; int at; unsigned gen; bool done; } g_ex;
+static struct { char base[LIB_PATH * 2]; unsigned asked, wait; int at; unsigned gen; bool done; } g_ex;
 
 static bool track_cover_file(const char *track, char *out, size_t n)
 {
@@ -14757,10 +14757,8 @@ static bool cover_answers(void)
 		/* ChaOS: one taken out ahead (cl_extract_step): the next */
 		if (g_ex.base[0] && !strcmp(base, g_ex.base)) { g_ex.base[0] = '\0'; g_ex_landed++; }
 		/* ChaOS: the Singles song's own, asked by track_cover_file */
-		if (g_trk.st == TRK_ASKED && !strcmp(base, g_trk.base)) {
-			g_trk.st = fl > 0 ? TRK_FILE : TRK_NONE;
-			continue;
-		}
+		if (g_trk.st == TRK_ASKED && !strcmp(base, g_trk.base))
+			g_trk.st = fl > 0 ? TRK_FILE : TRK_NONE;     /* and a tagged album's, below */
 		for (i = 0; g_cov && i < g_muse.nalbums; i++) {
 			char pic[LIB_PATH * 2 + 8];
 
@@ -14768,8 +14766,10 @@ static bool cover_answers(void)
 			if (strcmp(b, base)) continue;
 			/* Nothing in the files: a picture in the album's folder, which
 			 * is where a book's cover usually is, before the card. */
+			/* not a tagged album's: its folder is Singles', and a picture
+			 * there is no album's (the review) */
 			g_cov[i].st = fl > 0 ? (fl > 4 && !strcmp(file + fl - 4, ".png") ? COV_PNG : COV_JPG)
-			            : ml_folder_image(g_muse_root, &g_muse, i, pic, sizeof pic)
+			            : !g_muse.albums[i].tagged && ml_folder_image(g_muse_root, &g_muse, i, pic, sizeof pic)
 			            ? COV_FOLDER : COV_NONE;
 			break;
 		}
@@ -14824,6 +14824,33 @@ static SDL_Texture *load_cover(SDL_Renderer *r, const char *path, bool whole)
 	SDL_FreeSurface(raw);
 	if (!s) return NULL;
 	cover_shape(&s, whole);
+	t = SDL_CreateTextureFromSurface(r, s);
+	SDL_FreeSurface(s);
+	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+	return t;
+}
+
+/* ChaOS: the same, no bigger than `max` a side (the Classic panel's covers,
+ * eight kept: a 3000 px one full size was 36 MB, the review) */
+static SDL_Texture *load_cover_max(SDL_Renderer *r, const char *path, int max)
+{
+	SDL_Surface *raw = IMG_Load(path), *s;
+	SDL_Texture *t;
+
+	if (!raw) return NULL;
+	s = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
+	SDL_FreeSurface(raw);
+	if (!s) return NULL;
+	cover_shape(&s, false);
+	if (s->w > max || s->h > max) {
+		SDL_Surface *d = SDL_CreateRGBSurfaceWithFormat(0, max, max, 32, SDL_PIXELFORMAT_ARGB8888);
+
+		if (d) {
+			SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+			if (SDL_BlitScaled(s, NULL, d, NULL) == 0) { SDL_FreeSurface(s); s = d; }
+			else SDL_FreeSurface(d);
+		}
+	}
 	t = SDL_CreateTextureFromSurface(r, s);
 	SDL_FreeSurface(s);
 	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
@@ -15294,6 +15321,11 @@ static struct {
 	struct { SDL_Texture *tex; int w, h, line; } row[RD_PAGE_LINES];
 	int        nrows, row_page;
 	bool       manual;            /* ChaOS: a page turned by hand */
+	/* ChaOS: the faces this chapter is laid out and drawn in: Jost for one
+	 * Josefin can't draw (Cyrillic), chosen once a chapter (`more`) so every
+	 * word is measured in the face it is drawn in and the read-along mark
+	 * lines up; asked for afresh at each use, never kept past a TTF_Quit */
+	bool       more;
 } g_rd;
 
 static int rd_measure(void *ctx, const char *s, int n, bool heading)
@@ -15306,6 +15338,7 @@ static int rd_measure(void *ctx, const char *s, int n, bool heading)
 	if (n >= (int)sizeof buf) n = sizeof buf - 1;
 	memcpy(buf, s, (size_t)n);
 	buf[n] = '\0';
+	if (f && g_rd.more) f = ui_font_fallback(f);
 	if (f) TTF_SizeUTF8(f, buf, &w, NULL);
 	return w;
 }
@@ -15421,6 +15454,8 @@ static bool rd_chapter(int c)
 		g_rd.npairs = 0;
 		return false;
 	}
+	g_rd.more = g_rd.text.text && body && ui_font_for(body, g_rd.text.text) != body;
+	if (g_rd.more) { body = ui_font_fallback(body); head = ui_font_fallback(head); }
 	box.width = RD_W;
 	box.height = RD_BOT - RD_TOP;
 	box.line_h = TTF_FontLineSkip(body) * 5 / 4;
@@ -15562,8 +15597,12 @@ static void rd_rows(SDL_Renderer *r, int page)
 		if (n >= (int)sizeof buf) n = sizeof buf - 1;
 		memcpy(buf, g_rd.text.text + l->from, (size_t)n);
 		buf[n] = '\0';
-		s = TTF_RenderUTF8_Blended(l->heading ? ui_font(UI_F_LABEL) : ui_font_reading(), buf,
-		                           (SDL_Color){ 255, 255, 255, 255 });
+		{
+			TTF_Font *rf = l->heading ? ui_font(UI_F_LABEL) : ui_font_reading();
+
+			s = TTF_RenderUTF8_Blended(g_rd.more ? ui_font_fallback(rf) : rf, buf,
+			                           (SDL_Color){ 255, 255, 255, 255 });
+		}
 		if (!s) continue;
 		g_rd.row[g_rd.nrows].tex = SDL_CreateTextureFromSurface(r, s);
 		g_rd.row[g_rd.nrows].w = s->w;
@@ -17249,6 +17288,7 @@ static SDL_Texture *cl_cover(app *a, sysview *v, int album, int *w, int *h)
  * (cl_extract_step). A song the tag index says has none shows its album's
  * at once. Until a picture is there, Singles' own. */
 #define CL_SC 8
+#define CL_SC_SIDE 400       /* the panel draws them about 392 px */
 static struct { SDL_Texture *tex; char track[LIB_PATH]; int w, h; unsigned used; bool none; } g_sc[CL_SC];
 static unsigned g_sc_clock;
 static struct { char track[LIB_PATH]; } g_cls;   /* the one highlighted, for cl_draw */
@@ -17301,10 +17341,11 @@ static int sc_load(app *a, const char *tp)
 	int i, k = 0;
 
 	if ((i = sc_find(tp)) >= 0) { g_sc[i].used = ++g_sc_clock; return i; }
-	if (!song_has_pic(tp)) {
+	/* the file first: Album Art writes one for a song with no picture of
+	 * its own (the review) */
+	if (!song_pic_file(tp, path, sizeof path)) {
+		if (song_has_pic(tp)) return -1;     /* not taken out yet */
 		path[0] = '\0';
-	} else if (!song_pic_file(tp, path, sizeof path)) {
-		return -1;
 	}
 	for (i = 0; i < CL_SC; i++) {
 		if (!g_sc[i].track[0]) { k = i; break; }
@@ -17314,7 +17355,7 @@ static int sc_load(app *a, const char *tp)
 	memset(&g_sc[k], 0, sizeof g_sc[k]);
 	snprintf(g_sc[k].track, sizeof g_sc[k].track, "%s", tp);
 	g_sc[k].used = ++g_sc_clock;
-	if (!path[0] || !(g_sc[k].tex = load_cover(a->r, path, false))) g_sc[k].none = true;
+	if (!path[0] || !(g_sc[k].tex = load_cover_max(a->r, path, CL_SC_SIDE))) g_sc[k].none = true;
 	else SDL_QueryTexture(g_sc[k].tex, NULL, NULL, &g_sc[k].w, &g_sc[k].h);
 	return k;
 }
@@ -17362,14 +17403,15 @@ static bool cl_song_prefetch(app *a, const cl_place *p, const cl_row *rows, int 
 		int k = p->sel + near[i];
 		const char *tp;
 
-		if (k < 0 || k >= n || rows[k].album < 0 || !g_muse.albums[rows[k].album].singles) continue;
+		if (k < 0 || k >= n || rows[k].album < 0 || !g_muse.albums[rows[k].album].singles ||
+		    g_muse.albums[rows[k].album].tagged) continue;
 		if (rows[k].id < 0 || rows[k].id >= g_muse.ntracks) continue;
 		tp = g_muse.tracks[rows[k].id].path;
 		if (sc_find(tp) >= 0) continue;
 		{
 			char path[LIB_PATH * 2 + 8];
 
-			if (song_has_pic(tp) && !song_pic_file(tp, path, sizeof path)) continue;   /* not out yet */
+			if (!song_pic_file(tp, path, sizeof path) && song_has_pic(tp)) continue;   /* not out yet */
 		}
 		sc_load(a, tp);
 		return true;
@@ -17389,6 +17431,8 @@ static void cl_extract_step(void)
 	if (g_ex.gen != g_muse_gen) { memset(&g_ex, 0, sizeof g_ex); g_ex.gen = g_muse_gen; }
 	if (g_ex.done || !ti_loaded()) return;
 	if (g_ex.base[0] && plat_now_ms() - g_ex.asked < 3000) return;
+	if (g_ex.wait && plat_now_ms() - g_ex.wait < 2000) return;
+	g_ex.wait = 0;
 	g_ex.base[0] = '\0';
 	for (tries = 0; tries < 64 && g_ex.at < g_muse.ntracks; tries++, g_ex.at++) {
 		const char *tp = g_muse.tracks[g_ex.at].path, *f;
@@ -17396,12 +17440,15 @@ static void cl_extract_step(void)
 		int al = track_album(g_ex.at);
 
 		if (al < 0 || !g_muse.albums[al].singles) continue;
+		/* a tagged album's cover is its first song's: that one alone */
+		if (g_muse.albums[al].tagged && g_ex.at != g_muse.albums[al].first) continue;
 		if (!song_has_pic(tp) || song_pic_file(tp, path, sizeof path)) continue;
 		f = strrchr(tp, '/');
 		snprintf(g_ex.base, sizeof g_ex.base, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f ? f + 1 : tp);
-		if (musec_cover_ask(tp, g_ex.base)) g_ex.asked = plat_now_ms();
-		else g_ex.base[0] = '\0';
-		g_ex.at++;
+		/* asked, the next song after its answer; not asked (Muse still
+		 * starting), this one again in a while (the review) */
+		if (musec_cover_ask(tp, g_ex.base)) { g_ex.asked = plat_now_ms(); g_ex.at++; }
+		else { g_ex.base[0] = '\0'; g_ex.wait = plat_now_ms(); }
 		return;
 	}
 	if (g_ex.at >= g_muse.ntracks) {
@@ -17458,7 +17505,10 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 		bool song = p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER ||
 		            p->lv == CL_PLAYLIST;
 
-		if (song && hr->album >= 0 && g_muse.albums[hr->album].singles)
+		/* a song's own picture for Singles' own songs; a tagged album's
+		 * show its cover, one picture taken out for the album rather than
+		 * one a song (the review: a big library's every picture copied) */
+		if (song && hr->album >= 0 && g_muse.albums[hr->album].singles && !g_muse.albums[hr->album].tagged)
 			tex = cl_song_cover(a, hr->id, &w, &h, &wait);
 		else
 			g_cls.track[0] = '\0';
@@ -18424,12 +18474,12 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		}
 		/* ChaOS: Singles' songs grouped again, the pass having found new
 		 * tags: the library built again, at the top, as Rescan Folder does */
-		if (!books && g_muse_regroup && depth == 0) {
+		if (!books && g_muse_regroup && depth == 0 && !g_game_menu_up && !g_muse_over) {
 			sysview *nv;
 
 			g_muse_regroup = false;
 			fprintf(stderr, "muse: Singles' tags changed: their albums again\n");
-			cl_wait(a, "Music", "Sorting songs by their tags...");
+			cl_wait(a, "Muse", "Sorting songs by their tags...");
 			rescan_all(a);
 			if (!(nv = muse_shelf_refind(a, books))) break;
 			v = nv;
@@ -18929,12 +18979,22 @@ static void album_art_landed(app *a, int al, const char *rg)
 	char dir[LIB_PATH], key[LIB_PATH + 16];
 	int s;
 
-	if (al >= g_muse.nalbums) { singles_art_landed(al - g_muse.nalbums); return; }   /* ChaOS */
-	if (al < 0) return;
-	muse_album_dir(al, dir, sizeof dir);
-	snprintf(key, sizeof key, "museart.%s", dir);
-	db_set_str(db_lib(), key, rg[0] ? rg : "fetched");
-	if (g_cov) g_cov[al].st = COV_JPG;
+	if (al >= g_muse.nalbums) {                  /* ChaOS: a Singles group's */
+		int g = al - g_muse.nalbums, t = g >= 0 && g < g_nsg && g_sg[g].n ? g_sg[g].t[0] : -1;
+
+		singles_art_landed(g);
+		/* and the tagged album it is: its card drawn again with it (the
+		 * review: it kept its made-up card until the next boot) */
+		al = t >= 0 ? track_album(t) : -1;
+		if (al < 0 || !g_muse.albums[al].tagged) return;
+		if (g_cov) g_cov[al].st = COV_UNKNOWN;
+	} else {
+		if (al < 0) return;
+		muse_album_dir(al, dir, sizeof dir);
+		snprintf(key, sizeof key, "museart.%s", dir);
+		db_set_str(db_lib(), key, rg[0] ? rg : "fetched");
+		if (g_cov) g_cov[al].st = COV_JPG;
+	}
 	for (s = 0; s < a->sys.count; s++) {
 		sysview *v = &a->view[s];
 		int k;
@@ -30338,6 +30398,7 @@ static unsigned singles_sig(void)
 		const char *q;
 
 		if (strncmp(p, "Music/" ML_SINGLES "/", sizeof "Music/" ML_SINGLES "/" - 1)) continue;
+		if (strchr(p + sizeof "Music/" ML_SINGLES "/" - 1, '/')) continue;   /* a folder in it: not Singles' */
 		if (!muse_song_tags(NULL, p, &st)) continue;
 		for (q = p; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u;
 		for (q = st.artist; *q; q++) h = (h ^ (unsigned char)tolower((unsigned char)*q)) * 16777619u;

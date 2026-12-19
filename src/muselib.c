@@ -860,11 +860,25 @@ typedef struct { int track; ml_song_tags t; int group; } sg_song;
 typedef struct { char artist[128], album[128]; int *songs, n, cap; } sg_album;
 
 static const sg_song *g_sort_songs;   /* qsort has no context */
+/* by artist and album, letter case aside, then the folder's order: the
+ * first song's spelling names the album */
+static int sg_key_cmp(const void *a, const void *b)
+{
+	const sg_song *x = &g_sort_songs[*(const int *)a], *y = &g_sort_songs[*(const int *)b];
+	int c;
+
+	if ((c = strcasecmp(x->t.artist, y->t.artist))) return c;
+	if ((c = strcasecmp(x->t.album, y->t.album))) return c;
+	return *(const int *)a - *(const int *)b;
+}
+
 static int sg_song_cmp(const void *a, const void *b)
 {
 	const sg_song *x = &g_sort_songs[*(const int *)a], *y = &g_sort_songs[*(const int *)b];
+	/* disc 0 is no number: disc 1, as the tracks' order has it (ti_track_cmp) */
+	int dx = x->t.disc ? x->t.disc : 1, dy = y->t.disc ? y->t.disc : 1;
 
-	if (x->t.disc != y->t.disc) return x->t.disc - y->t.disc;
+	if (dx != dy) return dx - dy;
 	if (x->t.track != y->t.track) return x->t.track - y->t.track;
 	return *(const int *)a - *(const int *)b;        /* the folder's order */
 }
@@ -902,36 +916,52 @@ bool ml_split_singles(ml_lib *l, ml_tags_fn tags, void *ctx)
 	src = &l->albums[s];
 	if (!(songs = calloc((size_t)src->n + 1, sizeof *songs)) || !(lefts = calloc((size_t)src->n + 1, sizeof *lefts)))
 		goto out;
-	for (i = 0; i < src->n; i++) {
-		sg_song *g = &songs[i];
+	/* the tagged songs sorted by artist and album, letter case aside, then
+	 * by where they are in the folder, and each run of one album an album:
+	 * n log n, where looking each song's album up was songs times albums
+	 * (the review: 46 ms on a PC for 5000 one-song albums) */
+	{
+		int *ord = calloc((size_t)src->n + 1, sizeof *ord), no = 0;
 
-		g->track = src->first + i;
-		g->group = -1;
-		if (!tags(ctx, l->tracks[g->track].path, &g->t) || !g->t.album[0] || !g->t.artist[0]) {
-			lefts[left++] = i;
-			continue;
-		}
-		for (k = 0; k < nsg; k++)
-			if (!strcasecmp(sg[k].artist, g->t.artist) && !strcasecmp(sg[k].album, g->t.album)) break;
-		if (k == nsg) {
-			sg_album *more = realloc(sg, (size_t)(nsg + 1) * sizeof *sg);
+		if (!ord) goto out;
+		for (i = 0; i < src->n; i++) {
+			sg_song *g = &songs[i];
 
-			if (!more) goto out;
-			sg = more;
-			memset(&sg[k], 0, sizeof sg[k]);
-			snprintf(sg[k].artist, sizeof sg[k].artist, "%s", g->t.artist);
-			snprintf(sg[k].album, sizeof sg[k].album, "%s", g->t.album);
-			nsg++;
+			g->track = src->first + i;
+			g->group = -1;
+			if (!tags(ctx, l->tracks[g->track].path, &g->t) || !g->t.album[0] || !g->t.artist[0])
+				lefts[left++] = i;
+			else
+				ord[no++] = i;
 		}
-		if (sg[k].n == sg[k].cap) {
-			int cap = sg[k].cap ? sg[k].cap * 2 : 8, *more = realloc(sg[k].songs, (size_t)cap * sizeof *more);
+		g_sort_songs = songs;
+		qsort(ord, (size_t)no, sizeof *ord, sg_key_cmp);
+		for (i = 0; i < no; i++) {
+			sg_song *g = &songs[ord[i]];
 
-			if (!more) goto out;
-			sg[k].songs = more;
-			sg[k].cap = cap;
+			if (!nsg || strcasecmp(sg[nsg - 1].artist, g->t.artist) || strcasecmp(sg[nsg - 1].album, g->t.album)) {
+				sg_album *more = realloc(sg, (size_t)(nsg + 1) * sizeof *sg);
+
+				if (!more) { free(ord); g_sort_songs = NULL; goto out; }
+				sg = more;
+				memset(&sg[nsg], 0, sizeof sg[nsg]);
+				snprintf(sg[nsg].artist, sizeof sg[nsg].artist, "%s", g->t.artist);
+				snprintf(sg[nsg].album, sizeof sg[nsg].album, "%s", g->t.album);
+				nsg++;
+			}
+			k = nsg - 1;
+			if (sg[k].n == sg[k].cap) {
+				int cap = sg[k].cap ? sg[k].cap * 2 : 8, *more = realloc(sg[k].songs, (size_t)cap * sizeof *more);
+
+				if (!more) { free(ord); g_sort_songs = NULL; goto out; }
+				sg[k].songs = more;
+				sg[k].cap = cap;
+			}
+			sg[k].songs[sg[k].n++] = ord[i];
+			g->group = k;
 		}
-		sg[k].songs[sg[k].n++] = i;
-		g->group = k;
+		g_sort_songs = NULL;
+		free(ord);
 	}
 	if (!nsg) { ok = true; goto out; }
 	g_sort_songs = songs;
