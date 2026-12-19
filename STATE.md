@@ -1307,6 +1307,14 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **A setting beside Auto Off for Muse and Lore** (the maintainer,
+  2026-12-19: "music/lore ignore auto-off", so Auto Off doesn't end
+  listening). Already so while something plays: music or a book playing
+  holds Auto Off's clock everywhere in the launcher (idle_due,
+  musec_playing), and it counts only from a pause or a stop, then powers
+  off with the place saved. A setting would only keep a paused Muse or
+  Lore on. Asked him whether that is still wanted (it would hold up image 7
+  only if it goes in it).
 - **RetroAchievements: pings during play, and registering ChaOS** (found
   2026-12-16). rcheevos pings every 2 minutes while a game runs (game id,
   rich presence, the hash): it keeps "playing now" and rich presence on the
