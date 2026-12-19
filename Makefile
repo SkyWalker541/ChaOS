@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder check-muse-menu check-tagindex check-playlist
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder check-muse-menu check-tagindex check-playlist check-teecap
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -339,6 +339,11 @@ build-native/tagindex-check: tools/tagindex-check.c src/tagindex.c src/tagindex.
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -fsanitize=address,undefined -o $@ tools/tagindex-check.c src/tagindex.c
+
+# ChaOS: the ports' tee, each log at most 8 MB (res/ports/bin/tee)
+check-teecap:
+	@sh tools/teecap-check.sh
+	@if command -v busybox >/dev/null; then d=$$(mktemp -d); ln -s $$(command -v busybox) $$d/awk; PATH=$$d:$$PATH sh tools/teecap-check.sh; rm -rf $$d; fi
 
 # ChaOS: Muse's playlists as M3U files, read, written, added to, mended (src/playlist.h)
 check-playlist: build-native/playlist-check

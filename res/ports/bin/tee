@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ChaOS: tee for ports, first on their PATH (run.sh). Everything read goes
+# on to stdout, as tee's does, but each file named gets at most 8 MB, then a
+# line saying so. PortMaster's scripts send a port's output to a log of
+# their own with tee ("exec > >(tee "$GAMEDIR/log.txt") 2>&1"), round
+# run.sh's own 8 MB cap: Doukutsu-rs left an 800 MB log.txt on a card, an
+# error printed in a loop (reported 2026-12-19). -a appends, as tee's does;
+# -i and other options are taken and passed over.
+app=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-a|--append) app=1 ;;
+	--) shift; break ;;
+	-?*) ;;
+	*) break ;;
+	esac
+	shift
+done
+n=0
+for f in "$@"; do
+	n=$((n + 1))
+	export "CHAOS_TEE_$n=$f"
+done
+export CHAOS_TEE_N=$n
+exec awk -v max=8388608 -v app="$app" '
+BEGIN {
+	nf = ENVIRON["CHAOS_TEE_N"] + 0
+	for (i = 1; i <= nf; i++) {
+		f[i] = ENVIRON["CHAOS_TEE_" i]
+		if (!app) printf "" > f[i]
+		close(f[i])
+	}
+}
+{
+	print
+	fflush()
+	if (n <= max) {
+		n += length($0) + 1
+		for (i = 1; i <= nf; i++) { print >> f[i]; fflush(f[i]) }
+	} else if (!said) {
+		for (i = 1; i <= nf; i++) { print "[ChaOS: the log stops here, at 8 MB; the port goes on]" >> f[i]; close(f[i]) }
+		said = 1
+	}
+}'
