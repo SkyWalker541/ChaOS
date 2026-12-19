@@ -65,7 +65,7 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 - **Made for the Pro**: the boot animation shows whole, with no lines before it; the sticks and L1 and L2 are the right way round; no hiss or squelch while nothing plays, and a paused game stays quiet; the clock is kept on the card when the Pro's own loses it. PlayStation games with crt-lottes-fast no longer flash.
 - **Bluetooth headphones**: ports and PICO-8 move to the speaker when the headset drops and back when it returns, and a headset already on at start plays without a tap.
 - **RomM**: saves pair with your other devices' through the same save slot RomM's own apps use; an address typed without https:// finds the server; large libraries sync.
-- **Shaders**: PT draws at every Display Mode. At Aspect and Stretch it is drawn as at Integer, at the largest whole scale that fits, and that picture is scaled smoothly to the screen, so its grid, LCD Dot and drop shadow keep Integer's look. A grid overlay that blocks the shader says why.
+- **Shaders**: PT draws only at Integer, so at Aspect or Stretch a Game Boy console uses lcd3x, says so on the Style row and in a notice, and goes back to PT at Integer. A grid overlay that blocks the shader says why.
 - **Fixed**: the Wi-Fi list emptying after Wi-Fi is switched on; the Wi-Fi and Bluetooth cursors stay on the network or device they were on; a PlayStation game's controller no longer carries into the next console's; Updates says when a charger isn't charging the battery.
 
 ## New in 2.8.10

@@ -509,7 +509,20 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    scaled smoothly; LCD Dot kept if it holds full speed): Diatom 0.9.32,
    chaos-diatom `wip/pt-aspect-0.9.32` 982ff40, check-ptpre; frame cost on
    a Brick not yet measured. The image 7 batch's separate review: every
-   finding fixed (f38a8fa); a second one on PT and the fixes running.
+   finding fixed (f38a8fa); the second, on PT and the fixes, found nothing
+   blocking a test image, its should-fix done: PT scaled 32 rows at a
+   time to stay in the A53's cache (Diatom a360219), check-ptpre made to
+   build the shared rows banded (it reports the race with the lock out),
+   2.8.11's README line put back. **Before a Public release:** PT's frame
+   time at Aspect and Stretch on a Brick (`shade: PT ... ms average`, GB
+   and GBA at Stretch, glare and LCD Dot on); it is about 1.6x Integer's
+   on a PC. Also in image 7, **his words today**: power locked while Muse
+   or Lore is locked (2be675f; held three seconds it powers off cleanly,
+   and a press while locked doesn't count against Auto Off), and the
+   **Sleep Timer** pauses, then powers off three seconds later with the
+   place kept, whatever Auto Off says; a button in those seconds keeps it
+   on (his choice of two). His answer on a setting to keep a paused Muse
+   on: not needed (playing already holds Auto Off).
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
@@ -1307,14 +1320,6 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **A setting beside Auto Off for Muse and Lore** (the maintainer,
-  2026-12-19: "music/lore ignore auto-off", so Auto Off doesn't end
-  listening). Already so while something plays: music or a book playing
-  holds Auto Off's clock everywhere in the launcher (idle_due,
-  musec_playing), and it counts only from a pause or a stop, then powers
-  off with the place saved. A setting would only keep a paused Muse or
-  Lore on. Asked him whether that is still wanted (it would hold up image 7
-  only if it goes in it).
 - **RetroAchievements: pings during play, and registering ChaOS** (found
   2026-12-16). rcheevos pings every 2 minutes while a game runs (game id,
   rich presence, the hash): it keeps "playing now" and rich presence on the

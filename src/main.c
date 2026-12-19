@@ -1713,6 +1713,13 @@ static const int SLEEP_MIN[] = { 0, 15, 30, 45, 60, 90 };
 #define SLEEP_N ((int)(sizeof SLEEP_MIN / sizeof SLEEP_MIN[0]))
 static Uint32 g_sleep_at;               /* 0: off */
 static int g_sleep_pick;
+/* ChaOS: when the timer's pause turns the Brick off, 0 for none: it pauses,
+ * then powers off as Auto Off does, its place kept, whatever Auto Off is
+ * set to, as an iPod went to sleep (the maintainer, 2026-12-19). A button,
+ * or the music playing again, keeps it on. idle_due does it. */
+#define SLEEP_OFF_MS 3000
+static Uint32 g_sleep_off;
+static bool g_muse_locked_now;          /* in muse_locked: power is the pocket's */
 
 static int sleep_left_min(void)
 {
@@ -1744,7 +1751,9 @@ static void sleep_check(void)
 	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return;
 	if (musec_playing()) {
 		musec_toggle();
-		fprintf(stderr, "muse: sleep timer paused it\n");
+		g_sleep_off = plat_now_ms() + SLEEP_OFF_MS;
+		if (!g_sleep_off) g_sleep_off = 1;
+		fprintf(stderr, "muse: sleep timer paused it; powering off in %d s\n", SLEEP_OFF_MS / 1000);
 	} else if (musec_heard()) {
 		return;                       /* a resume on its way: next poll */
 	}
@@ -1760,6 +1769,7 @@ static bool sleep_ran_out(void)
 	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return false;
 	g_sleep_at = 0;
 	g_sleep_pick = 0;
+	/* someone was playing a port or a game: on, paused, as it is */
 	fprintf(stderr, "muse: sleep timer ran out meanwhile, left paused\n");
 	return true;
 }
@@ -4447,8 +4457,24 @@ static bool idle_due(app *a)
 
 	if (battery_empty()) return true;
 	a->idle.seconds = a->auto_off;
-	for (b = 0; b < IN_COUNT; b++)
+	for (b = 0; b < IN_COUNT; b++) {
+		/* locked, power is a pocket's, not someone there (the separate
+		 * review: presses in a pocket kept putting Auto Off off) */
+		if (b == IN_POWER && g_muse_locked_now) continue;
 		if (a->in.pressed[b] || a->in.down[b]) break;
+	}
+	/* ChaOS: the Sleep Timer's power off, a few seconds after its pause,
+	 * unless a button or the music says someone is still listening */
+	if (g_sleep_off) {
+		if (b < IN_COUNT || musec_playing()) {
+			g_sleep_off = 0;
+			fprintf(stderr, "muse: sleep timer's power off called off\n");
+		} else if ((int)(plat_now_ms() - g_sleep_off) >= 0) {
+			g_sleep_off = 0;
+			fprintf(stderr, "muse: sleep timer: powering off\n");
+			return true;
+		}
+	}
 
 	/* Music playing HOLDS the clock the way the charger does, rather than
 	 * counting as input: an album is somebody using the device with nobody
@@ -15082,9 +15108,10 @@ static const char *hint_locked(const char *hint, char *buf, size_t n)
  * musec_poll reads them, and it runs here as everywhere.
  *
  * Power is locked too (the maintainer, 2026-12-19: a press in a pocket
- * turned the Brick off; it had stayed power by Eric's call, 2026-09-30).
- * Auto Off still turns it off, cleanly, once the music has stayed stopped
- * past it, and a press after unlocking is power as ever. Nothing lights the
+ * turned the Brick off; it had stayed power by Eric's call, 2026-09-30):
+ * a press is passed over, and held three seconds, as in a port, it turns
+ * the Brick off cleanly. Auto Off still turns it off once the music has
+ * stayed stopped past it, and a press after unlocking is power as ever. Nothing lights the
  * screen short of unlocking: anything that did would light
  * it in the pocket. Measured before building: a book playing drew about 470
  * mA with the backlight on and 300 with it off. */
@@ -15142,12 +15169,15 @@ static bool muse_keys(app *a)
 	return false;
 }
 
-/* Locked, until F1+F2 again or Auto Off; power is locked with the rest.
+#define LOCK_POWER_HOLD_MS 3000
+/* Locked, until F1+F2 again or Auto Off; power is locked with the rest, a
+ * press passed over, held three seconds an off.
  * Nothing is drawn: the panel is dark and a present would be work for
  * nobody. */
 static void muse_locked(app *a)
 {
 	fprintf(stderr, "muse: locked\n");
+	g_muse_locked_now = true;
 	plat_backlight(false);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -15159,6 +15189,17 @@ static void muse_locked(app *a)
 		 * first, so the power-off animation is seen. A power press is
 		 * passed over: locked, it is a pocket's */
 		if (a->in.pressed[IN_POWER]) fprintf(stderr, "muse: power pressed while locked, passed over\n");
+		/* held three seconds, as in a port: off, cleanly, the place kept,
+		 * for someone who doesn't know F1+F2 (the separate review: else
+		 * only the hardware's own hold, which saves nothing) */
+		if (a->in.down[IN_POWER] && a->in.down_since[IN_POWER] &&
+		    plat_now_ms() - a->in.down_since[IN_POWER] >= LOCK_POWER_HOLD_MS) {
+			fprintf(stderr, "muse: power held while locked: off\n");
+			g_muse_locked_now = false;
+			plat_backlight(true);
+			muse_power(a);
+			break;
+		}
 		if (idle_due(a)) {
 			plat_backlight(true);
 			muse_power(a);
@@ -15169,6 +15210,7 @@ static void muse_locked(app *a)
 		if (lock_chord(&a->in)) break;
 		SDL_Delay(30);
 	}
+	g_muse_locked_now = false;
 	plat_backlight(true);
 	fprintf(stderr, "muse: unlocked\n");
 	plat_input_flush();
@@ -20265,7 +20307,8 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 	int n = 0, g;
 
 	(void)max;
-	/* PT only at Integer, where it is drawn (look_size_sync) */
+	/* the look as the Display Mode leaves it (look_size_sync); PT is drawn
+	 * at every mode since Diatom 0.9.32 */
 	look_size_sync(c->a, c->sys);
 	/* a Game Boy console drawn with lcd3x has lcd3x's page */
 	sh = look_active_shader(lc, ls);
@@ -31090,10 +31133,11 @@ static int display_check(app *a)
 			display_load_one(a, i);
 		}
 	}
-	/* ChaOS: PT only at Integer (look_size_sync), as the launcher wires it,
-	 * not only as look.c decides it: each Game Boy console read at each
+	/* ChaOS: the look at each mode (look_size_sync), as the launcher wires
+	 * it, not only as look.c decides it: each Game Boy console read at each
 	 * mode tells its look, so the Style row, the file Diatom is sent and
-	 * mGBA's colours say lcd3x away from Integer and PT at it. A sync left
+	 * mGBA's colours say PT at every mode (lcd3x away from Integer until
+	 * Diatom 0.9.32). A sync left
 	 * out of display_load_one failed only here (the separate review,
 	 * 2026-12-10). */
 	for (i = 0; i < a->sys.count; i++) {

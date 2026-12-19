@@ -30,6 +30,8 @@ printf 'p\nq\n' | sh "$TEE" "$T/no/such/dir/log.txt" "$T/ok.txt" > "$T/o3" 2> "$
 [ "$(cat "$T/o3")" = "$(printf 'p\nq')" ] || fail "an unwritable file stopped stdout"
 [ "$(cat "$T/ok.txt")" = "$(printf 'p\nq')" ] || fail "an unwritable file stopped the others"
 grep -q "can't be written" "$T/e3" || fail "an unwritable file not said"
+printf 'p\n' | sh "$TEE" "$T/no/such/dir/log.txt" > /dev/null 2>&1 && fail "an unwritable file: exit 0, GNU tee's is 1"
+printf 'p\n' | sh "$TEE" "$T/ok.txt" > /dev/null 2>&1 || fail "all written: not exit 0"
 # -a over runs: at most 8 MB and the line, however many runs (the review)
 : > "$T/ap.txt"
 for r in 1 2 3; do sh "$TEE" -a "$T/ap.txt" < "$T/in" > /dev/null; done

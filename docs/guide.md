@@ -533,9 +533,12 @@ edit keeps the rest of a file as it was.
 
 **Sleep Timer** pauses the music or the book after 15, 30, 45, 60 or 90
 minutes: A on it steps through them and back to Off, and the row counts the
-minutes left. It pauses rather than stops, so A plays on from there, and it
-is off again after a power-off. Run out while a port or a game held the
-music, the music stays paused when it ends.
+minutes left. When it runs out the music or book pauses and, a few seconds
+later, the Brick turns off with its place kept, as an iPod went to sleep,
+whatever Auto Off is set to; a button pressed in those seconds keeps it on,
+paused. The timer is off again after a power-off. Run out while a port or a
+game held the music, the music stays paused when it ends and the Brick
+stays on.
 
 **Lore** is the same: **Now Playing** while a book is loaded, **Chapters**
 (the chapters of the file playing when it has them, else the book's files,
@@ -630,11 +633,12 @@ function keys, which some other firmwares call L3 and R3 - or pick Lock Screen
 in its menu. The screen goes dark, which on a book playing measured about 6 hours of
 listening becoming 10, and every button is ignored except the volume keys
 and a Bluetooth headset's play, pause and skip; power is locked too, so a
-press in a pocket can't turn the Brick off. Hold F1+F2 again to
+press in a pocket can't turn the Brick off. Held for three seconds, power
+still turns it off, with the place saved. Hold F1+F2 again to
 unlock. On the Pixel 2, which has no F1 or F2, it is FUNCTION with both volume
-keys, held for a second, to lock and to unlock. Unlock first to turn the
-Brick off; if the music stays paused past Auto Off, the Brick turns itself
-off, with the music's place or a book's saved.
+keys, held for a second, to lock and to unlock. If the music stays paused
+past Auto Off, the Brick turns itself off, with the music's place or a
+book's saved.
 
 With something playing or paused, SELECT - or START, for a book - goes
 straight to **Now Playing**: the cover, the track, where in it you are, and

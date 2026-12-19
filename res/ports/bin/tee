@@ -29,21 +29,22 @@ for a in "$@"; do
 done
 k=0
 i=1
+bad=0
 while [ $i -le $n ]; do
 	eval "f=\$arg_$i"
 	i=$((i + 1))
 	if [ $app = 1 ]; then
-		if ! { true >> "$f"; } 2>/dev/null; then echo "tee: $f: can't be written" >&2; continue; fi
+		if ! { true >> "$f"; } 2>/dev/null; then echo "tee: $f: can't be written" >&2; bad=1; continue; fi
 		had=$(wc -c < "$f" 2>/dev/null) || had=0
 	else
-		if ! { true > "$f"; } 2>/dev/null; then echo "tee: $f: can't be written" >&2; continue; fi
+		if ! { true > "$f"; } 2>/dev/null; then echo "tee: $f: can't be written" >&2; bad=1; continue; fi
 		had=0
 	fi
 	k=$((k + 1))
 	export "CHAOS_TEE_$k=$f" "CHAOS_TEE_HAD_$k=$((had + 0))"
 done
 export CHAOS_TEE_N=$k
-exec awk -v max=8388608 '
+exec awk -v max=8388608 -v bad="$bad" '
 BEGIN {
 	nf = ENVIRON["CHAOS_TEE_N"] + 0
 	for (i = 1; i <= nf; i++) {
@@ -66,4 +67,5 @@ BEGIN {
 			said[i] = 1
 		}
 	}
-}'
+}
+END { exit bad }'
