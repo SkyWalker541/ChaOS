@@ -125,6 +125,39 @@ int main(void)
 		ck(access(file, F_OK) != 0, "kept as its .m3u8, not a second file");
 	}
 
+	/* an edit keeps what it doesn't change: #EXTINF, songs elsewhere, long
+	 * lines (the separate review: a rewrite dropped them) */
+	{
+		char text[4096], longp[1400], *one[] = { "Music/Zeta/z.mp3" };
+		int i;
+
+		for (i = 0; i < (int)sizeof longp - 1; i++) longp[i] = 'a';
+		longp[sizeof longp - 1] = '\0';
+		snprintf(text, sizeof text, "#EXTM3U\n#EXTINF:10,Keep - Me\n../Alpha/One/01 First.mp3\n"
+		         "/elsewhere/Music/x.mp3\n../%s.mp3\n#EXTINF:20,Drop - Me\n../Beta/b.mp3\n", longp);
+		snprintf(file, sizeof file, "%s/Music/Playlists/Mixed.m3u", card);
+		put(file, text);
+		ck(pl_add(card, "Mixed", one, 1) == 1, "added to a computer's playlist");
+		ck(strstr(slurp(file) ? slurp(file) : "", "#EXTINF:10,Keep - Me\n") &&
+		   strstr(slurp(file), "/elsewhere/Music/x.mp3\n") && strstr(slurp(file), "../Zeta/z.mp3\n"),
+		   "its #EXTINF and off-card lines kept, the song at the end");
+		ck(pl_remove(card, "Mixed", 1), "the second song it reads taken out");
+		ck(!strstr(slurp(file), "Drop - Me") && !strstr(slurp(file), "../Beta/b.mp3") &&
+		   strstr(slurp(file), "Keep - Me") && strstr(slurp(file), "/elsewhere/Music/x.mp3"),
+		   "with its own #EXTINF, and only it");
+		{
+			FILE *f = fopen(file, "r");
+			char *l = NULL;
+			size_t c = 0;
+			bool longkept = false;
+
+			while (f && getline(&l, &c, f) > 0) if (strlen(l) > 1300) longkept = true;
+			free(l);
+			if (f) fclose(f);
+			ck(longkept, "a line too long to read kept whole");
+		}
+	}
+
 	/* renamed, deleted */
 	ck(!pl_rename(card, "Fresh", "Road Trip"), "renamed onto another: refused");
 	ck(pl_rename(card, "Fresh", "Morning"), "renamed");

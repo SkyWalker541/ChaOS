@@ -208,37 +208,118 @@ bool pl_write(const char *card, const char *name, char *const *songs, int n)
 	return true;
 }
 
+/* The file's lines as they are, for an edit that keeps every one it
+ * doesn't change: a computer's #EXTINF lines, songs on another card, lines
+ * too long for pl_read (the separate review's concern, kept here: an edit
+ * here mustn't lose what another player wrote). NULL, 0 when missing. */
+static char **raw_lines(const char *card, const char *name, int *n, bool *ok)
+{
+	char file[1024], *line = NULL, **v = NULL;
+	size_t cap = 0;
+	ssize_t len;
+	int k = 0, vc = 0;
+	FILE *f;
+
+	*n = 0;
+	*ok = true;
+	if (!find_file(card, name, file, sizeof file)) return NULL;
+	if (!(f = fopen(file, "r"))) { *ok = false; return NULL; }
+	while ((len = getline(&line, &cap, f)) >= 0) {
+		while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+		if (k == vc) {
+			char **nv = realloc(v, (size_t)(vc ? vc * 2 : 64) * sizeof *v);
+
+			if (!nv) { *ok = false; break; }
+			v = nv;
+			vc = vc ? vc * 2 : 64;
+		}
+		if (!(v[k] = strdup(line))) { *ok = false; break; }
+		k++;
+	}
+	free(line);
+	if (ferror(f)) *ok = false;
+	fclose(f);
+	*n = k;
+	return v;
+}
+
+/* the lines written back as they were, the first given #EXTM3U if it has
+ * none, through a .new renamed over the file */
+static bool raw_write(const char *card, const char *name, char *const *lines, int n)
+{
+	char dir[1024], file[1024], tmp[1100];
+	FILE *f;
+	int i;
+	bool ok;
+
+	snprintf(dir, sizeof dir, "%s/Music", card);
+	mkdir(dir, 0755);
+	snprintf(dir, sizeof dir, "%s/%s", card, PL_DIR);
+	if (mkdir(dir, 0755) && errno != EEXIST) return false;
+	if (!find_file(card, name, file, sizeof file) && !file_of(card, name, ".m3u", file, sizeof file))
+		return false;
+	snprintf(tmp, sizeof tmp, "%s.new", file);
+	if (!(f = fopen(tmp, "w"))) return false;
+	if (!n || strncmp(lines[0] + (strncmp(lines[0], "\xEF\xBB\xBF", 3) ? 0 : 3), "#EXTM3U", 7))
+		fputs("#EXTM3U\n", f);
+	for (i = 0; i < n; i++) fprintf(f, "%s\n", lines[i]);
+	ok = !ferror(f);
+	ok = !fflush(f) && ok;
+	ok = !fsync(fileno(f)) && ok;
+	ok = !fclose(f) && ok;
+	if (!ok || rename(tmp, file)) { unlink(tmp); return false; }
+	return true;
+}
+
 int pl_add(const char *card, const char *name, char *const *add, int na)
 {
-	char **cur = NULL, **all;
-	int n = pl_read(card, name, &cur), i, k, added = 0;
+	char **raw, **all, path[1024], buf[1100];
+	int n, i, k, added = 0, keep;
+	bool ok;
 
-	if (n < 0) n = 0;                     /* a new one */
-	if (!(all = malloc((size_t)(n + na + 1) * sizeof *all))) { pl_free(cur, n); return -1; }
-	for (i = 0; i < n; i++) all[i] = cur[i];
+	raw = raw_lines(card, name, &n, &ok);
+	if (!ok) { pl_free(raw, n); return -1; }
+	if (!(all = calloc((size_t)(n + na + 1), sizeof *all))) { pl_free(raw, n); return -1; }
+	for (i = 0; i < n; i++) all[i] = raw[i];
+	keep = n;
 	for (i = 0; i < na; i++) {
-		for (k = 0; k < n + added && strcmp(all[k], add[i]); k++) { }
-		if (k < n + added) continue;        /* in it already */
-		all[n + added++] = add[i];
+		bool there = false;
+
+		/* in it already, however it was written */
+		for (k = 0; k < keep && !there; k++)
+			there = pl_resolve(card, all[k], path, sizeof path) && !strcmp(path, add[i]);
+		if (there) continue;
+		if (!strncmp(add[i], "Music/", 6)) snprintf(buf, sizeof buf, "../%s", add[i] + 6);
+		else snprintf(buf, sizeof buf, "%s", add[i]);
+		if (!(all[keep] = strdup(buf))) { added = -1; break; }
+		keep++;
+		added++;
 	}
-	if (!pl_write(card, name, all, n + added)) added = -1;
+	if (added >= 0 && !raw_write(card, name, all, keep)) added = -1;
+	for (i = n; i < keep; i++) free(all[i]);
 	free(all);
-	pl_free(cur, n);
+	pl_free(raw, n);
 	return added;
 }
 
 bool pl_remove(const char *card, const char *name, int index)
 {
-	char **cur = NULL;
-	int n = pl_read(card, name, &cur);
+	char **raw, path[1024];
+	int n, i, song = -1, at = -1, from;
 	bool ok;
 
-	if (n < 0) return false;
-	if (index < 0 || index >= n) { pl_free(cur, n); return false; }
-	free(cur[index]);
-	memmove(cur + index, cur + index + 1, (size_t)(n - index - 1) * sizeof *cur);
-	ok = pl_write(card, name, cur, n - 1);
-	pl_free(cur, n - 1);
+	raw = raw_lines(card, name, &n, &ok);
+	if (!ok || !raw) { pl_free(raw, n); return false; }
+	/* the index-th song as pl_read counts them; its #EXTINF line with it */
+	for (i = 0; i < n && at < 0; i++)
+		if (pl_resolve(card, raw[i], path, sizeof path) && ++song == index) at = i;
+	if (at < 0) { pl_free(raw, n); return false; }
+	from = at > 0 && !strncmp(raw[at - 1], "#EXTINF", 7) ? at - 1 : at;
+	for (i = from; i <= at; i++) free(raw[i]);
+	memmove(raw + from, raw + at + 1, (size_t)(n - at - 1) * sizeof *raw);
+	n -= at - from + 1;
+	ok = raw_write(card, name, raw, n);
+	pl_free(raw, n);
 	return ok;
 }
 
