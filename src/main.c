@@ -1367,6 +1367,9 @@ static char   g_muse_root[CFG_STR * 2];
 /* Bumped by every build of the library, so a Muse screen can tell that MENU's
  * Rescan Folder replaced it while its menu was open - see muse_menu. */
 static unsigned g_muse_gen;
+static unsigned g_singles_sig;   /* ChaOS: singles_sig when the library was built */
+static bool g_muse_regroup;      /* and a tag pass found it changed */
+static unsigned singles_sig(void);
 
 /* Either of Muse's cards: Lore's books and Muse's music are one player with
  * two shelves (Eric, 2026-11-12), so what is true of a shelf of albums is true
@@ -14640,7 +14643,7 @@ static bool cover_file(int al, char *out, size_t n)
 	 * never a song's: its songs have nothing to do with one another, and the
 	 * first one's picture became the album's (2026-10-05). So it is looked
 	 * for each time and Muse is never asked. */
-	if (g_muse.albums[al].singles) {
+	if (g_muse.albums[al].singles && !g_muse.albums[al].tagged) {
 		snprintf(out, n, "%s.jpg", base);
 		if (file_nonempty(out)) return true;
 		snprintf(out, n, "%s.png", base);
@@ -17916,7 +17919,7 @@ static void pl_x(app *a, const pl_target *t)
 	memset(&m, 0, sizeof m);
 	switch (t->kind) {
 	case PT_SONG: {
-		bool single = t->album >= 0 && g_muse.albums[t->album].singles;
+		bool single = t->album >= 0 && g_muse.albums[t->album].singles && !g_muse.albums[t->album].tagged;
 
 		snprintf(head, sizeof head, "%s", ti_title(t->track));
 		if (t->line >= 0) m.rows[m.n++] = (menu_row){ "Remove from Playlist", NULL, true, .id = MENU_ID(PA_REMOVE) };
@@ -18287,7 +18290,24 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		if (cover_answers()) memset(&drawn, 0xff, sizeof drawn);
 		texload_drain(a);
 		/* the tags, a few milliseconds a pass while Muse's is on screen */
-		if (!books && ti_step(6)) memset(&drawn, 0xff, sizeof drawn);
+		if (!books && ti_step(6)) {
+			memset(&drawn, 0xff, sizeof drawn);
+			if (singles_sig() != g_singles_sig) g_muse_regroup = true;
+		}
+		/* ChaOS: Singles' songs grouped again, the pass having found new
+		 * tags: the library built again, at the top, as Rescan Folder does */
+		if (!books && g_muse_regroup && depth == 0) {
+			sysview *nv;
+
+			g_muse_regroup = false;
+			fprintf(stderr, "muse: Singles' tags changed: their albums again\n");
+			cl_wait(a, "Music", "Sorting songs by their tags...");
+			rescan_all(a);
+			if (!(nv = muse_shelf_refind(a, books))) break;
+			v = nv;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
@@ -18643,7 +18663,8 @@ static int singles_groups(void)
 			 * played had none written out yet, and was given a web cover
 			 * that hid its own for good) */
 			if (!e || !e->album[0] || e->picture) continue;
-			ar = e->artist[0] ? e->artist : e->album_artist;
+			/* the album artist first, as the library groups them (ml_split_singles) */
+			ar = e->album_artist[0] ? e->album_artist : e->artist;
 			if (!ar[0]) continue;
 			single_cover_base(t, base, sizeof base);
 			snprintf(p, sizeof p, "%s.jpg", base);
@@ -29830,6 +29851,14 @@ static void muse_order_view(sysview *v)
 			snprintf(e->name, sizeof e->name, "%s", bn->sort[0] ? bn->sort : bn->title);
 		}
 		muse_album_dir(al, e->file, sizeof e->file);
+		/* ChaOS: Singles' albums share a folder: told apart by their names,
+		 * so a re-sort keeps the album that was highlighted */
+		if (g_muse.albums[al].tagged) {
+			size_t at = strlen(e->file);
+
+			snprintf(e->file + at, sizeof e->file - at, "/@%s/%s",
+			         g_muse.artists[muse_artist_of(al)].name, g_muse.albums[al].name);
+		}
 	}
 	/* ChaOS: then a card for each playlist, music's shelf only, whatever
 	 * the order: album -2 - its place among g_pls's names. The albums' cards
@@ -30143,6 +30172,48 @@ static void muse_file_albums(void)
  *
  * Hidden when the folder is empty or missing, the same rule an empty system
  * and an empty Favorites shelf follow: a card should lead somewhere. */
+/* ChaOS: a Singles song's tags for ml_split_singles: its album artist,
+ * else its artist, and its album, from the tag index */
+static bool muse_song_tags(void *ctx, const char *path, ml_song_tags *out)
+{
+	const ti_entry *e = ti_find(&g_ti, path);
+
+	(void)ctx;
+	memset(out, 0, sizeof *out);
+	if (!e) return false;
+	snprintf(out->artist, sizeof out->artist, "%s", e->album_artist[0] ? e->album_artist : e->artist);
+	snprintf(out->album, sizeof out->album, "%s", e->album);
+	out->disc = e->disc;
+	out->track = e->track;
+	return out->artist[0] && out->album[0];
+}
+
+/* What Singles' grouping is drawn from, as one number: when a pass through
+ * the tags changes it (new songs, or tags edited on a computer), the library
+ * is built again from Classic's top (g_muse_regroup) */
+static unsigned singles_sig(void)
+{
+	unsigned sig = 0;
+	int t;
+
+	if (!ti_loaded()) return 0;
+	for (t = 0; t < g_muse.ntracks; t++) {
+		const char *p = g_muse.tracks[t].path;
+		ml_song_tags st;
+		unsigned h = 2166136261u;
+		const char *q;
+
+		if (strncmp(p, "Music/" ML_SINGLES "/", sizeof "Music/" ML_SINGLES "/" - 1)) continue;
+		if (!muse_song_tags(NULL, p, &st)) continue;
+		for (q = p; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u;
+		for (q = st.artist; *q; q++) h = (h ^ (unsigned char)tolower((unsigned char)*q)) * 16777619u;
+		for (q = st.album; *q; q++) h = (h ^ (unsigned char)tolower((unsigned char)*q)) * 16777619u;
+		h ^= (unsigned)(st.disc * 1000 + st.track);
+		sig += h * 2654435761u;               /* the songs in any order */
+	}
+	return sig;
+}
+
 static void build_muse_shelf(app *a)
 {
 	int i;
@@ -30165,6 +30236,11 @@ static void build_muse_shelf(app *a)
 		fprintf(stderr, "scan: %-16s no music or books in %s\n", "Muse", g_muse_root);
 		return;
 	}
+	/* ChaOS: Singles' songs into their albums and artists, by the tag
+	 * index (the iPod's way; the maintainer, 2026-12-19) */
+	if (ti_loaded() && !ml_split_singles(&g_muse, muse_song_tags, NULL))
+		fprintf(stderr, "muse: Singles by their tags: no memory, left as they are\n");
+	g_singles_sig = singles_sig();
 	g_cov = calloc((size_t)g_muse.nalbums, sizeof *g_cov);
 	g_book_done = calloc((size_t)g_muse.nalbums, sizeof *g_book_done);
 	if (!g_book_done) { ml_free(&g_muse); return; }
