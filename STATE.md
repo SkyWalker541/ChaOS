@@ -473,11 +473,21 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
    own cover and a Singles song's own picture, a queue of every song kept
    through a power-off (245fc35, 4ed06d6); phase 5's first part, the
    read-along page by hand (83ccadd). Each through a separate review, all
-   found fixed, a second look clean. **Left of the plan:** a Classic Now
-   Playing (it is the dark one still), Lore Classic (Lore opens on its
-   shelf), the tag index (track numbers, discs, Genres, Composers, Album
-   Artist), the Singles song's cover in the list's panel, extras (a sleep
-   timer first). Next: his tests of image 4.
+   found fixed, a second look clean. **His word (02:16): finish the plan,
+   then he tests. All in test image 5** (ChaOS-v2.9.2-test-image5, 0e5425e):
+   the tag index (`muse-tags.tsv`: disc and track order, Genres,
+   Composers), a light Classic Now Playing for music, **Lore Classic**
+   (Now Playing, Chapters, Covers, Books, Authors; one Style for both),
+   the read-along page in the Classic look with Reading Size in Lore's
+   MENU, a Singles song's own picture beside the list, a **Sleep Timer**
+   row (15 to 90 minutes, then a pause), genre and composer queues kept
+   through a power-off (4a916f1, 2247178, f99000d, the review fixes).
+   Two separate reviews, every finding fixed. Idle 6-7 CPU ticks in 5 s
+   on every Classic screen, Songs with 2,400 songs included (host).
+   **Left, his to say:** X on music's Now Playing (decision 4: its iPod
+   jobs, scrub and shuffle, are already Left/Right and Y); Playlists (no
+   M3U read). Phase 8 is his: the brief's list on a Brick and a Pro.
+   Next: his tests of image 5.
 4. **Waiting, not started:** everything under "Proposed".
 
 ## The order of work (the maintainer, 2026-12-08)
