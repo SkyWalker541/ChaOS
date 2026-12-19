@@ -131,6 +131,27 @@ int main(void)
 			CHECK(louder_than_both == 0, "from %u to %u: %.2f dB louder than both for a moment",
 			      dvol, d2, louder_than_both);
 		}
+	/* and the headphone stage moving with it, as apply_volume writes the
+	 * two one after the other (the separate review) */
+	{
+		unsigned h1, h2;
+
+		for (h1 = 0; h1 <= 7; h1++)
+			for (h2 = 0; h2 <= 7; h2++)
+				for (dvol = 0; dvol <= 63; dvol += 3) {
+					info.hp_user = h1;
+					info.dvol_user = dvol;
+					reg_dpc = 0; reg_dac = 0;
+					sunxi_codec_trim_apply(&the_codec);
+					was_db = level_db();
+					info.hp_user = h2;
+					want_db = -(double)dvol * 1.16 - (double)h2 * 6.0;
+					louder_than_both = 0;
+					sunxi_codec_trim_apply(&the_codec);
+					CHECK(louder_than_both == 0, "stage %u to %u at dvol %u: %.2f dB louder for a moment",
+					      h1, h2, dvol, louder_than_both);
+				}
+	}
 	if (bad) { printf("protrim: FAILED\n"); return 1; }
 	printf("ok: the Pro's speaker trim never boosts, %d settings and every step between\n", cases);
 	return 0;

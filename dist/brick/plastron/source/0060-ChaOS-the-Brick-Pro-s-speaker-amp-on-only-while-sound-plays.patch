@@ -26,13 +26,13 @@ own values.
 Parameters in /sys/module/sun50iw10_codec/parameters: amp_gate, amp_hold_ms,
 amp_level, spk_trim, spk_cut, amp_stats.
 ---
- sound/soc/sunxi/sun50iw10-codec.c    | 403 +++++++++++++++++++++++++++++++++--
+ sound/soc/sunxi/sun50iw10-codec.c    | 407 +++++++++++++++++++++++++++++++++--
  sound/soc/sunxi/sun50iw10-codec.h    |  30 ++-
  sound/soc/sunxi/sun50iw10-sndcodec.c |   9 +-
- 3 files changed, 418 insertions(+), 24 deletions(-)
+ 3 files changed, 422 insertions(+), 24 deletions(-)
 
 diff --git a/sound/soc/sunxi/sun50iw10-codec.c b/sound/soc/sunxi/sun50iw10-codec.c
-index 3ef0d06..5d145d0 100644
+index 3ef0d06..ab42bff 100644
 --- a/sound/soc/sunxi/sun50iw10-codec.c
 +++ b/sound/soc/sunxi/sun50iw10-codec.c
 @@ -587,6 +587,347 @@ static const struct soc_enum sunxi_codec_adcswap_func_enum[] = {
@@ -496,7 +496,18 @@ index 3ef0d06..5d145d0 100644
  			regmap_update_bits(sunxi_codec->regmap, SUNXI_ADC_FIFOC,
  				(1 << ADC_DRQ_EN), (0 << ADC_DRQ_EN));
  		break;
-@@ -1634,6 +1992,13 @@ static int sunxi_internal_codec_probe(struct platform_device *pdev)
+@@ -1476,6 +1834,10 @@ static int sunxi_codec_resume(struct snd_soc_codec *codec)
+ 
+ 	sunxi_codec_init(codec);
+ 	echo_audio_reg(sunxi_codec);
++	/* ChaOS: the volume as the mixer last set it, not as the registers
++	 * were saved, which a write since would have changed (the separate
++	 * review, p7) */
++	sunxi_codec_trim_apply(codec);
+ 
+ 	pr_debug("End %s\n", __func__);
+ 
+@@ -1634,6 +1996,13 @@ static int sunxi_internal_codec_probe(struct platform_device *pdev)
  	dev_set_drvdata(&pdev->dev, sunxi_codec);
  	sunxi_codec->dev = &pdev->dev;
  	spin_lock_init(&sunxi_codec->spk_config.lock);
@@ -586,7 +597,7 @@ index 38cfc7f..7acd1b6 100644
  };
  
 diff --git a/sound/soc/sunxi/sun50iw10-sndcodec.c b/sound/soc/sunxi/sun50iw10-sndcodec.c
-index b4d9338..fe2cf8b 100644
+index b4d9338..e608fcb 100644
 --- a/sound/soc/sunxi/sun50iw10-sndcodec.c
 +++ b/sound/soc/sunxi/sun50iw10-sndcodec.c
 @@ -149,8 +149,10 @@ static void sunxi_check_hs_plug(struct work_struct *work)
@@ -606,8 +617,8 @@ index b4d9338..fe2cf8b 100644
  	 * at unplug if its path is still powered */
  	sunxi_codec_spk_set(&codec_info->spk_config, -1,
  			    priv->detect_state == PLUG_IN);
-+	/* ChaOS: and the speaker's gain trim with it, on for the speaker,
-+	 * off for headphones */
++	/* ChaOS: and the gain trim applied again with it (it is the same for
++	 * the speaker and headphones since 2026-12-17) */
 +	sunxi_codec_trim_apply(priv->codec);
  	mutex_unlock(&priv->jack_mlock);
  }
