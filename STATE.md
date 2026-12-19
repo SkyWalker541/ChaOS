@@ -488,6 +488,32 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **The codec's DAC compressor evens out the sound, on every device's
+  speaker and wired headphones** (a player on Discord, 2026-12-18,
+  checked against the source, not yet heard here). Super Mario Bros.' coins
+  come out at different loudness; a quiet-to-loud passage in Muse is
+  squashed. The player found the same on NextUI, and a USB-C DAC has none of
+  it. Cause, read in plastron's kernel (linux-4.9.191-a133,
+  sound/soc/sunxi/sun50iw10-codec.c): the Brick's device tree sets
+  `dacdrc_cfg = <0x02>` (DAP_SPK_EN), so whenever the speaker's path
+  (HpSpeaker or LINEOUT) powers up, dacdrc_enable turns on the DAC's
+  dynamic range control (DAC_DAP_CTL 0xF0, bits 31 and 29: gain limits,
+  noise detect, expander and limiter, from dacdrc_config). ChaOS keeps
+  "HpSpeaker Switch" on except when muted or at level 0 (brick.c
+  apply_volume), with headphones in too (TortOS's 0032 only turns the amp
+  off), so it is on for everything through the codec: games, ports, Muse,
+  Lore. Not Bluetooth, not a USB-C DAC. The Brick Pro's tree includes the
+  Brick's, so the Pro is the same. The player's own fix, writing 0 to 0xF0
+  through audio_reg_debug at boot, is undone at the next mute, level 0 or
+  anything else that powers the path down and up (the driver counts and
+  sets the bits again). **The fix to propose:** `dacdrc_cfg = <0x00>` in
+  the device tree (ChaOS ships the Pro's; the Brick's is TortOS's, so the
+  Brick's would ship too, a boot-partition change, PLASTRON_REV p6), or a
+  codec patch; worth telling Eric for TortOS. Not a runtime register write.
+  To hear first, before any change: a test image with it off, the coins on
+  the speaker and on headphones, Muse at full volume on the speaker (no
+  limiter left: listen for clipping, and on the Pro with 0060's trim).
+  Which release: the maintainer's.
 - **Muse: found in the iPod audit (2026-12-18, read from the source, not
   seen on a Brick; which release is the maintainer's to say):**
   1. **Muse's shelf and an album's tracks list draw every pass.** Their
