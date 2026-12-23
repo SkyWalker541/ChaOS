@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-18.*
+*Updated 2026-12-23.*
 
 ## On track
 
@@ -17,7 +17,41 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-19): 2.9.2-test pushed to `testing` for its draft** (his
+**Now (2026-12-23): six priority areas, for Public and Pre-Release both**
+(the maintainer: "All of this should be considered priority"; a new chat;
+he has players' findings and his own for each, asked for before any
+diagnosis). Branch `wip/fixes-2.9.3`, from `testing` at 2.9.2-test.
+Published: Public 2.9.0 (`main`), Pre-Release 2.9.2-test (2026-12-19).
+None reproduced or diagnosed yet; what is below is where to look.
+  1. **Cover art** (which kind, games' or Muse's, not yet said):
+     src/artscrape.c, src/cover.c, src/museart.c. Only in 2.9.2-test: the
+     ae/oe/ue match and Album Art's retries.
+  2. **RomM:** src/romm.c, src/rommbak.c; the same in both releases.
+     Earlier open points are under "RomM" further down.
+  3. **PortMaster:** src/ports.c, res/ports. Only 2.9.2-test has
+     res/ports/bin/tee: ask which release a report is from first.
+  4. **Languages in names** (music, books, games): Public has no fallback
+     for the menu face; 2.9.2-test has Jost, which adds Cyrillic. Neither
+     has Greek, Japanese, Chinese, Korean, Arabic, Hebrew or Thai in the
+     menu face; pixel.ttf (Galmuri) has Greek, Japanese and Korean.
+     Arabic, Hebrew and Thai need shaping too, not only a font. GitHub
+     issue 6 asks for translated menus: a different, larger job.
+  5. **The odd update download notice:** src/update.c, and in src/main.c
+     the "Update to ...?" notice and the Updates page. Needs its wording.
+  6. **PT shader regression, and maybe more shaders:** 2.9.2-test ships
+     Diatom 0.9.32, which changed PT away from whole-number scales
+     (shaders/cpu_shader.c, cs_pt_pre) and the launcher's swap to lcd3x
+     (src/look.c). The first suspect if it is 2.9.2-test's; Public 2.9.0
+     has neither. The regression before new shaders (a feature). PT's
+     frame time at Aspect and Stretch is still unmeasured on a Brick.
+**Version numbers, to settle with him before a release:** a test build
+counts as its X.Y.Z less one, so Public 2.9.1 would tie 2.9.2-test, and
+Public 2.9.2 would tie a 2.9.3-test (Names and branches, CLAUDE.md).
+**Paused:** Dark Mode for Muse and Lore, `wip/dark-mode` (the palette only,
+no row, no setting); screenshots of Classic he asked for (2026-12-19), not
+made; Cover Flow with Classic's top bar and the old looks' dead code.
+
+**Was (2026-12-19): 2.9.2-test pushed to `testing` for its draft** (his
 word: "make this the pre-release", with notes of everything since the last
 Pre-Release, ppy and Aquilus credited in the notes and CREDITS.md).
 release.yml drafts it; he publishes it, on GitHub or by "publish 2.9.2-test".
