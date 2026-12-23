@@ -15652,14 +15652,30 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 
 /* ChaOS: Muse and Lore Classic's colours: white and greys, a dark line for
  * the words. Here, ahead of Classic, for the read screen's Classic look. */
-/* The colours: white and greys, a dark line for the words */
-#define CL_BG      (SDL_Color){ 0xF4, 0xF4, 0xF1, 255 }
-#define CL_BAR     (SDL_Color){ 0xE2, 0xE2, 0xDE, 255 }
-#define CL_RULE    (SDL_Color){ 0xBE, 0xBE, 0xB8, 255 }
-#define CL_INK     (SDL_Color){ 0x1C, 0x1C, 0x1E, 255 }
-#define CL_SOFT    (SDL_Color){ 0x6A, 0x6A, 0x68, 255 }
-#define CL_HI      (SDL_Color){ 0x9C, 0x9E, 0xA4, 255 }
-#define CL_HI_INK  (SDL_Color){ 0xFF, 0xFF, 0xFF, 255 }
+/* The colours: white and greys, a dark line for the words; or, with Dark
+ * Mode on in Muse's and Lore's Settings (the maintainer, 2026-12-19), the
+ * same the other way round, graphite and light grey. Every Classic screen,
+ * its keyboard and the read page draw from these. */
+typedef struct { SDL_Color bg, bar, rule, ink, soft, hi, hi_ink; } cl_palette;
+static const cl_palette CL_LIGHT_P = {
+	{ 0xF4, 0xF4, 0xF1, 255 }, { 0xE2, 0xE2, 0xDE, 255 }, { 0xBE, 0xBE, 0xB8, 255 },
+	{ 0x1C, 0x1C, 0x1E, 255 }, { 0x6A, 0x6A, 0x68, 255 }, { 0x9C, 0x9E, 0xA4, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 },
+};
+static const cl_palette CL_DARK_P = {
+	{ 0x16, 0x16, 0x19, 255 }, { 0x24, 0x24, 0x29, 255 }, { 0x3C, 0x3C, 0x43, 255 },
+	{ 0xEC, 0xEC, 0xEE, 255 }, { 0x9A, 0x9A, 0xA2, 255 }, { 0x55, 0x5A, 0x66, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 },
+};
+static bool g_cl_dark;                 /* "muse.dark", read with the rest at boot */
+#define CL_P       (g_cl_dark ? &CL_DARK_P : &CL_LIGHT_P)
+#define CL_BG      (CL_P->bg)
+#define CL_BAR     (CL_P->bar)
+#define CL_RULE    (CL_P->rule)
+#define CL_INK     (CL_P->ink)
+#define CL_SOFT    (CL_P->soft)
+#define CL_HI      (CL_P->hi)
+#define CL_HI_INK  (CL_P->hi_ink)
 static int cl_top(SDL_Renderer *r, const char *heading);
 
 /* `cur` is the piece being read, -1 for none; `page` -1 when this part of the
