@@ -81,8 +81,7 @@ int main(void)
 	free(h);
 	/* A card's file name has " - " where the title has a colon, and
 	 * LaunchBox finds nothing by it ("RayCrisis - Series Termination", a
-	 * tester, 2026-12-23): asked again with the colon, but only when no game
-	 * of the title typed came back, as some titles have a dash. */
+	 * tester, 2026-12-23): asked for both ways, as some titles have a dash. */
 	g_site[0].words = "RayCrisis: Series Termination";
 	g_site[0].page = CARD(5, "RayCrisis: Series Termination", "Sony Playstation");
 	n = search("RayCrisis - Series Termination", "PS", g, 10);
@@ -92,7 +91,7 @@ int main(void)
 	g_site[1].page = CARD(9, "Ray Tracers", "Sony Playstation") CARD(5, "RayCrisis: Series Termination", "Sony Playstation 2");
 	g_site[0].page = CARD(5, "RayCrisis: Series Termination", "Sony Playstation 2") CARD(6, "RayCrisis: Series Termination", "Sony Playstation");
 	n = search("RayCrisis - Series Termination", "PS", g, 10);
-	CHECK(g_nasked == 1 && n == 2 && g[0].id == 9, "the title found as typed: asked once");
+	CHECK(g_nasked == 2 && n == 3 && g[0].id == 6, "the title found as typed, on another console: the colon still asked for");
 	g_site[1].page = CARD(9, "Ray Tracers", "Sony Playstation");
 	n = search("RayCrisis - Series Termination", "PS", g, 10);
 	CHECK(g_nasked == 2 && n == 3 && g[0].id == 6 && g[1].id == 9 && g[2].id == 5,
@@ -100,7 +99,13 @@ int main(void)
 	g_site[0].words = "Bust-A-Move - Special";
 	g_site[0].page = CARD(7, "Bust-A-Move - Special", "Sony Playstation");
 	n = search("Bust-A-Move - Special", "PS", g, 10);
-	CHECK(n == 1 && g_nasked == 1, "a title that has a dash is asked for once, as it is");
+	CHECK(n == 1 && g[0].id == 7, "a title that has a dash is found as it is");
+	/* two games that differ by the dash and the colon alone: both listed */
+	g_site[1].words = "Bust-A-Move: Special";
+	g_site[1].page = CARD(12, "Bust-A-Move: Special", "Sony Playstation") CARD(7, "Bust-A-Move - Special", "Sony Playstation");
+	n = search("Bust-A-Move - Special", "PS", g, 10);
+	CHECK(g_nasked == 2 && n == 2 && g[0].id == 7 && g[1].id == 12, "one with a dash and one with a colon: both, each once");
+	g_site[1].words = NULL;
 	g_site[0].words = "The Legend of Zelda: A Link to the Past";
 	g_site[0].page = CARD(8, "The Legend of Zelda: A Link to the Past", "Super Nintendo Entertainment System");
 	n = search("Legend of Zelda, The - A Link to the Past", "SFC", g, 10);
@@ -116,7 +121,7 @@ int main(void)
 	g_down = 2;
 	CHECK(search("A - B", "PS", g, 10) == -1, "nothing, then no answer: not called nothing found");
 	g_site[1].words = "A - B";
-	CHECK(search("A - B", "PS", g, 10) == 1, "something, then no answer: what was found");
+	CHECK(search("A - B", "PS", g, 10) == 2, "something, then no answer: what was found");
 	g_down = 99;
 
 	/* the console beside a title, short */

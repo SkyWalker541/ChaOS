@@ -43,8 +43,8 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
   2. **Cover art: fixed here, both releases had it** (4f04677, c41c0d0; not on a
      Brick, dist/brick/tortos.elf not rebuilt; the separate review to be done
      with the launcher's other fixes). Box Art asks again for a download that
-     failed (src/artscrape.c); Search LaunchBox tries a colon for a file
-     name's " - ", and its results show short console names, with the chosen
+     failed (src/artscrape.c); Search LaunchBox asks with a colon too for a
+     file name's " - ", both listed, and its results show short console names, with the chosen
      game's whole title and console in the footer (a tester's two reports).
      To try on a Brick: "RayCrisis - Series Termination" as its file is named
      (LaunchBox's own answer not seen here). Muse's Album Art giving up after

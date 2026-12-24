@@ -419,8 +419,6 @@ int lbox_search(const char *words, const char *tag, lbox_game *out, int max)
 			return -1;
 		}
 		n = got;
-		for (i = 0; i < n && !lbox_same_title(all[i].title, words); i++) { }
-		if (i < n) break;
 	}
 	/* this console's games first, in the site's order, then the rest; and in
 	 * each, those of the very title first, which a second asking put last */

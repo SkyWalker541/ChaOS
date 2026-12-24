@@ -73,9 +73,11 @@ bool lbox_same_title(const char *a, const char *b);
 
 /* Fetching: blocking, a few seconds at most a page. -1 when the site can't be
  * reached, else how many were found. The search puts the console's own games
- * first when `tag` names one. It asks once when a game of the very title typed
- * is found, or there is nothing else to ask by; the title alone is asked for
- * only when nothing at all was found. */
+ * first when `tag` names one, and in each those of the very title typed. Both
+ * the words as typed and with the colon are always asked for, and what they
+ * find listed together, none twice: two games can differ by that alone (the
+ * maintainer, 2026-12-23). The title alone is asked for only when nothing at
+ * all was found. */
 int lbox_search(const char *words, const char *tag, lbox_game *out, int max);
 int lbox_images(int id, const char *tag, lbox_image *out, int max);
 
