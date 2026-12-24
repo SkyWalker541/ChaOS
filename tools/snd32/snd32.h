@@ -13,7 +13,10 @@
 #include <stdint.h>
 
 enum { S_SET = 1, S_PREPARE, S_START, S_STOP, S_DRAIN };
-struct ask { uint32_t version, op, rate, channels, period, buffer; };
+/* Each command has a number and its answer the same: one that came too late
+ * to be waited for isn't taken for the next one's */
+struct answer { int32_t r; uint32_t n; };
+struct ask { uint32_t version, n, op, rate, channels, period, buffer; };
 #define SND32_VERSION 1
 
 /* Frames counted from the last prepare, round 2^32 */

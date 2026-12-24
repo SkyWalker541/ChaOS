@@ -42,7 +42,14 @@ if [ -e "$loops" ]; then
 	# from before takes, given back
 	if [ -n "$prepare" ]; then
 		# - unless this one is there because the mount was refused
-		[ -e "$cache/.chaos-refused" ] || rm -rf "$cache" "$cache.new"
+		# The stamp last: it is what says there is something to take off,
+		# so one cut short is finished the next time
+		[ -e "$cache/.chaos-refused" ] || {
+			for f in "$cache"/* "$cache"/.[!.]*; do
+				[ "$f" = "$cache/.chaos-stamp" ] || rm -rf "$f"
+			done
+			rm -rf "$cache" "$cache.new"
+		}
 		exit 0
 	fi
 	mkdir -p "$dst"

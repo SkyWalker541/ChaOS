@@ -24,6 +24,9 @@
 bool portsys_swap_on(void);
 /* And off, its memory given back. */
 void portsys_swap_off(void);
+/* As the launcher starts: off, if one that died with a port running left it
+ * on. One look at a file in memory when there is nothing to do. */
+void portsys_recover(void);
 
 /* The next loop device's mount point in /proc/mounts' text, from *at on, its
  * octal escapes turned back, into `point`: false when there are no more. */

@@ -120,24 +120,32 @@ static bool swap_header(long long bytes)
 	return ok;
 }
 
-static long s_min_free;   /* what the reserve was, 0 when it wasn't raised */
+/* What the reserve was, while it is raised: a file, so that a launcher that
+ * died with a port running leaves the next one what to put back */
+#define WAS "/tmp/chaos-port-minfree"
 
 static void keep_free(bool on)
 {
 	char b[32], *s;
 	long was;
+	FILE *f;
 
 	if (on) {
 		if (!(s = slurp(MIN_FREE))) return;
 		was = strtol(s, NULL, 10);
 		free(s);
 		if (was <= 0 || was >= KEEP_FREE_KB) return;
+		if (!(f = fopen(WAS, "w"))) return;
+		fprintf(f, "%ld\n", was);
+		if (fclose(f) != 0) { unlink(WAS); return; }
 		snprintf(b, sizeof b, "%d", KEEP_FREE_KB);
-		if (put(MIN_FREE, b)) s_min_free = was;
-	} else if (s_min_free) {
-		snprintf(b, sizeof b, "%ld", s_min_free);
 		put(MIN_FREE, b);
-		s_min_free = 0;
+	} else if ((s = slurp(WAS))) {
+		was = strtol(s, NULL, 10);
+		free(s);
+		snprintf(b, sizeof b, "%ld", was);
+		if (was > 0) put(MIN_FREE, b);
+		unlink(WAS);
 	}
 }
 
@@ -170,7 +178,7 @@ void portsys_swap_off(void)
 	long long orig = 0, packed = 0;
 	int tries;
 
-	if (!swapping()) return;
+	if (!swapping()) { keep_free(false); return; }
 	/* what it came to, for the log: written, and what that took */
 	if ((s = slurp(ZRAM_SYS "mm_stat"))) {
 		if (sscanf(s, "%lld %lld", &orig, &packed) != 2) orig = packed = 0;
@@ -188,6 +196,13 @@ void portsys_swap_off(void)
 	keep_free(false);
 	put(ZRAM_SYS "reset", "1");
 	fprintf(stderr, "ports: swap off: %lld MB in it at the end, in %lld MB\n", orig >> 20, packed >> 20);
+}
+
+void portsys_recover(void)
+{
+	if (access(WAS, F_OK) != 0) return;
+	fprintf(stderr, "ports: the last port's swap was never taken off; now\n");
+	portsys_swap_off();
 }
 
 int portsys_unmount_loops(void)
@@ -220,6 +235,7 @@ bool portsys_can_mount(void) { return access("/dev/loop-control", F_OK) == 0; }
 
 bool portsys_swap_on(void) { return false; }
 void portsys_swap_off(void) { }
+void portsys_recover(void) { }
 int portsys_unmount_loops(void) { return 0; }
 bool portsys_can_mount(void) { return false; }
 

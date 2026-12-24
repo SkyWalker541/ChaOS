@@ -47,9 +47,12 @@ struct ctx {
 	uint32_t handle;
 	bool quiet;                     /* nothing sent since glGetError said none */
 	char *str[4];
+	int threads;                    /* it is current on, and destroyed meanwhile */
+	bool gone;
 };
 
-/* Index buffers' contents, kept for a draw whose vertices are the program's
+/* Buffers' contents (either kind: indices may be put in one while it is bound
+ * for vertices, and drawn with after), kept for a draw whose vertices are the program's
  * own memory: how many of them it reads is in its indices. Shared by every
  * context, as the buffers are by contexts that share. */
 struct ebuf { GLuint name; GLsizeiptr size; unsigned char *data; struct ebuf *next; };
@@ -61,6 +64,7 @@ static pthread_mutex_t elock = PTHREAD_MUTEX_INITIALIZER;
 struct chan { struct shared *s; uint32_t pos, said, frames, dead; struct ctx *ctx; EGLint err; };
 
 static __thread struct chan *mine;
+static void now_on(struct chan *c, struct ctx *x);
 static pthread_key_t gone;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -103,6 +107,7 @@ static void chan_gone(void *p)
 	say(c);
 	futex_wake(&c->s->head);
 	munmap(c->s, sizeof *c->s);
+	now_on(c, &nocontext);
 	free(c);
 	mine = NULL;
 	__atomic_sub_fetch(&nchan, 1, __ATOMIC_SEQ_CST);
@@ -172,6 +177,31 @@ static struct chan *chan_new(void)
 	pthread_setspecific(gone, c);
 	__atomic_add_fetch(&nchan, 1, __ATOMIC_SEQ_CST);
 	return mine = c;
+}
+
+static void ctx_free(struct ctx *x)
+{
+	int i;
+
+	if (!x) return;
+	while (x->va0.next) { struct va *v = x->va0.next; x->va0.next = v->next; free(v); }
+	for (i = 0; i < 4; i++) free(x->str[i]);
+	free(x);
+}
+
+/* The context this thread draws in; the one before is freed if it was
+ * destroyed meanwhile and this was the last thread with it */
+static void now_on(struct chan *c, struct ctx *x)
+{
+	struct ctx *was = c->ctx;
+
+	if (was == x) return;
+	pthread_mutex_lock(&lock);
+	x->threads++;
+	c->ctx = x;
+	if (was == &nocontext || --was->threads || !was->gone) was = NULL;
+	pthread_mutex_unlock(&lock);
+	ctx_free(was);
 }
 
 static inline struct chan *chan_get(void) { return mine ? mine : chan_new(); }
@@ -331,7 +361,7 @@ GL_API void glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenu
 	w[1] = (uint32_t)size;
 	w[2] = usage;
 	sent(c);
-	if (target == GL_ELEMENT_ARRAY_BUFFER) eset(c->ctx->va->element, size, data);
+	eset(target == GL_ELEMENT_ARRAY_BUFFER ? c->ctx->va->element : target == GL_ARRAY_BUFFER ? c->ctx->array : 0, size, data);
 }
 
 GL_API void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void *data)
@@ -343,11 +373,11 @@ GL_API void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, con
 	w[1] = (uint32_t)offset;
 	w[2] = (uint32_t)size;
 	sent(c);
-	if (target == GL_ELEMENT_ARRAY_BUFFER && data) {
+	if (data) {
 		struct ebuf *b;
 
 		pthread_mutex_lock(&elock);
-		b = *efind(c->ctx->va->element);
+		b = *efind(target == GL_ELEMENT_ARRAY_BUFFER ? c->ctx->va->element : c->ctx->array);
 		if (b && offset >= 0 && size >= 0 && offset <= b->size && size <= b->size - offset)
 			memcpy(b->data + offset, data, (size_t)size);
 		pthread_mutex_unlock(&elock);
@@ -1067,12 +1097,13 @@ EXPORT EGLBoolean eglDestroyContext(EGLDisplay d, EGLContext k)
 	struct ctx *x = k;
 
 	if (!x) return bad(EGL_BAD_CONTEXT);
-	/* current on this thread, it lives until it isn't: its state is left */
 	if (!egl(E_NOCONTEXT, N(d), x->handle, 0, NULL, NULL, 0)) return EGL_FALSE;
-	if (chan_get()->ctx != x) {
-		while (x->va0.next) { struct va *v = x->va0.next; x->va0.next = v->next; free(v); }
-		free(x);
-	}
+	/* current on any thread, it lives until it isn't, as EGL has it */
+	pthread_mutex_lock(&lock);
+	x->gone = true;
+	if (x->threads) x = NULL;
+	pthread_mutex_unlock(&lock);
+	ctx_free(x);
 	return EGL_TRUE;
 }
 EXPORT EGLSurface eglCreateWindowSurface(EGLDisplay d, EGLConfig k, EGLNativeWindowType win, const EGLint *list) { (void)win; return H(egl(E_WINDOW, N(d), N(k), 0, list, NULL, 0)); }
@@ -1092,7 +1123,7 @@ EXPORT EGLBoolean eglMakeCurrent(EGLDisplay d, EGLSurface draw, EGLSurface read,
 	struct ctx *x = k;
 
 	if (!egl(E_CURRENT, N(draw), N(read), x ? x->handle : 0, NULL, NULL, 0)) return EGL_FALSE;
-	c->ctx = x ? x : &nocontext;
+	now_on(c, x ? x : &nocontext);
 	cur_dpy = x ? d : EGL_NO_DISPLAY;
 	cur_draw = x ? draw : EGL_NO_SURFACE;
 	cur_read = x ? read : EGL_NO_SURFACE;

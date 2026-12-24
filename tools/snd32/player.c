@@ -9,6 +9,7 @@
 #include <alsa/asoundlib.h>
 #include <errno.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -21,10 +22,15 @@ static struct snd32 *s;
 static size_t size;
 static struct ask set;
 static uint32_t given;          /* frames the output has taken */
-static uint32_t ticked;         /* and the periods told of */
 static bool running;
+static int waited;              /* turns since it was told to start */
 
-static void answer(int32_t r) { while (send(3, &r, sizeof r, MSG_NOSIGNAL) < 0 && errno == EINTR) { } }
+static void answer(uint32_t n, int32_t v)
+{
+	struct answer r = { v, n };
+
+	while (send(3, &r, sizeof r, MSG_NOSIGNAL) < 0 && errno == EINTR) { }
+}
 
 static int output(void)
 {
@@ -96,11 +102,12 @@ static void heard(void)
 		if (room >= 0 && (snd_pcm_uframes_t)room <= b && (snd_pcm_sframes_t)b - room < delay) delay = (snd_pcm_sframes_t)b - room;
 	}
 	p = given - ((uint32_t)delay > given - s->played ? given - s->played : (uint32_t)delay);
+	/* told whenever there is more room, not once a period: room for one can
+	 * come just after, and a port with a small buffer slept through it and
+	 * ran dry (the separate review, 2026-12-24) */
+	if (p == s->played) return;
 	S_STORE(&s->played, p);
-	if (p / set.period != ticked) {
-		ticked = p / set.period;
-		send(3, "", 1, MSG_NOSIGNAL | MSG_DONTWAIT);
-	}
+	send(3, "", 1, MSG_NOSIGNAL | MSG_DONTWAIT);
 }
 
 static void dry(void)
@@ -126,7 +133,13 @@ static void turn(void)
 		dry();
 		return;
 	}
-	if (st == SND_PCM_STATE_PREPARED && given) snd_pcm_start(pcm);
+	/* A port may start with its first few milliseconds written and the rest
+	 * coming: played at once they would be over before this looks again. So
+	 * it starts with a third of the buffer, or what there is after 10 ms. */
+	if (st == SND_PCM_STATE_PREPARED) {
+		if (!given || (given < set.buffer / 3 && waited++ < 5)) return;
+		snd_pcm_start(pcm);
+	}
 	heard();
 }
 
@@ -146,17 +159,20 @@ static int command(const struct ask *a, int fd)
 		set = *a;
 		return output();
 	case S_PREPARE:
-		if (!pcm || !s) return -EBADFD;
+		if (!s) return -EBADFD;
 		running = false;
+		/* one that failed to open is tried again at each prepare */
+		if (!pcm && (r = output()) < 0) return r;
 		snd_pcm_drop(pcm);
 		if ((r = snd_pcm_prepare(pcm)) < 0 && (r = output()) < 0) return r;     /* a DAC that was pulled out */
-		given = ticked = 0;
+		given = 0;
 		s->written = s->played = 0;
 		S_STORE((uint32_t *)&s->xrun, 0u);
 		return 0;
 	case S_START:
 		if (!pcm || !s) return -EBADFD;
 		running = true;
+		waited = 0;
 		turn();
 		return 0;
 	case S_STOP:
@@ -181,6 +197,13 @@ int main(void)
 	/* the port waits for the first of these; see tools/gl32/server.c */
 	if (pid != 0) return pid < 0;
 	prctl(PR_SET_NAME, "chaos-snd32");
+	/* Closing a port asks its whole group to end (SIGTERM), this included. A
+	 * port that saves on the way out still has to draw and play while it does,
+	 * so this ends when the port does, by its socket, and not before (the
+	 * separate review, 2026-12-24). What outstays that is killed outright. */
+	signal(SIGTERM, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
 	for (;;) {
 		struct pollfd p = { 3, POLLIN, 0 };
 		int ms = -1, fd = -1;
@@ -190,6 +213,9 @@ int main(void)
 			ms = (int)(set.period * 500u / set.rate);
 			if (ms < 2) ms = 2;
 			if (ms > 20) ms = 20;
+			/* sooner while it waits to start, or with little left */
+			if (snd_pcm_state(pcm) == SND_PCM_STATE_PREPARED) ms = 2;
+			else if ((given - s->played) * 500u / set.rate < (unsigned)ms) ms = (int)((given - s->played) * 500u / set.rate) + 1;
 		}
 		if (poll(&p, 1, ms) > 0) {
 			struct ask a = { 0 };
@@ -206,7 +232,7 @@ int main(void)
 			if (n == 0) break;              /* the port closed it, or ended */
 			if (n < 0) { if (errno == EINTR) continue; break; }
 			if (CMSG_FIRSTHDR(&m)) memcpy(&fd, CMSG_DATA(CMSG_FIRSTHDR(&m)), sizeof fd);
-			answer(a.version == SND32_VERSION ? command(&a, fd) : -EPROTO);
+			answer(a.n, a.version == SND32_VERSION ? command(&a, fd) : -EPROTO);
 			if (fd >= 0) close(fd);
 		}
 		turn();

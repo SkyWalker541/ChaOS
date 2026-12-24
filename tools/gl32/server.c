@@ -14,6 +14,7 @@
 #include <GLES2/gl2ext.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,7 +87,7 @@ static bool driver(void)
 /* ---- the port's displays, configs, contexts and surfaces, as numbers ------ */
 
 #define STREAMS 8
-struct sctx { EGLContext egl; GLuint vb[STREAMS], ib[STREAMS]; int at; GLuint array; };
+struct sctx { EGLContext egl; GLuint vb[STREAMS], ib[STREAMS]; int at; GLuint array; int threads; bool gone; };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static EGLDisplay dpy;
@@ -331,8 +332,23 @@ static void test_frame(struct chan *c, uint32_t surface)
 	free(px);
 	(void)c;
 }
-#endif
 uint64_t calls, asks;
+#endif
+
+/* The context this thread draws in; the one before is freed if it was
+ * destroyed meanwhile and this was the last thread with it */
+static void now_on(struct chan *c, struct sctx *x)
+{
+	struct sctx *was = c->ctx;
+
+	if (was == x) return;
+	pthread_mutex_lock(&lock);
+	x->threads++;
+	c->ctx = x;
+	if (was == &nocontext || --was->threads || !was->gone) was = NULL;
+	pthread_mutex_unlock(&lock);
+	free(was);
+}
 
 static void egl(struct chan *c, const uint32_t *w, const EGLint *list)
 {
@@ -410,8 +426,15 @@ static void egl(struct chan *c, const uint32_t *w, const EGLint *list)
 
 		if (!x) { err = EGL_BAD_CONTEXT; goto done; }
 		r = E.DestroyContext(dpy, x->egl);
-		/* its memory stays where a thread still has it */
-		if (r) { drop(w[2]); if (c->ctx != x) free(x); }
+		/* current on any thread, it lives until it isn't, as EGL has it */
+		if (r) {
+			pthread_mutex_lock(&lock);
+			drop(w[2]);
+			x->gone = true;
+			if (x->threads) x = NULL;
+			pthread_mutex_unlock(&lock);
+			free(x);
+		}
 		break;
 	}
 	case E_WINDOW: {
@@ -437,7 +460,7 @@ static void egl(struct chan *c, const uint32_t *w, const EGLint *list)
 		if (r) {
 			static bool told;
 
-			c->ctx = x ? x : &nocontext;
+			now_on(c, x ? x : &nocontext);
 			if (x && !told) {
 				told = true;
 				fprintf(stderr, "chaos-gl32: a 32-bit port, drawing with the %s\n", (const char *)G.GetString(GL_RENDERER));
@@ -557,7 +580,8 @@ static void one(struct chan *c, const struct call *q)
 	case OP_ReadPixels: {
 		void *out = reply(c, w[6]);
 
-		if (c->s->ret2 == w[6]) G.ReadPixels((GLint)w[0], (GLint)w[1], (GLsizei)w[2], (GLsizei)w[3], w[4], w[5], out);
+		/* none for a format not known here: its size isn't either */
+		if (w[6] && c->s->ret2 == w[6]) G.ReadPixels((GLint)w[0], (GLint)w[1], (GLsizei)w[2], (GLsizei)w[3], w[4], w[5], out);
 		answer(c);
 		break;
 	}
@@ -602,11 +626,15 @@ static void *work(void *arg)
 		spin = 0;
 		while (c->pos != head) {
 			const struct call *q = (const struct call *)(s->ring + (c->pos & (RING - 1)));
+#ifdef GL32_TEST
 			uint32_t a = s->answers;
+#endif
 
 			one(c, q);
-			calls++;
-			asks += s->answers != a;
+#ifdef GL32_TEST
+			__atomic_add_fetch(&calls, 1, __ATOMIC_RELAXED);
+			__atomic_add_fetch(&asks, s->answers != a, __ATOMIC_RELAXED);
+#endif
 			c->pos += q->size;
 			if (++n % 16 == 0 || c->pos == head) {
 				store(&s->tail, c->pos);
@@ -615,6 +643,7 @@ static void *work(void *arg)
 		}
 	}
 	E.MakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+	now_on(c, &nocontext);
 	munmap(s, sizeof *s);
 	free(c->stage);
 	free(c->big);
@@ -630,6 +659,13 @@ int main(void)
 	 * child, but is in its group, frozen and ended with it */
 	if (pid != 0) return pid < 0;
 	prctl(PR_SET_NAME, "chaos-gl32");
+	/* Closing a port asks its whole group to end (SIGTERM), this included. A
+	 * port that saves on the way out still has to draw and play while it does,
+	 * so this ends when the port does, by its socket, and not before (the
+	 * separate review, 2026-12-24). What outstays that is killed outright. */
+	signal(SIGTERM, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
 	if (!driver()) return 1;
 	for (;;) {
 		struct msghdr m = { 0 };

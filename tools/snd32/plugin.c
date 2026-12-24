@@ -24,7 +24,7 @@
 
 extern char **environ;
 
-struct dev { snd_pcm_ioplug_t io; int sock; struct snd32 *s; size_t size; };
+struct dev { snd_pcm_ioplug_t io; int sock; uint32_t asked; struct snd32 *s; size_t size; };
 
 static int player(void)
 {
@@ -55,12 +55,12 @@ static int player(void)
 /* A command, with a file to share if fd isn't -1; its answer, 0 or -errno */
 static int ask(struct dev *d, uint32_t op, int fd, int wait_ms)
 {
-	struct ask a = { SND32_VERSION, op, d->io.rate, d->io.channels, (uint32_t)d->io.period_size, (uint32_t)d->io.buffer_size };
+	struct ask a = { SND32_VERSION, ++d->asked, op, d->io.rate, d->io.channels, (uint32_t)d->io.period_size, (uint32_t)d->io.buffer_size };
 	struct iovec io = { &a, sizeof a };
 	struct msghdr m = { 0 };
 	union { struct cmsghdr h; char b[CMSG_SPACE(sizeof(int))]; } u;
 	struct pollfd p = { d->sock, POLLIN, 0 };
-	int32_t r;
+	struct answer r;
 	ssize_t n;
 
 	m.msg_iov = &io;
@@ -75,14 +75,14 @@ static int ask(struct dev *d, uint32_t op, int fd, int wait_ms)
 		memcpy(CMSG_DATA(&u.h), &fd, sizeof fd);
 	}
 	if (sendmsg(d->sock, &m, MSG_NOSIGNAL) < 0) return -ENODEV;
-	/* a period's tick (a byte) may be in the way of the answer (four) */
+	/* a tick (a byte), or an answer given up on before, may be in the way */
 	for (;;) {
 		int k = poll(&p, 1, wait_ms);
 
 		if (k < 0 && errno == EINTR) continue;
 		if (k <= 0) return -EIO;
 		n = recv(d->sock, &r, sizeof r, 0);
-		if (n == (ssize_t)sizeof r) return r;
+		if (n == (ssize_t)sizeof r && r.n == a.n) return r.r;
 		if (n == 0 || (n < 0 && errno != EINTR)) return -ENODEV;
 	}
 }
@@ -143,11 +143,11 @@ static int cb_hw_params(snd_pcm_ioplug_t *io, snd_pcm_hw_params_t *hw)
 	return r;
 }
 
-/* The player sends a byte as each period is heard */
+/* The player sends a byte whenever more has been heard */
 static int cb_revents(snd_pcm_ioplug_t *io, struct pollfd *p, unsigned int n, unsigned short *revents)
 {
 	struct dev *d = io->private_data;
-	char b[16];
+	char b[16];     /* a tick, or a late answer: neither is wanted here */
 	bool room;
 
 	if (n != 1) return -EINVAL;
@@ -195,15 +195,18 @@ SND_PCM_PLUGIN_DEFINE_FUNC(chaos32)
 	d->io.poll_events = POLLIN;
 	d->io.mmap_rw = 0;
 	if ((r = snd_pcm_ioplug_create(&d->io, name, stream, mode)) < 0) { close(d->sock); free(d); return r; }
-	/* one or two channels, which is what is behind; `plug` in front makes
-	 * them of anything else */
+	/* 48 kHz stereo, what the mixer behind has; `plug` in front makes it of
+	 * anything else. And no less than 60 ms of buffer: the mixer takes 1024
+	 * frames at a time (21 ms), and a port with room for one of those ran
+	 * dry over and over. A 64-bit port is never given so little either: ALSA
+	 * gives it the mixer's own 85 ms. */
 	if ((r = snd_pcm_ioplug_set_param_list(&d->io, SND_PCM_IOPLUG_HW_ACCESS, 2, access)) < 0 ||
 	    (r = snd_pcm_ioplug_set_param_list(&d->io, SND_PCM_IOPLUG_HW_FORMAT, 1, format)) < 0 ||
-	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_CHANNELS, 1, 2)) < 0 ||
-	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_RATE, 8000, 48000)) < 0 ||
-	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_PERIOD_BYTES, 256, 65536)) < 0 ||
+	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_CHANNELS, 2, 2)) < 0 ||
+	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_RATE, 48000, 48000)) < 0 ||
+	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_PERIOD_BYTES, 1024, 65536)) < 0 ||
 	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_PERIODS, 2, 64)) < 0 ||
-	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_BUFFER_BYTES, 1024, 262144)) < 0) {
+	    (r = snd_pcm_ioplug_set_param_minmax(&d->io, SND_PCM_IOPLUG_HW_BUFFER_BYTES, 2880 * 4, 262144)) < 0) {
 		snd_pcm_ioplug_delete(&d->io);
 		return r;
 	}

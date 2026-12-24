@@ -41,6 +41,10 @@ CHAOS_GL32_SERVER=$B/gl32 timeout 120 "$B/gltest" "$B/libchaos-gl32.so" "$B/libc
 	fail "through the bridge it stopped: $(tail -3 "$B/bridge.err")"
 diff "$B/direct.txt" "$B/bridge.txt" || fail "drawn through the bridge, it isn't the same (< the driver itself, > the bridge)"
 [ "$(wc -l < "$B/direct.txt")" -gt 45 ] || fail "the test didn't run to its end"
+# Closing a port asks its whole group to end, the helper too: one that went
+# at once took the port with it, before it could save (the review, 2026-12-24)
+out=$(CHAOS_GL32_SERVER=$B/gl32 setsid timeout --foreground 30 "$B/gltest" "$B/libchaos-gl32.so" "$B/libchaos-gl32.so" close 2>&1)
+echo "$out" | grep -q '^closed after five more frames, error 0$' || fail "a port asked to close can't draw while it saves: $(echo "$out" | tail -1)"
 echo "armhf: ok: OpenGL ES 2 is the same through the bridge ($(wc -l < "$B/direct.txt") results)"
 
 # the port's ALSA has the one device, the player's this machine's stand-in
@@ -67,6 +71,25 @@ tone 48000 2
 tone 44100 2
 tone 22050 1
 tone 48000 2 1
+# small buffers, written to in pieces that aren't periods: ran dry fifty
+# times in 3 s until the port was told of room as it came (the same review)
+for s in "512 1024 300" "512 1024 100" "1024 2048 700"; do
+	rm -f "$B/st/"*
+	out=$(ALSA_CONFIG_PATH="$B/port.conf" CHAOS_SND32_PLAYER="$B/player" timeout 30 "$B/tone" 48000 2 2 - $s 2> "$B/tone.err")
+	set -- $out
+	[ $# = 4 ] && [ "$3" = 0 ] || fail "a period, buffer and write of $s: ran dry (frames, tenths, times dry, ms: $out)"
+done
+# and the samples themselves, each in its place and its channel
+rm -f "$B/st/"*
+SINK_KEEP=1 ALSA_CONFIG_PATH="$B/port.conf" CHAOS_SND32_PLAYER="$B/player" timeout 30 "$B/tone" 48000 2 2 > /dev/null 2>&1
+python3 - "$B/st/spk.raw" <<'PY' || fail "the samples that came out aren't the ones that went in"
+import array, math, sys
+a = array.array('h', open(sys.argv[1], 'rb').read())
+n = len(a) // 2
+bad = [i for i in range(n) for k in (0, 1)
+       if abs(a[i * 2 + k] - (.25 if k else .5) * 32768 * math.sin(i * 6.2831853 * 440 / 48000)) > 40]
+sys.exit(0 if n >= 96000 and not bad else print('%d frames, first wrong at %s' % (n, bad[:1])) or 1)
+PY
 # its helper ends with it
 sleep 1
 for p in /proc/[0-9]*/exe; do

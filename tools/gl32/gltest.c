@@ -3,7 +3,10 @@
  * what comes back: pixels, states, errors, names. Run on a driver itself and
  * through gl32 on that driver, the two must print the same.
  *
- *   gltest LIBEGL LIBGLES direct|bridge */
+ *   gltest LIBEGL LIBGLES direct|bridge|close
+ *
+ * close: as a port whose player closes it: its whole group is asked to end,
+ * and it draws five more frames, as one that saves on the way out does. */
 #define _GNU_SOURCE
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -11,10 +14,13 @@
 #include <GLES2/gl2ext.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <semaphore.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static void *le, *lg;
 static void *sym(const char *n)
@@ -89,6 +95,33 @@ static void *other(void *arg)
 	return NULL;
 }
 
+/* Draws in a context destroyed by the first thread while it is current here */
+static sem_t up, gone;
+static void *holds(void *arg)
+{
+	EGLint small[] = { EGL_WIDTH, 8, EGL_HEIGHT, 8, EGL_NONE };
+	EGLSurface s = F(eglCreatePbufferSurface)(dpy, cfg, small);
+	unsigned char px[4] = { 0 };
+	GLuint b;
+	int i;
+
+	F(eglMakeCurrent)(dpy, s, s, *(EGLContext *)arg);
+	sem_post(&up);
+	sem_wait(&gone);
+	F(glGenBuffers)(1, &b);
+	for (i = 0; i < 50; i++) F(glBindBuffer)(GL_ARRAY_BUFFER, i & 1 ? b : 0);
+	F(glClearColor)(0, 1, 0, 1);
+	F(glClear)(GL_COLOR_BUFFER_BIT);
+	F(glReadPixels)(2, 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	printf("in a context destroyed meanwhile %d,%d,%d,%d\n", px[0], px[1], px[2], px[3]);
+	F(eglMakeCurrent)(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+	F(eglDestroySurface)(dpy, s);
+	return NULL;
+}
+
+static volatile sig_atomic_t asked;
+static void ask(int n) { (void)n; asked = 1; }
+
 int main(int argc, char **argv)
 {
 	EGLint want[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
@@ -123,7 +156,21 @@ int main(int argc, char **argv)
 	F(eglQuerySurface)(dpy, surf, EGL_WIDTH, &v);
 	printf("width %d same context %d\n", v, F(eglGetCurrentContext)() == ctx);
 	printf("no such surface %d", F(eglQuerySurface)(dpy, surf, 0x9999, &v));
-	printf(" error %x then %x\n", F(eglGetError)(), F(eglGetError)());
+	v = F(eglGetError)();
+	printf(" error %x then %x\n", v, F(eglGetError)());
+	if (!strcmp(argv[3], "close")) {
+		signal(SIGTERM, ask);
+		kill(0, SIGTERM);
+		while (!asked) { }
+		usleep(200000);
+		for (i = 0; i < 5; i++) {
+			F(glClear)(GL_COLOR_BUFFER_BIT);
+			F(glFinish)();
+			F(eglSwapBuffers)(dpy, surf);
+		}
+		printf("closed after five more frames, error %x\n", F(glGetError)());
+		return 0;
+	}
 
 	prog = F(glCreateProgram)();
 	F(glAttachShader)(prog, shader(GL_VERTEX_SHADER, "", VS));
@@ -214,6 +261,22 @@ int main(int argc, char **argv)
 	F(glGetIntegerv)(GL_ELEMENT_ARRAY_BUFFER_BINDING, iv + 2);
 	F(glGetBufferParameteriv)(GL_ELEMENT_ARRAY_BUFFER, GL_BUFFER_SIZE, iv + 3);
 	printf("stride %d buffer %d index buffer %d of %d\n", iv[0], iv[1], iv[2] == (GLint)vbo[1], iv[3]);
+	{
+		/* indices put in a buffer while it is bound for vertices */
+		GLuint odd;
+
+		F(glGenBuffers)(1, &odd);
+		F(glBindBuffer)(GL_ARRAY_BUFFER, odd);
+		F(glBufferData)(GL_ARRAY_BUFFER, sizeof ix, NULL, GL_STATIC_DRAW);
+		F(glBufferSubData)(GL_ARRAY_BUFFER, 0, sizeof ix, ix);
+		F(glBindBuffer)(GL_ARRAY_BUFFER, 0);
+		F(glBindBuffer)(GL_ELEMENT_ARRAY_BUFFER, odd);
+		/* moved, so that the last draw's vertices would show */
+		for (i = 4; i < 8; i++) { q[i].x += .3f; q[i].c[1] ^= 0xff; }
+		F(glDrawElements)(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (void *)12);
+		shot("indices put in as vertices");
+		F(glDeleteBuffers)(1, &odd);
+	}
 	F(glBindBuffer)(GL_ELEMENT_ARRAY_BUFFER, 0);
 	/* vertex array objects, each with its own */
 	((PFNGLGENVERTEXARRAYSOESPROC)sym("glGenVertexArraysOES"))(2, vao);
@@ -304,6 +367,18 @@ int main(int argc, char **argv)
 	F(glDrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
 	shot("another thread's picture");
 
+	{
+		EGLContext c = F(eglCreateContext)(dpy, cfg, ctx, v2);
+
+		sem_init(&up, 0, 0);
+		sem_init(&gone, 0, 0);
+		pthread_create(&t, NULL, holds, &c);
+		sem_wait(&up);
+		printf("destroyed while current %d\n", F(eglDestroyContext)(dpy, c));
+		sem_post(&gone);
+		pthread_join(t, NULL);
+	}
+
 	/* what GL says */
 	F(glGetIntegerv)(GL_VIEWPORT, iv);
 	F(glGetIntegerv)(GL_ACTIVE_TEXTURE, iv + 4);
@@ -326,7 +401,8 @@ int main(int argc, char **argv)
 	printf("filter %x texture %d not %d\n", iv[0], F(glIsTexture)(tex[1]), F(glIsTexture)(999));
 	F(glEnable)(0x1234);
 	F(glBindTexture)(0x1234, 1);
-	printf("wrong calls: %x then %x\n", F(glGetError)(), F(glGetError)());
+	v = (GLint)F(glGetError)();
+	printf("wrong calls: %x then %x\n", v, F(glGetError)());
 	F(glTexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, -1, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, big);
 	F(glDrawArrays)(GL_TRIANGLES, 0, -5);
 	printf("wrong sizes: %x\n", F(glGetError)());

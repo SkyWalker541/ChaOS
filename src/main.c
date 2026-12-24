@@ -31232,11 +31232,11 @@ static void romm_shot(app *a)
 		int n = romm_platforms(&g_romm, p, 64, why, sizeof why), k = 0, i, j;
 
 		for (i = 0; i < n && p[i].id != shot_romm_a; i++) { }
-		if (n <= 0 || i == n || !p[i].tag) { fprintf(stderr, "--romm get: %s\n", n < 0 ? why : "no such platform"); return; }
+		if (n <= 0 || i == n || !p[i].tag) { fprintf(stderr, "romm: --romm get: %s\n", n < 0 ? why : "no such platform"); return; }
 		romm_roms_all(&g_romm, p[i].id, p[i].roms, &g, &k, NULL, NULL, why, sizeof why);
 		for (j = 0; j < k && g[j].id != shot_romm_b; j++) { }
 		if (j < k && romm_folder_for(p[i].tag, folder, sizeof folder))
-			fprintf(stderr, "--romm get: %s\n", romm_get_game(a, &g[j], &g[j], folder) ? "here" : "not here");
+			fprintf(stderr, "romm: --romm get: %s\n", romm_get_game(a, &g[j], &g[j], folder) ? "here" : "not here");
 		free(g);
 	} else if (!strcmp(shot_romm, "match")) {
 		/* --romm match: Sync Saves' matching alone, for a check */
@@ -33181,6 +33181,7 @@ int main(int argc, char *argv[])
 	t_boot0 = plat_now_ms();
 	paths_init();
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
+	portsys_recover();    /* and a port's swap */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
 	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
 	battery_log_boot();

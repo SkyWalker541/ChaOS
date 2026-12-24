@@ -54,9 +54,11 @@ cmp -s "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" && fail "the fallback kernel is t
 # gzip squashfs to mount a runtime, and zram. And a Brick has a kernel to fall
 # back to, as the Pro does, now that it boots one of ChaOS's
 [ -s "$P/source/0061-ChaOS-what-ports-need-of-the-kernel.patch" ] || fail "no patch 0061"
-if command -v lz4 > /dev/null; then
+if ! command -v lz4 > /dev/null; then
+	fail "needs lz4 to look into the kernels (apt install lz4)"
+else
 	for k in Image.lz4 ImagePro.lz4; do
-		for w in /dev/loop-control:loop-control zram:zram-control; do
+		for w in /dev/loop-control:loop-control zram:zram-control gzip-squashfs:zlib.workspace swap:swap-space.signature; do
 			lz4 -dc "$P/$k" 2> /dev/null | grep -qa "${w#*:}" || fail "$k has no ${w%:*} (patch 0061)"
 		done
 	done

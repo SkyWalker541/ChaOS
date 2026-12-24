@@ -60,9 +60,17 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
      "Preparing ChaOS X" goes when the download is ready and nothing on the
      shelf says it waits to be installed; the notice says 0% while Updates
      says "connecting".
-  4. **RomM:** src/romm.c, src/rommbak.c, the same in both releases; its
-     four checks pass; nothing reproduced, his findings asked for. Earlier
-     open points are under "RomM" further down.
+  4. **RomM: two bugs found and fixed here, both releases have them**
+     (2026-12-24; not on a Brick; the launcher's review still to be done for
+     these). His findings were blank, so ChaOS was run against a real RomM
+     5.5.2 with 820 games on 108 consoles. (a) **No cover ever came**, nor box
+     art for a downloaded game: RomM ends each cover's address with a date with
+     a space in it, and curl refuses that. (b) **Over 64 consoles on the
+     server, ChaOS's could all be cut off**: no games at all. Right there:
+     pairing, 702 games in one list, 33 downloads byte for byte (awkward
+     names, two discs, a zip), BIOS, saves and states both ways between two
+     cards. The server ran without RomM's own web front and mod_zip. RomM 4 not
+     tried this time. What players see is still to be asked for.
   5. **PortMaster: done here, both releases had it** (2026-12-23; not on a
      Brick; the separate review with the launcher's batch). His word: a full
      fix, the library pack may go, spruce's set may be used with credit.
@@ -111,6 +119,13 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
        isn't free, the two Serious Sams, Nox and the two Need for Speeds.
        Speed on the Brick isn't known: 130 to 400 calls a frame, 2 to 10
        waited for.
+     - **Separate review of the kernel, ports and 32-bit work: done**
+       (2026-12-24): two must-fix, seven should-fix, all fixed, each that can
+       be with a check that fails without it (not the late sound answer, the
+       failed reopening or the swap left by a crash; the last tried in the
+       virtual machine). Its fixes were not reviewed again. For him: gl32's and
+       snd32's 32-bit halves are GPL and load into closed games; a license of
+       ChaOS's choosing for those two files would settle it.
      - Known not to work, said plainly: Wizznic and Yatka's MIDI
        (libreadline.so.7), Wargus (Boost 1.67), YKnytt (Mono's own).
      - To play on a Brick, with sound: Gone Fishing, Celeste Classic,
