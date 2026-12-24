@@ -194,6 +194,22 @@ game resumed and left; PT against lcd3x at Aspect and Stretch; RomM's Games,
 Remote Install, Sync twice; a save made on another device; FF IX, a save in
 the game after a resume; power off from a game with Syncthing on; Japanese and
 Ukrainian names; the ports in (5), with sound.
+**He tried image 1 (2026-12-24, his logs and card read):** it starts, and
+AM2R, Need For Speed II SE (32-bit), both Zeldas and Ship of Harkinian drew;
+AM2R's and NFS's sound was playing. None of what follows is new in image 1.
+- *Quake 3, GTA Vice City didn't start* ("Argument list too long"): scripts
+  that don't read mod_ChaOS.txt get PortMaster's 460 KB pad list in one
+  variable. 157 of 328 ports of January 2024, one in today's catalog and
+  GTA's own. **Fixed here** (res/ports/run.sh), to go in image 2.
+- *Old ports' saves deleted at each start* (found on the way; 65 ports of
+  January 2024, none today): the script deletes its home folder and links the
+  port's own there, and the card holds no links. **Fixed here**
+  (res/ports/bin/ln binds it; what was there is kept in ports/home-kept).
+  Both in check-portold. To be separately reviewed: it is saves.
+- *Half-Life didn't start*: 2023's library files beside the new port's, which
+  loads those first; reproduced here with his files. He deletes the six.
+- **Open:** TMNT scales oddly and has glitches; Undertale (his is the 2023
+  box86 one, today's is 64-bit) scales oddly. Photos asked for.
 **Left from the reviews, known:** the whole-system update's one retry was
 driven by hand, no automatic check; long Japanese chapters in Lore lay out
 slowly; gl32 copies whole vertex buffers.

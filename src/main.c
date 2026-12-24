@@ -21589,7 +21589,9 @@ static void port_saves_unbind(void)
 	if (!f) return;
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\n")] = '\0';
-		if (!strncmp(line, "/roms/ports/", 12) && !strstr(line, ".."))
+		/* and what an old port's script linked in the home folder
+		 * (res/ports/bin/ln) */
+		if ((!strncmp(line, "/roms/ports/", 12) || strstr(line, "/ports/home/")) && !strstr(line, ".."))
 			umount2(line, MNT_DETACH);
 	}
 	fclose(f);

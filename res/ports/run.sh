@@ -234,6 +234,21 @@ chaos_python() {
 	[ -x "$py/bin/python3" ]
 }
 
+# What is bound while a port runs (its saves, below), one mount point a line.
+# Let go here too, before anything else: a port killed outright leaves them,
+# and PortMaster's app would be updating a file with another over it. -l when
+# a program left behind still holds one: an old port's script deletes the
+# folder it is about to link, and with the saves still bound there, the saves.
+card=${CHAOS_USERDATA%/.userdata/*}
+export CHAOS_BINDS=/tmp/chaos-port-binds
+chaos_unbind() {
+	[ -f "$CHAOS_BINDS" ] || return 0
+	while IFS= read -r m; do
+		[ -n "$m" ] && { /bin/umount "$m" 2> /dev/null || /bin/umount -l "$m" 2> /dev/null; }
+	done < "$CHAOS_BINDS"
+	rm -f "$CHAOS_BINDS"
+}
+chaos_unbind
 if [ "$PORT" = --portmaster ]; then
 	# ChaOS: PortMaster's own app, on ChaOS's Python. Then PortMaster's own
 	# launcher, with ChaOS's hooks (chaos/launch_hooks.txt).
@@ -320,16 +335,6 @@ fi
 # under the bind, so nothing is lost); after, Saves' copy is the one, as
 # synced from another device. Unbound as this ends (chaos_unbind), and
 # again at the next start if this was cut off.
-card=${CHAOS_USERDATA%/.userdata/*}
-binds=/tmp/chaos-port-binds
-chaos_unbind() {
-	[ -f "$binds" ] || return 0
-	while IFS= read -r m; do
-		[ -n "$m" ] && /bin/umount "$m" 2> /dev/null
-	done < "$binds"
-	rm -f "$binds"
-}
-chaos_unbind
 gd=$(sed -n 's|^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}GAMEDIR=.*/ports/\([^/"'"'"' ]*\).*|\2|p' "$PORT" | head -1)
 if [ -n "$gd" ] && [ -n "$card" ] && [ -d "/roms/ports/$gd" ] && [ -d "$card/Saves" ]; then
 	for sub in saves save savedata savegames conf config cfg userdata user; do
@@ -341,11 +346,39 @@ if [ -n "$gd" ] && [ -n "$card" ] && [ -d "/roms/ports/$gd" ] && [ -d "$card/Sav
 				{ rm -rf "$dst.new"; echo "ChaOS: couldn't copy $sub to Saves"; continue; }
 			echo "ChaOS: $gd/$sub copied to Saves/Ports"
 		fi
-		/bin/mount -o bind "$dst" "$src" && echo "$src" >> "$binds" &&
+		/bin/mount -o bind "$dst" "$src" && echo "$src" >> "$CHAOS_BINDS" &&
 			echo "ChaOS: $gd/$sub kept in Saves/Ports"
 	done
 fi
 trap 'cpu_back; chaos_unbind; kill $snd_watch 2> /dev/null' EXIT
+# A port whose script doesn't read mod_ChaOS.txt (those from before 2024, and a
+# few since: Grand Theft Auto Vice City, Quake 3, Counter-Strike) is given
+# PortMaster's whole list of pads, 460 KB, in one variable: over the kernel's
+# limit, so nothing it started could run ("Argument list too long",
+# 2.9.3-test's first image, and every release before). The Brick's own lines
+# stand in that list's place while it runs.
+if [ -f "$PM/gamecontrollerdb.txt" ] && ! grep -q 'mod_\$' "$PORT" 2> /dev/null; then
+	printf '%s\n' "$CHAOS_PAD" > /tmp/chaos-pads.txt &&
+		/bin/mount -o bind /tmp/chaos-pads.txt "$PM/gamecontrollerdb.txt" &&
+		echo "$PM/gamecontrollerdb.txt" >> "$CHAOS_BINDS"
+fi
+# An old port's script deletes its folder in the home folder and links the
+# port's own there, at every start. The card holds no links, so the game saved
+# into a plain folder that the next start deleted (AM2R, Undertale, Quake 3).
+# bin/ln binds it instead. What the last session left there is moved aside the
+# first time, not deleted: ports/home-kept.
+grep -oE 'rm -rf? +"?(~|\$HOME|\$\{HOME\})/[^";&|]+' "$PORT" 2> /dev/null | while IFS= read -r l; do
+	d=$(printf '%s' "$l" | sed 's|^rm -rf* *"*[^/]*/||; s|\\ | |g; s|[ /]*$||')
+	case "/$d/" in *'$'*|*'*'*|*/../*|*/./*|//) continue ;; esac
+	[ -d "$HOME/$d" ] && [ -n "$(ls -A "$HOME/$d" 2> /dev/null)" ] || continue
+	grep -qE 'ln +-[a-zA-Z]*s.*(~|HOME)' "$PORT" || continue
+	# the five newest: one it can't link is still deleted at every start
+	ls -d "$CHAOS_USERDATA"/ports/home-kept/2* 2> /dev/null | sort -r | tail -n +5 |
+		while IFS= read -r o; do rm -rf "$o"; done
+	k="$CHAOS_USERDATA/ports/home-kept/$(date +%Y%m%d-%H%M%S)/$d"
+	mkdir -p "$(dirname "$k")" && mv "$HOME/$d" "$k" &&
+		echo "ChaOS: what the last session left in $d kept in ports/home-kept"
+done
 cd "$(dirname "$PORT")" || exit 1
 /bin/bash "$PORT"
 st=$?

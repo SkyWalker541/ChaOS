@@ -64,6 +64,7 @@ exists because something once broke in a way nothing noticed:
 | `check-portaudio` | ports' sound through the Brick's own ALSA, OpenAL Soft and SDL (arm64, under qemu-user) with the ALSA helper preloaded, and a port's default device is what its log says, and on a headset SDL plays in short periods; needs `gcc-aarch64-linux-gnu` and `qemu-user` |
 | `check-portset` | the libraries every port can count on (`dist/brick/portset`): none the Brick has already, none missing one of its own, every license there, and all that PortMaster's catalog and runtimes ask for |
 | `check-portenv` | what ports and PortMaster's app are told of the sticks: two on a Brick Pro, none on a Brick |
+| `check-portold` | old ports' scripts: they start (PortMaster's pad list is too long for them), and their saves are the port's own, in `Saves/Ports`, though the card holds no links |
 | `check-portsys` | which mounts a port left are taken off after it (loop devices' alone), whatever is in their names |
 | `check-portmount` | a port's runtime: mounted as it is on ChaOS's kernel, unpacked on one before it or where the mount is refused, and the unpacked copy kept only while it is needed |
 | `check-names` | names in every language (`src/names.c`): a sample of each language with every letter from a font, joined and ordered as its script asks (Arabic, Hebrew, Hindi, Thai), names cut to fit and lines ended at whole characters, any bytes at all taken, and the launcher as before with no fonts there. `build-native/names-check res/fonts out.png` draws them all to look at |
