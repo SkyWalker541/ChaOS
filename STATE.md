@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-23.*
+*Updated 2026-12-24.*
 
 ## On track
 
@@ -70,7 +70,39 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
      pairing, 702 games in one list, 33 downloads byte for byte (awkward
      names, two discs, a zip), BIOS, saves and states both ways between two
      cards. The server ran without RomM's own web front and mod_zip. RomM 4 not
-     tried this time. What players see is still to be asked for.
+     tried this time.
+     **Players' reports (2026-12-24), found and reproduced, NOT fixed: waiting
+     for the maintainer's word. Every one is in Public 2.9.0 and 2.9.2-test
+     both: src/romm.c, the sync code and the PlayStation core are the same
+     files in both.** Tried on a real RomM 5.5.2 with each release's launcher.
+     - *Games shows Famicom 0 and Disk System 0, nothing else:* (b) above, the
+       64 cut, fixed on this branch. Sync's matching and BIOS use the same
+       list, so they missed those consoles too. Left: consoles with no games
+       are listed, and shouldn't be.
+     - *RomM can't install a game on the Brick:* never built. RomM 5.4 has
+       Install on device; a device says {"remote_install": true} in its
+       capabilities (PUT /api/devices/<id>), claims what is queued, downloads
+       it, reports. ChaOS doesn't, so RomM answers "does not accept remote
+       installs". The sign-in a Brick has now is enough, tried by hand.
+     - *Sync does everything again:* four things. (1) "Syncing X's states" is
+       shown for every game with a state, though a second sync sends nothing.
+       (2) A state counts as changed by its file's date alone: dates moved, the
+       same bytes all go up again, new to every other device. (3) RomM's
+       library set up again gives every game a new number; games.tsv keeps the
+       old ones for good, and every sync fails for every game. (4) Saves on a
+       new card, signed in again: identical states come down once.
+     - *A save from another device, then ChaOS's own resume:* the game starts
+       from its older .auto.state whatever the .srm's date, RomM or Syncthing.
+       On the NES's core the state puts the old save back over the new one
+       (seen); GB, GBA and Genesis kept the save, but the game goes on from the
+       old point. SNES not tried.
+     - *PlayStation, a save in the game after a resume (FF IX sticks):* the
+       core tells the game another memory card was put in after every state
+       load (sio.c, sioFreeze; the flag seen as 8 where it was 0, on the
+       shipped core). Likely FF IX's, not proven: the game not tried here.
+     - *Syncthing:* two real ones pair and sync, stopped and going on. It runs
+       on the shelf only and power off doesn't wait for it, so a save made
+       just before is sent at the next start.
   5. **PortMaster: done here, both releases had it** (2026-12-23; not on a
      Brick; the separate review with the launcher's batch). His word: a full
      fix, the library pack may go, spruce's set may be used with credit.
