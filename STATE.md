@@ -804,14 +804,14 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
      a setting a CFW makes, so ChaOS can change it); the AXP2202's
      registers read just before power off (read only). Check too that
      "battery: at power off" reaches chaos.log.
-  6. **Leads from ZyperOS** (read 2026-12-18 at 3e88084, GPL-3.0, nothing
+  6. **Leads from another TortOS-based system** (read 2026-12-18, nothing
      copied): (a) GPIO 107 (PD11) is the Brick's LED 5 V boost; 23 dark
      LEDs on it draw about 20 mA (its patch 0046 powers it only while one
      is lit). TrimUI's kernel drives it high; plastron's never does, so a
      ChaOS Brick likely has it off. On the Pro the same pin is the sticks'
      power, high from the start: whether the Pro's LEDs share that 5 V, to
      see in the Pro's shelves against the Brick's. (b) The Pro's battery:
-     5000 mAh on its box, its tree keeps the Brick's 3000 (ZyperOS's note,
+     5000 mAh on its box, its tree keeps the Brick's 3000 (a note there,
      unconfirmed): a full discharge on the Pro with the kit would show it.
      (c) Its Pixel 2 notes: a gauge's percent at a start misleads (the
      counter drifts while off; a reading under a charger is high), so the
@@ -1439,13 +1439,29 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **More for ports (2026-12-23).** To be written here from the parts' own
+  documentation and sources, no other firmware's code or patches copied (one
+  that is copied brings its notice and license with it). Small, no kernel, and
+  bugs, to do with area 5 if he says: BusyBox here lacks `find -delete` (7
+  ports; confirmed), `grep -P` (4; confirmed), `tar -xj` (OpenMW; confirmed):
+  GNU find and grep and bzip2 beside stat. PortMaster 2026.06.23 takes the
+  Brick's model (sun50iw10) for a Smart Pro, 1280x720 with two sticks (its own
+  hardware.py): a ~/.config/.DEVICE saying trimui-brick. A port that leaves
+  its picture's alpha 0 may be black with its sound playing: to try, the
+  screen's layer set opaque through /dev/disp. Needs a kernel, so a fallback
+  kernel first: zram, loop devices and gzip squashfs (runtimes mounted, not
+  unpacked), overlayfs (a port's / with room, where ours says 0 free). Large:
+  the GPU driver's DDK 1.19, ours 1.11; its libraries are closed.
 - **32-bit ports (2026-12-23, he asked whether spruce runs ports the Brick
   isn't listed for: it doesn't).** 206 of the catalog are 32-bit only (Super
   Meat Boy, Braid, Risk of Rain, VA-11 Hall-A, Shovel Knight). The Brick's
   kernel can run 32-bit programs; there is no 32-bit PowerVR driver, on any
-  system. One project sends a 32-bit game's drawing to a 64-bit helper
-  (github.com/islove659-max/trimui-brickpro-tos, "glremote"): not tried, its
-  license not looked at. Large, and after the bugs.
+  system. One project sends a 32-bit game's drawing and sound to a 64-bit helper
+  (github.com/islove659-max/trimui-brickpro-tos, "glremote", MIT, about 1,900
+  lines of Rust; read 2026-12-23): Apotris at 60, two GameMaker games tried
+  at 30 and 60, on a stock Brick Pro. OpenGL ES 2 alone, one thread. Would
+  need a 32-bit library set too, and its server on ChaOS's SDL. A trial of its
+  own, after the bugs.
 
 - **RetroAchievements: pings during play, and registering ChaOS** (found
   2026-12-16). rcheevos pings every 2 minutes while a game runs (game id,
@@ -1581,7 +1597,7 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
 - **Battery: the maintainer's next (2026-12-08): read it as well as ChaOS can,
   and a charge limit with a way to force a full charge.** With the audit
   above, and the maintainer's "ChaOS Battery, Charging, and Performance
-  Improvements" (ideas from ZyperOS; its code not copied). What is known:
+  Improvements" (ideas seen elsewhere; no code copied). What is known:
   - **On the charger:** `axp2202-usb/online` beside the battery's `status`,
     one place that says unplugged, charging, full, or plugged in and not
     charging. ChaOS reads `online` only for ChaOS Transfer's cable today.
@@ -1610,7 +1626,7 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
       points off. `online` with a USB-C headphone adapter in: to see.
     - A Public base with a kernel of ChaOS's must not be marked `+p`:
       upd_not_for_this_device takes `+p` for Pro Detect.
-    - **ZyperOS on the Brick** (tarikbc/ZyperOS 3c5fa97, same plastron kernel;
+    - **Another system on the Brick** (the same plastron kernel;
       read for what it found, nothing copied): its limit (kernel patch 0047)
       never turns the charger off. At the limit it holds the cable's input to
       100 mA, under what the Brick draws, so the battery falls 2 points and
@@ -1644,7 +1660,7 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   - **A charge limit in the kernel, if the above fails.** The Brick Pro's kernel, built here
     from plastron 2.3.0's source, has no `charge_control_end_threshold`
     (looked for in ImagePro, 2026-12-08), nor has the Brick's, TortOS's own
-    2.3.0. ZyperOS's patch is GPL: a patch of ChaOS's own, or one
+    2.3.0. The one seen elsewhere is GPL: a patch of ChaOS's own, or one
     taken with its licence and credit, the maintainer's choice. Then a new
     base: a whole-system update, a Brick kernel built by ChaOS for the first
     time, and on Public too if it goes there. Boot-path work: the full review.
