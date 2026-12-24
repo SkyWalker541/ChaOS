@@ -49,8 +49,13 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
      To try on a Brick: "RayCrisis - Series Termination" as its file is named
      (LaunchBox's own answer not seen here). Muse's Album Art giving up after
      three failures is Public's only; 2.9.2-test has its fix.
-  3. **The odd update notice** (src/update.c, main.c draw_upd_notice; the same
-     in both releases; its wording asked for). Seen in screenshots:
+  3. **The odd update notice: fixed here, both releases had it** (8d0c675; not
+     on a Brick; the separate review with the launcher's batch, a must for
+     update code). A tester's "The download didn't match", then it worked:
+     the file came whole and damaged, on the card or in memory. Reproduced
+     with a stand-in download. Now fetched again by itself, once, in both
+     update paths. It helps updates made from the release that has it, not
+     the update to that release. Seen on the way, not reported, not changed:
      "Preparing ChaOS X" goes when the download is ready and nothing on the
      shelf says it waits to be installed; the notice says 0% while Updates
      says "connecting".
