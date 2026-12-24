@@ -22,28 +22,49 @@ new features after. Kept short and true: change it as each step is done.
 he has players' findings and his own for each, asked for before any
 diagnosis). Branch `wip/fixes-2.9.3`, from `testing` at 2.9.2-test.
 Published: Public 2.9.0 (`main`), Pre-Release 2.9.2-test (2026-12-19).
-None reproduced or diagnosed yet; what is below is where to look.
-  1. **Cover art** (which kind, games' or Muse's, not yet said):
-     src/artscrape.c, src/cover.c, src/museart.c. Only in 2.9.2-test: the
-     ae/oe/ue match and Album Art's retries.
-  2. **RomM:** src/romm.c, src/rommbak.c; the same in both releases.
-     Earlier open points are under "RomM" further down.
-  3. **PortMaster:** src/ports.c, res/ports. Only 2.9.2-test has
-     res/ports/bin/tee: ask which release a report is from first.
-  4. **Languages in names** (music, books, games): Public has no fallback
-     for the menu face; 2.9.2-test has Jost, which adds Cyrillic. Neither
-     has Greek, Japanese, Chinese, Korean, Arabic, Hebrew or Thai in the
-     menu face; pixel.ttf (Galmuri) has Greek, Japanese and Korean.
-     Arabic, Hebrew and Thai need shaping too, not only a font. GitHub
-     issue 6 asks for translated menus: a different, larger job.
-  5. **The odd update download notice:** src/update.c, and in src/main.c
-     the "Update to ...?" notice and the Updates page. Needs its wording.
-  6. **PT shader regression, and maybe more shaders:** 2.9.2-test ships
-     Diatom 0.9.32, which changed PT away from whole-number scales
-     (shaders/cpu_shader.c, cs_pt_pre) and the launcher's swap to lcd3x
-     (src/look.c). The first suspect if it is 2.9.2-test's; Public 2.9.0
-     has neither. The regression before new shaders (a feature). PT's
-     frame time at Aspect and Stretch is still unmeasured on a Brick.
+**One test image at the end, not one per area** (the maintainer, 2026-12-23
+16:38: "run through all of these issues before we make a draft for me to
+test"): each fix waits on its work branch; dist/brick (Diatom, the launcher),
+CHAOS_VERSION and the image are done once, when all six are.
+The order (agreed 2026-12-23): PT, cover art, the update notice, RomM (first
+if anyone lost a save), PortMaster, languages; new shaders after all six.
+  1. **PT shader: fixed, on chaos-diatom `wip/pt-speed-0.9.33`** (Diatom
+     0.9.33; the separate review running; not in dist/brick yet, not on a
+     Brick). His report: PT was
+     quicker than lcd3x before Aspect and Stretch, now slower. Pre-Release
+     only: 0.9.32's last step (Integer's picture scaled to the screen) was
+     plain C at -O2 and cost more than PT itself. Now by hand for the Brick's
+     vector unit, the same bytes. Instructions a frame, counted under qemu:
+     GB at Aspect 52.5M to 23.2M (lcd3x 32.8M), GBA at Stretch 61.1M to 25.9M
+     (lcd3x 39.3M); Integer (16 to 18M) untouched. check-ptneon. To read on a
+     Brick: `shade: PT ... ms average` at Aspect and Stretch, against lcd3x's.
+     Possible next, not done: PT's own drawing by hand too, about 20% less
+     again at every mode (tried, the same bytes on the sizes tried; 200 lines).
+  2. **Cover art** (which kind, games' or Muse's, not yet said; his findings
+     asked for). Found in the source, both releases: a shelf's catalog
+     fetched from GitHub once (src/artscrape.c, P_INDEX_WAIT); if that fails,
+     every game still to be matched there counts as missing, no retry. Muse's
+     Album Art gives up after three failures in a row in Public (museart.c);
+     2.9.2-test retries.
+  3. **The odd update notice** (src/update.c, main.c draw_upd_notice; the same
+     in both releases; its wording asked for). Seen in screenshots:
+     "Preparing ChaOS X" goes when the download is ready and nothing on the
+     shelf says it waits to be installed; the notice says 0% while Updates
+     says "connecting".
+  4. **RomM:** src/romm.c, src/rommbak.c, the same in both releases; its
+     four checks pass; nothing reproduced, his findings asked for. Earlier
+     open points are under "RomM" further down.
+  5. **PortMaster:** src/ports.c, res/ports; his findings and logs asked for.
+     Only 2.9.2-test has res/ports/bin/tee, which holds an unfinished line
+     back until its newline (tee's own passes it on at once); not tied to a
+     report.
+  6. **Languages in names** (music, books, games), seen in screenshots of
+     game names: Japanese, Chinese, Korean, Arabic, Hebrew and Thai blank in
+     both; Cyrillic blank in Public and drawn in 2.9.2-test (Jost), but for
+     Ukrainian's own letters; Greek almost all missing in both. pixel.ttf
+     (Galmuri) has Greek, Japanese and Korean. Arabic, Hebrew and Thai need
+     shaping too, not only a font. GitHub issue 6 asks for translated menus:
+     a different, larger job.
 **Version numbers, to settle with him before a release:** a test build
 counts as its X.Y.Z less one, so Public 2.9.1 would tie 2.9.2-test, and
 Public 2.9.2 would tie a 2.9.3-test (Names and branches, CLAUDE.md).
