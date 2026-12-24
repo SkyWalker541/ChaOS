@@ -140,7 +140,12 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
        Doukutsu-rs, a Godot port, one with a headset (CLAUDE.md), and Ship of
        Harkinian, Half-Life (its menu), Mina; on a Pro, a twin-stick port;
        32-bit ones: Estigma and Overgun (free), then one he owns.
-  6. **Languages in names** (music, books, games), seen in screenshots of
+  6. **Languages in names: the current step. After it, back to RomM (5):
+     remind the maintainer** (his word, 2026-12-24).
+     A tester, on 2.9.2-test: Japanese missing, and Cyrillic letters outside
+     Russian's (Jost has none of Ukrainian's and Serbian's own). A line is
+     drawn in one font, so what that one lacks is left blank.
+     Languages (music, books, games), seen in screenshots of
      game names: Japanese, Chinese, Korean, Arabic, Hebrew and Thai blank in
      both; Cyrillic blank in Public and drawn in 2.9.2-test (Jost), but for
      Ukrainian's own letters; Greek almost all missing in both. pixel.ttf
