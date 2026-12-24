@@ -94,6 +94,9 @@ bool wifi_connect(const char *ssid, const char *psk);
 /* Current state. `ssid` and `ip` may be NULL. */
 wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap);
 
+/* ChaOS: for this thread, the flag that ends what it is waiting for (radio.c) */
+void wifi_quit_flag(const _Atomic bool *quit);
+
 /* Drop a saved network and forget its credential. */
 bool wifi_forget(const char *ssid);
 

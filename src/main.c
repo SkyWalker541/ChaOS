@@ -49,6 +49,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "logcat.h"
 #include "rajson.h"
 #include "wifi.h"
+#include "radio.h"
 #include "audioout.h"
 #include "menu.h"
 #include "musec.h"
@@ -2258,7 +2259,7 @@ static bool has_box_art(const char *folder, const char *name)
 
 /* Muse's half of the card machinery, defined with the rest of Muse. */
 static void muse_card_want(app *a, int s, int i);
-static bt_state bt_status_now(void);   /* ChaOS: with BT_STARTING */
+static bt_state bt_state_of(const radio_bt *r);   /* ChaOS: with BT_STARTING */
 static void cover_shape(SDL_Surface **s, bool whole);
 
 static SDL_Texture *game_get_tex(void *ctx, int i, int *w, int *h, float *cb)
@@ -7243,31 +7244,25 @@ static void menu_draw(app *a, const char *heading, const menu_row *rows, int n,
 
 /* Build whichever menu the current screen calls for. Returns the row count, so
  * the input loop never needs to know which of the two it is driving. */
-/* One answer per two seconds, for every row that needs it.
- *
- * wifi_status forks wpa_cli, and this launcher is a 119 MB process - forking it
- * copies page tables and costs about thirty milliseconds, not the seven a small
- * process pays. menu_build runs every frame, and the TortOS menu asked three
- * times: once cached for the Wi-Fi row, then twice more, uncached, for Over The
- * Hare and Box Art. Measured on the device that was 12 fps with the menu open,
- * against a loop that delays 8 ms - two thirds of every frame spent forking.
- *
- * The cache existed and said why; the two rows below it defeated it. So the
- * cache moves out here where it covers all of them, and nothing calls
- * wifi_status directly from a per-frame path again. */
+/* Wi-Fi's state for every row that needs it: the last answer, never waited
+ * for (radio.h), and a new one asked for every two seconds. Nothing drawn
+ * calls wifi_status itself: it once cost the menu 12 fps, and later held it
+ * shut for as long as wpa_cli took. menu_wifi_known is false until the first
+ * answer: "checking", which is not "off". */
 static wifi_state menu_wifi(char *ssid, int cap)
 {
-	static unsigned   next;
-	static wifi_state st = WIFI_OFF;
-	static char       name[WIFI_SSID_MAX];
-	unsigned now = plat_now_ms();
+	radio_wifi r;
 
-	if (next == 0 || now >= next) {
-		st = wifi_status(name, sizeof name, NULL, 0);
-		next = now + 2000;
-	}
-	if (ssid && cap) snprintf(ssid, (size_t)cap, "%s", name);
-	return st;
+	radio_wifi_get(&r, RADIO_AGE_MS);
+	if (ssid && cap) snprintf(ssid, (size_t)cap, "%s", r.ssid);
+	return r.st;
+}
+
+static bool menu_wifi_known(void)
+{
+	radio_wifi r;
+
+	return radio_wifi_get(&r, RADIO_AGE_MS);
 }
 
 #ifndef TORTOS_VERSION
@@ -7345,6 +7340,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 	/* Asked once. The cache is why - see menu_wifi - and three rows used to
 	 * ask separately, which is how it got expensive in the first place. */
 	u.wifi  = menu_wifi(ss, sizeof ss);
+	u.wifi_asking = !menu_wifi_known();
 	u.ssid  = ss;
 	u.games = screen == SCREEN_GAMES;
 	u.no_wifi = !plat_has_wifi();
@@ -7451,46 +7447,27 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.audio_dest   = aout_actual(&ao);
 		u.audio_channels = g_channels;
 
-		/* The connected headset's name.
-		 *
-		 * Cached for two seconds, the same way the Wi-Fi row is and for the
-		 * same reason: this is rebuilt every menu frame and the answer costs
-		 * a fork. The first version read /tmp/tortos_btsink to avoid that,
-		 * which is what made this row say "not connected" while the Bluetooth
-		 * screen said the opposite - launch.sh writes that file on a
-		 * twenty-second poll. One source for both now. */
+		/* The connected headset's name, the last answer (radio.h). One
+		 * source with the Bluetooth screen: read from /tmp/tortos_btsink it
+		 * once said "not connected" while that screen said the opposite. */
 		{
 			static char btname[BT_NAME_MAX];
-			static bool bt_off = true, bt_starting;
-			static unsigned next_bt;
-			unsigned now = plat_now_ms();
+			radio_bt r;
+			bt_state bs;
+			int i;
 
-			if (next_bt == 0 || now >= next_bt) {
-				bt_device bd[BT_MAX];
-				int nb = bt_bonded(bd, BT_MAX), i;
-
-				next_bt = now + 2000;
-				btname[0] = '\0';
-				/* off costs one access() (no hci0), on one bluetoothctl
-				 * every two seconds while this page is open, as before */
-				{
-					bt_state bs = bt_status_now();
-
-					bt_off = bs != BT_READY;
-					bt_starting = bs == BT_STARTING;
+			u.bt_asking = !radio_bt_get(&r, db_get_int(db_dev(), "bluetooth", 0) != 0,
+			                            false, RADIO_AGE_MS);
+			bs = bt_state_of(&r);
+			btname[0] = '\0';
+			for (i = 0; bs == BT_READY && i < r.n; i++)
+				if (r.dev[i].connected) {
+					snprintf(btname, sizeof btname, "%s", r.dev[i].name);
+					break;
 				}
-				if (nb > 0 && !bt_off) {
-					bt_mark_connected_now(bd, nb);
-					for (i = 0; i < nb; i++)
-						if (bd[i].connected) {
-							snprintf(btname, sizeof btname, "%s", bd[i].name);
-							break;
-						}
-				}
-			}
 			u.bt_name = btname[0] ? btname : NULL;
-			u.bt_off = bt_off;
-			u.bt_starting = bt_starting;
+			u.bt_off = bs != BT_READY;
+			u.bt_starting = bs == BT_STARTING;
 		}
 	}
 	return sys_menu_build(&u, out, b, heading);
@@ -8130,6 +8107,8 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 	int k = menu_id();                  /* a network's index, or the switch */
 	bool net_row = k >= 0 && k < w->n;
 
+	/* what the switch says isn't known yet: nothing to turn over */
+	if (w->asking) return MENU_STAY;
 	if (key == IN_Y && w->on) { wifi_begin_scan(w); return MENU_STAY; }
 
 	/* Forget a saved network. Only saved rows offer it - there is nothing to
@@ -8144,7 +8123,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 	 * place to say what it costs is the confirm. */
 	if (key == IN_X && w->on && net_row && w->nets[k].known) {
 		char cur[WIFI_SSID_MAX], msg[160];
-		bool joined = wifi_status(cur, sizeof cur, NULL, 0) == WIFI_CONNECTED
+		bool joined = menu_wifi(cur, sizeof cur) == WIFI_CONNECTED
 		              && !strcmp(cur, w->nets[k].ssid);
 
 		if (joined)
@@ -8159,6 +8138,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			         wifi_forget(w->nets[k].ssid) ? "Forgot %s"
 			                                      : "Could not forget %s",
 			         w->nets[k].ssid);
+			radio_wifi_changed();
 			wait_panel(a, "Wi-Fi", status);
 			SDL_Delay(1400);
 			if (w->on) wifi_begin_scan(w);
@@ -8186,9 +8166,12 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			 * kept through failed reads, would put the networks back on the
 			 * screen of a radio that is off (the separate review) */
 			w->scanning = false;
+			radio_scan_stop();
+			radio_wifi_changed();
 		} else {
 			wait_panel(a, "Wi-Fi", "Turning Wi-Fi on...");
 			w->on = wifi_up();
+			radio_wifi_changed();
 			wifi_pref_save(w->on);
 			if (!w->on) {
 				wait_panel(a, "Wi-Fi", "Wi-Fi did not come up");
@@ -8235,6 +8218,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 
 		wait_panel(a, "Wi-Fi", "Connecting...");
 		ok = wifi_connect(w->nets[k].ssid, psk[0] ? psk : NULL);
+		radio_wifi_changed();
 		/* Wiped as soon as it has been handed over. It still exists in the
 		 * supplicant's config, which is the point, but there is no reason for
 		 * a copy to sit in the launcher's stack afterwards. */
@@ -8270,12 +8254,17 @@ static void wifi_screen(app *a)
 	/* Entering does not switch the radio on. It used to, which made the screen
 	 * impossible to leave in the off state: you opened it to turn wifi OFF and
 	 * the act of opening it turned wifi on. */
-	w.on = wifi_status(NULL, 0, NULL, 0) != WIFI_OFF;
-	if (w.on) wifi_begin_scan(&w);
+	/* ChaOS: what the switch says is asked now, not remembered, and given a
+	 * moment, which is nearly always enough: later than that the screen is up
+	 * and says "checking" until it comes (wifi_build) */
+	w.asking = true;
+	radio_wifi_changed();
+	radio_wifi_wait(150);
 
 	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT,
 	                           .fixed_w = menu_std_width(a) },
 	         wifi_build, wifi_key, &w);
+	radio_scan_stop();
 }
 
 
@@ -9070,7 +9059,7 @@ static bool self_up_act(const char *what, char *why, size_t wn)
 
 static void xfer_screen_over(app *a, bool over_cable)
 {
-	char       ssid[WIFI_SSID_MAX], ip[64];
+	char       ip[64];
 	char       addr[96], pinbuf[32], who[64], moved[64], head[192];
 	menu_row   rows[HARE_ROWS];
 	hare_stats st;
@@ -9261,9 +9250,14 @@ static void xfer_screen_over(app *a, bool over_cable)
 		if (!addr[0] || now - next_check > 2000u) {
 			next_check = now;
 			if (!cable) g_su_online = net_online();
-			if (cable ? plat_cable_link(ip, sizeof ip)
-			          : wifi_status(ssid, sizeof ssid, ip, sizeof ip) == WIFI_CONNECTED
-			            && ip[0]) {
+			radio_wifi w;
+			bool known = cable || radio_wifi_get(&w, RADIO_AGE_MS);
+
+			if (!cable) snprintf(ip, sizeof ip, "%s", w.ip);
+			if (!known) {
+				addr[0] = '\0';       /* the first answer is on its way */
+			} else if (cable ? plat_cable_link(ip, sizeof ip)
+			                 : w.st == WIFI_CONNECTED && ip[0]) {
 				/* Port 80 needs no colon, and the address is being copied by
 				 * hand off a three-inch screen - so it is only shown when it
 				 * is not the one everybody assumes. */
@@ -9514,11 +9508,12 @@ static int welcome_rows(menu_row *rows, int *kind)
 		kind[n] = WELCOME_HARE;
 		rows[n++] = st == WIFI_CONNECTED
 		          ? (menu_row){ XFER_NAME_WIFI, "Wi-Fi", true }
-		          : (menu_row){ XFER_NAME_WIFI, "needs Wi-Fi", false };
+		          : (menu_row){ XFER_NAME_WIFI, menu_wifi_known() ? "needs Wi-Fi" : "checking", false };
 		if (st != WIFI_CONNECTED) {
 			kind[n] = WELCOME_WIFI;
 			rows[n++] = (menu_row){ "Wi-Fi", st == WIFI_CONNECTING ? "connecting" :
-			                                 st == WIFI_IDLE ? "not connected" : "off", true };
+			                                 st == WIFI_IDLE ? "not connected" :
+			                                 menu_wifi_known() ? "off" : "checking", true };
 		}
 	}
 	/* The key only where there is something for it to open */
@@ -10756,31 +10751,50 @@ static void bt_await_route(const char *mac)
 	}
 }
 
+/* After a press here changed something: the list as it is now, while the panel
+ * that says what was done is still up. Later than that, the screen says
+ * "checking" and takes no press until it comes, never a press on what was. */
+static void bt_screen_again(bt_ui *u, bool meant_on)
+{
+	radio_bt_changed(meant_on, true);
+	if (!radio_bt_wait(2000)) u->asking = true;
+}
+
 static void bt_screen(app *a)
 {
 	bt_ui u = { 0 };
 	menu_row rows[BT_VISIBLE + 4];
-	unsigned next_refresh = 0, scan_until = 0, note_until = 0;
-	bool done = false;
+	unsigned seen = 0, scan_until = 0, note_until = 0;
+	bool done = false, meant = db_get_int(db_dev(), "bluetooth", 0) != 0;
 
 	u.cursor = -1;                /* ChaOS: a device, -1 the switch (bt_menu.h) */
+	/* ChaOS: asked away from the screen (radio.h), and given a moment here;
+	 * later than that the screen is up and says "checking" until it comes */
+	u.asking = true;
+	radio_bt_changed(meant, true);
+	radio_bt_wait(150);
 	while (!done && !want_quit && a->running) {
 		unsigned now = plat_now_ms();
 		int nrows, i;
 
-		if (next_refresh == 0 || now >= next_refresh) {
+		radio_bt got;
+
+		if (radio_bt_get(&got, meant, true, RADIO_AGE_MS) && got.seq != seen &&
+		    radio_bt_fresh()) {
 			char was[BT_MAC_MAX] = "";
 
 			/* the list is read again and may come back in another order:
 			 * the cursor stays on the device it was on */
 			if (u.cursor >= 0 && u.cursor < u.n)
 				snprintf(was, sizeof was, "%s", u.dev[u.cursor].mac);
-			u.state = bt_status_now();
-			u.n = u.state == BT_READY ? bt_visible(u.dev, BT_MAX) : 0;
+			seen = got.seq;
+			u.asking = false;
+			u.state = bt_state_of(&got);
+			u.n = u.state == BT_READY ? got.n : 0;
+			memcpy(u.dev, got.dev, sizeof u.dev);
 			for (i = 0; i < u.n; i++)
 				bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
 			bt_menu_follow(&u, was, BT_VISIBLE);
-			next_refresh = now + 2000;
 		}
 		if (scan_until && now >= scan_until) scan_until = 0;
 		/* A message says what just happened; it is not the state of anything,
@@ -10813,7 +10827,7 @@ static void bt_screen(app *a)
 				bt_menu_move(&u, d, BT_VISIBLE);
 		}
 
-		if (a->in.pressed[IN_Y] && u.state == BT_READY) {
+		if (a->in.pressed[IN_Y] && !u.asking && u.state == BT_READY) {
 			/* TWENTY seconds, not ten. Classic inquiry runs in cycles of
 			 * about 10.24 s and a device answers probabilistically within
 			 * one, so a single cycle misses devices that are plainly there:
@@ -10826,12 +10840,11 @@ static void bt_screen(app *a)
 			 * filling. */
 			bt_scan(BT_SCAN_S);
 			scan_until = now + BT_SCAN_S * 1000;
-			next_refresh = now + 1500;
 			u.note[0] = '\0';
 			note_until = 0;
 		}
 
-		if (a->in.pressed[IN_ACCEPT]) {
+		if (a->in.pressed[IN_ACCEPT] && !u.asking) {
 			char err[64];
 
 			if (u.cursor < 0 && u.state == BT_STARTING) {
@@ -10886,7 +10899,8 @@ static void bt_screen(app *a)
 					db_write_boot_env();
 				}
 				note_until = now + 4000;
-				next_refresh = 0;
+				meant = db_get_int(db_dev(), "bluetooth", 0) != 0;
+				bt_screen_again(&u, meant);
 				/* ChaOS: presses made while it waited (up to 70 s) are not
 				 * acted on now (drop_waited_presses) */
 				if (drop_waited_presses(a)) { power_off(a); return; }
@@ -10940,12 +10954,12 @@ static void bt_screen(app *a)
 						}
 					}
 				}
-				next_refresh = 0;
+				bt_screen_again(&u, meant);
 				if (drop_waited_presses(a)) { power_off(a); return; }   /* ChaOS */
 			}
 		}
 
-		if (a->in.pressed[IN_X] && u.cursor >= 0 && u.cursor < u.n &&
+		if (a->in.pressed[IN_X] && !u.asking && u.cursor >= 0 && u.cursor < u.n &&
 		    u.dev[u.cursor].bonded) {
 			wait_panel(a, "Bluetooth", "Forgetting...");
 			if (bt_forget(u.dev[u.cursor].mac)) {
@@ -10954,7 +10968,7 @@ static void bt_screen(app *a)
 			} else {
 				snprintf(u.note, sizeof u.note, "It would not unpair"); note_until = now + 4000;
 			}
-			next_refresh = 0;
+			bt_screen_again(&u, meant);
 			if (drop_waited_presses(a)) { power_off(a); return; }   /* ChaOS */
 		}
 
@@ -11715,11 +11729,12 @@ static int upd_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)max;
 	if (now >= c->next_look) {
-		char ssid[WIFI_SSID_MAX], ip[64];
 		c->online = net_online();
-		c->wifi = wifi_status(ssid, sizeof ssid, ip, sizeof ip);
 		c->next_look = now + 2000;
 	}
+	/* not known yet isn't "off" (upd_offline's words) */
+	c->wifi = menu_wifi(NULL, 0);
+	if (!menu_wifi_known()) c->wifi = WIFI_IDLE;
 	upd_tick(c->online);
 	s = upd_get();
 	*heading = "Updates";
@@ -12338,7 +12353,8 @@ static void image_update_screen(app *a)
 		/* ---- the work, a step a frame ---- */
 		if (phase == UP_CHECKING) {
 			if (!net) {
-				phase = UP_IDLE;
+				/* not before Wi-Fi's first answer is in */
+				if (menu_wifi_known()) phase = UP_IDLE;
 			} else if (!asked) {
 				/* One request at a time: box art may have the slot */
 				if (net_get_async(update_feed(), UP_FEED_TMP, 20)) asked = true;
@@ -12907,7 +12923,6 @@ static void about_screen(app *a)
 {
 	char ver[48], addr[80], batt[32], up[48], base[48], store[64];
 	menu_row rows[9];
-	char ssid[WIFI_SSID_MAX], ip[64];
 	int pct = 0, sel = 6;   /* ChaOS: the two rows that open, by id below */
 	power_state pw = POWER_BATTERY;
 	unsigned secs;
@@ -12936,18 +12951,23 @@ static void about_screen(app *a)
 		/* Same two-second cache as the menu row, and for the same reason:
 		 * this loop runs every frame and wifi_status forks wpa_cli. */
 		if (next_check == 0 || now >= next_check) {
-			wifi_state ws = wifi_status(ssid, sizeof ssid, ip, sizeof ip);
 			next_check = now + 2000;
-			if (ws == WIFI_CONNECTED && ip[0])
-				snprintf(addr, sizeof addr, "%s", ip);
-			else if (ws == WIFI_CONNECTED)
-				snprintf(addr, sizeof addr, "no address yet");
-			else
-				snprintf(addr, sizeof addr, "not connected");
 			if (plat_battery(&pct, &pw))
 				snprintf(batt, sizeof batt, "%d%%%s%s", pct, power_in(pw) ? " " : "", power_word(pw));
 			else
 				snprintf(batt, sizeof batt, "unknown");
+		}
+		{
+			radio_wifi w;
+
+			if (!radio_wifi_get(&w, RADIO_AGE_MS))
+				snprintf(addr, sizeof addr, "checking");
+			else if (w.st == WIFI_CONNECTED && w.ip[0])
+				snprintf(addr, sizeof addr, "%s", w.ip);
+			else if (w.st == WIFI_CONNECTED)
+				snprintf(addr, sizeof addr, "no address yet");
+			else
+				snprintf(addr, sizeof addr, "not connected");
 		}
 		/* ChaOS: since the device started (/proc/uptime), not since this
 		 * launcher did - it is restarted after a crash, and was counting
@@ -21643,23 +21663,21 @@ static void perf_port(const char *title)
  * case, stays one access() every two seconds on the screens that ask. And
  * only the script, not a daemon that doesn't answer: that stays "off",
  * where A starts the stack again. */
-static bt_state bt_status_now(void)
+static bt_state bt_state_of(const radio_bt *r)
 {
 	/* A start longer than the script's own tries (bt_up allows 70 s) is
 	 * stuck, not starting: "off" again then, so A can start it, where the
 	 * row would say "starting" until a reboot (found in review) */
 	static unsigned since;
-	bt_state s = bt_status();
 	unsigned now = plat_now_ms();
 
-	if (s == BT_STOPPED && db_get_int(db_dev(), "bluetooth", 0) &&
-	    bt_start_running("/proc")) {
+	if (r->starting) {
 		if (!since) since = now ? now : 1;
 		if (now - since < 90000) return BT_STARTING;
 		return BT_STOPPED;
 	}
 	since = 0;
-	return s;
+	return r->st;
 }
 
 /* ChaOS: the headset a port's sound goes to, for the volume keys while it
@@ -23231,12 +23249,10 @@ typedef struct {
 
 static void sth_refresh_ip(sth_ctx *c)
 {
-	char ip[48] = "";
+	radio_wifi w;
 
-	if (wifi_status(NULL, 0, ip, sizeof ip) == WIFI_CONNECTED && ip[0])
-		snprintf(c->ip, sizeof c->ip, "%s", ip);
-	else
-		c->ip[0] = '\0';
+	radio_wifi_get(&w, RADIO_AGE_MS);
+	snprintf(c->ip, sizeof c->ip, "%.47s", w.st == WIFI_CONNECTED ? w.ip : "");
 }
 
 static int sth_build(void *ctx, menu_row *rows, int max, const char **heading)
@@ -23250,7 +23266,8 @@ static int sth_build(void *ctx, menu_row *rows, int max, const char **heading)
 	/* Its answers, every two seconds while the screen is up */
 	if (run && !g_sth_shot) {
 		if (sth_poll_step(&c->in)) { if (c->in.ok) c->have = true; c->last_poll = now; }
-		else if (now - c->last_poll > 2000 && sth_poll_begin()) { c->last_poll = now; sth_refresh_ip(c); }
+		else if (now - c->last_poll > 2000 && sth_poll_begin()) c->last_poll = now;
+		sth_refresh_ip(c);
 	}
 
 #define ROW(w, r) do { if (n < max) { c->what[n] = (w); rows[n++] = (r); } } while (0)
@@ -34270,6 +34287,7 @@ int main(int argc, char *argv[])
 	update_after_start(&a);
 	Uint32 last_pass = 0, last_render = 0;
 
+	radio_start();       /* ChaOS: Wi-Fi and Bluetooth, asked off this thread */
 	while (a.running) {
 		ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* ChaOS Pixel Burst */
 		plat_input_poll(&a.in);
@@ -34420,6 +34438,7 @@ int main(int argc, char *argv[])
 
 done:
 	rinst_drop();
+	radio_stop();
 	sth_stop();   /* ChaOS: its database closed before the card goes */
 	free_all_textures(&a);
 	/* First, and before IMG_Quit: the worker is inside IMG_Load, and the

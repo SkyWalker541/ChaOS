@@ -203,6 +203,7 @@ typedef struct {
 	bool        cable_xfer;
 
 	wifi_state  wifi;        /* already cached by the caller; see menu_wifi */
+	bool        wifi_asking; /* ChaOS: no answer yet: "checking", not "off" */
 	const char *ssid;        /* the network's name when connected, else NULL */
 
 	/* The TortOS menu */
@@ -285,6 +286,7 @@ typedef struct {
 	const char *bt_name;
 	bool        bt_off;     /* ChaOS: Bluetooth off (bt_status not READY) */
 	bool        bt_starting; /* ChaOS: and on its way up (BT_STARTING) */
+	bool        bt_asking;  /* ChaOS: no answer yet */
 
 	/* The system menu */
 	const char *sys_name;

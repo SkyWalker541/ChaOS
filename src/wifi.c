@@ -77,6 +77,7 @@ int wifi_scan_settle(wifi_settle *s, int networks)
 
 #include <fcntl.h>
 #include <poll.h>
+#include <spawn.h>
 #include <sys/file.h>
 #include <signal.h>
 #include <sys/wait.h>
@@ -85,6 +86,11 @@ int wifi_scan_settle(wifi_settle *s, int networks)
 #define WPA_CLI  "/usr/sbin/wpa_cli"
 #define WPA_SOCK "/var/run/wpa_supplicant"   /* wpa_supplicant's own default */
 #define WLAN     "wlan0"
+
+/* ChaOS: set on radio.c's thread only: once it is true, what that thread is
+ * waiting for is ended, so nothing of it outlives the launcher (radio_stop) */
+static _Thread_local const _Atomic bool *g_quit;
+void wifi_quit_flag(const _Atomic bool *quit) { g_quit = quit; }
 
 /* Run a command, capture stdout, return its exit status (-1 if it could not
  * be run at all). `out` is always NUL-terminated.
@@ -97,26 +103,26 @@ int wifi_scan_settle(wifi_settle *s, int networks)
 #define RUN_LIMIT_S 30
 static int run(char *const argv[], char *out, size_t cap)
 {
-	int fd[2], status = -1;
+	posix_spawn_file_actions_t fa;
+	int fd[2], status = -1, i;
 	pid_t pid;
 	size_t used = 0;
 	time_t until;
-	bool killed = false;
+	bool killed = false, reaped = false;
 
 	if (out && cap) out[0] = '\0';
-	if (pipe(fd) < 0) return -1;
-
-	pid = fork();
-	if (pid < 0) { close(fd[0]); close(fd[1]); return -1; }
-	if (pid == 0) {
-		close(fd[0]);
-		dup2(fd[1], STDOUT_FILENO);
-		dup2(fd[1], STDERR_FILENO);
-		close(fd[1]);
-		execv(argv[0], argv);
-		_exit(127);
-	}
+	/* ChaOS: close-on-exec, or a program started on another thread meanwhile
+	 * holds the pipe open and this waits for that one's end; and posix_spawn,
+	 * which doesn't copy the launcher's page tables: a fork of it stopped the
+	 * drawing thread too, each time an open menu asked (radio.h) */
+	if (pipe2(fd, O_CLOEXEC) < 0) return -1;
+	if (posix_spawn_file_actions_init(&fa) != 0) { close(fd[0]); close(fd[1]); return -1; }
+	posix_spawn_file_actions_adddup2(&fa, fd[1], STDOUT_FILENO);
+	posix_spawn_file_actions_adddup2(&fa, fd[1], STDERR_FILENO);
+	i = posix_spawn(&pid, argv[0], &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
 	close(fd[1]);
+	if (i != 0) { close(fd[0]); return -1; }
 	until = time(NULL) + RUN_LIMIT_S;
 	for (;;) {
 		struct pollfd pfd = { fd[0], POLLIN, 0 };
@@ -126,14 +132,20 @@ static int run(char *const argv[], char *out, size_t cap)
 		size_t room = (out && used + 1 < cap) ? cap - used - 1 : sizeof scratch;
 
 		if (time(NULL) >= until) { kill(pid, SIGKILL); killed = true; break; }
-		if (poll(&pfd, 1, 200) <= 0) continue;
+		if (g_quit && *g_quit) { kill(pid, SIGKILL); killed = true; break; }
+		if (poll(&pfd, 1, g_quit ? 50 : 200) <= 0) {
+			/* ended with nothing left to read: a copy of the pipe held
+			 * by some other child is not worth waiting for */
+			if (waitpid(pid, &status, WNOHANG) == pid) { reaped = true; break; }
+			continue;
+		}
 		n = read(fd[0], dst, room);
 		if (n <= 0) break;
 		if (dst != scratch) used += (size_t)n;
 	}
 	if (out && cap) out[used] = '\0';
 	close(fd[0]);
-	if (waitpid(pid, &status, 0) < 0) return -1;
+	if (!reaped && waitpid(pid, &status, 0) < 0) return -1;
 	if (killed) return -2;
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
@@ -652,16 +664,17 @@ wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap)
 		char addr[64];
 
 		if (kv(out, "ip_address", addr, sizeof addr) && addr[0]) {
-			g_dhcp_asked = false;  /* armed again for the next association */
+			__atomic_store_n(&g_dhcp_asked, false, __ATOMIC_SEQ_CST);  /* armed again for the next association */
 			return WIFI_CONNECTED;
 		}
 		/* Once per association, not once per poll: this is called from
 		 * menu_build, and a udhcpc per frame would be a fork bomb wearing a
 		 * status query's clothes. */
-		if (!g_dhcp_asked) { g_dhcp_asked = true; dhcp_start(); }
+		/* exchanged: two threads can be here (radio.h, and a join) */
+		if (!__atomic_exchange_n(&g_dhcp_asked, true, __ATOMIC_SEQ_CST)) dhcp_start();
 		return WIFI_CONNECTING;
 	}
-	g_dhcp_asked = false;              /* not associated: arm for the next one */
+	__atomic_store_n(&g_dhcp_asked, false, __ATOMIC_SEQ_CST);              /* not associated: arm for the next one */
 	if (!strcmp(state, "SCANNING") || !strcmp(state, "DISCONNECTED") ||
 	    !strcmp(state, "INACTIVE"))   return WIFI_IDLE;
 	return WIFI_CONNECTING;

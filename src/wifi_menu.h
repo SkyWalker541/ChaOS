@@ -18,10 +18,11 @@ typedef struct {
 	char     vals[WIFI_MAX_NETS][32];
 	int      n;
 	bool     on;
+	bool     asking;     /* ChaOS: whether it is on isn't in yet; no presses */
 	bool     scanning;   /* a scan is running; the list is provisional */
 	bool     scanned;    /* a scan has finished at least once this visit */
 	bool     connected;  /* the last labeling found a connection */
-	long     look_next;  /* when to look for one again (time(), seconds) */
+	char     joined[WIFI_SSID_MAX];   /* and to which, "" for none */
 	/* ChaOS: the list's changes counted, and the network the cursor was on
 	 * ("" for the switch), so a list come back in another order keeps the
 	 * cursor on that network (wifi_build) */

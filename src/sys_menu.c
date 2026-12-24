@@ -18,7 +18,7 @@ void sys_menu_auto_off_label(int seconds, char *out, size_t n)
 /* Three rows say the same thing when the radio is down, and they say it in
  * the value column rather than by vanishing: a row that disappears when it
  * cannot be used teaches nobody why. */
-#define NEEDS_WIFI(on) ((on) ? NULL : "needs Wi-Fi")
+#define NEEDS_WIFI(u, on) ((on) ? NULL : (u)->wifi_asking ? "checking" : "needs Wi-Fi")
 
 int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 {
@@ -166,7 +166,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					                     .hint = "The read-along page's words" };
 					break;
 				case SMM_ART:
-					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(net), net,
+					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(u, net), net,
 					                     .hint = "Download covers for your albums" };
 					break;
 				case SMM_RESCAN:
@@ -214,7 +214,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		/* Just this system. Needs the network like its counterpart in the
 		 * TortOS menu, and says so rather than opening a screen that can only
 		 * report the same thing. */
-		full[SM_BOXART]  = (menu_row){ "Box Art",       NEEDS_WIFI(net), net, true };
+		full[SM_BOXART]  = (menu_row){ "Box Art",       NEEDS_WIFI(u, net), net, true };
 		/* Live now that there is something behind it. It rescans the whole
 		 * card rather than this one folder - the work is three directory reads
 		 * and the shared parts (hiding a system that emptied, rebuilding
@@ -273,7 +273,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	if (net && u->ssid && u->ssid[0])
 		snprintf(b->b, sizeof b->b, "%s", u->ssid);
 	else
-		snprintf(b->b, sizeof b->b, "%s",
+		snprintf(b->b, sizeof b->b, "%s", u->wifi_asking ? "checking" :
 		         u->wifi == WIFI_CONNECTING ? "connecting" :
 		         u->wifi == WIFI_IDLE       ? "not connected" : "off");
 	full[PM_WIFI]         = (menu_row){ "Wi-Fi",     b->b,      true  };
@@ -293,7 +293,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	/* ChaOS: "off" when it is, rather than "not connected", which read as
 	 * on and looking (2026-11-27) */
 	full[PM_BT]           = (menu_row){ "Bluetooth",
-	                                   u->bt_off ? (u->bt_starting ? "starting" : "off")
+	                                   u->bt_asking ? "checking"
+	                                   : u->bt_off ? (u->bt_starting ? "starting" : "off")
 	                                   : u->bt_name ? u->bt_name : "not connected",
 	                                   true  };
 	/* Where the system's sound goes - not Diatom's, which is why the label says
@@ -328,7 +329,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * Wire, and the cable is always there to try. */
 	full[PM_XFER]         = u->cable_xfer
 	                      ? (menu_row){ XFER_NAME_CABLE, NULL, true }
-	                      : (menu_row){ XFER_NAME_WIFI, NEEDS_WIFI(net), net };
+	                      : (menu_row){ XFER_NAME_WIFI, NEEDS_WIFI(u, net), net };
 	full[PM_STATS]        = (menu_row){ "Play Time",  NULL,      true  };
 	/* On every device: the Brick takes its time from Wi-Fi, but the time zone
 	 * is chosen here on both. */
@@ -367,7 +368,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * powers off, and resume-into-game brings you back where you were, which
 	 * is what sleep would have been for. */
 	sys_menu_auto_off_label(u->auto_off, b->c, sizeof b->c);
-	full[PM_SCRAPE]       = (menu_row){ "Box Art",   NEEDS_WIFI(net), net };
+	full[PM_SCRAPE]       = (menu_row){ "Box Art",   NEEDS_WIFI(u, net), net };
 	full[PM_ACHIEVEMENTS] = (menu_row){ "RetroAchievements",
 	                                   u->ra_in ? u->ra_name : "sign in",
 	                                   true };
@@ -388,7 +389,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	/* ChaOS: a newer ChaOS, fetched and installed over Wi-Fi (src/update.h).
 	 * Live without Wi-Fi too: a download already on the card installs
 	 * without it, and the screen says what it needs. */
-	full[PM_PORTS]        = (menu_row){ "Get PortMaster", NEEDS_WIFI(net), net };
+	full[PM_PORTS]        = (menu_row){ "Get PortMaster", NEEDS_WIFI(u, net), net };
 	full[PM_ROMMGMT]      = (menu_row){ "ROM Management", NULL, true };
 	full[PM_ROMM]         = (menu_row){ "RomM", u->romm ? u->romm : "sign in", true };
 	full[PM_HOMEBREW]     = (menu_row){ "Get Homebrew", NULL, true };
