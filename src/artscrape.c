@@ -591,8 +591,12 @@ static bool art_again(void)
 {
 	static const long wait[ART_RETRIES] = ART_WAITS_MS;
 	const int http = net_async_http();
+	/* cut off on the way: the server's 200 had come, and curl still gave up
+	 * (18, 28, 56...; 22 is a refusal by its status). A catalog of 5 MB is
+	 * where Wi-Fi gives out (the separate review, 2026-12-24). */
+	const bool cut = net_async_exit() > 0 && net_async_exit() != 22;
 
-	if (http && http != 408 && http != 429 && http < 500) { g_offline = false; g_tries = 0; return false; }
+	if (!cut && http && http != 408 && http != 429 && http < 500) { g_offline = false; g_tries = 0; return false; }
 	if (g_tries >= ART_RETRIES || g_offline) {
 		g_offline = http == 0;
 		g_tries = 0;

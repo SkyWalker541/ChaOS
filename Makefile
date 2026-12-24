@@ -734,7 +734,7 @@ check-sevenz: build-native/7z.o
 # ChaOS: LaunchBox's pages read for box art (src/lbox.h), against saved copies
 check-lbox:
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -O1 -Isrc -o build-native/lbox-check tools/lbox-check.c src/lbox.c
+	$(CC) -Wl,--wrap=clock_gettime -std=gnu11 -Wall -Wextra -O1 -Isrc -o build-native/lbox-check tools/lbox-check.c src/lbox.c
 	@build-native/lbox-check
 
 # ChaOS: 7-Zip's C decoder, for .7z ROMs (lib/7z/sevenz.h)

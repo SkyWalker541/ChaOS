@@ -67,6 +67,7 @@ static const char *g_link_text;      /* and that text */
 static const char *g_break;          /* requests with this in their URL fail... */
 static int  g_break_n, g_break_http; /* this many times, with this answer */
 static int  g_http = 200;
+static int  g_exit;                 /* curl's: 18 for one cut off with its 200 in */
 static char g_pend_url[2048], g_pend_path[2048];
 static bool g_pending;
 static char g_urls[4096];            /* every URL asked for, one per line */
@@ -124,9 +125,11 @@ int net_async_poll(void)
 	if (!g_pending) return -1;
 	g_pending = false;
 	g_http = 200;
+	g_exit = 0;
 	if (g_break && g_break_n > 0 && strstr(g_pend_url, g_break)) {
 		g_break_n--;
 		g_http = g_break_http;
+		g_exit = g_http == 200 ? 18 : g_http ? 22 : 7;
 		return -1;
 	}
 
@@ -153,7 +156,7 @@ int net_async_poll(void)
 void net_async_abort(void) { g_pending = false; }
 int  net_async_http(void)  { return g_http; }
 int  net_async_ms(void)    { return 0; }
-int  net_async_exit(void)  { return 0; }
+int  net_async_exit(void)  { return g_exit; }
 
 /* ---- ScreenScraper, stubbed the same way ---------------------------------
  *
@@ -682,7 +685,10 @@ int main(void)
 			printf("  %s, failing twice, is asked for again:\n", said[k]);
 			remove(p);
 			if (k == 2) g_serve_image = NULL;    /* so the checksums are reached */
-			g_break = what[k]; g_break_n = 2; g_break_http = k == 1 ? 503 : 0;
+			g_break = what[k]; g_break_n = 2;
+			/* cut off with its 200 in, a server out of sorts, and no
+			 * answer at all */
+			g_break_http = k == 0 ? 200 : k == 1 ? 503 : 0;
 			CHECK(run(NULL, &st) == 0, "the run did not finish");
 			for (u = g_urls; (u = strstr(u, what[k])); u++) asked++;
 			CHECK(asked >= 3, "asked %d time(s):\n%s", asked, g_urls);

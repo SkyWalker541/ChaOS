@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 
 #define LBOX_HOST "https://gamesdb.launchbox-app.com"
@@ -355,7 +356,21 @@ bool lbox_same_title(const char *a, const char *b)
 
 /* ---- fetching ---------------------------------------------------------------- */
 
-static char *fetch(const char *url)
+/* A search is up to three questions, and nothing on screen answers a button
+ * while one is out: twenty seconds is the most for them all, where one alone
+ * could take fifteen (the separate review, 2026-12-24) */
+#define LBOX_ONE_S 15
+#define LBOX_ALL_S 20
+
+static long secs(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (long)t.tv_sec;
+}
+
+static char *fetch(const char *url, int secs_most)
 {
 	char *buf = malloc(LBOX_PAGE);
 	net_req r = { 0 };
@@ -364,7 +379,7 @@ static char *fetch(const char *url)
 
 	if (!buf) return NULL;
 	r.url = url;
-	r.timeout_s = 15;
+	r.timeout_s = secs_most;
 	r.accept = "text/html";
 	n = net_request(&r, buf, LBOX_PAGE, &http);
 	if (n <= 0 || http < 200 || http >= 300) {
@@ -379,7 +394,7 @@ static char *fetch(const char *url)
 
 /* One page of results after those in `all` already, none twice; -1 when the
  * site can't be reached. */
-static int ask(const char *words, lbox_game *all, int have)
+static int ask(const char *words, lbox_game *all, int have, int secs_most)
 {
 	char enc[512], url[1200];
 	char *html;
@@ -388,7 +403,7 @@ static int ask(const char *words, lbox_game *all, int have)
 
 	net_urlencode(words, enc, sizeof enc);
 	snprintf(url, sizeof url, LBOX_HOST "/games/results/%s?searchText=%s", enc, enc);
-	if (!(html = fetch(url))) return -1;
+	if (!(html = fetch(url, secs_most))) return -1;
 	if (!(page = calloc(LBOX_FOUND, sizeof *page))) { free(html); return -1; }
 	n = lbox_parse_results(html, page, LBOX_FOUND);
 	free(html);
@@ -407,13 +422,16 @@ int lbox_search(const char *words, const char *tag, lbox_game *out, int max)
 	lbox_game *all;
 	const char *plat = lbox_platform(tag);
 	int n = 0, i, k = 0, t, nt = lbox_words(words, tries), pass;
+	const long t0 = secs();
 
 	if (!(all = calloc(LBOX_FOUND, sizeof *all))) return -1;
 	for (t = 0; t < nt; t++) {
+		long left = LBOX_ALL_S - (secs() - t0);
 		int got;
 
+		if (t && left < 2) break;
 		if (t == 2 && n) break;                 /* the title alone: a last resort */
-		if ((got = ask(tries[t], all, n)) < 0) {
+		if ((got = ask(tries[t], all, n, left < LBOX_ONE_S ? (int)left : LBOX_ONE_S)) < 0) {
 			if (n) break;                   /* what the first words found stands */
 			free(all);
 			return -1;
@@ -440,7 +458,7 @@ int lbox_images(int id, const char *tag, lbox_image *out, int max)
 
 	(void)tag;
 	snprintf(url, sizeof url, LBOX_HOST "/games/images/%d", id);
-	if (!(html = fetch(url))) return -1;
+	if (!(html = fetch(url, LBOX_ONE_S))) return -1;
 	n = lbox_parse_images(html, out, max, NULL);
 	free(html);
 	fprintf(stderr, "launchbox: game %d: %d picture(s) for a cover\n", id, n);

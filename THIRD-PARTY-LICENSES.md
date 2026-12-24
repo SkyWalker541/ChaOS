@@ -58,7 +58,10 @@ None are on the card. TortOS links against libraries plastron's system
 carries: SDL2, SDL2_image and SDL2_ttf (with FreeType, libpng and
 libjpeg-turbo beneath them), SQLite, libcurl with OpenSSL (RetroAchievements
 and box art), FFmpeg (Muse plays music and audiobooks through it), ALSA and
-glibc. Their versions and licenses are in plastron's package list,
+glibc. ChaOS: and, for names in every script, HarfBuzz (MIT) and FriBidi
+(LGPL-2.1-or-later), opened as they are needed from the libraries ChaOS adds to
+the system for ports (CREDITS.md). The others' versions and licenses are in
+plastron's package list,
 `Licenses/plastron-packages.md` on the card.
 
 ---
@@ -72,6 +75,10 @@ glibc. Their versions and licenses are in plastron's package list,
 - `res/fonts/menu-more.ttf` - **Jost** (regular), by Owen Earl (indestructible
   type), SIL Open Font License 1.1; full text in `res/fonts/OFL-jost.txt`.
   ChaOS: drawn only for a line Josefin Sans can't, such as Cyrillic.
+- `res/fonts/names/` - **Noto Sans** (Google; for Japanese, Chinese and Korean,
+  Adobe) and **Noto Serif Tibetan**, 40 files, unchanged, SIL Open Font License
+  1.1; full text in `res/fonts/OFL-noto.txt`. ChaOS: names in scripts the
+  menu's own fonts don't have. In the system's `/usr/share/chaos/fonts`.
 - `res/ssl/cacert.pem`, shipped as `TortOS/cacert.pem` - **Mozilla's root
   certificate list**, as the curl project publishes it
   (https://curl.se/ca/cacert.pem), Mozilla Public License 2.0. It lets TortOS

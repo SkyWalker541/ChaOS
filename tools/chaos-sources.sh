@@ -82,7 +82,11 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
       4.4.2 (LGPL-2.1-or-later) and ICU 63's data (Unicode's license), which
       tools/build-portset.sh builds. And the 32-bit ones for ports whose
       program is 32-bit alone (PACKAGES32.txt; alsa-lib is built from its
-      source here by tools/build-armhf.sh, and SDL2 from portlibs-source's).
+      source here by tools/build-armhf.sh, and SDL2 and SDL2_mixer from
+      portlibs-source's). ChaOS's own pieces that load inside a game (tools/gl32,
+      tools/snd32, chaos-alsafix, chaos-follow) are GPL-3.0-or-later with an
+      additional permission under its section 7, at the head of each file, to
+      be loaded by any program.
       PACKAGES.txt says which packages, and
       SOURCES.txt where each source here came from. Every license is in the
       image's Licenses/ports.
@@ -90,8 +94,8 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
   unsquashfs-source.tar.xz
       squashfs-tools 4.6.1's unsquashfs (GPL-2.0-or-later), with zlib, XZ
       Utils' liblzma (0BSD), Zstandard and LZ4 (BSD-2-Clause), static, in
-      ChaOS/ports/bin: ports' runtimes are unpacked with it, as the Brick's
-      kernel can't mount them (tools/build-unsquashfs.sh builds it).
+      ChaOS/ports/bin: ports' runtimes are unpacked with it where they can't
+      be mounted: on the fallback kernel (tools/build-unsquashfs.sh builds it).
       tools/build-portlibs.sh builds them.
 
   pcsx_rearmed-source.tar.xz

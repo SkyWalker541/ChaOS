@@ -5,12 +5,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* A stand-in LaunchBox for lbox_search: a page for the words it knows, "no
  * games" for the rest, and no answer from the g_down'th question on. */
 static struct { const char *words, *page; } g_site[4];
 static char g_asked[8][256];
 static int g_nasked, g_down = 99;
+/* a site that answers as late as it is let, on a clock that goes by it */
+static int g_slow, g_waited;
+int __wrap_clock_gettime(clockid_t c, struct timespec *t);
+int __wrap_clock_gettime(clockid_t c, struct timespec *t)
+{
+	(void)c;
+	t->tv_sec = 1000 + g_waited;
+	t->tv_nsec = 0;
+	return 0;
+}
 long net_request(const net_req *r, char *out, size_t outn, int *http)
 {
 	const char *q = strstr(r->url, "searchText=");
@@ -18,6 +29,7 @@ long net_request(const net_req *r, char *out, size_t outn, int *http)
 	int i;
 
 	q = q ? q + 11 : "";
+	if (g_slow) g_waited += r->timeout_s;
 	if (g_nasked < 8) snprintf(g_asked[g_nasked], sizeof g_asked[0], "%s", q);
 	if (++g_nasked >= g_down) { *http = 0; return -1; }
 	for (i = 0; i < 4; i++) if (g_site[i].words && !strcmp(g_site[i].words, q)) page = g_site[i].page;
@@ -132,6 +144,14 @@ int main(void)
 	CHECK(!strcmp(lbox_short("Fourteen byte\xc3\xa9\xc3\xa9"), "Fourteen byte\xc3\xa9"), "and at a whole letter");
 	CHECK(!strcmp(lbox_short(""), "") && !strcmp(lbox_short(NULL), ""), "none is none");
 
+	/* no button is answered while a question is out: twenty seconds for them
+	 * all, where three slow answers took forty-five */
+	memset(g_site, 0, sizeof g_site);
+	g_down = 99;
+	g_slow = 1;
+	g_waited = 0;
+	CHECK(search("Alpha - Beta", "PS", g, 10) == 0 && g_nasked == 2 && g_waited <= 20, "a slow site: twenty seconds at most");
+	g_slow = 0;
 	printf(fails ? "lbox: %d FAILED\n" : "lbox: all passed\n", fails);
 	return fails != 0;
 }
