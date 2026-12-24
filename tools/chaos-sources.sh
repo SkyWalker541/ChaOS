@@ -96,8 +96,8 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
 
   pcsx_rearmed-source.tar.xz
       PCSX-ReARMed, the PlayStation core (pcsx_rearmed_libretro.so), at
-      libretro/pcsx_rearmed 7b0e8f8f, unchanged (tools/build-pcsx.sh builds
-      it). GPL-2.0. https://github.com/libretro/pcsx_rearmed
+      libretro/pcsx_rearmed 7b0e8f8f, with ChaOS's patches (tools/pcsx;
+      tools/build-pcsx.sh builds it). GPL-2.0. https://github.com/libretro/pcsx_rearmed
 
 The licenses are in the image's Licenses/ folder and in each archive.
 EOF

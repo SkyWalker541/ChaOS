@@ -42,6 +42,7 @@ exists because something once broke in a way nothing noticed:
 | `check-ovlfit` | which overlays fit a console at which Display Mode and where (an offset window moves the picture into it), what each draws (a frame, a tint, or a grid, which is never offered with a shader on), and every overlay shipped measured with those rules |
 | `check-rommbak` | what RomM's sync replaces is kept first: long and Japanese names, a full card, a dropped connection, and every file call cut short or failed, the player's save whole after each |
 | `check-rommsync` | Sync Saves on the real launcher against the stand-in server, on a card with no backup folder yet above all (until 2.8.10-test every state's backup failed there, and the state was replaced) |
+| `check-pcsxcard` | the PlayStation core as it ships: resumed, a game has its own memory card and not a new one (every resume used to look like a card swap, which some games won't save after); a card changed since is still new, and an older core's states still load |
 | `check-cheevos` | the achievement half: parsing and filtering |
 | `check-rahash` | the C and Python ROM hashers agree, over the whole library |
 | `check-raset` | the C and Python set converters agree (needs `RA_USER`/`RA_PASS`) |

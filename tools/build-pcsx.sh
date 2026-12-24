@@ -4,7 +4,8 @@
 # dist/brick/pcsx_rearmed-source.tar.xz, which the sources archive carries
 # (tools/chaos-sources.sh). GPL-2.0.
 #
-# libretro/pcsx_rearmed at the commit below, with nothing changed, built the
+# libretro/pcsx_rearmed at the commit below, with ChaOS's patches
+# (tools/pcsx/, listed there by what each is for), built the
 # way its Makefile.libretro builds for an Allwinner Cortex-A53 (platform=h5):
 # the ARM64 dynamic recompiler (ari64) and the NEON GPU, the build the other
 # Brick firmwares run. Against the sysroot tortos.elf is built against, so it
@@ -19,7 +20,7 @@
 # Usage: tools/build-pcsx.sh SYSROOT
 set -e
 COMMIT=7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e
-SHA256=ae66942c83793294319eafb0f75b83560c800a3a92f9752510536ecf9831b3b1
+SHA256=e0bc8ca5b75cea7a5b0d2a7db5399baa6e4db35cdf090a6ba48600de23ebc2b6
 SYSROOT=${1:?usage: $0 SYSROOT}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 W=$(mktemp -d)
@@ -27,6 +28,10 @@ trap 'rm -rf "$W"' EXIT
 
 git clone -q https://github.com/libretro/pcsx_rearmed.git "$W/pcsx"
 git -C "$W/pcsx" checkout -q "$COMMIT"
+# into the tree, not committed: the version the core gives comes from the commit
+for p in "$ROOT"/tools/pcsx/*.patch; do git -C "$W/pcsx" apply --index "$p"; done
+# the core says when it was built: the same file from the same source
+export SOURCE_DATE_EPOCH=1798099200   # 2026-12-24
 make -C "$W/pcsx" -f Makefile.libretro platform=h5 -j"$(nproc)" \
 	CC="aarch64-linux-gnu-gcc --sysroot=$SYSROOT" \
 	CXX="aarch64-linux-gnu-g++ --sysroot=$SYSROOT" AR=aarch64-linux-gnu-ar > "$W/build.log"
@@ -34,6 +39,6 @@ aarch64-linux-gnu-strip --strip-unneeded "$W/pcsx/pcsx_rearmed_libretro.so"
 GOT=$(sha256sum "$W/pcsx/pcsx_rearmed_libretro.so" | cut -d' ' -f1)
 [ "$GOT" = "$SHA256" ] || echo "note: built $GOT, pinned $SHA256 (another compiler?)" >&2
 cp "$W/pcsx/pcsx_rearmed_libretro.so" "$ROOT/dist/brick/"
-git -C "$W/pcsx" archive --format=tar --prefix=pcsx_rearmed-${COMMIT%${COMMIT#????????}}/ HEAD \
+git -C "$W/pcsx" archive --format=tar --prefix=pcsx_rearmed-${COMMIT%${COMMIT#????????}}/ "$(git -C "$W/pcsx" write-tree)" \
 	| xz -T0 -9 > "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz"
 echo "pcsx_rearmed_libretro.so $GOT"
