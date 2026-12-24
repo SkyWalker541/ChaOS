@@ -143,6 +143,25 @@ def main():
     ck(f.get('resume') == '' and read(SRM) == b'PLAYED-ON', 'the power gone mid-game: from the save again: %r' % f.get('resume'))
     ck(len(os.listdir(KEPT)) == 1, 'and the resume kept once: %r' % os.listdir(KEPT))
 
+    # a save dated ahead of this clock, the server's being ahead, resumed and
+    # left with nothing saved: an ordinary end, and the next goes on from there
+    stage()
+    put(SRM, b'MINE', now - 5000)
+    put(AUTO, b'STATE', now - 4000)
+    ends.update({AUTO: b'STATE-2'})
+    play()
+    os.utime(SRM, (now + 240, now + 240))
+    ends.update({AUTO: b'STATE-3'})
+    f, said, _ = play()
+    ck(f.get('resume') == AUTO, 'the same save dated ahead: resumed')
+    put(SRM, b'SYNCED', now + 240)
+    f, said, _ = play()
+    ck(f.get('resume') == '', 'a synced one dated ahead: from it')
+    ends.update({AUTO: b'STATE-4'})
+    f, said, _ = play()
+    ck(f.get('resume') == AUTO, 'and once left, on from there, though the save is still dated later: %r' % f.get('resume'))
+    ends.clear()
+
     # the resume couldn't be written as the game ended (a full card): the one
     # there is from before the save, so the save it is
     stage()

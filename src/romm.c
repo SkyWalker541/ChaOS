@@ -1061,108 +1061,87 @@ static int *rom_numbers(const romm_conn *c, int *count)
 	return ids;
 }
 
-/* Whether game `id` is on RomM still, and `name` one of its names: the game's,
- * or any of its files', since one of several can be downloaded alone. 1 and 0;
- * -1 it has no such game; -2 no answer. */
-static int is_named(const romm_conn *c, int id, const char *name)
+/* Whether game `id` is on RomM still, and is the one here: `name` is one of its
+ * names (the game's, or any of its files', since one of several can be
+ * downloaded alone), or a file of its holds the same bytes as `path` (renamed
+ * on RomM since). 1 and 0; -1 it has no such game; -2 no answer. */
+#define SAME_MOST (64l << 20)      /* not a disc's hundreds of MB */
+static int is_it(const romm_conn *c, int id, const char *name, const char *path, romm_md5_fn md5)
 {
-	char path[64], *buf = malloc(ROMM_PLAN_REPLY);
+	char at[64], mine[40] = "", theirs[40], *buf = malloc(ROMM_PLAN_REPLY);
 	int http = 0, r = 0;
 	long n;
 	jsv root, files, it = { 0 }, f;
+	struct stat st;
 	romm_rom g;
 
 	if (!buf) return -2;
-	snprintf(path, sizeof path, "/api/roms/%d", id);
-	n = call(c, NULL, path, NULL, buf, ROMM_PLAN_REPLY, &http, 30);
+	snprintf(at, sizeof at, "/api/roms/%d", id);
+	n = call(c, NULL, at, NULL, buf, ROMM_PLAN_REPLY, &http, 30);
 	if (http == 404) { free(buf); return -1; }
 	if (n < 0 || http < 200 || http >= 300 || !whole(buf, (size_t)n, '{')) { free(buf); return -2; }
 	root = js_root(buf, (size_t)n);
 	parse_rom(root, &g);
 	r = romm_match_file(&g, 1, name) == 0;
-	if (!r && js_member(root, "files", &files))
+	if (!r && js_member(root, "files", &files)) {
+		if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > SAME_MOST || !md5(path, mine)) mine[0] = '\0';
 		while (!r && js_next(files, &it, &f)) {
 			jstr(f, "file_name", g.file_name, sizeof g.file_name);
-			r = romm_match_file(&g, 1, name) == 0;
+			jstr(f, "md5_hash", theirs, sizeof theirs);
+			r = romm_match_file(&g, 1, name) == 0 || (mine[0] && !strcasecmp(mine, theirs));
 		}
+	}
 	free(buf);
 	return r;
 }
 
-int romm_map_check(const romm_conn *c, const char *dir, romm_check_fn step, void *ctx)
+int romm_map_check(const romm_conn *c, const char *dir, const char *roms, romm_md5_fn md5,
+                   romm_check_fn step, void *ctx)
 {
-	char p[512], t[520], u[520], of[512], had[80], line[1200], top[ROMM_STR];
+	char p[512], t[520], of[512], had[80], line[1200], top[ROMM_STR], path[1400];
 	int n, *ids, dropped = 0, done = 0, lines = 0;
-	bool first, other;
-	FILE *f, *o, *un;
+	bool other;
+	FILE *f, *o;
 
 	if (!c->device_id[0]) return -1;
 	snprintf(p, sizeof p, "%s/games.tsv", dir);
 	snprintf(t, sizeof t, "%s.new", p);
-	snprintf(u, sizeof u, "%s/games-unsure", dir);
 	snprintf(of, sizeof of, "%s/games-of", dir);
+	/* never held against any (a card from before this) is as another's: the
+	 * library may have been set up again before the update */
 	read_line(of, had, sizeof had);
-	/* never held against any: a card from before this, and most likely the
-	 * same server, so what looks wrong is only looked for again by name */
-	first = !had[0];
-	other = !first && strcmp(had, c->device_id) != 0;
-	romm_map_settle(dir);        /* what a sync cut short had left unsure */
+	other = strcmp(had, c->device_id) != 0;
 	if (!(f = fopen(p, "r"))) return write_line(of, c->device_id, 0644) ? 0 : -1;
 	while (fgets(line, sizeof line, f)) lines++;
 	rewind(f);
-	if (!(ids = rom_numbers(c, &n))) { fclose(f); return other ? -3 : -1; }
-	o = fopen(t, "w");
-	un = fopen(u, "w");
-	if (!o || !un) { if (o) fclose(o); if (un) fclose(un); free(ids); fclose(f); unlink(t); unlink(u); return other ? -3 : -1; }
+	if (!(ids = rom_numbers(c, &n))) { fclose(f); return other && lines ? -3 : -1; }
+	if (!(o = fopen(t, "w"))) { free(ids); fclose(f); return other ? -3 : -1; }
 	while (fgets(line, sizeof line, f)) {
 		int id = atoi(line), is = 1;
-		char *file = strchr(line, '\t');
+		char *folder = strchr(line, '\t'), *file = folder ? strchr(folder + 1, '\t') : NULL;
 		const bool listed = bsearch(&id, ids, (size_t)n, sizeof *ids, by_number) != NULL;
 
-		file = file ? strchr(file + 1, '\t') : NULL;
 		/* one not in the list is asked for before it goes: a game the player
 		 * hides on RomM leaves the list and is there all the same */
-		if (file && (!listed || first || other)) {
+		if (file && (!listed || other)) {
 			if (step && !step(ctx, done, lines)) { dropped = -2; break; }
 			snprintf(top, sizeof top, "%.*s", (int)strcspn(file + 1, "/\r\n"), file + 1);
-			is = is_named(c, id, top);
+			snprintf(path, sizeof path, "%s/%.*s/%.*s", roms, (int)(file - folder - 1), folder + 1,
+			         (int)strcspn(file + 1, "\r\n"), file + 1);
+			is = is_it(c, id, top, path, md5);
 			if (is == -2) { dropped = other ? -3 : -1; break; }
-			if (is == 0 && !first && !other) is = 1;   /* only renamed there */
+			if (is == 0 && !other) is = 1;             /* only renamed there */
 		}
 		done++;
-		if (is == 1) { fputs(line, o); continue; }
-		dropped++;
-		if (is == 0 && first) fputs(line, un);
+		if (is == 1) fputs(line, o); else dropped++;
 	}
 	free(ids);
 	fclose(f);
-	if (fclose(un) != 0 && dropped >= 0) dropped = other ? -3 : -1;
 	if (fclose(o) != 0 && dropped >= 0) dropped = other ? -3 : -1;
-	if (dropped < 0 || rename(t, p) != 0) { unlink(t); unlink(u); return dropped < 0 ? dropped : other ? -3 : -1; }
-	if (first || other) write_line(of, c->device_id, 0644);
+	if (dropped < 0 || rename(t, p) != 0) { unlink(t); return dropped < 0 ? dropped : other ? -3 : -1; }
+	if (other) write_line(of, c->device_id, 0644);
 	if (dropped) fprintf(stderr, "romm: %d of %d games here looked for again by name: RomM's number isn't theirs\n", dropped, lines);
 	return dropped;
-}
-
-void romm_map_settle(const char *dir)
-{
-	char u[520], line[1200];
-	FILE *f;
-
-	snprintf(u, sizeof u, "%s/games-unsure", dir);
-	if (!(f = fopen(u, "r"))) return;
-	while (fgets(line, sizeof line, f)) {
-		char *a = strchr(line, '\t'), *b;
-
-		if (!a) continue;
-		*a++ = '\0';
-		if (!(b = strchr(a, '\t'))) continue;
-		*b++ = '\0';
-		b[strcspn(b, "\r\n")] = '\0';
-		if (!romm_map_find(dir, a, b)) romm_map_add(dir, atoi(line), a, b);
-	}
-	fclose(f);
-	unlink(u);
 }
 
 int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *session,

@@ -24334,7 +24334,7 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 	r.url = url;
 	r.bearer = romm_own(url) ? g_romm.token : NULL;
 	r.timeout_s = 3600;
-	r.stall_s = 60;      /* a Wi-Fi that hangs doesn't hold the screen an hour */
+	r.stall_s = 180;     /* a Wi-Fi that hangs doesn't hold the screen an hour */
 	pid = net_request_spawn(&r, part);
 	if (pid <= 0) { snprintf(why, wn, "Couldn't start the download"); return false; }
 	rc = pm_wait(a, pid, title, what, part, size, MENU_ACCENT, true);
@@ -24424,7 +24424,7 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 			if (rc == 0 && !there && rename(fresh, to) != 0) rc = 1;
 			if (rc != 0) {
 				if (!there) pm_run(a, g->name, "Clearing up", MENU_ACCENT, rm, NULL);
-				snprintf(why, wn, a->running ? "Couldn't unpack it" : "Stopped");
+				snprintf(why, wn, rc < 0 || !a->running ? "Stopped" : "Couldn't unpack it");
 				return false;
 			}
 		}
@@ -25781,18 +25781,17 @@ static void romm_sync_screen(app *a)
 		}
 	}
 	romm_busy(a, "Matching your games");
-	switch (romm_map_check(&g_romm, rdir, romm_check_step, a)) {
+	switch (romm_map_check(&g_romm, rdir, P_ROMS, ra_md5_file, romm_check_step, a)) {
 	case -2: return;                       /* B: the sync stops with it */
 	case -3:
-		/* another server than before, and which game is which can't be
-		 * told: a save could go to another game */
+		/* perhaps another server than before, and which game is which
+		 * can't be told: a save could go to another game */
 		pick_say(a, "Sync Saves", "RomM couldn't say which games\nthese are. Try again", MENU_ACCENT);
 		return;
 	case -1: case 0: break;
 	default: romm_covers_forget(); break;
 	}
 	if ((matched = romm_match_card(a, rdir, &looked)) < 0) return;
-	romm_map_settle(rdir);
 	romm_busy(a, "Looking at your saves");
 	romm_map_each(rdir, romm_scan_one, &sc);
 	if (sc.ng == 0) {
@@ -28759,12 +28758,16 @@ static bool start_from_save(const char *file, const char *state)
 /* As a game ends: what its save holds, for the next start to go by. Not when
  * its resume wasn't written with it (a full card): the one there is from an
  * earlier time, and the save is the newer. Written only when it changed. */
-static void left_note(const char *file, const char *state)
+static void left_note(const char *file, const char *state, const struct stat *was)
 {
+	struct stat st;
 	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], had[RSP_NOTE], now[RSP_NOTE];
 
 	game_srm_path(file, srm, sizeof srm);
-	if (rsp_save_newer(srm, state, "")) return;
+	/* told by the file, not by the save's date: a save synced from a server
+	 * whose clock is ahead is the later-dated after any ordinary end */
+	if (stat(state, &st) != 0 || (st.st_ino == was->st_ino && st.st_size == was->st_size &&
+	    st.st_mtim.tv_sec == was->st_mtim.tv_sec && st.st_mtim.tv_nsec == was->st_mtim.tv_nsec)) return;
 	left_key(file, key, sizeof key);
 	rsp_note(srm, now);
 	db_get_str(db_lib(), key, had, sizeof had, "");
@@ -28796,6 +28799,7 @@ static void launch_game(app *a)
 	 * option rather than failing loudly. */
 	char *argv[20 + 2 * 32];
 	bool resident = false, want_menu, from_save;
+	struct stat st_was;       /* its resume as it starts: was one written? */
 	unsigned waited;
 	int n = 0;
 
@@ -28939,6 +28943,7 @@ static void launch_game(app *a)
 	}
 
 	from_save = start_from_save(romfile, st);
+	if (stat(st, &st_was) != 0) memset(&st_was, 0, sizeof st_was);
 	remember_place(a);
 	/* Before the launch, not after: a device that loses power during the load
 	 * was still playing this game. */
@@ -29117,7 +29122,7 @@ static void launch_game(app *a)
 			port_cpu_end();
 			sth_hold(false);
 			resident = (r == RES_EXIT);
-			if (resident) left_note(romfile, st);
+			if (resident) left_note(romfile, st, &st_was);
 
 			/* The Auto card's picture, written ONLY here - at the same moment
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
@@ -29200,6 +29205,8 @@ static void launch_game(app *a)
 		}
 	}
 	if (!resident && !rom_err[0]) {
+		/* a save written before the resident died is newer than the resume */
+		from_save = from_save || start_from_save(romfile, st);
 		/* One game per process, the old way: the fallback for a resident that
 		 * is missing or has died. Diatom standalone IS the one-shot mode -
 		 * same binary, no socket - so the fallback stopped being a different
@@ -29262,7 +29269,7 @@ static void launch_game(app *a)
 			int rc = plat_run(argv, NULL, P_ROOT);
 
 			fprintf(stderr, "diatom exited %d\n", rc);
-			if (rc == 0) left_note(romfile, st);
+			if (rc == 0) left_note(romfile, st, &st_was);
 		}
 		port_cpu_end();
 		sth_hold(false);

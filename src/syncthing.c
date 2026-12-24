@@ -666,7 +666,7 @@ bool sth_parse_has_all(const char *json)
 	jsv r = root_of(json), v;
 	char how[32];
 
-	if (member_str(r, "remoteState", how, sizeof how) && how[0] && strcmp(how, "valid")) return true;
+	if (member_str(r, "remoteState", how, sizeof how) && (!strcmp(how, "notSharing") || !strcmp(how, "paused"))) return true;
 	if (!js_member(r, "needItems", &v) || js_int(v) != 0) return false;
 	if (js_member(r, "needDeletes", &v) && js_int(v) != 0) return false;
 	return true;

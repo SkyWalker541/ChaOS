@@ -156,7 +156,7 @@ sth_sent sth_sent_step(void);
 void sth_sent_end(void);
 /* /rest/db/completion?folder=&device=: that device needs nothing more, or
  * won't be having it: one that never took the folder answers for good that it
- * needs everything */
+ * needs everything. One just connecting says "unknown" for a second. */
 bool sth_parse_has_all(const char *json);
 /* /rest/stats/device: `id` was seen no longer than `secs` before `now` */
 bool sth_parse_seen(const char *json, const char *id, long long now, int secs);

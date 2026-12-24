@@ -9,7 +9,7 @@ with --old as RomM 4 does (no device pairing, a pairing code instead): a
 user, two platforms with games (one of them in several files), firmware, and
 save sync with the server's plan. Pairing is approved on the second poll.
 State lives for the life of the process; POST /__state shows it."""
-import calendar, io, json, re, sys, time, zipfile
+import calendar, hashlib, io, json, re, sys, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
@@ -128,6 +128,8 @@ class H(BaseHTTPRequestHandler):
             return
         if p == '/api/users/me':
             return self.send(200, {'id': 1, 'username': 'player'})
+        if p == '/api/platforms' and state.get('noplat'):
+            return self.send(500, {'detail': 'made to fail'})
         if p == '/api/platforms':
             # a big collection's: a hundred others by name before ChaOS's
             return self.send(200, ([{'id': 500 + i, 'slug': 'other-%d' % i, 'fs_slug': 'other-%d' % i, 'name': 'Other %d' % i,
@@ -164,6 +166,7 @@ class H(BaseHTTPRequestHandler):
             pf = next((x for x in PLATFORMS if x['id'] == r['platform_id']), {})
             r = dict(r, platform_slug=pf.get('slug', ''), platform_fs_slug=pf.get('fs_slug', ''))
             n = (state.get('names') or {}).get(str(r['id']))
+            r['files'] = [dict(f, md5_hash=hashlib.md5(CONTENT.get(f['id'], b'?')).hexdigest()) for f in r['files']]
             return dict(r, name=n, fs_name=n, files=[dict(r['files'][0], file_name=n)]) if n else r
         if p.startswith('/api/roms/') and p.count('/') == 3:
             # a game, with its files (the file picker, ChaOS 2.7.8)
@@ -254,7 +257,7 @@ class H(BaseHTTPRequestHandler):
             state['ids'], state['noids'], state['asked'], state['asked_rom'] = j.get('ids'), j.get('noids'), [], []
             state['queue'], state['installs_on'], state['installs_old'] = j.get('queue', []), j.get('installs_on'), j.get('installs_old')
             state['reports'], state['caps'], state['claims'] = [], [], 0
-            state['rom_fail'] = j.get('rom_fail')
+            state['rom_fail'], state['noplat'] = j.get('rom_fail'), j.get('noplat')
             if 'names' in j:
                 state['names'] = j['names']
             state['downloaded'], state['completed'], state['noslot'] = [], [], 0

@@ -191,19 +191,20 @@ int  romm_map_find(const char *dir, const char *folder, const char *file);
  * another game would have mixed the two games' saves.
  *
  * A line whose number RomM has no game for goes, to be matched again by name
- * (romm_match_file). When the Brick is another device to RomM than the one the
- * lines were last held against (another server; kept in games-of), each
- * number's game must also have the line's name. The first time ever, with
- * nothing to say it is another, a line whose name isn't there is only looked
- * for again: romm_map_settle, called after the matching, puts back what no
- * other game took (one renamed on RomM since).
+ * (romm_match_file). When the Brick isn't the device the lines were last held
+ * against (another server, or never held against any; kept in games-of), each
+ * number's game must also be the one here, by a name of its or by its bytes
+ * (`roms`, the shelves' folder). One that can't be told to be isn't synced
+ * until it is matched: a save is never sent on a guess.
  *
  * The lines taken out, 0 with none; -1 when it couldn't be told, nothing
- * changed, and the server is as it was; -3 the same on another server, where
- * nothing may be synced by those numbers; -2 when `step` stopped it. */
+ * changed, and the server is as it was; -3 the same where the lines aren't
+ * known to be this server's: nothing may be synced by them; -2 when `step`
+ * stopped it. */
 typedef bool (*romm_check_fn)(void *ctx, int done, int of);
-int  romm_map_check(const romm_conn *c, const char *dir, romm_check_fn step, void *ctx);
-void romm_map_settle(const char *dir);
+typedef bool (*romm_md5_fn)(const char *path, char *out);
+int  romm_map_check(const romm_conn *c, const char *dir, const char *roms, romm_md5_fn md5,
+                    romm_check_fn step, void *ctx);
 typedef bool (*romm_map_fn)(int rom_id, const char *folder, const char *file, void *ctx);
 void romm_map_each(const char *dir, romm_map_fn fn, void *ctx);
 

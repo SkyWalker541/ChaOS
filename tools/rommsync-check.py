@@ -532,6 +532,7 @@ def main():
 
     # RomM's library set up again: every game another number. The old ones
     # were kept for good and every sync failed for every game
+    roms = S + '/roms'
     tsv, up = S + '/ud/romm/games.tsv', [{'action': 'upload', 'rom_id': 2, 'save_id': None, 'file_name': 'Tetris.srm'}]
     stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), plan=up)
     put(tsv, '77\tGame Boy\tTetris.gb\n')
@@ -561,12 +562,24 @@ def main():
     post('/__set', {'ids': [1, 3], 'plan': []})
     sync()
     ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and server_state().get(STATE) == 'MY-STATE', 'a hidden game stays: %r' % read(tsv))
-    # - one renamed on RomM since, on a card from before this check
+    # - one renamed on RomM since, on a card from before this check: its bytes
     stage(state=('MY-STATE', now - 9000), plan=[])
+    put(roms + '/Game Boy/Tetris.gb', 'TETRIS-GB')
     post('/__set', {'names': {'2': 'Called Something Else.gb'}, 'plan': []})
     sync()
     ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and server_state().get(STATE) == 'MY-STATE', 'one renamed there stays: %r' % read(tsv))
-    ck(not os.path.exists(S + '/ud/romm/games-unsure'), 'and nothing is left over')
+    # but neither its name nor its bytes, on such a card: another game's by
+    # now, for all that can be told, so never by that number. And not put back
+    # when the matching by name couldn't run (it was, and sent there for good)
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '1\tGame Boy\tTetris.gb\n1\tGame Boy\tZelda (USA).gb\n')
+    post('/__set', {'noplat': True, 'plan': []})
+    subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'sync'], cwd=ROOT, capture_output=True, env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
+    ck(read(tsv) == '1\tGame Boy\tZelda (USA).gb\n' and server_state() == {}, 'nothing by a number that is another game\'s: %r %r' % (read(tsv), server_state()))
+    post('/__set', {'plan': []})
+    sync()
+    ck('2\tGame Boy\tTetris.gb\n' in read(tsv) and [v['rom_id'] for v in post('/__state', {})['states'].values()] == [2],
+       'and matched once it can be: %r' % read(tsv))
     # - another server, and it can't say which game a number is: nothing is
     # sent, where Tetris's save went to the game that has its old number
     stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), plan=[])
@@ -583,6 +596,7 @@ def main():
     for how in ({'noids': True}, {'ids': [0]}):
         stage(state=('MY-STATE', now - 9000), plan=[])
         put(tsv, '2\tGame Boy\tTetris.gb\n')
+        put(S + '/ud/romm/games-of', 'dev-brick-1\n')       # held against this server before
         post('/__set', dict(how, plan=[]))
         sync()
         ck(read(tsv).endswith('2\tGame Boy\tTetris.gb\n'), 'the games stay with %r: %r' % (how, read(tsv)))
