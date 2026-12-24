@@ -32,3 +32,16 @@ libssl.so.1.1  1
 libtiff.so.5  1
 libwebp.so.6  1
 libwebpmux.so.3  1
+# And what box86 opens by name for the 14 PC games among them, whose own ARM
+# programs don't ask for it (box86's src/library_list.h, 2026-12-24). It uses
+# the system's 32-bit ARM one before the game's; with neither, the game stops.
+# Not PulseAudio: nothing here plays through it, and sound libraries that find
+# it try it before ALSA.
+libSDL2_mixer-2.0.so.0  box86
+libSDL2_ttf-2.0.so.0  box86
+libvorbisfile.so.3  box86
+libvorbis.so.0  box86
+libogg.so.0  box86
+libpng16.so.16  box86
+libjpeg.so.8  box86
+libasound.so.2  box86

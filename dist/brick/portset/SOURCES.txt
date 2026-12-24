@@ -409,3 +409,14 @@ c9fdbfa07402ff13676d891ce9d96f52c1a94c4e7d48960ad04295a780e666d8  40348  http://
 80c481411a4fe8463aeb8270149a0e80bb9eaf7da44132b6e16f2b5af01bc899  370248  http://archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib_1.2.11.dfsg.orig.tar.gz
 09b9d80f1c3a02f7019a3991fedf7679a21092c57eaf8eb4bf58eee709b22ef9  56436  http://archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib_1.2.11.dfsg-2ubuntu1.5.debian.tar.xz
 406e60b3c9311249b151a4e784ed3e146413fdb686a129c628da91397bb751f7  2649  http://archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib_1.2.11.dfsg-2ubuntu1.5.dsc
+e223bf149636be0a870768c0e1ecdb178d144dd424a9ebe1899f3ac8979f321f  1089  http://archive.ubuntu.com/ubuntu/pool/main/libo/libogg/libogg_1.3.4-0ubuntu1.dsc
+4edf841124d651c65fbacf38507d5b7001481b3c084d5d9050f19c2d35b1ee81  601888  http://archive.ubuntu.com/ubuntu/pool/main/libo/libogg/libogg_1.3.4-0ubuntu1.tar.gz
+fec088a9ea864bb22d964bea6fbdeb49e5517f3501ffc9428524c27a09d04128  12236  http://archive.ubuntu.com/ubuntu/pool/main/libv/libvorbis/libvorbis_1.3.6-2ubuntu1.debian.tar.xz
+9328f0bb009c3e1e546b34a0de7c12da45d2747ea8478163702171f820c5b6b7  2365  http://archive.ubuntu.com/ubuntu/pool/main/libv/libvorbis/libvorbis_1.3.6-2ubuntu1.dsc
+6ed40e0241089a42c48604dc00e362beee00036af2d8b3f46338031c9e0351cb  1634357  http://archive.ubuntu.com/ubuntu/pool/main/libv/libvorbis/libvorbis_1.3.6.orig.tar.gz
+1b22d741130db938aed7a0a6dea75fa2dd7ecd660d96f84b6ce5656f0951fbd2  10596  http://archive.ubuntu.com/ubuntu/pool/universe/libm/libmodplug/libmodplug_0.8.9.0-2build1.debian.tar.xz
+9dddf7c339830c76e84211c179060002e41919a10dcb39328c9d77fdd3f8131f  1989  http://archive.ubuntu.com/ubuntu/pool/universe/libm/libmodplug/libmodplug_0.8.9.0-2build1.dsc
+457ca5a6c179656d66c01505c0d95fafaead4329b9dbaa0f997d00a3508ad9de  576566  http://archive.ubuntu.com/ubuntu/pool/universe/libm/libmodplug/libmodplug_0.8.9.0.orig.tar.gz
+baa70a1ceb90285f25c8abc4ca9df99b4be8c08dcaf2e4112b68ed038b3f9702  5948  http://archive.ubuntu.com/ubuntu/pool/universe/libs/libsdl2-ttf/libsdl2-ttf_2.0.15+dfsg1-1.debian.tar.xz
+d0709bd916a354e5e46a479c97ce3cdbf43fc9772b8950995bb26f16e2f22de9  2142  http://archive.ubuntu.com/ubuntu/pool/universe/libs/libsdl2-ttf/libsdl2-ttf_2.0.15+dfsg1-1.dsc
+7c03066bc7bd72d7643a181181f924f6e230be3209fd9db198db24bf2834fbcd  326720  http://archive.ubuntu.com/ubuntu/pool/universe/libs/libsdl2-ttf/libsdl2-ttf_2.0.15+dfsg1.orig.tar.gz

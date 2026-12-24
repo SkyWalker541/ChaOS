@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* As an additional permission under section 7 of the GNU GPL version 3, you
+ * may load or link this file with a game or other program under any license,
+ * and share the result, without that program having to be under the GPL. This
+ * file itself stays under the GPL. */
 /* ChaOS: the 32-bit side of snd32 (snd32.h): ALSA's device for a 32-bit port,
  * as an ioplug. Named in /usr/share/alsa32/alsa.conf. */
 #define _GNU_SOURCE

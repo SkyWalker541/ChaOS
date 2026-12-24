@@ -114,18 +114,26 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
        GameMaker games on one loader: nine free ones drew right here (a PC's
        driver, their pictures looked at), four ran on ChaOS's kernel in the
        virtual machine (frames counted, not looked at), two of them by run.sh
-       and PortMaster's own scripts. OpenGL ES 2 alone. Not tried: the
-       14 for box86 (Super Meat Boy, Braid, Shovel Knight), whose data
-       isn't free, the two Serious Sams, Nox and the two Need for Speeds.
+       and PortMaster's own scripts. OpenGL ES 2 alone. For the
+       14 PC games on box86 (Super Meat Boy, Braid, Shovel Knight):
+       SDL2_mixer, SDL2_ttf, Vorbis and Ogg, which box86 opens by name and no
+       scan of the ports showed (2026-12-24); a small PC program plays and
+       writes through two ports' own box86 here, and stopped without them.
+       The games themselves not tried, their data isn't free; nor the two
+       Serious Sams, Nox and the two Need for Speeds.
+       **Said nowhere public (README, website, release notes) until the
+       maintainer has played some on a Brick and says so** (2026-12-24).
        Speed on the Brick isn't known: 130 to 400 calls a frame, 2 to 10
        waited for.
      - **Separate review of the kernel, ports and 32-bit work: done**
        (2026-12-24): two must-fix, seven should-fix, all fixed, each that can
        be with a check that fails without it (not the late sound answer, the
        failed reopening or the swap left by a crash; the last tried in the
-       virtual machine). Its fixes were not reviewed again. For him: gl32's and
-       snd32's 32-bit halves are GPL and load into closed games; a license of
-       ChaOS's choosing for those two files would settle it.
+       virtual machine). Its fixes were not reviewed again. Licenses, decided
+       (the maintainer, 2026-12-24): the four pieces of ChaOS's that load
+       inside games (gl32's and snd32's 32-bit halves, chaos-alsafix,
+       chaos-follow) stay GPL, with written permission to load in any;
+       libjbig stays, with its license and source.
      - Known not to work, said plainly: Wizznic and Yatka's MIDI
        (libreadline.so.7), Wargus (Boost 1.67), YKnytt (Mono's own).
      - To play on a Brick, with sound: Gone Fishing, Celeste Classic,

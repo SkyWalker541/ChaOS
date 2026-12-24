@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# As an additional permission under section 7 of the GNU GPL version 3, you
+# may load or link this file, and what it writes, with a game or other program
+# under any license, and share the result, without that program having to be
+# under the GPL. This file itself stays under the GPL.
 """ChaOS: the OpenGL ES 2 calls gl32 passes over, as C for both sides.
 
   gen.py OUTDIR      writes ops.h, client_gen.h and server_gen.h

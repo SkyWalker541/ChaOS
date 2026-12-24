@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* As an additional permission under section 7 of the GNU GPL version 3, you
+ * may load or link this file with a game or other program under any license,
+ * and share the result, without that program having to be under the GPL. This
+ * file itself stays under the GPL. */
 /* ChaOS: the 32-bit side of gl32 (gl32.h): EGL and OpenGL ES 2 for a 32-bit
  * port, each call passed to the 64-bit helper. */
 #define _GNU_SOURCE

@@ -13,7 +13,7 @@
 #       nothing changed, and where no 64-bit one looks:
 #     Ubuntu 20.04's C library and the libraries such ports ask for
 #                       (dist/brick/portset/PACKAGES32.txt, pinned)
-#     SDL2              ChaOS's for ports (portlibs-source, its patches), 32-bit
+#     SDL2, SDL2_mixer  ChaOS's for ports (portlibs-source, its patches), 32-bit
 #     libEGL, libGLESv2 tools/gl32: they hand each call to a 64-bit helper
 #     libasound         alsa-lib 1.2.2 as Ubuntu patches it, reading settings
 #                       of its own (usr/share/alsa32), and tools/snd32's device
@@ -110,7 +110,10 @@ echo "built ALSA"
 # its own with nothing in it but that it needs the one library (an object in
 # it, for the mark of its kind the loader looks for)
 python3 "$ROOT/tools/gl32/gen.py" "$W/gen"
-tar -xJf "$ROOT/dist/brick/portlibs-source.tar.xz" -C "$W" portlibs-source/SDL2 portlibs-source/SDL2-patches
+tar -xJf "$ROOT/dist/brick/portlibs-source.tar.xz" -C "$W" portlibs-source/SDL2 portlibs-source/SDL2-patches \
+	portlibs-source/SDL_mixer portlibs-source/libmodplug
+mkdir -p "$W/modinc/libmodplug"
+cp "$W/portlibs-source/libmodplug/src/modplug.h" "$W/modinc/libmodplug/"
 mkdir "$W/inc"
 cp -r "$W/portlibs-source/SDL2/src/video/khronos/EGL" "$W/portlibs-source/SDL2/src/video/khronos/GLES2" \
 	"$W/portlibs-source/SDL2/src/video/khronos/KHR" "$W/inc/"
@@ -142,6 +145,18 @@ cp -L "$W/b-sdl/build/.libs/libSDL2-2.0.so.0" "$L/"
 grep -qa 'libasound.so.2' "$L/libSDL2-2.0.so.0" || { echo "SDL2 was built without ALSA" >&2; exit 1; }
 cp "$W/portlibs-source/SDL2/LICENSE.txt" "$O/Licenses/SDL2.txt"
 echo "built SDL2"
+
+# SDL2_mixer, from portlibs-source too: Ubuntu's asks for FluidSynth, and that
+# for PulseAudio's, JACK's and GLib's libraries. Its own decoders (Ogg Vorbis,
+# FLAC, MP3), and libmodplug for modules. No port's own program asks for it,
+# SDL2_ttf or Vorbis by name: box86 opens them for the PC games it runs.
+M=$W/portlibs-source/SDL_mixer
+"$W/cc" -O2 -fPIC -shared -DMUSIC_WAV -DMUSIC_OGG -DOGG_USE_STB -DMUSIC_FLAC_DRFLAC -DMUSIC_MP3_MINIMP3 -DMUSIC_MOD_MODPLUG \
+	-isystem "$W/b-sdl/include" -isystem "$W/portlibs-source/SDL2/include" -isystem "$W/modinc" \
+	-I"$M/include" -I"$M/src" -I"$M/src/codecs" -Wl,-soname,libSDL2_mixer-2.0.so.0 -Wl,-z,defs \
+	-o "$L/libSDL2_mixer-2.0.so.0" "$M"/src/*.c "$M"/src/codecs/*.c "$L/libSDL2-2.0.so.0" "$L/libmodplug.so.1" -lm
+cp "$M/LICENSE.txt" "$O/Licenses/SDL2_mixer.txt"
+echo "built SDL2_mixer"
 
 find "$O" -type f -exec chmod 644 {} +
 chmod 755 "$O/lib/ld-linux-armhf.so.3" "$O/usr/lib/chaos-ports/gl32" "$O/usr/lib/chaos-ports/snd32"

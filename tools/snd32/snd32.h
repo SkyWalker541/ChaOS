@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* As an additional permission under section 7 of the GNU GPL version 3, you
+ * may load or link this file with a game or other program under any license,
+ * and share the result, without that program having to be under the GPL. This
+ * file itself stays under the GPL. */
 /* ChaOS: sound for 32-bit ports. ALSA's plugins and what they share are per
  * kind of program: a 32-bit one can load neither the headset's plugin nor
  * ChaOS's that follows it (tools/alsafollow). So a 32-bit port's ALSA has one
