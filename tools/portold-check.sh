@@ -87,6 +87,40 @@ said "it had: sixth" || bad "a link given its own name"
 port "$link" eighth 'kill -9 $PPID; exit'
 CHAOS_USERDATA="$ud" sh "$W/ChaOS/ports/run.sh" --portmaster < /dev/null > /dev/null 2>&1
 [ "$(cksum < "$pm/gamecontrollerdb.txt")" = "$db" ] || bad "PortMaster's app started with ChaOS's list over its own"
+# another port's saves, bound by PortMaster's bind_directories and left there,
+# in the folder this one's script deletes (Duke Nukem 3D, Redneck Rampage)
+mkdir -p "$card/roms/ports/duke/savedata" "$ud/ports/home/.config/am2r"
+echo duke > "$card/roms/ports/duke/savedata/save"
+mount --bind "$card/roms/ports/duke/savedata" "$ud/ports/home/.config/am2r"
+port "$link" ninth
+[ "$(cat "$card/roms/ports/duke/savedata/save" 2> /dev/null)" = duke ] || bad "another port's saves deleted through what PortMaster left bound"
+said "it had: eighth" || bad "with another port's left bound: not its own saves"
+# the whole game folder linked, its saves with it, as in Saves/Ports
+port 'ln -s "$GAMEDIR" ~/.local/share/; echo whole > ~/.local/share/am2r/conf/am2r/config.ini; mkdir -p ~/.config/am2r' tenth
+[ "$(cat "$saves")" = whole ] || bad "the whole folder linked: its saves aren't Saves/Ports's"
+# what is kept: five of each, and never another's; ~/.$GAME read as Descent's
+H=$ud/ports/home; K=$ud/ports/home-kept
+mkdir -p "$K/20260101-000000/.other"; echo other > "$K/20260101-000000/.other/s"
+for i in 1 2 3 4 5 6 7; do mkdir -p "$K/2026020$i-000000/.d2x"; echo $i > "$K/2026020$i-000000/.d2x/s"; done
+mkdir -p "$H/.d2x"; echo now > "$H/.d2x/s"
+printf '#!/bin/bash\nGAME="d2x"\nGAMEDIR="%s"\nrm -rf ~/.$GAME\nln -sfv $GAMEDIR/conf/.$GAME ~/\n: mod_$\n' "$card/roms/ports/descent2" > "$card/roms/ports/Descent 2.sh"
+CHAOS_USERDATA="$ud" sh "$W/ChaOS/ports/run.sh" "$card/roms/ports/Descent 2.sh" < /dev/null > /dev/null 2>&1
+[ -f "$K/20260101-000000/.other/s" ] || bad "another port's kept saves pruned"
+[ "$(cat "$K"/2*/.d2x/s | tr '\n' ' ')" = "4 5 6 7 now " ] || bad "kept of Descent 2: $(cat "$K"/2*/.d2x/s | tr '\n' ' ')"
+# Half-Life's 2023 engine beside today's, which loaded it and stopped
+hl=$card/roms/ports/Half-Life; n="filesystem_stdio libmenu libref_gl libref_gles2 libref_soft libxash"
+mkdir -p "$hl/libs.aarch64"; for f in $n; do echo old > "$hl/$f.so"; done
+halflife() {
+	printf '#!/bin/bash\n: mod_$ ./xash3d.${DEVICE_ARCH}\n' > "$card/roms/ports/Half-Life.sh"
+	CHAOS_USERDATA="$ud" sh "$W/ChaOS/ports/run.sh" "$card/roms/ports/Half-Life.sh" < /dev/null > /dev/null 2>&1
+}
+halflife; [ -f "$hl/libxash.so" ] || bad "an old Half-Life, not updated: its engine moved"
+for f in $n; do echo new > "$hl/libs.aarch64/$f.so"; done
+halflife
+for f in $n; do
+	[ ! -e "$hl/$f.so" ] && [ "$(cat "$hl/old-files/$f.so" 2> /dev/null)" = old ] && [ "$(cat "$hl/libs.aarch64/$f.so")" = new ] ||
+		bad "Half-Life: the old $f.so not moved aside"
+done
 # elsewhere it fails as ln does
 (HOME=$W/h CHAOS_BINDS=$W/binds sh "$W/ChaOS/ports/bin/ln" -s "$gd" "$W/other") 2> /dev/null && bad "a link outside the home folder: said to be made"
 [ $fails = 0 ] || exit 1

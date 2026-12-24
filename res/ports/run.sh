@@ -241,7 +241,21 @@ chaos_python() {
 # folder it is about to link, and with the saves still bound there, the saves.
 card=${CHAOS_USERDATA%/.userdata/*}
 export CHAOS_BINDS=/tmp/chaos-port-binds
+# And all that is mounted in the home folder, whoever did it: PortMaster's own
+# bind_directories leaves its there after the port, and an old port's script
+# that deletes the same folder (five of the Build engine's share one) deleted
+# the other's saves through it.
+chaos_home_mounts() {
+	h=$(cd "$HOME" 2> /dev/null && pwd -P) || return 0
+	awk '{ print $2 }' /proc/mounts | sort -r | while IFS= read -r m; do
+		m=$(printf '%b' "$m")
+		case "$m" in "$h"/*) printf '%s\n' "$m" ;; esac
+	done
+}
 chaos_unbind() {
+	chaos_home_mounts | while IFS= read -r m; do
+		/bin/umount "$m" 2> /dev/null || /bin/umount -l "$m" 2> /dev/null
+	done
 	[ -f "$CHAOS_BINDS" ] || return 0
 	while IFS= read -r m; do
 		[ -n "$m" ] && { /bin/umount "$m" 2> /dev/null || /bin/umount -l "$m" 2> /dev/null; }
@@ -359,21 +373,41 @@ trap 'cpu_back; chaos_unbind; kill $snd_watch 2> /dev/null' EXIT
 # stand in that list's place while it runs.
 if [ -f "$PM/gamecontrollerdb.txt" ] && ! grep -q 'mod_\$' "$PORT" 2> /dev/null; then
 	printf '%s\n' "$CHAOS_PAD" > /tmp/chaos-pads.txt &&
-		/bin/mount -o bind /tmp/chaos-pads.txt "$PM/gamecontrollerdb.txt" &&
-		echo "$PM/gamecontrollerdb.txt" >> "$CHAOS_BINDS"
+		echo "$PM/gamecontrollerdb.txt" >> "$CHAOS_BINDS" &&
+		/bin/mount -o bind /tmp/chaos-pads.txt "$PM/gamecontrollerdb.txt"
+fi
+# Half-Life from before 2024 kept its engine beside the game; today's keeps it
+# in libs.aarch64, and PortMaster's update leaves the old files, which the new
+# engine finds first and can't use ("Can't initialize any renderer"). Moved
+# aside, only where the new ones are there too.
+hl=/roms/ports/Half-Life
+if [ -f "$hl/libs.aarch64/libxash.so" ] && [ -f "$hl/libxash.so" ] && grep -q 'xash3d\.\$' "$PORT" 2> /dev/null; then
+	mkdir -p "$hl/old-files"
+	for f in filesystem_stdio libmenu libref_gl libref_gles2 libref_soft libxash; do
+		[ -f "$hl/libs.aarch64/$f.so" ] && [ -f "$hl/$f.so" ] && mv "$hl/$f.so" "$hl/old-files/"
+	done
+	echo "ChaOS: an older Half-Life's files moved to Half-Life/old-files"
 fi
 # An old port's script deletes its folder in the home folder and links the
 # port's own there, at every start. The card holds no links, so the game saved
 # into a plain folder that the next start deleted (AM2R, Undertale, Quake 3).
 # bin/ln binds it instead. What the last session left there is moved aside the
 # first time, not deleted: ports/home-kept.
+if [ -n "$(chaos_home_mounts)" ]; then
+	echo "ChaOS: something is still mounted in the ports' home folder, and this script may delete it: not started"
+	exit 1
+fi
+game=$(sed -n 's/^[[:space:]]*GAME="\{0,1\}\([A-Za-z0-9._-]*\)"\{0,1\}[[:space:]]*$/\1/p' "$PORT" 2> /dev/null | head -1)
 grep -oE 'rm -rf? +"?(~|\$HOME|\$\{HOME\})/[^";&|]+' "$PORT" 2> /dev/null | while IFS= read -r l; do
 	d=$(printf '%s' "$l" | sed 's|^rm -rf* *"*[^/]*/||; s|\\ | |g; s|[ /]*$||')
+	# Descent's: ~/.$GAME
+	[ -n "$game" ] && d=$(printf '%s' "$d" | sed "s|\${GAME}|$game|g; s|\$GAME|$game|g")
 	case "/$d/" in *'$'*|*'*'*|*/../*|*/./*|//) continue ;; esac
 	[ -d "$HOME/$d" ] && [ -n "$(ls -A "$HOME/$d" 2> /dev/null)" ] || continue
 	grep -qE 'ln +-[a-zA-Z]*s.*(~|HOME)' "$PORT" || continue
-	# the five newest: one it can't link is still deleted at every start
-	ls -d "$CHAOS_USERDATA"/ports/home-kept/2* 2> /dev/null | sort -r | tail -n +5 |
+	# the five newest of this one: where nothing can be linked it is still
+	# deleted, and so moved, at every start
+	ls -d "$CHAOS_USERDATA"/ports/home-kept/2*/"$d" 2> /dev/null | sort -r | tail -n +5 |
 		while IFS= read -r o; do rm -rf "$o"; done
 	k="$CHAOS_USERDATA/ports/home-kept/$(date +%Y%m%d-%H%M%S)/$d"
 	mkdir -p "$(dirname "$k")" && mv "$HOME/$d" "$k" &&

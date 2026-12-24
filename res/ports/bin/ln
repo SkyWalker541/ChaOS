@@ -38,5 +38,7 @@ fi
 # noted first: one bound and not noted would be there at the next start, for
 # the script to delete what is in it
 echo "$dst" >> "$CHAOS_BINDS" || fail
-"$mnt" -o bind "$src" "$dst" || fail
+# rbind: a script that links the whole game folder (VVVVVV) has its saves,
+# bound in it from Saves/Ports, with it
+"$mnt" -o rbind "$src" "$dst" || fail
 echo "ChaOS: ${dst#"$HOME"/} is the port's own $(basename "$src")"

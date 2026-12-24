@@ -1,0 +1,275 @@
+SDL2: a window smaller than the screen fills it; whole compressed textures
+
+The PowerVR driver's surface is the whole screen. A game that left full
+screen or set a size of its own after its window was made drew that much of
+it, so its picture sat in the bottom left corner (TMNT: Shredder's Revenge,
+960x540; 2.9.3-test's first image and before). It fills the screen now, in its
+own shape, as KMSDRM has it, and one larger than the screen is made to fit.
+CHAOS_FIT=0 turns it off. tools/portfit-check.sh draws through it.
+
+And this driver lays out wrong a compressed texture made empty and filled
+after, at about half of all sizes (its pictures came out slanted): one filled
+whole is made again with its data, which it gets right.
+
+ChaOS, for ports only (src/ports.h). After 0001 to 0010.
+
+--- a/src/video/pvrfb/SDL_pvrfbvideo.c
++++ b/src/video/pvrfb/SDL_pvrfbvideo.c
+@@ -18,6 +18,8 @@
+ #include <unistd.h>
+ 
+ #include "SDL_syswm.h"
++#include "SDL_loadso.h"
++#include "SDL_opengles2.h"
+ #include "../SDL_sysvideo.h"
+ #include "../../events/SDL_events_c.h"
+ #ifdef SDL_INPUT_LINUXEV
+@@ -227,10 +229,225 @@
+ }
+ 
+ /* ChaOS: the first frame shown said so, and the first that couldn't be */
++/* ChaOS: a window smaller than the screen fills it, in its own shape, as it
++ * does with KMSDRM, which ports are made on. A game that leaves full screen or
++ * sets a size of its own after its window is made (TMNT: Shredder's Revenge,
++ * 960x540) draws that much of the surface, which is the whole screen's, and
++ * its picture sat in the bottom left corner. Copied aside and drawn back
++ * larger as the frame is shown, with the driver's own GLES 3 (it gives a 3.2
++ * context whatever was asked), and the state it uses put back. By the real
++ * library, not the port's: gl4es's idea of the state is then still true. */
++static struct {
++    void *lib;
++    int tried;
++    /* what is used in each context; one deleted is forgotten, since another
++     * can have its address */
++    struct fit_ctx { void *ctx; int no, w, h; GLuint fbo, rbo; } c[8];
++    const GLubyte *(GL_APIENTRY *GetString)(GLenum);
++    void (GL_APIENTRY *GetIntegerv)(GLenum, GLint *);
++    void (GL_APIENTRY *GetFloatv)(GLenum, GLfloat *);
++    void (GL_APIENTRY *GetBooleanv)(GLenum, GLboolean *);
++    GLboolean (GL_APIENTRY *IsEnabled)(GLenum);
++    void (GL_APIENTRY *Enable)(GLenum);
++    void (GL_APIENTRY *Disable)(GLenum);
++    void (GL_APIENTRY *ClearColor)(GLfloat, GLfloat, GLfloat, GLfloat);
++    void (GL_APIENTRY *ColorMask)(GLboolean, GLboolean, GLboolean, GLboolean);
++    void (GL_APIENTRY *Clear)(GLbitfield);
++    void (GL_APIENTRY *GenFramebuffers)(GLsizei, GLuint *);
++    void (GL_APIENTRY *BindFramebuffer)(GLenum, GLuint);
++    void (GL_APIENTRY *GenRenderbuffers)(GLsizei, GLuint *);
++    void (GL_APIENTRY *BindRenderbuffer)(GLenum, GLuint);
++    void (GL_APIENTRY *RenderbufferStorage)(GLenum, GLenum, GLsizei, GLsizei);
++    void (GL_APIENTRY *FramebufferRenderbuffer)(GLenum, GLenum, GLenum, GLuint);
++    void (GL_APIENTRY *BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
++} fit;
++#define FIT_READ 0x8CA8
++#define FIT_DRAW 0x8CA9
++
++static SDL_bool PVRFB_FitLoad(void)
++{
++    const char *off = SDL_getenv("CHAOS_FIT");
++
++    if (fit.tried++) return fit.lib != NULL;
++    if (off && *off == '0') return SDL_FALSE;
++    if (!(fit.lib = SDL_LoadObject("libGLESv2.so.2"))) return SDL_FALSE;
++#define FIT(n) if (!(*(void **)&fit.n = SDL_LoadFunction(fit.lib, "gl" #n))) { fit.lib = NULL; return SDL_FALSE; }
++    FIT(GetString) FIT(GetIntegerv) FIT(GetFloatv) FIT(GetBooleanv) FIT(IsEnabled) FIT(Enable) FIT(Disable)
++    FIT(ClearColor) FIT(ColorMask) FIT(Clear) FIT(GenFramebuffers) FIT(BindFramebuffer) FIT(GenRenderbuffers)
++    FIT(BindRenderbuffer) FIT(RenderbufferStorage) FIT(FramebufferRenderbuffer) FIT(BlitFramebuffer)
++#undef FIT
++    return SDL_TRUE;
++}
++
++/* the largest of w by h's shape that the screen holds */
++static void PVRFB_Shape(int w, int h, int *fw, int *fh)
++{
++    const SDL_DisplayData *d = SDL_GetDisplayDriverData(0);
++
++    if ((Sint64)w * d->height >= (Sint64)h * d->width) {
++        *fw = d->width;
++        *fh = SDL_max(1, (int)(((Sint64)h * d->width + w / 2) / w));
++    } else {
++        *fh = d->height;
++        *fw = SDL_max(1, (int)(((Sint64)w * d->height + h / 2) / h));
++    }
++}
++
++static void PVRFB_Fit(_THIS, SDL_Window *window)
++{
++    const SDL_DisplayData *d = SDL_GetDisplayDriverData(0);
++    const int w = window->w, h = window->h;
++    void *ctx = SDL_GL_GetCurrentContext();
++    GLint rfb = 0, dfb = 0, rb = 0;
++    GLfloat cc[4];
++    GLboolean cm[4], sc, rd;
++    const char *v;
++    int fw, fh, x, y, i;
++    struct fit_ctx *c;
++
++    if ((w == d->width && h == d->height) || w > d->width || h > d->height || w < 1 || h < 1) return;
++    if (!ctx || _this->gl_config.multisamplesamples > 0 || !PVRFB_FitLoad()) return;
++    for (i = 0; i < (int)SDL_arraysize(fit.c) && fit.c[i].ctx != ctx; i++) { }
++    if (i == (int)SDL_arraysize(fit.c)) {
++        for (i = 0; i < (int)SDL_arraysize(fit.c) && fit.c[i].ctx; i++) { }
++        if (i == (int)SDL_arraysize(fit.c)) return;
++        SDL_zero(fit.c[i]);
++        fit.c[i].ctx = ctx;
++        v = (const char *)fit.GetString(GL_VERSION);
++        if (!v || SDL_strncmp(v, "OpenGL ES 3", 11)) {
++            fprintf(stderr, "pvrfb: can't fill the screen from a smaller window (%s)\n", v ? v : "no GL");
++            fit.c[i].no = 1;
++        }
++    }
++    c = &fit.c[i];
++    if (c->no) return;
++    fit.GetIntegerv(0x8CAA, &rfb);
++    fit.GetIntegerv(0x8CA6, &dfb);
++    if (!c->fbo) {
++        fit.GenFramebuffers(1, &c->fbo);
++        fit.GenRenderbuffers(1, &c->rbo);
++    }
++    fit.BindFramebuffer(FIT_DRAW, c->fbo);
++    PVRFB_Shape(w, h, &fw, &fh);
++    if (c->w != w || c->h != h) {
++        fit.GetIntegerv(GL_RENDERBUFFER_BINDING, &rb);
++        fit.BindRenderbuffer(GL_RENDERBUFFER, c->rbo);
++        fit.RenderbufferStorage(GL_RENDERBUFFER, 0x8058 /* RGBA8 */, w, h);
++        fit.FramebufferRenderbuffer(FIT_DRAW, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, c->rbo);
++        fit.BindRenderbuffer(GL_RENDERBUFFER, rb);
++        c->w = w;
++        c->h = h;
++        fprintf(stderr, "pvrfb: a window of %dx%d, shown at %dx%d\n", w, h, fw, fh);
++    }
++    if ((rd = fit.IsEnabled(0x8C89 /* RASTERIZER_DISCARD */))) fit.Disable(0x8C89);
++    if ((sc = fit.IsEnabled(GL_SCISSOR_TEST))) fit.Disable(GL_SCISSOR_TEST);
++    fit.BindFramebuffer(FIT_READ, 0);
++    fit.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++    fit.BindFramebuffer(FIT_READ, c->fbo);
++    fit.BindFramebuffer(FIT_DRAW, 0);
++    fit.GetFloatv(GL_COLOR_CLEAR_VALUE, cc);
++    fit.GetBooleanv(GL_COLOR_WRITEMASK, cm);
++    fit.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    fit.ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++    fit.Clear(GL_COLOR_BUFFER_BIT);
++    x = (d->width - fw) / 2;
++    y = (d->height - fh) / 2;
++    fit.BlitFramebuffer(0, 0, w, h, x, y, x + fw, y + fh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++    fit.ClearColor(cc[0], cc[1], cc[2], cc[3]);
++    fit.ColorMask(cm[0], cm[1], cm[2], cm[3]);
++    if (sc) fit.Enable(GL_SCISSOR_TEST);
++    if (rd) fit.Enable(0x8C89);
++    fit.BindFramebuffer(FIT_READ, rfb);
++    fit.BindFramebuffer(FIT_DRAW, dfb);
++}
++
++static void PVRFB_GLES_DeleteContext(_THIS, SDL_GLContext context)
++{
++    int i;
++
++    for (i = 0; i < (int)SDL_arraysize(fit.c); i++) {
++        if (fit.c[i].ctx == context) SDL_zero(fit.c[i]);
++    }
++    SDL_EGL_DeleteContext(_this, context);
++}
++
++/* ChaOS: a compressed texture made empty and filled after is laid out wrong by
++ * this driver (GE8300, 1.11@5516664) at about half of all sizes: each row of
++ * blocks is one further along than it should be, and the picture is slanted
++ * (TMNT: Shredder's Revenge; every ASTC size tried on a Brick Pro, right when
++ * made with its data). So one that is filled whole is made again with it. */
++static void (GL_APIENTRY *real_sub)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const void *);
++static void (GL_APIENTRY *real_image)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *);
++static void (GL_APIENTRY *get_level)(GLenum, GLint, GLenum, GLint *);
++static void (GL_APIENTRY *get_tex)(GLenum, GLenum, GLint *);
++
++static void GL_APIENTRY PVRFB_CompressedTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h,
++                                                      GLenum format, GLsizei size, const void *data)
++{
++    GLint tw = 0, th = 0, fixed = 1;
++
++    if (target == GL_TEXTURE_2D && x == 0 && y == 0) {
++        get_tex(target, 0x912F /* TEXTURE_IMMUTABLE_FORMAT */, &fixed);
++        if (!fixed) {
++            get_level(target, level, 0x1000 /* TEXTURE_WIDTH */, &tw);
++            get_level(target, level, 0x1001 /* TEXTURE_HEIGHT */, &th);
++            if (tw == w && th == h) {
++                real_image(target, level, format, w, h, 0, size, data);
++                return;
++            }
++        }
++    }
++    real_sub(target, level, x, y, w, h, format, size, data);
++}
++
++static void *PVRFB_GLES_GetProcAddress(_THIS, const char *proc)
++{
++    void *f = SDL_EGL_GetProcAddress(_this, proc);
++
++    /* the driver's own alone: a port drawing through gl4es has that's */
++    if (f && !SDL_strcmp(proc, "glCompressedTexSubImage2D") && !SDL_getenv("SDL_VIDEO_GL_DRIVER") && PVRFB_FitLoad()) {
++        *(void **)&real_image = SDL_EGL_GetProcAddress(_this, "glCompressedTexImage2D");
++        *(void **)&get_level = SDL_LoadFunction(fit.lib, "glGetTexLevelParameteriv");
++        *(void **)&get_tex = SDL_LoadFunction(fit.lib, "glGetTexParameteriv");
++        if (real_image && get_level && get_tex) {
++            *(void **)&real_sub = f;
++            return (void *)PVRFB_CompressedTexSubImage2D;
++        }
++    }
++    return f;
++}
++
++/* One larger than the screen is as large as fits, in its shape: the surface
++ * holds no more, and the rest was cut off. The program is told, as when a
++ * desktop gives it less than it asked. */
++static void PVRFB_SetWindowSize(_THIS, SDL_Window *window)
++{
++    const SDL_DisplayData *d = SDL_GetDisplayDriverData(0);
++
++    (void)_this;
++    if (window->w > d->width || window->h > d->height) {
++        PVRFB_Shape(window->w, window->h, &window->w, &window->h);
++    }
++}
++
++static void PVRFB_SetWindowFullscreen(_THIS, SDL_Window *window, SDL_VideoDisplay *display, SDL_bool fullscreen)
++{
++    const SDL_DisplayData *d = SDL_GetDisplayDriverData(0);
++
++    (void)_this;
++    (void)display;
++    if (!fullscreen && (window->windowed.w > d->width || window->windowed.h > d->height)) {
++        PVRFB_Shape(window->windowed.w, window->windowed.h, &window->windowed.w, &window->windowed.h);
++    }
++}
++
+ static int PVRFB_GLES_SwapWindow(_THIS, SDL_Window *window)
+ {
+     static int shown, failed;
+-    int r = SDL_EGL_SwapBuffers(_this, ((SDL_WindowData *)window->driverdata)->egl_surface);
++    int r;
++
++    PVRFB_Fit(_this, window);
++    r = SDL_EGL_SwapBuffers(_this, ((SDL_WindowData *)window->driverdata)->egl_surface);
+ 
+     if (r == 0 && !shown++) fprintf(stderr, "pvrfb: first frame shown\n");
+     if (r != 0 && !failed++) fprintf(stderr, "pvrfb: a frame couldn't be shown: %s\n", SDL_GetError());
+@@ -272,17 +489,19 @@
+     device->SetDisplayMode = PVRFB_SetDisplayMode;
+     device->CreateSDLWindow = PVRFB_CreateWindow;
+     device->DestroyWindow = PVRFB_DestroyWindow;
++    device->SetWindowSize = PVRFB_SetWindowSize;
++    device->SetWindowFullscreen = PVRFB_SetWindowFullscreen;
+     device->PumpEvents = PVRFB_PumpEvents;
+     device->GetWindowWMInfo = PVRFB_GetWindowWMInfo;
+     device->GL_LoadLibrary = PVRFB_GLES_LoadLibrary;
+-    device->GL_GetProcAddress = SDL_EGL_GetProcAddress;
++    device->GL_GetProcAddress = PVRFB_GLES_GetProcAddress;
+     device->GL_UnloadLibrary = SDL_EGL_UnloadLibrary;
+     device->GL_CreateContext = PVRFB_GLES_CreateContext;
+     device->GL_MakeCurrent = PVRFB_GLES_MakeCurrent;
+     device->GL_SetSwapInterval = SDL_EGL_SetSwapInterval;
+     device->GL_GetSwapInterval = SDL_EGL_GetSwapInterval;
+     device->GL_SwapWindow = PVRFB_GLES_SwapWindow;
+-    device->GL_DeleteContext = SDL_EGL_DeleteContext;
++    device->GL_DeleteContext = PVRFB_GLES_DeleteContext;
+     return device;
+ }
+ 

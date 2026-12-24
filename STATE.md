@@ -207,9 +207,25 @@ AM2R's and NFS's sound was playing. None of what follows is new in image 1.
   (res/ports/bin/ln binds it; what was there is kept in ports/home-kept).
   Both in check-portold. To be separately reviewed: it is saves.
 - *Half-Life didn't start*: 2023's library files beside the new port's, which
-  loads those first; reproduced here with his files. He deletes the six.
-- **Open:** TMNT scales oddly and has glitches; Undertale (his is the 2023
-  box86 one, today's is 64-bit) scales oddly. Photos asked for.
+  loads those first. Moved aside on his card, and it runs (his word); run.sh
+  does it by itself now, only for Half-Life and only where the new are there.
+- *TMNT in the corner, slanted pictures.* A window smaller than the screen
+  fills it now, in its own shape (SDL patch 0011). The GPU's driver lays out
+  wrong a compressed texture made empty and filled after, at about half of all
+  sizes: measured on his Brick Pro (a test port, "ChaOS GPU Test", still on
+  his card); the same patch makes it with its data, which it gets right.
+  check-portfit. A 32-bit game with a smaller window still sits in the corner:
+  gl32 has no glBlitFramebuffer.
+- *Undertale in the corner*: his is the 2023 box86 one, which draws 640x480
+  whatever its window; today's is a 64-bit build. To reinstall.
+- **Known, older:** PortMaster's bind_directories doesn't carry Saves/Ports'
+  bind with it, so today's VVVVVV, OpenTyrian and Block Attack, which link
+  their whole folder, don't save into Saves/Ports.
+- *From image 2's review, small, not done:* the texture fix should refuse a
+  format other than the texture's own, and is off with CHAOS_FIT=0 too;
+  textures filled only in parts stay slanted; empty folders in home-kept.
+- **To try with image 2:** GTA and Quake 3 (their programs load here, no more
+  is known), TMNT, Half-Life, AM2R: save, leave, start again.
 **Left from the reviews, known:** the whole-system update's one retry was
 driven by hand, no automatic check; long Japanese chapters in Lore lay out
 slowly; gl32 copies whole vertex buffers.
@@ -1556,6 +1572,13 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`).
 
 ## Proposed, not yet approved
+
+- **Repair Ports** (2026-12-24; the maintainer asked about wiping every port
+  and moving saves to fresh ones): not a wipe, since a port's folder holds
+  game files the player copied in, saves are kept in a different place by each,
+  and some (GTA Vice City) aren't in the catalog. Instead: list the ports whose
+  program files are older than PortMaster's, and for those picked move the old
+  program files aside, install fresh ones, leave game files and saves.
 
 - **Put back a kept resume from a menu** (from the review, 2026-12-24): states
   in Saves/.romm-backup/States can only be copied back by hand.
