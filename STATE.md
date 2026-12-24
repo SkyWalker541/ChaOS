@@ -1605,6 +1605,14 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   too. It has to learn it without holding up the drawing thread. RomM: Sync Saves
   runs only when asked and says so; a game sent from RomM's page takes the
   shelf over with its own panel, which could become the same note. Not started.
+  Added by the maintainer the same day: both notes can be dismissed while the
+  work goes on, and a Notifications page in System Settings lists every
+  notice, each on or off (the work is done either way), all on by default.
+  Suggested to him: B hides it on the main row, where B does nothing now (in a
+  console's games B stays "back"); hidden until that sync or download ends;
+  a failure is still told; questions (Game Boy sorting, disc sets) aren't
+  notices; Update Available Dot and Battery Warnings move to the page, and the
+  warning before the Brick powers itself off can't be hidden.
 - **Repair Ports** (2026-12-24; the maintainer asked about wiping every port
   and moving saves to fresh ones): not a wipe, since a port's folder holds
   game files the player copied in, saves are kept in a different place by each,
