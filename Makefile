@@ -9,7 +9,7 @@
         check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
         check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
-        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
+        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portsys check-portmount check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
 
 all: check
 
@@ -556,6 +556,16 @@ check-portset:
 # ChaOS: what ports are told the device has: sticks (res/ports/mod_ChaOS.txt)
 check-portenv:
 	@sh tools/portenv-check.sh
+
+# ChaOS: what the system does for a port while it runs (src/portsys.h), and a
+# port's runtime mounted (res/ports/bin/mount)
+check-portsys:
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -o build-native/portsys-check tools/portsys-check.c src/portsys.c
+	@./build-native/portsys-check
+
+check-portmount:
+	@sh tools/portmount-check.sh
 
 # ChaOS: RomM (src/romm.h) against a stand-in server (tools/romm-mock.py)
 check-overscan:

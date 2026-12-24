@@ -92,13 +92,15 @@ install -m 755 "$ROOT/dist/brick/muse" "$C/TortOS/muse"
 # own kernel, ImagePro.lz4, TortOS's with the Pro's panel added, which only a
 # Pro boots. And the Brick's tree, brick.dtb: TortOS's with the codec's DAC
 # compressor off (source/sun50iw10p1-trimui-brick-chaos.dts, PLASTRON_REV p6),
-# which the Pro's includes. TortOS's kernel and every other module stay as they
-# are. The boot partition is FAT, written with mtools; the boot loader goes
+# which the Pro's includes. And both kernels with what ports need (patch 0061,
+# p8): Image.lz4 is ChaOS's build of TortOS's, whose own stays beside it as
+# ImageSafe.lz4, the kernel boot.scr falls back to. Every other module stays
+# as it is. The boot partition is FAT, written with mtools; the boot loader goes
 # 128 KiB into the card, ahead of the partitions.
 # Only where PLASTRON_REV says this release carries them (from 2.6.0)
 if [ -f "$ROOT/PLASTRON_REV" ]; then
 	P=$ROOT/dist/brick/plastron
-	for f in boot.scr brick.dtb brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 ImageProSafe.lz4; do
+	for f in boot.scr brick.dtb brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4; do
 		[ -f "$P/$f" ] || { echo "no $f in dist/brick/plastron" >&2; exit 1; }
 	done
 	[ -f "$W/root/usr/lib/brick/brick-pad.ko" ] || { echo "no brick-pad.ko in the root: check plastron" >&2; exit 1; }
@@ -122,11 +124,16 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	mcopy -o -i "$W/card.img@@$BOOT_AT" ::/brick.dtb "$W/tortos-brick.dtb"
 	[ "$(sha256sum < "$W/tortos-brick.dtb" | cut -d' ' -f1)" = 4b9a1f30c4643d2649c7a7faf46709703590fd4cce60385a4a87683869ac25fc ] ||
 		{ echo "TortOS's brick.dtb isn't 2.3.0's: build ChaOS's from its tree (dist/brick/plastron/source)" >&2; exit 1; }
-	# ImageProSafe.lz4: the Pro's kernel before, which boot.scr boots after two
-	# starts that never reached the shelf (the fallback kernel)
+	# The fallback kernels, which boot.scr boots after two starts that never
+	# reached the shelf: ImageProSafe.lz4, the Pro's kernel before, and
+	# ImageSafe.lz4, TortOS's own, taken from its image here and checked, as
+	# ChaOS's Image.lz4 is that one's source with patch 0061
+	mcopy -o -i "$W/card.img@@$BOOT_AT" ::/Image.lz4 "$W/ImageSafe.lz4"
+	[ "$(sha256sum < "$W/ImageSafe.lz4" | cut -d' ' -f1)" = f9e990fea97cd4af77e29d135446a52c63f66e087ecc31d2bca209639e14fd1d ] ||
+		{ echo "TortOS's kernel isn't 2.3.0's: build ChaOS's from its source (dist/brick/plastron/README.md)" >&2; exit 1; }
 	# brick.dtb: the Brick's tree, TortOS's but for the codec's DAC
 	# compressor, off (source/sun50iw10p1-trimui-brick-chaos.dts)
-	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brick.dtb" "$P/brickpro.dtb" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
+	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brick.dtb" "$P/brickpro.dtb" "$P/Image.lz4" "$W/ImageSafe.lz4" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
 	# usbrole, which inittab respawns from TortOS 2.3.0 on, only where the
@@ -206,7 +213,7 @@ install -D -m 755 "$ROOT/dist/brick/libchaos-alsafix.so" "$C/TortOS/ports/lib/li
 # while it runs (tools/alsafollow/chaos-follow.c), named by sound.sh
 install -m 755 "$ROOT/dist/brick/libasound_module_pcm_chaosfollow.so" "$C/TortOS/ports/lib/libasound_module_pcm_chaosfollow.so"
 mkdir -p "$C/TortOS/ports/bin"
-install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/res/ports/bin/mount" "$ROOT/res/ports/bin/tee" "$C/TortOS/ports/bin/"
+install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/res/ports/bin/mount" "$ROOT/res/ports/bin/tee" "$ROOT/res/ports/bin/tar" "$C/TortOS/ports/bin/"
 # unsquashfs, for runtimes the kernel can't mount (res/ports/bin/mount,
 # tools/build-unsquashfs.sh)
 install -m 755 "$ROOT/dist/brick/unsquashfs" "$C/TortOS/ports/bin/unsquashfs"

@@ -54,7 +54,7 @@ def main():
                 if not info or info[2] != 183:
                     bad.append('%s is not a 64-bit ARM program or library' % m.name)
                     continue
-                if m.name.startswith('usr/lib/'):
+                if m.name.startswith('usr/lib/') and '/chaos-ports/tools/' not in m.name:
                     mine.add(b)
                     if info[0] and info[0] != b:
                         bad.append('%s calls itself %s' % (b, info[0]))

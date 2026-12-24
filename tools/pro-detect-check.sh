@@ -23,7 +23,7 @@ case "$V" in
 esac
 
 [ -s "$ROOT/PLASTRON_REV" ] || fail "$V is a release without PLASTRON_REV"
-for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 ImageProSafe.lz4 \
+for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4 \
          source/0011-chaos-brick-pro-detect.patch source/boot.cmd; do
 	[ -s "$P/$f" ] || fail "no $f in dist/brick/plastron"
 done
@@ -50,6 +50,20 @@ if [ -s "$P/boot.scr" ]; then
 		fail "boot.scr isn't source/boot.cmd's (mkimage -A arm64 -T script -C none -n \"Brick boot\")"
 fi
 cmp -s "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" && fail "the fallback kernel is the kernel itself"
+# What ports need of the kernel (0061, from p8), in both: loop devices and
+# gzip squashfs to mount a runtime, and zram. And a Brick has a kernel to fall
+# back to, as the Pro does, now that it boots one of ChaOS's
+[ -s "$P/source/0061-ChaOS-what-ports-need-of-the-kernel.patch" ] || fail "no patch 0061"
+if command -v lz4 > /dev/null; then
+	for k in Image.lz4 ImagePro.lz4; do
+		for w in /dev/loop-control:loop-control zram:zram-control; do
+			lz4 -dc "$P/$k" 2> /dev/null | grep -qa "${w#*:}" || fail "$k has no ${w%:*} (patch 0061)"
+		done
+	done
+	lz4 -dc "$P/Image.lz4" | grep -qa gh7003 && fail "Image.lz4 is the Pro's kernel"
+	lz4 -dc "$P/ImagePro.lz4" | grep -qa gh7003 || fail "ImagePro.lz4 isn't the Pro's kernel"
+fi
+grep -q '"$W/ImageSafe.lz4"' "$ROOT/tools/chaos-image.sh" || fail "the Brick has no fallback kernel"
 # The codec's DAC compressor off in both trees, from p6: with dacdrc_cfg 2
 # the driver turned it on whenever the speaker's path powered up, and every
 # sound through the codec was evened out, coins in Super Mario Bros. at

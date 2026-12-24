@@ -31,7 +31,7 @@ jobs:
             libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsqlite3-dev zlib1g-dev \
             gcc-aarch64-linux-gnu qemu-user busybox libasound2-dev \
             libavformat-dev libavcodec-dev libavfilter-dev libswresample-dev libavutil-dev \
-            wpasupplicant
+            wpasupplicant squashfs-tools lz4
           # wpasupplicant: check-wificonf saves and restarts a real one (2.10
           # here, the Brick's 2.11 reads its file by the same rule).
           # gcc-aarch64-linux-gnu and qemu-user: check-portaudio runs the

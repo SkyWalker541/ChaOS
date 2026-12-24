@@ -16,12 +16,20 @@
  * every call goes to the ALSA the port already has, found at run time, so a
  * port that carries its own libasound is served by that one, and one whose
  * SDL or OpenAL opens ALSA itself (dlopen) by the one it opened (next()).
- * In ordinary play each wrapped call costs one comparison. */
+ * In ordinary play each wrapped call costs one comparison.
+ *
+ * And the room left, for a game that looks before it saves (statvfs, statfs):
+ * ChaOS's system is read-only and full to the byte by design, so a game that
+ * asked about "/" or a folder of the system's was told there is none, and
+ * wouldn't save or start. It is told the card's instead, where everything it
+ * writes goes. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <poll.h>
 #include <stdio.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/vfs.h>
 
 typedef struct _snd_pcm snd_pcm_t;
 typedef long snd_pcm_sframes_t;
@@ -127,3 +135,34 @@ snd_pcm_sframes_t snd_pcm_avail_update(snd_pcm_t *pcm)
 	if (!real && !(real = next("snd_pcm_avail_update"))) return -1;
 	return cap(pcm, real(pcm), "snd_pcm_avail_update");
 }
+
+/* ---- the room left ------------------------------------------------------- */
+
+#ifndef CHAOS_CARD
+#define CHAOS_CARD "/mnt/SDCARD"
+#endif
+
+/* Read-only with nothing free: the system, or a runtime that is mounted. The
+ * figures alone are the card's, never what kind of file system it is. */
+#define ROOM(name, st, flags)                                                  \
+	int name(const char *path, struct st *b)                               \
+	{                                                                      \
+		static int (*real)(const char *, struct st *);                 \
+		struct st c;                                                   \
+		int r;                                                         \
+                                                                               \
+		if (!real && !(real = dlsym(RTLD_NEXT, #name))) return -1;     \
+		r = real(path, b);                                             \
+		if (r != 0 || b->f_bavail || !(b->flags & ST_RDONLY)) return r; \
+		if (real(CHAOS_CARD, &c) != 0) return r;                       \
+		b->f_bsize = c.f_bsize;                                        \
+		b->f_frsize = c.f_frsize;                                      \
+		b->f_blocks = c.f_blocks;                                      \
+		b->f_bfree = c.f_bfree;                                        \
+		b->f_bavail = c.f_bavail;                                      \
+		return r;                                                      \
+	}
+ROOM(statvfs, statvfs, f_flag)
+ROOM(statvfs64, statvfs64, f_flag)
+ROOM(statfs, statfs, f_flags)
+ROOM(statfs64, statfs64, f_flags)

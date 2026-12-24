@@ -23,8 +23,9 @@ setexpr.l pllcpux *0x03001000
 # Pro tree.
 setexpr.l chaosmark *0x47f00000
 # The Brick Pro also gets its own kernel, ImagePro.lz4: the Brick's, with the
-# Pro's panel (Linux patch 0055, the gh7003) added. A Brick boots TortOS's
-# kernel as before; a card without ImagePro.lz4 gives the Pro that one too.
+# Pro's panel (Linux patch 0055, the gh7003) added. A Brick boots Image.lz4,
+# ChaOS's build of TortOS's with what ports need (patch 0061); a card without
+# ImagePro.lz4 gives the Pro that one too.
 setenv kimg Image.lz4
 setenv ksafe ImageSafe.lz4
 if test "${chaosmark}" = 50524f21; then
@@ -45,7 +46,7 @@ fi
 # none once it has run 20 s, past its first frame and any first sound
 # (plat_boot_reached). After two
 # starts that never got there, the kernel before, ImageProSafe.lz4 on the
-# Pro (none on the Brick yet), is booted once; a safe start that reaches the
+# Pro, ImageSafe.lz4 (TortOS's own) on the Brick, is booted once; a safe start that reaches the
 # shelf sets the count to 1, so the next start tries the newer kernel again
 # (a flat battery or two forced offs mid-boot don't leave it on the old one).
 # A kernel that won't load or unpack falls to the safe one at once.

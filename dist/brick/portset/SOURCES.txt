@@ -356,3 +356,15 @@ e34e8583b5b54be1400b9235df0cfaf71a9154d60e8ee5b8db1c6ca9eb8e930a  2296  http://a
 9119b5461244fb619ce50512906b4c73f27ccbb31fb7722126cf4535c6f6b323  1396118  http://archive.ubuntu.com/ubuntu/pool/main/y/yaml-cpp/yaml-cpp_0.6.2.orig.tar.gz
 f59dd2ab1513e0a5b677ee079d59075dda1b99fc26ec6ed0e8076a81a464ca6c  11436  http://archive.ubuntu.com/ubuntu/pool/main/y/yaml-cpp/yaml-cpp_0.6.2-4ubuntu1.debian.tar.xz
 4671e985b5c11252bff3c2374ab84fd73c609f2603bb6eb23b8b154c69ea4215  23748167  https://github.com/unicode-org/icu/releases/download/release-63-2/icu4c-63_2-src.tgz
+646cdcbb786a89a647cfafb280ef467143c06c445c4bf6fe69ec4a7882943064  2180  http://archive.ubuntu.com/ubuntu/pool/main/b/bzip2/bzip2_1.0.8-2.dsc
+ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269  810029  http://archive.ubuntu.com/ubuntu/pool/main/b/bzip2/bzip2_1.0.8.orig.tar.gz
+237c8619bc9bc16f357b1077064a3e58aa1a230dadb4b9bb3bd8dc8f454afc0b  26032  http://archive.ubuntu.com/ubuntu/pool/main/b/bzip2/bzip2_1.0.8-2.debian.tar.bz2
+3d157948919082e66cb74e0f927efa3dd240d9fa9814973874d0fa77f3023ead  2446  http://archive.ubuntu.com/ubuntu/pool/main/f/findutils/findutils_4.7.0-1ubuntu1.dsc
+c5fefbdf9858f7e4feb86f036e1247a54c79fc2d8e4b7064d5aaa1f47dfa789a  1895048  http://archive.ubuntu.com/ubuntu/pool/main/f/findutils/findutils_4.7.0.orig.tar.xz
+785f527cede9631f075bdd6c7f35e65e6b82897d009682766cf35839a393277d  1674  http://archive.ubuntu.com/ubuntu/pool/main/g/grep/grep_3.4-1.dsc
+58e6751c41a7c25bfc6e9363a41786cff3ba5709cf11d5ad903cf7cce31cc3fb  1555820  http://archive.ubuntu.com/ubuntu/pool/main/g/grep/grep_3.4.orig.tar.xz
+582d181804ce72fcfc4c6a9f13ea1dd73ad04c2723b5da346b69ee5cd24a7d08  104364  http://archive.ubuntu.com/ubuntu/pool/main/g/grep/grep_3.4-1.debian.tar.xz
+c02f3747ffe02017878303dde8b78e79cd220364c5e8048cf92320232e38912d  1883220  http://archive.ubuntu.com/ubuntu/pool/main/t/tar/tar_1.30+dfsg.orig.tar.xz
+917fb4b5743c0fe0639ee0ae430d0d64e905ba9ebe16d4a364be19a605108f8f  24572  http://archive.ubuntu.com/ubuntu/pool/main/t/tar/tar_1.30+dfsg-7ubuntu0.20.04.4.debian.tar.xz
+46d3612f51e97a0c464ebc632c5578285b59beddd2abd20301242b8d8a4c5d56  1812  http://archive.ubuntu.com/ubuntu/pool/main/t/tar/tar_1.30+dfsg-7ubuntu0.20.04.4.dsc
+dfb2329fd141384c2d76409c2e99f164cc25954115529245d80d5d41e3167731  27700  http://archive.ubuntu.com/ubuntu/pool/main/f/findutils/findutils_4.7.0-1ubuntu1.debian.tar.xz

@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #ifdef __linux__
 #include <linux/fb.h>
+#include <stddef.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -1731,7 +1732,90 @@ void plat_backlight(bool on)
 	ioctl(disp_fd, on ? DISP_LCD_BACKLIGHT_ENABLE : DISP_LCD_BACKLIGHT_DISABLE, a);
 }
 
+/* ChaOS: the layer fb0 is shown through, as the vendor's sunxi_display2.h has
+ * it (struct disp_layer_config, laid out by hand: the toolchain has no such
+ * header). The kernel's fb driver sets alpha_mode once, and each frame shown
+ * keeps what is there, so it is changed around a port and put back. */
+#define DISP_LAYER_SET_CONFIG 0x47
+#define DISP_LAYER_GET_CONFIG 0x48
+struct chaos_disp_layer {
+	int mode;                        /* 0: a buffer */
+	unsigned char zorder, alpha_mode, alpha_value;   /* 0 the pixels', 1 one value for all */
+	struct { int x, y; unsigned w, h; } screen_win;
+	bool trd_out;
+	int out_trd_mode;
+	struct {
+		unsigned long long addr[3];
+		struct { unsigned w, h; } size[3];
+		unsigned align[3];
+		int format, color_space;
+		unsigned trd_right_addr[3];
+		bool pre_multiply;
+		struct { long long x, y, w, h; } crop;
+		int flags, scan;
+	} fb;
+	unsigned id, pad;
+	bool enable;
+	unsigned channel, layer_id;
+};
+_Static_assert(sizeof(void *) != 8 || (sizeof(struct chaos_disp_layer) == 184 &&
+               offsetof(struct chaos_disp_layer, fb) == 32 && offsetof(struct chaos_disp_layer, fb.crop) == 120 &&
+               offsetof(struct chaos_disp_layer, enable) == 168),
+               "struct disp_layer_config as the kernel has it");
+
+void plat_port_opaque(bool on)
+{
+	static struct { unsigned ch, id; unsigned char mode, value; } was;
+	static bool changed;
+	struct chaos_disp_layer l;
+	struct fb_fix_screeninfo fix;
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
+	unsigned ch, id;
+	int fd;
+
+	if (disp_fd < 0) return;
+	if (!on) {
+		if (!changed) return;
+		changed = false;
+		memset(&l, 0, sizeof l);
+		l.channel = was.ch;
+		l.layer_id = was.id;
+		if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable) return;
+		l.alpha_mode = was.mode;
+		l.alpha_value = was.value;
+		ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a);
+		return;
+	}
+	/* which layer is fb0's: the one whose picture is in its memory */
+	if ((fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC)) < 0) return;
+	if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0) { close(fd); return; }
+	close(fd);
+	for (ch = 0; ch < 4; ch++)
+		for (id = 0; id < 4; id++) {
+			memset(&l, 0, sizeof l);
+			l.channel = ch;
+			l.layer_id = id;
+			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable || l.mode != 0 ||
+			    l.channel != ch || l.layer_id != id || l.fb.addr[0] < fix.smem_start ||
+			    l.fb.addr[0] >= (unsigned long long)fix.smem_start + fix.smem_len)
+				continue;
+			if (l.alpha_mode == 1 && l.alpha_value == 255) return;   /* it is already */
+			was.ch = ch;
+			was.id = id;
+			was.mode = l.alpha_mode;
+			was.value = l.alpha_value;
+			l.alpha_mode = 1;
+			l.alpha_value = 255;
+			changed = ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) >= 0;
+			fprintf(stderr, "port: the screen's layer %s\n", changed ? "opaque" : "left as it was");
+			return;
+		}
+	fprintf(stderr, "port: no layer of the screen's found; left as it was\n");
+}
+
 #else   /* not __linux__ */
+
+void plat_port_opaque(bool on) { (void)on; }
 
 /* The host build exists to look at the shelf while changing how it looks
  * (mk/native.mk). There is no codec and no display engine here, so the

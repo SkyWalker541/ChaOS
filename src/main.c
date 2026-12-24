@@ -45,6 +45,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "logpack.h"
 #include "logstamp.h"
 #include "cleanup.h"
+#include "portsys.h"
 #include "logcat.h"
 #include "rajson.h"
 #include "wifi.h"
@@ -21756,8 +21757,6 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		/* A runtime it needs and hasn't got - a port put on the card some
 		 * other way - fetched first */
 		if (!pm_launch_runtimes(a, script, title, s->accent) || !a->running) return;
-		/* and any library it needs that the Brick hasn't, from ChaOS's pack */
-		if (!a->running) return;
 	}
 
 	remember_place(a);
@@ -21811,11 +21810,19 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_cpu_begin(cpu_mode_for(s->tag, romfile), true);
 	port_sink_begin();
+	/* what the system does for it while it runs (portsys.h), and first
+	 * anything a launcher that died left of the last one's */
+	portsys_unmount_loops();
+	portsys_swap_on();
+	plat_port_opaque(true);
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
+	plat_port_opaque(false);
 	port_sink_end();
 	port_cpu_end();
 	plat_port_sticks(false);
 	port_saves_unbind();
+	portsys_unmount_loops();
+	portsys_swap_off();
 	sth_hold(false);
 	fprintf(stderr, "port %s exited %d (%s)\n", romfile, rc,
 	        port_how(how));
@@ -22505,13 +22512,14 @@ static bool pm_launch_runtimes(app *a, const char *script, const char *title, un
 	/* a cut path would run some other script: no shim then, as when it's missing */
 	if (!fits(snprintf(shim, sizeof shim, "%s/mount", bin), sizeof shim)) shim[0] = '\0';
 	for (i = 0; i < n; i++) {
-		char path[LIB_PATH * 2], stamp[LIB_PATH * 2], what[128];
+		char path[LIB_PATH * 2], stamp[LIB_PATH * 2], refused[LIB_PATH * 2], what[128];
 		size_t l = strlen(rt[i]);
 		struct stat st;
 
 		pm_runtime_name(rt[i], nice, sizeof nice);
 		snprintf(path, sizeof path, "%s/%s", libs, rt[i]);
 		snprintf(stamp, sizeof stamp, "%s/.chaos/%.*s/.chaos-stamp", libs, (int)(l - 9), rt[i]);
+		snprintf(refused, sizeof refused, "%s/.chaos/%.*s/.chaos-refused", libs, (int)(l - 9), rt[i]);
 		if (stat(path, &st) != 0 || st.st_size == 0) {
 			char url[400], md5[40];
 			long size;
@@ -22531,8 +22539,21 @@ static bool pm_launch_runtimes(app *a, const char *script, const char *title, un
 				return false;
 			}
 		} else if (access(stamp, R_OK) == 0) {
-			continue;   /* here and unpacked: the mount shim checks it's current */
+			/* here and unpacked: the mount shim checks it's current. On a
+			 * kernel that mounts it, the unpacked copy (hundreds of MB,
+			 * some) is only taking room: taken off, once, unless it is
+			 * there because the mount was refused */
+			if (!portsys_can_mount() || access(refused, F_OK) == 0) continue;
+			if (access(shim, R_OK) == 0) {
+				const char *argv[] = { "/bin/sh", shim, "--chaos-prepare", path, NULL };
+
+				snprintf(what, sizeof what, "Freeing room %s no longer needs\nThis happens once", nice);
+				if (pm_run(a, title, what, accent, argv, bin) != 0)
+					fprintf(stderr, "port %s: the unpacked %s is still there\n", title, rt[i]);
+			}
+			continue;
 		}
+		if (portsys_can_mount()) continue;   /* mounted as it is */
 		if (access(shim, R_OK) == 0) {
 			const char *argv[] = { "/bin/sh", shim, "--chaos-prepare", path, NULL };
 

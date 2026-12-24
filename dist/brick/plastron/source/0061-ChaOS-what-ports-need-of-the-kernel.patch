@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:30:00 -0800
+Subject: [PATCH] ChaOS: what ports need of the kernel
+
+Configuration only, for both kernels, the Brick's and the Pro's:
+
+- loop devices, and squashfs's gzip: PortMaster's runtimes are gzip squashfs
+  images its ports mount. Without them ChaOS unpacked each one onto the card
+  first, up to hundreds of MB and a minute.
+- swap on zram, with LZ4: a port that needs more than the memory has part of
+  it compressed, where it was ended. Turned on by the launcher while a port
+  runs, and off after (src/portsys.c).
+- the old ARM instructions ARMv8 left out (SWP, the CP15 barriers, SETEND),
+  emulated: 32-bit programs built for older ARMs use them. 32-bit programs
+  themselves the kernel ran already.
+
+Nothing here runs until something asks for it. TortOS's modules load on it as
+they are: built with and without it, their code is the same.
+
+--- a/arch/arm64/configs/brick_defconfig
++++ b/arch/arm64/configs/brick_defconfig
+@@ -1,5 +1,5 @@
+ # CONFIG_LOCALVERSION_AUTO is not set
+-# CONFIG_SWAP is not set
++CONFIG_SWAP=y
+ CONFIG_SYSVIPC=y
+ # CONFIG_FHANDLE is not set
+ CONFIG_USELIB=y
+@@ -25,6 +25,7 @@
+ CONFIG_MODULES=y
+ CONFIG_MODULE_UNLOAD=y
+ # CONFIG_BLK_DEV_BSG is not set
++CONFIG_ZSMALLOC=y
+ # CONFIG_IOSCHED_CFQ is not set
+ CONFIG_ARCH_SUNXI=y
+ CONFIG_ARCH_SUN50IW10=y
+@@ -271,7 +272,7 @@
+ CONFIG_TMPFS_POSIX_ACL=y
+ CONFIG_SQUASHFS=y
+ CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y
+-# CONFIG_SQUASHFS_ZLIB is not set
++CONFIG_SQUASHFS_ZLIB=y
+ CONFIG_SQUASHFS_LZ4=y
+ CONFIG_PSTORE=y
+ # CONFIG_PSTORE_DEFLATE_COMPRESS is not set
+@@ -303,3 +304,10 @@
+ CONFIG_CRYPTO_DES=y
+ CONFIG_CRC_CCITT=y
+ CONFIG_XZ_DEC=y
++CONFIG_BLK_DEV_LOOP=y
++CONFIG_ZRAM=y
++CONFIG_CRYPTO_LZ4=y
++CONFIG_ARMV8_DEPRECATED=y
++CONFIG_SWP_EMULATION=y
++CONFIG_CP15_BARRIER_EMULATION=y
++CONFIG_SETEND_EMULATION=y

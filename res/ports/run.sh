@@ -14,11 +14,22 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PM=/roms/ports/PortMaster
 
 # pkill and pgrep, which PortMaster's funcs.txt uses and BusyBox lacks
-export PATH="$HERE/bin:$PATH"
+# and GNU's find, grep, tar and sha256sum, for what BusyBox's can't do
+# (tools/build-portset.sh)
+export PATH="$HERE/bin:/usr/lib/chaos-ports/tools:$PATH"
 export HOME="$CHAOS_USERDATA/ports/home"
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CONFIG_HOME="$HOME/.config"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+# A PortMaster from before its new device probe (2026.06 and older) takes the
+# Brick for a Smart Pro, 1280x720 with two sticks, unless told by name. Only
+# then, and only a Brick: it knows no Brick Pro, and a newer one probes right
+_dev="$XDG_CONFIG_HOME/.DEVICE"
+if [ -z "$CHAOS_STICKS" ] && grep -q '^DEVICE_INFO_VERSION="0\.1\.' "$PM/device_info.txt" 2> /dev/null; then
+	echo trimui-brick > "$_dev"
+elif [ "$(cat "$_dev" 2> /dev/null)" = trimui-brick ]; then
+	rm -f "$_dev"
+fi
 
 # At most 8 MB of it written: a port that prints an error in a loop wrote
 # 231 MB to the card while it ran (Doukutsu-rs, ALSA errors after its sound
@@ -107,11 +118,11 @@ fi
 # The Brainvore and Pixel Wheels stopped on "failed to create compositor
 # backend" (2026-11-26)
 export SEATD_VTBOUND=0
-# .NET (PortMaster's dotnet runtime) stops at once without ICU, which the
-# Brick hasn't got: GameMaker ports' patchers run UndertaleModCli on it, and
-# Lasagna Boy Classic's stopped on "Couldn't find a valid ICU package"
-# (2026-11-26). Without ICU it runs with invariant culture, as Microsoft says.
-export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+# .NET (PortMaster's dotnet runtime) stops at once without ICU ("Couldn't find
+# a valid ICU package", Lasagna Boy Classic's patcher, 2026-11-26). ICU 66 is
+# in the system now (dist/brick/portset), so games get real languages and
+# dates; without it, invariant culture, as Microsoft says.
+[ -e /usr/lib/libicuuc.so.66 ] || export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 # A port's sound goes where a game's and Muse's do: the Bluetooth headset
 # when one is connected, else the shared mixer, ALSA's default
 # (/etc/asound.conf). sound.sh says how, and why ALSA_CONFIG_PATH alone never

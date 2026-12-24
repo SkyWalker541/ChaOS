@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ChaOS: GNU's tar for ports (tools/build-portset.sh), which knows a compressed
+# file by itself, as ports' scripts expect; BusyBox's doesn't. Told not to give
+# files their owners back: the card (exFAT) has none, and GNU's tar would call
+# each one an error where BusyBox's says nothing.
+t=/usr/lib/chaos-ports/tools/tar
+[ -x "$t" ] || exec /bin/busybox tar "$@"
+export TAR_OPTIONS="--no-same-owner --no-same-permissions --warning=no-timestamp${TAR_OPTIONS:+ $TAR_OPTIONS}"
+exec "$t" "$@"

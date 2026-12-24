@@ -26,7 +26,11 @@
 # has neither, and a port that asks for a font by name (Half-Life's menu) would
 # get none.
 #
-# And two programs ports' scripts call: stat and rsync.
+# And two programs ports' scripts call: stat and rsync. And GNU's find, grep,
+# tar (with bzip2) and sha256sum, where BusyBox's lack an option ports use:
+# find -delete, grep -P, a compressed file given to tar -xf. Those are on the
+# path of ports only (usr/lib/chaos-ports/tools, run.sh): the system's own
+# scripts keep BusyBox's.
 #
 # None of them is a library the Brick has: chaos-image.sh refuses one that
 # is. Left out on purpose: anything for OpenGL, EGL and GBM (the Brick's are
@@ -68,6 +72,11 @@ while read -r pkg ver sum url libs; do
 			at=$(find "$d" -path "*/bin/${l#bin:}" | head -1)
 			[ -n "$at" ] || { echo "$pkg has no ${l#bin:}" >&2; exit 1; }
 			install -m 755 "$at" "$O/usr/bin/${l#bin:}"
+			continue ;;
+		tool:*)	mkdir -p "$O/usr/lib/chaos-ports/tools"
+			at=$(find "$d" -path "*/bin/${l#tool:}" | head -1)
+			[ -n "$at" ] || { echo "$pkg has no ${l#tool:}" >&2; exit 1; }
+			install -m 755 "$at" "$O/usr/lib/chaos-ports/tools/${l#tool:}"
 			continue ;;
 		font:*)	mkdir -p "$O/usr/share/fonts"
 			at=$(find "$d" -name "${l#font:}" | head -1)
@@ -155,7 +164,8 @@ done
 cat "$W/ff/LICENSE.md" "$W/ff/COPYING.LGPLv2.1" > "$O/Licenses/ffmpeg-4.4.2.txt"
 
 find "$O/usr/lib" "$O/etc" "$O/Licenses" -type f -exec chmod 644 {} +
-for l in "$O/usr/lib/"*; do
+chmod 755 "$O/usr/lib/chaos-ports/tools/"*
+for l in $(find "$O/usr/lib" -type f); do
 	aarch64-linux-gnu-strip --strip-unneeded "$l"
 	[ "$(od -An -tx1 -j18 -N1 "$l" | tr -d ' ')" = b7 ] || { echo "$l isn't 64-bit ARM" >&2; exit 1; }
 done
