@@ -1611,8 +1611,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   Suggested to him: B hides it on the main row, where B does nothing now (in a
   console's games B stays "back"); hidden until that sync or download ends;
   a failure is still told; questions (Game Boy sorting, disc sets) aren't
-  notices; Update Available Dot and Battery Warnings move to the page, and the
-  warning before the Brick powers itself off can't be hidden.
+  notices; Update Available Dot and Battery Warnings move to the page; Save and
+  Turn Off At is no notice, and hiding notices never changes it.
 - **Repair Ports** (2026-12-24; the maintainer asked about wiping every port
   and moving saves to fresh ones): not a wipe, since a port's folder holds
   game files the player copied in, saves are kept in a different place by each,
