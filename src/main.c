@@ -28641,9 +28641,14 @@ static void game_srm_path(const char *file, char *out, size_t n)
 	snprintf(out, n, "%s/Saves/%.*s.srm", P_CARD, dot ? (int)(dot - base) : (int)strlen(base), base);
 }
 
-static void left_key(const char *folder, const char *file, char *out, size_t n)
+/* By the save's name, not the game's: two consoles' games of one name have one
+ * .srm, and one of them played isn't a save from elsewhere for the other */
+static void left_key(const char *file, char *out, size_t n)
 {
-	snprintf(out, n, "leftsave:%s/%s", folder, file);
+	char srm[LIB_PATH * 2];
+
+	game_srm_path(file, srm, sizeof srm);
+	snprintf(out, n, "leftsave:%s", strrchr(srm, '/') + 1);
 }
 
 /* ChaOS: whether `file` starts from its save, a newer one brought from another
@@ -28651,7 +28656,7 @@ static void left_key(const char *folder, const char *file, char *out, size_t n)
  * in the backups first, or it is used after all, and until the game is left
  * it is still the in-game menu's Load > Auto. A game that was still up when
  * the power went resumes as always. */
-static bool start_from_save(const char *tag, const char *folder, const char *file, const char *state)
+static bool start_from_save(const char *tag, const char *file, const char *state)
 {
 	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], noted[RSP_NOTE], p[CFG_STR * 2], bdir[LIB_PATH + 48];
 	char head[LIB_NAME + 8], t[64] = "", f[LIB_PATH] = "";
@@ -28660,7 +28665,7 @@ static bool start_from_save(const char *tag, const char *folder, const char *fil
 	FILE *pf;
 
 	game_srm_path(file, srm, sizeof srm);
-	left_key(folder, file, key, sizeof key);
+	left_key(file, key, sizeof key);
 	db_get_str(db_lib(), key, noted, sizeof noted, "");
 	if (!rsp_save_newer(srm, state, noted)) return false;
 	playing_path(p, sizeof p);
@@ -28686,12 +28691,12 @@ static bool start_from_save(const char *tag, const char *folder, const char *fil
 
 /* As a game ends: what its save holds, for the next start to go by. Written
  * only when it changed. */
-static void left_note(const char *folder, const char *file)
+static void left_note(const char *file)
 {
 	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], had[RSP_NOTE], now[RSP_NOTE];
 
 	game_srm_path(file, srm, sizeof srm);
-	left_key(folder, file, key, sizeof key);
+	left_key(file, key, sizeof key);
 	rsp_note(srm, now);
 	db_get_str(db_lib(), key, had, sizeof had, "");
 	if (now[0] && strcmp(now, had)) db_set_str(db_lib(), key, now);
@@ -28722,6 +28727,8 @@ static void launch_game(app *a)
 	 * option rather than failing loudly. */
 	char *argv[20 + 2 * 32];
 	bool resident = false, want_menu, from_save;
+	char srm_was[LIB_PATH * 2];   /* its save, and that save's date as it starts */
+	time_t srm_at;
 	unsigned waited;
 	int n = 0;
 
@@ -28864,7 +28871,13 @@ static void launch_game(app *a)
 		}
 	}
 
-	from_save = start_from_save(s->tag, s->folder, romfile, st);   /* before .playing says this game */
+	{
+		struct stat b;
+
+		game_srm_path(romfile, srm_was, sizeof srm_was);
+		srm_at = stat(srm_was, &b) == 0 ? b.st_mtime : 0;
+	}
+	from_save = start_from_save(s->tag, romfile, st);   /* before .playing says this game */
 	remember_place(a);
 	/* Before the launch, not after: a device that loses power during the load
 	 * was still playing this game. */
@@ -29043,7 +29056,13 @@ static void launch_game(app *a)
 			port_cpu_end();
 			sth_hold(false);
 			resident = (r == RES_EXIT);
-			if (resident) left_note(s->folder, romfile);
+			/* and one that died after the game had saved: that save is
+			 * this Brick's own too */
+			{
+				struct stat now;
+
+				if (resident || (stat(srm_was, &now) == 0 && now.st_mtime != srm_at)) left_note(romfile);
+			}
 
 			/* The Auto card's picture, written ONLY here - at the same moment
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
@@ -29188,7 +29207,7 @@ static void launch_game(app *a)
 			int rc = plat_run(argv, NULL, P_ROOT);
 
 			fprintf(stderr, "diatom exited %d\n", rc);
-			if (rc == 0) left_note(s->folder, romfile);
+			if (rc == 0) left_note(romfile);
 		}
 		port_cpu_end();
 		sth_hold(false);

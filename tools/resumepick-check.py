@@ -59,11 +59,13 @@ def diatom(srv, said, die):
                     time.sleep(0.3)
                     for p, b in ends.items():       # the save, then the state
                         put(p, b)
-                    if not die:
-                        c.sendall(b'EXIT\treason=user\n')
+                    if die:
+                        c.close()
+                        return
+                    c.sendall(b'EXIT\treason=user\n')
 
 
-def play(die=False):
+def play(die=False, game='GB\tHollow Keep.gb'):
     """one game started and left; the RUN's fields and all that was said"""
     if os.path.exists(SOCK):
         os.unlink(SOCK)
@@ -73,7 +75,7 @@ def play(die=False):
     threading.Thread(target=diatom, args=(srv, said, die), daemon=True).start()
     e = dict(os.environ, TORTOS_ROOT=S + '/root', TORTOS_ROMS=S + '/roms', TORTOS_CARD=S + '/card', TORTOS_USERDATA=S + '/ud',
              TORTOS_SHARED=S + '/root', TORTOS_FONT='res/fonts/menu.ttf', TORTOS_NAMES='res/fonts/names',
-             SDL_VIDEODRIVER='offscreen', TORTOS_DIATOM_SOCKET=SOCK, TORTOS_AUTOLAUNCH='GB\tHollow Keep.gb', ASAN_OPTIONS='detect_leaks=0')
+             SDL_VIDEODRIVER='offscreen', TORTOS_DIATOM_SOCKET=SOCK, TORTOS_AUTOLAUNCH=game, ASAN_OPTIONS='detect_leaks=0')
     r = subprocess.run(['timeout', '60', './build-native/tortos'], cwd=ROOT, env=e, capture_output=True, text=True, errors='replace')
     srv.close()
     run = [l for l in said if l.startswith('RUN\t')]
@@ -134,6 +136,26 @@ def main():
     put(S + '/root/.playing', b'GB\nHollow Keep.gb\n')
     f, said, _ = play()
     ck(f.get('resume') == AUTO, 'the power gone mid-game: resumed as before')
+
+    # another console's game of the same name, whose save is the same file
+    stage()
+    put(S + '/card/Saves/States/NES/Hollow Keep.nes.auto.state', b'NES-STATE', now - 9000)
+    put(SRM, b'MINE', now - 9100)
+    ends.update({SRM: b'GB-PLAYED', AUTO: b'STATE'})
+    play()
+    ends.clear()
+    f, said, _ = play(game='NES\tHollow Keep.nes')
+    ck(f.get('resume', '').endswith('NES/Hollow Keep.nes.auto.state'), "a save the other one of its name wrote is no other device's: %r" % f.get('resume'))
+
+    # Diatom died after the game had saved: its own save, so as before
+    stage()
+    put(SRM, b'MINE', now - 5000)
+    put(AUTO, b'STATE', now - 4000)
+    ends.update({SRM: b'SAVED-THEN-DIED'})
+    play(die=True)
+    ends.clear()
+    f, said, _ = play()
+    ck(f.get('resume') == AUTO, 'a save from just before Diatom died: resumed as before: %r' % f.get('resume'))
 
     # what can't be kept isn't put at risk
     stage()
