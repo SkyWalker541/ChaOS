@@ -190,6 +190,14 @@ for f in usr/bin/stat usr/bin/rsync usr/share/fonts etc/fonts; do
 done
 tar -xJf "$ROOT/dist/brick/portlibs.tar.xz" -C "$W/root" --no-same-owner
 tar -xJf "$ROOT/dist/brick/portset.tar.xz" -C "$W/root" --no-same-owner etc usr
+# and for the ports whose program is 32-bit alone: their C library, SDL and
+# the rest, where only a 32-bit program looks, and the helpers that draw and
+# play for them (tools/build-armhf.sh)
+python3 "$ROOT/tools/armhf-check.py" "$ROOT/dist/brick/armhf.tar.xz" "$ROOT/dist/brick/portset/PACKAGES32.txt" "$ROOT/tools/fixtures/ports-ask-for-32.txt" || exit 1
+for f in lib/ld-linux-armhf.so.3 usr/lib/arm-linux-gnueabihf usr/share/alsa32; do
+	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already: check the 32-bit libraries" >&2; exit 1; }
+done
+tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$W/root" --no-same-owner lib usr
 [ ! -e "$W/root/roms" ] || { echo "the root has a /roms already: check ports" >&2; exit 1; }
 ln -s /mnt/SDCARD/Roms "$W/root/roms"
 # OpenGL ES 1 by the name ports built elsewhere ask for (libGLESv1_CM);
@@ -307,6 +315,8 @@ done
 # and the rest's (dist/brick/portset): each package's own copyright file, the
 # licenses those name, and where every source is
 tar -xJf "$ROOT/dist/brick/portset.tar.xz" -C "$C/Licenses/ports" --no-same-owner --strip-components=1 Licenses
+mkdir -p "$C/Licenses/ports/32-bit"
+tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$C/Licenses/ports/32-bit" --no-same-owner --strip-components=1 --exclude=Licenses/common-licenses Licenses
 grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | awk '{print $3}' > "$C/Licenses/ports/sources.txt"
 # GCEM, inside FluidSynth
 tar -xJOf "$ROOT/dist/brick/portlibs-source.tar.xz" "portlibs-source/fluidsynth/gcem/LICENSE" > "$C/Licenses/ports/fluidsynth-gcem-LICENSE.txt"

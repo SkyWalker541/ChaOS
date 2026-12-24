@@ -84,12 +84,39 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
      - **The release's update is the full one**, its root about 100 MB to
        download, from 60. The "portlibs" release on GitHub stays until no one
        is on 2.9.2-test or before: those fetch from it.
+     - **The kernel** (PLASTRON_REV p8, patch 0061, settings alone; the
+       Brick's too now, where it was TortOS's own, which stays as
+       ImageSafe.lz4, the fallback kernel): a runtime is mounted, not unpacked
+       (0.25 s; old copies taken off once); compressed swap in memory while a
+       port runs, 3/8 of it (src/portsys.c: sizes measured, half of it never
+       ended a port too big and stood still); old ARM instructions emulated.
+       Tried in a virtual machine: this kernel, ChaOS's root, an exFAT card.
+       **Not on a Brick, and it is the kernel: the first start on each device
+       is the test that matters.** An update to it is the full, image one.
+     - *Smaller:* the screen's layer opaque while a port runs (black with
+       sound?); a game asking the room on the read-only system is told the
+       card's; GNU find, grep, tar, sha256sum on ports' path; .NET has real
+       languages; an older PortMaster is told it is a Brick.
+     - **32-bit ports (206 in the catalog, none ran).** tools/build-armhf.sh:
+       Ubuntu 20.04's 32-bit libraries, ChaOS's SDL2 and ALSA, and two pairs
+       of ChaOS's own: tools/gl32, a 32-bit libEGL and libGLESv2 that pass each
+       call to a 64-bit helper on the real driver, and tools/snd32, the sound,
+       to the default every port plays to. 7 MB. No script changed and
+       no wrapper: a 32-bit program finds it all where it looks. 186 are
+       GameMaker games on one loader: nine free ones drew right here (a PC's
+       driver, their pictures looked at), four ran on ChaOS's kernel in the
+       virtual machine (frames counted, not looked at), two of them by run.sh
+       and PortMaster's own scripts. OpenGL ES 2 alone. Not tried: the
+       14 for box86 (Super Meat Boy, Braid, Shovel Knight), whose data
+       isn't free, the two Serious Sams, Nox and the two Need for Speeds.
+       Speed on the Brick isn't known: 130 to 400 calls a frame, 2 to 10
+       waited for.
      - Known not to work, said plainly: Wizznic and Yatka's MIDI
-       (libreadline.so.7), Wargus (Boost 1.67), YKnytt (Mono's own), and
-       every 32-bit port (Proposed, below).
+       (libreadline.so.7), Wargus (Boost 1.67), YKnytt (Mono's own).
      - To play on a Brick, with sound: Gone Fishing, Celeste Classic,
        Doukutsu-rs, a Godot port, one with a headset (CLAUDE.md), and Ship of
-       Harkinian, Half-Life (its menu), Mina; on a Pro, a twin-stick port.
+       Harkinian, Half-Life (its menu), Mina; on a Pro, a twin-stick port;
+       32-bit ones: Estigma and Overgun (free), then one he owns.
   6. **Languages in names** (music, books, games), seen in screenshots of
      game names: Japanese, Chinese, Korean, Arabic, Hebrew and Thai blank in
      both; Cyrillic blank in Public and drawn in 2.9.2-test (Jost), but for
@@ -1439,29 +1466,10 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **More for ports (2026-12-23).** To be written here from the parts' own
-  documentation and sources, no other firmware's code or patches copied (one
-  that is copied brings its notice and license with it). Small, no kernel, and
-  bugs, to do with area 5 if he says: BusyBox here lacks `find -delete` (7
-  ports; confirmed), `grep -P` (4; confirmed), `tar -xj` (OpenMW; confirmed):
-  GNU find and grep and bzip2 beside stat. PortMaster 2026.06.23 takes the
-  Brick's model (sun50iw10) for a Smart Pro, 1280x720 with two sticks (its own
-  hardware.py): a ~/.config/.DEVICE saying trimui-brick. A port that leaves
-  its picture's alpha 0 may be black with its sound playing: to try, the
-  screen's layer set opaque through /dev/disp. Needs a kernel, so a fallback
-  kernel first: zram, loop devices and gzip squashfs (runtimes mounted, not
-  unpacked), overlayfs (a port's / with room, where ours says 0 free). Large:
-  the GPU driver's DDK 1.19, ours 1.11; its libraries are closed.
-- **32-bit ports (2026-12-23, he asked whether spruce runs ports the Brick
-  isn't listed for: it doesn't).** 206 of the catalog are 32-bit only (Super
-  Meat Boy, Braid, Risk of Rain, VA-11 Hall-A, Shovel Knight). The Brick's
-  kernel can run 32-bit programs; there is no 32-bit PowerVR driver, on any
-  system. One project sends a 32-bit game's drawing and sound to a 64-bit helper
-  (github.com/islove659-max/trimui-brickpro-tos, "glremote", MIT, about 1,900
-  lines of Rust; read 2026-12-23): Apotris at 60, two GameMaker games tried
-  at 30 and 60, on a stock Brick Pro. OpenGL ES 2 alone, one thread. Would
-  need a 32-bit library set too, and its server on ChaOS's SDL. A trial of its
-  own, after the bugs.
+- **Left out of the ports work (2026-12-23), on purpose:** overlayfs (a port's
+  / with room: what asked for it is answered without), and the GPU driver's
+  DDK 1.19 (ours 1.11): its libraries are closed, nothing seen needs it, and it
+  would change every game's drawing.
 
 - **RetroAchievements: pings during play, and registering ChaOS** (found
   2026-12-16). rcheevos pings every 2 minutes while a game runs (game id,

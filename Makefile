@@ -9,7 +9,7 @@
         check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
         check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
-        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portsys check-portmount check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
+        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
 
 all: check
 
@@ -566,6 +566,11 @@ check-portsys:
 
 check-portmount:
 	@sh tools/portmount-check.sh
+
+# ChaOS: 32-bit ports: their libraries, their OpenGL ES and their sound
+# (tools/build-armhf.sh)
+check-armhf:
+	@sh tools/armhf-check.sh build-native/armhf
 
 # ChaOS: RomM (src/romm.h) against a stand-in server (tools/romm-mock.py)
 check-overscan:

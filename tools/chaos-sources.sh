@@ -39,7 +39,7 @@ grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | while read -r sum size url
 	fi
 	ln -s "$(cd "$P" && pwd)/${url##*/}" "$S/portset/${url##*/}"
 done || exit 1
-cp "$ROOT/dist/brick/portset/PACKAGES.txt" "$ROOT/dist/brick/portset/SOURCES.txt" "$S/portset/"
+cp "$ROOT/dist/brick/portset/PACKAGES.txt" "$ROOT/dist/brick/portset/PACKAGES32.txt" "$ROOT/dist/brick/portset/SOURCES.txt" "$S/portset/"
 cp "$ROOT/dist/brick/unsquashfs-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" "$S/"
 cat > "$S/README.txt" <<EOF
@@ -80,7 +80,10 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
       The rest of the libraries ChaOS adds to the root's /usr/lib for ports,
       and stat and rsync: Ubuntu's own packages, unchanged, but for FFmpeg
       4.4.2 (LGPL-2.1-or-later) and ICU 63's data (Unicode's license), which
-      tools/build-portset.sh builds. PACKAGES.txt says which packages, and
+      tools/build-portset.sh builds. And the 32-bit ones for ports whose
+      program is 32-bit alone (PACKAGES32.txt; alsa-lib is built from its
+      source here by tools/build-armhf.sh, and SDL2 from portlibs-source's).
+      PACKAGES.txt says which packages, and
       SOURCES.txt where each source here came from. Every license is in the
       image's Licenses/ports.
 

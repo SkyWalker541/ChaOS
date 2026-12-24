@@ -123,6 +123,11 @@ export SEATD_VTBOUND=0
 # in the system now (dist/brick/portset), so games get real languages and
 # dates; without it, invariant culture, as Microsoft says.
 [ -e /usr/lib/libicuuc.so.66 ] || export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+# Cuphead's script sets the game up as 32-bit wherever there are 32-bit
+# libraries, and as 64-bit elsewhere. ChaOS has the libraries now, but its
+# 64-bit build is the one that draws on the Brick's driver directly, and what
+# players' cards have
+export CUPHEAD_ROUTE=64
 # A port's sound goes where a game's and Muse's do: the Bluetooth headset
 # when one is connected, else the shared mixer, ALSA's default
 # (/etc/asound.conf). sound.sh says how, and why ALSA_CONFIG_PATH alone never

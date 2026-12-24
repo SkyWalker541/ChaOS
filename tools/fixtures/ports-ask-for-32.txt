@@ -1,0 +1,34 @@
+# The libraries PortMaster's 32-bit-only ports (206 on 2026-12-23) look for in
+# the system: the name, and how many ports. Not Android's own (libc.so,
+# libdl.so, liblog.so), which the GameMaker loader answers itself.
+libc.so.6  206
+libm.so.6  206
+ld-linux-armhf.so.3  204
+libpthread.so.0  204
+libdl.so.2  196
+libSDL2-2.0.so.0  192
+libstdc++.so.6  189
+libz.so.1  188
+libbz2.so.1.0  185
+libopenal.so.1  184
+libfreetype.so.6  181
+librt.so.1  19
+libresolv.so.2  11
+libgcc_s.so.1  9
+libcrypto.so.1.1  7
+libGLESv2.so.2  2
+libSDL2_image-2.0.so.0  2
+libdbus-1.so.3  2
+libpng16.so.16  2
+libHalf.so.24  1
+libIex-2_3.so.24  1
+libIlmImf-2_3.so.24  1
+libasound.so.2  1
+libjpeg.so.8  1
+libjxrglue.so.0  1
+libopenjp2.so.7  1
+libraw.so.19  1
+libssl.so.1.1  1
+libtiff.so.5  1
+libwebp.so.6  1
+libwebpmux.so.3  1
