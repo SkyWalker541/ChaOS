@@ -811,6 +811,18 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **A start that sits on the boot animation (Aquilus, by way of the
+  maintainer, 2026-12-24): looked into, cause not proven, nothing changed.**
+  Public 2.9.0, 2.9.2-test and this branch are the same here. Likeliest: a card
+  not let go cleanly (power lost, a freeze, the battery run out) is checked by
+  fsck.exfat before the launcher starts (TortOS's datapart), and nothing says
+  so. On a made-up 128 GB card with 42,000 files it asked for 1.7 GB in 527,000
+  reads, 7.7 MB of it different; time on a Brick not measured. Also silent: an
+  update's first start copies 61 MB onto the card. Not it: the library (15,000
+  games read with no lookup wasted, 0.2 s on a PC). To know: his kernel.log
+  ("datapart: ... was not unmounted cleanly"), and the "+seconds" of
+  chaos.log's first lines (normally a few). Possible: say "Checking your card"
+  over the animation, and have the check read each piece once.
 - **check-wifilock failed once in a full `make check`** ("2 start(s), 1
   client(s), or a lock still held" under sh) and passed alone three times
   (2026-12-19): a timing check that can lose under load. Not a change of
