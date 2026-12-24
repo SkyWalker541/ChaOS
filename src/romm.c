@@ -676,6 +676,27 @@ int romm_rom_files(const romm_conn *c, int rom_id, romm_file *out, int max, char
 	return k;
 }
 
+bool romm_rom_get(const romm_conn *c, int rom_id, romm_rom *out, char *slug, size_t sn,
+                  char *fs_slug, size_t fn, int *http, char *why, size_t wn)
+{
+	char path[64], *buf = malloc(ROMM_PLAN_REPLY);
+	long n;
+	jsv root;
+
+	*http = 0;
+	if (!buf) { say(why, wn, "Not enough memory"); return false; }
+	snprintf(path, sizeof path, "/api/roms/%d", rom_id);
+	n = call(c, NULL, path, NULL, buf, ROMM_PLAN_REPLY, http, 30);
+	if (n < 0 || *http < 200 || *http >= 300) { http_why(*http, why, wn); free(buf); return false; }
+	root = js_root(buf, (size_t)n);
+	parse_rom(root, out);
+	if (slug) jstr(root, "platform_slug", slug, sn);
+	if (fs_slug) jstr(root, "platform_fs_slug", fs_slug, fn);
+	free(buf);
+	if (out->id != rom_id) { say(why, wn, "RomM's answer made no sense"); return false; }
+	return true;
+}
+
 int romm_roms(const romm_conn *c, int platform_id, int offset, int limit, romm_rom *out,
               int max, int *total, char *why, size_t wn)
 {
@@ -1002,6 +1023,90 @@ static bool whole(const char *b, size_t n, char open)
 	return false;
 }
 
+/* The number of every game RomM shows this player, sorted; NULL when it
+ * couldn't be had whole */
+static int by_number(const void *a, const void *b)
+{
+	int x = *(const int *)a, y = *(const int *)b;
+
+	return (x > y) - (x < y);
+}
+
+static int *rom_numbers(const romm_conn *c, int *count)
+{
+	char *buf = malloc(ROMM_PLAN_REPLY);
+	int http = 0, *ids = NULL, n = 0, cap = 0;
+	jsv root, it = { 0 }, e;
+	long got;
+
+	*count = 0;
+	if (!buf) return NULL;
+	got = call(c, NULL, "/api/roms/identifiers", NULL, buf, ROMM_PLAN_REPLY, &http, 60);
+	if (got < 0 || http < 200 || http >= 300 || !whole(buf, (size_t)got, '[')) { free(buf); return NULL; }
+	root = js_root(buf, (size_t)got);
+	while (js_next(root, &it, &e)) {
+		if (n == cap) {
+			void *m = realloc(ids, (size_t)(cap = cap ? cap * 2 : 1024) * sizeof *ids);
+
+			if (!m) { free(ids); free(buf); return NULL; }
+			ids = m;
+		}
+		ids[n++] = (int)js_int(e);
+	}
+	free(buf);
+	/* none at all: a library being read again, not one to go by */
+	if (!n) { free(ids); return NULL; }
+	qsort(ids, (size_t)n, sizeof *ids, by_number);
+	*count = n;
+	return ids;
+}
+
+int romm_map_check(const romm_conn *c, const char *dir, romm_check_fn step, void *ctx)
+{
+	char p[512], t[520], of[512], had[80], line[1200], top[ROMM_STR], why[160];
+	int n, *ids, dropped = 0, done = 0, lines = 0;
+	bool other;
+	FILE *f, *o;
+
+	if (!c->device_id[0]) return -1;
+	snprintf(p, sizeof p, "%s/games.tsv", dir);
+	snprintf(t, sizeof t, "%s.new", p);
+	snprintf(of, sizeof of, "%s/games-of", dir);
+	if (!(f = fopen(p, "r"))) return write_line(of, c->device_id, 0644) ? 0 : -1;
+	while (fgets(line, sizeof line, f)) lines++;
+	rewind(f);
+	if (!(ids = rom_numbers(c, &n))) { fclose(f); return -1; }
+	read_line(of, had, sizeof had);
+	other = strcmp(had, c->device_id) != 0;
+	if (!(o = fopen(t, "w"))) { free(ids); fclose(f); return -1; }
+	while (fgets(line, sizeof line, f)) {
+		int id = atoi(line), http = 0;
+		char *file = strchr(line, '\t');
+		bool keep = bsearch(&id, ids, (size_t)n, sizeof *ids, by_number) != NULL;
+
+		file = file ? strchr(file + 1, '\t') : NULL;
+		if (keep && other && file) {
+			romm_rom r;
+
+			if (step && !step(ctx, done, lines)) { dropped = -2; break; }
+			snprintf(top, sizeof top, "%.*s", (int)strcspn(file + 1, "/\r\n"), file + 1);
+			if (romm_rom_get(c, id, &r, NULL, 0, NULL, 0, &http, why, sizeof why))
+				keep = romm_match_file(&r, 1, top) == 0;
+			else if (http == 404) keep = false;
+			else { dropped = -1; break; }      /* no answer: another time */
+		}
+		done++;
+		if (keep) fputs(line, o); else dropped++;
+	}
+	free(ids);
+	fclose(f);
+	if (fclose(o) != 0 && dropped >= 0) dropped = -1;
+	if (dropped < 0 || rename(t, p) != 0) { unlink(t); return dropped < 0 ? dropped : -1; }
+	if (other) write_line(of, c->device_id, 0644);
+	if (dropped) fprintf(stderr, "romm: %d of %d games here had a number that isn't theirs on RomM now\n", dropped, lines);
+	return dropped;
+}
+
 int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *session,
                    romm_sync_op **ops, bool *cut, char *why, size_t wn)
 {
@@ -1176,9 +1281,29 @@ bool romm_sync_complete(const romm_conn *c, int session, int done, int failed)
  * plan is for saves only, so ChaOS plans states itself (main.c's Sync Saves)
  * from these three: the list, up (new or over one), and down. */
 
+/* One of them; false for one with no number or a name that can't be a file's */
+static bool parse_state(jsv e, romm_state *st)
+{
+	char when[48], slot[64];
+
+	memset(st, 0, sizeof *st);
+	st->id = (int)jint(e, "id");
+	st->rom_id = (int)jint(e, "rom_id");
+	jstr(e, "file_name", st->file_name, sizeof st->file_name);
+	jstr(e, "updated_at", when, sizeof when);
+	st->updated = iso_time(when);
+	st->size = jint(e, "file_size_bytes");
+	jstr(e, "slot", slot, sizeof slot);
+	st->slot = slot[0] != '\0';
+	st->ours = !strcmp(slot, ROMM_SLOT);
+	/* the name becomes a file beside the game's states: a plain one
+	 * only, never a folder or a way out of it */
+	return st->id && romm_name_ok(st->file_name);
+}
+
 static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
-	char path[64], *buf = reply_buf(), when[48], slot[64];
+	char path[64], *buf = reply_buf();
 	int http = 0, k = 0;
 	long got;
 	jsv root, it = { 0 }, e;
@@ -1190,23 +1315,35 @@ static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state 
 	if (!whole(buf, (size_t)got, '[')) { say(why, wn, "RomM's answer was cut short"); free(buf); return -1; }
 	root = js_root(buf, (size_t)got);
 	while (js_next(root, &it, &e)) {
-		romm_state *st = &out[k];
-
 		/* the rest unseen would be taken for not there, and written over */
 		if (k == max) { say(why, wn, "Too many on RomM to compare"); k = -1; break; }
+		if (parse_state(e, &out[k])) k++;
+	}
+	free(buf);
+	return k;
+}
 
-		memset(st, 0, sizeof *st);
-		st->id = (int)jint(e, "id");
-		jstr(e, "file_name", st->file_name, sizeof st->file_name);
-		jstr(e, "updated_at", when, sizeof when);
-		st->updated = iso_time(when);
-		st->size = jint(e, "file_size_bytes");
-		jstr(e, "slot", slot, sizeof slot);
-		st->slot = slot[0] != '\0';
-		st->ours = !strcmp(slot, ROMM_SLOT);
-		/* the name becomes a file beside the game's states: a plain one
-		 * only, never a folder or a way out of it */
-		if (st->id && romm_name_ok(st->file_name)) k++;
+int romm_states_all(const romm_conn *c, romm_state **out, char *why, size_t wn)
+{
+	char *buf = malloc(ROMM_PLAN_REPLY);
+	int http = 0, k = 0, cap = 0;
+	long got;
+	jsv root, it = { 0 }, e;
+
+	*out = NULL;
+	if (!buf) { say(why, wn, "Not enough memory"); return -1; }
+	got = call(c, NULL, "/api/states", NULL, buf, ROMM_PLAN_REPLY, &http, 60);
+	if (got < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return -1; }
+	if (!whole(buf, (size_t)got, '[')) { say(why, wn, "RomM's answer was cut short"); free(buf); return -1; }
+	root = js_root(buf, (size_t)got);
+	while (js_next(root, &it, &e)) {
+		if (k == cap) {
+			void *m = realloc(*out, (size_t)(cap = cap ? cap * 2 : 256) * sizeof **out);
+
+			if (!m) { say(why, wn, "Not enough memory"); free(*out); *out = NULL; free(buf); return -1; }
+			*out = m;
+		}
+		if (parse_state(e, &(*out)[k])) k++;
 	}
 	free(buf);
 	return k;
@@ -1304,4 +1441,79 @@ bool romm_state_download(const romm_conn *c, int id, const char *path, char *why
 	}
 	if (rename(part, path) != 0) { unlink(part); say(why, wn, "Couldn't write the state"); return false; }
 	return true;
+}
+
+/* ---- games sent from RomM's page ------------------------------------------- */
+
+void romm_install_say_url(const romm_conn *c, char *out, size_t n)
+{
+	char dev[200];
+
+	seg(dev, sizeof dev, c->device_id);
+	snprintf(out, n, "%s/api/devices/%s", c->url, dev);
+}
+
+void romm_install_say_json(bool on, char *out, size_t n)
+{
+	snprintf(out, n, "{\"capabilities\":{\"remote_install\":%s}}", on ? "true" : "false");
+}
+
+bool romm_install_said(const char *json, size_t n, bool on)
+{
+	jsv cap, v;
+
+	if (!whole(json, n, '{')) return false;
+	return js_member(js_root(json, n), "capabilities", &cap) && js_member(cap, "remote_install", &v) &&
+	       js_is_true(v) == on;
+}
+
+void romm_install_claim_url(const romm_conn *c, char *out, size_t n)
+{
+	size_t l;
+
+	romm_install_say_url(c, out, n);
+	l = strlen(out);
+	snprintf(out + l, n - l, "/installs/claim");
+}
+
+/* RomM's number for a request goes into an address: a uuid, or nothing */
+static bool plain_id(const char *s)
+{
+	if (!*s) return false;
+	for (; *s; s++) if (!isalnum((unsigned char)*s) && *s != '-') return false;
+	return true;
+}
+
+int romm_install_claimed(const char *json, size_t n, romm_install *out, int max)
+{
+	jsv it = { 0 }, e;
+	int k = 0;
+
+	if (!whole(json, n, '[')) return -1;
+	while (k < max && js_next(js_root(json, n), &it, &e)) {
+		char status[24];
+
+		memset(&out[k], 0, sizeof out[k]);
+		jstr(e, "id", out[k].id, sizeof out[k].id);
+		jstr(e, "status", status, sizeof status);
+		out[k].rom_id = (int)jint(e, "rom_id");
+		if (plain_id(out[k].id) && out[k].rom_id > 0 && !strcmp(status, "taken")) k++;
+	}
+	return k;
+}
+
+bool romm_install_report(const romm_conn *c, const char *id, const char *status, const char *reason)
+{
+	char path[400], dev[200], body[500], why[300], *buf = reply_buf();
+	int http = 0;
+
+	if (!buf) return false;
+	seg(dev, sizeof dev, c->device_id);
+	snprintf(path, sizeof path, "/api/devices/%s/installs/%s", dev, id);
+	jesc(why, sizeof why, reason ? reason : "");
+	snprintf(body, sizeof body, "{\"status\":\"%s\",\"reason\":%s}", status, reason && reason[0] ? why : "null");
+	call(c, "PUT", path, body, buf, ROMM_REPLY, &http, 20);
+	free(buf);
+	/* 404 and 409: called off there meanwhile, so there is nothing to answer */
+	return (http >= 200 && http < 300) || http == 404 || http == 409;
 }

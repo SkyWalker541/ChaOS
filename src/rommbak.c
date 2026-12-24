@@ -256,6 +256,21 @@ rbk_result rbk_replace(const char *bdir, const char *path, const char *head, con
 	return RBK_OK;
 }
 
+rbk_result rbk_keep(const char *bdir, const char *path, const char *head, const char *tail)
+{
+	char bk[PATH_N];
+	struct stat st, had;
+	rbk_result r;
+
+	if (!is_dir(bdir) || lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) return RBK_CARD;
+	if (name_at(bdir, head, tail, st.st_mtime, 1, bk, sizeof bk) && lstat(bk, &had) == 0 &&
+	    had.st_size == st.st_size && same(path, bk)) return RBK_OK;
+	if (!room(bdir, st.st_size, 0)) return RBK_FULL;
+	if (!rbk_name(bdir, head, tail, st.st_mtime, bk, sizeof bk)) return RBK_CARD;
+	if ((r = copy(path, bk, &st)) == RBK_OK) settle(bdir);
+	return r;
+}
+
 rbk_result rbk_keep_server(const char *bdir, const char *mine, const char *head, const char *tail,
                            time_t when, int id, long size, rbk_fetch get, void *ctx)
 {

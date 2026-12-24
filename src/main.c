@@ -84,6 +84,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "discset.h"
 #include "romm.h"
 #include "rommbak.h"
+#include "resumepick.h"
 #include "cover.h"
 #include "pixname.h"
 
@@ -24673,6 +24674,18 @@ static bool romm_list_step(void *ctx, int have, int total)
 	return !lp->stopped;
 }
 
+/* romm_map_check's: the same, B stopping it */
+static bool romm_check_step(void *ctx, int done, int of)
+{
+	app *a = ctx;
+	char now[96];
+
+	snprintf(now, sizeof now, "Checking your games\n%d of %d", done, of);
+	romm_busy(a, now);
+	plat_input_poll(&a->in);
+	return !menu_leaving(a);
+}
+
 static void romm_games_screen(app *a, const romm_platform *p, const char *folder)
 {
 	SDL_Rect panel = PM_PANEL;
@@ -24777,7 +24790,7 @@ static int romm_sys_build(void *ctx, menu_row *rows, int max, const char **headi
 	*heading = "RomM Games";
 	for (i = 0; i < c->n && n < max - 2; i++)
 		rows[n++] = (menu_row){ c->p[i].name, c->counts[i], c->p[i].roms > 0, true };
-	if (c->n == 0) rows[n++] = MENU_NOTE("None of RomM's systems are ChaOS's");
+	if (c->n == 0) rows[n++] = MENU_NOTE("RomM has no games for ChaOS's consoles");
 	return n;
 }
 
@@ -24803,7 +24816,9 @@ static void romm_systems_screen(app *a)
 	n = romm_platforms(&g_romm, all, 64, why, sizeof why);
 	if (n < 0) { pick_say(a, "RomM", why, MENU_ACCENT); free(c); return; }
 	for (i = 0; i < n; i++) {
-		if (!all[i].tag || !romm_folder_for(all[i].tag, c->folder[c->n], CFG_STR)) continue;
+		/* RomM lists a folder with no games in it too, and many libraries are
+		 * laid out with every console's: only those with something to show */
+		if (!all[i].tag || all[i].roms <= 0 || !romm_folder_for(all[i].tag, c->folder[c->n], CFG_STR)) continue;
 		c->p[c->n] = all[i];
 		snprintf(c->counts[c->n], 16, "%d", all[i].roms);
 		c->n++;
@@ -24879,7 +24894,11 @@ static const char *romm_stem_of(const romm_scan *sc, int rom_id)
  * wins and the other is kept first, in Saves/.romm-backup/States (rommbak.h). A state
  * only here goes up; one only on the server comes down, unless this card had
  * it and the player deleted it since. */
-typedef struct { int rom_id, id; time_t srv, loc; char name[ROMM_STR]; } rstate_seen;
+/* `md5`: what the state here held then, "" in a record from before 2.9.3-test.
+ * Its date alone said whether it had changed, so dates moved (a card copied to
+ * another, a clock put right) sent every state again, the same bytes, new to
+ * every other device. */
+typedef struct { int rom_id, id; time_t srv, loc; char md5[36], name[ROMM_STR]; } rstate_seen;
 
 /* `what`: states-sync, or saves-sync for the saves this card has sent */
 static int rstate_load(const char *rdir, const char *what, rstate_seen **out)
@@ -24896,8 +24915,10 @@ static int rstate_load(const char *rdir, const char *what, rstate_seen **out)
 		long long s1, l1;
 		char *tab;
 
-		if (sscanf(line, "%d %d %lld %lld", &r.rom_id, &r.id, &s1, &l1) != 4) continue;
+		r.md5[0] = '\0';
 		if (!(tab = strchr(line, '\t'))) continue;
+		*tab = '\0';                          /* the md5 before it, if any */
+		if (sscanf(line, "%d %d %lld %lld %35s", &r.rom_id, &r.id, &s1, &l1, r.md5) < 4) continue;
 		snprintf(r.name, sizeof r.name, "%s", tab + 1);
 		r.name[strcspn(r.name, "\r\n")] = '\0';
 		r.srv = (time_t)s1; r.loc = (time_t)l1;
@@ -24923,8 +24944,8 @@ static void rstate_save(const char *rdir, const char *what, const rstate_seen *r
 	if (!(f = fopen(t, "w"))) return;
 	for (i = 0; i < n; i++)
 		if (r[i].rom_id)
-			fprintf(f, "%d %d %lld %lld\t%s\n", r[i].rom_id, r[i].id,
-			        (long long)r[i].srv, (long long)r[i].loc, r[i].name);
+			fprintf(f, "%d %d %lld %lld%s%s\t%s\n", r[i].rom_id, r[i].id,
+			        (long long)r[i].srv, (long long)r[i].loc, r[i].md5[0] ? " " : "", r[i].md5, r[i].name);
 	if (fclose(f) == 0) rename(t, p); else unlink(t);
 }
 
@@ -25236,40 +25257,114 @@ static bool romm_state_here(const char *base, const char *theirs, char *out, siz
 	return fits(snprintf(out, n, "%s", theirs), n);
 }
 
+/* Whether the state here isn't the one last agreed on. Dated otherwise, its
+ * content says; the same, the new date is what it goes by from then on. */
+static bool rstate_moved(rstate_seen *was, const char *path, time_t mtime)
+{
+	char md5[40];
+
+	if (was->loc == mtime && was->md5[0]) return false;
+	if (!ra_md5_file(path, md5)) return was->loc != mtime;
+	if (!was->md5[0]) {                        /* an older record: from now on */
+		if (was->loc != mtime) return true;
+		snprintf(was->md5, sizeof was->md5, "%.35s", md5);
+		return false;
+	}
+	if (strcmp(was->md5, md5)) return true;
+	was->loc = mtime;
+	return false;
+}
+
+/* What came from the server is dated as the server has it, not the moment it
+ * came: a game's save and its resume state, come one after the other, are
+ * then told apart by which was made later (resumepick.h). Even seconds, all
+ * that a card's dates keep. */
+static void romm_dated(const char *path, time_t srv)
+{
+	struct timespec t[2] = { { .tv_sec = srv - srv % 2 }, { .tv_sec = srv - srv % 2 } };
+
+	if (srv > 0 && srv <= time(NULL) + 300 && utimensat(AT_FDCWD, path, t, 0) != 0) {}
+}
+
+/* The states of `base` in `dir`: <file>.<slot>.state */
+static int romm_states_here(const char *dir, const char *base, char (*local)[ROMM_STR], int max)
+{
+	size_t bl = strlen(base);
+	struct dirent *e;
+	DIR *d = opendir(dir);
+	int nl = 0;
+
+	if (!d) return 0;
+	while ((e = readdir(d)) && nl < max) {
+		size_t L = strlen(e->d_name);
+
+		if (L > bl + 7 && !strncmp(e->d_name, base, bl) &&
+		    e->d_name[bl] == '.' && !strcmp(e->d_name + L - 6, ".state"))
+			snprintf(local[nl++], ROMM_STR, "%s", e->d_name);
+	}
+	closedir(d);
+	return nl;
+}
+
+/* Whether a game's states have nothing to send or fetch, by RomM's one list of
+ * every state: most games, at most syncs. Until 2.9.3-test each was asked
+ * about on its own, with "Syncing <game>'s states" on screen for every one, and
+ * a second sync, which moved nothing, looked like the first (a user). */
+static bool romm_states_settled(int rom_id, const char *base, const char *dir, char (*local)[ROMM_STR], int nl,
+                                romm_state *srv, int ns, rstate_seen *seen, int nseen)
+{
+	char path[LIB_PATH * 3], name[ROMM_STR];
+	rstate_seen *was;
+	romm_state *sv;
+	struct stat st;
+	int i, j;
+
+	for (i = 0; i < nl; i++) {
+		if (!fits(snprintf(path, sizeof path, "%s/%s", dir, local[i]), sizeof path)) continue;
+		if (stat(path, &st) != 0 || st.st_size <= 0) return false;
+		if (!(sv = romm_state_for(srv, ns, local[i])) || !(was = rstate_find(seen, nseen, rom_id, local[i]))) return false;
+		if (was->srv != sv->updated || was->id != sv->id || rstate_moved(was, path, st.st_mtime)) return false;
+	}
+	for (i = 0; i < ns; i++) {
+		if (!romm_state_here(base, srv[i].file_name, name, sizeof name)) continue;
+		for (j = 0; j < nl && strcmp(local[j], name); j++) { }
+		if (j == nl && !rstate_find(seen, nseen, rom_id, name)) return false;
+	}
+	return true;
+}
+
 static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
                              int *up, int *down, int *failed, bool *full)
 {
 	char bdir[LIB_PATH + 32];
 	rstate_seen *seen = NULL;
-	romm_state *srv, *now;
-	int nseen = rstate_load(rdir, "states-sync", &seen), g;
+	romm_state *srv, *now, *all = NULL;
+	int nseen = rstate_load(rdir, "states-sync", &seen), g, nall;
 	char why[160], msg[200];
 
 	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
 	srv = calloc(ROMM_MOST, sizeof *srv);
 	now = calloc(ROMM_MOST, sizeof *now);
-	if (!srv || !now) { free(srv); free(now); free(seen); (*failed)++; return; }
+	romm_busy(a, "Checking your save states");
+	/* no list, no sync of them: asked game by game it would fail as well */
+	nall = romm_states_all(&g_romm, &all, why, sizeof why);
+	if (!srv || !now || nall < 0) { free(srv); free(now); free(all); free(seen); (*failed)++; return; }
 
 	for (g = 0; g < sc->ng; g++) {
 		char dir[LIB_PATH * 2], local[64][ROMM_STR];
 		int ns, nl = 0, i, j;
-		size_t bl = strlen(sc->games[g].base);
-		DIR *d;
-		struct dirent *e;
 
 		if (!sc->games[g].folder[0]) continue;
 		snprintf(dir, sizeof dir, "%s/%s", states_root(), sc->games[g].folder);
 		/* this game's own: <file>.<slot>.state, its pictures stay here */
-		if ((d = opendir(dir))) {
-			while ((e = readdir(d)) && nl < 64) {
-				size_t L = strlen(e->d_name);
-
-				if (L > bl + 7 && !strncmp(e->d_name, sc->games[g].base, bl) &&
-				    e->d_name[bl] == '.' && !strcmp(e->d_name + L - 6, ".state"))
-					snprintf(local[nl++], ROMM_STR, "%s", e->d_name);
-			}
-			closedir(d);
-		}
+		nl = romm_states_here(dir, sc->games[g].base, local, 64);
+		for (i = ns = 0; i < nall && ns < ROMM_MOST; i++)
+			if (all[i].rom_id == sc->games[g].rom_id) srv[ns++] = all[i];
+		if (!nl && !ns) continue;
+		if (ns < ROMM_MOST && romm_states_settled(sc->games[g].rom_id, sc->games[g].base, dir, local, nl,
+		                                          srv, ns, seen, nseen)) continue;
+		/* something to do: as it is this moment, since a long sync's first
+		 * list is old by now and another device's newer one could be missed */
 		ns = romm_states(&g_romm, sc->games[g].rom_id, srv, ROMM_MOST, why, sizeof why);
 		if (ns < 0) { (*failed)++; continue; }
 		if (!nl && !ns) continue;
@@ -25303,7 +25398,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 			if (here && !sv) send = true;
 			else if (!here && sv) get = !was;    /* deleted here since: left */
 			else if (here && sv) {
-				lch = !was || was->loc != st.st_mtime;
+				lch = !was || rstate_moved(was, path, st.st_mtime);
 				sch = !was || was->srv != sv->updated || was->id != sv->id;
 				if (lch && !sch) send = true;
 				else if (sch && !lch) get = true;
@@ -25331,11 +25426,18 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 					(*up)++;
 				}
 			} else if (get) {
+				struct stat bef = st;
+
 				mkdir(states_root(), 0755);
 				mkdir(dir, 0755);
 				if (!romm_kept(rbk_replace(bdir, path, name, "", time(NULL), sv->size,
 				                           romm_get_state, &sv->id), full)) { (*failed)++; continue; }
-				(*down)++;
+				/* the same one was here (a new card, its saves copied over):
+				 * nothing came, and it keeps its date */
+				if (!here || stat(path, &st) != 0 || st.st_mtime != bef.st_mtime || st.st_size != bef.st_size) {
+					(*down)++;
+					romm_dated(path, sv->updated);
+				}
 				/* what came is the one the plan saw. Asked for again here, a
 				 * newer one another device had just sent was noted as had,
 				 * never fetched, and written over the next time. */
@@ -25353,6 +25455,8 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				add.rom_id = sc->games[g].rom_id;
 				if (!fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) continue;
 				add.loc = st.st_mtime;
+				if (ra_md5_file(path, add.md5) && stat(path, &st) == 0 && st.st_mtime != add.loc)
+					add.md5[0] = '\0';     /* written since: a change next time */
 				if (ag.id && ag.updated) { add.id = ag.id; add.srv = ag.updated; }
 				if (nn > 0 && (sv = romm_state_for(now, nn, name))) { add.id = sv->id; add.srv = sv->updated; }
 				if (!add.id) continue;
@@ -25370,6 +25474,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 	free(seen);
 	free(srv);
 	free(now);
+	free(all);
 }
 
 /* Games put on the card without RomM (copied from its folders, say), matched
@@ -25588,6 +25693,7 @@ static void romm_sync_screen(app *a)
 		}
 	}
 	romm_busy(a, "Matching your games");
+	if (romm_map_check(&g_romm, rdir, romm_check_step, a) == -2) return;   /* B: the sync stops with it */
 	if ((matched = romm_match_card(a, rdir, &looked)) < 0) return;
 	romm_busy(a, "Looking at your saves");
 	romm_map_each(rdir, romm_scan_one, &sc);
@@ -25673,7 +25779,8 @@ static void romm_sync_screen(app *a)
 			}
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
 			char bdir[LIB_PATH + 32], name[ROMM_STR];
-			struct stat st;
+			struct stat st, had;
+			bool was_here = stat(path, &had) == 0;
 			romm_down may;
 
 			cut_ok(snprintf(msg, sizeof msg, "Getting %s's save", stem));
@@ -25691,6 +25798,8 @@ static void romm_sync_screen(app *a)
 			snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
 			if (!romm_kept(rbk_replace(bdir, path, stem, ".srm", time(NULL), 0,
 			                           romm_get_save, &ops[i].save_id), &full)) { failed++; continue; }
+			if (!was_here || stat(path, &st) != 0 || st.st_mtime != had.st_mtime || st.st_size != had.st_size)
+				romm_dated(path, ops[i].updated);   /* not one that was the same already */
 			if (stat(path, &st) == 0) romm_took(&got, &ops[i], name, st.st_mtime);
 			/* noted before RomM is told: told, it won't plan it again */
 			rstate_save(rdir, "saves-got", got.r, got.n);
@@ -28230,6 +28339,73 @@ static void hb_screen(app *a)
 	menu_run(a, &st, hb_build, hb_menu_key, &c);
 }
 
+/* ChaOS: a game's own save on the card, as Diatom names it: Saves/<file, less
+ * its ending>.srm */
+static void game_srm_path(const char *file, char *out, size_t n)
+{
+	const char *base = strrchr(file, '/'), *dot;
+
+	base = base ? base + 1 : file;
+	dot = strrchr(base, '.');
+	snprintf(out, n, "%s/Saves/%.*s.srm", P_CARD, dot ? (int)(dot - base) : (int)strlen(base), base);
+}
+
+static void left_key(const char *folder, const char *file, char *out, size_t n)
+{
+	snprintf(out, n, "leftsave:%s/%s", folder, file);
+}
+
+/* ChaOS: whether `file` starts from its save, a newer one brought from another
+ * device since it was left (resumepick.h). The resume isn't lost: it is kept
+ * in the backups first, or it is used after all, and until the game is left
+ * it is still the in-game menu's Load > Auto. A game that was still up when
+ * the power went resumes as always. */
+static bool start_from_save(const char *tag, const char *folder, const char *file, const char *state)
+{
+	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], noted[RSP_NOTE], p[CFG_STR * 2], bdir[LIB_PATH + 48];
+	char head[LIB_NAME + 8], t[64] = "", f[LIB_PATH] = "";
+	const char *base = strrchr(file, '/');
+	rbk_result r = RBK_CARD;
+	FILE *pf;
+
+	game_srm_path(file, srm, sizeof srm);
+	left_key(folder, file, key, sizeof key);
+	db_get_str(db_lib(), key, noted, sizeof noted, "");
+	if (!rsp_save_newer(srm, state, noted)) return false;
+	playing_path(p, sizeof p);
+	if ((pf = fopen(p, "r"))) {
+		if (fgets(t, sizeof t, pf)) t[strcspn(t, "\r\n")] = '\0';
+		if (fgets(f, sizeof f, pf)) f[strcspn(f, "\r\n")] = '\0';
+		fclose(pf);
+		if (!strcmp(t, tag) && !strcmp(f, file)) return false;
+	}
+	snprintf(bdir, sizeof bdir, "%s/Saves", P_CARD);
+	if (rbk_ready(bdir)) {
+		snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
+		if (fits(snprintf(head, sizeof head, "%s.auto", base ? base + 1 : file), sizeof head))
+			r = rbk_keep(bdir, state, head, ".state");
+	}
+	if (r != RBK_OK) {
+		fprintf(stderr, "game: its save is newer than its resume, which couldn't be kept (%d): resumed\n", (int)r);
+		return false;
+	}
+	fprintf(stderr, "game: its save is newer than its resume: started from the save, the resume kept\n");
+	return true;
+}
+
+/* As a game ends: what its save holds, for the next start to go by. Written
+ * only when it changed. */
+static void left_note(const char *folder, const char *file)
+{
+	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], had[RSP_NOTE], now[RSP_NOTE];
+
+	game_srm_path(file, srm, sizeof srm);
+	left_key(folder, file, key, sizeof key);
+	rsp_note(srm, now);
+	db_get_str(db_lib(), key, had, sizeof had, "");
+	if (now[0] && strcmp(now, had)) db_set_str(db_lib(), key, now);
+}
+
 static void launch_game(app *a)
 {
 	/* ChaOS: the fallback kernel's 20 s and the amp gate's numbers, also
@@ -28254,7 +28430,7 @@ static void launch_game(app *a)
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
 	char *argv[20 + 2 * 32];
-	bool resident = false, want_menu;
+	bool resident = false, want_menu, from_save;
 	unsigned waited;
 	int n = 0;
 
@@ -28397,6 +28573,7 @@ static void launch_game(app *a)
 		}
 	}
 
+	from_save = start_from_save(s->tag, s->folder, romfile, st);   /* before .playing says this game */
 	remember_place(a);
 	/* Before the launch, not after: a device that loses power during the load
 	 * was still playing this game. */
@@ -28492,7 +28669,7 @@ static void launch_game(app *a)
 		/* ChaOS: Performance, before RUN, put back when the game ends */
 		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);
 		port_cpu_begin(g_game_cpu, false);
-		if (plat_resident_send(s->tag, core, rom, st, st, pv,
+		if (plat_resident_send(s->tag, core, rom, from_save ? "" : st, st, pv,
 		                       console, active[0] ? active : NULL)) {
 			int r;
 
@@ -28556,6 +28733,7 @@ static void launch_game(app *a)
 			 * after RUN, so its few looks at the card don't hold up the
 			 * game's start, and only for a game that is running */
 			st_begin(a, o, &v->list.items[v->cursor]);
+			if (from_save) st_note("Newer save found", "Load > Auto goes back", NULL, 5000);
 			/* No launch animation, and it is a display-safety rule, not a
 			 * taste call: Diatom presents through fbdev, this process
 			 * through GL, and the handoff spike's one invariant is that
@@ -28573,6 +28751,7 @@ static void launch_game(app *a)
 			port_cpu_end();
 			sth_hold(false);
 			resident = (r == RES_EXIT);
+			if (resident) left_note(s->folder, romfile);
 
 			/* The Auto card's picture, written ONLY here - at the same moment
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
@@ -28684,7 +28863,7 @@ static void launch_game(app *a)
 			argv[n++] = (char *)aout_channels_wire(
 				aout_channels_for(g_channels, aout_dest_of(&cs, "")));
 		}
-		argv[n++] = (char *)"--load-state";      argv[n++] = st;
+		if (!from_save) { argv[n++] = (char *)"--load-state"; argv[n++] = st; }
 		argv[n++] = (char *)"--state-on-exit";   argv[n++] = st;
 		/* The Auto card's own path here, not the scratch the resident mode
 		 * uses. Standalone has no in-game menu - the launcher is torn down -
@@ -28712,7 +28891,12 @@ static void launch_game(app *a)
 		gbs_cancel();   /* and the Game Boy look, tried again later */
 		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);   /* ChaOS: Performance */
 		port_cpu_begin(g_game_cpu, false);
-		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
+		{
+			int rc = plat_run(argv, NULL, P_ROOT);
+
+			fprintf(stderr, "diatom exited %d\n", rc);
+			if (rc == 0) left_note(s->folder, romfile);
+		}
 		port_cpu_end();
 		sth_hold(false);
 

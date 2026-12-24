@@ -48,6 +48,11 @@ bool rbk_name(const char *dir, const char *head, const char *tail, time_t when, 
 rbk_result rbk_replace(const char *bdir, const char *path, const char *head, const char *tail,
                        time_t when, long size, rbk_fetch get, void *ctx);
 
+/* A copy of `path` in `bdir`, dated and named as rbk_replace's; the one there
+ * already if it was kept before. For a state about to be written over with
+ * nothing of a server's in it (a resume left for a newer save). */
+rbk_result rbk_keep(const char *bdir, const char *path, const char *head, const char *tail);
+
 /* The server's own, kept in `bdir`, before `mine` goes over it. `when` is the
  * server's date for it and `id` its number there, which name the backup: one
  * kept already, by its content, isn't kept again, however often the upload

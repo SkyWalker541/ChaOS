@@ -139,8 +139,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {'items': NOTOTAL[off:off + lim], 'limit': lim, 'offset': off})
             if pid == 5:
                 lim = min(lim, 30)
-            items = BIG if pid == 4 else CAPPED if pid == 5 else [r for r in ROMS if r['platform_id'] == pid]
+            items = BIG if pid == 4 else CAPPED if pid == 5 else [dict(r, **({'name': state['names'][str(r['id'])], 'fs_name': state['names'][str(r['id'])], 'files': [dict(r['files'][0], file_name=state['names'][str(r['id'])])]} if str(r['id']) in (state.get('names') or {}) else {})) for r in ROMS if r['platform_id'] == pid]
             return self.send(200, {'items': items[off:off + lim], 'total': len(items), 'limit': lim, 'offset': off})
+        if p == '/api/roms/identifiers':
+            if state.get('noids'):
+                return self.send(500, {'detail': 'made to fail'})
+            return self.send(200, state.get('ids') or [r['id'] for r in ROMS])
         if p.startswith('/api/roms/') and '/content/' in p:
             rid = int(p.split('/')[3])
             rom = next(r for r in ROMS if r['id'] == rid)
@@ -152,10 +156,16 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, raw=b.getvalue(), ctype='application/zip')
             fid = int(q.get('file_ids', ['0'])[0])
             return self.send(200, raw=CONTENT[fid], ctype='application/octet-stream')
+        # the test's own name for game 2 (rommsync-check's), and games given
+        # each other's numbers: a library set up again
+        def named(r):
+            n = (state.get('names') or {}).get(str(r['id']))
+            return dict(r, name=n, fs_name=n, files=[dict(r['files'][0], file_name=n)]) if n else r
         if p.startswith('/api/roms/') and p.count('/') == 3:
             # a game, with its files (the file picker, ChaOS 2.7.8)
             rid = int(p.split('/')[3])
-            rom = next((r for r in ROMS + BIG if r['id'] == rid), None)
+            rom = next((named(r) for r in ROMS + BIG if r['id'] == rid), None)
+            state.setdefault('asked_rom', []).append(rid)
             if not rom:
                 return self.send(404, {'detail': 'Not found'})
             return self.send(200, dict(rom, files=[dict(f, file_size_bytes=f.get('file_size_bytes', 1536))
@@ -182,10 +192,12 @@ class H(BaseHTTPRequestHandler):
                                     'file_size_bytes': len(v['content'])}
                                    for v in state['saves'].values() if v['rom_id'] == rid])
         if p == '/api/states':
-            rid = int(q.get('rom_id', ['0'])[0])
+            # no rom_id: every one, as RomM 4.9 to 5.5 answer
+            rid = int(q['rom_id'][0]) if 'rom_id' in q else None
+            state.setdefault('asked', []).append(rid)
             return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'],
                                     'updated_at': v['updated_at'], 'file_size_bytes': len(v['content'])}
-                                   for v in state['states'].values() if v['rom_id'] == rid])
+                                   for v in state['states'].values() if rid is None or v['rom_id'] == rid])
         gone = state.get('fail', {}).get('gone')
         if gone and p == '/api/states/%d/content' % gone:
             return self.send(404, {'detail': 'Not Found'})
@@ -224,6 +236,9 @@ class H(BaseHTTPRequestHandler):
             state['race'] = j.get('race')
             state['plus'] = j.get('plus')
             state['many'] = j.get('many')
+            state['ids'], state['noids'], state['asked'], state['asked_rom'] = j.get('ids'), j.get('noids'), [], []
+            if 'names' in j:
+                state['names'] = j['names']
             state['downloaded'], state['completed'], state['noslot'] = [], [], 0
             # 'era' 4.9: content an older version holds comes back as that one
             # (5.5 makes it the slot's); 'strict': a device's upload over a

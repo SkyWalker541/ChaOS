@@ -79,7 +79,7 @@ def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=No
         st = {60: {'rom_id': 2, 'file_name': '%s.gb.1.state' % name, 'content': server[0], 'updated_at': server[1]}}
     post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris.srm', 'slot': 'autosave', 'content': server_save,
                                          'updated_at': save_when, **(save_more or {})}},
-                    'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race,
+                    'names': {'2': name + '.gb'}, 'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race,
                     'plus': plus})
 
 
@@ -480,6 +480,82 @@ def main():
               save_more={'file_name': name + '.srm'})
         out = sync()
         ck('sync sent 2, got 0, 0 failed' in out, '%s: its save and state go up: %s' % (name, out[out.find('romm: sync sent'):][:50]))
+
+    # A second sync asks for the one list and names no game (until 2.9.3-test
+    # each game was asked about, "Syncing Tetris's states" on screen for every
+    # one, and it looked as if all went again: a user, 2026-12-24)
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    sync()
+    asked = lambda: post('/__state', {})['asked']
+    ck(server_state().get(STATE) == 'MY-STATE', 'a state goes up')
+    post('/__set', {'plan': []})
+    out = sync()
+    ck('sync sent 0, got 0, 0 failed' in out and asked() == [None], 'synced again: one question, nothing sent: %r' % asked())
+    # its date moved (a card copied to another), the same bytes: nothing goes,
+    # then or after. Each went up again, new to every other device
+    for t in (now - 5000, now - 20000):
+        os.utime(st, (t, t))
+        post('/__set', {'plan': []})
+        out = sync()
+        ck('sync sent 0, got 0, 0 failed' in out and asked() == [None], 'its date moved: nothing sent: %r' % asked())
+    # new bytes under the very same date still go, on the next look at them:
+    # a date is all that is read when it hasn't moved, so with another date
+    put(st, 'PLAYED-ON', now - 100)
+    out = sync()
+    ck('sync sent 1' in out and server_state().get(STATE) == 'PLAYED-ON', 'played on: it goes')
+    # a record from before 2.9.3-test, with no md5: nothing sent for it
+    p = S + '/ud/romm/states-sync'
+    rec = read(p)
+    ck(len(rec.split('\t')[0].split()) == 5, 'the record says what the state held: %r' % rec)
+    put(p, ' '.join(rec.split('\t')[0].split()[:4]) + '\t' + rec.split('\t')[1])
+    out = sync()
+    ck('sync sent 0, got 0, 0 failed' in out and read(p) == rec, 'an older record is taken as it is: %r' % read(p))
+    # a new card, the state copied to it and nothing remembered: RomM's is the
+    # same one, so nothing came
+    os.unlink(p)
+    os.utime(st, (now - 90000, now - 90000))
+    out = sync()
+    ck('sync sent 0, got 0, 0 failed' in out and kept('/States') == [] and int(os.stat(st).st_mtime) == now - 90000,
+       'a new card with the same state: nothing sent or fetched: %s' % out[out.find('romm: sync sent'):][:50])
+
+    # what comes is dated as RomM has it, so a save and a resume state that
+    # come together are told apart by which was made later (resumepick.h)
+    t1, t2 = now - 7001, now - 3001
+    z = lambda t: time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(t))
+    stage(server=('SERVER-STATE', z(t1)), save_when=z(t2),
+          plan=[dict(DOWN[0], server_updated_at=z(t2))])
+    sync()
+    ck(int(os.stat(st).st_mtime) == t1 - t1 % 2 and int(os.stat(sv).st_mtime) == t2 - t2 % 2, 'both dated as on RomM: %d %d' % (
+        int(os.stat(st).st_mtime) - t1, int(os.stat(sv).st_mtime) - t2))
+    post('/__set', {'plan': []})
+    ck('sync sent 0, got 0, 0 failed' in sync(), 'and nothing goes back for it')
+
+    # RomM's library set up again: every game another number. The old ones
+    # were kept for good and every sync failed for every game
+    tsv, up = S + '/ud/romm/games.tsv', [{'action': 'upload', 'rom_id': 2, 'save_id': None, 'file_name': 'Tetris.srm'}]
+    stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), plan=up)
+    put(tsv, '77\tGame Boy\tTetris.gb\n')
+    out = sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and ', 0 failed' in out and server_state().get(STATE) == 'MY-STATE',
+       'a number RomM no longer has: matched again by name: %r' % read(tsv))
+    # on a new server the old number can be another game's: never synced to it
+    stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '1\tGame Boy\tTetris.gb\n')
+    put(S + '/ud/romm/games-of', 'dev-of-the-old-server\n')
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n', "another game's number: matched again by name: %r" % read(tsv))
+    ck({v['rom_id'] for v in post('/__state', {})['states'].values()} == {2}, "and nothing went to that game")
+    # held against this server once: not asked game by game again
+    post('/__set', {'plan': []})
+    sync()
+    ck(post('/__state', {})['asked_rom'] == [], 'then not game by game again')
+    # no list of numbers, or none in it (a library being read again): as it was
+    for how in ({'noids': True}, {'ids': [0]}):
+        stage(state=('MY-STATE', now - 9000), plan=[])
+        put(tsv, '2\tGame Boy\tTetris.gb\n')
+        post('/__set', dict(how, plan=[]))
+        sync()
+        ck(read(tsv).endswith('2\tGame Boy\tTetris.gb\n'), 'the games stay with %r: %r' % (how, read(tsv)))
 
     # names so long that the date, or the download's own ending, won't fit
     for name in ('L' * 244, 'テ' * 81):
