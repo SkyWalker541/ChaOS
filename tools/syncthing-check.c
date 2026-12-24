@@ -62,6 +62,20 @@ static void pure(void)
 	CK(sth_folder_json(1, "/mnt/SDCARD", ids, 2, js, 40) < 0, "too small a buffer says so");
 	sth_short_id("PQVYOOZ-D4QN3KW", sh, sizeof sh);
 	CK(!strcmp(sh, "PQVYOOZ"), "short ID");
+	/* what a power off waits for */
+	CK(sth_parse_has_all("{\"completion\":100,\"needBytes\":0,\"needDeletes\":0,\"needItems\":0}"), "a device with everything");
+	CK(!sth_parse_has_all("{\"completion\":89.4,\"needBytes\":2,\"needDeletes\":0,\"needItems\":1}"), "one that needs a save");
+	CK(!sth_parse_has_all("{\"completion\":95,\"needBytes\":0,\"needDeletes\":1,\"needItems\":0}"), "or has one to delete");
+	CK(!sth_parse_has_all("") && !sth_parse_has_all("<html>"), "no answer is not everything");
+	{
+		static const char *SEEN = "{\"AAA\":{\"lastSeen\":\"2026-12-24T08:29:50-08:00\",\"lastConnectionDurationS\":0},"
+		                          "\"BBB\":{\"lastSeen\":\"2026-12-24T16:29:50.25Z\"},\"CCC\":{\"lastSeen\":\"1970-01-01T01:00:00+01:00\"}}";
+		const long long t = 1798129790;   /* 2026-12-24T16:29:50Z */
+
+		CK(sth_parse_seen(SEEN, "AAA", t + 10, 30) && !sth_parse_seen(SEEN, "AAA", t + 40, 30), "seen in its own time zone");
+		CK(sth_parse_seen(SEEN, "BBB", t + 10, 30), "or in UTC, with parts of a second");
+		CK(!sth_parse_seen(SEEN, "CCC", t, 30) && !sth_parse_seen(SEEN, "DDD", t, 30), "never seen, or not there");
+	}
 	CK(strlen(STH_SHA256) == 64, "the pinned checksum is a SHA-256");
 }
 
@@ -81,6 +95,24 @@ static bool poll_info(sth_info *in, int secs)
 		usleep(300000);
 	}
 	return false;
+}
+
+/* power_off's wait (main.c, saves_away): how it ended, and in how long */
+static sth_sent away(int secs, double *took)
+{
+	struct timespec a, b;
+	sth_sent r = STH_SENT_WAIT;
+
+	clock_gettime(CLOCK_MONOTONIC, &a);
+	sth_sent_begin();
+	do {
+		r = sth_sent_step();
+		usleep(16000);
+		clock_gettime(CLOCK_MONOTONIC, &b);
+		*took = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) / 1e9;
+	} while (r == STH_SENT_WAIT && *took < secs);
+	sth_sent_end();
+	return r;
 }
 
 static void live(const char *bin)
@@ -151,6 +183,35 @@ static void live(const char *bin)
 		end = time(NULL) + 60;
 		while (sh(cmd) != 0 && time(NULL) < end) usleep(300000);
 		CK(sh(cmd) == 0, "and it arrives once it goes on");
+		/* a save written in a game, the power off straight after it: there
+		 * before the power goes (it went out at the next start, until
+		 * 2.9.3-test) */
+		{
+			double took;
+			sth_sent r;
+
+			sth_hold(true);
+			snprintf(cmd, sizeof cmd, "echo at-the-end > %s/Saves/game.srm; head -c 40000000 /dev/urandom > %s/Saves/big.srm", card, card);
+			sh(cmd);
+			sth_hold(false);
+			r = away(15, &took);
+			snprintf(cmd, sizeof cmd, "grep -q at-the-end %s && cmp -s %s/Saves/big.srm %s/Bsaves/big.srm", p, card, base);
+			CK(r == STH_SENT_ALL && sh(cmd) == 0, "power off right after a game: the saves are there (%d, %.1f s)", (int)r, took);
+			printf("  live: 40 MB and a save, sent before the power goes: %.1f s\n", took);
+			r = away(15, &took);
+			CK(r == STH_SENT_ALL && took < 3, "nothing to send: no wait (%d, %.1f s)", (int)r, took);
+			printf("  live: with nothing to send: %.1f s\n", took);
+			/* the other device off: not waited for */
+			snprintf(cmd, sizeof cmd, "pkill -f '[h]ome=%s/B'; sleep 40", base);
+			sh(cmd);
+			r = away(15, &took);
+			CK(r == STH_SENT_NOBODY && took < 3, "nobody on: no wait (%d, %.1f s)", (int)r, took);
+			printf("  live: with nobody on: %.1f s\n", took);
+			snprintf(cmd, sizeof cmd, "(STGUIAPIKEY=kb '%s' serve --home=%s/B --no-browser --no-restart --no-upgrade --gui-address=127.0.0.1:18385 >/dev/null 2>&1 &)", bin, base);
+			sh(cmd);
+			end = time(NULL) + 90;
+			do { poll_info(&in, 5); } while (!(in.ndev && in.dev[0].connected) && time(NULL) < end);
+		}
 		poll_info(&in, 5);
 		CK(in.ndev == 1 && in.dev[0].connected && in.folder[0].on, "connected, Saves on: %d %d %d",
 		   in.ndev, in.ndev ? in.dev[0].connected : 0, in.folder[0].on);

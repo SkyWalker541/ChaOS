@@ -234,6 +234,8 @@ static bool pm_is_entry(const char *file)
 static void pm_get(app *a);   /* the ChaOS menu's Get PortMaster */
 static romm_conn *romm_get(void);   /* the ChaOS menu's RomM */
 static void romm_screen(app *a);
+static void rinst_drop(void);          /* and the games sent from its page */
+static void romm_covers_forget(void);
 /* ChaOS: ROM Management > Get Homebrew (itchdl.h) */
 static void hb_screen(app *a);
 /* ChaOS: ROM Management > Multi-Disc Games (discset.h) */
@@ -5836,6 +5838,8 @@ static void boot_reached_after(unsigned int ms)
 	log_amp_stats();
 }
 
+static void saves_away(app *a);
+
 static void power_off(app *a)
 {
 	/* Once: a press handled by a menu and then by the screen under it
@@ -5845,6 +5849,7 @@ static void power_off(app *a)
 	if (going) { a->running = false; return; }
 	going = true;
 	fprintf(stderr, "power: turning off\n");
+	saves_away(a);
 	clock_keep_note();
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
@@ -10237,6 +10242,37 @@ static void pick_say(app *a, const char *title, const char *say, unsigned accent
 	}
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+}
+
+/* ChaOS: the saves sent to the devices that are on, before the power goes. It
+ * went at once until 2.9.3-test, and a save made just before was sent at the
+ * next start, by when another device had gone on without it. Said only when
+ * it takes a moment; any of A, B and power goes on, and 15 seconds is the
+ * most. Not for a restart, which goes on with it, nor on an empty battery. */
+static void saves_away(app *a)
+{
+	unsigned t0 = plat_now_ms();
+	sth_sent r = STH_SENT_WAIT;
+	power_state pw;
+	bool said = false;
+	int pct;
+
+	if (!sth_running() || access(CHAOS_REBOOT_FLAG, F_OK) == 0) return;
+	if (plat_battery(&pct, &pw) && !power_charging(pw) && pct <= BATT_EMPTY_PCT + 1) return;
+	sth_sent_begin();
+	while (plat_now_ms() - t0 < 15000 && (r = sth_sent_step()) == STH_SENT_WAIT) {
+		if (plat_now_ms() - t0 > 400) {
+			if (!said) { plat_input_flush(); memset(&a->in, 0, sizeof a->in); said = true; }
+			plat_input_poll(&a->in);
+			if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_BACK] || a->in.pressed[IN_POWER]) break;
+			pick_frame(a, "Syncthing", NULL, 0, 0, NULL, 0, 0,
+			           "Sending your saves\nB: turn off now", MENU_ACCENT);
+		}
+		SDL_Delay(16);
+	}
+	sth_sent_end();
+	fprintf(stderr, "syncthing: at power off: %s, %u ms\n", r == STH_SENT_ALL ? "every device that is on has the saves" :
+	        r == STH_SENT_NOBODY ? "nobody to send to" : "not all sent", plat_now_ms() - t0);
 }
 
 static void itch_index_path(const char *folder, char *out, size_t n)
@@ -21814,6 +21850,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 
 	fprintf(stderr, "port %s: starting\n", romfile);
 	sth_hold(true);
+	rinst_drop();
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_cpu_begin(cpu_mode_for(s->tag, romfile), true);
 	port_sink_begin();
@@ -22020,6 +22057,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	 * carts aren't on the shelf */
 	if (!splore) stats_begin(s->tag, file, plat_now_ms());
 	sth_hold(true);
+	rinst_drop();
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_sink_begin();
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
@@ -24099,6 +24137,8 @@ static void gbs_screen(app *a)
 static romm_conn g_romm;
 static bool      g_romm_loaded;
 
+/* On a network, or in a check, whose stand-in server is on this machine */
+static bool romm_online(void) { return g_pm_shot || net_online(); }
 static void romm_dir(char *out, size_t n) { snprintf(out, n, "%s/romm", P_USERDATA); }
 
 static romm_conn *romm_get(void)
@@ -24159,6 +24199,8 @@ static void romm_device_name(char *out, size_t n)
 
 /* ---- signing in ------------------------------------------------------------ */
 
+static void rinst_soon(void);
+
 static void romm_signed_in(app *a)
 {
 	char why[160], name[96];
@@ -24169,8 +24211,25 @@ static void romm_signed_in(app *a)
 	if (!romm_register(&g_romm, name, why, sizeof why))
 		fprintf(stderr, "romm: no device for save sync: %s\n", why);
 	romm_keep();
+	romm_covers_forget();
+	rinst_soon();
 	/* which server and whose account stay out of the log */
 	fprintf(stderr, "romm: signed in\n");
+}
+
+/* The covers kept are named by the game's number on RomM: another server's, or
+ * a library set up again, gives the number to another game */
+static void romm_covers_forget(void)
+{
+	char d[LIB_PATH], p[LIB_PATH * 2];
+	struct dirent *e;
+	DIR *dir;
+
+	snprintf(d, sizeof d, "%s/romm/covers", P_USERDATA);
+	if (!(dir = opendir(d))) return;
+	while ((e = readdir(dir)))
+		if (e->d_name[0] != '.' && fits(snprintf(p, sizeof p, "%s/%s", d, e->d_name), sizeof p)) unlink(p);
+	closedir(dir);
 }
 
 /* RomM 5: a code on the screen, approved in RomM's web page */
@@ -24301,16 +24360,18 @@ static bool romm_first_of(const char *dir, const char *const *exts, char *out, s
 }
 
 /* A game onto its shelf: the file, or a multi-file game's zip unpacked to a
- * folder of its own; its cover as its box art; and noted as RomM's */
-static bool romm_download_game(app *a, const romm_rom *g, const char *folder, const char *cover)
+ * folder of its own; its cover as its box art; and noted as RomM's. False with
+ * `why`, "Stopped" when the player did. */
+static bool romm_download_game(app *a, const romm_rom *g, const char *folder, const char *cover,
+                               char *why, size_t wn)
 {
-	char url[1200], dir[LIB_PATH], dest[LIB_PATH * 2], why[160], file[LIB_PATH * 2], rdir[LIB_PATH];
+	char url[1200], dir[LIB_PATH], dest[LIB_PATH * 2], file[LIB_PATH * 2], rdir[LIB_PATH];
 	char stem[LIB_NAME];
 
-	if (!net_online()) { pick_say(a, g->name, "Connect to Wi-Fi first", MENU_ACCENT); return false; }
+	if (!romm_online()) { snprintf(why, wn, "Connect to Wi-Fi first"); return false; }
 	/* RomM's name for it becomes the path: only a plain one is written */
 	if (!romm_name_ok(g->multi ? g->fs_name : g->file_name)) {
-		pick_say(a, g->name, "RomM's file name can't be used", MENU_ACCENT);
+		snprintf(why, wn, "RomM's file name can't be used");
 		return false;
 	}
 	sync_abandon();
@@ -24319,10 +24380,7 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 	romm_rom_url(&g_romm, g, url, sizeof url);
 	if (!g->multi) {
 		snprintf(dest, sizeof dest, "%s/%s", dir, g->file_name);
-		if (!romm_fetch(a, g->name, "Downloading", url, dest, g->size, why, sizeof why)) {
-			if (strcmp(why, "Stopped")) pick_say(a, g->name, why, MENU_ACCENT);
-			return false;
-		}
+		if (!romm_fetch(a, g->name, "Downloading", url, dest, g->size, why, wn)) return false;
 		snprintf(file, sizeof file, "%s", g->file_name);
 		snprintf(stem, sizeof stem, "%s", g->file_name);
 		if (strrchr(stem, '.')) *strrchr(stem, '.') = '\0';
@@ -24330,10 +24388,7 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 		char zip[LIB_PATH * 2], to[LIB_PATH * 2], disc[LIB_NAME];
 
 		snprintf(zip, sizeof zip, "%s/.romm-%d.zip", dir, g->id);
-		if (!romm_fetch(a, g->name, "Downloading", url, zip, g->size, why, sizeof why)) {
-			if (strcmp(why, "Stopped")) pick_say(a, g->name, why, MENU_ACCENT);
-			return false;
-		}
+		if (!romm_fetch(a, g->name, "Downloading", url, zip, g->size, why, wn)) return false;
 		snprintf(to, sizeof to, "%s/%s", dir, g->fs_name);
 		mkdir(to, 0755);
 		{
@@ -24341,7 +24396,7 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 			int rc = pm_run(a, g->name, "Unpacking", MENU_ACCENT, argv, NULL);
 
 			unlink(zip);
-			if (rc != 0) { pick_say(a, g->name, "Couldn't unpack it", MENU_ACCENT); return false; }
+			if (rc != 0) { snprintf(why, wn, "Couldn't unpack it"); return false; }
 		}
 		if (!romm_first_of(to, romm_firsts, disc, sizeof disc)) disc[0] = '\0';
 		snprintf(file, sizeof file, "%s%s%s", g->fs_name, disc[0] ? "/" : "", disc);
@@ -24403,19 +24458,19 @@ static void romm_cover_path(int id, char *out, size_t n)
 /* `one` (g, or the one of its files chosen) onto its shelf, its cover with it.
  * The cover is here once the list has shown it; not when A came first, and
  * the game went on its shelf without box art (until 2.9.3-test). */
-static bool romm_get_game(app *a, const romm_rom *g, const romm_rom *one, const char *folder)
+static bool romm_get_game(app *a, const romm_rom *g, const romm_rom *one, const char *folder, char *why, size_t wn)
 {
-	char cover[LIB_PATH], url[1200], dir[LIB_PATH], why[160];
+	char cover[LIB_PATH], url[1200], dir[LIB_PATH];
 
 	romm_cover_path(g->id, cover, sizeof cover);
 	romm_cover_url(&g_romm, g, url, sizeof url);
-	if (url[0] && access(cover, R_OK) != 0 && net_online()) {
+	if (url[0] && access(cover, R_OK) != 0 && romm_online()) {
 		snprintf(dir, sizeof dir, "%s/romm/covers", P_USERDATA);
 		mkdir(dir, 0755);
-		if (!romm_fetch(a, g->name, "Getting its cover", url, cover, 0, why, sizeof why) && !strcmp(why, "Stopped"))
+		if (!romm_fetch(a, g->name, "Getting its cover", url, cover, 0, why, wn) && !strcmp(why, "Stopped"))
 			return false;
 	}
-	return romm_download_game(a, one, folder, cover);
+	return romm_download_game(a, one, folder, cover, why, wn);
 }
 
 static void romm_pic_step(app *a, romm_pic *pp, const romm_rom *list)
@@ -24753,8 +24808,11 @@ static void romm_games_screen(app *a, const romm_platform *p, const char *folder
 
 					/* a game of several files: which, asked (Grout does too) */
 					go = romm_choose_file(a, &l.g[sel], &one);
-					if (go && romm_get_game(a, &l.g[sel], &one, folder) && !strcmp(one.file_name, l.g[sel].file_name))
-						l.have[sel][0] = 1;
+					if (go && romm_get_game(a, &l.g[sel], &one, folder, why, sizeof why)) {
+						if (!strcmp(one.file_name, l.g[sel].file_name)) l.have[sel][0] = 1;
+					} else if (go && strcmp(why, "Stopped")) {
+						pick_say(a, one.name, why, MENU_ACCENT);
+					}
 				}
 				plat_input_flush();
 				memset(&a->in, 0, sizeof a->in);
@@ -25693,7 +25751,11 @@ static void romm_sync_screen(app *a)
 		}
 	}
 	romm_busy(a, "Matching your games");
-	if (romm_map_check(&g_romm, rdir, romm_check_step, a) == -2) return;   /* B: the sync stops with it */
+	switch (romm_map_check(&g_romm, rdir, romm_check_step, a)) {
+	case -2: return;                       /* B: the sync stops with it */
+	case -1: case 0: break;
+	default: romm_covers_forget(); break;
+	}
 	if ((matched = romm_match_card(a, rdir, &looked)) < 0) return;
 	romm_busy(a, "Looking at your saves");
 	romm_map_each(rdir, romm_scan_one, &sc);
@@ -25842,6 +25904,228 @@ static void romm_sync_screen(app *a)
 	free(sc.games);
 }
 
+/* ---- games sent from RomM's page (2.9.3-test) -------------------------------
+ *
+ * RomM 5.4 has Install on device: a game picked on its page is queued for the
+ * Brick, which asks for its queue while the shelves are up, downloads what is
+ * there as Games does, and says how it went (romm.h). A minute between
+ * questions, so RomM shows the Brick online; five once nobody has touched it
+ * for five minutes. Nothing runs in a game, a port or a menu: only the shelf's
+ * loop comes here, and a question still out is dropped when a game starts
+ * (what RomM took for claimed comes again with the next). A RomM without it is
+ * asked once a start whether it has it, and nothing more. */
+#define RINST_EACH_MS   60000u
+#define RINST_IDLE_MS  300000u
+#define RINST_MAX 32
+static struct {
+	pid_t pid;
+	bool saying;                 /* it is told whether games may come, not asked */
+	bool said_no;                /* RomM doesn't have it: until the next start */
+	unsigned next, touched;      /* when to ask, and the last button */
+	int n, at;
+	romm_install q[RINST_MAX];
+	char again[64];              /* one whose download the network broke, */
+	int tries;                   /* and how often */
+	int fails;                   /* questions in a row with no good answer */
+} g_rinst;
+
+static void rinst_soon(void) { g_rinst.said_no = false; g_rinst.fails = 0; g_rinst.next = 0; }
+static bool rinst_on(void) { return db_get_int(db_dev(), "romm_installs", 1) != 0; }
+
+static void rinst_path(const char *what, char *out, size_t n)
+{
+	char d[LIB_PATH];
+
+	romm_dir(d, sizeof d);
+	snprintf(out, n, "%s/%s", d, what);
+}
+
+/* What RomM was last told, "<device> on|off": told again when it isn't so */
+static void rinst_want(char *out, size_t n)
+{
+	snprintf(out, n, "%s %s", g_romm.device_id, rinst_on() ? "on" : "off");
+}
+
+static bool rinst_told(void)
+{
+	char p[LIB_PATH + 16], had[120] = "", want[120];
+	FILE *f;
+
+	rinst_path("installs", p, sizeof p);
+	rinst_want(want, sizeof want);
+	if ((f = fopen(p, "r"))) { if (!fgets(had, sizeof had, f)) had[0] = '\0'; fclose(f); }
+	had[strcspn(had, "\n")] = '\0';
+	return !strcmp(had, want);
+}
+
+static bool rinst_send(void)
+{
+	char url[600], body[80], out[LIB_PATH + 16];
+	net_req r;
+
+	memset(&r, 0, sizeof r);
+	g_rinst.saying = !rinst_told();
+	if (g_rinst.saying) {
+		romm_install_say_url(&g_romm, url, sizeof url);
+		romm_install_say_json(rinst_on(), body, sizeof body);
+		r.method = "PUT";
+	} else {
+		if (!rinst_on()) return false;
+		romm_install_claim_url(&g_romm, url, sizeof url);
+		snprintf(body, sizeof body, "{}");
+		r.method = "POST";
+	}
+	r.url = url;
+	r.json = body;
+	r.bearer = g_romm.token;
+	r.timeout_s = 15;
+	rinst_path("installs.json", out, sizeof out);
+	unlink(out);
+	g_rinst.pid = net_request_spawn(&r, out);
+	return g_rinst.pid > 0;
+}
+
+static void rinst_answer(int rc)
+{
+	char p[LIB_PATH + 16], want[120], *b = NULL;
+	long n = 0;
+	FILE *f;
+
+	rinst_path("installs.json", p, sizeof p);
+	if (rc == 0 && (f = fopen(p, "rb"))) {
+		if ((b = malloc(1 << 20))) n = (long)fread(b, 1, 1 << 20, f);
+		fclose(f);
+	}
+	unlink(p);
+	if (g_rinst.saying) {
+		if (b && romm_install_said(b, (size_t)n, rinst_on())) {
+			rinst_path("installs", p, sizeof p);
+			rinst_want(want, sizeof want);
+			if ((f = fopen(p, "w"))) { fprintf(f, "%s\n", want); fclose(f); }
+			fprintf(stderr, "romm: games sent from its page: %s\n", rinst_on() ? "on" : "off");
+			g_rinst.next = 0;             /* and the queue, at once */
+		} else if (b) {
+			g_rinst.said_no = true;       /* answered, without a word of it */
+			fprintf(stderr, "romm: this RomM doesn't send games to devices\n");
+		}
+	} else if (b) {
+		g_rinst.n = romm_install_claimed(b, (size_t)n, g_rinst.q, RINST_MAX);
+		if (g_rinst.n < 0) g_rinst.n = 0;
+		g_rinst.at = 0;
+	}
+	free(b);
+}
+
+/* Whether there is room for it, twice over when it comes as a zip to unpack */
+static bool rinst_room(const romm_rom *g)
+{
+	unsigned long long need = (unsigned long long)(g->size > 0 ? g->size : 0) * (g->multi ? 2 : 1) + (16ull << 20);
+	struct statvfs v;
+
+	return statvfs(P_CARD, &v) != 0 || (unsigned long long)v.f_bavail * v.f_frsize >= need;
+}
+
+/* One of them, and RomM told how it went. False when the network went, and
+ * the rest wait for the next question. */
+static bool rinst_one(app *a, const romm_install *q, int *got)
+{
+	char slug[64], fs[64], folder[CFG_STR], why[160] = "";
+	const char *status = "failed", *tag;
+	romm_rom g;
+	int http = 0;
+
+	romm_busy(a, "A game from RomM");
+	if (!romm_rom_get(&g_romm, q->rom_id, &g, slug, sizeof slug, fs, sizeof fs, &http, why, sizeof why)) {
+		if (http != 404) return false;
+	} else if (!(tag = romm_tag_for(slug, fs)) || !romm_folder_for(tag, folder, sizeof folder)) {
+		snprintf(why, sizeof why, "ChaOS has no shelf for this console");
+	} else if (romm_is_here(NULL, &g, folder)) {
+		status = "already_installed";
+		why[0] = '\0';
+	} else if (!rinst_room(&g)) {
+		snprintf(why, sizeof why, "Not enough room on the card");
+	} else if (romm_get_game(a, &g, &g, folder, why, sizeof why)) {
+		status = "done";
+		why[0] = '\0';
+		(*got)++;
+	} else if (!strcmp(why, "Stopped")) {
+		snprintf(why, sizeof why, "Stopped on the Brick");
+	} else {
+		/* it may only be the Wi-Fi: twice more, then said */
+		if (strcmp(g_rinst.again, q->id)) { snprintf(g_rinst.again, sizeof g_rinst.again, "%s", q->id); g_rinst.tries = 0; }
+		if (++g_rinst.tries < 3) { fprintf(stderr, "romm: a game sent from its page didn't come: tried again\n"); return false; }
+	}
+	if (!strcmp(status, "failed")) pick_say(a, g.name[0] && http != 404 ? g.name : "RomM", why, MENU_ACCENT);
+	fprintf(stderr, "romm: a game sent from its page: %s%s%s\n", status, why[0] ? ": " : "", why);
+	return romm_install_report(&g_romm, q->id, status, why);
+}
+
+static void rinst_run(app *a)
+{
+	int got = 0, n = g_rinst.n;
+
+	while (g_rinst.at < g_rinst.n && a->running && romm_online()) {
+		if (!rinst_one(a, &g_rinst.q[g_rinst.at], &got)) break;
+		g_rinst.at++;
+	}
+	g_rinst.n = g_rinst.at = 0;
+	g_rinst.next = plat_now_ms() + (n < RINST_MAX ? RINST_EACH_MS : 0);
+	if (got) {
+		char m[64];
+
+		snprintf(m, sizeof m, "%d game%s from RomM\non the shelves", got, got == 1 ? "" : "s");
+		pick_say(a, "Installed", m, MENU_ACCENT);
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+/* Each pass of the shelf's loop */
+static void rinst_poll(app *a, bool touched)
+{
+	unsigned now = plat_now_ms();
+	int st = 0;
+
+	if (touched || !g_rinst.touched) g_rinst.touched = now ? now : 1;
+	if (g_rinst.pid > 0) {
+		pid_t w = waitpid(g_rinst.pid, &st, WNOHANG);
+
+		if (!w) return;
+		net_spawn_done(g_rinst.pid);
+		g_rinst.pid = 0;
+		st = w > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+		/* refused (turned off on the server, say) or gone: less and less
+		 * often, half an hour at most */
+		if (st == 0) g_rinst.fails = 0;
+		else if (g_rinst.fails < 5) g_rinst.fails++;
+		g_rinst.next = now + ((now - g_rinst.touched > RINST_IDLE_MS ? RINST_IDLE_MS : RINST_EACH_MS) << g_rinst.fails);
+		if (g_rinst.next - now > 1800000u) g_rinst.next = now + 1800000u;
+		rinst_answer(st);
+		return;
+	}
+	if (g_rinst.n > 0) {
+		/* not in the middle of a player's own move */
+		if (now - g_rinst.touched >= 2000) rinst_run(a);
+		return;
+	}
+	if (g_rinst.said_no || (g_rinst.next && (int)(now - g_rinst.next) < 0)) return;
+	g_rinst.next = now + RINST_EACH_MS;
+	romm_get();
+	if (!g_romm.token[0] || !g_romm.device_id[0] || !romm_online()) return;
+	rinst_send();
+}
+
+/* A game is starting, or it all ends: nothing of it is left running */
+static void rinst_drop(void)
+{
+	if (g_rinst.pid <= 0) return;
+	kill(g_rinst.pid, SIGKILL);
+	waitpid(g_rinst.pid, NULL, 0);
+	net_spawn_done(g_rinst.pid);
+	g_rinst.pid = 0;
+	g_rinst.next = 0;
+}
+
 /* ---- BIOS --------------------------------------------------------------------- */
 
 static void romm_bios_screen(app *a)
@@ -25884,7 +26168,7 @@ static void romm_bios_screen(app *a)
 
 /* ---- RomM's page ------------------------------------------------------------ */
 
-enum { RM_GAMES, RM_SYNC, RM_BIOS, RM_SERVER, RM_SIGNOUT };
+enum { RM_GAMES, RM_SYNC, RM_BIOS, RM_SERVER, RM_SIGNOUT, RM_INSTALLS };
 
 typedef struct {
 	char when[48], note[160];
@@ -25929,6 +26213,8 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
 		rows[n++].hint = "Saves and states of RomM's games, both ways";
 		rows[n] = (menu_row){ "BIOS", NULL, net, true, .id = MENU_ID(RM_BIOS) };
 		rows[n++].hint = "Get the BIOS files RomM has";
+		rows[n] = (menu_row){ "Remote Install", rinst_on() ? "On" : "Off", true, false, .id = MENU_ID(RM_INSTALLS) };
+		rows[n++].hint = "Get games sent from RomM's page";
 	}
 	rows[n] = (menu_row){ "Server", server, true, true, .id = MENU_ID(RM_SERVER) };
 	rows[n++].hint = "Your RomM's address, like nas.local:8080";
@@ -26011,6 +26297,11 @@ static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 	case RM_GAMES: romm_systems_screen(a); break;
 	case RM_SYNC:  romm_sync_screen(a); break;
 	case RM_BIOS:  romm_bios_screen(a); break;
+	case RM_INSTALLS:
+		db_set_int(db_dev(), "romm_installs", !rinst_on());
+		rinst_drop();
+		rinst_soon();          /* RomM told so back on the shelves */
+		break;
 	case RM_SERVER: {
 		char typed[ROMM_STR];
 		kb_result kr;
@@ -28642,6 +28933,7 @@ static void launch_game(app *a)
 			cht_for_launch(a, o, v->list.items[v->cursor].file);
 		}
 		sth_hold(true);   /* ChaOS: Syncthing stopped while it plays */
+		rinst_drop();     /* and no question out to RomM */
 		gbs_cancel();     /* and the Game Boy look, tried again later */
 		/* ChaOS: what is starting, with what, and from where its saves and
 		 * its resume come, for the log */
@@ -28888,6 +29180,7 @@ static void launch_game(app *a)
 		}
 		argv[n] = NULL;
 		sth_hold(true);
+		rinst_drop();
 		gbs_cancel();   /* and the Game Boy look, tried again later */
 		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);   /* ChaOS: Performance */
 		port_cpu_begin(g_game_cpu, false);
@@ -31355,6 +31648,21 @@ static void romm_shot(app *a)
 		romm_sync_screen(a);   /* the sync itself, for tools/rommsync-check.py */
 		return;
 	}
+	if (!strcmp(shot_romm, "installs")) {
+		/* what the shelf's loop does, until it is through: for
+		 * tools/rommsync-check.py */
+		unsigned t0 = plat_now_ms(), idle = 0;
+
+		while (plat_now_ms() - t0 < 20000) {
+			bool busy = g_rinst.pid > 0 || g_rinst.n > 0;
+
+			rinst_poll(a, false);
+			if (busy) idle = 0;
+			else if (++idle > 20) break;
+			SDL_Delay(10);
+		}
+		return;
+	}
 	if (!strcmp(shot_romm, "server")) {
 		/* an address as typed ($CHAOS_ROMM_TYPED), for tools/rommurl-check.py */
 		const char *t = getenv("CHAOS_ROMM_TYPED");
@@ -31426,7 +31734,7 @@ static void romm_shot(app *a)
 		romm_roms_all(&g_romm, p[i].id, p[i].roms, &g, &k, NULL, NULL, why, sizeof why);
 		for (j = 0; j < k && g[j].id != shot_romm_b; j++) { }
 		if (j < k && romm_folder_for(p[i].tag, folder, sizeof folder))
-			fprintf(stderr, "romm: --romm get: %s\n", romm_get_game(a, &g[j], &g[j], folder) ? "here" : "not here");
+			fprintf(stderr, "romm: --romm get: %s\n", romm_get_game(a, &g[j], &g[j], folder, why, sizeof why) ? "here" : "not here");
 		free(g);
 	} else if (!strcmp(shot_romm, "match")) {
 		/* --romm match: Sync Saves' matching alone, for a check */
@@ -31845,6 +32153,40 @@ static int menu_ids_check(app *a)
 			}
 	g_dir = was_dir;
 	g_list_view = was_lv;
+	/* RomM's page, signed out and in: its rows between differ, and Remote
+	 * Install, there only signed in, turns itself and nothing beside it */
+	for (p = 0; p < 2; p++) {
+		menu_row rows[MENU_MAX_ROWS];
+		const char *heading = NULL;
+		romm_home_ctx c;
+		int nb, i, j, wrong = 0;
+		bool there = false;
+
+		memset(&c, 0, sizeof c);
+		romm_get();
+		snprintf(g_romm.url, sizeof g_romm.url, "http://nas.local");
+		snprintf(g_romm.token, sizeof g_romm.token, "%s", p ? "rmm_x" : "");
+		nb = romm_home_build(&c, rows, MENU_MAX_ROWS, &heading);
+		for (i = 0; i < nb; i++) {
+			if (!rows[i].id) wrong++;
+			for (j = 0; j < i; j++) if (rows[j].id == rows[i].id) wrong++;
+			if (strcmp(rows[i].label, "Remote Install")) continue;
+			there = true;
+			for (j = 0; j < 2; j++) {
+				romm_conn was = g_romm;
+				bool on = rinst_on();
+
+				g_menu_id = rows[i].id - 1;
+				romm_home_key(a, &c, IN_ACCEPT, i);
+				g_menu_id = -1;
+				if (rinst_on() == on || memcmp(&was, &g_romm, sizeof was)) wrong++;
+			}
+		}
+		if (there != (p == 1)) wrong++;
+		printf("%s RomM, signed %-3s %2d rows, each its own id; Remote Install turns itself alone\n",
+		       wrong ? "FAIL" : "ok  ", p ? "in" : "out", nb);
+		if (wrong) bad++;
+	}
 	return bad ? 1 : 0;
 }
 
@@ -33948,6 +34290,7 @@ int main(int argc, char *argv[])
 			for (b = 0; b < IN_COUNT && !touched; b++)
 				touched = a.in.pressed[b] || a.in.down[b];
 			last_pass = now;
+			rinst_poll(&a, touched);   /* ChaOS: games sent from RomM */
 
 			/* texload_ready because finished art is installed while drawing:
 			 * a loop that never drew would never find it. */
@@ -33990,6 +34333,7 @@ int main(int argc, char *argv[])
 	}
 
 done:
+	rinst_drop();
 	sth_stop();   /* ChaOS: its database closed before the card goes */
 	free_all_textures(&a);
 	/* First, and before IMG_Quit: the worker is inside IMG_Load, and the

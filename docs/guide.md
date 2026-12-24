@@ -992,12 +992,24 @@ Boy Games and Multi-Disc Games. RomM, Get Homebrew and Syncthing need Wi-Fi.
 their shelves with RomM's covers, sync saves and save states for the games you
 got from it (a state either side changed goes to the other; when both did, the
 newer wins and the other is kept in `Saves/.romm-backup/States`), and
-fetch BIOS files. It runs only when you choose something.
+fetch BIOS files. A second sync with nothing new sends nothing.
+
+**Remote Install** (on unless you turn it off; RomM 5.4 or later): **Install on
+device** on RomM's page sends a game to the Brick. While the shelves are up and
+Wi-Fi is on, the Brick looks for one about once a minute (every five minutes
+once nobody has touched it for five), downloads it onto its shelf and tells RomM
+how it went. Never during a game, a port or in a menu. **B** stops a download.
 
 With saves of a game in more than one of RomM's slots, the newest comes down.
 A save deleted from the card stays deleted: RomM knows it was here, and sends it
 again only once it changes there. To get one back, download it from RomM's own
 page into `Saves/`, or look in `Saves/.romm-backup`.
+
+**A newer save starts the game.** A game goes on where you left it, unless its
+save came from another device since, through RomM, Syncthing or a copy onto the
+card: then it starts from that save, and says so. Where you had left it isn't
+lost: until you leave the game it is in the in-game menu under **Load**, as
+**Auto**, and a copy is kept in `Saves/.romm-backup/States`.
 
 ### Get Homebrew
 
@@ -1119,6 +1131,11 @@ Syncthing outright (SIGSTOP: no CPU at all) and it carries on when you're back
 on the shelf, picking up what changed. Syncthing writes into temporary files
 and renames them, so a stop never leaves half a file under a save's name. On
 the shelf it runs at low priority on two cores at most.
+
+**A save is sent as you leave the game**, a second or two after. Turn the Brick
+off straight from a game and it first finishes sending to the devices that are
+on, 15 seconds at most; **B** turns it off at once. With no other device on, it
+doesn't wait.
 
 The screen:
 

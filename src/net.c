@@ -456,7 +456,7 @@ pid_t net_request_spawn(const net_req *r, const char *path)
 
 	if (!bin || !r || !r->url) return -1;
 	g = *r;
-	g.json = NULL;      /* a download: a GET, or what the request says */
+	g.json = NULL;      /* in the config itself, below: no second file to clear up */
 	/* ChaOS: and a count, for several started in the same millisecond
 	 * (Syncthing's poll asks eight things at once) */
 	snprintf(cfg, sizeof cfg, "/tmp/chaos-get-%ld-%u-%u.curl", (long)getpid(), (unsigned)now_ms(),
@@ -466,7 +466,14 @@ pid_t net_request_spawn(const net_req *r, const char *path)
 		/* `fail` here: a download that comes back 4xx is no file at all */
 		FILE *f = fopen(cfg, "a");
 
-		if (f) { fputs("fail\n", f); fclose(f); }
+		if (f) {
+			fputs("fail\n", f);
+			if (r->json) {
+				fprintf(f, "header = "); cfg_quote(f, "Content-Type: application/json"); fputc('\n', f);
+				fprintf(f, "data-raw = "); cfg_quote(f, r->json); fputc('\n', f);
+			}
+			fclose(f);
+		}
 	}
 	pid = fork();
 	if (pid < 0) { unlink(cfg); return -1; }

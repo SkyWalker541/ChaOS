@@ -557,6 +557,42 @@ def main():
         sync()
         ck(read(tsv).endswith('2\tGame Boy\tTetris.gb\n'), 'the games stay with %r: %r' % (how, read(tsv)))
 
+    # ---- Install on device (RomM 5.4), as the shelf's loop has it
+    roms = S + '/roms'
+    q = lambda *ids: [{'id': 'aaaa-%d' % i, 'rom_id': i} for i in ids]
+
+    def installs():
+        r = subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'installs'], cwd=ROOT,
+                           env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'), capture_output=True, text=True, errors='replace')
+        return r.stdout + r.stderr, post('/__state', {})
+
+    stage(plan=[])
+    os.unlink(roms + '/Game Boy/Tetris.gb')
+    post('/__set', {'installs_on': True, 'queue': q(2, 1, 3, 4, 999)})
+    put(roms + '/Game Boy/Zelda (USA).gb', 'HERE')
+    out, s = installs()
+    ck(s['caps'] == [{'remote_install': True}], 'RomM is told games may be sent: %r' % s['caps'])
+    ck(s['reports'] == [['aaaa-2', 'done', None], ['aaaa-1', 'already_installed', None], ['aaaa-3', 'done', None],
+                        ['aaaa-4', 'failed', 'ChaOS has no shelf for this console'],
+                        ['aaaa-999', 'failed', "The server doesn't have that"]], 'each answered: %r' % s['reports'])
+    ck(read(roms + '/Game Boy/Tetris.gb') == 'TETRIS-GB' and read(roms + '/Game Boy/Zelda (USA).gb') == 'HERE'
+       and read(roms + '/TurboGrafx-16/Ys I & II/Ys.bin') == 'BIN', 'the games are on their shelves, one there already left')
+    ck('3\tTurboGrafx-16\tYs I & II/Ys.cue' in read(tsv), "and known as RomM's, for their saves")
+    ck('dev-brick' not in out.replace(S, ''), "the device's number isn't in the log")
+    out, s = installs()
+    ck(len(s['caps']) == 1 and s['claims'] >= 2, 'told once, asked again: %r %r' % (s['caps'], s['claims']))
+    # turned off on the Brick: RomM told, nothing asked for
+    subprocess.run(['python3', '-c', "import sqlite3,sys,glob\nfor p in glob.glob(sys.argv[1]+'/ud/**/*.db',recursive=True):\n c=sqlite3.connect(p); "
+                    "c.execute(\"insert or replace into settings values('romm_installs','0')\"); c.commit()", S], check=True)
+    post('/__set', {'installs_on': True, 'queue': q(2)})
+    out, s = installs()
+    ck(s['caps'] == [{'remote_install': False}] and s['claims'] == 0 and s['reports'] == [], 'off: said, and not asked: %r' % [s['caps'], s['claims']])
+    # an older RomM: asked once whether it has it, never for a queue
+    stage(plan=[])
+    post('/__set', {'installs_old': True, 'queue': q(2)})
+    out, s = installs()
+    ck(len(s['caps']) == 1 and s['claims'] == 0 and not os.path.exists(S + '/ud/romm/installs'), 'an older RomM: %r' % [s['caps'], s['claims']])
+
     # names so long that the date, or the download's own ending, won't fit
     for name in ('L' * 244, 'テ' * 81):
         stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), server=('SERVER-STATE', NEW), name=name, save_when=NEW)

@@ -61,6 +61,8 @@ ROMS = [
     {'id': 2, 'platform_id': 1, 'name': 'Tetris', 'fs_name': 'Tetris.gb', 'fs_size_bytes': 9,
      'has_multiple_files': False, 'url_cover': 'https://images.igdb.com/t.jpg',
      'files': [{'id': 9, 'file_name': 'Tetris.gb'}]},
+    {'id': 4, 'platform_id': 3, 'name': 'Elsewhere', 'fs_name': 'Elsewhere.iso', 'fs_size_bytes': 9, 'has_multiple_files': False,
+     'files': [{'id': 12, 'file_name': 'Elsewhere.iso'}]},
     {'id': 3, 'platform_id': 2, 'name': 'Ys Book I & II', 'fs_name': 'Ys I & II', 'fs_size_bytes': 30,
      'has_multiple_files': True, 'files': [{'id': 10, 'file_name': 'Ys.cue'}, {'id': 11, 'file_name': 'Ys.bin'}]},
 ]
@@ -159,6 +161,8 @@ class H(BaseHTTPRequestHandler):
         # the test's own name for game 2 (rommsync-check's), and games given
         # each other's numbers: a library set up again
         def named(r):
+            pf = next((x for x in PLATFORMS if x['id'] == r['platform_id']), {})
+            r = dict(r, platform_slug=pf.get('slug', ''), platform_fs_slug=pf.get('fs_slug', ''))
             n = (state.get('names') or {}).get(str(r['id']))
             return dict(r, name=n, fs_name=n, files=[dict(r['files'][0], file_name=n)]) if n else r
         if p.startswith('/api/roms/') and p.count('/') == 3:
@@ -237,6 +241,8 @@ class H(BaseHTTPRequestHandler):
             state['plus'] = j.get('plus')
             state['many'] = j.get('many')
             state['ids'], state['noids'], state['asked'], state['asked_rom'] = j.get('ids'), j.get('noids'), [], []
+            state['queue'], state['installs_on'], state['installs_old'] = j.get('queue', []), j.get('installs_on'), j.get('installs_old')
+            state['reports'], state['caps'], state['claims'] = [], [], 0
             if 'names' in j:
                 state['names'] = j['names']
             state['downloaded'], state['completed'], state['noslot'] = [], [], 0
@@ -287,6 +293,13 @@ class H(BaseHTTPRequestHandler):
         if p == '/api/devices':
             state['devices'].append(json.loads(raw))
             return self.send(201, {'device_id': 'dev-brick-2', 'name': 'x'})
+        if re.fullmatch('/api/devices/[^/]+/installs/claim', p):
+            # RomM 5.4: every request there is, taken, till each is answered
+            state['claims'] = state.get('claims', 0) + 1
+            if not state.get('installs_on'):
+                return self.send(404, {'detail': 'Installing on devices is disabled on this server.'})
+            return self.send(200, [dict(r, user_id=1, device_id=p.split('/')[3], file_ids=[1], status='taken', reason=None)
+                                   for r in state.get('queue', [])])
         if p == '/api/sync/negotiate':
             req = json.loads(raw)
             ops = []
@@ -404,6 +417,18 @@ class H(BaseHTTPRequestHandler):
             return
         if state.get('fail', {}).get('PUT'):
             return self.send(413, {'detail': 'made to fail'})
+        if re.fullmatch('/api/devices/[^/]+/installs/[^/]+', p):
+            rid, j = p.split('/')[5], json.loads(raw)
+            if rid not in [r['id'] for r in state.get('queue', [])]:
+                return self.send(404, {'detail': 'gone'})
+            state['queue'] = [r for r in state['queue'] if r['id'] != rid]
+            state.setdefault('reports', []).append([rid, j['status'], j.get('reason')])
+            return self.send(200, {'id': rid, 'status': j['status']})
+        if p.startswith('/api/devices/') and 'capabilities' in json.loads(raw):
+            # told what the device can do: 5.4 on says it back, older ones drop it
+            state.setdefault('caps', []).append(json.loads(raw)['capabilities'])
+            return self.send(200, dict({'id': p.split('/')[3]}, **({} if state.get('installs_old') else
+                                                                  {'capabilities': json.loads(raw)['capabilities']})))
         if p.startswith('/api/devices/'):
             # RomM's DeviceUpdatePayload (4.9 to 5.5): ChaOS sets sync_mode
             if state.get('fail', {}).get('device'):

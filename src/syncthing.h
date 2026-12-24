@@ -135,8 +135,27 @@ bool sth_start(void);
 void sth_stop(void);
 const char *sth_password(void);
 
-/* Around a game, a port or PICO-8: true stops it, false lets it go on */
+/* Around a game, a port or PICO-8: true stops it, false lets it go on, and
+ * has it look at the saves at once: what a game wrote while it was stopped
+ * was otherwise found some ten seconds later, its wait for a folder to go
+ * quiet (measured, 2026-12-24), and a power off straight from a game came
+ * first: the save went out at the next start. */
 void sth_hold(bool hold);
+
+/* At power off: whether the saves have reached the devices that are on. Begun,
+ * then stepped until it says otherwise; never waits. */
+typedef enum {
+	STH_SENT_WAIT,      /* some of it is still to go */
+	STH_SENT_ALL,       /* every connected device has every save */
+	STH_SENT_NOBODY     /* nothing to wait for: off, not shared, nobody on */
+} sth_sent;
+void sth_sent_begin(void);
+sth_sent sth_sent_step(void);
+void sth_sent_end(void);
+/* /rest/db/completion?folder=&device=: that device needs nothing more */
+bool sth_parse_has_all(const char *json);
+/* /rest/stats/device: `id` was seen no longer than `secs` before `now` */
+bool sth_parse_seen(const char *json, const char *id, long long now, int secs);
 
 /* ---- the REST API, on the device: each asks 127.0.0.1 and waits */
 
