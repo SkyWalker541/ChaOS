@@ -811,18 +811,23 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
-- **A start that sits on the boot animation (Aquilus, by way of the
-  maintainer, 2026-12-24): looked into, cause not proven, nothing changed.**
-  Public 2.9.0, 2.9.2-test and this branch are the same here. Likeliest: a card
-  not let go cleanly (power lost, a freeze, the battery run out) is checked by
-  fsck.exfat before the launcher starts (TortOS's datapart), and nothing says
-  so. On a made-up 128 GB card with 42,000 files it asked for 1.7 GB in 527,000
-  reads, 7.7 MB of it different; time on a Brick not measured. Also silent: an
-  update's first start copies 61 MB onto the card. Not it: the library (15,000
-  games read with no lookup wasted, 0.2 s on a PC). To know: his kernel.log
-  ("datapart: ... was not unmounted cleanly"), and the "+seconds" of
-  chaos.log's first lines (normally a few). Possible: say "Checking your card"
-  over the animation, and have the check read each piece once.
+- **MENU can take seconds to open (Aquilus, by way of the maintainer,
+  2026-12-24): fault found, not yet confirmed as his; nothing changed.** Public
+  2.9.0, 2.9.2-test and this branch are the same here. menu_build asks
+  wpa_cli and bluetoothctl for their state and waits, before anything is
+  drawn: up to 6 s for bluetoothctl, 6 more for hcitool with a paired headset,
+  and as long as wpa_cli takes (30 s at most). The two-second cache is timed
+  from before the question, so a slow answer is asked for again at once: every
+  draw of the open menu waits too. Timed with stand-in programs, the real
+  wifi.c and bt.c: 5 to 6 s a draw with Bluetooth silent, 10 with Wi-Fi 10 s
+  slow, 16 with both. Bluetooth's start makes hci0 before bluetoothd runs, and
+  bluetoothctl waits for bluetoothd: MENU soon after power on with Bluetooth
+  on is the likeliest time. Not reproduced on a Brick. Fix: ask off the
+  menu's own thread, draw at once with the last known answer.
+- **A card check at start says nothing.** After an unclean power off,
+  fsck.exfat (TortOS's datapart) runs before the launcher with only the boot
+  animation up; an update's first start copies 61 MB as silently. Time on a
+  Brick not measured. Possible: "Checking your card" on screen.
 - **check-wifilock failed once in a full `make check`** ("2 start(s), 1
   client(s), or a lock still held" under sh) and passed alone three times
   (2026-12-19): a timing check that can lose under load. Not a change of
