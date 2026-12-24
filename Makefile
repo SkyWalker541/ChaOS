@@ -684,7 +684,7 @@ check-artrun: build-native/artrun-check
 
 build-native/artrun-check: tools/artrun-check.c src/artscrape.c src/artscrape.h src/urlenc.c FORCE build-native/7z.o
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g -Isrc -DSS_BUSY_WAIT=0 -DART_QUIET \
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g -Isrc -DSS_BUSY_WAIT=0 -DART_QUIET '-DART_WAITS_MS={ 0, 0, 0 }' \
 	      -o $@ tools/artrun-check.c src/artscrape.c src/urlenc.c build-native/7z.o
 
 # The two hashers - one C for the device, one Python for the host tools - over

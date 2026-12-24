@@ -88,6 +88,9 @@ typedef struct {
 	 * saying afterwards. Showing `now` at the end left the panel naming the
 	 * last game it fetched, which reads as still working on it. */
 	char problem[128];
+	/* ChaOS: something a cover needed never arrived, retries and all, so a
+	 * game counted missing may yet be found by another run */
+	bool net_failed;
 } art_progress;
 
 void art_status(art_progress *out);
