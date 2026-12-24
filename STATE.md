@@ -140,18 +140,27 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
        Doukutsu-rs, a Godot port, one with a headset (CLAUDE.md), and Ship of
        Harkinian, Half-Life (its menu), Mina; on a Pro, a twin-stick port;
        32-bit ones: Estigma and Overgun (free), then one he owns.
-  6. **Languages in names: the current step. After it, back to RomM (5):
-     remind the maintainer** (his word, 2026-12-24).
+  6. **Languages in names: done on this branch (2026-12-24). Next: back to
+     RomM (5), remind the maintainer** (his word).
      A tester, on 2.9.2-test: Japanese missing, and Cyrillic letters outside
-     Russian's (Jost has none of Ukrainian's and Serbian's own). A line is
-     drawn in one font, so what that one lacks is left blank.
-     Languages (music, books, games), seen in screenshots of
-     game names: Japanese, Chinese, Korean, Arabic, Hebrew and Thai blank in
-     both; Cyrillic blank in Public and drawn in 2.9.2-test (Jost), but for
-     Ukrainian's own letters; Greek almost all missing in both. pixel.ttf
-     (Galmuri) has Greek, Japanese and Korean. Arabic, Hebrew and Thai need
-     shaping too, not only a font. GitHub issue 6 asks for translated menus:
-     a different, larger job.
+     Russian's. A line was drawn in one font, so what it lacked was blank;
+     Public has no Cyrillic either. Now src/names.c puts a line together from
+     the menu's own letters and Noto Sans's (res/fonts/names, in the root's
+     /usr/share/chaos/fonts), joined and ordered by HarfBuzz and FriBidi (the
+     ports' set has them), all opened the first time a name needs them.
+     Every living script tried, right to left too; a box for what no font
+     has. Everywhere: shelves, made-up cards, Muse, Lore's pages, RomM,
+     notices, Pixel Burst. Wrapping and cuts at whole characters, Japanese
+     and Chinese between any two by their rules. English screens the same
+     pixel for pixel (89 compared), but a word too long for a made-up card
+     goes on to the next line rather than off its edge. Image 15 MB bigger,
+     and an update over Wi-Fi. Not on a Brick yet: to look at there, a
+     Japanese and a Ukrainian album in Muse, and how a long list of them
+     scrolls. To review with the batch.
+     Not in it: colour emoji (a box); names sorted by each language's own
+     order; old MP3s whose tags are in a national code page (they say
+     Latin-1 and show as "Ìåñòî"): in Proposed if one is reported; menus in
+     other languages (GitHub issue 6), a larger job.
 **Version numbers, to settle with him before a release:** a test build
 counts as its X.Y.Z less one, so Public 2.9.1 would tie 2.9.2-test, and
 Public 2.9.2 would tie a 2.9.3-test (Names and branches, CLAUDE.md).

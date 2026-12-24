@@ -726,7 +726,8 @@ colour. `ChaOS Pixel Burst` (ChaOS) takes the logo's look to the whole of
 ChaOS: the consoles are their names on framed cards, and every menu, list and
 notice is drawn in pixel fonts (Galmuri11, and Tiny5 for headings, which
 between them have every accented, Greek and Cyrillic letter, and Japanese,
-Chinese and Korean) with cut
+Chinese and Korean; other languages' names are in Noto Sans, as in every
+theme) with cut
 corners, a cream bar on what you've picked that sheds a few orange and cyan
 pixels, block switches (orange off, cyan on), a block battery and dashed
 lines. It is drawn like Pixel Cards, so it has no Cubic.

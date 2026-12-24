@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -918,10 +918,20 @@ build-native/epub-check: tools/epub-check.c src/epub.c src/epub.h FORCE
 check-readpage: build-native/readpage-check
 	@./build-native/readpage-check
 
-build-native/readpage-check: tools/readpage-check.c src/readpage.c src/readpage.h src/epub.h FORCE
+build-native/readpage-check: tools/readpage-check.c src/readpage.c src/uniline.c src/uniline.h src/readpage.h src/epub.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/readpage-check.c src/readpage.c
+	      -o $@ tools/readpage-check.c src/readpage.c src/uniline.c
+
+# Names in every language (src/names.c): each sample's letters from a font,
+# joined and ordered as its script asks, cut and wrapped whole
+check-names: build-native/names-check
+	@./build-native/names-check res/fonts
+
+build-native/names-check: tools/names-check.c src/names.c src/names.h src/shapelib.h src/han.h src/ui.c src/ui.h src/uniline.c src/uniline.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc $$(pkg-config --cflags sdl2 SDL2_ttf SDL2_image freetype2 harfbuzz) \
+	      -o $@ tools/names-check.c src/ui.c src/uniline.c $$(pkg-config --libs sdl2 SDL2_ttf SDL2_image) -lm -lpthread -ldl
 
 check-muselib: build-native/muselib-check
 	@./build-native/muselib-check

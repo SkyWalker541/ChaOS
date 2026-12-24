@@ -198,6 +198,18 @@ for f in lib/ld-linux-armhf.so.3 usr/lib/arm-linux-gnueabihf usr/share/alsa32; d
 	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already: check the 32-bit libraries" >&2; exit 1; }
 done
 tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$W/root" --no-same-owner lib usr
+# Names in any language (src/names.c): Noto's fonts, and FreeType, HarfBuzz and
+# FriBidi, which the launcher opens by name when a name needs them
+[ ! -e "$W/root/usr/share/chaos/fonts" ] || { echo "the root has a usr/share/chaos/fonts already" >&2; exit 1; }
+mkdir -p "$W/root/usr/share/chaos/fonts"
+install -m 644 "$ROOT"/res/fonts/names/* "$W/root/usr/share/chaos/fonts/"
+for f in $(grep -o '"Noto[A-Za-z0-9-]*\.tt[fc]"' "$ROOT/src/names.c" | tr -d '"' | sort -u) \
+         $(grep -o '\bN("[A-Za-z0-9]*"' "$ROOT/src/names.c" | sed 's/N("\(.*\)"/NotoSans\1-Regular.ttf/'); do
+	[ -s "$W/root/usr/share/chaos/fonts/$f" ] || { echo "src/names.c asks for $f, which isn't there" >&2; exit 1; }
+done
+for l in libfreetype.so.6 libharfbuzz.so.0 libfribidi.so.0; do
+	[ -e "$W/root/usr/lib/$l" ] || { echo "no $l in the root: names in other languages need it" >&2; exit 1; }
+done
 [ ! -e "$W/root/roms" ] || { echo "the root has a /roms already: check ports" >&2; exit 1; }
 ln -s /mnt/SDCARD/Roms "$W/root/roms"
 # OpenGL ES 1 by the name ports built elsewhere ask for (libGLESv1_CM);
@@ -269,7 +281,7 @@ install -m 644 "$ROOT/res/fonts/pixel.ttf" "$ROOT/res/fonts/pixel-head.ttf" "$C/
 install -m 644 "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$C/Licenses/"
 # ChaOS: the menu face's fallback (Jost, OFL), for letters Josefin Sans lacks
 install -m 644 "$ROOT/res/fonts/menu-more.ttf" "$C/TortOS/"
-install -m 644 "$ROOT/res/fonts/OFL-jost.txt" "$C/Licenses/"
+install -m 644 "$ROOT/res/fonts/OFL-jost.txt" "$ROOT/res/fonts/OFL-noto.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
 for set in classic fancy; do
 	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS; do

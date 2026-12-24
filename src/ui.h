@@ -122,6 +122,15 @@ static inline SDL_Color ui_fade(SDL_Color c, float k)
 }
 int ui_text_width(TTF_Font *f, const char *s);
 
+/* ChaOS: a line of text for a caller with a surface of its own to put it on,
+ * in any language (src/names.c), its top *dy below where the font's own line
+ * would start; and its width. `alone`: without the theme's stand-in for the
+ * font, for text whose lines must all look alike whatever is in each: a book's
+ * (ui_book_alone says when), a made-up card's. */
+SDL_Surface *ui_line(TTF_Font *f, const char *s, SDL_Color col, bool alone, int *dy);
+int ui_line_width(TTF_Font *f, const char *s, bool alone);
+bool ui_book_alone(TTF_Font *f, const char *text);
+
 /* ui_text with every digit the same width, the way tabular figures are: for a
  * number that changes while it is on screen, so a clock ticking from 1:19 to
  * 1:20 does not shift what is beside it. Josefin Sans has proportional digits

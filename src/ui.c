@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "ui.h"
+#include "names.h"
+#include "uniline.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -59,14 +61,14 @@ static TTF_Font *px_fb[UI_F_COUNT];
  * Josefin Sans has no Cyrillic, and a song named Юрий Симонов drew as a blank
  * row (the maintainer, 2026-12-19). A line Josefin can't draw whole is drawn
  * in Jost at the same size, which has the same cap height; its baseline is
- * set on Josefin's (text_entry.dy). One a role, and one for reading. */
+ * set on Josefin's (text_entry.dy). One a role, and one for reading. It has
+ * Russian's Cyrillic and no other language's: a line with letters it lacks
+ * too goes to src/names.c, which has everyone's. */
 static TTF_Font *more[UI_F_COUNT], *more_reading;
 static bool more_tried[UI_F_COUNT], more_reading_tried;
-/* a made-up cover's: Pixel Burst's big letter and author, and the
- * fallback's; kept at file scope so ui_quit closes them (TTF_Quit frees
+/* a made-up cover's: Pixel Burst's big letter and author; kept at file scope so ui_quit closes them (TTF_Quit frees
  * every font: one kept past it was used freed after a port, the review) */
-static TTF_Font *f_mark_px, *f_over_px, *more_mark, *more_over;
-static bool tried_mark, tried_over;
+static TTF_Font *f_mark_px, *f_over_px;
 static const int px_fb_pt[UI_F_COUNT] = {
 	[UI_F_TITLE] = 40, [UI_F_MENU] = 40, [UI_F_LABEL] = 40,
 	[UI_F_META] = 30, [UI_F_CARD] = 48,
@@ -154,6 +156,7 @@ void ui_reading_pt(int pt)
 {
 	if (pt == reading_pt) return;
 	reading_pt = pt;
+	names_forget();
 	if (f_reading) { TTF_CloseFont(f_reading); f_reading = NULL; }
 	if (more_reading) { TTF_CloseFont(more_reading); more_reading = NULL; }
 	more_reading_tried = false;
@@ -174,6 +177,7 @@ static void digits_free(void);
 
 void ui_quit(void)
 {
+	names_quit();
 	glyphs_free();
 	digits_free();
 	for (int i = 0; i < TEXT_CACHE; i++)
@@ -194,9 +198,6 @@ void ui_quit(void)
 	more_reading_tried = false;
 	if (f_mark_px) { TTF_CloseFont(f_mark_px); f_mark_px = NULL; }
 	if (f_over_px) { TTF_CloseFont(f_over_px); f_over_px = NULL; }
-	if (more_mark) { TTF_CloseFont(more_mark); more_mark = NULL; }
-	if (more_over) { TTF_CloseFont(more_over); more_over = NULL; }
-	tried_mark = tried_over = false;
 	TTF_Quit();
 }
 
@@ -247,21 +248,12 @@ bool ui_pixel(void) { return px_on; }
 /* ChaOS: the letters of `s` that `f` doesn't have */
 static int px_missing(TTF_Font *f, const char *s)
 {
-	const unsigned char *p = (const unsigned char *)s;
-	int miss = 0;
+	int miss = 0, n;
 
-	while (*p) {
-		Uint32 cp;
-		int n;
-
-		if (*p < 0x80) { p++; continue; }         /* ASCII: both faces have it */
-		if ((*p & 0xE0) == 0xC0) { cp = *p & 0x1F; n = 1; }
-		else if ((*p & 0xF0) == 0xE0) { cp = *p & 0x0F; n = 2; }
-		else if ((*p & 0xF8) == 0xF0) { cp = *p & 0x07; n = 3; }
-		else { p++; continue; }
-		p++;
-		while (n-- && (*p & 0xC0) == 0x80) cp = (cp << 6) | (*p++ & 0x3F);
-		if (!TTF_GlyphIsProvided32(f, cp)) miss++;
+	while (*s) {
+		if ((unsigned char)*s >= 0x80 && !TTF_GlyphIsProvided32(f, ul_char(s, &n))) miss++;
+		else if ((unsigned char)*s < 0x80) n = 1;      /* ASCII: both faces have it */
+		s += n;
 	}
 	return miss;
 }
@@ -355,16 +347,82 @@ int ui_font_height(ui_font_role role)
 	return f ? TTF_FontHeight(f) : 0;
 }
 
+/* The faces names.c tries for a line asked for in `f`: `f`, and the theme's
+ * own stand-in for its role unless `alone` */
+static names_faces faces_for(TTF_Font *f, bool alone)
+{
+	names_faces fs = { { f }, 1 };
+	TTF_Font *other = f;
+	int i;
+
+	if (alone) return fs;
+	if (!px_on) other = ui_font_fallback(f);
+	else for (i = 0; i < UI_F_COUNT; i++)
+		if (px_fonts[i] == f) {
+			bool head = i == UI_F_TITLE || i == UI_F_LABEL || i == UI_F_CARD;
+
+			if (!px_fb[i]) px_fb[i] = TTF_OpenFont(ui_font_path(!head), px_fb_pt[i]);
+			if (px_fb[i]) other = px_fb[i];
+		}
+	if (other != f) fs.f[fs.n++] = other;
+	return fs;
+}
+
+int ui_line_width(TTF_Font *f, const char *s, bool alone)
+{
+	int w = 0;
+
+	if (!f || !s || !*s) return 0;
+	if (px_missing(f, s)) {
+		names_faces fs = faces_for(f, alone);
+
+		if ((w = names_width(&fs, s)) >= 0) return w;
+		if (!alone) f = ui_font_for(f, s);
+	}
+	TTF_SizeUTF8(f, s, &w, NULL);
+	return w;
+}
+
+SDL_Surface *ui_line(TTF_Font *f, const char *s, SDL_Color col, bool alone, int *dy)
+{
+	TTF_Font *asked = f;
+
+	*dy = 0;
+	if (!f || !s || !*s) return NULL;
+	if (px_missing(f, s)) {
+		names_faces fs = faces_for(f, alone);
+		SDL_Surface *t = names_render(&fs, s, col, dy);
+
+		if (t) return t;
+		if (!alone) f = ui_font_for(f, s);
+		/* the baseline set only for Jost: Pixel Burst's fallback is as it
+		 * was (the review) */
+		if (f != asked && !px_on) *dy = TTF_FontAscent(asked) - TTF_FontAscent(f);
+	}
+	return TTF_RenderUTF8_Blended(f, s, col);
+}
+
+bool ui_book_alone(TTF_Font *f, const char *text)
+{
+	TTF_Font *other = f && px_missing(f, text) ? ui_font_fallback(f) : f;
+	int n;
+
+	if (other == f) return true;
+	for (; *text; text += n) {
+		uint32_t c = ul_char(text, &n);
+
+		if (c >= 0x370 && c < 0x530 && !TTF_GlyphIsProvided32(other, c)) return true;
+	}
+	return false;
+}
+
 static struct text_entry *text_get(SDL_Renderer *r, TTF_Font *f, const char *s,
                                   SDL_Color col)
 {
 	unsigned rgb = ((unsigned)col.r << 16) | ((unsigned)col.g << 8) | col.b;
-	int i, oldest = 0;
-
-	TTF_Font *asked = f;
+	int i, oldest = 0, dy = 0;
 
 	if (!f || !s || !*s) return NULL;
-	f = ui_font_for(f, s);
 	for (i = 0; i < TEXT_CACHE; i++) {
 		if (cache[i].tex && cache[i].font == f && cache[i].rgb == rgb &&
 		    strcmp(cache[i].str, s) == 0) {
@@ -378,7 +436,8 @@ fill:
 	if (cache[oldest].tex) SDL_DestroyTexture(cache[oldest].tex);
 	memset(&cache[oldest], 0, sizeof cache[oldest]);
 	{
-		SDL_Surface *surf = TTF_RenderUTF8_Blended(f, s, col);
+		SDL_Surface *surf = ui_line(f, s, col, false, &dy);
+
 		if (!surf) return NULL;
 		cache[oldest].tex = SDL_CreateTextureFromSurface(r, surf);
 		cache[oldest].w = surf->w;
@@ -387,9 +446,7 @@ fill:
 	}
 	if (!cache[oldest].tex) return NULL;
 	cache[oldest].font = f;
-	/* the baseline set only for Jost: Pixel Burst's fallback is as it was
-	 * (the review) */
-	cache[oldest].dy = f != asked && !px_on ? TTF_FontAscent(asked) - TTF_FontAscent(f) : 0;
+	cache[oldest].dy = dy;
 	cache[oldest].rgb = rgb;
 	snprintf(cache[oldest].str, sizeof cache[oldest].str, "%s", s);
 	cache[oldest].used = ++cache_clock;
@@ -413,9 +470,7 @@ int ui_text(SDL_Renderer *r, TTF_Font *f, const char *s, int x, int y,
 
 int ui_text_width(TTF_Font *f, const char *s)
 {
-	int w = 0;
-	if (f && s) TTF_SizeUTF8(ui_font_for(f, s), s, &w, NULL);
-	return w;
+	return ui_line_width(f, s, false);
 }
 
 /* ---- tabular digits ---------------------------------------------------------
@@ -678,6 +733,8 @@ void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
 	if (had) SDL_RenderGetClipRect(r, &was);
 	clip.x = x; clip.y = y;
 	clip.w = w; clip.h = TTF_FontHeight(f);
+	/* a line read from the right rests at its beginning, which is there */
+	if (names_rtl(s)) off = over - off;
 	if (!clip_within(r, &clip, had, &was)) { SDL_RenderSetClipRect(r, had ? &was : NULL); return; }
 
 	/* Faded at both edges, and faded in the TEXT rather than by laying a
@@ -700,6 +757,9 @@ void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
 		SDL_Rect dst;
 
 		if (!e) { SDL_RenderSetClipRect(r, had ? &was : NULL); return; }
+		/* letters taller than the face's (Thai's marks): room for them */
+		if (e->dy < 0) clip.y += e->dy;
+		if (y + e->dy + e->h > clip.y + clip.h) clip.h = y + e->dy + e->h - clip.y;
 		dst.x = x - off; dst.y = y + e->dy; dst.w = e->w; dst.h = e->h;
 
 		/* A FADE MEANS "MORE TEXT THIS WAY", so each side only fades when
@@ -743,21 +803,57 @@ void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
 void ui_fit_text(TTF_Font *f, const char *src, char *dst, size_t dstn,
                  int maxw)
 {
-	size_t n;
+	size_t n, len;
 
 	snprintf(dst, dstn, "%s", src ? src : "");
+	/* a name cut by the buffer keeps its last character whole */
+	for (n = len = strlen(dst); n > 0 && ((unsigned char)dst[n - 1] & 0xC0) == 0x80; n--) ;
+	if (n > 0 && (unsigned char)dst[n - 1] >= 0xC0) {
+		int k;
+
+		ul_char(dst + n - 1, &k);
+		if (n - 1 + (size_t)k != len) dst[len = n - 1] = '\0';
+	}
 	if (!f || ui_text_width(f, dst) <= maxw) return;
 	fit_spy(f, dst, maxw);
 
-	n = strlen(dst);
+	n = len;
+	/* Letters names.c lays out cost more to measure: halfway each time finds
+	 * near where it fits, and the steps below take it from there */
+	if (px_missing(f, dst)) {
+		char try[512];
+		size_t lo = 0, hi = len;
+
+		while (hi - lo > 8 && len < sizeof try - 4) {
+			size_t mid = (lo + hi) / 2;
+
+			while (mid > lo && ((unsigned char)dst[mid] & 0xC0) == 0x80) mid--;
+			if (mid <= lo) break;
+			memcpy(try, dst, mid);
+			memcpy(try + mid, "...", 4);
+			if (ui_text_width(f, try) <= maxw) lo = mid; else hi = mid;
+		}
+		n = hi;
+	}
 	while (n > 0) {
+		int k;
+
 		n--;
 		while (n > 0 && ((unsigned char)dst[n] & 0xC0) == 0x80) n--;
+		if (ul_mark(ul_char(dst + n, &k)) && n > 0) continue;   /* never a letter without its marks */
 		if (n + 3 >= dstn) continue;
-		memcpy(dst + n, "...", 4);
-		if (ui_text_width(f, dst) <= maxw) return;
-		dst[n] = '\0';
+		{
+			char keep[4];
+
+			/* The rest is kept until the dots are known to fit: a mark's
+			 * bytes are looked at above */
+			memcpy(keep, dst + n, 4);
+			memcpy(dst + n, "...", 4);
+			if (ui_text_width(f, dst) <= maxw) return;
+			memcpy(dst + n, keep, 4);
+		}
 	}
+	dst[0] = '\0';
 }
 
 void ui_glow(SDL_Renderer *r, const SDL_Rect *rect, unsigned rgb, int alpha,
@@ -1158,11 +1254,14 @@ static void round_corners(SDL_Surface *s, int radius)
 static void blit_line(SDL_Surface *dst, TTF_Font *f, const char *line, int *y,
                       int x)
 {
-	SDL_Surface *t = TTF_RenderUTF8_Blended(f, line, UI_TEXT);
+	int dy, h = 0;
+	SDL_Surface *t = ui_line(f, line, UI_TEXT, true, &dy);
 	if (!t) return;
+	/* as far apart as the face's own lines, whatever the letters' height */
+	if (px_missing(f, line)) TTF_SizeUTF8(f, "H", NULL, &h);
 	SDL_BlitSurface(t, NULL, dst,
-	                &(SDL_Rect){ x < 0 ? (dst->w - t->w) / 2 : x, *y, 0, 0 });
-	*y += t->h + 4;
+	                &(SDL_Rect){ x < 0 ? (dst->w - t->w) / 2 : x, *y + dy, 0, 0 });
+	*y += (h ? h : t->h) + 4;
 	SDL_FreeSurface(t);
 }
 
@@ -1174,47 +1273,43 @@ static void blit_line(SDL_Surface *dst, TTF_Font *f, const char *line, int *y,
 static int draw_wrapped(SDL_Surface *dst, TTF_Font *f, const char *title,
                         int box_w, int top_y, int x)
 {
-	char line[256];
-	char word[96];
-	const char *p = title;
-	size_t len = 0;
-	int y = top_y;
-	int lines = 0;
+	char line[256], one[512];
+	const char *p = one;
+	int y = top_y, lines = 0;
+	size_t k = 0;
 
-	line[0] = '\0';
-	while (*p && lines < 4) {
-		size_t n = 0, keep;
-		int w = 0;
+	/* one space between words, however many the name has */
+	for (; *title && k < sizeof one - 1; title++)
+		if (*title != ' ' || (k && one[k - 1] != ' ')) one[k++] = *title;
+	one[k] = '\0';
+
+	/* As many words as fit, a word too long for the card broken where it
+	 * fits, and a Japanese or Chinese title, which has no spaces, between
+	 * its characters */
+	while (lines < 4) {
+		size_t len, i, good = 0, fit = 0;
 
 		while (*p == ' ') p++;
-		while (*p && *p != ' ' && n + 1 < sizeof word) word[n++] = *p++;
-		while (*p && *p != ' ') p++;          /* drop the tail of a huge word */
-		word[n] = '\0';
-		if (!n) break;
+		if (!(len = strlen(p))) break;
+		for (i = 0; i < len; ) {
+			size_t to = ul_next(p, i, len);
 
-		keep = len;
-		if (len + (len ? 1 : 0) + n + 1 > sizeof line) {
-			/* the line cannot hold another word at all */
-			if (len) { blit_line(dst, f, line, &y, x); lines++; }
-			snprintf(line, sizeof line, "%s", word);
-			len = n;
-			continue;
+			if (to >= sizeof line) break;
+			memcpy(line, p, to);
+			line[to] = '\0';
+			/* a space may hang over the edge */
+			if (p[to - 1] != ' ' && ui_line_width(f, line, true) > box_w) break;
+			fit = i = to;
+			if (!p[i] || p[i] == ' ' || ul_break(p, i)) good = i;
 		}
-		if (len) line[len++] = ' ';
-		memcpy(line + len, word, n);
-		len += n;
-		line[len] = '\0';
-
-		TTF_SizeUTF8(f, line, &w, NULL);
-		if (w > box_w && keep) {
-			line[keep] = '\0';                /* undo the append */
-			blit_line(dst, f, line, &y, x);
-			lines++;
-			snprintf(line, sizeof line, "%s", word);
-			len = n;
-		}
+		if (!good) good = fit ? fit : ul_next(p, 0, len < sizeof line - 1 ? len : sizeof line - 1);
+		memcpy(line, p, good);
+		line[good] = '\0';
+		while (good > 1 && line[good - 1] == ' ') line[--good] = '\0';
+		blit_line(dst, f, line, &y, x);
+		lines++;
+		p += good;
 	}
-	if (line[0] && lines < 4) blit_line(dst, f, line, &y, x);
 	return y;
 }
 
@@ -1343,22 +1438,6 @@ static SDL_Texture *make_card(SDL_Renderer *r, const char *over, const char *tit
 			f_over = TTF_OpenFont(font_path_kept, (int)(FONT_BASE * font_mul[UI_F_CARD] * 0.62f + 0.5f));
 		of = f_over;
 	}
-	/* ChaOS: a title Josefin can't draw whole (Cyrillic) in its fallback,
-	 * the big letter and a book's author too */
-	if (!px_on) {
-		tf = ui_font_for(tf, title);
-		if (mk && title && px_missing(mk, title)) {
-			if (!more_mark && !tried_mark) { tried_mark = true; more_mark = more_open(560); }
-			if (more_mark) mk = more_mark;
-		}
-		if (of && over && px_missing(of, over)) {
-			if (!more_over && !tried_over) {
-				tried_over = true;
-				more_over = more_open((int)(FONT_BASE * font_mul[UI_F_CARD] * 0.62f + 0.5f));
-			}
-			if (more_over) of = more_over;
-		}
-	}
 	if (!(s = card_surface(tf, mk, of, over, title, rgb, cw, ch, round)))
 		return NULL;
 	t = SDL_CreateTextureFromSurface(r, s);
@@ -1424,6 +1503,7 @@ ui_card_fonts *ui_card_fonts_open(void)
 void ui_card_fonts_close(ui_card_fonts *f)
 {
 	if (!f) return;
+	names_forget();
 	if (f->title) TTF_CloseFont(f->title);
 	if (f->mark) TTF_CloseFont(f->mark);
 	free(f);

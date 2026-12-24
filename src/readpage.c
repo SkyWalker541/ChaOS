@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "readpage.h"
+#include "uniline.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,12 +40,31 @@ bool rp_layout(const epub_text *t, const rp_box *box, rp_measure measure, void *
 			for (;;) {
 				int w = k;
 
-				while (w < pa->to && t->text[w] != ' ' && t->text[w] != '\n') w++;
+				/* to the word's end, or between two characters of a
+				 * language written without spaces */
+				while (w < pa->to && t->text[w] != ' ' && t->text[w] != '\n') {
+					w = (int)ul_next(t->text, (size_t)w, (size_t)pa->to);
+					if (w < pa->to && ul_break(t->text, (size_t)w)) break;
+				}
 				if (end > at && measure(ctx, t->text + at, w - at, pa->heading) > box->width)
 					break;
+				/* One long word alone on the line runs past its edge, but not
+				 * Thai's, Lao's, Burmese's or Khmer's, whose spaces are
+				 * between phrases: as many letters as fit */
+				if (end == at && (unsigned char)t->text[at] >= 0xE0 &&
+				    measure(ctx, t->text + at, w - at, pa->heading) > box->width) {
+					int c = at, to;
+
+					while ((to = (int)ul_next(t->text, (size_t)c, (size_t)w)) < w &&
+					       (c == at || measure(ctx, t->text + at, to - at, pa->heading) <= box->width))
+						c = to;
+					end = next = c > at ? c : w;
+					break;
+				}
 				end = w;
 				next = w;
 				if (w >= pa->to) break;
+				if (t->text[w] != ' ' && t->text[w] != '\n') { k = w; continue; }
 				next = w + 1;
 				if (t->text[w] == '\n') break;
 				k = w + 1;

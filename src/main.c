@@ -97,6 +97,8 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "theme.h"
 #include "chaos_mark.h"
 #include "ui.h"
+#include "uniline.h"
+#include "names.h"
 #include "wifi_menu.h"
 #include "update.h"
 #include "../tools/tortos-update/sha256.h"
@@ -14446,17 +14448,21 @@ static int wrap_text(TTF_Font *f, const char *src, int w,
 			out[n++][0] = '\0';
 			if (n >= max) break;
 		}
-		for (i = 1; src[i - 1] && src[i - 1] != '\n' && src[i - 1] != '\r' &&
-		            src[i - 1] != '\t'; i++) {
-			if (i >= (int)sizeof buf) break;
-			memcpy(buf, src, (size_t)i);
-			buf[i] = '\0';
+		/* a whole character at a time: half of one measured as nothing, and a
+		 * long word was cut inside one */
+		for (i = 0; src[i] && src[i] != '\n' && src[i] != '\r' && src[i] != '\t'; ) {
+			int to = (int)ul_next(src, (size_t)i, strlen(src));
+
+			if (to >= (int)sizeof buf) break;
+			memcpy(buf, src, (size_t)to);
+			buf[to] = '\0';
 			if (ui_text_width(f, buf) > w) break;
+			i = to;
 			if (src[i] == ' ' || src[i] == '\n' || src[i] == '\r' ||
-			    src[i] == '\t' || src[i] == '\0') take = i;
+			    src[i] == '\t' || src[i] == '\0' || ul_break(src, (size_t)i)) take = i;
 		}
 		if (!take) {                    /* one word longer than the panel */
-			take = i > 1 ? i - 1 : 1;
+			take = i > 0 ? i : (int)ul_next(src, 0, strlen(src));
 			if (take >= (int)sizeof buf) take = sizeof buf - 1;
 		}
 		memcpy(out[n], src, (size_t)take);
@@ -15394,29 +15400,26 @@ static struct {
 	bool      *starts;            /* the pieces that open a sentence */
 	char       heading[128];
 	/* the page on screen, a line a texture, in white to be tinted */
-	struct { SDL_Texture *tex; int w, h, line; } row[RD_PAGE_LINES];
+	struct { SDL_Texture *tex; int w, h, line, dy; bool rtl; } row[RD_PAGE_LINES];
 	int        nrows, row_page;
 	bool       manual;            /* ChaOS: a page turned by hand */
-	/* ChaOS: the faces this chapter is laid out and drawn in: Jost for one
-	 * Josefin can't draw (Cyrillic), chosen once a chapter (`more`) so every
-	 * word is measured in the face it is drawn in and the read-along mark
-	 * lines up; asked for afresh at each use, never kept past a TTF_Quit */
-	bool       more;
+	/* ChaOS: no Jost in this chapter, for one with Cyrillic Jost lacks (any
+	 * but Russian's), settled once a chapter: every word is measured in the
+	 * face it is drawn in, so the read-along mark lines up, and no line
+	 * differs from the next */
+	bool       alone;
 } g_rd;
 
 static int rd_measure(void *ctx, const char *s, int n, bool heading)
 {
 	TTF_Font *f = heading ? ui_font(UI_F_LABEL) : ui_font_reading();
 	char buf[1024];
-	int w = 0;
 
 	(void)ctx;
 	if (n >= (int)sizeof buf) n = sizeof buf - 1;
 	memcpy(buf, s, (size_t)n);
 	buf[n] = '\0';
-	if (f && g_rd.more) f = ui_font_fallback(f);
-	if (f) TTF_SizeUTF8(f, buf, &w, NULL);
-	return w;
+	return ui_line_width(f, buf, g_rd.alone);
 }
 
 static void rd_rows_free(void)
@@ -15530,8 +15533,7 @@ static bool rd_chapter(int c)
 		g_rd.npairs = 0;
 		return false;
 	}
-	g_rd.more = g_rd.text.text && body && ui_font_for(body, g_rd.text.text) != body;
-	if (g_rd.more) { body = ui_font_fallback(body); head = ui_font_fallback(head); }
+	g_rd.alone = g_rd.text.text && ui_book_alone(body, g_rd.text.text);
 	box.width = RD_W;
 	box.height = RD_BOT - RD_TOP;
 	box.line_h = TTF_FontLineSkip(body) * 5 / 4;
@@ -15676,14 +15678,15 @@ static void rd_rows(SDL_Renderer *r, int page)
 		{
 			TTF_Font *rf = l->heading ? ui_font(UI_F_LABEL) : ui_font_reading();
 
-			s = TTF_RenderUTF8_Blended(g_rd.more ? ui_font_fallback(rf) : rf, buf,
-			                           (SDL_Color){ 255, 255, 255, 255 });
+			s = ui_line(rf, buf, (SDL_Color){ 255, 255, 255, 255 }, g_rd.alone,
+			            &g_rd.row[g_rd.nrows].dy);
 		}
 		if (!s) continue;
 		g_rd.row[g_rd.nrows].tex = SDL_CreateTextureFromSurface(r, s);
 		g_rd.row[g_rd.nrows].w = s->w;
 		g_rd.row[g_rd.nrows].h = s->h;
 		g_rd.row[g_rd.nrows].line = i;
+		g_rd.row[g_rd.nrows].rtl = names_rtl(buf);
 		SDL_FreeSurface(s);
 		if (g_rd.row[g_rd.nrows].tex) g_rd.nrows++;
 	}
@@ -15768,7 +15771,9 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 		for (i = 0; i < g_rd.nrows; i++) {
 			const rp_line *l = &g_rd.pages.lines[g_rd.row[i].line];
 			SDL_Texture *t = g_rd.row[i].tex;
-			int w = g_rd.row[i].w, h = g_rd.row[i].h, y = RD_TOP + l->y, x0 = 0, x1 = 0;
+			int w = g_rd.row[i].w, h = g_rd.row[i].h, y = RD_TOP + l->y + g_rd.row[i].dy, x0 = 0, x1 = 0;
+			/* a line read from the right starts at the right edge */
+			int lx = g_rd.row[i].rtl ? RD_X + RD_W - w : RD_X;
 			/* a heading wears Lore's parchment, lighter while it is read */
 			SDL_Color dim = l->heading ? c_head : c_dim;
 			SDL_Color lit = l->heading ? c_head_lit : c_text;
@@ -15781,10 +15786,11 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 				x1 = to < l->to ? rd_measure(NULL, g_rd.text.text + l->from, to - l->from, l->heading) : w;
 				if (x0 > w) x0 = w;
 				if (x1 > w) x1 = w;
+				if (g_rd.row[i].rtl) { int was = x0; x0 = w - x1; x1 = w - was; }
 			}
-			rd_strip(r, t, RD_X, y, 0, x0, h, dim);
-			rd_strip(r, t, RD_X, y, x0, x1, h, lit);
-			rd_strip(r, t, RD_X, y, x1, w, h, dim);
+			rd_strip(r, t, lx, y, 0, x0, h, dim);
+			rd_strip(r, t, lx, y, x0, x1, h, lit);
+			rd_strip(r, t, lx, y, x1, w, h, dim);
 		}
 	}
 
@@ -17000,7 +17006,7 @@ static int track_at(const char *path)
 	int lo = 0, hi;
 
 	tm_build();
-	if (!g_tm.built) return -1;
+	if (!g_tm.built || !path) return -1;   /* no path: a screenshot's, with nothing queued */
 	hi = g_muse.ntracks - 1;
 	while (lo <= hi) {
 		int mid = (lo + hi) / 2, c = strcmp(path, g_muse.tracks[g_tm.by_path[mid]].path);

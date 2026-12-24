@@ -32,6 +32,7 @@ jobs:
             gcc-aarch64-linux-gnu qemu-user busybox libasound2-dev \
             libavformat-dev libavcodec-dev libavfilter-dev libswresample-dev libavutil-dev \
             wpasupplicant squashfs-tools lz4 \
+            libfreetype-dev libharfbuzz-dev libharfbuzz0b libfribidi0 \
             libegl-dev libgles-dev libegl1 libgles2 libgl1-mesa-dri
           # wpasupplicant: check-wificonf saves and restarts a real one (2.10
           # here, the Brick's 2.11 reads its file by the same rule).

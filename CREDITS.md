@@ -156,9 +156,15 @@ Programs ports ask the Brick for, which it hasn't got. Each one's licence text g
 - **Josefin Sans** by **Santiago Orozco**: the UI and wordmark font. SIL Open
   Font License 1.1; full text in `res/fonts/OFL.txt`.
 - **Jost** by **Owen Earl** (indestructible type): ChaOS's fallback for the
-  letters Josefin Sans doesn't have, such as Cyrillic,
+  letters Josefin Sans doesn't have, Russian's Cyrillic,
   `res/fonts/menu-more.ttf`. SIL Open Font License 1.1; full text in
   `res/fonts/OFL-jost.txt`.
+- **Noto Sans** (Google, and for Japanese, Chinese and Korean, Adobe), 39
+  files, and **Noto Serif Tibetan** (`res/fonts/names`), unchanged, as
+  Debian packages them: names in every other language. SIL Open Font License
+  1.1; full text in `res/fonts/OFL-noto.txt`. They are put together by
+  **FreeType**, **HarfBuzz** (MIT) and **FriBidi** (LGPL-2.1-or-later), which
+  are among the port libraries below.
 - **Galmuri11** (Lee Minseo) and **Tiny5** (the
   Tiny5 Project Authors, Stefan Schmidt): the ChaOS Pixel Burst theme's
   fonts, `res/fonts/pixel.ttf` and `pixel-head.ttf`. SIL Open Font License 1.1;

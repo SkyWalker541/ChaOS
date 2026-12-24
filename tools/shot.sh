@@ -15,6 +15,6 @@ case "$OUT" in /*) ;; *) OUT=$PWD/$OUT ;; esac
 mkdir -p "$(dirname "$OUT")"
 cd "$ROOT"
 TORTOS_ROOT=$S/root TORTOS_ROMS=$S/roms TORTOS_CARD=$S/card TORTOS_USERDATA=$S/ud \
-TORTOS_SHARED=$S/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
+TORTOS_SHARED=$S/root TORTOS_FONT=res/fonts/menu.ttf TORTOS_NAMES=res/fonts/names SDL_VIDEODRIVER=offscreen \
 	timeout 60 ./build-native/tortos --shot "$OUT" "$@"
 test -s "$OUT"
