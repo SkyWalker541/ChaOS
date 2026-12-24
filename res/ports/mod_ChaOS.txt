@@ -21,7 +21,24 @@ export DISPLAY_HEIGHT=768
 export ASPECT_X=4
 export ASPECT_Y=3
 export DISPLAY_ORIENTATION=0
-export ANALOG_STICKS=0
+
+# Two sticks on a Brick Pro (CHAOS_STICKS, from run.sh's ChaOS), none on a
+# Brick: said outright, as spruce does. This said 0 on both until 2.9.2-test:
+# a port on a Pro that asks how many there are (about 50 do) set itself up for
+# none, and PortMaster's probe trusts no pad it takes for virtual, so its app
+# left out the ports that want sticks.
+if [ -n "$CHAOS_STICKS" ]; then ANALOG_STICKS=2; else ANALOG_STICKS=0; fi
+export ANALOG_STICKS
+if [ -n "$DEVICE_CAPABILITIES" ]; then
+  _caps=" "
+  for _c in $DEVICE_CAPABILITIES; do
+    case "$_c" in analog_[0-9]) ;; *) _caps="$_caps$_c " ;; esac
+  done
+  _caps="${_caps}analog_0"
+  [ "$ANALOG_STICKS" = 2 ] && _caps="$_caps analog_1 analog_2"
+  export DEVICE_CAPABILITIES="${_caps# }"
+  unset _caps _c
+fi
 
 # Godot 2, and 3 and later
 GODOT2_OPTS="-r ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT} -f"
@@ -32,9 +49,7 @@ GODOT_OPTS="--resolution ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT} -f"
 # bottom face button (B on the Brick) is SDL's a, the right one (A) its b.
 # CHAOS_PAD is set by run.sh, the same lines SDL_GAMECONTROLLERCONFIG has.
 get_controls() {
-  # Two sticks on a Brick Pro (CHAOS_STICKS, from run.sh's ChaOS), none on a
-  # Brick
-  if [ -n "$CHAOS_STICKS" ]; then ANALOGSTICKS="2"; else ANALOGSTICKS="0"; fi
+  ANALOGSTICKS="$ANALOG_STICKS"
   LOWRES="N"
   DEVICE="19000000427269636b2047616d657000"
   param_device="brick"

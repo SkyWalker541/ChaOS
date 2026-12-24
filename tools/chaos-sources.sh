@@ -25,6 +25,21 @@ git -C "$ROOT" archive --format=tar.gz --prefix=ChaOS/ HEAD > "$S/ChaOS-source.t
 cp "$ROOT/dist/brick/ChaOS-diatom-source.tar.gz" "$S/"
 cp "$ROOT/dist/brick/bash-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/portlibs-source.tar.xz" "$S/"
+# the rest of the port libraries' (dist/brick/portset/SOURCES.txt), as each
+# project and Ubuntu publish them, checked: about 390 MB, so fetched here, once
+# per release, and not kept in the repository. PORTSET_SRC: where they are
+# already, or are to be kept.
+P=${PORTSET_SRC:-$W/portset-src}
+mkdir -p "$P" "$S/portset"
+grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | while read -r sum size url; do
+	f=$P/${url##*/}
+	if ! echo "$sum  $f" | sha256sum -c - > /dev/null 2>&1; then
+		curl -fsSL --retry 4 --retry-delay 3 -o "$f" "$url"
+		echo "$sum  $f" | sha256sum -c - > /dev/null || { echo "$url isn't the source it should be" >&2; exit 1; }
+	fi
+	ln -s "$(cd "$P" && pwd)/${url##*/}" "$S/portset/${url##*/}"
+done || exit 1
+cp "$ROOT/dist/brick/portset/PACKAGES.txt" "$ROOT/dist/brick/portset/SOURCES.txt" "$S/portset/"
 cp "$ROOT/dist/brick/unsquashfs-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" "$S/"
 cat > "$S/README.txt" <<EOF
@@ -60,6 +75,14 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
       Opus, opusfile and Speex (BSD-3-Clause), bzip2, Zstandard (BSD),
       libmodplug (public domain), FluidSynth (LGPL-2.1), SDL2_mixer, SDL2_net,
       SDL2_gfx and SDL2 with its patches (zlib).
+
+  portset/
+      The rest of the libraries ChaOS adds to the root's /usr/lib for ports,
+      and stat and rsync: Ubuntu's own packages, unchanged, but for FFmpeg
+      4.4.2 (LGPL-2.1-or-later) and ICU 63's data (Unicode's license), which
+      tools/build-portset.sh builds. PACKAGES.txt says which packages, and
+      SOURCES.txt where each source here came from. Every license is in the
+      image's Licenses/ports.
 
   unsquashfs-source.tar.xz
       squashfs-tools 4.6.1's unsquashfs (GPL-2.0-or-later), with zlib, XZ

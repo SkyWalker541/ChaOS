@@ -84,6 +84,28 @@ int cleanup_run(const char *root, const char *userdata, const char *roms, const 
 	snprintf(p, sizeof p, "%s/ports/lib/libudev.so.1", userdata);
 	n += gone(p, "a test copy; ChaOS ships its own for Weston ports");
 
+	/* The port library pack (to 2.9.2-test): what it fetched, its list and
+	 * its marks. The system has them all now (/usr/lib,
+	 * dist/brick/portset). By name: a library a player put there stays. */
+	{
+		static const char *pack[] = {
+			"libFLAC.so.8", "libcairo.so.2", "libevdev.so.2", "libfontconfig.so.1", "libgmp.so.10",
+			"libgomp.so.1", "libpixman-1.so.0", "libpulse-simple.so.0", "libtheoradec.so.1"
+		};
+		size_t i;
+
+		for (i = 0; i < sizeof pack / sizeof *pack; i++) {
+			snprintf(p, sizeof p, "%s/ports/lib/%s", userdata, pack[i]);
+			n += gone(p, "from the old library pack; ChaOS has its own");
+		}
+		snprintf(p, sizeof p, "%s/ports/lib", userdata);
+		rmdir(p);                   /* only if that left it empty */
+		snprintf(p, sizeof p, "%s/ports/libpack.json", userdata);
+		n += gone(p, "the old library pack's list");
+		snprintf(p, sizeof p, "%s/ports/checked", userdata);
+		n += gone(p, "the old library pack's marks");
+	}
+
 	snprintf(p, sizeof p, "%s/Ports", roms);
 	if ((d = opendir(p))) {
 		while ((e = readdir(d))) {

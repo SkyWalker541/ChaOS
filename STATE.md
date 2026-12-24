@@ -28,6 +28,7 @@ test"): each fix waits on its work branch; dist/brick (Diatom, the launcher),
 CHAOS_VERSION and the image are done once, when all six are.
 The order (agreed 2026-12-23): PT, cover art, the update notice, RomM (first
 if anyone lost a save), PortMaster, languages; new shaders after all six.
+PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
   1. **PT shader: fixed, on chaos-diatom `wip/pt-speed-0.9.33`** (Diatom
      0.9.33, 4822130; separately reviewed, no fault in the shader, its check
      mended; not in dist/brick yet, not on a Brick). His report: PT was
@@ -62,10 +63,33 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
   4. **RomM:** src/romm.c, src/rommbak.c, the same in both releases; its
      four checks pass; nothing reproduced, his findings asked for. Earlier
      open points are under "RomM" further down.
-  5. **PortMaster:** src/ports.c, res/ports; his findings and logs asked for.
-     Only 2.9.2-test has res/ports/bin/tee, which holds an unfinished line
-     back until its newline (tee's own passes it on at once); not tied to a
-     report.
+  5. **PortMaster: done here, both releases had it** (2026-12-23; not on a
+     Brick; the separate review with the launcher's batch). His word: a full
+     fix, the library pack may go, spruce's set may be used with credit.
+     - *Libraries.* PortMaster brings ports and runtimes and one library; the
+       rest it expects of the system. ChaOS guessed each port's and fetched it
+       from a pack of nine: gone, code, workflow and files, and cleaned off
+       cards (src/cleanup.c). Now 149 libraries, a font, stat and rsync are in
+       the root (dist/brick/portset, tools/build-portset.sh, about Ubuntu
+       20.04's own; none of spruce's files, whose license is non-commercial).
+       Loaded for real under qemu: 193 of the catalog's ports lacked one
+       before, 33 after, most of those optional parts or their runtime's.
+       check-portset, and again in chaos-image.sh against the real root.
+     - *Mina the Hollower* (black): ChaOS's SDL answers SDL_GetWindowWMInfo
+       (res/ports/sdl2/0010).
+     - *Brick Pro sticks:* mod_ChaOS.txt told ports there were none, and
+       PortMaster's probe doesn't believe the pad: 45 ports weren't offered
+       (Hyper Light Drifter, Nuclear Throne...). check-portenv.
+     - *Console:* /dev/tty0 and tty1 go nowhere for ports not on Weston.
+     - **The release's update is the full one**, its root about 100 MB to
+       download, from 60. The "portlibs" release on GitHub stays until no one
+       is on 2.9.2-test or before: those fetch from it.
+     - Known not to work, said plainly: Wizznic and Yatka's MIDI
+       (libreadline.so.7), Wargus (Boost 1.67), YKnytt (Mono's own), and
+       every 32-bit port (Proposed, below).
+     - To play on a Brick, with sound: Gone Fishing, Celeste Classic,
+       Doukutsu-rs, a Godot port, one with a headset (CLAUDE.md), and Ship of
+       Harkinian, Half-Life (its menu), Mina; on a Pro, a twin-stick port.
   6. **Languages in names** (music, books, games), seen in screenshots of
      game names: Japanese, Chinese, Korean, Arabic, Hebrew and Thai blank in
      both; Cyrillic blank in Public and drawn in 2.9.2-test (Jost), but for
@@ -1343,13 +1367,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   PICO-8 switching live when headphones connect or drop mid-run (today
   they keep what they started with); fades for games and ports starting
   and stopping on a headset, if the distortion is still heard there.
-- **PortMaster (2026-12-02):** the maintainer keeps ChaOS's setup as it
-  is. spruceOS's bundle was compared: its extra libraries (libgme, libxmp,
-  libwavpack, libwebp, libtiff, libavif, libdav1d) serve its own SDL2
-  builds and PortMaster's app, and none is in the library pack made from
-  ChaOS's survey of what ports lack (tools/ports-survey.py, 2026-11-13;
-  not re-run); its LÖVE 11.5 is
-  PortMaster's own runtime, which ports fetch on ChaOS too.
+- **PortMaster (2026-12-02's decision to keep ChaOS's setup as it was) is
+  replaced** (2026-12-23): "On track", 5.
 - **Public:** 2.7.7 (`main`); 2.8.5 drafted (above). Public 2.8.0 never
   shipped: wip/pub-2.8.0 is superseded by 2.8.5.
 - **Diatom:** 0.9.26 in 2.8.5-test, on `chaos-diatom` **wip/state-hotkeys**
@@ -1419,6 +1438,14 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`).
 
 ## Proposed, not yet approved
+
+- **32-bit ports (2026-12-23, he asked whether spruce runs ports the Brick
+  isn't listed for: it doesn't).** 206 of the catalog are 32-bit only (Super
+  Meat Boy, Braid, Risk of Rain, VA-11 Hall-A, Shovel Knight). The Brick's
+  kernel can run 32-bit programs; there is no 32-bit PowerVR driver, on any
+  system. One project sends a 32-bit game's drawing to a 64-bit helper
+  (github.com/islove659-max/trimui-brickpro-tos, "glremote"): not tried, its
+  license not looked at. Large, and after the bugs.
 
 - **RetroAchievements: pings during play, and registering ChaOS** (found
   2026-12-16). rcheevos pings every 2 minutes while a game runs (game id,

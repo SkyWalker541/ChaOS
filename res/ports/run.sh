@@ -68,17 +68,38 @@ export SDL_GAMECONTROLLERCONFIG="$CHAOS_PAD"
 # port's buttons arrive, as keys on gptokeyb's virtual keyboard
 # (res/ports/sdl2, tools/build-portlibs.sh). Ahead of the system's; a port
 # that brings an SDL of its own puts that ahead of both.
-# and after it, the libraries fetched from ChaOS's pack for ports that need
-# what the Brick hasn't got (src/libpack.h), kept in .userdata
-export LD_LIBRARY_PATH="/usr/lib/chaos-ports:$CHAOS_USERDATA/ports/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-# and last, for a port that runs on Weston only, libudev-zero (lib/,
+# What else ports expect a system to have is in /usr/lib (dist/brick/portset),
+# found by any program whatever its script does to this path.
+export LD_LIBRARY_PATH="/usr/lib/chaos-ports${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# and a library the player put in .userdata's ports/lib, if there is one
+if [ -n "$(ls -A "$CHAOS_USERDATA/ports/lib" 2> /dev/null)" ]; then
+	export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$CHAOS_USERDATA/ports/lib"
+	echo "ChaOS: with the libraries in ports/lib too: $(ls "$CHAOS_USERDATA/ports/lib" | tr '\n' ' ')"
+fi
+# and last, for a port that runs on Weston, libudev-zero (lib/,
 # tools/build-libudev.sh), which Weston's libinput needs. Not for every port:
 # an SDL that finds a libudev uses it to find the pad and the keyboard
 # gptokeyb makes, and libudev-zero's guesses aren't the Brick's own scan, so
 # with it on every port's path ports lost their buttons (Undertale's title
 # screen, PortMaster's app) in 2.7.9-test3 (2026-11-26)
-if [ -f "$PORT" ] && grep -q weston "$PORT" 2> /dev/null; then
+# And for two that are linked with libudev, so can't start without one:
+# OpenLara (Tomb Raider) and Moonlight
+if [ -f "$PORT" ] && grep -Eq 'weston|/ports/(tombraider1|moonlightnew)' "$PORT" 2> /dev/null; then
 	export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$HERE/lib"
+fi
+# The text console most ports write "Loading..." to and clear (/dev/tty0, and
+# /dev/tty1): the Brick has none, so each line was an error in the port's log,
+# or, written with >, made a plain file in memory that a game copying its
+# output there filled for as long as it ran. Nowhere, then. Not for a Weston
+# port: libseat takes a tty0 there for a virtual terminal it can switch.
+if ! { [ -f "$PORT" ] && grep -q weston "$PORT" 2> /dev/null; }; then
+	for t in /dev/tty0 /dev/tty1; do
+		[ -c "$t" ] || ln -sfn null "$t" 2> /dev/null
+	done
+else
+	for t in /dev/tty0 /dev/tty1; do
+		[ -L "$t" ] || [ -f "$t" ] && rm -f "$t"
+	done
 fi
 # Weston's seat daemon (PortMaster's weston_pkg) ties its seat to a virtual
 # terminal unless told not to; the Brick has none (no /dev/tty0), so it never

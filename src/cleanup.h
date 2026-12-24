@@ -17,6 +17,11 @@
  *   .userdata/<dev>/ports/lib/libudev.so.1  a test copy: ChaOS ships its own
  *                                         for Weston ports, and one here was
  *                                         on every port's path
+ *   .userdata/<dev>/ports/lib/X           the nine libraries of the port library
+ *   .userdata/<dev>/ports/libpack.json    pack (to 2.9.2-test), its list and its
+ *   .userdata/<dev>/ports/checked/        marks: the system has them all now. A
+ *                                         library a player put in ports/lib
+ *                                         stays, and the folder with it
  *   Roms/Ports/.chaos-*.zip               the old screens' downloads, cut short
  *   Roms/Ports/PortMaster/libs/.chaos/X   an unpacked runtime whose image
  *                                         (libs/X.squashfs) is gone, and any

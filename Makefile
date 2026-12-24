@@ -9,7 +9,7 @@
         check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
         check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-ss check-update check-asan \
-        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
+        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
 
 all: check
 
@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-libpack check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -547,14 +547,15 @@ build-native/ports-check: tools/ports-check.c src/ports.c src/ports.h src/librar
 	      -DCHAOS_VERSION='"check"' -Isrc -o $@ tools/ports-check.c src/ports.c src/library.c src/pico8.c \
 	      src/net.c src/urlenc.c
 
-# ChaOS: what a port's programs need that the device hasn't (src/libpack.h)
-check-libpack: build-native/libpack-check
-	@LIBPACK_PORT=$(LIBPACK_PORT) LIBPACK_HAVE=$(LIBPACK_HAVE) ./build-native/libpack-check
+# ChaOS: the libraries every port can count on (tools/build-portset.sh):
+# none twice, none missing, and what the catalog's ports ask for is there
+check-portset:
+	@python3 tools/portset-check.py dist/brick/portset.tar.xz dist/brick/portlibs.tar.xz \
+	        tools/fixtures/brick-root-libs.txt tools/fixtures/ports-ask-for.txt
 
-build-native/libpack-check: tools/libpack-check.c src/libpack.c src/libpack.h src/rajson.c FORCE
-	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/libpack-check.c \
-	      src/libpack.c src/rajson.c
+# ChaOS: what ports are told the device has: sticks (res/ports/mod_ChaOS.txt)
+check-portenv:
+	@sh tools/portenv-check.sh
 
 # ChaOS: RomM (src/romm.h) against a stand-in server (tools/romm-mock.py)
 check-overscan:

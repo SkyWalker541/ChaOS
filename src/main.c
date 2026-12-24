@@ -81,7 +81,6 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "gamecore.h"
 #include "gbsort.h"
 #include "discset.h"
-#include "libpack.h"
 #include "romm.h"
 #include "rommbak.h"
 #include "cover.h"
@@ -21161,34 +21160,7 @@ static bool ports_setup_screen(app *a, const char *title, unsigned accent)
  * standalone emulator path does, and the idle resident emulator is ended and
  * started again after. */
 static bool pm_launch_runtimes(app *a, const char *script, const char *title, unsigned accent);
-static int pm_libs(app *a, const char *port_dir, const char *script, const char *title,
-                   unsigned accent, char *left, size_t ln);
 static bool port_game_dir(const char *script, char *out, size_t n);
-
-/* A port's libraries looked at before it starts (pm_libs), until once
- * nothing was missing: then a mark in .userdata/ports/checked says so and
- * it isn't looked at again, unless a run stops on a library */
-static void port_checked_path(const char *romfile, char *out, size_t n)
-{
-	snprintf(out, n, "%s/ports/checked/%s", P_USERDATA, romfile);
-}
-
-static void port_libs_before(app *a, const char *script, const char *romfile,
-                             const char *title, unsigned accent)
-{
-	char dir[LIB_PATH * 2], mark[LIB_PATH * 2], left[LIBPACK_NAME];
-
-	port_checked_path(romfile, mark, sizeof mark);
-	if (access(mark, F_OK) == 0 || !port_game_dir(script, dir, sizeof dir)) return;
-	if (pm_libs(a, dir, script, title, accent, left, sizeof left) == 0) {
-		char d[LIB_PATH];
-		FILE *f;
-
-		snprintf(d, sizeof d, "%s/ports/checked", P_USERDATA);
-		mkdir(d, 0755);
-		if ((f = fopen(mark, "w"))) fclose(f);
-	}
-}
 
 /* ---- ChaOS: power during a port -------------------------------------------
  *
@@ -21785,7 +21757,6 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		 * other way - fetched first */
 		if (!pm_launch_runtimes(a, script, title, s->accent) || !a->running) return;
 		/* and any library it needs that the Brick hasn't, from ChaOS's pack */
-		port_libs_before(a, script, romfile, title, s->accent);
 		if (!a->running) return;
 	}
 
@@ -21916,20 +21887,10 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 			}
 		}
 		if (missing[0]) {
-			char msg[200], mark[LIB_PATH * 2], dir[LIB_PATH * 2], left[LIBPACK_NAME] = "";
-			int still = -1;
+			char msg[200];
 
 			fprintf(stderr, "port %s: needs %s, which the Brick hasn't got\n", romfile, missing);
-			/* looked at again, now and next time: the pack may have it */
-			port_checked_path(romfile, mark, sizeof mark);
-			unlink(mark);
-			if (port_game_dir(script, dir, sizeof dir))
-				still = pm_libs(a, dir, script, title, s->accent, left, sizeof left);
-			if (still == 0)
-				snprintf(msg, sizeof msg, "Got what it was missing:\nstart it again");
-			else
-				snprintf(msg, sizeof msg, "This port needs %s,\nwhich ChaOS doesn't have yet",
-				         left[0] ? left : missing);
+			snprintf(msg, sizeof msg, "This port needs %s,\nwhich ChaOS doesn't have yet", missing);
 			pick_say(a, title, msg, s->accent);
 		}
 	}
@@ -22092,9 +22053,6 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 
 static void rescan_all(app *a);    /* with scan_all, below */
 
-
-static void pm_dir(char *out, size_t n) { snprintf(out, n, "%s/ports", P_USERDATA); }
-
 /* A child, waited on with the screen up: `what` over a progress line from
  * `file` growing toward `total` bytes (either may be absent). B gives up,
  * which kills it. Its exit status, or -1 for given up or killed. */
@@ -22150,7 +22108,7 @@ static bool pm_fetch(app *a, const char *title, const char *what, const char *ur
                      const char *path, long size, const char *md5, unsigned accent,
                      char *why, size_t wn)
 {
-	char part[LIB_PATH + 8];
+	char part[LIB_PATH * 2 + 8];
 	pid_t pid;
 	int rc;
 
@@ -22250,146 +22208,6 @@ static void pm_runtime_name(const char *file, char *out, size_t n)
 		}
 	}
 	snprintf(out, n, "%.*s", (int)strcspn(file, "."), file);
-}
-
-/* ---- libraries a port needs that the Brick hasn't got --------------------- */
-
-static void pm_lib_dir(char *out, size_t n) { snprintf(out, n, "%s/ports/lib", P_USERDATA); }
-
-/* ChaOS's pack's list (libpack.h), fetched when there is none or it's a day
- * old, quietly: a port that needs nothing from it never waits on it. Its
- * text, or NULL. */
-static char *pm_libpack_list(app *a, unsigned accent, size_t *len)
-{
-	char path[LIB_PATH], dir[LIB_PATH], why[96];
-	struct stat st;
-	FILE *f;
-	char *buf = NULL;
-
-	pm_dir(dir, sizeof dir);
-	mkdir(dir, 0755);
-	if (!fits(snprintf(path, sizeof path, "%s/libpack.json", dir), sizeof path)) return NULL;
-	if ((stat(path, &st) != 0 || time(NULL) - st.st_mtime > 86400) && net_online())
-		pm_fetch(a, "Ports", "Getting ChaOS's list of libraries", LIBPACK_LIST, path, 0, NULL,
-		         accent, why, sizeof why);
-	if (stat(path, &st) != 0 || st.st_size <= 0 || st.st_size > (1 << 20)) return NULL;
-	if (!(f = fopen(path, "rb"))) return NULL;
-	buf = malloc((size_t)st.st_size + 1);
-	if (buf && fread(buf, 1, (size_t)st.st_size, f) != (size_t)st.st_size) { free(buf); buf = NULL; }
-	fclose(f);
-	if (buf) { buf[st.st_size] = '\0'; *len = (size_t)st.st_size; }
-	return buf;
-}
-
-/* What `port_dir`'s programs need and nothing has, fetched from ChaOS's
- * pack into .userdata/ports/lib (run.sh puts it on their library path),
- * with what each fetched library needs in turn. Returns how many are still
- * missing after, naming the first in `left`. */
-/* The runtimes a port's script mounts, as ChaOS unpacked them
- * (PortMaster/libs/.chaos/<name>, res/ports/bin/mount): each one the script
- * names. Up to `max`, after `at` already in `out`; returns the new count. */
-#define PM_RT_ROOTS 6
-static int pm_script_runtimes(const char *script, char out[][LIB_PATH * 2], int at, int max)
-{
-	char base[LIB_PATH], *text;
-	FILE *f;
-	long len;
-	DIR *d;
-	struct dirent *e;
-
-	if (!script || !(f = fopen(script, "rb"))) return at;
-	fseek(f, 0, SEEK_END);
-	len = ftell(f);
-	rewind(f);
-	if (len <= 0 || len > 256 * 1024 || !(text = malloc((size_t)len + 1))) { fclose(f); return at; }
-	len = (long)fread(text, 1, (size_t)len, f);
-	fclose(f);
-	text[len] = '\0';
-	snprintf(base, sizeof base, "%s/Ports/PortMaster/libs/.chaos", P_ROMS);
-	if ((d = opendir(base))) {
-		while ((e = readdir(d)) && at < max) {
-			char stamp[LIB_PATH * 2 + 16];
-
-			if (e->d_name[0] == '.' || strlen(e->d_name) < 4 || !strstr(text, e->d_name)) continue;
-			snprintf(stamp, sizeof stamp, "%s/%s/.chaos-stamp", base, e->d_name);
-			if (access(stamp, F_OK) != 0) continue;   /* half unpacked: not yet */
-			snprintf(out[at++], LIB_PATH * 2, "%s/%s", base, e->d_name);
-		}
-		closedir(d);
-	}
-	free(text);
-	return at;
-}
-
-static int pm_libs(app *a, const char *port_dir, const char *script, const char *title,
-                   unsigned accent, char *left, size_t ln)
-{
-	char lib[LIB_PATH], want[24][LIBPACK_NAME], file[LIBPACK_NAME], md5[40];
-	char rdir[1 + PM_RT_ROOTS][LIB_PATH * 2];
-	const char *have[6], *roots[2 + PM_RT_ROOTS];
-	char shipped[LIB_PATH];
-	char *list = NULL;
-	size_t len = 0;
-	int n, i, still = 0, nr;
-
-	left[0] = '\0';
-	pm_lib_dir(lib, sizeof lib);
-	/* and what ChaOS ships beside run.sh for ports (libudev-zero) */
-	snprintf(shipped, sizeof shipped, "%s/ports/lib", P_ROOT);
-	have[0] = "/lib"; have[1] = "/usr/lib"; have[2] = "/usr/lib/chaos-ports"; have[3] = lib;
-	have[4] = shipped;
-	have[5] = NULL;
-	/* the port's own folder, and the runtimes its script mounts */
-	snprintf(rdir[0], sizeof rdir[0], "%s", port_dir);
-	nr = pm_script_runtimes(script, rdir, 1, 1 + PM_RT_ROOTS);
-	for (i = 0; i < nr; i++) roots[i] = rdir[i];
-	roots[nr] = NULL;
-	n = libpack_missing_in(roots, have, want, 24);
-	if (n == 0) return 0;
-	fprintf(stderr, "ports: %s needs %d librar%s the Brick hasn't got, %s first\n", port_dir, n,
-	        n == 1 ? "y" : "ies", want[0]);
-	mkdir(lib, 0755);
-	list = pm_libpack_list(a, accent, &len);
-	for (i = 0; i < n; i++) {
-		char url[300], path[LIB_PATH * 2], what[128], why[160] = "";
-		long size;
-
-		if (!list || !libpack_find(list, len, want[i], file, sizeof file, md5, sizeof md5, &size)) {
-			if (!still++) cut_ok(snprintf(left, ln, "%s", want[i]));   /* shown only */
-			fprintf(stderr, "ports: %s isn't in ChaOS's pack\n", want[i]);
-			continue;
-		}
-		snprintf(url, sizeof url, "%s%s", LIBPACK_BASE, file);
-		cut_ok(snprintf(what, sizeof what, "Getting %s, which it needs", want[i]));
-		if (!fits(snprintf(path, sizeof path, "%s/%s", lib, want[i]), sizeof path) ||
-		    !pm_fetch(a, title, what, url, path, size, md5, accent, why, sizeof why)) {
-			if (!still++) cut_ok(snprintf(left, ln, "%s", want[i]));
-			if (!strcmp(why, "Stopped")) break;
-			continue;
-		}
-		fprintf(stderr, "ports: %s fetched\n", want[i]);
-		/* and what that one needs, onto the end of the list */
-		{
-			char more[32][LIBPACK_NAME], so[LIBPACK_NAME];
-			int nm = 0, k, j;
-
-			libpack_elf(path, more, 32, &nm, so, sizeof so);
-			for (k = 0; k < nm && n < 24; k++) {
-				char p2[LIB_PATH * 2];
-				bool had = false;
-				const char *const *d;
-
-				for (j = 0; j < n && !had; j++) had = !strcmp(want[j], more[k]);
-				for (d = have; *d && !had; d++) {
-					if (!fits(snprintf(p2, sizeof p2, "%s/%s", *d, more[k]), sizeof p2)) continue;
-					had = access(p2, F_OK) == 0;
-				}
-				if (!had && fits(snprintf(want[n], LIBPACK_NAME, "%s", more[k]), LIBPACK_NAME)) n++;
-			}
-		}
-	}
-	free(list);
-	return still;
 }
 
 /* Its screenshot as its box art on the Ports shelf */

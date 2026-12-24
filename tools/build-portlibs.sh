@@ -112,7 +112,8 @@ cm SDL_mixer -DSDL2MIXER_SAMPLES=OFF -DSDL2MIXER_VENDORED=OFF -DSDL2MIXER_DEPS_S
 # desktop's is, and 0008, so that a port asking for a GL it can't have
 # (desktop GL through gl4es) is asked again with less, and 0009, so that on a
 # Bluetooth headset (CHAOS_ALSA_PERIOD_MS, res/ports/sound.sh) its sound goes
-# in short periods and isn't late (res/ports/sdl2). In a folder of its
+# in short periods and isn't late, and 0010, so that a port asking what kind
+# of window it has is answered (res/ports/sdl2). In a folder of its
 # own, ahead of /usr/lib on a port's LD_LIBRARY_PATH (res/ports/run.sh); the
 # launcher and the emulator keep plastron's.
 cd "$S/SDL2"

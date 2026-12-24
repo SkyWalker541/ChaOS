@@ -173,7 +173,16 @@ for f in $(tar -tJf "$ROOT/dist/brick/portlibs.tar.xz" | grep '^usr/lib/lib'); d
 	[ ! -e "$W/root/$f" ] || { echo "the root has $f already: check the port libraries" >&2; exit 1; }
 done
 [ ! -e "$W/root/usr/lib/chaos-ports" ] || { echo "the root has /usr/lib/chaos-ports already" >&2; exit 1; }
+# and the rest of what ports count on: X11's, cairo, OpenSSL 1.1, PulseAudio's,
+# FFmpeg 4 and more, a font, stat and rsync (tools/build-portset.sh). Checked against
+# this very root: none of them there already, none missing one of its own
+python3 "$ROOT/tools/portset-check.py" "$ROOT/dist/brick/portset.tar.xz" "$ROOT/dist/brick/portlibs.tar.xz" "$W/root" "$ROOT/tools/fixtures/ports-ask-for.txt" ||
+	{ echo "the port libraries don't fit this root" >&2; exit 1; }
+for f in usr/bin/stat usr/bin/rsync usr/share/fonts etc/fonts; do
+	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already: check the port libraries" >&2; exit 1; }
+done
 tar -xJf "$ROOT/dist/brick/portlibs.tar.xz" -C "$W/root" --no-same-owner
+tar -xJf "$ROOT/dist/brick/portset.tar.xz" -C "$W/root" --no-same-owner etc usr
 [ ! -e "$W/root/roms" ] || { echo "the root has a /roms already: check ports" >&2; exit 1; }
 ln -s /mnt/SDCARD/Roms "$W/root/roms"
 # OpenGL ES 1 by the name ports built elsewhere ask for (libGLESv1_CM);
@@ -288,11 +297,16 @@ for p in "ogg COPYING" "vorbis COPYING" "flac COPYING.Xiph" "flac COPYING.GPL" "
 	set -- $p
 	tar -xJOf "$ROOT/dist/brick/portlibs-source.tar.xz" "portlibs-source/$1/$2" > "$C/Licenses/ports/$1-${2%.txt}.txt"
 done
+# and the rest's (dist/brick/portset): each package's own copyright file, the
+# licenses those name, and where every source is
+tar -xJf "$ROOT/dist/brick/portset.tar.xz" -C "$C/Licenses/ports" --no-same-owner --strip-components=1 Licenses
+grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | awk '{print $3}' > "$C/Licenses/ports/sources.txt"
 # GCEM, inside FluidSynth
 tar -xJOf "$ROOT/dist/brick/portlibs-source.tar.xz" "portlibs-source/fluidsynth/gcem/LICENSE" > "$C/Licenses/ports/fluidsynth-gcem-LICENSE.txt"
 # PortMaster's Python (tools/build-python.sh): CPython's license
 install -m 644 "$ROOT/res/ports/python/LICENSE.Python.txt" "$C/Licenses/ports/python-LICENSE.txt"
-chmod 644 "$C/Licenses/ports/"*
+find "$C/Licenses/ports" -type f -exec chmod 644 {} +
+find "$C/Licenses/ports" -type d -exec chmod 755 {} +
 rm -rf "$C/TortOS/overlays"
 cp -R "$ROOT/res/overlays" "$C/TortOS/overlays"
 find "$C/TortOS/overlays" -type d -exec chmod 755 {} +
