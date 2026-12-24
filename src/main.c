@@ -9846,6 +9846,7 @@ static void art_screen(app *a, const char *only, const char *one,
 			rows[0] = (menu_row){ "Box Art",
 			                      working ? "fetching"
 			                      : p.found ? (had ? "replaced" : "found")
+			                      : p.net_failed ? "no answer, try again"
 			                      : had ? "not found, kept the old one"
 			                            : "not found", false };
 			rows[1] = (menu_row){ working ? "B to stop" : "B to close",
@@ -10372,18 +10373,52 @@ static bool shot_cover_screen(app *a, const char *folder, const char *file,
  * box fronts, then 3D boxes, cartridges and title screens, in the picker. */
 #define LB_GAMES 20
 
-typedef struct { lbox_game g[LB_GAMES]; int n; int chose; } lb_ctx;
+typedef struct { lbox_game g[LB_GAMES]; int n; int chose; char foot[2][LBOX_STR + 64]; } lb_ctx;
+
+/* As wide as a panel goes, always: the footer changes with the cursor */
+static int lb_width(void) { return TORTOS_SCREEN_W - MENU_MARGIN * 2 - menu_pad() * 2; }
+
+/* The game the cursor is on, whole, in the footer's two lines: a row cuts a
+ * long title, and two versions of a game, or one game on two consoles, can
+ * be alike up to there (the maintainer, 2026-12-23: both must be seen to
+ * choose). The title and the console's full name, a line each; a title too
+ * long for one goes on in the second, the console's short name after it. */
+static void lb_foot(lb_ctx *c, const lbox_game *g)
+{
+	TTF_Font *f = ui_font(UI_F_MENU);
+	char first[LBOX_STR];
+	const char *sp = NULL, *s;
+
+	snprintf(c->foot[0], sizeof c->foot[0], "%s", g->title);
+	snprintf(c->foot[1], sizeof c->foot[1], "%s", g->platform[0] ? g->platform : " ");
+	if (ui_text_width(f, g->title) <= lb_width()) return;
+	for (s = strchr(g->title, ' '); s; s = strchr(s + 1, ' ')) {
+		snprintf(first, sizeof first, "%.*s", (int)(s - g->title), g->title);
+		if (ui_text_width(f, first) > lb_width()) break;
+		sp = s;
+	}
+	if (!sp) return;                  /* no space to break at: the line slides */
+	snprintf(c->foot[0], sizeof c->foot[0], "%.*s", (int)(sp - g->title), g->title);
+	snprintf(c->foot[1], sizeof c->foot[1], "%s%s%s", sp + 1, g->platform[0] ? " \xC2\xB7 " : "",
+	         lbox_short(g->platform));
+}
 
 static int lb_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	lb_ctx *c = ctx;
-	int i, n = 0;
+	int i, n = 0, at = menu_cursor_id();
 
-	*heading = "LaunchBox";
-	for (i = 0; i < c->n && n < max - 2; i++)
-		rows[n++] = (menu_row){ c->g[i].title, c->g[i].platform, true };
+	*heading = "Choose the Game";
+	for (i = 0; i < c->n && n < max - 3; i++)
+		/* the console by its short name: the row's longer half is the one
+		 * that slides, and LaunchBox's "Super Nintendo Entertainment System"
+		 * was longer than the title, which was cut and never moved (a
+		 * tester, 2026-12-23) */
+		rows[n++] = (menu_row){ c->g[i].title, lbox_short(c->g[i].platform), true, .id = MENU_ID(i) };
+	lb_foot(c, &c->g[at >= 0 && at < c->n ? at : 0]);
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("Choose the game, then its picture");
+	rows[n++] = MENU_NOTE(c->foot[0]);
+	rows[n++] = MENU_NOTE(c->foot[1]);
 	return n;
 }
 
@@ -10391,9 +10426,9 @@ static menu_result lb_key(app *a, void *ctx, in_button key, int sel)
 {
 	lb_ctx *c = ctx;
 
-	(void)a;
-	if (key != IN_ACCEPT || sel < 0 || sel >= c->n) return MENU_STAY;
-	c->chose = sel;
+	(void)a; (void)sel;
+	if (key != IN_ACCEPT || menu_id() < 0 || menu_id() >= c->n) return MENU_STAY;
+	c->chose = menu_id();
 	return MENU_DONE;
 }
 
@@ -10425,7 +10460,7 @@ static bool lbox_cover_screen(app *a, const char *folder, const char *tag, const
 	c.n = lbox_search(words, tag, c.g, LB_GAMES);
 	if (c.n < 0) { pick_say(a, title, "Couldn't reach LaunchBox", accent); return false; }
 	if (c.n == 0) { pick_say(a, title, "No games found on LaunchBox", accent); return false; }
-	menu_run(a, &(menu_style){ .accent = accent }, lb_build, lb_key, &c);
+	menu_run(a, &(menu_style){ .accent = accent, .fixed_w = lb_width() }, lb_build, lb_key, &c);
 	if (c.chose < 0) return false;
 
 	wait_panel(a, "LaunchBox", "Finding its pictures...");
@@ -30878,6 +30913,7 @@ static int shot_dsask, shot_ds = -1;  /* ChaOS: --dsask N, --ds [row] */
 static int shot_gmenu = -1;           /* ChaOS: --gmenu ROW, the in-game menu */
 static int shot_cheats = -1;          /* ChaOS: --cheats ROW FILE.cht, the Cheats screen */
 static const char *shot_cheats_file;
+static int shot_lbox = -1;            /* ChaOS: --lbox ROW, LaunchBox's games found */
 static int shot_chtpick = -1;         /* ChaOS: --cheatpick ROW INDEX GAME, choosing cheats */
 static const char *shot_chtpick_index, *shot_chtpick_game;
 /* ChaOS: --pm home ROW | list SECTION ROW | detail ZIP: PortMaster's browser,
@@ -32332,6 +32368,31 @@ static void take_shot(app *a)
 		menu_draw(a, "Cheats", rows, n, shot_cheats < n ? shot_cheats : 0, gm_width(a), MENU_ACCENT);
 		free(rows);
 	}
+	if (shot_lbox >= 0) {
+		static lb_ctx c = { .n = 9, .g = {
+			{ 1, "RayCrisis: Series Termination", "Sony Playstation" },
+			{ 2, "Castlevania: Symphony of the Night", "Sony Playstation" },
+			{ 3, "Super Mario World 2: Yoshi's Island", "Super Nintendo Entertainment System" },
+			{ 4, "EarthBound", "Super Nintendo Entertainment System" },
+			{ 5, "The Legend of Zelda: Oracle of Seasons", "Nintendo Game Boy Color" },
+			{ 6, "Teenage Mutant Ninja Turtles: The Hyperstone Heist", "Sega Genesis" },
+			{ 7, "Metal Slug: 2nd Mission", "SNK Neo Geo Pocket Color" },
+			{ 8, "Bonk's Adventure", "NEC TurboGrafx-16" },
+			{ 9, "Castlevania: Symphony of the Night (Demo)", "Sony Playstation" },
+		} };
+		menu_row rows[LB_GAMES + 3];
+		const char *h;
+		int k;
+
+		if (shot_lbox >= c.n) shot_lbox = 0;
+		g_menu_cursor_id = shot_lbox;
+		k = lb_build(&c, rows, LB_GAMES + 3, &h);
+
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, h, rows, k, shot_lbox, lb_width(), MENU_ACCENT);
+	}
 	if (shot_chtpick >= 0) {
 		cht_index x;
 		FILE *f = fopen(shot_chtpick_index ? shot_chtpick_index : "", "r");
@@ -32722,6 +32783,7 @@ int main(int argc, char *argv[])
 			shot_cheats = atoi(argv[++i]);
 			shot_cheats_file = argv[++i];
 		}
+		else if (!strcmp(argv[i], "--lbox") && i + 1 < argc) shot_lbox = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--cheatpick") && i + 3 < argc) {
 			shot_chtpick = atoi(argv[++i]);
 			shot_chtpick_index = argv[++i];

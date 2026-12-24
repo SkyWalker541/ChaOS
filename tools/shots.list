@@ -14,3 +14,4 @@ remap-game     --remap GBA 13
 remap-shelf    --remap-shelf SFC 11
 appearance     --appearance
 about          --about
+launchbox      --lbox 5
