@@ -25023,11 +25023,11 @@ static bool romm_get_save(void *id, const char *to)
 	return romm_save_download(&g_romm, *(int *)id, to, why, sizeof why);
 }
 
-static bool romm_get_state(void *id, const char *to)
+static bool romm_get_state(void *state, const char *to)
 {
 	char why[160];
 
-	return romm_state_download(&g_romm, *(int *)id, to, why, sizeof why);
+	return romm_state_download(&g_romm, (const romm_state *)state, to, why, sizeof why);
 }
 
 /* Whether it went, saying why not in the log */
@@ -25470,9 +25470,9 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 					 * before it goes, or it doesn't go */
 					rbk_result r = sv->size == 0 ? RBK_OK   /* empty: nothing to keep */
 					             : rbk_keep_server(bdir, path, name, ".server", sv->updated, sv->id, sv->size,
-					                               romm_get_state, &sv->id);
+					                               romm_get_state, sv);
 
-					if (r == RBK_NET && romm_content_gone(&g_romm, "states", sv->id)) r = RBK_OK;
+					if (r == RBK_NET && romm_state_gone(&g_romm, sv)) r = RBK_OK;
 					if (r == RBK_SAME) { ag = *sv; send = false; }
 					else if (!romm_kept(r, full)) { (*failed)++; continue; }
 				}
@@ -25489,7 +25489,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				mkdir(states_root(), 0755);
 				mkdir(dir, 0755);
 				if (!romm_kept(rbk_replace(bdir, path, name, "", time(NULL), sv->size,
-				                           romm_get_state, &sv->id), full)) { (*failed)++; continue; }
+				                           romm_get_state, sv), full)) { (*failed)++; continue; }
 				/* the same one was here (a new card, its saves copied over):
 				 * nothing came, and it keeps its date */
 				if (!here || stat(path, &st) != 0 || st.st_mtime != bef.st_mtime || st.st_size != bef.st_size) {

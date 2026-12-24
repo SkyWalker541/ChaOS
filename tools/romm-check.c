@@ -387,7 +387,7 @@ int main(void)
 		CHECK(n == 1 && st[0].id == 60 && !strcmp(st[0].file_name, "Tetris.gb.1.state") &&
 		      st[0].updated == 1795168800 && st[0].size == 12, "the server's one: %d", n);
 		snprintf(sp, sizeof sp, "%s/Tetris.gb.1.state", dir);
-		CHECK(romm_state_download(&c, 60, sp, why, sizeof why), "down: %s", why);
+		CHECK(romm_state_download(&c, &(romm_state){ .id = 60 }, sp, why, sizeof why), "down: %s", why);
 		if ((f = fopen(sp, "r"))) { if (!fgets(got, sizeof got, f)) got[0] = 0; fclose(f); }
 		CHECK(!strcmp(got, "SERVER-STATE"), "its content: %s", got);
 		snprintf(sp, sizeof sp, "%s/Tetris.gb.auto.state", dir);
@@ -399,7 +399,7 @@ int main(void)
 		if ((f = fopen(sp, "w"))) { fputs("NEWER-STATE", f); fclose(f); }
 		CHECK(romm_state_upload(&c, 2, 61, sp, NULL, why, sizeof why), "up, over it: %s", why);
 		snprintf(sp, sizeof sp, "%s/back.state", dir);
-		CHECK(romm_state_download(&c, 61, sp, why, sizeof why), "and back: %s", why);
+		CHECK(romm_state_download(&c, &(romm_state){ .id = 61 }, sp, why, sizeof why), "and back: %s", why);
 		got[0] = 0;
 		if ((f = fopen(sp, "r"))) { if (!fgets(got, sizeof got, f)) got[0] = 0; fclose(f); }
 		CHECK(!strcmp(got, "NEWER-STATE"), "replaced, not added: %s", got);

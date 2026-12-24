@@ -1281,6 +1281,8 @@ bool romm_sync_complete(const romm_conn *c, int session, int done, int failed)
  * plan is for saves only, so ChaOS plans states itself (main.c's Sync Saves)
  * from these three: the list, up (new or over one), and down. */
 
+#define RAW "/api/raw/assets/"
+
 /* One of them; false for one with no number or a name that can't be a file's */
 static bool parse_state(jsv e, romm_state *st)
 {
@@ -1292,6 +1294,8 @@ static bool parse_state(jsv e, romm_state *st)
 	jstr(e, "file_name", st->file_name, sizeof st->file_name);
 	jstr(e, "updated_at", when, sizeof when);
 	st->updated = iso_time(when);
+	jstr(e, "download_path", st->raw, sizeof st->raw);
+	if (strncmp(st->raw, RAW, strlen(RAW))) st->raw[0] = '\0';
 	st->size = jint(e, "file_size_bytes");
 	jstr(e, "slot", slot, sizeof slot);
 	st->slot = slot[0] != '\0';
@@ -1416,14 +1420,52 @@ bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path,
 	return true;
 }
 
-bool romm_state_download(const romm_conn *c, int id, const char *path, char *why, size_t wn)
+/* Where a state is had, from the server's root. 4.9's is its file's own path,
+ * as it is, then "?timestamp=": the path is escaped, its slashes kept. */
+static void state_path_of(const romm_state *st, char *out, size_t n)
 {
-	char url[400], part[600];
+	const char *s = st->raw, *end = NULL, *q;
+	size_t o = 0;
+
+	if (!s[0]) { snprintf(out, n, "/api/states/%d/content", st->id); return; }
+	for (q = s; (q = strstr(q, "?timestamp=")); q++) end = q;      /* the last: a name can hold one */
+	if (!end) end = s + strlen(s);
+	for (; s < end && o + 4 < n; s++) {
+		unsigned char ch = (unsigned char)*s;
+
+		if (isalnum(ch) || strchr("-._~/", ch)) out[o++] = (char)ch;
+		else o += (size_t)snprintf(out + o, n - o, "%%%02X", ch);
+	}
+	out[o] = '\0';
+}
+
+bool romm_state_gone(const romm_conn *c, const romm_state *st)
+{
+	char path[ROMM_STR * 9 + 32], url[ROMM_STR * 10 + 32], *buf = reply_buf();
+	net_req r;
+	int http = 0;
+
+	if (!buf) return false;
+	state_path_of(st, path, sizeof path);
+	snprintf(url, sizeof url, "%s%s", c->url, path);
+	memset(&r, 0, sizeof r);
+	r.url = url;
+	r.bearer = c->token;
+	r.timeout_s = 20;
+	net_request(&r, buf, ROMM_REPLY, &http);
+	free(buf);
+	return http == 404 || http == 410;
+}
+
+bool romm_state_download(const romm_conn *c, const romm_state *st, const char *path, char *why, size_t wn)
+{
+	char from[ROMM_STR * 9 + 32], url[ROMM_STR * 10 + 32], part[600];
 	net_req r;
 	pid_t pid;
-	int st = 0;
+	int rc = 0;
 
-	snprintf(url, sizeof url, "%s/api/states/%d/content", c->url, id);
+	state_path_of(st, from, sizeof from);
+	snprintf(url, sizeof url, "%s%s", c->url, from);
 	snprintf(part, sizeof part, "%s.part", path);
 	memset(&r, 0, sizeof r);
 	r.url = url;
@@ -1432,9 +1474,9 @@ bool romm_state_download(const romm_conn *c, int id, const char *path, char *why
 	unlink(part);
 	pid = net_request_spawn(&r, part);
 	if (pid <= 0) { say(why, wn, "Couldn't start the download"); return false; }
-	waitpid(pid, &st, 0);
+	waitpid(pid, &rc, 0);
 	net_spawn_done(pid);
-	if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+	if (!WIFEXITED(rc) || WEXITSTATUS(rc) != 0) {
 		unlink(part);
 		say(why, wn, "Couldn't download the state");
 		return false;

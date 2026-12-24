@@ -205,6 +205,7 @@ typedef struct {
 	int    id;
 	int    rom_id;
 	char   file_name[ROMM_STR];  /* "Zelda.gba.1.state" */
+	char   raw[ROMM_STR * 3];    /* where RomM 4.9 hands a state out, "" on newer ones */
 	time_t updated;              /* the server's updated_at */
 	long   size;
 	bool   slot;                 /* a save in one of RomM's slots */
@@ -269,7 +270,7 @@ int  romm_states_all(const romm_conn *c, romm_state **out, char *why, size_t wn)
  * where the server doesn't say */
 bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, romm_state *now,
                        char *why, size_t wn);
-/* A save's or state's content is gone from the server (404 or 410), asked
+/* A save's content is gone from the server (404 or 410), asked
  * after a download failed: there is nothing to keep */
 bool romm_content_gone(const romm_conn *c, const char *kind, int id);
 /* A game's saves on the server, up to `max`; -1 on failure, an answer cut
@@ -279,8 +280,13 @@ int  romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *
  * a hyphen, * ? " < > and + gone, no space at either end. Newer ones leave
  * the +, so a server's name is either this or the one sent. */
 void romm_clean_name(const char *name, char *out, size_t n);
-/* A state's content into `path`, through path.part */
-bool romm_state_download(const romm_conn *c, int id, const char *path, char *why, size_t wn);
+/* A state's content into `path`, through path.part. By its number from RomM
+ * 5.0 on; 4.9 has no such address and answers 404, which until 2.9.3-test was
+ * taken for a state deleted there: none ever came down, and one of another
+ * device's was written over with no copy kept. */
+bool romm_state_download(const romm_conn *c, const romm_state *st, const char *path, char *why, size_t wn);
+/* and it is gone from the server, as romm_content_gone */
+bool romm_state_gone(const romm_conn *c, const romm_state *st);
 
 /* ---- games sent from RomM's page (Install on device, RomM 5.4) ------------
  *

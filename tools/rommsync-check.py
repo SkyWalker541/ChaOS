@@ -557,6 +557,23 @@ def main():
         sync()
         ck(read(tsv).endswith('2\tGame Boy\tTetris.gb\n'), 'the games stay with %r: %r' % (how, read(tsv)))
 
+    # RomM 4.9 has no address for a state by its number: 404, which was taken
+    # for one deleted there. None came down, and another device's was written
+    # over with nothing kept (seen on a real 4.9.2, 2026-12-24)
+    for name in ('Tetris', 'A & B #1 100% (USA) é'):
+        F = name + '.gb.1.state'
+        P49 = STATES + '/' + F
+        old = {60: {'rom_id': 2, 'file_name': F, 'content': 'THEIRS', 'updated_at': NEW}}
+        stage(state=('MINE', now - 9000), name=name, plan=[])
+        post('/__set', {'era': '4.9', 'plus': True, 'states': old, 'plan': []})
+        sync()
+        ck(read(P49) == 'THEIRS' and kept('/States') == ['MINE'], "4.9: a newer state comes down (%s): %r %r" % (name, read(P49), kept('/States')))
+        old[60]['updated_at'] = OLD
+        stage(state=('MINE', now), name=name, plan=[])
+        post('/__set', {'era': '4.9', 'plus': True, 'states': old, 'plan': []})
+        sync()
+        ck(server_state().get(F) == 'MINE' and kept('/States') == ['THEIRS'], "4.9: another's is kept before mine goes over it: %r" % kept('/States'))
+
     # ---- Install on device (RomM 5.4), as the shelf's loop has it
     roms = S + '/roms'
     q = lambda *ids: [{'id': 'aaaa-%d' % i, 'rom_id': i} for i in ids]

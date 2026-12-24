@@ -11,7 +11,7 @@ save sync with the server's plan. Pairing is approved on the second poll.
 State lives for the life of the process; POST /__state shows it."""
 import calendar, io, json, re, sys, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 
 OLD = '--old' in sys.argv
 TOKEN = 'rmm_testtoken'
@@ -200,7 +200,10 @@ class H(BaseHTTPRequestHandler):
             rid = int(q['rom_id'][0]) if 'rom_id' in q else None
             state.setdefault('asked', []).append(rid)
             return self.send(200, [{'id': v['id'], 'rom_id': v['rom_id'], 'file_name': v['file_name'],
-                                    'updated_at': v['updated_at'], 'file_size_bytes': len(v['content'])}
+                                    'updated_at': v['updated_at'], 'file_size_bytes': len(v['content']),
+                                    # 4.9 hands it out by its file's path, as it is; 5.0 on by its number
+                                    'download_path': '/api/raw/assets/users/x/states/gb/%d/%s?timestamp=%s' % (v['rom_id'], v['file_name'], v['updated_at'])
+                                    if state.get('era') == '4.9' else '/api/states/%d/content?timestamp=x' % v['id']}
                                    for v in state['states'].values() if rid is None or v['rom_id'] == rid])
         gone = state.get('fail', {}).get('gone')
         if gone and p == '/api/states/%d/content' % gone:
@@ -209,6 +212,12 @@ class H(BaseHTTPRequestHandler):
             if p == k and isinstance(state['fail'][k], int) and state['fail'][k] > 0:
                 state['fail'][k] -= 1
                 return self.send(500, {'detail': 'made to fail'})
+        if state.get('era') == '4.9' and p.startswith('/api/states/'):
+            return self.send(404, {'detail': 'Not Found'})
+        if p.startswith('/api/raw/assets/') and state.get('era') == '4.9':
+            rid, fn = unquote(p).split('/')[-2:]
+            v = next((v for v in state['states'].values() if str(v['rom_id']) == rid and v['file_name'] == fn), None)
+            return self.send(200, raw=v['content'], ctype='application/octet-stream') if v else self.send(404, {'detail': 'Asset not found'})
         if p.startswith('/api/states/') and p.endswith('/content'):
             v = state['states'].get(int(p.split('/')[3]))
             if not v:
