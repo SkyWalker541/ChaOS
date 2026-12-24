@@ -811,19 +811,19 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
-- **MENU can take seconds to open (Aquilus, by way of the maintainer,
-  2026-12-24): fault found, not yet confirmed as his; nothing changed.** Public
-  2.9.0, 2.9.2-test and this branch are the same here. menu_build asks
-  wpa_cli and bluetoothctl for their state and waits, before anything is
-  drawn: up to 6 s for bluetoothctl, 6 more for hcitool with a paired headset,
-  and as long as wpa_cli takes (30 s at most). The two-second cache is timed
-  from before the question, so a slow answer is asked for again at once: every
-  draw of the open menu waits too. Timed with stand-in programs, the real
-  wifi.c and bt.c: 5 to 6 s a draw with Bluetooth silent, 10 with Wi-Fi 10 s
-  slow, 16 with both. Bluetooth's start makes hci0 before bluetoothd runs, and
-  bluetoothctl waits for bluetoothd: MENU soon after power on with Bluetooth
-  on is the likeliest time. Not reproduced on a Brick. Fix: ask off the
-  menu's own thread, draw at once with the last known answer.
+- **MENU could take seconds to open (Aquilus, by way of the maintainer,
+  2026-12-24): fixed on this branch, in test image 3; not yet tried on a
+  Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and
+  bluetoothctl before it drew: 5 to 16 s with stand-ins that were slow. Now
+  src/radio.c asks them on two threads of its own, and screens draw the last
+  answer ("checking" before the first). check-radio.
+- **Waits still on the drawing thread** (the separate review, 2026-12-24; all
+  older than that fix, none in a menu's drawing): Syncthing's first set-up shows
+  "Starting Syncthing" and reads no button for up to 15 s; its folder switches,
+  Pair, Ignore and Forget wait for its answer (5 s a request) with no panel;
+  its keys are made just after the first frame when they are missing; a
+  headset's volume is set from the shelf's own loop (bt_volume_follow, its cost
+  is in the log).
 - **A card check at start says nothing.** After an unclean power off,
   fsck.exfat (TortOS's datapart) runs before the launcher with only the boot
   animation up; an update's first start copies 61 MB as silently. Time on a

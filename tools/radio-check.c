@@ -7,6 +7,7 @@
  * call a drawn frame makes has to come back at once; then the answers have to
  * be right: none from before a change, none lost, a scan's both lists. And
  * src/main.c is read for a screen that asks them itself. */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,15 +74,29 @@ static void took(double t0) { double d = now_ms() - t0; if (d > worst) worst = d
 static bool wget(radio_wifi *w) { double t = now_ms(); bool k = radio_wifi_get(w, RADIO_AGE_MS); took(t); return k; }
 static bool bget(radio_bt *b, bool list) { double t = now_ms(); bool k = radio_bt_get(b, true, list, RADIO_AGE_MS); took(t); return k; }
 
+/* How often `name(` is called on a line, however it is written: a leading
+ * space was asked for once, and `if (wifi_status(` went by (the review) */
+static int calls(const char *line, const char *name)
+{
+	size_t len = strlen(name);
+	const char *p;
+	int n = 0;
+
+	for (p = line; (p = strstr(p, name)); p += len)
+		if (p[len] == '(' && (p == line || !(isalnum((unsigned char)p[-1]) || p[-1] == '_'))) n++;
+	return n;
+}
+
 /* A screen that asks for itself: the calls that run a program, allowed only
  * behind a panel or off any screen */
 static void main_c(void)
 {
 	static const struct { const char *call; int most; } C[] = {
-		{ " wifi_status(", 2 },       /* the log pack, and --wifi */
-		{ "bt_status(", 0 }, { "bt_visible(", 0 }, { "bt_mark_connected_now(", 0 },
-		{ " wifi_scan_start(", 0 }, { " wifi_scan_poll(", 0 },
-		{ " wifi_known(", 1 },        /* the log pack */
+		{ "wifi_status", 3 },         /* a join's own result, the log pack, --wifi */
+		{ "bt_status", 0 }, { "bt_visible", 0 }, { "bt_mark_connected_now", 0 },
+		{ "bt_bonded", 1 },           /* the log pack */
+		{ "wifi_scan_start", 0 }, { "wifi_scan_poll", 0 }, { "wifi_scan_take", 0 },
+		{ "wifi_known", 1 },        /* the log pack */
 	};
 	int n[sizeof C / sizeof *C] = { 0 };
 	char line[4096];
@@ -93,11 +108,11 @@ static void main_c(void)
 		const char *p = line + strspn(line, " \t");
 
 		if (*p == '*' || !strncmp(p, "/*", 2)) continue;
-		for (i = 0; i < sizeof C / sizeof *C; i++) if (strstr(line, C[i].call)) n[i]++;
+		for (i = 0; i < sizeof C / sizeof *C; i++) n[i] += calls(line, C[i].call);
 	}
 	if (f) fclose(f);
 	for (i = 0; i < sizeof C / sizeof *C; i++)
-		OK(n[i] <= C[i].most, "main.c calls%s...) %d times, %d allowed: a screen asks radio.h",
+		OK(n[i] == C[i].most, "main.c calls %s %d times, not %d: a screen asks radio.h",
 		   C[i].call, n[i], C[i].most);
 }
 
@@ -121,6 +136,7 @@ int main(void)
 	int i, a;
 
 	main_c();
+	OK(calls("\tif (wifi_status(a) && !wifi_status(b)) menu_wifi_status(c);", "wifi_status") == 2, "calls miscounts");
 
 	/* before radio_start: in place, as --shot and the other checks need */
 	OK(radio_wifi_get(&w, 2000) && w.st == WIFI_CONNECTED, "in place: no answer at once");

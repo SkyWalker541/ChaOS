@@ -3,7 +3,7 @@
  * this is TortOS's own networking, it is a client of firmware that already
  * works.
  *
- * Everything runs through fork/execv rather than popen, and that is not
+ * Everything runs through posix_spawn or fork and execv rather than popen, and that is not
  * fastidiousness. An SSID is 32 arbitrary octets chosen by whoever owns the
  * access point, it arrives here from the air, and this process is root. A
  * network named `"; rm -rf / #` handed to a shell is a remote command
@@ -83,7 +83,9 @@ int wifi_scan_settle(wifi_settle *s, int networks)
 #include <sys/wait.h>
 #include <unistd.h>
 
+#ifndef WPA_CLI                     /* a stand-in, for tools/radio-check.c */
 #define WPA_CLI  "/usr/sbin/wpa_cli"
+#endif
 #define WPA_SOCK "/var/run/wpa_supplicant"   /* wpa_supplicant's own default */
 #define WLAN     "wlan0"
 
@@ -101,6 +103,16 @@ void wifi_quit_flag(const _Atomic bool *quit) { g_quit = quit; }
  * screen (the separate review, 2026-12-10). A command killed so answers -2.
  * The longest one here is the supplicant's start, a few seconds. */
 #define RUN_LIMIT_S 30
+
+/* Seconds that never jump: the clock is set over Wi-Fi, as it joins */
+static time_t mono_s(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec;
+}
+
 static int run(char *const argv[], char *out, size_t cap)
 {
 	posix_spawn_file_actions_t fa;
@@ -123,7 +135,7 @@ static int run(char *const argv[], char *out, size_t cap)
 	posix_spawn_file_actions_destroy(&fa);
 	close(fd[1]);
 	if (i != 0) { close(fd[0]); return -1; }
-	until = time(NULL) + RUN_LIMIT_S;
+	until = mono_s() + RUN_LIMIT_S;
 	for (;;) {
 		struct pollfd pfd = { fd[0], POLLIN, 0 };
 		ssize_t n;
@@ -131,12 +143,15 @@ static int run(char *const argv[], char *out, size_t cap)
 		char *dst = (out && used + 1 < cap) ? out + used : scratch;
 		size_t room = (out && used + 1 < cap) ? cap - used - 1 : sizeof scratch;
 
-		if (time(NULL) >= until) { kill(pid, SIGKILL); killed = true; break; }
-		if (g_quit && *g_quit) { kill(pid, SIGKILL); killed = true; break; }
-		if (poll(&pfd, 1, g_quit ? 50 : 200) <= 0) {
-			/* ended with nothing left to read: a copy of the pipe held
-			 * by some other child is not worth waiting for */
-			if (waitpid(pid, &status, WNOHANG) == pid) { reaped = true; break; }
+		if (!reaped && mono_s() >= until) { kill(pid, SIGKILL); killed = true; break; }
+		if (!reaped && g_quit && *g_quit) { kill(pid, SIGKILL); killed = true; break; }
+		if (poll(&pfd, 1, reaped ? 0 : g_quit ? 50 : 200) <= 0) {
+			/* ended, and nothing left to read: a copy of the pipe held
+			 * by some other child is not worth waiting for. Looked at
+			 * once more after it is known to have ended: what it wrote
+			 * just before was lost otherwise (the separate review) */
+			if (reaped) break;
+			if (waitpid(pid, &status, WNOHANG) == pid) reaped = true;
 			continue;
 		}
 		n = read(fd[0], dst, room);
@@ -509,7 +524,7 @@ bool wifi_scan_start(void)
 	g_scan_nets = 0;
 	memset(&g_settle, 0, sizeof g_settle);
 	g_settle.last = -1;
-	g_scan_next = time(NULL) + 1;
+	g_scan_next = mono_s() + 1;
 	g_scanning = true;
 	return true;
 }
@@ -519,8 +534,8 @@ bool wifi_scan_start(void)
 int wifi_scan_poll(void)
 {
 	if (!g_scanning) return -1;
-	if (time(NULL) < g_scan_next) return 0;
-	g_scan_next = time(NULL) + 1;
+	if (mono_s() < g_scan_next) return 0;
+	g_scan_next = mono_s() + 1;
 
 	if (!g_scan_asked) g_scan_asked = scan_ask();
 	/* a read that fails keeps what the last one heard, so a failure on the

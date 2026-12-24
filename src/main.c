@@ -8158,6 +8158,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			 * "on" while it went down, and A pressed again then turned it
 			 * back on (the separate review, 2026-12-10) */
 			wait_panel(a, "Wi-Fi", "Turning Wi-Fi off...");
+			radio_scan_stop();
 			wifi_down();
 			wifi_pref_save(false);
 			w->on = false;
@@ -8166,7 +8167,6 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			 * kept through failed reads, would put the networks back on the
 			 * screen of a radio that is off (the separate review) */
 			w->scanning = false;
-			radio_scan_stop();
 			radio_wifi_changed();
 		} else {
 			wait_panel(a, "Wi-Fi", "Turning Wi-Fi on...");
@@ -8217,6 +8217,9 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		}
 
 		wait_panel(a, "Wi-Fi", "Connecting...");
+		/* no scan asked for in the middle of the join */
+		radio_scan_stop();
+		w->scanning = false;
 		ok = wifi_connect(w->nets[k].ssid, psk[0] ? psk : NULL);
 		radio_wifi_changed();
 		/* Wiped as soon as it has been handed over. It still exists in the
@@ -9243,13 +9246,16 @@ static void xfer_screen_over(app *a, bool over_cable)
 			cover_file(al, pic, sizeof pic);
 		}
 
-		/* Two seconds, because wifi_status forks wpa_cli and this loop runs
-		 * every frame. Same cache the About screen uses. Over a cable the
-		 * address never changes, so it is always shown, and the browser row
-		 * says whether anyone is on the other end. */
-		if (!addr[0] || now - next_check > 2000u) {
+		if (!cable && now - next_check > 2000u) {
 			next_check = now;
-			if (!cable) g_su_online = net_online();
+			g_su_online = net_online();
+		}
+		/* Over Wi-Fi the last answer (radio.h), so an address is shown the
+		 * moment there is one. Over a cable the address never changes, so it
+		 * is always shown, and the browser row says whether anyone is on the
+		 * other end; looked at every two seconds. */
+		if (!cable || !addr[0] || now - next_check > 2000u) {
+			if (cable) next_check = now;
 			radio_wifi w;
 			bool known = cable || radio_wifi_get(&w, RADIO_AGE_MS);
 
@@ -10779,8 +10785,10 @@ static void bt_screen(app *a)
 
 		radio_bt got;
 
-		if (radio_bt_get(&got, meant, true, RADIO_AGE_MS) && got.seq != seen &&
-		    radio_bt_fresh()) {
+		/* fresh first: the answer read after it can only be as new or newer */
+		bool is_new = radio_bt_fresh();
+
+		if (radio_bt_get(&got, meant, true, RADIO_AGE_MS) && is_new && got.seq != seen) {
 			char was[BT_MAC_MAX] = "";
 
 			/* the list is read again and may come back in another order:
@@ -12948,8 +12956,6 @@ static void about_screen(app *a)
 		static unsigned next_check;
 		unsigned now = plat_now_ms();
 
-		/* Same two-second cache as the menu row, and for the same reason:
-		 * this loop runs every frame and wifi_status forks wpa_cli. */
 		if (next_check == 0 || now >= next_check) {
 			next_check = now + 2000;
 			if (plat_battery(&pct, &pw))
@@ -23239,6 +23245,7 @@ typedef struct {
 	unsigned last_poll;
 	unsigned since;          /* when it was first seen running, not answering */
 	char     ip[48];
+	bool     ip_known;       /* Wi-Fi has answered: none is "no Wi-Fi" */
 	char     vals[STH_FOLDERS + 2 * STH_MAX_DEV + 4][48];
 	char     labels[2 * STH_MAX_DEV][STH_NAME_LEN + 24];
 	char     hints[4][160];
@@ -23251,7 +23258,7 @@ static void sth_refresh_ip(sth_ctx *c)
 {
 	radio_wifi w;
 
-	radio_wifi_get(&w, RADIO_AGE_MS);
+	c->ip_known = radio_wifi_get(&w, RADIO_AGE_MS);
 	snprintf(c->ip, sizeof c->ip, "%.47s", w.st == WIFI_CONNECTED ? w.ip : "");
 }
 
@@ -23315,7 +23322,7 @@ static int sth_build(void *ctx, menu_row *rows, int max, const char **heading)
 		}
 		return n;
 	}
-	snprintf(c->vals[v], sizeof c->vals[v], "%s", c->ip[0] ? c->ip : "no Wi-Fi");
+	snprintf(c->vals[v], sizeof c->vals[v], "%s", c->ip[0] ? c->ip : c->ip_known || g_sth_shot ? "no Wi-Fi" : "checking");
 	if (c->ip[0]) cut_ok(snprintf(c->vals[v], sizeof c->vals[v], "%s:%d", c->ip, STH_GUI_PORT));
 	ROW(1, ((menu_row){ "Web Page", c->vals[v++], true }));
 	rows[n - 1].opens = true;
@@ -34253,6 +34260,10 @@ int main(int argc, char *argv[])
 			a.resume_menu = false;
 		}
 	}
+	/* ChaOS: Wi-Fi and Bluetooth, asked off this thread. Before a game is
+	 * gone back into: its menus, and Muse over them, ask too (the separate
+	 * review). Asleep until a screen asks */
+	radio_start();
 	if (a.resume_menu && a.running) {
 		a.screen = SCREEN_GAMES;
 		launch(&a);
@@ -34287,7 +34298,6 @@ int main(int argc, char *argv[])
 	update_after_start(&a);
 	Uint32 last_pass = 0, last_render = 0;
 
-	radio_start();       /* ChaOS: Wi-Fi and Bluetooth, asked off this thread */
 	while (a.running) {
 		ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* ChaOS Pixel Burst */
 		plat_input_poll(&a.in);

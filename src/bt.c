@@ -16,7 +16,9 @@
 #include "bt.h"
 #include "fits.h"
 
+#ifndef BLUETOOTHCTL                /* a stand-in, for tools/radio-check.c */
 #define BLUETOOTHCTL "/usr/bin/bluetoothctl"
+#endif
 #define BONDS        "/var/lib/bluetooth"   /* bluetoothd's own default */
 #define BT_SCRIPT    "/etc/init.d/bluetooth"
 
@@ -317,18 +319,21 @@ static int run(char *const argv[], char *out, size_t cap, int timeout_s)
 
 		clock_gettime(CLOCK_MONOTONIC, &now);
 		elapsed = now.tv_sec - t0.tv_sec;
-		if (elapsed >= timeout_s) {
+		if (!reaped && elapsed >= timeout_s) {
 			/* SIGKILL rather than SIGTERM: a bluetoothctl waiting on a
 			 * controller has already shown it is not minded to leave. */
 			kill(pid, SIGKILL);
 			killed = true;
 			break;
 		}
-		if (g_quit && *g_quit) { kill(pid, SIGKILL); killed = true; break; }
-		if (poll(&pfd, 1, g_quit ? 50 : 200) <= 0) {
-			/* ended with nothing left to read: a copy of the pipe held
-			 * by some other child is not worth waiting for */
-			if (waitpid(pid, &status, WNOHANG) == pid) { reaped = true; break; }
+		if (!reaped && g_quit && *g_quit) { kill(pid, SIGKILL); killed = true; break; }
+		if (poll(&pfd, 1, reaped ? 0 : g_quit ? 50 : 200) <= 0) {
+			/* ended, and nothing left to read: a copy of the pipe held
+			 * by some other child is not worth waiting for. Looked at
+			 * once more after it is known to have ended: what it wrote
+			 * just before was lost otherwise (the separate review) */
+			if (reaped) break;
+			if (waitpid(pid, &status, WNOHANG) == pid) reaped = true;
 			continue;
 		}
 

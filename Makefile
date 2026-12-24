@@ -317,8 +317,23 @@ build-native/menu-check: tools/menu-check.c src/wifi_menu.c src/wifi.c src/wific
 
 # ChaOS: a screen never waits for Wi-Fi or Bluetooth: MENU stood still while
 # bluetoothctl or wpa_cli was slow to answer (tools/radio-check.c)
-check-radio: build-native/radio-check
+check-radio: build-native/radio-check build-native/radiorun-check
 	@./build-native/radio-check
+	@./build-native/radiorun-check
+
+build-native/radiorun-check: tools/radiorun-check.c src/wifi.c src/bt.c src/wificonf.c FORCE
+	@mkdir -p build-native/radiorun
+	@printf '#!/bin/sh\nsleep 0.05\nprintf "wpa_state=COMPLETED\\nssid=Home\\nip_address=10.0.0.2\\n"\n' > build-native/radiorun/wpa_cli
+	@printf '#!/bin/sh\nsleep 0.05\necho "Device 00:11:22:33:44:55 My Headset"\n' > build-native/radiorun/bluetoothctl
+	@chmod +x build-native/radiorun/wpa_cli build-native/radiorun/bluetoothctl
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g $(RADIO_SAN) \
+	      -DWPA_CLI='"build-native/radiorun/wpa_cli"' -DBLUETOOTHCTL='"build-native/radiorun/bluetoothctl"' \
+	      -U_FORTIFY_SOURCE -include poll.h -Dpoll=chk_poll -c -o build-native/radiorun/wifi.o src/wifi.c
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g $(RADIO_SAN) \
+	      -DWPA_CLI='"build-native/radiorun/wpa_cli"' -DBLUETOOTHCTL='"build-native/radiorun/bluetoothctl"' \
+	      -U_FORTIFY_SOURCE -include poll.h -Dpoll=chk_poll -c -o build-native/radiorun/bt.o src/bt.c
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(RADIO_SAN) -o $@ tools/radiorun-check.c \
+	      build-native/radiorun/wifi.o build-native/radiorun/bt.o src/wificonf.c -lpthread
 
 build-native/radio-check: tools/radio-check.c src/radio.c src/radio.h src/wifi_menu.c \
                           src/wifi_menu.h src/bt_menu.c src/main.c FORCE
