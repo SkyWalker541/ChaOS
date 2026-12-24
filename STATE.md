@@ -227,9 +227,12 @@ AM2R's and NFS's sound was playing. None of what follows is new in image 1.
 - **Image 2 on his Brick Pro (2026-12-24): "everything seems good now".** GTA
   Vice City starts, draws and plays sound; TMNT fills the screen; AM2R has its
   own saves again; Half-Life runs. Quake 3 not started on it (no log).
-  TMNT "controls don't work in the menu": the pad is seen and mapped, and
-  his presses fit the Xbox layout (A is Cancel there, back to the title, which
-  no direction moves). To confirm: B to choose, or Controls Layout Nintendo.
+  **Open, cause not known:** TMNT's list of game modes took no input once
+  (image 2, first run), the title before it did; it works in a later run with
+  nothing changed here. Not the A/B layout (his word: the list was on screen).
+  Suspected, not shown: a Brick Pro stick read as held, which that menu looks
+  at every frame. If it comes back: "ChaOS Pad Test", on his card's Ports, at
+  that moment, and the logs before another port runs.
   For him to decide: whether ports' default stays Xbox.
 **Left from the reviews, known:** the whole-system update's one retry was
 driven by hand, no automatic check; long Japanese chapters in Lore lay out
