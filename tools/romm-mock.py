@@ -55,7 +55,7 @@ PLATFORMS = [
 ]
 ROMS = [
     {'id': 1, 'platform_id': 1, 'name': 'Link\'s "Awakening"', 'fs_name': 'Zelda (USA).gb', 'fs_size_bytes': 12,
-     'has_multiple_files': False, 'path_cover_small': '/assets/romm/resources/roms/1/1/cover/small.png',
+     'has_multiple_files': False, 'path_cover_small': '/assets/romm/resources/roms/1/1/cover/small.png?ts=2026-12-24 07:29:19',  # a space, as RomM's
      'files': [{'id': 7, 'file_name': 'Zelda manual.pdf', 'category': 'manual'},
                {'id': 8, 'file_name': 'Zelda (USA).gb', 'category': None}]},
     {'id': 2, 'platform_id': 1, 'name': 'Tetris', 'fs_name': 'Tetris.gb', 'fs_size_bytes': 9,
@@ -127,7 +127,10 @@ class H(BaseHTTPRequestHandler):
         if p == '/api/users/me':
             return self.send(200, {'id': 1, 'username': 'player'})
         if p == '/api/platforms':
-            return self.send(200, PLATFORMS)
+            # a big collection's: a hundred others by name before ChaOS's
+            return self.send(200, ([{'id': 500 + i, 'slug': 'other-%d' % i, 'fs_slug': 'other-%d' % i, 'name': 'Other %d' % i,
+                                     'custom_name': '', 'rom_count': 1, 'firmware_count': 0} for i in range(100)]
+                                   if state.get('many') else []) + PLATFORMS)
         if p == '/api/roms':
             pid = int((q.get('platform_ids') or q.get('platform_id') or ['0'])[0])
             off, lim = int(q.get('offset', ['0'])[0]), int(q.get('limit', ['50'])[0])
@@ -220,6 +223,7 @@ class H(BaseHTTPRequestHandler):
             state['plan'] = j.get('plan')
             state['race'] = j.get('race')
             state['plus'] = j.get('plus')
+            state['many'] = j.get('many')
             state['downloaded'], state['completed'], state['noslot'] = [], [], 0
             # 'era' 4.9: content an older version holds comes back as that one
             # (5.5 makes it the slot's); 'strict': a device's upload over a

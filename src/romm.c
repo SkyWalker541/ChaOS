@@ -556,9 +556,10 @@ int romm_platforms(const romm_conn *c, romm_platform *out, int max, char *why, s
 	n = call(c, NULL, "/api/platforms", NULL, buf, ROMM_REPLY, &http, 30);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return -1; }
 	root = js_root(buf, (size_t)n);
-	while (js_next(root, &it, &e) && k < max) {
-		romm_platform *p = &out[k];
+	while (js_next(root, &it, &e)) {
+		romm_platform one, *p = &one;
 		char custom[96];
+		int j;
 
 		memset(p, 0, sizeof *p);
 		p->id = (int)jint(e, "id");
@@ -570,7 +571,17 @@ int romm_platforms(const romm_conn *c, romm_platform *out, int max, char *why, s
 		p->roms = (int)jint(e, "rom_count");
 		p->firmware = (int)jint(e, "firmware_count");
 		p->tag = romm_tag_for(p->slug, p->fs_slug);
-		if (p->id) k++;
+		if (!p->id) continue;
+		if (k < max) { out[k++] = one; continue; }
+		/* full: one of ChaOS's consoles takes the place of the last that
+		 * isn't. RomM knows over 400, by name, and a big collection's
+		 * first 64 had none of ChaOS's: no games at all (RomM 5.5.2 with
+		 * 108, until 2.9.3-test) */
+		if (!p->tag) continue;
+		for (j = max - 1; j >= 0 && out[j].tag; j--) { }
+		if (j < 0) break;
+		memmove(&out[j], &out[j + 1], (size_t)(max - 1 - j) * sizeof *out);
+		out[max - 1] = one;
 	}
 	free(buf);
 	return k;
@@ -809,15 +820,39 @@ void romm_rom_url(const romm_conn *c, const romm_rom *r, char *out, size_t n)
 	}
 }
 
+/* An address as a server gives it, for curl: what an address can't have in it
+ * as it is (a space, a letter beyond ASCII) escaped, and what is escaped
+ * already left. RomM ends every cover's with when the game last changed,
+ * "?ts=2026-12-24 07:29:19", a space in it, which a browser escapes by itself
+ * and curl refuses whole ("URL rejected"): no cover ever came from a real
+ * RomM until 2.9.3-test, and no game got its box art from one. */
+static void url_escaped(const char *in, char *out, size_t n)
+{
+	size_t k = 0;
+
+	for (; *in; in++) {
+		unsigned char ch = (unsigned char)*in;
+		bool bad = ch <= ' ' || ch >= 127 || strchr("\"<>\\^`{|}", ch) != NULL;
+
+		if (k + (bad ? 3 : 1) >= n) { k = 0; break; }   /* never a part of one */
+		if (bad) k += (size_t)snprintf(out + k, n - k, "%%%02X", ch);
+		else out[k++] = (char)ch;
+	}
+	out[k] = '\0';
+}
+
 void romm_cover_url(const romm_conn *c, const romm_rom *r, char *out, size_t n)
 {
+	char u[ROMM_STR * 2 + 8];
+
 	if (!r->cover[0]) { out[0] = '\0'; return; }
 	if (!strncmp(r->cover, "http://", 7) || !strncmp(r->cover, "https://", 8))
-		snprintf(out, n, "%s", r->cover);
+		snprintf(u, sizeof u, "%s", r->cover);
 	else if (!strncmp(r->cover, "//", 2))
-		snprintf(out, n, "https:%s", r->cover);
+		snprintf(u, sizeof u, "https:%s", r->cover);
 	else
-		snprintf(out, n, "%s%s%s", c->url, r->cover[0] == '/' ? "" : "/", r->cover);
+		snprintf(u, sizeof u, "%s%s%s", c->url, r->cover[0] == '/' ? "" : "/", r->cover);
+	url_escaped(u, out, n);
 }
 
 void romm_firmware_url(const romm_conn *c, const romm_firmware *f, char *out, size_t n)

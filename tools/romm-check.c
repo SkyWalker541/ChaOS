@@ -170,6 +170,26 @@ int main(void)
 	CHECK(n == 3 && pl[0].tag && !strcmp(pl[0].tag, "GB") && pl[1].tag && !strcmp(pl[1].tag, "PCE") && !pl[2].tag,
 	      "mapped to ChaOS's systems; PS2 isn't one");
 	CHECK(n == 3 && !strcmp(pl[1].name, "PC Engine"), "a custom name shown");
+	{
+		/* a hundred consoles ahead of ChaOS's: with room for 8, its two
+		 * are there, in RomM's order (none were, 2.9.2-test) */
+		net_req rq;
+		char set[ROMM_STR + 16], got[64];
+		int http = 0;
+
+		snprintf(set, sizeof set, "%s/__set", c.url);
+		memset(&rq, 0, sizeof rq);
+		rq.url = set;
+		rq.json = "{\"many\":true}";
+		rq.timeout_s = 5;
+		CHECK(net_request(&rq, got, sizeof got, &http) >= 0 && http == 200, "the stand-in told (%d)", http);
+		n = romm_platforms(&c, pl, 8, why, sizeof why);
+		CHECK(n == 8 && pl[6].tag && !strcmp(pl[6].tag, "GB") && pl[7].tag && !strcmp(pl[7].tag, "PCE") && !pl[5].tag,
+		      "a big collection's: ChaOS's consoles kept (%d)", n);
+		rq.json = "{\"many\":false}";
+		net_request(&rq, got, sizeof got, &http);
+		n = romm_platforms(&c, pl, 8, why, sizeof why);
+	}
 	n = romm_roms(&c, 1, 0, 50, roms, 8, &total, why, sizeof why);
 	CHECK(n == 2 && total == 2, "2 Game Boy games: %d/%d %s", n, total, why);
 	CHECK(n == 2 && roms[0].file_id == 8 && !strcmp(roms[0].file_name, "Zelda (USA).gb"),
@@ -180,6 +200,24 @@ int main(void)
 	CHECK(!strcmp(url, p), "download URL: %s", url);
 	romm_cover_url(&c, &roms[0], url, sizeof url);
 	CHECK(strstr(url, "/assets/romm/resources/roms/1/1/cover/small.png") == url + strlen(c.url), "cover %s", url);
+	/* RomM's own have a date with a space on the end: curl refused every one
+	 * until 2.9.3-test ("URL rejected"), and no cover came (tried on RomM
+	 * 5.5.2; the stand-in had left the date off) */
+	CHECK(strstr(url, "?ts=2026-12-24%2007:29:19"), "the date's space escaped: %s", url);
+	{
+		net_req rq;
+		char got[64] = "";
+		int http = 0;
+
+		memset(&rq, 0, sizeof rq);
+		rq.url = url;
+		rq.bearer = c.token;
+		rq.timeout_s = 5;
+		CHECK(net_request(&rq, got, sizeof got, &http) > 0 && http == 200 && strstr(got, "PNG cover"), "the cover comes (%d)", http);
+	}
+	snprintf(roms[0].cover, sizeof roms[0].cover, "//cdn.example/a%%20b \xc3\xa9.jpg");
+	romm_cover_url(&c, &roms[0], url, sizeof url);
+	CHECK(!strcmp(url, "https://cdn.example/a%20b%20%C3%A9.jpg"), "escaped once, never twice: %s", url);
 	romm_cover_url(&c, &roms[1], url, sizeof url);
 	CHECK(!strcmp(url, "https://images.igdb.com/t.jpg"), "an outside cover as it is");
 	CHECK(roms[0].nplay == 1, "a game and its manual: no choice to ask (%d)", roms[0].nplay);

@@ -24229,6 +24229,15 @@ static bool romm_pair_screen(app *a)
 
 /* ---- downloads -------------------------------------------------------------- */
 
+/* Whether an address is on the server signed in to: the token goes nowhere
+ * else (a cover may be on another site) */
+static bool romm_own(const char *url)
+{
+	size_t n = strlen(g_romm.url);
+
+	return n && !strncmp(url, g_romm.url, n) && url[n] == '/';
+}
+
 /* A RomM download with the panel up: pm_fetch's way, with the token */
 static bool romm_fetch(app *a, const char *title, const char *what, const char *url,
                        const char *path, long size, char *why, size_t wn)
@@ -24242,7 +24251,7 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 	unlink(part);
 	memset(&r, 0, sizeof r);
 	r.url = url;
-	r.bearer = g_romm.token;
+	r.bearer = romm_own(url) ? g_romm.token : NULL;
 	r.timeout_s = 3600;
 	pid = net_request_spawn(&r, part);
 	if (pid <= 0) { snprintf(why, wn, "Couldn't start the download"); return false; }
@@ -24384,6 +24393,24 @@ static void romm_cover_path(int id, char *out, size_t n)
 	snprintf(out, n, "%s/romm/covers/%d.img", P_USERDATA, id);
 }
 
+/* `one` (g, or the one of its files chosen) onto its shelf, its cover with it.
+ * The cover is here once the list has shown it; not when A came first, and
+ * the game went on its shelf without box art (until 2.9.3-test). */
+static bool romm_get_game(app *a, const romm_rom *g, const romm_rom *one, const char *folder)
+{
+	char cover[LIB_PATH], url[1200], dir[LIB_PATH], why[160];
+
+	romm_cover_path(g->id, cover, sizeof cover);
+	romm_cover_url(&g_romm, g, url, sizeof url);
+	if (url[0] && access(cover, R_OK) != 0 && net_online()) {
+		snprintf(dir, sizeof dir, "%s/romm/covers", P_USERDATA);
+		mkdir(dir, 0755);
+		if (!romm_fetch(a, g->name, "Getting its cover", url, cover, 0, why, sizeof why) && !strcmp(why, "Stopped"))
+			return false;
+	}
+	return romm_download_game(a, one, folder, cover);
+}
+
 static void romm_pic_step(app *a, romm_pic *pp, const romm_rom *list)
 {
 	char path[LIB_PATH], url[1200];
@@ -24428,17 +24455,15 @@ static void romm_pic_step(app *a, romm_pic *pp, const romm_rom *list)
 	    (!pp->tries || (int)(plat_now_ms() - pp->retry_at) >= 0)) {
 		char dir[LIB_PATH], part[LIB_PATH + 8];
 		net_req r;
-		bool own;
 
 		romm_cover_url(&g_romm, &list[pp->want], url, sizeof url);
 		if (!url[0]) { pp->failed = true; return; }
 		snprintf(dir, sizeof dir, "%s/romm/covers", P_USERDATA);
 		mkdir(dir, 0755);
 		snprintf(part, sizeof part, "%s.part", path);
-		own = !strncmp(url, g_romm.url, strlen(g_romm.url));
 		memset(&r, 0, sizeof r);
 		r.url = url;
-		r.bearer = own ? g_romm.token : NULL;   /* never to anyone else's server */
+		r.bearer = romm_own(url) ? g_romm.token : NULL;
 		r.timeout_s = 20;
 		pp->pid = net_request_spawn(&r, part);
 		pp->fetching = pp->want;
@@ -24699,7 +24724,6 @@ static void romm_games_screen(app *a, const romm_platform *p, const char *folder
 				held = 0;
 			}
 			if (a->in.pressed[IN_ACCEPT]) {
-				char cover[LIB_PATH];
 				bool go = true;
 
 				if (l.have[sel][0])
@@ -24710,8 +24734,7 @@ static void romm_games_screen(app *a, const romm_platform *p, const char *folder
 
 					/* a game of several files: which, asked (Grout does too) */
 					go = romm_choose_file(a, &l.g[sel], &one);
-					romm_cover_path(l.g[sel].id, cover, sizeof cover);
-					if (go && romm_download_game(a, &one, folder, cover) && !strcmp(one.file_name, l.g[sel].file_name))
+					if (go && romm_get_game(a, &l.g[sel], &one, folder) && !strcmp(one.file_name, l.g[sel].file_name))
 						l.have[sel][0] = 1;
 				}
 				plat_input_flush();
@@ -31200,6 +31223,21 @@ static void romm_shot(app *a)
 		for (i = 0; i < c.n; i++)
 			snprintf(c.sizes[i], sizeof c.sizes[i], "%ld KB", (f[i].size + 1023) / 1024);
 		hb_shot_menu(a, romm_choose_build, &c, 0);
+	} else if (!strcmp(shot_romm, "get")) {
+		/* --romm get PLATFORM GAME: a platform's game by its RomM id, onto its
+		 * shelf as A does, its cover with it (tools/rommurl-check.py) */
+		romm_platform p[64];
+		romm_rom *g = NULL;
+		char why[160] = "", folder[CFG_STR];
+		int n = romm_platforms(&g_romm, p, 64, why, sizeof why), k = 0, i, j;
+
+		for (i = 0; i < n && p[i].id != shot_romm_a; i++) { }
+		if (n <= 0 || i == n || !p[i].tag) { fprintf(stderr, "--romm get: %s\n", n < 0 ? why : "no such platform"); return; }
+		romm_roms_all(&g_romm, p[i].id, p[i].roms, &g, &k, NULL, NULL, why, sizeof why);
+		for (j = 0; j < k && g[j].id != shot_romm_b; j++) { }
+		if (j < k && romm_folder_for(p[i].tag, folder, sizeof folder))
+			fprintf(stderr, "--romm get: %s\n", romm_get_game(a, &g[j], &g[j], folder) ? "here" : "not here");
+		free(g);
 	} else if (!strcmp(shot_romm, "match")) {
 		/* --romm match: Sync Saves' matching alone, for a check */
 		char rdir[LIB_PATH];
