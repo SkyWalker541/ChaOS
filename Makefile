@@ -266,6 +266,7 @@ check-update: build-native/update-check
 build-native/update-check: tools/update-check.c src/update.c src/update.h src/net.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
+	      '-DNET_CHECK_CURL="/tmp/chaos-update-check-curl"' \
 	      -o $@ tools/update-check.c src/update.c src/net.c
 
 # ChaOS: every Pre-Release carries Pro Detect and the Brick Pro's boot files

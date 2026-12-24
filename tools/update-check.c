@@ -26,6 +26,97 @@ static void put(const char *path, const char *text)
 
 #define SHA "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
+/* ---- a whole download, against a stand-in curl --------------------------
+ *
+ * What broke: a download damaged on the card was refused, rightly, and left
+ * to the player ("didn't match", then it worked: a tester, 2026-12-23). It is
+ * fetched again by itself, once. The stand-in (NET_CHECK_CURL) reads curl's
+ * config, writes what its folder holds for the file asked, and damages as
+ * many of the first downloads as damage says. */
+#define CURL "/tmp/chaos-update-check-curl"
+
+static int count(const char *path)
+{
+	FILE *f = fopen(path, "r");
+	int n = 0, c;
+
+	if (!f) return 0;
+	while ((c = fgetc(f)) != EOF) n += c == '\n';
+	fclose(f);
+	return n;
+}
+
+static upd_state fetch(const char *d, int damage, bool small, int *asked)
+{
+	char p[512], cmd[2048];
+	int i;
+
+	snprintf(p, sizeof p, "%s/damage", d);
+	snprintf(cmd, sizeof cmd, "%d\n", damage);
+	put(p, cmd);
+	snprintf(cmd, sizeof cmd, "rm -rf '%s/asked' '%s/card/.dev'", d, d);
+	if (system(cmd) != 0) fails++;
+	snprintf(p, sizeof p, "%s/card", d);
+	snprintf(cmd, sizeof cmd, "%s/card/ChaOS", d);
+	upd_init(p, cmd, "0.9.2", "2.1.1");
+	ck(upd_check(), "the check starts");
+	for (i = 0; i < 500 && upd_get() == UPD_CHECKING; i++) { upd_tick(false); usleep(10000); }
+	ck(upd_get() == UPD_AVAILABLE, "and finds the update");
+	ck(upd_download(small), "the download starts");
+	for (i = 0; i < 1000 && (upd_get() == UPD_DOWNLOADING || upd_get() == UPD_UNPACKING); i++) {
+		upd_tick(false);
+		usleep(10000);
+	}
+	snprintf(p, sizeof p, "%s/asked", d);
+	*asked = count(p);
+	return upd_get();
+}
+
+static void damaged(void)
+{
+	char d[] = "/tmp/update-fetch-XXXXXX", cmd[4096];
+	int small, n;
+	FILE *f;
+
+	printf("a download damaged on the card:\n");
+	if (!mkdtemp(d)) { fails++; return; }
+	snprintf(cmd, sizeof cmd,
+	         "cd %s && mkdir -p card/ChaOS w/ChaOS && echo 0123abcd4567ef89 > card/ChaOS/SYSTEM && "
+	         "echo new > w/ChaOS/tortos.elf && echo 0.9.3 > w/ChaOS/VERSION && tar -C w -cJf app ChaOS && "
+	         "printf 'hsqs and the rest of a system' | xz > root && "
+	         "printf 'version = 0.9.3\\nbase = 2.1.1\\nroot = r.squashfs.xz\\nsha256 = %%s\\nsize = 60\\n"
+	         "system = 0123abcd4567ef89\\napp = a.tar.xz\\napp_sha256 = %%s\\napp_size = 60\\n' "
+	         "$(sha256sum root | cut -c1-64) $(sha256sum app | cut -c1-64) > ota", d);
+	if (system(cmd) != 0) { ck(0, "the stage"); return; }
+	if (!(f = fopen(CURL, "w"))) { ck(0, "the stand-in curl"); return; }
+	fprintf(f, "#!/bin/sh\n"
+	        "u=$(sed -n 's/^url = \"\\(.*\\)\"/\\1/p' \"$2\"); o=$(sed -n 's/^output = \"\\(.*\\)\"/\\1/p' \"$2\")\n"
+	        "cd %s || exit 1\n"
+	        "case \"$u\" in\n"
+	        "*ChaOS-ota.txt) cp ota \"$o\"; exit 0 ;;\n"
+	        "*r.squashfs.xz) s=root ;;\n"
+	        "*a.tar.xz) s=app ;;\n"
+	        "*) exit 22 ;;\n"
+	        "esac\n"
+	        "cp $s \"$o\"; echo $s >> asked\n"
+	        "if [ $(wc -l < asked) -le $(cat damage) ]; then printf X | dd of=\"$o\" bs=1 seek=20 conv=notrunc 2> /dev/null; fi\n"
+	        "exit 0\n", d);
+	fclose(f);
+	chmod(CURL, 0755);
+	for (small = 0; small < 2; small++) {
+		ck(fetch(d, 0, small, &n) == UPD_READY && n == 1, "a good one: downloaded once");
+		ck(fetch(d, 1, small, &n) == UPD_READY && n == 2, "damaged once: fetched again by itself, and ready");
+		ck(upd_latest()->small == (bool)small, "the same kind of update as was asked for");
+		ck(fetch(d, 2, small, &n) == UPD_FAILED && n == 2, "damaged twice: not a third time");
+		ck(!strcmp(upd_error(), "Checksum didn't match"), "and said");
+		snprintf(cmd, sizeof cmd, "%s/card/.dev/chaos-update.squashfs.xz", d);
+		ck(access(cmd, F_OK) != 0, "the damaged one is gone from the card");
+	}
+	unlink(CURL);
+	snprintf(cmd, sizeof cmd, "rm -rf '%s'", d);
+	if (system(cmd) != 0) fails++;
+}
+
 int main(void)
 {
 	ota_info o;
@@ -232,6 +323,7 @@ int main(void)
 
 	snprintf(p, sizeof p, "rm -rf %s", dir);
 	if (system(p) != 0) fails++;
+	damaged();
 	if (fails) { printf("%d FAILED\n", fails); return 1; }
 	printf("ok: every check passed\n");
 	return 0;

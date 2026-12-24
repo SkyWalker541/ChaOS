@@ -12261,6 +12261,7 @@ static void image_update_screen(app *a)
 	const char *device = plat_device_name();
 	up_phase phase = UP_IDLE;
 	bool asked = false, failed = false, done = false;
+	bool again = false;    /* the image is on its second download */
 	unsigned asked_at = 0;
 	long long hashed = 0;
 	int fd = -1;
@@ -12396,11 +12397,22 @@ static void image_update_screen(app *a)
 				fd = -1;
 				sha256_finish(&h, digest, hex);
 				if (got < 0 || hashed != g_up_rel.size || strcmp(hex, g_up_rel.sha256)) {
-					fprintf(stderr, "update: the download doesn't match: %lld bytes, %s\n",
-					        hashed, hex);
+					/* Whole, by curl's word, and yet not the release's: damaged
+					 * here, on the card or in memory, as nothing gets past
+					 * https changed. A second try is usually good (a tester,
+					 * 2026-12-23: "didn't match", then it worked), so it is
+					 * made for them, once. */
+					fprintf(stderr, "update: the download doesn't match%s: %lld of %lld bytes, %s\n",
+					        again ? " again" : "", hashed, g_up_rel.size, hex);
 					unlink(path);
-					snprintf(note, sizeof note, "The download didn't match");
 					phase = UP_IDLE;
+					if (!again && net_get_async(g_up_rel.url, path, 3600)) {
+						again = true;
+						phase = UP_DOWNLOADING;
+					} else {
+						snprintf(note, sizeof note, again ? "Damaged twice: try another card"
+						                                  : "The download didn't match");
+					}
 				} else {
 					fprintf(stderr, "update: %s matches both SHA-256s\n", g_up_rel.file);
 					phase = UP_IDLE;
@@ -12424,7 +12436,7 @@ static void image_update_screen(app *a)
 			} else {
 				snprintf(size, sizeof size, "%lld / %lld MB", (have + (1 << 19)) >> 20,
 				         (g_up_rel.size + (1 << 19)) >> 20);
-				rows[n++] = (menu_row){ "Downloading", size, false };
+				rows[n++] = (menu_row){ again ? "Downloading again" : "Downloading", size, false };
 				menu_bar_fill(g_up_rel.size > 0 ? (float)have / (float)g_up_rel.size : 0.0f);
 			}
 			rows[n++] = MENU_BAR;
@@ -12495,6 +12507,7 @@ static void image_update_screen(app *a)
 				up_path(path, sizeof path, "");
 				mkdir(path, 0755);
 				up_tidy(g_up_rel.file);
+				again = false;
 				if (net_get_async(g_up_rel.sums_url, UP_SUMS_TMP, 30)) phase = UP_SUMS;
 				else snprintf(note, sizeof note, "The download couldn't start");
 			}

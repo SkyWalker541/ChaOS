@@ -30,7 +30,11 @@ void net_set_ca_path(const char *path)
 
 static const char *curl_bin(void)
 {
-	static const char *tried[] = { "/usr/bin/curl", "/bin/curl", "curl" };
+	static const char *tried[] = {
+#ifdef NET_CHECK_CURL
+		NET_CHECK_CURL,         /* a check's stand-in (make check-update) */
+#endif
+		"/usr/bin/curl", "/bin/curl", "curl" };
 	static const char *found;
 	size_t i;
 
