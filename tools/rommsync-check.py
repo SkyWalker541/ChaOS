@@ -549,6 +549,36 @@ def main():
     post('/__set', {'plan': []})
     sync()
     ck(post('/__state', {})['asked_rom'] == [], 'then not game by game again')
+    # what the separate review found (2026-12-24): good lines dropped
+    # - one file of a game of several, downloaded alone: its own name
+    stage(plan=[])
+    put(tsv, '3\tTurboGrafx-16\tYs.bin\n')
+    sync()
+    ck('3\tTurboGrafx-16\tYs.bin\n' in read(tsv), 'one of a game\'s files stays its: %r' % read(tsv))
+    # - one the player hides on RomM: out of the list, there all the same
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(S + '/ud/romm/games-of', 'dev-brick-1\n')
+    post('/__set', {'ids': [1, 3], 'plan': []})
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and server_state().get(STATE) == 'MY-STATE', 'a hidden game stays: %r' % read(tsv))
+    # - one renamed on RomM since, on a card from before this check
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    post('/__set', {'names': {'2': 'Called Something Else.gb'}, 'plan': []})
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and server_state().get(STATE) == 'MY-STATE', 'one renamed there stays: %r' % read(tsv))
+    ck(not os.path.exists(S + '/ud/romm/games-unsure'), 'and nothing is left over')
+    # - another server, and it can't say which game a number is: nothing is
+    # sent, where Tetris's save went to the game that has its old number
+    stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '1\tGame Boy\tTetris.gb\n')
+    put(S + '/ud/romm/games-of', 'dev-of-the-old-server\n')
+    post('/__set', {'rom_fail': True, 'plan': [dict(up[0], rom_id=1)]})
+    was = len(post('/__state', {})['uploads'])
+    r = subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'sync'], cwd=ROOT, capture_output=True, text=True, errors='replace',
+                       env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
+    ck('romm: sync sent' not in r.stdout + r.stderr and len(post('/__state', {})['uploads']) == was and server_state() == {}
+       and read(tsv) == '1\tGame Boy\tTetris.gb\n', 'another server that can\'t say: no sync, nothing changed')
+
     # no list of numbers, or none in it (a library being read again): as it was
     for how in ({'noids': True}, {'ids': [0]}):
         stage(state=('MY-STATE', now - 9000), plan=[])
@@ -598,6 +628,15 @@ def main():
     ck('dev-brick' not in out.replace(S, ''), "the device's number isn't in the log")
     out, s = installs()
     ck(len(s['caps']) == 1 and s['claims'] >= 2, 'told once, asked again: %r %r' % (s['caps'], s['claims']))
+    # a folder left by an unpacking cut short isn't the game
+    os.makedirs(roms + '/TurboGrafx-16/Ys I & II X')
+    shutil.rmtree(roms + '/TurboGrafx-16/Ys I & II')
+    os.makedirs(roms + '/TurboGrafx-16/Ys I & II')
+    put(tsv, '2\tGame Boy\tTetris.gb\n')
+    post('/__set', {'installs_on': True, 'queue': q(3)})
+    out, s = installs()
+    ck(s['reports'] == [['aaaa-3', 'done', None]] and read(roms + '/TurboGrafx-16/Ys I & II/Ys.bin') == 'BIN', 'an empty folder is filled: %r' % s['reports'])
+    ck([n for n in os.listdir(roms + '/TurboGrafx-16') if n.startswith('.romm-')] == [], 'and nothing left over')
     # turned off on the Brick: RomM told, nothing asked for
     subprocess.run(['python3', '-c', "import sqlite3,sys,glob\nfor p in glob.glob(sys.argv[1]+'/ud/**/*.db',recursive=True):\n c=sqlite3.connect(p); "
                     "c.execute(\"insert or replace into settings values('romm_installs','0')\"); c.commit()", S], check=True)

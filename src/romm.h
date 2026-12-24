@@ -188,15 +188,22 @@ int  romm_map_find(const char *dir, const char *folder, const char *file);
 /* games.tsv held against the server, before a sync goes by it (2.9.3-test):
  * a library set up again on RomM numbers every game anew. The old numbers were
  * kept for good, every sync failed for every game, and a number given to
- * another game would have mixed the two games' saves. A line whose number
- * RomM no longer has goes. When the Brick is another device to RomM than
- * the one the lines were last held against (a new server; kept in games-of),
- * each number's game is asked for too, and must have the line's name. What
- * goes is matched again by name (romm_match_file).
- * The lines dropped, 0 with none; -1 when it couldn't be told (nothing
- * changed); -2 when `step` stopped it. */
+ * another game would have mixed the two games' saves.
+ *
+ * A line whose number RomM has no game for goes, to be matched again by name
+ * (romm_match_file). When the Brick is another device to RomM than the one the
+ * lines were last held against (another server; kept in games-of), each
+ * number's game must also have the line's name. The first time ever, with
+ * nothing to say it is another, a line whose name isn't there is only looked
+ * for again: romm_map_settle, called after the matching, puts back what no
+ * other game took (one renamed on RomM since).
+ *
+ * The lines taken out, 0 with none; -1 when it couldn't be told, nothing
+ * changed, and the server is as it was; -3 the same on another server, where
+ * nothing may be synced by those numbers; -2 when `step` stopped it. */
 typedef bool (*romm_check_fn)(void *ctx, int done, int of);
 int  romm_map_check(const romm_conn *c, const char *dir, romm_check_fn step, void *ctx);
+void romm_map_settle(const char *dir);
 typedef bool (*romm_map_fn)(int rom_id, const char *folder, const char *file, void *ctx);
 void romm_map_each(const char *dir, romm_map_fn fn, void *ctx);
 

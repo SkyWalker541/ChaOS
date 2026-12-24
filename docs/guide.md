@@ -1007,7 +1007,8 @@ page into `Saves/`, or look in `Saves/.romm-backup`.
 
 **A newer save starts the game.** A game goes on where you left it, unless its
 save came from another device since, through RomM, Syncthing or a copy onto the
-card: then it starts from that save, and says so. Where you had left it isn't
+card, or you saved in the game and the power went before you left it: then it
+starts from that save, and says so. Where you had left it isn't
 lost: until you leave the game it is in the in-game menu under **Load**, as
 **Auto**, and a copy is kept in `Saves/.romm-backup/States`.
 

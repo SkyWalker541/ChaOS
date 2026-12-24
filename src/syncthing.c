@@ -657,12 +657,16 @@ void sth_hold(bool hold)
 	if (!hold) g_scan = ask("POST", SCAN_SAVES, SCAN_FILE, 20);
 }
 
+void sth_tick(void) { if (g_scan > 0) answered(&g_scan); }
+
 /* ---- power off, once the saves are away ------------------------------------ */
 
 bool sth_parse_has_all(const char *json)
 {
 	jsv r = root_of(json), v;
+	char how[32];
 
+	if (member_str(r, "remoteState", how, sizeof how) && how[0] && strcmp(how, "valid")) return true;
 	if (!js_member(r, "needItems", &v) || js_int(v) != 0) return false;
 	if (js_member(r, "needDeletes", &v) && js_int(v) != 0) return false;
 	return true;

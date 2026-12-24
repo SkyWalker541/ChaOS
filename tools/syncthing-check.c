@@ -66,6 +66,8 @@ static void pure(void)
 	CK(sth_parse_has_all("{\"completion\":100,\"needBytes\":0,\"needDeletes\":0,\"needItems\":0}"), "a device with everything");
 	CK(!sth_parse_has_all("{\"completion\":89.4,\"needBytes\":2,\"needDeletes\":0,\"needItems\":1}"), "one that needs a save");
 	CK(!sth_parse_has_all("{\"completion\":95,\"needBytes\":0,\"needDeletes\":1,\"needItems\":0}"), "or has one to delete");
+	CK(sth_parse_has_all("{\"completion\":0,\"needItems\":1,\"needDeletes\":0,\"remoteState\":\"notSharing\"}"), "one that never took the folder isn't waited for");
+	CK(!sth_parse_has_all("{\"needItems\":1,\"needDeletes\":0,\"remoteState\":\"valid\"}"), "one that has it is");
 	CK(!sth_parse_has_all("") && !sth_parse_has_all("<html>"), "no answer is not everything");
 	{
 		static const char *SEEN = "{\"AAA\":{\"lastSeen\":\"2026-12-24T08:29:50-08:00\",\"lastConnectionDurationS\":0},"

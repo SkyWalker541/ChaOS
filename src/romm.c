@@ -1061,50 +1061,108 @@ static int *rom_numbers(const romm_conn *c, int *count)
 	return ids;
 }
 
+/* Whether game `id` is on RomM still, and `name` one of its names: the game's,
+ * or any of its files', since one of several can be downloaded alone. 1 and 0;
+ * -1 it has no such game; -2 no answer. */
+static int is_named(const romm_conn *c, int id, const char *name)
+{
+	char path[64], *buf = malloc(ROMM_PLAN_REPLY);
+	int http = 0, r = 0;
+	long n;
+	jsv root, files, it = { 0 }, f;
+	romm_rom g;
+
+	if (!buf) return -2;
+	snprintf(path, sizeof path, "/api/roms/%d", id);
+	n = call(c, NULL, path, NULL, buf, ROMM_PLAN_REPLY, &http, 30);
+	if (http == 404) { free(buf); return -1; }
+	if (n < 0 || http < 200 || http >= 300 || !whole(buf, (size_t)n, '{')) { free(buf); return -2; }
+	root = js_root(buf, (size_t)n);
+	parse_rom(root, &g);
+	r = romm_match_file(&g, 1, name) == 0;
+	if (!r && js_member(root, "files", &files))
+		while (!r && js_next(files, &it, &f)) {
+			jstr(f, "file_name", g.file_name, sizeof g.file_name);
+			r = romm_match_file(&g, 1, name) == 0;
+		}
+	free(buf);
+	return r;
+}
+
 int romm_map_check(const romm_conn *c, const char *dir, romm_check_fn step, void *ctx)
 {
-	char p[512], t[520], of[512], had[80], line[1200], top[ROMM_STR], why[160];
+	char p[512], t[520], u[520], of[512], had[80], line[1200], top[ROMM_STR];
 	int n, *ids, dropped = 0, done = 0, lines = 0;
-	bool other;
-	FILE *f, *o;
+	bool first, other;
+	FILE *f, *o, *un;
 
 	if (!c->device_id[0]) return -1;
 	snprintf(p, sizeof p, "%s/games.tsv", dir);
 	snprintf(t, sizeof t, "%s.new", p);
+	snprintf(u, sizeof u, "%s/games-unsure", dir);
 	snprintf(of, sizeof of, "%s/games-of", dir);
+	read_line(of, had, sizeof had);
+	/* never held against any: a card from before this, and most likely the
+	 * same server, so what looks wrong is only looked for again by name */
+	first = !had[0];
+	other = !first && strcmp(had, c->device_id) != 0;
+	romm_map_settle(dir);        /* what a sync cut short had left unsure */
 	if (!(f = fopen(p, "r"))) return write_line(of, c->device_id, 0644) ? 0 : -1;
 	while (fgets(line, sizeof line, f)) lines++;
 	rewind(f);
-	if (!(ids = rom_numbers(c, &n))) { fclose(f); return -1; }
-	read_line(of, had, sizeof had);
-	other = strcmp(had, c->device_id) != 0;
-	if (!(o = fopen(t, "w"))) { free(ids); fclose(f); return -1; }
+	if (!(ids = rom_numbers(c, &n))) { fclose(f); return other ? -3 : -1; }
+	o = fopen(t, "w");
+	un = fopen(u, "w");
+	if (!o || !un) { if (o) fclose(o); if (un) fclose(un); free(ids); fclose(f); unlink(t); unlink(u); return other ? -3 : -1; }
 	while (fgets(line, sizeof line, f)) {
-		int id = atoi(line), http = 0;
+		int id = atoi(line), is = 1;
 		char *file = strchr(line, '\t');
-		bool keep = bsearch(&id, ids, (size_t)n, sizeof *ids, by_number) != NULL;
+		const bool listed = bsearch(&id, ids, (size_t)n, sizeof *ids, by_number) != NULL;
 
 		file = file ? strchr(file + 1, '\t') : NULL;
-		if (keep && other && file) {
-			romm_rom r;
-
+		/* one not in the list is asked for before it goes: a game the player
+		 * hides on RomM leaves the list and is there all the same */
+		if (file && (!listed || first || other)) {
 			if (step && !step(ctx, done, lines)) { dropped = -2; break; }
 			snprintf(top, sizeof top, "%.*s", (int)strcspn(file + 1, "/\r\n"), file + 1);
-			if (romm_rom_get(c, id, &r, NULL, 0, NULL, 0, &http, why, sizeof why))
-				keep = romm_match_file(&r, 1, top) == 0;
-			else if (http == 404) keep = false;
-			else { dropped = -1; break; }      /* no answer: another time */
+			is = is_named(c, id, top);
+			if (is == -2) { dropped = other ? -3 : -1; break; }
+			if (is == 0 && !first && !other) is = 1;   /* only renamed there */
 		}
 		done++;
-		if (keep) fputs(line, o); else dropped++;
+		if (is == 1) { fputs(line, o); continue; }
+		dropped++;
+		if (is == 0 && first) fputs(line, un);
 	}
 	free(ids);
 	fclose(f);
-	if (fclose(o) != 0 && dropped >= 0) dropped = -1;
-	if (dropped < 0 || rename(t, p) != 0) { unlink(t); return dropped < 0 ? dropped : -1; }
-	if (other) write_line(of, c->device_id, 0644);
-	if (dropped) fprintf(stderr, "romm: %d of %d games here had a number that isn't theirs on RomM now\n", dropped, lines);
+	if (fclose(un) != 0 && dropped >= 0) dropped = other ? -3 : -1;
+	if (fclose(o) != 0 && dropped >= 0) dropped = other ? -3 : -1;
+	if (dropped < 0 || rename(t, p) != 0) { unlink(t); unlink(u); return dropped < 0 ? dropped : other ? -3 : -1; }
+	if (first || other) write_line(of, c->device_id, 0644);
+	if (dropped) fprintf(stderr, "romm: %d of %d games here looked for again by name: RomM's number isn't theirs\n", dropped, lines);
 	return dropped;
+}
+
+void romm_map_settle(const char *dir)
+{
+	char u[520], line[1200];
+	FILE *f;
+
+	snprintf(u, sizeof u, "%s/games-unsure", dir);
+	if (!(f = fopen(u, "r"))) return;
+	while (fgets(line, sizeof line, f)) {
+		char *a = strchr(line, '\t'), *b;
+
+		if (!a) continue;
+		*a++ = '\0';
+		if (!(b = strchr(a, '\t'))) continue;
+		*b++ = '\0';
+		b[strcspn(b, "\r\n")] = '\0';
+		if (!romm_map_find(dir, a, b)) romm_map_add(dir, atoi(line), a, b);
+	}
+	fclose(f);
+	unlink(u);
 }
 
 int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *session,

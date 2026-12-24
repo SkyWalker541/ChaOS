@@ -108,6 +108,7 @@ typedef struct {
 	const char *form_name;     /* a multipart field ... */
 	const char *form_file;     /* ... and the file it carries */
 	int timeout_s;
+	int stall_s;               /* given up on after this long with nothing coming; 0: never */
 	/* ChaOS: for a web page's own flow (itch.io's downloads, itchdl.c) */
 	const char *cookies;       /* a cookie jar: read, and written back */
 	const net_field *fields;   /* urlencoded into a form body (a POST) */

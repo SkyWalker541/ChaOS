@@ -170,6 +170,8 @@ class H(BaseHTTPRequestHandler):
             rid = int(p.split('/')[3])
             rom = next((named(r) for r in ROMS + BIG if r['id'] == rid), None)
             state.setdefault('asked_rom', []).append(rid)
+            if state.get('rom_fail'):
+                return self.send(500, {'detail': 'made to fail'})
             if not rom:
                 return self.send(404, {'detail': 'Not found'})
             return self.send(200, dict(rom, files=[dict(f, file_size_bytes=f.get('file_size_bytes', 1536))
@@ -252,6 +254,7 @@ class H(BaseHTTPRequestHandler):
             state['ids'], state['noids'], state['asked'], state['asked_rom'] = j.get('ids'), j.get('noids'), [], []
             state['queue'], state['installs_on'], state['installs_old'] = j.get('queue', []), j.get('installs_on'), j.get('installs_old')
             state['reports'], state['caps'], state['claims'] = [], [], 0
+            state['rom_fail'] = j.get('rom_fail')
             if 'names' in j:
                 state['names'] = j['names']
             state['downloaded'], state['completed'], state['noslot'] = [], [], 0

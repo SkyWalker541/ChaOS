@@ -129,13 +129,30 @@ def main():
     f, said, _ = play()
     ck(f.get('resume') == '' and len(os.listdir(KEPT)) == 1, 'nothing remembered: the newer save too')
 
-    # still up when the power went: on where it was, as always
+    # the power gone in a game started from the newer save: the older resume is
+    # still on the card, and is not gone back to over what was played since
     stage()
-    put(SRM, b'WRITTEN-IN-THE-GAME', now - 100)
+    put(SRM, b'OTHER-DEVICE', now - 100)
     put(AUTO, b'STATE', now - 4000)
+    ends.update({SRM: b'PLAYED-ON'})
+    f, said, _ = play(die=True)
+    ck(f.get('resume') == '', 'started from the newer save')
+    ends.clear()
     put(S + '/root/.playing', b'GB\nHollow Keep.gb\n')
     f, said, _ = play()
-    ck(f.get('resume') == AUTO, 'the power gone mid-game: resumed as before')
+    ck(f.get('resume') == '' and read(SRM) == b'PLAYED-ON', 'the power gone mid-game: from the save again: %r' % f.get('resume'))
+    ck(len(os.listdir(KEPT)) == 1, 'and the resume kept once: %r' % os.listdir(KEPT))
+
+    # the resume couldn't be written as the game ended (a full card): the one
+    # there is from before the save, so the save it is
+    stage()
+    put(SRM, b'MINE', now - 5000)
+    put(AUTO, b'STATE', now - 4000)
+    ends.update({SRM: b'SAVED'})
+    play()
+    ends.clear()
+    f, said, _ = play()
+    ck(f.get('resume') == '', 'a resume not written with the save: from the save: %r' % f.get('resume'))
 
     # another console's game of the same name, whose save is the same file
     stage()
@@ -146,16 +163,6 @@ def main():
     ends.clear()
     f, said, _ = play(game='NES\tHollow Keep.nes')
     ck(f.get('resume', '').endswith('NES/Hollow Keep.nes.auto.state'), "a save the other one of its name wrote is no other device's: %r" % f.get('resume'))
-
-    # Diatom died after the game had saved: its own save, so as before
-    stage()
-    put(SRM, b'MINE', now - 5000)
-    put(AUTO, b'STATE', now - 4000)
-    ends.update({SRM: b'SAVED-THEN-DIED'})
-    play(die=True)
-    ends.clear()
-    f, said, _ = play()
-    ck(f.get('resume') == AUTO, 'a save from just before Diatom died: resumed as before: %r' % f.get('resume'))
 
     # what can't be kept isn't put at risk
     stage()

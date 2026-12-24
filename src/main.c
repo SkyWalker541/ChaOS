@@ -10255,10 +10255,12 @@ static void saves_away(app *a)
 	sth_sent r = STH_SENT_WAIT;
 	power_state pw;
 	bool said = false;
-	int pct;
+	int pct, mv;
 
 	if (!sth_running() || access(CHAOS_REBOOT_FLAG, F_OK) == 0) return;
-	if (plat_battery(&pct, &pw) && !power_charging(pw) && pct <= BATT_EMPTY_PCT + 1) return;
+	if (plat_battery(&pct, &pw) && !power_charging(pw) &&
+	    battery_at_or_below(pct, g_bw_off > 0 ? g_bw_off : BATT_EMPTY_PCT,
+	                        g_bw_off > 0 ? 0 : plat_battery_empty_mv(), &mv)) return;
 	sth_sent_begin();
 	while (plat_now_ms() - t0 < 15000 && (r = sth_sent_step()) == STH_SENT_WAIT) {
 		if (plat_now_ms() - t0 > 400) {
@@ -22131,6 +22133,16 @@ static int pm_wait(app *a, pid_t pid, const char *title, const char *what,
 			rc = -1;
 			break;
 		}
+		/* nobody may be watching: a game sent from RomM's page. An empty
+		 * battery ends it cleanly, as on the shelf, not by a cut mid-write */
+		if (battery_empty()) {
+			kill(pid, SIGTERM);
+			kill(-pid, SIGTERM);
+			waitpid(pid, NULL, 0);
+			power_off(a);
+			rc = -1;
+			break;
+		}
 		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
 		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
 		if (file) {
@@ -24200,6 +24212,7 @@ static void romm_device_name(char *out, size_t n)
 /* ---- signing in ------------------------------------------------------------ */
 
 static void rinst_soon(void);
+static void rinst_forget(void);
 
 static void romm_signed_in(app *a)
 {
@@ -24212,6 +24225,8 @@ static void romm_signed_in(app *a)
 		fprintf(stderr, "romm: no device for save sync: %s\n", why);
 	romm_keep();
 	romm_covers_forget();
+	rinst_drop();           /* nothing asked of another server is this one's */
+	rinst_forget();
 	rinst_soon();
 	/* which server and whose account stay out of the log */
 	fprintf(stderr, "romm: signed in\n");
@@ -24319,6 +24334,7 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 	r.url = url;
 	r.bearer = romm_own(url) ? g_romm.token : NULL;
 	r.timeout_s = 3600;
+	r.stall_s = 60;      /* a Wi-Fi that hangs doesn't hold the screen an hour */
 	pid = net_request_spawn(&r, part);
 	if (pid <= 0) { snprintf(why, wn, "Couldn't start the download"); return false; }
 	rc = pm_wait(a, pid, title, what, part, size, MENU_ACCENT, true);
@@ -24390,13 +24406,27 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 		snprintf(zip, sizeof zip, "%s/.romm-%d.zip", dir, g->id);
 		if (!romm_fetch(a, g->name, "Downloading", url, zip, g->size, why, wn)) return false;
 		snprintf(to, sizeof to, "%s/%s", dir, g->fs_name);
-		mkdir(to, 0755);
+		/* Unpacked beside its place and put there whole: cut short in it, the
+		 * folder alone looked like the game. One there already (downloaded
+		 * again) is unpacked over, as what else is in it is the player's. */
 		{
-			const char *argv[] = { pm_unzip_bin(), "-oq", zip, "-d", to, NULL };
-			int rc = pm_run(a, g->name, "Unpacking", MENU_ACCENT, argv, NULL);
+			char fresh[LIB_PATH * 2];
+			const bool there = access(to, F_OK) == 0;
+			const char *rm[] = { "/bin/rm", "-rf", fresh, NULL };
+			const char *argv[] = { pm_unzip_bin(), "-oq", zip, "-d", there ? to : fresh, NULL };
+			int rc;
 
+			snprintf(fresh, sizeof fresh, "%s/.romm-%d.new", dir, g->id);
+			if (access(fresh, F_OK) == 0) pm_run(a, g->name, "Unpacking", MENU_ACCENT, rm, NULL);
+			mkdir(there ? to : fresh, 0755);
+			rc = pm_run(a, g->name, "Unpacking", MENU_ACCENT, argv, NULL);
 			unlink(zip);
-			if (rc != 0) { snprintf(why, wn, "Couldn't unpack it"); return false; }
+			if (rc == 0 && !there && rename(fresh, to) != 0) rc = 1;
+			if (rc != 0) {
+				if (!there) pm_run(a, g->name, "Clearing up", MENU_ACCENT, rm, NULL);
+				snprintf(why, wn, a->running ? "Couldn't unpack it" : "Stopped");
+				return false;
+			}
 		}
 		if (!romm_first_of(to, romm_firsts, disc, sizeof disc)) disc[0] = '\0';
 		snprintf(file, sizeof file, "%s%s%s", g->fs_name, disc[0] ? "/" : "", disc);
@@ -25753,10 +25783,16 @@ static void romm_sync_screen(app *a)
 	romm_busy(a, "Matching your games");
 	switch (romm_map_check(&g_romm, rdir, romm_check_step, a)) {
 	case -2: return;                       /* B: the sync stops with it */
+	case -3:
+		/* another server than before, and which game is which can't be
+		 * told: a save could go to another game */
+		pick_say(a, "Sync Saves", "RomM couldn't say which games\nthese are. Try again", MENU_ACCENT);
+		return;
 	case -1: case 0: break;
 	default: romm_covers_forget(); break;
 	}
 	if ((matched = romm_match_card(a, rdir, &looked)) < 0) return;
+	romm_map_settle(rdir);
 	romm_busy(a, "Looking at your saves");
 	romm_map_each(rdir, romm_scan_one, &sc);
 	if (sc.ng == 0) {
@@ -25917,6 +25953,7 @@ static void romm_sync_screen(app *a)
 #define RINST_EACH_MS   60000u
 #define RINST_IDLE_MS  300000u
 #define RINST_MAX 32
+#define RINST_FILE "/tmp/chaos-romm-installs.json"
 static struct {
 	pid_t pid;
 	bool saying;                 /* it is told whether games may come, not asked */
@@ -25930,6 +25967,7 @@ static struct {
 } g_rinst;
 
 static void rinst_soon(void) { g_rinst.said_no = false; g_rinst.fails = 0; g_rinst.next = 0; }
+static void rinst_forget(void) { g_rinst.n = g_rinst.at = 0; }
 static bool rinst_on(void) { return db_get_int(db_dev(), "romm_installs", 1) != 0; }
 
 static void rinst_path(const char *what, char *out, size_t n)
@@ -25979,7 +26017,7 @@ static bool rinst_send(void)
 	r.json = body;
 	r.bearer = g_romm.token;
 	r.timeout_s = 15;
-	rinst_path("installs.json", out, sizeof out);
+	snprintf(out, sizeof out, RINST_FILE);
 	unlink(out);
 	g_rinst.pid = net_request_spawn(&r, out);
 	return g_rinst.pid > 0;
@@ -25991,7 +26029,7 @@ static void rinst_answer(int rc)
 	long n = 0;
 	FILE *f;
 
-	rinst_path("installs.json", p, sizeof p);
+	snprintf(p, sizeof p, RINST_FILE);
 	if (rc == 0 && (f = fopen(p, "rb"))) {
 		if ((b = malloc(1 << 20))) n = (long)fread(b, 1, 1 << 20, f);
 		fclose(f);
@@ -26025,21 +26063,50 @@ static bool rinst_room(const romm_rom *g)
 	return statvfs(P_CARD, &v) != 0 || (unsigned long long)v.f_bavail * v.f_frsize >= need;
 }
 
+/* On its shelf already, whole: a folder alone may be one an older version
+ * was cut short unpacking, so it must be known as RomM's or hold a disc */
+typedef struct { int id; const char *folder; bool found; } rinst_known;
+static bool rinst_known_one(int rom_id, const char *folder, const char *file, void *ctx)
+{
+	rinst_known *k = ctx;
+
+	(void)file;
+	if (rom_id == k->id && !strcmp(folder, k->folder)) k->found = true;
+	return !k->found;
+}
+
+static bool rinst_here(const char *rdir, const romm_rom *g, const char *folder)
+{
+	rinst_known k = { g->id, folder, false };
+	char p[LIB_PATH * 2], disc[LIB_NAME];
+
+	if (!romm_is_here(rdir, g, folder)) return false;
+	if (!g->multi) return true;
+	romm_map_each(rdir, rinst_known_one, &k);
+	snprintf(p, sizeof p, "%s/%s/%s", P_ROMS, folder, g->fs_name);
+	return k.found || romm_first_of(p, romm_firsts, disc, sizeof disc);
+}
+
 /* One of them, and RomM told how it went. False when the network went, and
  * the rest wait for the next question. */
 static bool rinst_one(app *a, const romm_install *q, int *got)
 {
 	char slug[64], fs[64], folder[CFG_STR], why[160] = "";
 	const char *status = "failed", *tag;
+	bool again = false;
 	romm_rom g;
 	int http = 0;
+	char rdir[LIB_PATH];
 
+	memset(&g, 0, sizeof g);
+	romm_dir(rdir, sizeof rdir);
 	romm_busy(a, "A game from RomM");
 	if (!romm_rom_get(&g_romm, q->rom_id, &g, slug, sizeof slug, fs, sizeof fs, &http, why, sizeof why)) {
-		if (http != 404) return false;
+		if (!http) return false;               /* no network: another time */
+		again = http != 404;
 	} else if (!(tag = romm_tag_for(slug, fs)) || !romm_folder_for(tag, folder, sizeof folder)) {
 		snprintf(why, sizeof why, "ChaOS has no shelf for this console");
-	} else if (romm_is_here(NULL, &g, folder)) {
+	} else if (rinst_here(rdir, &g, folder)) {
 		status = "already_installed";
 		why[0] = '\0';
 	} else if (!rinst_room(&g)) {
@@ -26048,14 +26115,19 @@ static bool rinst_one(app *a, const romm_install *q, int *got)
 		status = "done";
 		why[0] = '\0';
 		(*got)++;
+	} else if (!a->running) {
+		return false;            /* power: nothing said, so it comes again */
 	} else if (!strcmp(why, "Stopped")) {
 		snprintf(why, sizeof why, "Stopped on the Brick");
 	} else {
+		again = true;
+	}
+	if (again) {
 		/* it may only be the Wi-Fi: twice more, then said */
 		if (strcmp(g_rinst.again, q->id)) { snprintf(g_rinst.again, sizeof g_rinst.again, "%s", q->id); g_rinst.tries = 0; }
 		if (++g_rinst.tries < 3) { fprintf(stderr, "romm: a game sent from its page didn't come: tried again\n"); return false; }
 	}
-	if (!strcmp(status, "failed")) pick_say(a, g.name[0] && http != 404 ? g.name : "RomM", why, MENU_ACCENT);
+	if (!strcmp(status, "failed")) pick_say(a, g.name[0] ? g.name : "RomM", why, MENU_ACCENT);
 	fprintf(stderr, "romm: a game sent from its page: %s%s%s\n", status, why[0] ? ": " : "", why);
 	return romm_install_report(&g_romm, q->id, status, why);
 }
@@ -28651,30 +28723,25 @@ static void left_key(const char *file, char *out, size_t n)
 	snprintf(out, n, "leftsave:%s", strrchr(srm, '/') + 1);
 }
 
-/* ChaOS: whether `file` starts from its save, a newer one brought from another
- * device since it was left (resumepick.h). The resume isn't lost: it is kept
- * in the backups first, or it is used after all, and until the game is left
- * it is still the in-game menu's Load > Auto. A game that was still up when
- * the power went resumes as always. */
-static bool start_from_save(const char *tag, const char *file, const char *state)
+/* ChaOS: whether `file` starts from its save, a newer one than where it was
+ * left: brought from another device since (resumepick.h), or saved in the game
+ * before the power went, with no end to write a resume. The resume isn't lost:
+ * it is kept in the backups first, or it is used after all, and until the game
+ * is left it is still the in-game menu's Load > Auto. A game whose power went
+ * is no exception: one started from another device's save still has the older
+ * resume on the card, and going back to it there put that over the save and
+ * all played since (the separate review, 2026-12-24). */
+static bool start_from_save(const char *file, const char *state)
 {
-	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], noted[RSP_NOTE], p[CFG_STR * 2], bdir[LIB_PATH + 48];
-	char head[LIB_NAME + 8], t[64] = "", f[LIB_PATH] = "";
+	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], noted[RSP_NOTE], bdir[LIB_PATH + 48];
+	char head[LIB_NAME + 8];
 	const char *base = strrchr(file, '/');
 	rbk_result r = RBK_CARD;
-	FILE *pf;
 
 	game_srm_path(file, srm, sizeof srm);
 	left_key(file, key, sizeof key);
 	db_get_str(db_lib(), key, noted, sizeof noted, "");
 	if (!rsp_save_newer(srm, state, noted)) return false;
-	playing_path(p, sizeof p);
-	if ((pf = fopen(p, "r"))) {
-		if (fgets(t, sizeof t, pf)) t[strcspn(t, "\r\n")] = '\0';
-		if (fgets(f, sizeof f, pf)) f[strcspn(f, "\r\n")] = '\0';
-		fclose(pf);
-		if (!strcmp(t, tag) && !strcmp(f, file)) return false;
-	}
 	snprintf(bdir, sizeof bdir, "%s/Saves", P_CARD);
 	if (rbk_ready(bdir)) {
 		snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
@@ -28689,13 +28756,15 @@ static bool start_from_save(const char *tag, const char *file, const char *state
 	return true;
 }
 
-/* As a game ends: what its save holds, for the next start to go by. Written
- * only when it changed. */
-static void left_note(const char *file)
+/* As a game ends: what its save holds, for the next start to go by. Not when
+ * its resume wasn't written with it (a full card): the one there is from an
+ * earlier time, and the save is the newer. Written only when it changed. */
+static void left_note(const char *file, const char *state)
 {
 	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], had[RSP_NOTE], now[RSP_NOTE];
 
 	game_srm_path(file, srm, sizeof srm);
+	if (rsp_save_newer(srm, state, "")) return;
 	left_key(file, key, sizeof key);
 	rsp_note(srm, now);
 	db_get_str(db_lib(), key, had, sizeof had, "");
@@ -28727,8 +28796,6 @@ static void launch_game(app *a)
 	 * option rather than failing loudly. */
 	char *argv[20 + 2 * 32];
 	bool resident = false, want_menu, from_save;
-	char srm_was[LIB_PATH * 2];   /* its save, and that save's date as it starts */
-	time_t srm_at;
 	unsigned waited;
 	int n = 0;
 
@@ -28871,13 +28938,7 @@ static void launch_game(app *a)
 		}
 	}
 
-	{
-		struct stat b;
-
-		game_srm_path(romfile, srm_was, sizeof srm_was);
-		srm_at = stat(srm_was, &b) == 0 ? b.st_mtime : 0;
-	}
-	from_save = start_from_save(s->tag, romfile, st);   /* before .playing says this game */
+	from_save = start_from_save(romfile, st);
 	remember_place(a);
 	/* Before the launch, not after: a device that loses power during the load
 	 * was still playing this game. */
@@ -29056,13 +29117,7 @@ static void launch_game(app *a)
 			port_cpu_end();
 			sth_hold(false);
 			resident = (r == RES_EXIT);
-			/* and one that died after the game had saved: that save is
-			 * this Brick's own too */
-			{
-				struct stat now;
-
-				if (resident || (stat(srm_was, &now) == 0 && now.st_mtime != srm_at)) left_note(romfile);
-			}
+			if (resident) left_note(romfile, st);
 
 			/* The Auto card's picture, written ONLY here - at the same moment
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
@@ -29207,7 +29262,7 @@ static void launch_game(app *a)
 			int rc = plat_run(argv, NULL, P_ROOT);
 
 			fprintf(stderr, "diatom exited %d\n", rc);
-			if (rc == 0) left_note(romfile);
+			if (rc == 0) left_note(romfile, st);
 		}
 		port_cpu_end();
 		sth_hold(false);
@@ -34310,6 +34365,7 @@ int main(int argc, char *argv[])
 				touched = a.in.pressed[b] || a.in.down[b];
 			last_pass = now;
 			rinst_poll(&a, touched);   /* ChaOS: games sent from RomM */
+			sth_tick();
 
 			/* texload_ready because finished art is installed while drawing:
 			 * a loop that never drew would never find it. */

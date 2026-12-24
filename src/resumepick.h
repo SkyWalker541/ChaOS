@@ -21,6 +21,10 @@
  * (rsp_note, kept in the library's db), and one with the same bytes is no
  * newer save, whatever its date.
  *
+ * A game that ended without an end (the power gone) leaves its own later save
+ * the newer too, and that is right: the resume is from before it. A resume that
+ * couldn't be written notes nothing, for the same reason.
+ *
  * SDL-free: tools/resumepick-check.c. */
 
 #define RSP_NOTE 40
