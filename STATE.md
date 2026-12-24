@@ -29,8 +29,8 @@ CHAOS_VERSION and the image are done once, when all six are.
 The order (agreed 2026-12-23): PT, cover art, the update notice, RomM (first
 if anyone lost a save), PortMaster, languages; new shaders after all six.
   1. **PT shader: fixed, on chaos-diatom `wip/pt-speed-0.9.33`** (Diatom
-     0.9.33; the separate review running; not in dist/brick yet, not on a
-     Brick). His report: PT was
+     0.9.33, 4822130; separately reviewed, no fault in the shader, its check
+     mended; not in dist/brick yet, not on a Brick). His report: PT was
      quicker than lcd3x before Aspect and Stretch, now slower. Pre-Release
      only: 0.9.32's last step (Integer's picture scaled to the screen) was
      plain C at -O2 and cost more than PT itself. Now by hand for the Brick's
