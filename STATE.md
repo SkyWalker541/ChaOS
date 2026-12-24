@@ -811,6 +811,14 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **PortMaster refused to reinstall ports that run (the maintainer,
+  2026-12-24): fixed on this branch.** Its app goes by a note it made of the
+  device before an update, and ended "incompatible", "failed to install", with
+  no art. mod_ChaOS.txt now says it from the system itself; check-portenv.
+  (In that PortMaster message A is Cancel and B goes on.)
+- **Minecraft Java didn't start (the maintainer, 2026-12-24): the files, not
+  ChaOS.** Java and its display started; the game's folder lacks log4j 2.8.1,
+  which Minecraft 1.12.2's start script names.
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
   Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and
@@ -1599,7 +1607,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 ## Proposed, not yet approved
 
 - **Notifications (the maintainer asked, 2026-12-24): built on this branch,
-  not yet tried on a Brick.** The shelf's pill (src/notices.c) says when
+  not yet tried on a Brick; its separate review was stopped before it
+  reported and is still to be done.** The shelf's pill (src/notices.c) says when
   Syncthing syncs and how far a game sent from RomM's page is, beside the
   updates and favorites it already said. B hides it on the main row; System
   Settings > Notifications turns each off, and holds Update Available Dot and

@@ -194,6 +194,8 @@ class H(BaseHTTPRequestHandler):
             # a game, with its files (the file picker, ChaOS 2.7.8)
             rid = int(p.split('/')[3])
             rom = next((named(r) for r in ROMS + BIG + [SLOW] if r['id'] == rid), None)
+            if rid == 77 and state.get('slow_name'):
+                rom = dict(rom, fs_name=state['slow_name'], files=[dict(rom['files'][0], file_name=state['slow_name'])])
             state.setdefault('asked_rom', []).append(rid)
             if state.get('rom_fail'):
                 return self.send(int(state['rom_fail']) if state['rom_fail'] is not True else 503, {'detail': 'made to fail'})
@@ -280,7 +282,7 @@ class H(BaseHTTPRequestHandler):
             state['many'] = j.get('many')
             state['ids'], state['noids'], state['asked'], state['asked_rom'] = j.get('ids'), j.get('noids'), [], []
             state['queue'], state['installs_on'], state['installs_old'] = j.get('queue', []), j.get('installs_on'), j.get('installs_old')
-            state['slow_asked'], state['slow_cut'] = 0, j.get('slow_cut', 0)
+            state['slow_asked'], state['slow_cut'], state['slow_name'] = 0, j.get('slow_cut', 0), j.get('slow_name')
             state['reports'], state['caps'], state['claims'] = [], [], 0
             state['rom_fail'], state['noplat'] = j.get('rom_fail'), j.get('noplat')
             state['rom_broken'] = j.get('rom_broken')

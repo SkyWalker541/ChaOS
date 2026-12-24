@@ -26353,7 +26353,10 @@ static struct {
 } g_rwork = { .fd = -1 };
 
 static bool rinst_has(int rom_id) { return g_rwork.pid > 0 && g_rwork.rom == rom_id; }
-static bool rinst_going(void) { return g_rwork.pid > 0 && !g_rwork.held; }
+static bool rinst_listen(void);
+/* Heard here too: with a menu open the shelf's loop isn't running, and one
+ * that had finished meanwhile kept Auto Off from ever coming */
+static bool rinst_going(void) { return g_rwork.pid > 0 && !g_rwork.held && rinst_listen(); }
 
 /* A name for the pill, which cuts what is too wide: last in its line, so
  * that is all it cuts */
@@ -26386,9 +26389,9 @@ static void rinst_words(char *out, size_t n)
 	if (!strcmp(g_rwork.what, "Downloading") && g_rwork.total > 0) {
 		long long pc = g_rwork.done * 100 / g_rwork.total;
 
-		snprintf(out, n, "RomM %d%% \xC2\xB7 %s", (int)(pc > 99 ? 99 : pc), name);
+		snprintf(out, n, "RomM %d%% \xC2\xB7 %.120s", (int)(pc > 99 ? 99 : pc), name);
 	} else {
-		snprintf(out, n, "RomM, %s \xC2\xB7 %s", !strcmp(g_rwork.what, "Unpacking") ? "unpacking" : "getting ready", name);
+		snprintf(out, n, "RomM, %s \xC2\xB7 %.110s", !strcmp(g_rwork.what, "Unpacking") ? "unpacking" : "getting ready", name);
 	}
 }
 
@@ -26443,8 +26446,11 @@ static void rinst_heard(char *l)
 
 	if (!l[0] || l[1] != ' ') return;
 	switch (l[0]) {
-	case 'F': snprintf(g_rwork.file, sizeof g_rwork.file, "%s", p); break;
-	case 'N': snprintf(g_rwork.name, sizeof g_rwork.name, "%s", p); break;
+	case 'F':
+		/* whole or not at all: it is a path to unlink */
+		if (!fits(snprintf(g_rwork.file, sizeof g_rwork.file, "%s", p), sizeof g_rwork.file)) g_rwork.file[0] = '\0';
+		break;
+	case 'N': snprintf(g_rwork.name, sizeof g_rwork.name, "%.*s", (int)sizeof g_rwork.name - 1, p); break;
 	case 'P': {
 		char what[24] = "";
 
@@ -26527,11 +26533,14 @@ static void rinst_ended(void)
 /* What it left half done: the file it was fetching, and an unpacking */
 static void rinst_sweep(void)
 {
-	char *z;
+	char *z, *base = strrchr(g_rwork.file, '/');
 
 	if (!g_rwork.file[0]) return;
 	unlink(g_rwork.file);
-	if ((z = strstr(g_rwork.file, ".zip.sent.part"))) {
+	/* only the worker's own zip, .romm-<n>.zip: an arcade game is a zip too,
+	 * and one of the player's by that name is not ours to remove */
+	z = strstr(g_rwork.file, ".zip.sent.part");
+	if (z && base && !strncmp(base, "/.romm-", 7) && !strcmp(z, ".zip.sent.part")) {
 		char dir[sizeof g_rwork.file + 8];
 		char *argv[] = { (char *)"/bin/rm", (char *)"-rf", dir, NULL };
 

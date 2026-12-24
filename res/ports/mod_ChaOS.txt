@@ -29,13 +29,21 @@ export DISPLAY_ORIENTATION=0
 # left out the ports that want sticks.
 if [ -n "$CHAOS_STICKS" ]; then ANALOG_STICKS=2; else ANALOG_STICKS=0; fi
 export ANALOG_STICKS
+# Whether this system runs 32-bit ports, from the system itself. PortMaster's
+# probe looks once and keeps what it found in PortMaster's folder, so on a
+# card updated from a ChaOS without them its app went on refusing ports that
+# run: "incompatible with your device", then "failed to install", its art
+# never fetched (AM2R, Need for Speed II SE; 2026-12-24).
+if [ -e "${CHAOS_ARMHF_LD:-/lib/ld-linux-armhf.so.3}" ]; then DEVICE_HAS_ARMHF=Y; else DEVICE_HAS_ARMHF=N; fi
+export DEVICE_HAS_ARMHF
 if [ -n "$DEVICE_CAPABILITIES" ]; then
   _caps=" "
   for _c in $DEVICE_CAPABILITIES; do
-    case "$_c" in analog_[0-9]) ;; *) _caps="$_caps$_c " ;; esac
+    case "$_c" in analog_[0-9]|armhf) ;; *) _caps="$_caps$_c " ;; esac
   done
   _caps="${_caps}analog_0"
   [ "$ANALOG_STICKS" = 2 ] && _caps="$_caps analog_1 analog_2"
+  [ "$DEVICE_HAS_ARMHF" = Y ] && _caps="$_caps armhf"
   export DEVICE_CAPABILITIES="${_caps# }"
   unset _caps _c
 fi

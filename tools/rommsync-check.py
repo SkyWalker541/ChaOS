@@ -705,6 +705,13 @@ def main():
     post('/__set', {'installs_on': True, 'queue': q(77), 'slow_cut': 0})
     out, s = installs(CHAOS_RINST_DROP='1')
     ck(raw('Slow.gb') is None and left() == [] and s['reports'] == [], 'ended in the middle: %r %r' % (left(), s['reports']))
+    # an arcade game is a zip itself: the player's own of that name stays
+    put(roms + '/Game Boy/Slow.zip', 'MINE')
+    os.makedirs(roms + '/Game Boy/Slow.new')
+    post('/__set', {'installs_on': True, 'queue': q(77), 'slow_name': 'Slow.zip'})
+    out, s = installs(CHAOS_RINST_DROP='1')
+    ck(s['slow_asked'] == 1 and raw('Slow.zip') == b'MINE' and os.path.isdir(roms + '/Game Boy/Slow.new') and left() == [],
+       "ended in the middle of a zip: the player's own is as it was: %r %r" % (raw('Slow.zip') and raw('Slow.zip')[:9], left()))
     ck(subprocess.run(['pgrep', '-f', 'romm-install'], capture_output=True).returncode != 0, 'and nothing of it runs on')
     # turned off on the Brick: RomM told, nothing asked for
     subprocess.run(['python3', '-c', "import sqlite3,sys,glob\nfor p in glob.glob(sys.argv[1]+'/ud/**/*.db',recursive=True):\n c=sqlite3.connect(p); "

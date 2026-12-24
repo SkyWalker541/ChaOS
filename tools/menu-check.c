@@ -1149,7 +1149,7 @@ static void radio_less(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(has_label(rows, n, "Audio Output") && has_label(rows, n, "Date & Time") &&
 	   has_label(rows, n, "Show Clock") && has_label(rows, n, "Show Battery") &&
-	   has_label(rows, n, "Update Available Dot") && has_label(rows, n, "Battery Warnings") &&
+	   has_label(rows, n, "Notifications") && !has_label(rows, n, "Update Available Dot") && !has_label(rows, n, "Battery Warnings") &&
 	   !strcmp(heading, "System Settings"),
 	   "System Settings holds the sound, the clock and the status line");
 	u.sys_page = false;
