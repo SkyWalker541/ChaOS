@@ -7,7 +7,7 @@ on the server, is kept first, and what can't be kept isn't replaced.
 Broken until 2.8.10-test: Saves/.romm-backup/States was made without
 .romm-backup, so on a card no save had been replaced on yet every state's
 backup failed, and the state was replaced all the same."""
-import hashlib, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+import hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp(prefix='rommsync')
@@ -651,9 +651,9 @@ def main():
     roms = S + '/roms'
     q = lambda *ids: [{'id': 'aaaa-%d' % i, 'rom_id': i} for i in ids]
 
-    def installs():
+    def installs(**env):
         r = subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'installs'], cwd=ROOT,
-                           env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'), capture_output=True, text=True, errors='replace')
+                           env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0', **env), capture_output=True, text=True, errors='replace')
         return r.stdout + r.stderr, post('/__state', {})
 
     stage(plan=[])
@@ -680,6 +680,32 @@ def main():
     out, s = installs()
     ck(s['reports'] == [['aaaa-3', 'done', None]] and read(roms + '/TurboGrafx-16/Ys I & II/Ys.bin') == 'BIN', 'an empty folder is filled: %r' % s['reports'])
     ck([n for n in os.listdir(roms + '/TurboGrafx-16') if n.startswith('.romm-')] == [], 'and nothing left over')
+    # one that takes a while: beside the launcher, how far it is for the pill
+    slow = b''.join(bytes([i]) * 100000 for i in range(20))
+    raw = lambda n: open(roms + '/Game Boy/' + n, 'rb').read() if os.path.exists(roms + '/Game Boy/' + n) else None
+    left = lambda: [n for n in os.listdir(roms + '/Game Boy') if '.part' in n]
+    post('/__set', {'installs_on': True, 'queue': q(77)})
+    out, s = installs()
+    pc = [int(x) for x in re.findall(r'romm: pill: RomM (\d+)% . The Slow and Winding', out)]
+    ck(raw('Slow.gb') == slow and s['reports'] == [['aaaa-77', 'done', None]], 'a slow one comes whole: %r' % s['reports'])
+    ck(len(pc) >= 2 and pc == sorted(pc) and pc[-1] <= 99, 'and says how far: %r %r' % (pc, re.findall('pill: .*', out)))
+    # a game played meanwhile: stopped, not a byte, then on to the end
+    os.unlink(roms + '/Game Boy/Slow.gb')
+    post('/__set', {'installs_on': True, 'queue': q(77)})
+    out, s = installs(CHAOS_RINST_HOLD='2500')
+    ck('romm: held: nothing came, stopped' in out, 'stopped for a game: %r' % re.findall('held: .*', out))
+    ck(raw('Slow.gb') == slow and s['reports'] == [['aaaa-77', 'done', None]], 'and it comes whole after it: %r' % s['reports'])
+    # the server hung up while it was stopped, or in the middle twice: again
+    os.unlink(roms + '/Game Boy/Slow.gb')
+    post('/__set', {'installs_on': True, 'queue': q(77), 'slow_cut': 1})
+    out, s = installs(CHAOS_RINST_HOLD='1500')
+    ck(raw('Slow.gb') == slow and s['slow_asked'] == 2 and s['reports'] == [['aaaa-77', 'done', None]], 'hung up on while stopped: begun again: %r %r' % (s.get('slow_asked'), s['reports']))
+    # signed out or turned off in the middle: ended, nothing left behind
+    os.unlink(roms + '/Game Boy/Slow.gb')
+    post('/__set', {'installs_on': True, 'queue': q(77), 'slow_cut': 0})
+    out, s = installs(CHAOS_RINST_DROP='1')
+    ck(raw('Slow.gb') is None and left() == [] and s['reports'] == [], 'ended in the middle: %r %r' % (left(), s['reports']))
+    ck(subprocess.run(['pgrep', '-f', 'romm-install'], capture_output=True).returncode != 0, 'and nothing of it runs on')
     # turned off on the Brick: RomM told, nothing asked for
     subprocess.run(['python3', '-c', "import sqlite3,sys,glob\nfor p in glob.glob(sys.argv[1]+'/ud/**/*.db',recursive=True):\n c=sqlite3.connect(p); "
                     "c.execute(\"insert or replace into settings values('romm_installs','0')\"); c.commit()", S], check=True)

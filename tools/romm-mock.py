@@ -67,6 +67,11 @@ ROMS = [
      'has_multiple_files': True, 'files': [{'id': 10, 'file_name': 'Ys.cue'}, {'id': 11, 'file_name': 'Ys.bin'}]},
 ]
 CONTENT = {8: b'ZELDA-ROM-12', 9: b'TETRIS-GB'}
+# Reached by its number only: a game that takes two seconds to come, for one
+# sent from RomM's page (rommsync-check). 'slow_cut': the server hangs up in
+# the middle that many times first.
+SLOW = {'id': 77, 'platform_id': 1, 'name': 'The Slow and Winding Tale of a Brick', 'fs_name': 'Slow.gb', 'fs_size_bytes': 2000000,
+        'has_multiple_files': False, 'files': [{'id': 78, 'file_name': 'Slow.gb', 'file_size_bytes': 2000000}]}
 
 # Paging (ChaOS 2.7.8): platforms the list reaches by id, not shown in
 # /api/platforms. 4: 282 PlayStation games, each listing many files, so 100
@@ -151,6 +156,23 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, state.get('ids') or [r['id'] for r in ROMS])
         if p.startswith('/api/roms/') and '/content/' in p:
             rid = int(p.split('/')[3])
+            if rid == 77:
+                state['slow_asked'] = state.get('slow_asked', 0) + 1
+                cut = state.get('slow_cut', 0) > 0
+                if cut:
+                    state['slow_cut'] -= 1
+                self.send_response(200)
+                self.send_header('Content-Length', '2000000')
+                self.end_headers()
+                try:
+                    for i in range(6 if cut else 20):
+                        self.wfile.write(bytes([i]) * 100000)
+                        self.wfile.flush()
+                        time.sleep(0.1)
+                except OSError:
+                    pass
+                self.close_connection = True
+                return
             rom = next(r for r in ROMS if r['id'] == rid)
             if rom['has_multiple_files']:
                 b = io.BytesIO()
@@ -171,7 +193,7 @@ class H(BaseHTTPRequestHandler):
         if p.startswith('/api/roms/') and p.count('/') == 3:
             # a game, with its files (the file picker, ChaOS 2.7.8)
             rid = int(p.split('/')[3])
-            rom = next((named(r) for r in ROMS + BIG if r['id'] == rid), None)
+            rom = next((named(r) for r in ROMS + BIG + [SLOW] if r['id'] == rid), None)
             state.setdefault('asked_rom', []).append(rid)
             if state.get('rom_fail'):
                 return self.send(int(state['rom_fail']) if state['rom_fail'] is not True else 503, {'detail': 'made to fail'})
@@ -258,6 +280,7 @@ class H(BaseHTTPRequestHandler):
             state['many'] = j.get('many')
             state['ids'], state['noids'], state['asked'], state['asked_rom'] = j.get('ids'), j.get('noids'), [], []
             state['queue'], state['installs_on'], state['installs_old'] = j.get('queue', []), j.get('installs_on'), j.get('installs_old')
+            state['slow_asked'], state['slow_cut'] = 0, j.get('slow_cut', 0)
             state['reports'], state['caps'], state['claims'] = [], [], 0
             state['rom_fail'], state['noplat'] = j.get('rom_fail'), j.get('noplat')
             state['rom_broken'] = j.get('rom_broken')

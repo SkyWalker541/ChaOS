@@ -1598,21 +1598,14 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **Proposed (the maintainer, 2026-12-24): a small note while Syncthing is
-  sending or receiving.** On the shelf only, in the update notice's place and
-  look, never over a menu's rows, never in a game (Syncthing is stopped then),
-  and only once a sync has gone on a few seconds. A row could say it in MENU
-  too. It has to learn it without holding up the drawing thread. RomM: Sync Saves
-  runs only when asked and says so; a game sent from RomM's page takes the
-  shelf over with its own panel, which could become the same note. Not started.
-  Added by the maintainer the same day: both notes can be dismissed while the
-  work goes on, and a Notifications page in System Settings lists every
-  notice, each on or off (the work is done either way), all on by default.
-  Suggested to him: B hides it on the main row, where B does nothing now (in a
-  console's games B stays "back"); hidden until that sync or download ends;
-  a failure is still told; questions (Game Boy sorting, disc sets) aren't
-  notices; Update Available Dot and Battery Warnings move to the page; Save and
-  Turn Off At is no notice, and hiding notices never changes it.
+- **Notifications (the maintainer asked, 2026-12-24): built on this branch,
+  not yet tried on a Brick.** The shelf's pill (src/notices.c) says when
+  Syncthing syncs and how far a game sent from RomM's page is, beside the
+  updates and favorites it already said. B hides it on the main row; System
+  Settings > Notifications turns each off, and holds Update Available Dot and
+  Battery Warnings. A RomM game now downloads in a process of its own
+  (--romm-install) instead of behind a panel over the shelf, stopped during
+  games. Syncthing's state is asked over the loopback by sth_watch.
 - **Repair Ports** (2026-12-24; the maintainer asked about wiping every port
   and moving saves to fresh ones): not a wipe, since a port's folder holds
   game files the player copied in, saves are kept in a different place by each,

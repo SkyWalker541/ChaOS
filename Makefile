@@ -8,7 +8,7 @@
 .PHONY: all clean native vendor boot chaosboot checkmark \
         check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
         check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
-        check-db check-stats check-sort check-bt check-radio check-ss check-update check-asan \
+        check-db check-stats check-sort check-bt check-radio check-notices check-ss check-update check-asan \
         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
 
 all: check
@@ -19,7 +19,7 @@ all: check
 # exist, and check-menus was about to join eight others in that state.
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
-         check-db check-stats check-sort check-bt check-radio check-ss \
+         check-db check-stats check-sort check-bt check-radio check-notices check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
          check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick
@@ -314,6 +314,12 @@ build-native/menu-check: tools/menu-check.c src/wifi_menu.c src/wifi.c src/wific
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g -o $@ \
 	      tools/menu-check.c src/wifi_menu.c src/wifi.c src/wificonf.c src/sys_menu.c \
 	      src/radio.c src/bt.c src/menu.c src/game_menu.c src/audioout.c src/look.c -lm -lpthread
+
+# ChaOS: the pill at the top of the shelf (src/notices.h)
+check-notices:
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -O1 -g -o build-native/notices-check tools/notices-check.c src/notices.c
+	@./build-native/notices-check
 
 # ChaOS: a screen never waits for Wi-Fi or Bluetooth: MENU stood still while
 # bluetoothctl or wpa_cli was slow to answer (tools/radio-check.c)

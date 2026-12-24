@@ -50,6 +50,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "rajson.h"
 #include "wifi.h"
 #include "radio.h"
+#include "notices.h"
 #include "audioout.h"
 #include "menu.h"
 #include "musec.h"
@@ -129,6 +130,8 @@ static void os_cycle(const char *tag, int d, bool live);
 #endif
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <spawn.h>
+#include <stdarg.h>
 #include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -236,6 +239,12 @@ static void pm_get(app *a);   /* the ChaOS menu's Get PortMaster */
 static romm_conn *romm_get(void);   /* the ChaOS menu's RomM */
 static void romm_screen(app *a);
 static void rinst_drop(void);          /* and the games sent from its page */
+/* ChaOS: this process is the one fetching a game sent from RomM's page
+ * (rinst_worker): no screen, no settings, no input; it says how far it is on
+ * its standard output instead */
+static bool g_worker;
+static void rinst_hold(bool hold);     /* stopped while a game plays */
+static bool rinst_going(void);
 static void romm_covers_forget(void);
 /* ChaOS: ROM Management > Get Homebrew (itchdl.h) */
 static void hb_screen(app *a);
@@ -4473,6 +4482,9 @@ static bool idle_due(app *a)
 
 	if (battery_empty()) return true;
 	a->idle.seconds = a->auto_off;
+	/* a game on its way from RomM is finished first, as an update is: its
+	 * download gives up by itself when nothing comes for three minutes */
+	if (rinst_going()) a->idle.since_ms = plat_now_ms();
 	for (b = 0; b < IN_COUNT; b++) {
 		/* locked, only what a hand means counts as someone there: the
 		 * volume keys and F1, F2 (the unlock); a pocket's presses on the
@@ -10009,6 +10021,7 @@ static bool cover_save(app *a, const char *src, const char *folder, const char *
 		fprintf(stderr, "cover: couldn't write %s\n", dest);
 		return false;
 	}
+	if (g_worker) return true;      /* the shelf's own, once it is told */
 	art_shrink(dest);
 	free_all_textures(a);
 	fprintf(stderr, "cover: %s/%s from %s\n", folder, stem, src);
@@ -12125,14 +12138,10 @@ static void update_screen(app *a)
 
 /* The boot's check, once Wi-Fi is up, and what it found said once on the
  * shelf. Called every pass of the shelf's loop. */
-static char   g_upd_msg[96];
-static Uint32 g_upd_msg_until;
-
-/* ChaOS: a word on the shelf for a moment, in the update notice's pill */
-static void shelf_say(const char *msg, unsigned ms)
+/* ChaOS: a word on the shelf for a moment, in the pill (notices.h) */
+static void shelf_say(notice_kind k, const char *msg, unsigned ms)
 {
-	snprintf(g_upd_msg, sizeof g_upd_msg, "%s", msg);
-	g_upd_msg_until = plat_now_ms() + ms;
+	notices_say(k, msg, ms);
 	redraw_now();
 }
 
@@ -12262,10 +12271,49 @@ static void upd_poll(void)
 
 	if (now >= next) { online = net_online(); next = now + 5000; }
 	if (upd_tick(online)) redraw_now();
-	if (upd_announce(g_upd_msg, sizeof g_upd_msg)) {
-		g_upd_msg_until = now + 7000;
-		redraw_now();
+	{
+		char msg[96];
+
+		if (upd_announce(msg, sizeof msg)) shelf_say(NT_UPDATE_NEW, msg, 7000);
 	}
+}
+
+/* What goes on in the background, put into words for the pill, each pass of
+ * the shelf. Each of these only looks: nothing here waits. */
+static void rinst_words(char *out, size_t n);
+static void notices_follow(void)
+{
+	static sth_doing sync;
+	unsigned now = plat_now_ms();
+	char w[160];
+
+	w[0] = '\0';
+	if (upd_get() == UPD_DOWNLOADING || upd_get() == UPD_UNPACKING) {
+		const ota_info *o = upd_latest();
+
+		if (upd_get() == UPD_DOWNLOADING)
+			snprintf(w, sizeof w, "Downloading ChaOS %s \xC2\xB7 %d%%", o ? o->version : "", upd_percent());
+		else
+			snprintf(w, sizeof w, "Preparing ChaOS %s", o ? o->version : "");
+	}
+	notices_doing(NT_UPDATE_GET, w, now);
+	/* asked only for its notice: off, Syncthing is left alone */
+	if (notices_allowed(NT_SYNC)) sth_watch(&sync);
+	else memset(&sync, 0, sizeof sync);
+	w[0] = '\0';
+	if (sync.syncing) snprintf(w, sizeof w, "Syncthing: syncing \xC2\xB7 %d%%", sync.percent);
+	else if (sync.checking) snprintf(w, sizeof w, "Syncthing: checking files");
+	notices_doing(NT_SYNC, w, now);
+	rinst_words(w, sizeof w);
+	notices_doing(NT_ROMM, w, now);
+}
+
+/* B hides the pill on the main row, where it does nothing else. Not in a
+ * console's games, where it goes back, nor with a card layout that shows both
+ * at once, where it opens the games' menu. */
+static bool notice_b_hides(const app *a)
+{
+	return a->sys.count > 0 && a->screen == SCREEN_SYSTEMS && !CARD_DIRS[g_dir].both;
 }
 
 /* A pill across the top of the shelf while there is something to say */
@@ -12277,41 +12325,39 @@ static void draw_upd_notice(app *a)
 	SDL_Color edge = { (Uint8)(acc >> 16), (Uint8)(acc >> 8), (Uint8)acc, 255 };
 	int w, h;
 
-	const char *say = g_upd_msg;
-	char work[96];
+	unsigned until;
+	const char *say = notices_shown(now, &until);
+	char line[2][240];
+	const char *key = notice_b_hides(a) ? "   B: hide" : "", *nl;
+	int room = TORTOS_SCREEN_W - 2 * MENU_MARGIN - 48, n = 1, i;
 
-	/* ChaOS: an update going on in the background says how far, for as long
-	 * as it goes - after a game too, which held it (launch) */
-	if (upd_get() == UPD_DOWNLOADING || upd_get() == UPD_UNPACKING) {
-		const ota_info *o = upd_latest();
-
-		if (upd_get() == UPD_DOWNLOADING)
-			snprintf(work, sizeof work, "Downloading ChaOS %s \xC2\xB7 %d%%",
-			         o ? o->version : "", upd_percent());
-		else
-			snprintf(work, sizeof work, "Preparing ChaOS %s%.*s", o ? o->version : "",
-			         (int)(now / 500 % 4), "...");
-		say = work;
-		redraw_at(now + 500);
-	} else if (!g_upd_msg[0] || now >= g_upd_msg_until) {
-		return;
-	}
+	if (!say) return;
+	if (until) redraw_at(until);
+	/* Never wider than the screen, however long, and what B does always
+	 * whole. A failure is two lines, so its reason is never what is cut. */
+	nl = strchr(say, '\n');
 	{
-		/* ChaOS: never wider than the screen, however long the message */
-		static char said[160];
-		if (say == g_upd_msg) redraw_at(g_upd_msg_until);
-		ui_fit_text(f, say, said, sizeof said, TORTOS_SCREEN_W - 2 * MENU_MARGIN - 48);
-		say = said;
+		char first[200];
+
+		snprintf(first, sizeof first, "%.*s", nl ? (int)(nl - say) : (int)strlen(say), say);
+		ui_fit_text(f, first, line[0], sizeof line[0] - 16, room - ui_text_width(f, key));
+		snprintf(line[0] + strlen(line[0]), sizeof line[0] - strlen(line[0]), "%s", key);
+		if (nl) { ui_fit_text(f, nl + 1, line[1], sizeof line[1], room); n = 2; }
 	}
-	w = ui_text_width(f, say) + 48;
+	w = ui_text_width(f, line[0]);
+	if (n == 2 && ui_text_width(f, line[1]) > w) w = ui_text_width(f, line[1]);
+	w += 48;
 	h = ui_font_height(UI_F_META) + 20;
 	{
-		SDL_Rect outer = { (TORTOS_SCREEN_W - w) / 2 - 2, 22, w + 4, h + 4 };
-		SDL_Rect inner = { (TORTOS_SCREEN_W - w) / 2, 24, w, h };
+		int tall = h + (n - 1) * ui_font_line(UI_F_META);
+		SDL_Rect outer = { (TORTOS_SCREEN_W - w) / 2 - 2, 22, w + 4, tall + 4 };
+		SDL_Rect inner = { (TORTOS_SCREEN_W - w) / 2, 24, w, tall };
+
 		ui_round_rect(a->r, &outer, h / 2 + 2, edge);
 		ui_round_rect(a->r, &inner, h / 2, (SDL_Color){ 23, 21, 28, 255 });
 	}
-	ui_text(a->r, f, say, TORTOS_SCREEN_W / 2, 34, 0, UI_TEXT);
+	for (i = 0; i < n; i++)
+		ui_text(a->r, f, line[i], TORTOS_SCREEN_W / 2, 34 + i * ui_font_line(UI_F_META), 0, i ? UI_TEXT_DIM : UI_TEXT);
 }
 
 /* ChaOS: the whole image, for an update ChaOS's own over-the-air one can't
@@ -12658,6 +12704,8 @@ static void update_after_start(app *a)
  * step a percentage, A too; the two switches flip. The blinking one never
  * sits at or above the low one: it is the last of the two. */
 static int g_bw_shot;   /* --battwarn: the page, one frame */
+static int g_np_shot;   /* --notifications N: the page, row N-1 picked */
+static const char *g_pill_shot;   /* --pill <words>: the shelf with it up */
 static int g_tz_shot;   /* --tzpick N / -N: the time zone lists, one frame */
 static int g_off_shot;  /* --offnote 1|2|3|4: shutting down, restarting, loading, didn't start */
 
@@ -12765,6 +12813,67 @@ static menu_result bw_key(app *a, void *ctx, in_button key, int sel)
 	if (g_bw_off > 0 && g_bw_off >= (g_bw_crit > 0 ? g_bw_crit : g_bw_low)) g_bw_off = 0;
 	bw_save();
 	return MENU_STAY;
+}
+
+static void battwarn_screen(app *a);
+
+/* ChaOS: System Settings > Notifications: each notice the shelf's pill has
+ * (notices.h), the dot on Updates, and Battery Warnings' own page. Off hides
+ * the words and nothing else. */
+enum { NP_DOT = NT_COUNT, NP_BATTERY };
+
+static void notices_load(void)
+{
+	int k;
+
+	for (k = 0; k < NT_COUNT; k++)
+		if (NOTICE[k].key) notices_allow((notice_kind)k, db_get_int(db_dev(), NOTICE[k].key, 1) != 0);
+}
+
+static int notices_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	static const notice_kind ORDER[] = { NT_SYNC, NT_ROMM, NT_UPDATE_NEW, NT_UPDATE_GET, NT_FAVORITES };
+	int n = 0, i;
+
+	(void)ctx; (void)max;
+	*heading = "Notifications";
+	for (i = 0; i < (int)(sizeof ORDER / sizeof *ORDER); i++) {
+		const notice_def *d = &NOTICE[ORDER[i]];
+
+		rows[n] = (menu_row){ d->label, notices_allowed(ORDER[i]) ? "On" : "Off", true, .id = MENU_ID(ORDER[i]) };
+		rows[n].toggle = true;
+		rows[n++].hint = d->hint;
+	}
+	rows[n] = (menu_row){ "Update Available Dot", g_update_dot ? "On" : "Off", true, .id = MENU_ID(NP_DOT) };
+	rows[n].toggle = true;
+	rows[n++].hint = "A dot on Updates when a new ChaOS is out";
+	rows[n] = (menu_row){ "Battery Warnings", NULL, true, .id = MENU_ID(NP_BATTERY) };
+	rows[n].opens = true;
+	rows[n++].hint = "When the low battery dot shows, and in games";
+	return n;
+}
+
+static menu_result notices_key(app *a, void *ctx, in_button key, int sel)
+{
+	int k = menu_id();
+
+	(void)ctx; (void)sel;
+	if (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT) return MENU_STAY;
+	if (k == NP_BATTERY) {
+		if (key == IN_ACCEPT) battwarn_screen(a);
+	} else if (k == NP_DOT) {
+		g_update_dot = !g_update_dot;
+		db_set_int(db_dev(), "update.dot", g_update_dot ? 1 : 0);
+	} else if (k >= 0 && k < NT_COUNT && NOTICE[k].key) {
+		notices_allow((notice_kind)k, !notices_allowed((notice_kind)k));
+		db_set_int(db_dev(), NOTICE[k].key, notices_allowed((notice_kind)k) ? 1 : 0);
+	}
+	return MENU_STAY;
+}
+
+static void notices_screen(app *a)
+{
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT, .fixed_w = 0 }, notices_build, notices_key, NULL);
 }
 
 static void battwarn_screen(app *a)
@@ -13849,11 +13958,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		db_set_int(db_dev(), "status.clock", g_status_clock ? 1 : 0);
 		return MENU_STAY;
 	}
-	if (sel == PM_UPDDOT && (d || key == IN_ACCEPT)) {
-		g_update_dot = !g_update_dot;
-		db_set_int(db_dev(), "update.dot", g_update_dot ? 1 : 0);
-		return MENU_STAY;
-	}
 	if (sel == PM_SHOWBATT && (d || key == IN_ACCEPT)) {
 		g_status_batt = (g_status_batt + (d ? d : 1) + STATUS_BATT_COUNT) % STATUS_BATT_COUNT;
 		db_set_int(db_dev(), "status.battery", g_status_batt);
@@ -13873,7 +13977,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 
 	if (key != IN_ACCEPT) return MENU_STAY;
 	switch (sel) {
-	case PM_BATTWARN:     battwarn_screen(a); break;
+	case PM_NOTICES:      notices_screen(a); break;
 	case PM_WIFI:         wifi_screen(a); break;
 	case PM_XFER:         xfer_screen(a); break;
 	case PM_SCRAPE:       art_screen(a, NULL, NULL, NULL, NULL, MENU_ACCENT); break;
@@ -21878,7 +21982,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 
 	fprintf(stderr, "port %s: starting\n", romfile);
 	sth_hold(true);
-	rinst_drop();
+	rinst_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_cpu_begin(cpu_mode_for(s->tag, romfile), true);
 	port_sink_begin();
@@ -21896,6 +22000,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	portsys_unmount_loops();
 	portsys_swap_off();
 	sth_hold(false);
+	rinst_hold(false);
 	fprintf(stderr, "port %s exited %d (%s)\n", romfile, rc,
 	        port_how(how));
 	perf_port(title);   /* ChaOS: Logging > Performance */
@@ -22085,13 +22190,14 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	 * carts aren't on the shelf */
 	if (!splore) stats_begin(s->tag, file, plat_now_ms());
 	sth_hold(true);
-	rinst_drop();
+	rinst_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_sink_begin();
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
 	port_sink_end();
 	plat_port_sticks(false);
 	sth_hold(false);
+	rinst_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
 	        port_how(how));
 	perf_port(title);   /* ChaOS: Logging > Performance */
@@ -22136,11 +22242,15 @@ static void rescan_all(app *a);    /* with scan_all, below */
 /* A child, waited on with the screen up: `what` over a progress line from
  * `file` growing toward `total` bytes (either may be absent). B gives up,
  * which kills it. Its exit status, or -1 for given up or killed. */
+static int worker_wait(pid_t pid, const char *what, const char *file, long total, bool spawned);
+
 static int pm_wait(app *a, pid_t pid, const char *title, const char *what,
                    const char *file, long total, unsigned accent, bool spawned)
 {
 	char now[160];
 	int st = 0, rc = -1;
+
+	if (g_worker) return worker_wait(pid, what, file, total, spawned);
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -22244,7 +22354,7 @@ static int pm_run(app *a, const char *title, const char *what, unsigned accent,
 	if (pid == 0) {
 		int devnull = open("/dev/null", O_RDWR);
 
-		setpgid(0, 0);
+		if (!g_worker) setpgid(0, 0);   /* the worker's stay in its group */
 		if (devnull >= 0) { dup2(devnull, 0); dup2(devnull, 1); close(devnull); }
 		if (path_prefix) {
 			char path[LIB_PATH * 2];
@@ -22256,7 +22366,7 @@ static int pm_run(app *a, const char *title, const char *what, unsigned accent,
 		execv(argv[0], (char *const *)argv);
 		_exit(127);
 	}
-	setpgid(pid, pid);
+	if (!g_worker) setpgid(pid, pid);
 	return pm_wait(a, pid, title, what, NULL, 0, accent, false);
 }
 
@@ -24223,6 +24333,7 @@ static bool romm_folder_for(const char *tag, char *out, size_t n)
 /* A blocking call behind "Talking to RomM" */
 static void romm_busy(app *a, const char *what)
 {
+	if (g_worker) return;
 	pick_frame(a, "RomM", NULL, 0, 0, NULL, 0, 0, what, MENU_ACCENT);
 }
 
@@ -24346,6 +24457,7 @@ static bool romm_own(const char *url)
 }
 
 /* A RomM download with the panel up: pm_fetch's way, with the token */
+static void worker_file(const char *path);
 static bool romm_fetch(app *a, const char *title, const char *what, const char *url,
                        const char *path, long size, char *why, size_t wn)
 {
@@ -24354,7 +24466,10 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 	pid_t pid;
 	int rc;
 
-	snprintf(part, sizeof part, "%s.part", path);
+	/* the worker's under a name of its own: the same game or cover may be
+	 * asked for on RomM's own screen meanwhile */
+	snprintf(part, sizeof part, "%s%s.part", path, g_worker ? ".sent" : "");
+	if (g_worker) worker_file(part);
 	unlink(part);
 	memset(&r, 0, sizeof r);
 	r.url = url;
@@ -24404,6 +24519,8 @@ static bool romm_first_of(const char *dir, const char *const *exts, char *out, s
 /* A game onto its shelf: the file, or a multi-file game's zip unpacked to a
  * folder of its own; its cover as its box art; and noted as RomM's. False with
  * `why`, "Stopped" when the player did. */
+static bool rinst_has(int rom_id);
+static void worker_done(const romm_rom *g, const char *folder, const char *file, const char *stem);
 static bool romm_download_game(app *a, const romm_rom *g, const char *folder, const char *cover,
                                char *why, size_t wn)
 {
@@ -24416,7 +24533,11 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 		snprintf(why, wn, "RomM's file name can't be used");
 		return false;
 	}
-	sync_abandon();
+	if (!g_worker && rinst_has(g->id)) {
+		snprintf(why, wn, "It's already on its way from RomM");
+		return false;
+	}
+	if (!g_worker) sync_abandon();
 	snprintf(dir, sizeof dir, "%s/%s", P_ROMS, folder);
 	mkdir(dir, 0755);
 	romm_rom_url(&g_romm, g, url, sizeof url);
@@ -24466,6 +24587,9 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 		mkdir(media, 0755);
 		cover_save(a, cover, folder, stem);
 	}
+	/* the launcher notes it and reads the shelf again: one process writes
+	 * RomM's list, and only it has a shelf */
+	if (g_worker) { worker_done(g, folder, file, stem); return true; }
 	romm_dir(rdir, sizeof rdir);
 	romm_map_add(rdir, g->id, folder, file);
 	sync();
@@ -26113,22 +26237,87 @@ static bool rinst_here(const char *rdir, const romm_rom *g, const char *folder)
 	return k.found || romm_first_of(p, romm_firsts, disc, sizeof disc);
 }
 
-/* One of them, and RomM told how it went. False when the network went, and
- * the rest wait for the next question. */
-static bool rinst_one(app *a, const romm_install *q, int *got)
+/* ---- the worker: another process of the launcher's own program, for one of
+ * them (chaos --romm-install). The download took the shelf over with a panel
+ * of its own until 2.9.3-test, which nobody at the Brick had asked for. It
+ * has no window, no settings open and a low priority, and the launcher can
+ * stop it for a game as it stops Syncthing. What it says, a line each:
+ *   F <path>               a file it has begun, unlinked if it is ended
+ *   N <name>               the game's name
+ *   P <done> <total> <what>  how far
+ *   D <rom>\t<folder>\t<file>\t<stem>\t<name>   it is on the card
+ *   E <status>\t<why>\t<name>      how it ended; "net" and "again" are its own */
+static void worker_line(const char *fmt, ...)
 {
-	char slug[64], fs[64], folder[CFG_STR], why[160] = "";
+	char b[LIB_PATH * 4];
+	va_list ap;
+	int n, i;
+
+	va_start(ap, fmt);
+	n = vsnprintf(b, sizeof b - 1, fmt, ap);
+	va_end(ap);
+	if (n < 0) return;
+	if (n > (int)sizeof b - 2) n = (int)sizeof b - 2;
+	/* a name is the server's: never two lines */
+	for (i = 0; i < n; i++) if (b[i] == '\n' || b[i] == '\r') b[i] = ' ';
+	b[n++] = '\n';
+	if (write(1, b, (size_t)n) != n) { kill(0, SIGKILL); _exit(3); }   /* the launcher has gone: this, and its curl */
+}
+
+static void worker_file(const char *path) { worker_line("F %s", path); }
+
+static void worker_done(const romm_rom *g, const char *folder, const char *file, const char *stem)
+{
+	sync();
+	worker_line("D %d\t%s\t%s\t%s\t%s", g->id, folder, file, stem, g->name);
+}
+
+static int worker_wait(pid_t pid, const char *what, const char *file, long total, bool spawned)
+{
+	int st = 0, rc = -1;
+	unsigned said = 0;
+
+	for (;;) {
+		pid_t r = waitpid(pid, &st, WNOHANG);
+
+		if (r == pid) { rc = WIFEXITED(st) ? WEXITSTATUS(st) : 1; break; }
+		if (r < 0 && errno != EINTR) break;
+		if (!said || plat_now_ms() - said >= 1000) {
+			struct stat fs;
+
+			said = plat_now_ms();
+			worker_line("P %lld %ld %s", file && stat(file, &fs) == 0 ? (long long)fs.st_size : 0ll,
+			            file ? total : 0L, what);
+		}
+		usleep(100 * 1000);
+	}
+	if (spawned) net_spawn_done(pid);
+	return rc;
+}
+
+/* argv: --romm-install <queue id> <rom id> <1 on the last try> */
+static int rinst_worker(const char *id, int rom_id, bool last)
+{
+	static app a;            /* only for the steps it shares with the screens */
+	char slug[64], fs[64], folder[CFG_STR], why[160] = "", ca[CFG_STR * 2];
 	const char *status = "failed", *tag;
 	bool again = false;
 	romm_rom g;
 	int http = 0;
 	char rdir[LIB_PATH];
 
+	g_worker = a.running = true;
+	paths_init();
+	signal(SIGPIPE, SIG_IGN);
+	if (setpriority(PRIO_PROCESS, 0, 15) != 0) {}
+	snprintf(ca, sizeof ca, "%s/cacert.pem", P_ROOT);
+	net_set_ca_path(ca);
+	romm_get();
+	if (!g_romm.token[0]) return 1;
 	memset(&g, 0, sizeof g);
 	romm_dir(rdir, sizeof rdir);
-	romm_busy(a, "A game from RomM");
-	if (!romm_rom_get(&g_romm, q->rom_id, &g, slug, sizeof slug, fs, sizeof fs, &http, why, sizeof why)) {
-		if (!http) return false;               /* no network: another time */
+	if (!romm_rom_get(&g_romm, rom_id, &g, slug, sizeof slug, fs, sizeof fs, &http, why, sizeof why)) {
+		if (!http) { worker_line("E net\t\t"); return 0; }   /* no network: another time */
 		again = http != 404;
 	} else if (!(tag = romm_tag_for(slug, fs)) || !romm_folder_for(tag, folder, sizeof folder)) {
 		snprintf(why, sizeof why, "ChaOS has no shelf for this console");
@@ -26137,45 +26326,265 @@ static bool rinst_one(app *a, const romm_install *q, int *got)
 		why[0] = '\0';
 	} else if (!rinst_room(&g)) {
 		snprintf(why, sizeof why, "Not enough room on the card");
-	} else if (romm_get_game(a, &g, &g, folder, why, sizeof why)) {
-		status = "done";
-		why[0] = '\0';
-		(*got)++;
-	} else if (!a->running) {
-		return false;            /* power: nothing said, so it comes again */
-	} else if (!strcmp(why, "Stopped")) {
-		snprintf(why, sizeof why, "Stopped on the Brick");
 	} else {
-		again = true;
+		worker_line("N %s", g.name);
+		if (romm_get_game(&a, &g, &g, folder, why, sizeof why)) { status = "done"; why[0] = '\0'; }
+		else again = true;
 	}
-	if (again) {
-		/* it may only be the Wi-Fi: twice more, then said */
-		if (strcmp(g_rinst.again, q->id)) { snprintf(g_rinst.again, sizeof g_rinst.again, "%s", q->id); g_rinst.tries = 0; }
-		if (++g_rinst.tries < 3) { fprintf(stderr, "romm: a game sent from its page didn't come: tried again\n"); return false; }
-	}
-	if (!strcmp(status, "failed")) pick_say(a, g.name[0] ? g.name : "RomM", why, MENU_ACCENT);
-	fprintf(stderr, "romm: a game sent from its page: %s%s%s\n", status, why[0] ? ": " : "", why);
-	return romm_install_report(&g_romm, q->id, status, why);
+	/* it may only be the Wi-Fi: twice more, then said */
+	if (again && !last) { worker_line("E again\t%s\t%s", why, g.name); return 0; }
+	if (!romm_install_report(&g_romm, id, status, why)) { worker_line("E %s?\t%s\t%s", status, why, g.name); return 0; }
+	worker_line("E %s\t%s\t%s", status, why, g.name);
+	return 0;
 }
 
-static void rinst_run(app *a)
+/* ---- the launcher's side of it */
+static struct {
+	pid_t pid;
+	int fd;
+	bool held, was_held;         /* for a game; and at any time since it began */
+	int rom;
+	char in[LIB_PATH * 5];       /* what it said, up to a whole line */
+	size_t n;
+	char name[ROMM_STR], what[24], file[LIB_PATH * 2 + 16], end[24], why[160];
+	long long done, total;
+	int got;                     /* games on the card and not on the shelf yet */
+	char last[ROMM_STR];
+} g_rwork = { .fd = -1 };
+
+static bool rinst_has(int rom_id) { return g_rwork.pid > 0 && g_rwork.rom == rom_id; }
+static bool rinst_going(void) { return g_rwork.pid > 0 && !g_rwork.held; }
+
+/* A name for the pill, which cuts what is too wide: last in its line, so
+ * that is all it cuts */
+static void rinst_name(const char *name, int most, char *out, size_t n)
 {
-	int got = 0, n = g_rinst.n;
+	size_t i = 0;
+	int k = 0;
 
-	while (g_rinst.at < g_rinst.n && a->running && romm_online()) {
-		if (!rinst_one(a, &g_rinst.q[g_rinst.at], &got)) break;
-		g_rinst.at++;
+	while (name[i] && i + 5 < n) {
+		if (((unsigned char)name[i] & 0xC0) != 0x80 && ++k > most) break;
+		out[i] = name[i];
+		i++;
 	}
-	g_rinst.n = g_rinst.at = 0;
-	g_rinst.next = plat_now_ms() + (n < RINST_MAX ? RINST_EACH_MS : 0);
-	if (got) {
-		char m[64];
+	/* a letter cut in two goes whole */
+	if (name[i]) {
+		while (i > 0 && ((unsigned char)name[i] & 0xC0) == 0x80) i--;
+		memcpy(out + i, "\xE2\x80\xA6", 3);
+		i += 3;
+	}
+	out[i] = '\0';
+}
 
-		snprintf(m, sizeof m, "%d game%s from RomM\non the shelves", got, got == 1 ? "" : "s");
-		pick_say(a, "Installed", m, MENU_ACCENT);
+static void rinst_words(char *out, size_t n)
+{
+	char name[ROMM_STR + 8];
+
+	out[0] = '\0';
+	if (g_rwork.pid <= 0 || !g_rwork.name[0]) return;
+	rinst_name(g_rwork.name, 20, name, sizeof name);   /* small: it is up for a while */
+	if (!strcmp(g_rwork.what, "Downloading") && g_rwork.total > 0) {
+		long long pc = g_rwork.done * 100 / g_rwork.total;
+
+		snprintf(out, n, "RomM %d%% \xC2\xB7 %s", (int)(pc > 99 ? 99 : pc), name);
+	} else {
+		snprintf(out, n, "RomM, %s \xC2\xB7 %s", !strcmp(g_rwork.what, "Unpacking") ? "unpacking" : "getting ready", name);
 	}
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
+}
+
+static bool rinst_start(const romm_install *q)
+{
+	char rom[16], self[LIB_PATH];
+	const char *argv[] = { self, "--romm-install", q->id, rom, "0", NULL };
+	posix_spawn_file_actions_t fa;
+	posix_spawnattr_t at;
+	int fd[2], rc;
+	ssize_t k = readlink("/proc/self/exe", self, sizeof self - 1);
+
+	if (k <= 0) return false;
+	self[k] = '\0';
+	snprintf(rom, sizeof rom, "%d", q->rom_id);
+	if (strcmp(g_rinst.again, q->id)) { snprintf(g_rinst.again, sizeof g_rinst.again, "%s", q->id); g_rinst.tries = 0; }
+	if (g_rinst.tries >= 2) argv[4] = "1";
+	if (pipe2(fd, O_CLOEXEC | O_NONBLOCK) < 0) return false;
+	/* its end waits, as a pipe's writer should; ours never does */
+	fcntl(fd[1], F_SETFL, fcntl(fd[1], F_GETFL) & ~O_NONBLOCK);
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, fd[1], 1);
+	posix_spawnattr_init(&at);
+	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP);   /* a group of its own */
+	posix_spawnattr_setpgroup(&at, 0);
+	rc = posix_spawn(&g_rwork.pid, self, &fa, &at, (char *const *)argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	posix_spawnattr_destroy(&at);
+	close(fd[1]);
+	if (rc != 0) { close(fd[0]); g_rwork.pid = 0; return false; }
+	g_rwork.fd = fd[0];
+	g_rwork.held = g_rwork.was_held = false;
+	g_rwork.rom = q->rom_id;
+	g_rwork.n = 0;
+	g_rwork.done = g_rwork.total = 0;
+	g_rwork.name[0] = g_rwork.what[0] = g_rwork.file[0] = g_rwork.end[0] = g_rwork.why[0] = '\0';
+	return true;
+}
+
+/* The next field of a line, ended where the tab was */
+static char *rinst_field(char **p)
+{
+	char *f = *p, *t = strchr(f, '\t');
+
+	if (t) { *t = '\0'; *p = t + 1; } else *p = f + strlen(f);
+	return f;
+}
+
+static void rinst_heard(char *l)
+{
+	char *p = l + 2;
+
+	if (!l[0] || l[1] != ' ') return;
+	switch (l[0]) {
+	case 'F': snprintf(g_rwork.file, sizeof g_rwork.file, "%s", p); break;
+	case 'N': snprintf(g_rwork.name, sizeof g_rwork.name, "%s", p); break;
+	case 'P': {
+		char what[24] = "";
+
+		if (sscanf(p, "%lld %lld %23[^\n]", &g_rwork.done, &g_rwork.total, what) == 3)
+			snprintf(g_rwork.what, sizeof g_rwork.what, "%s", what);
+		break;
+	}
+	case 'D': {
+		int id = atoi(rinst_field(&p));
+		char *folder = rinst_field(&p), *file = rinst_field(&p), *stem = rinst_field(&p), rdir[LIB_PATH],
+		     art[LIB_PATH * 3];
+
+		romm_dir(rdir, sizeof rdir);
+		romm_map_add(rdir, id, folder, file);
+		snprintf(art, sizeof art, "%s/%s/.media/%s.png", P_ROMS, folder, stem);
+		if (access(art, R_OK) == 0) art_shrink(art);
+		snprintf(g_rwork.last, sizeof g_rwork.last, "%s", rinst_field(&p));
+		g_rwork.got++;
+		g_rwork.file[0] = '\0';
+		break;
+	}
+	case 'E':
+		snprintf(g_rwork.end, sizeof g_rwork.end, "%s", rinst_field(&p));
+		snprintf(g_rwork.why, sizeof g_rwork.why, "%s", rinst_field(&p));
+		break;
+	default: break;
+	}
+}
+
+/* What it has said since the last pass; false once its end is closed */
+static bool rinst_listen(void)
+{
+	for (;;) {
+		char *nl;
+		size_t room = g_rwork.n < sizeof g_rwork.in - 1 ? sizeof g_rwork.in - 1 - g_rwork.n : 0;
+		ssize_t k;
+
+		if (!room) { g_rwork.n = 0; continue; }          /* no line is so long */
+		k = read(g_rwork.fd, g_rwork.in + g_rwork.n, room);
+		if (k < 0) return errno == EAGAIN || errno == EINTR;
+		if (k == 0) return false;
+		g_rwork.n += (size_t)k;
+		g_rwork.in[g_rwork.n] = '\0';
+		while ((nl = strchr(g_rwork.in, '\n'))) {
+			*nl++ = '\0';
+			rinst_heard(g_rwork.in);
+			g_rwork.n -= (size_t)(nl - g_rwork.in);
+			memmove(g_rwork.in, nl, g_rwork.n + 1);
+		}
+	}
+}
+
+/* It has ended: RomM's queue goes on, or waits, as it said */
+static void rinst_ended(void)
+{
+	const char *e = g_rwork.end, *name = g_rwork.name[0] ? g_rwork.name : "A game";
+
+	fprintf(stderr, "romm: a game sent from its page: %s%s%s\n", e[0] ? e : "ended", g_rwork.why[0] ? ": " : "", g_rwork.why);
+	if (!strcmp(e, "again") || !e[0]) {
+		/* stopped for a game, and the server had hung up meanwhile: that
+		 * is no try of its own, and it begins again now */
+		if (g_rwork.was_held) return;
+		g_rinst.tries++;
+		if (e[0] || g_rinst.tries < 3) { g_rinst.n = g_rinst.at = 0; return; }
+		snprintf(g_rwork.why, sizeof g_rwork.why, "Couldn't download it");
+	}
+	if (!strcmp(e, "net")) { g_rinst.n = g_rinst.at = 0; return; }
+	if (!strncmp(e, "failed", 6) || !e[0]) {
+		char m[400], it[ROMM_STR + 8];
+
+		rinst_name(name, 36, it, sizeof it);
+		snprintf(m, sizeof m, "Didn't come: %.110s\n%.90s", it, g_rwork.why);
+		shelf_say(NT_FAILED, m, 10000);
+	}
+	g_rinst.at++;
+	/* RomM wasn't told: the rest with the next question */
+	if (e[0] && e[strlen(e) - 1] == '?') g_rinst.n = g_rinst.at = 0;
+}
+
+/* What it left half done: the file it was fetching, and an unpacking */
+static void rinst_sweep(void)
+{
+	char *z;
+
+	if (!g_rwork.file[0]) return;
+	unlink(g_rwork.file);
+	if ((z = strstr(g_rwork.file, ".zip.sent.part"))) {
+		char dir[sizeof g_rwork.file + 8];
+		char *argv[] = { (char *)"/bin/rm", (char *)"-rf", dir, NULL };
+
+		strcpy(z, ".zip");
+		unlink(g_rwork.file);
+		*z = '\0';
+		snprintf(dir, sizeof dir, "%s.new", g_rwork.file);
+		if (access(dir, F_OK) == 0) plat_spawn_detached(argv, NULL, "/");
+	}
+	g_rwork.file[0] = '\0';
+}
+
+static void rinst_kill(void)
+{
+	if (g_rwork.pid <= 0) return;
+	kill(-g_rwork.pid, SIGKILL);
+	waitpid(g_rwork.pid, NULL, 0);
+	/* it may have finished one as it was ended */
+	rinst_listen();
+	close(g_rwork.fd);
+	g_rwork.fd = -1;
+	g_rwork.pid = 0;
+	rinst_sweep();
+}
+
+/* A pass over the one being fetched; true while there is one */
+static bool rinst_work(void)
+{
+	int st = 0;
+	bool open;
+
+	if (g_rwork.pid <= 0) return false;
+	open = rinst_listen();
+	if (open || waitpid(g_rwork.pid, &st, WNOHANG) == 0) return true;
+	close(g_rwork.fd);
+	g_rwork.fd = -1;
+	g_rwork.pid = 0;
+	rinst_ended();
+	if (!g_rwork.end[0]) rinst_sweep();
+	return false;
+}
+
+/* What came goes onto the shelves once nobody is in the middle of a move */
+static void rinst_shelve(app *a)
+{
+	char m[160], name[ROMM_STR + 8];
+
+	rescan_all(a);
+	rinst_name(g_rwork.last, 36, name, sizeof name);
+	if (g_rwork.got == 1) snprintf(m, sizeof m, "From RomM: %.130s", name);
+	else snprintf(m, sizeof m, "%d games from RomM are on the shelves", g_rwork.got);
+	g_rwork.got = 0;
+	shelf_say(NT_ROMM, m, 5000);
 }
 
 /* Each pass of the shelf's loop */
@@ -26201,9 +26610,16 @@ static void rinst_poll(app *a, bool touched)
 		rinst_answer(st);
 		return;
 	}
+	if (rinst_work()) return;
 	if (g_rinst.n > 0) {
+		if (g_rinst.at < g_rinst.n && romm_online() && rinst_start(&g_rinst.q[g_rinst.at])) return;
+		if (g_rinst.at < g_rinst.n || g_rinst.n < RINST_MAX) g_rinst.next = now + RINST_EACH_MS;
+		else g_rinst.next = 0;                 /* there may be more of them */
+		g_rinst.n = g_rinst.at = 0;
+	}
+	if (g_rwork.got) {
 		/* not in the middle of a player's own move */
-		if (now - g_rinst.touched >= 2000) rinst_run(a);
+		if (now - g_rinst.touched >= 2000) rinst_shelve(a);
 		return;
 	}
 	if (g_rinst.said_no || (g_rinst.next && (int)(now - g_rinst.next) < 0)) return;
@@ -26213,8 +26629,27 @@ static void rinst_poll(app *a, bool touched)
 	rinst_send();
 }
 
-/* A game is starting, or it all ends: nothing of it is left running */
+/* A question on its way is dropped, a download stopped where it is, and goes
+ * on after the game: nothing of it runs while one plays */
+static void rinst_ask_drop(void);
+static void rinst_hold(bool hold)
+{
+	if (hold) rinst_ask_drop();
+	if (g_rwork.pid <= 0 || g_rwork.held == hold) return;
+	kill(-g_rwork.pid, hold ? SIGSTOP : SIGCONT);
+	g_rwork.held = hold;
+	if (hold) g_rwork.was_held = true;
+	fprintf(stderr, "romm: a game on its way %s\n", hold ? "stopped for this one" : "goes on");
+}
+
+/* Signed out, turned off, or it all ends: nothing of it is left running */
 static void rinst_drop(void)
+{
+	rinst_ask_drop();
+	rinst_kill();
+}
+
+static void rinst_ask_drop(void)
 {
 	if (g_rinst.pid <= 0) return;
 	kill(g_rinst.pid, SIGKILL);
@@ -29040,7 +29475,7 @@ static void launch_game(app *a)
 			cht_for_launch(a, o, v->list.items[v->cursor].file);
 		}
 		sth_hold(true);   /* ChaOS: Syncthing stopped while it plays */
-		rinst_drop();     /* and no question out to RomM */
+		rinst_hold(true); /* and nothing of RomM's */
 		gbs_cancel();     /* and the Game Boy look, tried again later */
 		/* ChaOS: what is starting, with what, and from where its saves and
 		 * its resume come, for the log */
@@ -29149,6 +29584,7 @@ static void launch_game(app *a)
 			st_end();
 			port_cpu_end();
 			sth_hold(false);
+			rinst_hold(false);
 			resident = (r == RES_EXIT);
 			if (resident) left_note(romfile, st, &st_was);
 
@@ -29289,7 +29725,7 @@ static void launch_game(app *a)
 		}
 		argv[n] = NULL;
 		sth_hold(true);
-		rinst_drop();
+		rinst_hold(true);
 		gbs_cancel();   /* and the Game Boy look, tried again later */
 		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);   /* ChaOS: Performance */
 		port_cpu_begin(g_game_cpu, false);
@@ -29301,6 +29737,7 @@ static void launch_game(app *a)
 		}
 		port_cpu_end();
 		sth_hold(false);
+		rinst_hold(false);
 
 		if (!plat_video_init() || !plat_input_init()) { a->running = false; return; }
 		a->r = plat_renderer();
@@ -29935,7 +30372,7 @@ static void update_games(app *a)
 		fav_save();
 		/* ChaOS: say so - a dot on the card was all Y ever answered. Neither
 		 * before nor after is a full list refusing one more. */
-		shelf_say(now_fav ? "Added to Favorites"
+		shelf_say(NT_FAVORITES, now_fav ? "Added to Favorites"
 		          : was_fav ? "Removed from Favorites" : "Favorites is full", 1500);
 		/* The shelf follows immediately. Everything below this line may have
 		 * moved - the system indices, sys_cursor, and v itself - so nothing
@@ -31761,11 +32198,35 @@ static void romm_shot(app *a)
 		/* what the shelf's loop does, until it is through: for
 		 * tools/rommsync-check.py */
 		unsigned t0 = plat_now_ms(), idle = 0;
+		const char *hold = getenv("CHAOS_RINST_HOLD"), *drop = getenv("CHAOS_RINST_DROP");
 
 		while (plat_now_ms() - t0 < 20000) {
-			bool busy = g_rinst.pid > 0 || g_rinst.n > 0;
+			bool busy = g_rinst.pid > 0 || g_rinst.n > 0 || g_rwork.pid > 0 || g_rwork.got;
 
 			rinst_poll(a, false);
+			/* $CHAOS_RINST_HOLD: a game played as soon as one has begun
+			 * to come: stopped, that many ms, then on */
+			if (hold && g_rwork.pid > 0 && g_rwork.done > 0) {
+				long long at;
+				unsigned until = plat_now_ms() + (unsigned)atoi(hold);
+
+				rinst_hold(true);
+				SDL_Delay(150);
+				rinst_listen();
+				at = g_rwork.done;
+				while (plat_now_ms() < until) { SDL_Delay(20); rinst_listen(); }
+				fprintf(stderr, "romm: held: %s, %s\n", g_rwork.done == at ? "nothing came" : "it went on", rinst_going() ? "going" : "stopped");
+				rinst_hold(false);
+				hold = NULL;
+			}
+			if (drop && g_rwork.pid > 0 && g_rwork.done > 0) { rinst_drop(); rinst_forget(); drop = NULL; break; }
+			{
+				char w[160];
+				static char last[160];
+
+				rinst_words(w, sizeof w);
+				if (w[0] && strcmp(w, last)) { snprintf(last, sizeof last, "%s", w); fprintf(stderr, "romm: pill: %s\n", w); }
+			}
 			if (busy) idle = 0;
 			else if (++idle > 20) break;
 			SDL_Delay(10);
@@ -32177,6 +32638,47 @@ static int logging_check(app *a)
 	if (live != 8) { printf("FAIL logging: %d rows, not 8\n", live); bad = 1; }
 	g_menu_id = -1;
 	logstamp_filter(NULL);
+	return bad;
+}
+
+/* Notifications: each row turns its own and nothing else, is kept, and is
+ * what the pill goes by; every notice with a switch has a row */
+static unsigned notices_state(void)
+{
+	unsigned v = g_update_dot ? 1u << NT_COUNT : 0;
+	int k;
+
+	for (k = 0; k < NT_COUNT; k++) if (notices_allowed((notice_kind)k)) v |= 1u << k;
+	return v;
+}
+
+static int notices_page_check(app *a)
+{
+	menu_row rows[24];
+	const char *heading;
+	unsigned was = notices_state();
+	int n = notices_build(NULL, rows, 24, &heading), i, k, bad = 0, seen = 0, want = 0;
+
+	for (k = 0; k < NT_COUNT; k++) want += NOTICE[k].key != NULL;
+	if (was != (1u << (NT_COUNT + 1)) - 1) { printf("FAIL notifications: not all on to begin with: %#x\n", was); bad = 1; }
+	for (i = 0; i < n; i++) {
+		int id = rows[i].id - 1;
+		unsigned now;
+
+		if (!rows[i].live || id == NP_BATTERY) continue;
+		seen++;
+		g_menu_id = id;
+		notices_key(a, NULL, IN_ACCEPT, i);
+		now = notices_state();
+		notices_load();                 /* as the next start finds it */
+		if (id < 0 || id > NP_DOT || (was ^ now) != 1u << id || notices_state() != now) {
+			printf("FAIL notifications: \"%s\" moved %#x\n", rows[i].label, was ^ now); bad = 1;
+		} else printf("ok notifications: %s\n", rows[i].label);
+		notices_key(a, NULL, IN_LEFT, i);
+		if (notices_state() != was) { printf("FAIL notifications: %s didn't go back\n", rows[i].label); bad = 1; }
+	}
+	if (seen != want + 1) { printf("FAIL notifications: %d switches, not %d\n", seen, want + 1); bad = 1; }
+	g_menu_id = -1;
 	return bad;
 }
 
@@ -32682,7 +33184,7 @@ static void take_shot(app *a)
 {
 	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
-	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a));
+	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
 	if (g_muse_menu_check) exit(muse_menu_check(a));
 	if (g_list_under_check) exit(list_under_check(a));
@@ -32832,6 +33334,17 @@ static void take_shot(app *a)
 		pick_frame(a, "Addams Family, The (Europe)", NULL, 0, 0, NULL, 0, 0,
 		           "Couldn't start it:\nits zip is packed a way ChaOS can't read yet (method 12)", MENU_ACCENT);
 	} else if (g_off_shot) draw_off_note(a, g_off_shot == 2);
+	if (g_pill_shot) { notices_say(NT_FAILED, g_pill_shot, 5000); draw_upd_notice(a); }
+	if (g_np_shot) {
+		menu_row rows[24];
+		const char *heading;
+		int n = notices_build(NULL, rows, 24, &heading);
+
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, heading, rows, n, g_np_shot - 1, 0, MENU_ACCENT);
+	}
 	if (g_bw_shot) {
 		menu_row rows[10];
 		const char *heading;
@@ -33132,8 +33645,7 @@ shot_done:
 		SDL_RenderFillRect(a->r, NULL);
 		menu_draw(a, head, rows, n, n - 1, 640, MENU_ACCENT);
 		if (shot_updates % 100 == UPD_AVAILABLE) {
-			snprintf(g_upd_msg, sizeof g_upd_msg, "ChaOS 1.1.0 is available: MENU > Updates");
-			g_upd_msg_until = plat_now_ms() + 5000;
+			notices_say(NT_UPDATE_NEW, "ChaOS 1.1.0 is available: MENU > Updates", 5000);
 			draw_upd_notice(a);
 		}
 	}
@@ -33338,6 +33850,8 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--fit-hints") && i + 1 < argc) g_fit_hints = argv[++i];
 		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
 		else if (!strcmp(argv[i], "--battwarn") && i + 1 < argc) g_bw_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--notifications") && i + 1 < argc) g_np_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--pill") && i + 1 < argc) g_pill_shot = argv[++i];
 		else if (!strcmp(argv[i], "--logging") && i + 1 < argc) g_log_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--pm-gui-art")) g_pm_art_shot = true;   /* check-ports */
 		else if (!strcmp(argv[i], "--offnote") && i + 1 < argc) g_off_shot = atoi(argv[++i]);
@@ -33596,6 +34110,9 @@ int main(int argc, char *argv[])
 	/* ChaOS: the boot's wifi_on (launch.sh), before it starts the
 	 * supplicant: no SDL, no database, nothing else */
 	if (argc == 2 && !strcmp(argv[1], "--wifi-mend")) return wifi_mend() < 0;
+	/* ChaOS: a game sent from RomM's page, fetched beside the launcher */
+	if (argc == 5 && !strcmp(argv[1], "--romm-install"))
+		return rinst_worker(argv[2], atoi(argv[3]), argv[4][0] == '1');
 	if (argc > 2 && !strcmp(argv[1], "--set")) {
 		char dev[CFG_STR * 2], lib[CFG_STR * 2], env[CFG_STR * 2];
 		char key[CFG_STR];
@@ -34014,6 +34531,7 @@ int main(int argc, char *argv[])
 		g_status_clock24 = db_get_int(db_dev(), "status.clock24", 0) != 0;
 		g_status_batt    = db_get_int(db_dev(), "status.battery", STATUS_BATT_ICON);
 		g_update_dot     = db_get_int(db_dev(), "update.dot", 1) != 0;
+		notices_load();
 		bw_load();
 		log_load();   /* ChaOS: About ChaOS > Logging */
 		/* A test build put on a card as it is (its image, or ChaOS
@@ -34385,6 +34903,10 @@ int main(int argc, char *argv[])
 		} else {
 			if (a.screen != SCREEN_SYSTEMS) g_seq_hist = ~0ull;
 			else if (seq_step(&a.in)) { seq_card(&a); continue; }
+			if (a.in.pressed[IN_BACK] && notice_b_hides(&a) && notices_hide(plat_now_ms())) {
+				a.in.pressed[IN_BACK] = false;
+				redraw_now();
+			}
 			if (a.in.pressed[IN_MENU]) { tortos_menu(&a); continue; }
 			/* Home on a console's games: back to the systems row, as B */
 			if (a.screen != SCREEN_SYSTEMS && home_pressed(&a)) a.in.pressed[IN_BACK] = true;
@@ -34404,6 +34926,15 @@ int main(int argc, char *argv[])
 				touched = a.in.pressed[b] || a.in.down[b];
 			last_pass = now;
 			rinst_poll(&a, touched);   /* ChaOS: games sent from RomM */
+			notices_follow();
+			{
+				/* the pill's words changed: drawn */
+				static char up[160];
+				unsigned until;
+				const char *w = notices_shown(plat_now_ms(), &until);
+
+				if (strcmp(up, w ? w : "")) { snprintf(up, sizeof up, "%s", w ? w : ""); redraw_now(); }
+			}
 			sth_tick();
 
 			/* texload_ready because finished art is installed while drawing:

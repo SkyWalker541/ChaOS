@@ -167,6 +167,35 @@ bool sth_parse_seen(const char *json, const char *id, long long now, int secs);
 bool sth_poll_begin(void);
 bool sth_poll_step(sth_info *out);   /* true when `out` is new */
 
+/* ---- what it is doing, for the shelf's notice (notices.h)
+ *
+ * Asked straight over the loopback, without curl and without waiting: one small
+ * question a pass, a round every few seconds, and only what the last answers
+ * leave open. Nothing is asked while it is stopped for a game. */
+typedef struct {
+	bool syncing;        /* files going out or coming in, for some seconds now */
+	int  percent;        /* of what this sync began with, 0..99 */
+	bool checking;       /* or looking through a folder, which reads the card */
+} sth_doing;
+bool sth_watch(sth_doing *out);      /* each pass of the shelf; true on a change */
+
+/* Its judgement, on its own for the check: `need` bytes still to go either
+ * way, `moved` bytes in and out since it started, `scanning` a folder. A sync
+ * shows once it has gone on for STH_SHOW_MS, and no longer once nothing has
+ * moved for STH_STILL_MS: a device that never takes a folder needs all of it
+ * for good, and that isn't syncing. */
+#define STH_SHOW_MS  3000
+#define STH_STILL_MS 20000
+typedef struct {
+	long long start, active, scan, needmax, base, need, moved;
+	bool begun, seen;
+	int pct;
+} sth_judge;
+sth_doing sth_judge_step(sth_judge *j, long long now, long long need, long long moved, bool scanning);
+/* /rest/events of StateChanged: which of the three are scanning after it (kept
+ * in `scan`), and the last event's id, or `since` for none */
+long sth_parse_states(const char *json, long since, bool scan[STH_FOLDERS]);
+
 bool sth_set_name(const char *name);
 bool sth_accept(const char *id, const char *name);
 bool sth_ignore(const char *id);

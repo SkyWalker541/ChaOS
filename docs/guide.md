@@ -163,8 +163,9 @@ than any one console:
 | **Date & Time** (System Settings) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
 | **Show Clock** (System Settings) | `On` or `Off` - the time at the top of every menu |
 | **Show Battery** (System Settings) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
-| **Battery Warnings** (System Settings) | when the low battery dot shows (5% to 30%, 10% to start) and when it starts to blink (Auto, which goes by the battery itself, or a percentage under the first), and whether each shows over your games too. At 2% ChaOS saves your game and turns off, whatever these say |
-| **Update Available Dot** (System Settings) | `On` or `Off` - a dot beside **Updates** while a newer ChaOS is waiting |
+| **Notifications** (System Settings) | the small messages at the top of the shelf, each `On` or `Off`: **Syncthing Syncing**, **Games from RomM**, **Update Available**, **Update Downloading** and **Favorites**. Off hides the message only: the sync or the download goes on. **B** on the main row hides the one that is up until it is done. If a game from RomM doesn't come, that is always said |
+| **Battery Warnings** (System Settings > Notifications) | when the low battery dot shows (5% to 30%, 10% to start) and when it starts to blink (Auto, which goes by the battery itself, or a percentage under the first), and whether each shows over your games too. At 2% ChaOS saves your game and turns off, whatever these say |
+| **Update Available Dot** (System Settings > Notifications) | `On` or `Off` - a dot beside **Updates** while a newer ChaOS is waiting |
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
@@ -998,7 +999,9 @@ fetch BIOS files. A second sync with nothing new sends nothing.
 device** on RomM's page sends a game to the Brick. While the shelves are up and
 Wi-Fi is on, the Brick looks for one about once a minute (every five minutes
 once nobody has touched it for five), downloads it onto its shelf and tells RomM
-how it went. Never during a game, a port or in a menu. **B** stops a download.
+how it went. The download runs beside whatever you are doing, with how far it is
+at the top of the shelf (**B** there hides that, not the download), stops while a
+game or a port plays and goes on after it. Turning Remote Install off ends it.
 
 With saves of a game in more than one of RomM's slots, the newest comes down.
 A save deleted from the card stays deleted: RomM knows it was here, and sends it
