@@ -40,12 +40,15 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
      Brick: `shade: PT ... ms average` at Aspect and Stretch, against lcd3x's.
      Possible next, not done: PT's own drawing by hand too, about 20% less
      again at every mode (tried, the same bytes on the sizes tried; 200 lines).
-  2. **Cover art** (which kind, games' or Muse's, not yet said; his findings
-     asked for). Found in the source, both releases: a shelf's catalog
-     fetched from GitHub once (src/artscrape.c, P_INDEX_WAIT); if that fails,
-     every game still to be matched there counts as missing, no retry. Muse's
-     Album Art gives up after three failures in a row in Public (museart.c);
-     2.9.2-test retries.
+  2. **Cover art: fixed here, both releases had it** (4f04677, c41c0d0; not on a
+     Brick, dist/brick/tortos.elf not rebuilt; the separate review to be done
+     with the launcher's other fixes). Box Art asks again for a download that
+     failed (src/artscrape.c); Search LaunchBox tries a colon for a file
+     name's " - ", and its results show short console names, with the chosen
+     game's whole title and console in the footer (a tester's two reports).
+     To try on a Brick: "RayCrisis - Series Termination" as its file is named
+     (LaunchBox's own answer not seen here). Muse's Album Art giving up after
+     three failures is Public's only; 2.9.2-test has its fix.
   3. **The odd update notice** (src/update.c, main.c draw_upd_notice; the same
      in both releases; its wording asked for). Seen in screenshots:
      "Preparing ChaOS X" goes when the download is ready and nothing on the
