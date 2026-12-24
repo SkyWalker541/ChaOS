@@ -155,6 +155,7 @@ def main():
     f, said, _ = play()
     ck(f.get('resume') == AUTO, 'the same save dated ahead: resumed')
     put(SRM, b'SYNCED', now + 240)
+    ends.update({AUTO: b'STATE-LONGER'})   # another size: the ends here are within exFAT's 2 s
     f, said, _ = play()
     ck(f.get('resume') == '', 'a synced one dated ahead: from it')
     ends.update({AUTO: b'STATE-4'})

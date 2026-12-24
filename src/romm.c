@@ -1063,9 +1063,18 @@ static int *rom_numbers(const romm_conn *c, int *count)
 
 /* Whether game `id` is on RomM still, and is the one here: `name` is one of its
  * names (the game's, or any of its files', since one of several can be
- * downloaded alone), or a file of its holds the same bytes as `path` (renamed
- * on RomM since). 1 and 0; -1 it has no such game; -2 no answer. */
+ * downloaded alone) with the same ending (NES's Tetris isn't Game Boy's), or a
+ * file of its holds the same bytes as `path` (renamed on RomM since). 1 and 0;
+ * -1 it has no such game; -2 no answer; -3 this one alone RomM fails to give
+ * (500); -4 signed out. */
 #define SAME_MOST (64l << 20)      /* not a disc's hundreds of MB */
+static bool same_end(const char *a, const char *b)
+{
+	const char *x = strrchr(a, '.'), *y = strrchr(b, '.');
+
+	return x && y ? !strcasecmp(x, y) : x == y;
+}
+
 static int is_it(const romm_conn *c, int id, const char *name, const char *path, romm_md5_fn md5)
 {
 	char at[64], mine[40] = "", theirs[40], *buf = malloc(ROMM_PLAN_REPLY);
@@ -1079,16 +1088,18 @@ static int is_it(const romm_conn *c, int id, const char *name, const char *path,
 	snprintf(at, sizeof at, "/api/roms/%d", id);
 	n = call(c, NULL, at, NULL, buf, ROMM_PLAN_REPLY, &http, 30);
 	if (http == 404) { free(buf); return -1; }
+	if (http == 500) { free(buf); return -3; }
+	if (http == 401 || http == 403) { free(buf); return -4; }
 	if (n < 0 || http < 200 || http >= 300 || !whole(buf, (size_t)n, '{')) { free(buf); return -2; }
 	root = js_root(buf, (size_t)n);
 	parse_rom(root, &g);
-	r = romm_match_file(&g, 1, name) == 0;
+	r = romm_match_file(&g, 1, name) == 0 && same_end(g.file_name, name);
 	if (!r && js_member(root, "files", &files)) {
 		if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > SAME_MOST || !md5(path, mine)) mine[0] = '\0';
 		while (!r && js_next(files, &it, &f)) {
 			jstr(f, "file_name", g.file_name, sizeof g.file_name);
 			jstr(f, "md5_hash", theirs, sizeof theirs);
-			r = romm_match_file(&g, 1, name) == 0 || (mine[0] && !strcasecmp(mine, theirs));
+			r = (romm_match_file(&g, 1, name) == 0 && same_end(g.file_name, name)) || (mine[0] && !strcasecmp(mine, theirs));
 		}
 	}
 	free(buf);
@@ -1129,7 +1140,10 @@ int romm_map_check(const romm_conn *c, const char *dir, const char *roms, romm_m
 			snprintf(path, sizeof path, "%s/%.*s/%.*s", roms, (int)(file - folder - 1), folder + 1,
 			         (int)strcspn(file + 1, "\r\n"), file + 1);
 			is = is_it(c, id, top, path, md5);
-			if (is == -2) { dropped = other ? -3 : -1; break; }
+			if (is == -4 && other) { dropped = -4; break; }
+			if (is == -2 || is == -4) { dropped = other ? -3 : -1; break; }
+			/* one broken there: it alone waits, not every game's saves */
+			if (is == -3 && !other) is = 1;
 			if (is == 0 && !other) is = 1;             /* only renamed there */
 		}
 		done++;

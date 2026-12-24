@@ -25780,6 +25780,17 @@ static void romm_sync_screen(app *a)
 			return;
 		}
 	}
+	/* before the games are checked: they are held against this device's id */
+	if (!g_romm.device_id[0]) {
+		char name[96];
+
+		romm_device_name(name, sizeof name);
+		if (!romm_register(&g_romm, name, why, sizeof why)) {
+			pick_say(a, "Sync Saves", why, MENU_ACCENT);
+			return;
+		}
+		romm_keep();
+	}
 	romm_busy(a, "Matching your games");
 	switch (romm_map_check(&g_romm, rdir, P_ROMS, ra_md5_file, romm_check_step, a)) {
 	case -2: return;                       /* B: the sync stops with it */
@@ -25788,6 +25799,7 @@ static void romm_sync_screen(app *a)
 		 * can't be told: a save could go to another game */
 		pick_say(a, "Sync Saves", "RomM couldn't say which games\nthese are. Try again", MENU_ACCENT);
 		return;
+	case -4: pick_say(a, "Sync Saves", "The server said no: sign in again", MENU_ACCENT); return;
 	case -1: case 0: break;
 	default: romm_covers_forget(); break;
 	}
@@ -25798,17 +25810,6 @@ static void romm_sync_screen(app *a)
 		pick_say(a, "Sync Saves", "No games here match RomM's:\ndownload some from RomM first", MENU_ACCENT);
 		free(sc.s); free(sc.games);
 		return;
-	}
-	if (!g_romm.device_id[0]) {
-		char name[96];
-
-		romm_device_name(name, sizeof name);
-		if (!romm_register(&g_romm, name, why, sizeof why)) {
-			pick_say(a, "Sync Saves", why, MENU_ACCENT);
-			free(sc.s); free(sc.games);
-			return;
-		}
-		romm_keep();
 	}
 	/* A device registered before 2.8.14-test, as push_pull: set to api once,
 	 * noted by its id (another sign-in is another device). Not taken now,
@@ -28766,8 +28767,9 @@ static void left_note(const char *file, const char *state, const struct stat *wa
 	game_srm_path(file, srm, sizeof srm);
 	/* told by the file, not by the save's date: a save synced from a server
 	 * whose clock is ahead is the later-dated after any ordinary end */
-	if (stat(state, &st) != 0 || (st.st_ino == was->st_ino && st.st_size == was->st_size &&
-	    st.st_mtim.tv_sec == was->st_mtim.tv_sec && st.st_mtim.tv_nsec == was->st_mtim.tv_nsec)) return;
+	/* exFAT makes an inode up at each look and keeps times to 2 s or 10 ms */
+	if (stat(state, &st) != 0 ||
+	    (st.st_size == was->st_size && labs((long)(st.st_mtime - was->st_mtime)) < 2)) return;
 	left_key(file, key, sizeof key);
 	rsp_note(srm, now);
 	db_get_str(db_lib(), key, had, sizeof had, "");

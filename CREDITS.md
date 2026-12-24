@@ -38,6 +38,18 @@ The system libraries TortOS and Diatom link against on the device (SDL2,
 SQLite, curl, FFmpeg and others). Their licences are in plastron's package
 list, `Licenses/plastron-packages.md` on the card.
 
+**The Brick's graphics driver and Wi-Fi firmware** are their makers' own,
+closed: there is no source to publish, and they are not under ChaOS's
+license. They are in the image as TortOS's system carries them, unchanged,
+because the Brick's screen and Wi-Fi don't work without them.
+- **Imagination Technologies**: the PowerVR driver's libraries (`libEGL`,
+  `libGLESv2`, `libGLESv1_CM`, `libsrv_um`, `libusc`, `libglslcompiler` and
+  those beside them) and the GPU's firmware (`rgx.fw.22.102.54.38`). The
+  driver's kernel part, `pvrsrvkm`, is open: MIT or GPL-2.0.
+- **XRadio Technology**: the XR829 chip's Wi-Fi and Bluetooth firmware
+  (`fw_xr829.bin`, `fw_xr829_bt.bin`, `boot_xr829.bin`, `sdd_xr829.bin`). Its
+  kernel drivers are open: GPL.
+
 ---
 
 ## Shaders

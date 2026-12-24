@@ -28,10 +28,11 @@ test"): each fix waits on its work branch; dist/brick (Diatom, the launcher),
 CHAOS_VERSION and the image are done once, when all six are.
 The order (agreed 2026-12-23): PT, cover art, the update notice, RomM (first
 if anyone lost a save), PortMaster, languages; new shaders after all six.
-PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
+**All six are done here and separately reviewed; test image 1 of 2.9.3-test
+is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
   1. **PT shader: fixed, on chaos-diatom `wip/pt-speed-0.9.33`** (Diatom
      0.9.33, 4822130; separately reviewed, no fault in the shader, its check
-     mended; not in dist/brick yet, not on a Brick). His report: PT was
+     mended; in dist/brick here, not on a Brick). His report: PT was
      quicker than lcd3x before Aspect and Stretch, now slower. Pre-Release
      only: 0.9.32's last step (Integer's picture scaled to the screen) was
      plain C at -O2 and cost more than PT itself. Now by hand for the Brick's
@@ -71,38 +72,34 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
      names, two discs, a zip), BIOS, saves and states both ways between two
      cards. The server ran without RomM's own web front and mod_zip. RomM 4 not
      tried this time.
-     **Players' reports (2026-12-24), found and reproduced, NOT fixed: waiting
-     for the maintainer's word. Every one is in Public 2.9.0 and 2.9.2-test
-     both: src/romm.c, the sync code and the PlayStation core are the same
-     files in both.** Tried on a real RomM 5.5.2 with each release's launcher.
-     - *Games shows Famicom 0 and Disk System 0, nothing else:* (b) above, the
-       64 cut, fixed on this branch. Sync's matching and BIOS use the same
-       list, so they missed those consoles too. Left: consoles with no games
-       are listed, and shouldn't be.
-     - *RomM can't install a game on the Brick:* never built. RomM 5.4 has
-       Install on device; a device says {"remote_install": true} in its
-       capabilities (PUT /api/devices/<id>), claims what is queued, downloads
-       it, reports. ChaOS doesn't, so RomM answers "does not accept remote
-       installs". The sign-in a Brick has now is enough, tried by hand.
-     - *Sync does everything again:* four things. (1) "Syncing X's states" is
-       shown for every game with a state, though a second sync sends nothing.
-       (2) A state counts as changed by its file's date alone: dates moved, the
-       same bytes all go up again, new to every other device. (3) RomM's
-       library set up again gives every game a new number; games.tsv keeps the
-       old ones for good, and every sync fails for every game. (4) Saves on a
-       new card, signed in again: identical states come down once.
-     - *A save from another device, then ChaOS's own resume:* the game starts
-       from its older .auto.state whatever the .srm's date, RomM or Syncthing.
-       On the NES's core the state puts the old save back over the new one
-       (seen); GB, GBA and Genesis kept the save, but the game goes on from the
-       old point. SNES not tried.
-     - *PlayStation, a save in the game after a resume (FF IX sticks):* the
-       core tells the game another memory card was put in after every state
-       load (sio.c, sioFreeze; the flag seen as 8 where it was 0, on the
-       shipped core). Likely FF IX's, not proven: the game not tried here.
-     - *Syncthing:* two real ones pair and sync, stopped and going on. It runs
-       on the shelf only and power off doesn't wait for it, so a save made
-       just before is sent at the next start.
+     **Players' reports (2026-12-24): reproduced, then fixed here at his word
+     ("yes" to all five). Every one is in Public 2.9.0 and 2.9.2-test both.**
+     Tried on real RomM 5.5.2 and 4.9.2 servers. Not on a Brick.
+     - *Games shows Famicom 0 and Disk System 0, nothing else:* the 64 cut,
+       (b) above. Consoles with no games are left out now.
+     - *RomM can't install a game on the Brick:* added, "Remote Install" on
+       RomM's page, on by default, RomM 5.4 and later. The shelves ask RomM
+       once a minute, every five when left alone; never during a game.
+     - *Sync does everything again:* states told apart by their bytes; a
+       message only for what moves; a library set up again on RomM matched
+       again, and a save never sent by a number that isn't known to be that
+       game's (its name or its bytes). On RomM 4.9 states come down (they
+       never did) and another device's is kept before it is replaced.
+     - *A save from another device, then ChaOS's own resume:* a .srm newer
+       than the resume and not the one it was made with starts the game, said
+       on screen; the resume is kept in Saves/.romm-backup/States and is
+       Load > Auto until the game is left (src/resumepick.c).
+     - *PlayStation, a save in the game after a resume (FF IX sticks):*
+       ChaOS's core notes the cards in the state, so a state load is no longer
+       a new card to the game; players' states still load, and older ChaOS
+       loads these (tools/pcsx). Likely FF IX's fault, not proven.
+     - *Syncthing:* power off waits for the save to go, 15 s at most, any
+       button skips it; it finds a save as the game ends.
+     - **Known, left:** RomM dates a save by its arrival, so the Brick played
+       last can start from the other's older save (its own resume is kept).
+       After a power cut a game that writes its battery RAM all the time (some
+       NES cartridges) starts from that save, not the resume. A state kept in
+       .romm-backup has no menu to put it back: in Proposed.
   5. **PortMaster: done here, both releases had it** (2026-12-23; not on a
      Brick; the separate review with the launcher's batch). His word: a full
      fix, the library pack may go, spruce's set may be used with credit.
@@ -172,8 +169,7 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
        Doukutsu-rs, a Godot port, one with a headset (CLAUDE.md), and Ship of
        Harkinian, Half-Life (its menu), Mina; on a Pro, a twin-stick port;
        32-bit ones: Estigma and Overgun (free), then one he owns.
-  6. **Languages in names: done on this branch (2026-12-24). Next: back to
-     RomM (5), remind the maintainer** (his word).
+  6. **Languages in names: done on this branch (2026-12-24). Reviewed.**
      A tester, on 2.9.2-test: Japanese missing, and Cyrillic letters outside
      Russian's. A line was drawn in one font, so what it lacked was blank;
      Public has no Cyrillic either. Now src/names.c puts a line together from
@@ -193,6 +189,16 @@ PortMaster went before RomM (his word, 19:28); next: RomM, then languages.
      order; old MP3s whose tags are in a national code page (they say
      Latin-1 and show as "Ìåñòî"): in Proposed if one is reported; menus in
      other languages (GitHub issue 6), a larger job.
+**To try with test image 1:** the first start on each device (a new kernel); a
+game resumed and left; PT against lcd3x at Aspect and Stretch; RomM's Games,
+Remote Install, Sync twice; a save made on another device; FF IX, a save in
+the game after a resume; power off from a game with Syncthing on; Japanese and
+Ukrainian names; the ports in (5), with sound.
+**Left from the reviews, known:** the whole-system update's one retry was
+driven by hand, no automatic check; long Japanese chapters in Lore lay out
+slowly; gl32 copies whole vertex buffers.
+**Decided (the maintainer, 2026-12-24):** the closed graphics driver and Wi-Fi
+firmware stay in ChaOS and are credited (CREDITS.md, THIRD-PARTY-LICENSES.md).
 **Version numbers, to settle with him before a release:** a test build
 counts as its X.Y.Z less one, so Public 2.9.1 would tie 2.9.2-test, and
 Public 2.9.2 would tie a 2.9.3-test (Names and branches, CLAUDE.md).
@@ -1534,6 +1540,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`).
 
 ## Proposed, not yet approved
+
+- **Put back a kept resume from a menu** (from the review, 2026-12-24): states
+  in Saves/.romm-backup/States can only be copied back by hand.
 
 - **Left out of the ports work (2026-12-23), on purpose:** overlayfs (a port's
   / with room: what asked for it is answered without), and the GPU driver's

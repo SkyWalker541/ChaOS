@@ -199,8 +199,8 @@ int  romm_map_find(const char *dir, const char *folder, const char *file);
  *
  * The lines taken out, 0 with none; -1 when it couldn't be told, nothing
  * changed, and the server is as it was; -3 the same where the lines aren't
- * known to be this server's: nothing may be synced by them; -2 when `step`
- * stopped it. */
+ * known to be this server's: nothing may be synced by them; -4 the same, for
+ * being signed out; -2 when `step` stopped it. */
 typedef bool (*romm_check_fn)(void *ctx, int done, int of);
 typedef bool (*romm_md5_fn)(const char *path, char *out);
 int  romm_map_check(const romm_conn *c, const char *dir, const char *roms, romm_md5_fn md5,

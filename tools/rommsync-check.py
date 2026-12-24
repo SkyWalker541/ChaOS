@@ -592,6 +592,35 @@ def main():
     ck('romm: sync sent' not in r.stdout + r.stderr and len(post('/__state', {})['uploads']) == was and server_state() == {}
        and read(tsv) == '1\tGame Boy\tTetris.gb\n', 'another server that can\'t say: no sync, nothing changed')
 
+    # - one game alone RomM fails to give (500): the others sync all the same.
+    # It stopped every game's, at each sync, on a card just updated
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '1\tGame Boy\tGone.gb\n2\tGame Boy\tTetris.gb\n')
+    post('/__set', {'rom_broken': [1], 'plan': []})
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and [v['rom_id'] for v in post('/__state', {})['states'].values()] == [2],
+       'one broken there holds up no other: %r' % read(tsv))
+    # - the same title for another console, by its file's ending
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '2\tGame Boy\tTetris.gb\n')
+    post('/__set', {'names': {'2': 'Tetris.nes'}, 'plan': [], 'noplat': True})
+    put(roms + '/Game Boy/Tetris.gb', 'NOT-THOSE-BYTES')
+    subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'sync'], cwd=ROOT, capture_output=True, env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
+    ck(read(tsv) == '' and server_state() == {}, 'another console\'s of the same title is another game: %r' % read(tsv))
+    # - no device id yet (registering failed at sign-in): it is asked for
+    # before the numbers are checked, not after, which skipped the check
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    dev = S + '/ud/romm/device'
+    had = read(dev)
+    ck(bool(had), 'the device id is where this check has it')
+    os.unlink(dev)
+    put(tsv, '1\tGame Boy\tTetris.gb\n')
+    post('/__set', {'plan': []})
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and [v['rom_id'] for v in post('/__state', {})['states'].values()] == [2],
+       'no device id yet: checked all the same: %r' % read(tsv))
+    put(dev, had)
+
     # no list of numbers, or none in it (a library being read again): as it was
     for how in ({'noids': True}, {'ids': [0]}):
         stage(state=('MY-STATE', now - 9000), plan=[])

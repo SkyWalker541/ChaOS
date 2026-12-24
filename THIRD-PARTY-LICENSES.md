@@ -52,6 +52,16 @@ restriction.
 
 ---
 
+## Closed parts of the system
+
+The image carries the PowerVR graphics driver's libraries and firmware
+(**Imagination Technologies**) and the XR829 Wi-Fi and Bluetooth firmware
+(**XRadio Technology**), unchanged, as TortOS's system does. They are
+proprietary, their makers' own, with no source and no license of ChaOS's; the
+files are named in CREDITS.md.
+
+---
+
 ## Runtime libraries
 
 None are on the card. TortOS links against libraries plastron's system
