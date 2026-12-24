@@ -1598,6 +1598,13 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **Proposed (the maintainer, 2026-12-24): a small note while Syncthing is
+  sending or receiving.** On the shelf only, in the update notice's place and
+  look, never over a menu's rows, never in a game (Syncthing is stopped then),
+  and only once a sync has gone on a few seconds. A row could say it in MENU
+  too. It has to learn it without holding up the drawing thread. RomM: Sync Saves
+  runs only when asked and says so; a game sent from RomM's page takes the
+  shelf over with its own panel, which could become the same note. Not started.
 - **Repair Ports** (2026-12-24; the maintainer asked about wiping every port
   and moving saves to fresh ones): not a wipe, since a port's folder holds
   game files the player copied in, saves are kept in a different place by each,
