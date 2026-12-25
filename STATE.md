@@ -24,10 +24,10 @@ his Brick Pro, and no player's report on either release yet. In this order:
   1. **A wired USB-C headset's microphone is heard in it** (Known bugs, first).
   2. **Whisper Mode** (Night Mode's new name) and **Dark Mode for Muse and
      Lore** (`wip/dark-mode`, 9e24cb9, the palette only).
-  3. **Control Center on the slider** (Proposed, first, with all he decided):
-     looks to choose from before any code; and the Brick Pro's switch tried.
-  4. **Square Pixels for NES and SNES**, a player's request: approved
+  3. **Square Pixels for NES and SNES**, a player's request: approved
      (2026-12-25, 14:55; "Aspect's shape" in Proposed has it all).
+  4. **Control Center on the slider** (Proposed, first, with all he decided):
+     looks to choose from before any code; and the Brick Pro's switch tried.
 
 **Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;
