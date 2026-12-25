@@ -906,8 +906,11 @@ This Disc always does exactly what the console would.
 
 Dreamcast games run on [Deadcast](https://github.com/tyrannotorus/emulator-dreamcast-deadcast)
 by tyrannotorus, built on Flycast and made for the Brick's own chip. Games go in
-`Roms/Dreamcast`: `.chd`, `.cdi`, or a `.gdi` with its tracks beside it, best in
-a folder of its own.
+`Roms/Dreamcast`, unzipped: `.chd` (the best choice, one file and much smaller),
+`.cdi`, or a `.gdi` with its tracks beside it, best in a folder of its own. The
+shelf shows once there is one. A `.zip`, `.7z`, or a `.cue` with `.bin` files
+doesn't show: unzip it, and make a `.cue` a `.chd` on a computer with MAME's
+chdman (`chdman createcd -i "Game.cue" -o "Game.chd"`).
 
 - **It needs a BIOS**, yours: `dc_boot.bin` in `Bios/` (or `Bios/DC/`).
 - **MENU** opens Deadcast's own menu: Save and Load (ten slots, with

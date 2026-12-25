@@ -31,6 +31,22 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
+**Now (2026-12-24, 22:15):**
+  1. **Public 2.9.3 is on `main` (8990ca5), its draft built by release.yml.**
+     Image 5 as he approved it. He publishes it, or says "publish 2.9.3".
+  2. **Test image 1 of 2.9.5-test is sent** (`wip/pre-2.9.5`: 2.9.3 with the
+     gradient border and Dreamcast). Separately reviewed twice, every finding
+     fixed; the last three small fixes not reviewed again. **Nothing of
+     Dreamcast has run on a Brick**: the driver changed for real, the picture
+     (fb0 at 640x480), speed, sound, pad, power menu, a save after
+     Select+Start, a Brick Pro. He is trying it with Unreal Tournament.
+  3. **Then the 2.9.5-test draft on `testing`**, once he says the image is
+     good: this branch, then the release commit. Its notes, on GitHub and for
+     Discord and Reddit, **must say how Dreamcast games are laid out** (his
+     word, 22:10; the guide has the text), and call 32-bit ports experimental
+     (his word). Discord and Reddit texts go with each draft.
+  4. Diatom 0.9.33 is on chaos-diatom's `main` (51f5b11) and `testing`.
+
 **His word (the maintainer, 2026-12-24 20:05), after test image 5: "OK,
 everything looks good, lets move to a new chat, add the additional items for
 pre-release, to keep it ahead, then release both Public and Pre-release".**
@@ -874,6 +890,14 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **Diatom lacks fixes upstream has (found 2026-12-24; in Public 2.9.0, 2.9.3
+  and every Pre-Release).** Read in the code, not seen on a Brick: a save the
+  card wouldn't write fully replaces the good one (save.c doesn't look at
+  fsync's answer; upstream a0fc21a); GBA achievements that watch memory past
+  the first 32 KB never come (fc30f08). To check as well: a state the core
+  refuses can change the battery save (a4f88aa), a ninth core has no options
+  (55583df), a zipped game stays in memory after it (5be7737). His to say
+  which release they go in.
 - **PortMaster refused to reinstall ports that run (the maintainer,
   2026-12-24): fixed on this branch.** Its app goes by a note it made of the
   device before an update, and ended "incompatible", "failed to install", with
@@ -1674,8 +1698,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **The menus' orange border as a gradient: approved (the maintainer,
-  2026-12-24 19:12), to be built in the Deadcast chat, not before.** He chose
+- **The menus' orange border as a gradient: built, in test image 1 of
+  2.9.5-test (approved by the maintainer, 2026-12-24 19:12).** He chose
   it from pictures ("half the last one (10)"), over a wider one, a 3D one and
   ones that fade quicker. Exactly: 10 pixels, inside today's outline (nothing
   outside ui_panel's rectangle), the accent colour solid where it meets the
@@ -1975,7 +1999,17 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
   list for the maintainer every string with no match: for each, the
   maintainer gives a plain name to translate, or keeps it as a ChaOS
   name left untranslated in every language (Muse, Lore).
-- **Dreamcast through Deadcast** (a standalone Flycast fork for the
+- **Dreamcast discs converted by ChaOS** (the maintainer, 2026-12-24 22:10: a
+  tool in a later update; until then the notes say how they are laid out).
+  Redump's `.cue` and `.bin` files, and zips, made a `.chd`. On his Mac,
+  chdman 0.242 kept the disc's layout, checked sector by sector: 74 s for
+  1.19 GB on four of its cores, so many minutes on a Brick. First to try,
+  and much less: `.cue` on the shelf as it is, which Deadcast has a reader
+  for (core/imgread/cue.cpp).
+- **TortOS 2.4.0** is out (2026-12-21), looked at, nothing taken for 2.9.3:
+  ebooks in Lore (EPUBs in Books, autoread), Tidy names for music and
+  audiobooks, album order from FLAC, Ogg and Opus tags.
+- **Built, in test image 1 of 2.9.5-test: Dreamcast through Deadcast** (a standalone Flycast fork for the
   tg5040, Vulkan to /dev/fb0): run like a port, the launcher handing off
   and waiting, with its saves and VMUs in Saves/ and BIOS in Bios/, not
   NextUI's .pak paths; its wrapper's performance governor restored after.
