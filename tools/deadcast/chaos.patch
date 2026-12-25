@@ -30,7 +30,7 @@ index c6703c2..d0d19ea 100644
  		unsigned tocopy = samples < free_samples ? samples : free_samples;
  		memcpy(&sample_buffer[sample_count], frame, tocopy * sizeof(uint32_t));
 diff --git a/core/audio/audiostream.cpp b/core/audio/audiostream.cpp
-index fe9a0cf..ed0a259 100644
+index fe9a0cf..0568cfe 100644
 --- a/core/audio/audiostream.cpp
 +++ b/core/audio/audiostream.cpp
 @@ -7,6 +7,12 @@
@@ -46,18 +46,25 @@ index fe9a0cf..ed0a259 100644
  #include <chrono>
  
  static void registerForEvents();
-@@ -79,6 +85,71 @@ static void dumpAudio(const void *frames, u32 count)
+@@ -79,6 +85,91 @@ static void dumpAudio(const void *frames, u32 count)
  	}
  }
  
 +// ChaOS: a Brick Pro's speaker amplifier turns the board's own noise into a squelch, so ChaOS's kernel has it on only
 +// while something louder than 8 plays, and for amp_hold_ms (1.5 s) after, so that it never goes off between a game's
-+// sounds. A game that loads in silence was heard with that second and a half of squelch: on the Dreamcast's own title
-+// screen the start-up sound ends and six seconds of nothing follow (measured, 2026-12-25). So while the disc is being
-+// read and nothing has played for a quarter of a second, the hold is short; the first sound has it back as it was, for
-+// good: only that first load, never the quiet between sounds of a game that reads its disc as it plays.
-+// Nothing the game plays is changed.
-+std::atomic<u64> discRead;		// when a sector was last read (imgread/common.cpp)
++// sounds. The Dreamcast's own start-up sound ends with six seconds of nothing while the game loads (measured,
++// 2026-12-25), and began with that second and a half of squelch. So from that first sound of a game started from its
++// beginning (firstLoad) the hold is short, until the first sound after a second of silence, or 10 s on: only the
++// console's own start, whose one sound has no gap in it, never the quiet between a game's sounds. Nothing it plays is
++// changed.
++static std::atomic<bool> firstLoadOn;
++static std::atomic<u32> firstLoads;
++
++void firstLoad(bool on)
++{
++	firstLoadOn = on;
++	firstLoads++;
++}
 +
 +static void ampHold(bool loading)
 +{
@@ -84,41 +91,54 @@ index fe9a0cf..ed0a259 100644
 +		fputs(loading ? "100" : was, f);
 +		fclose(f);
 +	}
++	else
++		return;
 +	if (loading)
-+		NOTICE_LOG(AUDIO, "Sound: silent while it loads: the speaker's amplifier let go");
++		NOTICE_LOG(AUDIO, "Sound: the console's start: the speaker's amplifier is off as soon as it is silent");
 +}
 +
 +static void ampFollow(const SoundFrame *frames, u32 count)
 +{
-+	static u64 silentSince;
-+	static bool started, over;
-+	bool sound = false;
++	static u64 firstAt, silentSince;
++	static u32 seen;
 +
-+	if (over)
++	if (seen != firstLoads)
++	{
++		seen = firstLoads;
++		firstAt = silentSince = 0;
++	}
++	if (!firstLoadOn)
++	{
++		ampHold(false);
 +		return;
-+
++	}
++	bool sound = false;
 +	for (u32 i = 0; i < count && !sound; i++)
 +		sound = std::abs((int)frames[i].l) > 8 || std::abs((int)frames[i].r) > 8;
 +	const u64 now = getTimeMs();
-+	if (sound)
++	if (!sound)
 +	{
-+		silentSince = 0;
-+		ampHold(false);
-+		over = started;
++		if (firstAt != 0 && silentSince == 0)
++			silentSince = now;
++		return;
 +	}
-+	else if (silentSince == 0)
-+		silentSince = now;
-+	else if (now - silentSince > 250 && now - discRead < 1000)
++	if (firstAt == 0)
 +	{
++		firstAt = now;
 +		ampHold(true);
-+		started = true;
 +	}
++	if ((silentSince != 0 && now - silentSince > 1000) || now - firstAt > 10000)
++	{
++		ampHold(false);
++		firstLoadOn = false;
++	}
++	silentSince = 0;
 +}
 +
  void WriteSample(s16 r, s16 l)
  {
  	Buffer[writePtr].r = r * config::AudioVolume.dbPower();
-@@ -86,6 +157,10 @@ void WriteSample(s16 r, s16 l)
+@@ -86,6 +177,10 @@ void WriteSample(s16 r, s16 l)
  
  	if (++writePtr == SAMPLE_COUNT)
  	{
@@ -129,7 +149,7 @@ index fe9a0cf..ed0a259 100644
  		dumpAudio(Buffer, SAMPLE_COUNT);
  		if (currentBackend != nullptr)
  		{
-@@ -146,6 +221,7 @@ void InitAudio()
+@@ -146,6 +241,7 @@ void InitAudio()
  
  void TermAudio()
  {
@@ -137,6 +157,19 @@ index fe9a0cf..ed0a259 100644
  	if (currentBackend == nullptr)
  		return;
  
+diff --git a/core/audio/audiostream.h b/core/audio/audiostream.h
+index 786583e..ea7e234 100644
+--- a/core/audio/audiostream.h
++++ b/core/audio/audiostream.h
+@@ -62,6 +62,8 @@ private:
+ 
+ void InitAudio();
+ void TermAudio();
++// ChaOS: a game starts from the console's own start (audiostream.cpp), or a state was loaded
++void firstLoad(bool on);
+ void WriteSample(s16 right, s16 left);
+ 
+ void StartAudioRecording(bool eight_khz);
 diff --git a/core/deadcast/CMakeLists.txt b/core/deadcast/CMakeLists.txt
 index d72e67a..6ff67c3 100644
 --- a/core/deadcast/CMakeLists.txt
@@ -215,13 +248,14 @@ index e1ad4df..304fae9 100644
  bool beforeLoad(const std::string& stateFile, std::string& error);
 diff --git a/core/deadcast/launcher.cpp b/core/deadcast/launcher.cpp
 new file mode 100644
-index 0000000..6f3bb95
+index 0000000..3977e9a
 --- /dev/null
 +++ b/core/deadcast/launcher.cpp
-@@ -0,0 +1,1005 @@
+@@ -0,0 +1,1009 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast. See launcher.h.
 +#include "launcher.h"
++#include "audio/audiostream.h"
 +#include "device.h"
 +#include "discs.h"
 +#include "rows.h"
@@ -542,6 +576,8 @@ index 0000000..6f3bb95
 +		dcSavestateOk = false;
 +	}
 +	hostfs::statePath.clear();
++	if (dcSavestateOk)
++		firstLoad(false);
 +	return dcSavestateOk;
 +}
 +
@@ -1076,6 +1112,7 @@ index 0000000..6f3bb95
 +
 +void loaded()
 +{
++	firstLoad(on());
 +	const char *path = getenv("CHAOS_RESUME");
 +	if (!on() || running || path == nullptr || *path == '\0')
 +		return;
@@ -1423,7 +1460,7 @@ index dcd014b..34c6d1f 100755
  								ERROR_LOG(MAPLE, "Failed to save VMU %s: I/O error", logical_port);
  								return MDRE_FileError; // I/O error
 diff --git a/core/imgread/common.cpp b/core/imgread/common.cpp
-index c92ea3f..08b3fa2 100644
+index c92ea3f..5d1d1df 100644
 --- a/core/imgread/common.cpp
 +++ b/core/imgread/common.cpp
 @@ -1,3 +1,4 @@
@@ -1431,18 +1468,6 @@ index c92ea3f..08b3fa2 100644
  // From Flycast, changed for Deadcast by tyrannotorus since 2026-10-30: https://github.com/tyrannotorus/emulator-dreamcast-deadcast
  // Changes: Copyright 2026 tyrannotorus
  #include "common.h"
-@@ -217,8 +218,11 @@ static u32 createTrackInfoFirstLast(const Track& track, u32 tracknum)
- // and the images' readers (CHD...) are not safe to share
- static std::mutex readMutex;
- 
-+extern std::atomic<u64> discRead;	// ChaOS: audio/audiostream.cpp
-+
- u32 libGDR_ReadSector(u8 *buff, u32 startSector, u32 sectorCount, u32 sectorSize, bool stopOnMiss)
- {
-+	discRead = getTimeMs();
- 	std::lock_guard<std::mutex> lock(readMutex);
- 	if (disc != nullptr)
- 		return disc->ReadSectors(startSector, sectorCount, buff, sectorSize, stopOnMiss);
 diff --git a/core/input/gamepad_device.cpp b/core/input/gamepad_device.cpp
 index d7d34c9..ee6dd49 100644
 --- a/core/input/gamepad_device.cpp

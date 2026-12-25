@@ -495,6 +495,7 @@ bool device_fb_aside(bool done, int *row, int *rows);
  * the page not on show; off, drawing reaches no screen. False when it can't. */
 bool plat_soft_begin(void);
 bool plat_soft_show(bool on);
+unsigned plat_soft_frames(void);   /* pictures shown so since the start */
 /* And around such a program: true before it starts notes the panel's size;
  * false after, however it ended, puts it back, the screen black - or, `keep`,
  * with the launcher's own page left on it */

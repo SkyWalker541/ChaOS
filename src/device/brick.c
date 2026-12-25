@@ -127,6 +127,9 @@ static SDL_Surface *soft;
 #ifdef __linux__
 static struct { int fd; uint8_t *mem; size_t len; unsigned stride; struct fb_var_screeninfo v; } soft_fb = { .fd = -1 };
 
+static unsigned soft_frames;
+unsigned plat_soft_frames(void) { return soft_frames; }
+
 static void soft_present(void)
 {
 	unsigned page = soft_fb.v.yoffset / soft_fb.v.yres;
@@ -135,6 +138,7 @@ static void soft_present(void)
 
 	SDL_RenderFlush(ren);
 	if (!soft_fb.mem) return;
+	soft_frames++;
 	page = page ? 0 : 1;
 	to = soft_fb.mem + (size_t)page * soft_fb.v.yres * soft_fb.stride;
 	for (y = 0; y < soft->h; y++) {
@@ -147,6 +151,10 @@ static void soft_present(void)
 	soft_fb.v.yoffset = page * soft_fb.v.yres;
 	ioctl(soft_fb.fd, FBIOPAN_DISPLAY, &soft_fb.v);   /* waits for the panel's refresh */
 }
+#endif
+
+#ifndef __linux__
+unsigned plat_soft_frames(void) { return 0; }
 #endif
 
 bool plat_soft_begin(void)

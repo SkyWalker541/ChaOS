@@ -48,6 +48,7 @@ void dc_loadstate(int);
 namespace hostfs { extern std::string statePath; inline std::string getVmuPath(const char *, bool) { return getenv("GAME_VMU") ? getenv("GAME_VMU") : "/nonexistent"; } }
 extern u32 kcode[4]; extern u16 lt[4], rt[4]; extern s16 joyx[4], joyy[4];
 void setDpadStick(bool on);
+void firstLoad(bool on);
 struct Settings { struct { bool fastForwardMode = false; } input; struct { std::string gameId; } content; }; extern Settings settings;
 namespace config
 {

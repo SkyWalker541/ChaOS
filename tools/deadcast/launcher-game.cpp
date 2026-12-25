@@ -23,6 +23,7 @@ void Emulator::start() { running = true; }
 void Emulator::stop() { running = false; }
 unsigned long long GraphicsContext::framesShown() { return getenv("GAME_STILL") ? 0 : moment; }
 bool dc_savestateAllowed() { return true; }
+void firstLoad(bool on) { SAY("console's start %d", on); }
 void setDpadStick(bool on) { SAY("dpadstick %d", on); }
 void dc_savestate(int)
 {

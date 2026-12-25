@@ -24,4 +24,15 @@ S
 strings "$N/pvrsrvkm.ko" 2>/dev/null | grep -q "rogueddk $V" || no "the module isn't $V"
 [ -n "$(magic "$N/pvrsrvkm.ko")" ] && [ "$(magic "$N/pvrsrvkm.ko")" = "$(magic "$R/usr/lib/brick/pvrsrvkm.ko")" ] ||
 	no "the module is for another kernel: $(magic "$N/pvrsrvkm.ko")"
+# Runtime power off once for its one on: a second time, in pvr_drm_unload, left
+# the count short and no Dreamcast game after a start's first could begin (the
+# maintainer's Brick Pro, 2026-12-25). Two calls: at its end, and after an error
+for o in ${OBJDUMP:-aarch64-linux-gnu-objdump llvm-objdump objdump}; do
+	t=$("$o" -r "$N/pvrsrvkm.ko" 2>/dev/null | grep -E '__pm_runtime_(disable|resume)') || continue
+	n=$(echo "$t" | grep -c __pm_runtime_disable)
+	[ "$n" = 2 ] || no "the module turns the GPU's runtime power off in $n places, not 2"
+	n=
+	break
+done
+[ -z "${n-x}" ] || [ "$bad" = 1 ] || echo "gpu119: no objdump here reads the module; its runtime power not checked" >&2
 exit $bad

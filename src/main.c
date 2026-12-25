@@ -6227,6 +6227,46 @@ static float g_menu_bar;
 static void menu_bar_fill(float f) { g_menu_bar = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f; }
 
 
+/* ChaOS: a menu's glow and panel. Over a Dreamcast game the CPU draws them,
+ * and their soft edges were most of a picture's time: there, kept from the
+ * picture before as they came out over the paused game, for as long as the
+ * panel and that game's picture are the same. `clean`: nothing else has been
+ * drawn over that picture (menu_run_body, gm_backdrop). */
+static bool     g_soft_clean;
+static unsigned g_soft_bg;       /* which picture of the game: gm_load_bg counts */
+
+static void menu_panel(app *a, const SDL_Rect *panel, unsigned accent)
+{
+	static SDL_Texture *kept;
+	static SDL_Rect at, of;
+	static unsigned bg, acc;
+	bool clean = g_dc_play && g_soft_clean;
+	SDL_Surface *s;
+
+	g_soft_clean = false;
+	if (clean && kept && bg == g_soft_bg && acc == accent && !memcmp(&of, panel, sizeof of)) {
+		SDL_RenderCopy(a->r, kept, &at, &at);
+		return;
+	}
+	ui_glow(a->r, panel, accent, 60, 1.5f);
+	ui_panel(a->r, panel, MENU_RADIUS, accent);
+	if (!clean) return;
+	if (kept) SDL_DestroyTexture(kept);
+	kept = NULL;
+	/* what the glow reaches: half as much again as the panel */
+	at = (SDL_Rect){ panel->x - panel->w / 4 - 1, panel->y - panel->h / 4 - 1, panel->w * 3 / 2 + 2, panel->h * 3 / 2 + 2 };
+	SDL_IntersectRect(&at, &(SDL_Rect){ 0, 0, TORTOS_SCREEN_W, TORTOS_SCREEN_H }, &at);
+	if (!(s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888))) return;
+	if (SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0 &&
+	    (kept = SDL_CreateTextureFromSurface(a->r, s))) {
+		SDL_SetTextureBlendMode(kept, SDL_BLENDMODE_NONE);
+		of = *panel;
+		bg = g_soft_bg;
+		acc = accent;
+	}
+	SDL_FreeSurface(s);
+}
+
 static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
                          int n, int sel, int fixed_w, unsigned accent,
                          const unsigned *vcolors, bool visits_all, int loop_at)
@@ -6511,8 +6551,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	 * color without either having been checked against the other. Unified on
 	 * this cyan on 2026-08-28, that being the direction that stays clear of the
 	 * eleven system accents; the mark's old blue sat close to Genesis. */
-	ui_glow(a->r, &panel, accent, 60, 1.5f);
-	ui_panel(a->r, &panel, MENU_RADIUS, accent);
+	menu_panel(a, &panel, accent);
 
 	if (heading) {
 		/* Centered in the band by its ink, on the same reasoning as the rows:
@@ -7986,7 +8025,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		}
 		plat_draw_osd(a->r);
 		plat_present();
-		SDL_Delay(8);
+		if (!g_dc_play) SDL_Delay(8);   /* whose present waits for the screen (soft_present) */
 	}
 	return MENU_LEFT_GONE;
 }
@@ -20768,6 +20807,7 @@ typedef struct {
 	bool         shot_ok;
 	bool         cht_shown;    /* ChaOS: Cheats offered for this game (cht_offered) */
 	bool         hide[GM_ROWS];/* ChaOS: rows left out: Cheats, Crop Overscan */
+	SDL_Texture *dim;              /* ChaOS: Dreamcast's, bg dimmed (gm_load_bg) */
 } gm_ctx;
 
 /* The overlay as Diatom draws it: around the game's picture, never over it
@@ -20824,7 +20864,21 @@ static void gm_load_bg(gm_ctx *c)
 	}
 	if (c->bg) SDL_DestroyTexture(c->bg);
 	c->bg = SDL_CreateTextureFromSurface(c->a->r, sf);
-	if (c->bg && g_dc_play) SDL_SetTextureBlendMode(c->bg, SDL_BLENDMODE_NONE);
+	if (c->dim) SDL_DestroyTexture(c->dim);
+	c->dim = NULL;
+	g_soft_bg++;
+	if (c->bg && g_dc_play) {
+		SDL_SetTextureBlendMode(c->bg, SDL_BLENDMODE_NONE);
+		/* and dimmed as gm_backdrop dims it, once */
+		if (sf->w == TORTOS_SCREEN_W && sf->h == TORTOS_SCREEN_H && sf->format->BytesPerPixel == 4) {
+			for (int y = 0; y < sf->h; y++) {
+				uint8_t *p = (uint8_t *)sf->pixels + (size_t)y * sf->pitch;
+
+				for (int x = 0; x < sf->w * 4; x++) if (x % 4 != 3) p[x] = (uint8_t)(p[x] * 135 / 255);
+			}
+			if ((c->dim = SDL_CreateTextureFromSurface(c->a->r, sf))) SDL_SetTextureBlendMode(c->dim, SDL_BLENDMODE_NONE);
+		}
+	}
 	SDL_FreeSurface(sf);
 }
 
@@ -20996,6 +21050,14 @@ static void gm_backdrop(app *a, void *ctx)
 {
 	gm_ctx *c = ctx;
 
+	/* ChaOS: Dreamcast's, the whole screen's size and dimmed already
+	 * (gm_load_bg): one copy, where the CPU draws it all */
+	if (c->dim && c->bg) {
+		SDL_RenderCopy(a->r, a->in.down[IN_Y] ? c->bg : c->dim, NULL, NULL);
+		g_soft_clean = !a->in.down[IN_Y];
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		return;
+	}
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
 	SDL_RenderClear(a->r);
 	draw_paused_frame(a, c->bg);
@@ -22146,7 +22208,10 @@ static void game_menu(app *a)
 	gm_ctx c = { 0 };
 
 	c.a = a;
-	port_cpu_rest(true);   /* ChaOS: paused, its raised floor rests */
+	/* ChaOS: paused, its raised floor rests - but not for Dreamcast, whose
+	 * menu the CPU draws alone: at 408 MHz it lagged (the maintainer,
+	 * 2026-12-25) */
+	if (!g_dc_play) port_cpu_rest(true);
 	c.shots = gm_count_shots();
 	{
 		sysview *sv = &a->view[a->sys_cursor];
@@ -22225,6 +22290,7 @@ static void game_menu(app *a)
 	g_game_menu_up = false;
 
 	if (c.bg) SDL_DestroyTexture(c.bg);
+	if (c.dim) SDL_DestroyTexture(c.dim);
 	if (c.ov) SDL_DestroyTexture(c.ov);
 
 	/* Asked to quit with the menu open. Leaving here without saying anything
@@ -23470,7 +23536,8 @@ static void dc_tick(void)
  * picture's size and pages are put back, before SCREEN says they are its own */
 static void dc_menu(app *a, const char *title)
 {
-	unsigned t0 = plat_now_ms();
+	unsigned t0 = plat_now_ms(), f0 = plat_soft_frames();
+	clock_t cpu = clock();
 	bool ends;
 	bool shown = device_fb_native(true) && plat_soft_show(true);
 
@@ -23489,7 +23556,13 @@ static void dc_menu(app *a, const char *title)
 	if (shown && ends) dc_say(a, title, "Saving...");
 	else device_fb_native(false);
 	plat_resident_line("SCREEN");
-	fprintf(stderr, "dreamcast: the menu was up %u ms\n", plat_now_ms() - t0);
+	{
+		unsigned ms = plat_now_ms() - t0, n = plat_soft_frames() - f0;
+
+		/* the Brick's screen has 60 a second */
+		fprintf(stderr, "dreamcast: the menu was up %u ms, %u pictures, %.1f ms of CPU each\n", ms, n,
+		        n ? (double)(clock() - cpu) * 1000 / CLOCKS_PER_SEC / n : 0.0);
+	}
 }
 
 /* Deadcast lets the Brick Pro's speaker amplifier go sooner while a game first

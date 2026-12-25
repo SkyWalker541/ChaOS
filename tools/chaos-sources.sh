@@ -119,7 +119,7 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
   gpu119-source.tar.xz
       The kernel half of the PowerVR driver Dreamcast games draw with
       (usr/lib/chaos-gpu/pvrsrvkm.ko): Imagination's DDK 1.19@6345021, as
-      PocketForge's gpu-km-tsp has it for the A133 (e38d3c7), with one line
+      PocketForge's gpu-km-tsp has it for the A133 (e38d3c7), with two changes
       of ChaOS's (tools/deadcast/gpu-km.patch), built against the kernel here
       as an outside module, CONFIG_DRM_IMG_ROGUE=m PVR_SYSTEM=sunxi_a133.
       MIT or GPL-2.0. https://github.com/pocketforge-os/gpu-km-tsp
