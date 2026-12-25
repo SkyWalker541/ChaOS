@@ -1768,6 +1768,16 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **Control Center on the slider switch (the maintainer's idea, 2026-12-25,
+  being talked over; nothing decided or built).** For the next Pre-Release, on
+  every Brick: the switch down slides a panel about the main menu's size down
+  from the top, up slides it away. His question: at the first start, tell a
+  player whose switch is already down to move it. Known: the pin (gpio243, 1
+  is down) holds the position at any time, boot included; the Pro's switch is
+  unconfirmed (plat_has_slider says none). To settle: what becomes of Mute and
+  Muse's Lock L1/R1, which use the switch now; games, ports and PICO-8; what
+  is in it.
+
 - **The menus' orange border as a gradient: built, in test image 1 of
   2.9.5-test (approved by the maintainer, 2026-12-24 19:12).** He chose
   it from pictures ("half the last one (10)"), over a wider one, a 3D one and
