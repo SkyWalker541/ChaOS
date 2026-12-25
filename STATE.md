@@ -31,6 +31,26 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
+**His word (the maintainer, 2026-12-24 20:05), after test image 5: "OK,
+everything looks good, lets move to a new chat, add the additional items for
+pre-release, to keep it ahead, then release both Public and Pre-release".**
+So, in the new chat, in this order:
+  1. On a branch from this one, for Pre-Release alone: the menus' gradient
+     border and Dreamcast through Deadcast (both under Proposed). Reviewed
+     separately, and tried by him in a test image: neither has been on a Brick.
+  2. Public is this branch as image 5 had it (8932243, and the notes and the
+     one check after it), without those two. Pre-Release is the same and those
+     two. The branches keep their own histories: cherry-pick, never merge.
+     Diatom's `wip/pt-speed-0.9.33` goes to its own branches with them.
+  3. Versions: Public 2.9.3 and Pre-Release 2.9.5-test (suggested, his to
+     say). 2.9.4-test would tie Public 2.9.3 and be refused.
+  4. "Before a release" in CLAUDE.md for each: upstream looked at, README, the
+     website's list, notes, full checks. Then the two drafts, which he
+     publishes or has published. Ask him whether 32-bit ports may be named in
+     the notes: until now he wanted that quiet until he had tested them.
+He didn't go through image 5's list point by point: a port's screenshot and
+artwork found online are not known to have been tried one by one.
+
 **Where it stands (2026-12-24, 19:00): test image 5 of 2.9.3-test is sent
 (8932243); it takes the place of image 4, which he hadn't tried.** Since
 image 1: old ports, the quick MENU, Notifications, RomM's games in the
