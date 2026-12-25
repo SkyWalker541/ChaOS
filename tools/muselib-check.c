@@ -211,6 +211,17 @@ static void shared_names(void)
 		album_case("a book's author in front", f, 3, strlen("JRR Tolkein - "), show, ren);
 	}
 	{
+		/* Two spaces after the last dash: the second isn't kept to start the
+		 * name, where it also kept the dots ("Wizard and Glass", on a card
+		 * of Eric's) */
+		const char *f[] = { "Author - (Series IV) The Title -  D01.01-16.mp3",
+		                    "Author - (Series IV) The Title -  D01.02-16.mp3",
+		                    "Author - (Series IV) The Title -  D23.15-15.mp3" };
+		const char *show[] = { "D01 01-16", "D01 02-16", "D23 15-15" };
+		const char *ren[] = { "D01 01-16.mp3", "D01 02-16.mp3", "D23 15-15.mp3" };
+		album_case("a second space after the dash", f, 3, strlen("Author - (Series IV) The Title - "), show, ren);
+	}
+	{
 		const char *f[] = { "The Test Book - 01.mp3", "The Test Book - 02.mp3", "The Test Book - 03.mp3" };
 		const char *show[] = { "The Test Book - 01", "The Test Book - 02", "The Test Book - 03" };
 		const char *ren[] = { "(unchanged)", "(unchanged)", "(unchanged)" };
@@ -284,6 +295,24 @@ static void book_case(const char *what, const char *folder, const char *author_f
 	CHECK(!strcmp(b.sort, want_sort), "%s: sorts as \"%s\", wanted \"%s\"", what, b.sort, want_sort);
 }
 
+static void series_case(const char *folder, const char *want)
+{
+	char out[128] = "";
+	bool got = ml_book_series(folder, out, sizeof out);
+
+	CHECK(want ? got && !strcmp(out, want) : !got, "\"%s\": series \"%s\", wanted \"%s\"", folder,
+	      got ? out : "(none)", want ? want : "(none)");
+}
+
+static void label_case(const char *name, const char *path, const char *title, const char *want)
+{
+	char out[128];
+	const char *got = ml_book_label(name, path, title, out, sizeof out);
+
+	CHECK(!strcmp(got, want), "\"%s\" (%s) under \"%s\" is listed \"%s\", wanted \"%s\"", name, path, title,
+	      got, want);
+}
+
 static void drop_case(const char *name, const char *title, const char *want)
 {
 	char out[128];
@@ -296,6 +325,22 @@ static void drop_case(const char *name, const char *title, const char *want)
  * - then each way the rule can go */
 static void book_names(void)
 {
+	printf("a book's series, from its folder\n");
+	series_case("Stephen King - 'The Dark Tower', Bk 1 - The Gunslinger  (NMR", "The Dark Tower, Bk 1");
+	series_case("Matt Dinniman - Dungeon Crawler Carl, Book 3 - The Dungeon Anarchist's Cookbook",
+	            "Dungeon Crawler Carl, Book 3");
+	series_case("Author - \"Saga\" Vol. 2 - Title", "Saga Vol. 2");
+	series_case("Author - The Hitchhiker's Guide #1 - Title", "The Hitchhiker's Guide #1");
+	series_case("Banks, Iain M - Culture 10 - The Hydrogen Sonata", NULL);
+	series_case("Bk 1 - Title", NULL);
+	series_case("Stephen King - The Stand", NULL);
+	printf("a book's tracks as Lore lists them\n");
+	label_case("Revival", "Audiobooks/Revival/001 Revival.mp3", "Revival", "001");
+	label_case("Revival", "Audiobooks/Revival/124 Revival.mp3", "Revival", "124");
+	label_case("The Shining", "Audiobooks/Shining/1-03 The Shining.mp3", "Shining", "1-03");
+	label_case("The Hobbit 01-03", "Audiobooks/Hobbit/JRR Tolkien - The Hobbit 01-03.mp3", "The Hobbit", "01-03");
+	label_case("Chapter One", "Audiobooks/Book/01 Chapter One.mp3", "The Book", "Chapter One");
+	label_case("Revival", "Audiobooks/Revival/Revival.mp3", "Revival", "Revival");
 	printf("a book's author and title\n");
 	book_case("the Hobbit, by its tags", "JRR Tolkien - The Hobbit", NULL,
 	          "The Hobbit 01-01", "JRR Tolkein", "The Hobbit", NULL, 218,
@@ -314,6 +359,22 @@ static void book_names(void)
 	book_case("the album artist before the artist (a narrator)", "Harry Potter 1", NULL,
 	          NULL, "Stephen Fry", "Harry Potter and the Philosopher's Stone", "J.K. Rowling", 17,
 	          "J.K. Rowling", "Harry Potter and the Philosopher's Stone", "J.K. Rowling");
+	book_case("the artist, when the folder names the artist and not the album artist (a narrator)",
+	          "Stephen_King_-_Revival__2015__MP3", NULL,
+	          "Revival", "Stephen King", "Revival", "David Nathan", 124,
+	          "Stephen King", "Revival", "Stephen King");
+	book_case("the album artist, when the folder names both", "David Nathan reads Stephen King - Revival", NULL,
+	          "Revival", "Stephen King", "Revival", "David Nathan", 124,
+	          "David Nathan", "Revival", "David Nathan");
+	book_case("no tags: the title up to a bracket saying what the download was",
+	          "Stephen King - 11-22-63  (32 kbps) NMR", NULL, NULL, NULL, NULL, NULL, 30,
+	          "Stephen King", "11-22-63", "Stephen King");
+	book_case("no tags: a release group's tag in front", "NMR- Stephen King - The Eyes of the Dragon", NULL,
+	          NULL, NULL, NULL, NULL, 146, "Stephen King", "The Eyes of the Dragon", "Stephen King");
+	book_case("no tags: and a bracket never closed", "Stephen King - The Gunslinger  (NMR", NULL,
+	          NULL, NULL, NULL, NULL, 134, "Stephen King", "The Gunslinger", "Stephen King");
+	book_case("no tags: a bracket that is part of the title stays", "Andy Weir - The Martian (Classroom Edition) Notes",
+	          NULL, NULL, NULL, NULL, NULL, 3, "Andy Weir", "The Martian (Classroom Edition) Notes", "Andy Weir");
 	book_case("no tags: author - title", "Ursula K Le Guin - A Wizard of Earthsea", NULL,
 	          NULL, NULL, NULL, NULL, 9,
 	          "Ursula K Le Guin", "A Wizard of Earthsea", "Ursula K Le Guin");

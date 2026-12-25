@@ -308,8 +308,14 @@ void hare_set_after_rename(void (*fn)(const char *from, const char *to, bool tid
  * lists what would change and POST changes it. A name that would land on one
  * already there, or on another track's new one, is skipped and never
  * overwritten. Files first, the folder last, and the launcher told of the
- * folder's new name to move what it keeps under the old one. */
-#define TIDY_MAX 400
+ * folder's new name to move what it keeps under the old one.
+ *
+ * A folder is tidied whole or not at all, and never into another order
+ * (TortOS's dc105f0): it stopped at 400 tracks, so a longer book was renamed
+ * in part and its files played out of order, and dots turned into spaces can
+ * put a file behind one it came before ("D01-22" behind "D01 01-20"). */
+#define TIDY_MAX 2000
+#define TIDY_TOO_MANY (-2)
 typedef struct {
 	char from[XFER_NAME_MAX + 1], to[XFER_NAME_MAX + 1];
 	bool folder, skip;
@@ -335,15 +341,43 @@ static int tidy_by_from(const void *a, const void *b)
 	return strcmp(((const tidy_item *)a)->from, ((const tidy_item *)b)->from);
 }
 
-/* What Tidy names would do to the folder at `abs`, or -1 when it can't be read */
-static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int max)
+/* The order a folder plays in by name (muselib's cmp_name) */
+static const char *const *g_tidy_names;
+
+static int tidy_by_name(const void *a, const void *b)
+{
+	const char *x = g_tidy_names[*(const int *)a], *y = g_tidy_names[*(const int *)b];
+	int c = strcasecmp(x, y);
+
+	return c ? c : strcmp(x, y);
+}
+
+/* Whether files named was[] would play in another order named now[] */
+static bool tidy_reorders(const char *const *was, const char *const *now, int n)
+{
+	static int a[TIDY_MAX], b[TIDY_MAX];
+	int i;
+
+	for (i = 0; i < n; i++) a[i] = b[i] = i;
+	g_tidy_names = was;
+	qsort(a, (size_t)n, sizeof *a, tidy_by_name);
+	g_tidy_names = now;
+	qsort(b, (size_t)n, sizeof *b, tidy_by_name);
+	for (i = 0; i < n; i++) if (a[i] != b[i]) return true;
+	return false;
+}
+
+/* What Tidy names would do to the folder at `abs`, -1 when it can't be read,
+ * TIDY_TOO_MANY past TIDY_MAX tracks. `it` holds TIDY_MAX and the folder. */
+static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it)
 {
 	const char *base = strrchr(abs, '/') + 1;
 	size_t plen = (size_t)(base - 1 - abs);
 	char path[XFER_PATH_MAX], artist[XFER_NAME_MAX + 1] = "";
 	struct stat st;
 	struct dirent *e;
-	const char *files[TIDY_MAX];
+	static char had[TIDY_MAX][XFER_NAME_MAX + 1];
+	static const char *files[TIDY_MAX], *now[TIDY_MAX];
 	size_t shared;
 	DIR *d;
 	int n = 0, all = 0, i, k;
@@ -351,10 +385,11 @@ static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int ma
 	if (!(d = opendir(abs))) return -1;
 	/* Every track first, since what they all start with is left off each
 	 * (#93) and the shelf has to agree: the same files the scan reads */
-	while ((e = readdir(d)) && all < max - 1 && all < TIDY_MAX) {
+	while ((e = readdir(d))) {
 		if (e->d_name[0] == '.' || !ml_is_audio(e->d_name)) continue;
-		snprintf(it[all].from, sizeof it[all].from, "%s", e->d_name);
-		files[all] = it[all].from;
+		if (all == TIDY_MAX) { closedir(d); return TIDY_TOO_MANY; }
+		snprintf(had[all], sizeof had[all], "%s", e->d_name);
+		files[all] = had[all];
 		all++;
 	}
 	closedir(d);
@@ -362,9 +397,9 @@ static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int ma
 	for (i = 0; i < all; i++) {
 		char to[XFER_NAME_MAX + 1];
 
-		if (!ml_tidy_file_in(it[i].from, shared, to, sizeof to) || !xfer_name_ok(to))
+		if (!ml_tidy_file_in(had[i], shared, to, sizeof to) || !xfer_name_ok(to))
 			continue;
-		if (n != i) memcpy(it[n].from, it[i].from, sizeof it[n].from);
+		memcpy(it[n].from, had[i], sizeof it[n].from);
 		snprintf(it[n].to, sizeof it[n].to, "%s", to);
 		it[n].folder = false;
 		n++;
@@ -377,6 +412,16 @@ static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int ma
 		for (k = 0; k < i && !it[i].skip; k++)
 			if (!it[k].skip && !strcmp(it[k].to, it[i].to)) it[i].skip = true;
 	}
+	/* Another order by name: the tracks keep theirs, the folder still tidied */
+	for (i = 0; i < all; i++) {
+		tidy_item key;
+		const tidy_item *hit;
+
+		memcpy(key.from, had[i], sizeof key.from);
+		hit = n ? bsearch(&key, it, (size_t)n, sizeof *it, tidy_by_from) : NULL;
+		now[i] = hit && !hit->skip ? hit->to : had[i];
+	}
+	if (n && tidy_reorders(files, now, all)) n = 0;
 	/* The folder, by its artist when it sits in one: Music/<artist>/<album> */
 	if (plen > strlen(rt->path)) {
 		const char *pb = abs + plen;
@@ -1599,7 +1644,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 	}
 
 	if (!strcmp(path, "/api/tidy") && (!strcmp(m, "GET") || !strcmp(m, "POST"))) {
-		static tidy_item it[TIDY_MAX];
+		static tidy_item it[TIDY_MAX + 1];
 		char req[XFER_PATH_MAX], abs[XFER_PATH_MAX], from[XFER_PATH_MAX], to[XFER_PATH_MAX];
 		const xfer_root *rt;
 		bool apply = !strcmp(m, "POST");
@@ -1621,7 +1666,14 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 			httpd_reply_status(r, 400, "only a folder in Music or Audiobooks");
 			return;
 		}
-		if ((n = tidy_plan(abs, rt, it, TIDY_MAX)) < 0) {
+		if ((n = tidy_plan(abs, rt, it)) == TIDY_TOO_MANY) {
+			char why[80];
+
+			snprintf(why, sizeof why, "over %d tracks here, too many to tidy at once", TIDY_MAX);
+			httpd_reply_status(r, 400, why);
+			return;
+		}
+		if (n < 0) {
 			httpd_reply_status(r, 500, strerror(errno));
 			return;
 		}

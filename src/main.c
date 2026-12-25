@@ -1531,7 +1531,11 @@ static bool book_tags(int al, file_tags *t)
 		tag_field(t->artist, sizeof t->artist, &p);
 		tag_field(t->album, sizeof t->album, &p);
 		tag_field(t->title, sizeof t->title, &p);
-		return false;
+		/* kept before the reader knew ID3v1 (the 7th field is newer), and
+		 * something is missing: read once more */
+		if (*p == '1' || (t->title[0] && t->artist[0] && t->album[0])) return false;
+		memset(t, 0, sizeof *t);
+		p = val;
 	}
 
 	/* ChaOS: a book's names from MP3 and M4B tags only, as before Muse
@@ -1554,6 +1558,7 @@ static bool book_tags(int al, file_tags *t)
 	tag_put(val, sizeof val, &k, t->artist);
 	tag_put(val, sizeof val, &k, t->album);
 	tag_put(val, sizeof val, &k, t->title);
+	tag_put(val, sizeof val, &k, "1");
 	if (k) val[k - 1] = '\0';                 /* no tab after the last */
 	db_set_str(db_lib(), key, val);
 	return true;
@@ -16326,7 +16331,7 @@ static muse_exit muse_now_screen(app *a)
 					break;
 				}
 			}
-			if (bn && ml_drop_title(next, bn->title, file, sizeof file) == file)
+			if (bn && ml_book_label(next, nt, bn->title, file, sizeof file) == file)
 				snprintf(next, sizeof next, "%s", file);
 		}
 
@@ -16817,6 +16822,8 @@ static bool ti_step(unsigned budget_ms)
 	char file[CFG_STR * 2], full[LIB_PATH * 2];
 	unsigned t0 = plat_now_ms();
 	int read = 0;
+	bool again;           /* once: songs read before ID3v1 was, with no title */
+	const ti_entry *old;
 
 	if (!ti_loaded()) return false;
 	if (g_ti_gen != g_muse_gen) {        /* a new library: through it again */
@@ -16825,6 +16832,7 @@ static bool ti_step(unsigned budget_ms)
 		g_ti_ready = false;
 	}
 	if (g_ti_ready) return false;
+	again = db_get_int(db_dev(), "muse.id3v1", 0) == 0;
 	while (g_ti_pos < g_muse.ntracks && plat_now_ms() - t0 < budget_ms) {
 		const char *path = g_muse.tracks[g_ti_pos].path;
 		struct stat st;
@@ -16833,7 +16841,8 @@ static bool ti_step(unsigned budget_ms)
 		if (strncmp(path, "Music/", 6)) continue;          /* books are Lore's */
 		snprintf(full, sizeof full, "%s/%s", g_muse_root, path);
 		if (stat(full, &st) != 0) continue;
-		if (ti_stale(&g_ti, path, (long long)st.st_size, (long long)st.st_mtime)) {
+		old = again ? ti_find(&g_ti, path) : NULL;
+		if (ti_stale(&g_ti, path, (long long)st.st_size, (long long)st.st_mtime) || (old && !old->title[0])) {
 			file_tags t;
 			bool ok = strstr(path, ".epub/") == NULL && tags_read(full, &t);
 
@@ -16843,6 +16852,7 @@ static bool ti_step(unsigned budget_ms)
 	}
 	if (g_ti_pos < g_muse.ntracks) return false;
 	g_ti_ready = true;
+	if (again) db_set_int(db_dev(), "muse.id3v1", 1);
 	if (g_ti.dirty) {
 		ti_file(file, sizeof file);
 		if (!ti_save(&g_ti, file, true)) fprintf(stderr, "muse: the tag index could not be written\n");
@@ -17250,8 +17260,19 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 				CL_ADD(g_cl_chap[i], i, pl, false);
 			}
 		} else {
-			for (i = 0; i < g_muse.albums[pl].n; i++)
-				CL_ADD(g_muse.tracks[g_muse.albums[pl].first + i].name, -1 - i, pl, false);
+			/* its files, without the title in front, and by their number
+			 * where a name would be only the title again (ml_book_label) */
+			const ml_book_names *bn = book_names(pl);
+
+			if (!g_cl_chap) g_cl_chap = calloc(CL_MAX_CHAPTERS, sizeof *g_cl_chap);
+			for (i = 0; i < g_muse.albums[pl].n; i++) {
+				const ml_track *t = &g_muse.tracks[g_muse.albums[pl].first + i];
+				const char *lab = t->name;
+
+				if (bn && g_cl_chap && i < CL_MAX_CHAPTERS)
+					lab = ml_book_label(t->name, t->path, bn->title, g_cl_chap[i], sizeof g_cl_chap[i]);
+				CL_ADD(lab, -1 - i, pl, false);
+			}
 		}
 		break;
 	}
@@ -17892,8 +17913,8 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 		 * name of its own or the file without the title in front */
 		const ml_book_names *bn = book_names(bk);
 		char chap[128], file[128];
-		const char *where = ml_drop_title(g_muse.tracks[g_muse.albums[bk].first + mn->index].name,
-		                                  bn->title, file, sizeof file);
+		const ml_track *now = &g_muse.tracks[g_muse.albums[bk].first + mn->index];
+		const char *where = ml_book_label(now->name, now->path, bn->title, file, sizeof file);
 
 		if (musec_chapters() > 1) {
 			chapter_label(musec_chapter_now() < 0 ? 0 : musec_chapter_now(), chap, sizeof chap);
