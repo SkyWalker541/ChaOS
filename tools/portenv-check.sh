@@ -33,6 +33,21 @@ try "updated, PortMaster's note from before" "" "1gb aarch64 analog_0" "0/0/1gb 
 try "updated, a new note" "$pro" "aarch64 analog_0 armhf power" "2/2/aarch64 power analog_0 analog_1 analog_2 armhf"
 ld=
 try "back on one without" "" "aarch64 analog_0 armhf" "0/0/aarch64 analog_0"
+# PortMaster's notes put right too, by run.sh's own lines: once, and only that
+T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
+note='DEVICE_NAME="TrimUI Brick Pro"
+DEVICE_HAS_ARMHF="N"
+DEVICE_CAPABILITIES="1gb aarch64 analog_0"'
+echo "$note" > "$T/device_info_chaos_a b.env"; echo "$note" > "$T/device_info_muos_x.env"
+sed -n '/^# PortMaster.s notes of the device/,/^fi$/p' "$ROOT/res/ports/run.sh" > "$T/lines"
+[ -s "$T/lines" ] || { echo "portenv: run.sh's lines for the notes aren't there"; fails=1; }
+for i in 1 2; do PM="$T" CHAOS_ARMHF_LD=/bin/sh sh "$T/lines"; done
+[ "$(cat "$T/device_info_chaos_a b.env")" = 'DEVICE_NAME="TrimUI Brick Pro"
+DEVICE_HAS_ARMHF="Y"
+DEVICE_CAPABILITIES="1gb aarch64 analog_0 armhf"' ] || { echo "portenv: a note isn't put right: $(cat "$T/device_info_chaos_a b.env")"; fails=1; }
+[ "$(cat "$T/device_info_muos_x.env")" = "$note" ] || { echo "portenv: another system's note was changed"; fails=1; }
+echo "$note" > "$T/device_info_chaos_a b.env"; PM="$T" CHAOS_ARMHF_LD=/nonexistent sh "$T/lines"
+[ "$(cat "$T/device_info_chaos_a b.env")" = "$note" ] || { echo "portenv: changed where there are no 32-bit ports"; fails=1; }
 # and what PortMaster's own app makes of that, when its code is here
 if [ -f "${PM_PYLIBS:-/nonexistent}/harbourmaster/hm_ports.py" ]; then
 	caps=$(CHAOS_ARMHF_LD=/bin/sh DEVICE_CAPABILITIES="1gb aarch64 analog_0" HOME=/nonexistent controlfolder=/nonexistent \

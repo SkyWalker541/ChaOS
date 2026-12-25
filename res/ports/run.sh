@@ -169,6 +169,18 @@ for f in mod_ChaOS.txt libgl_ChaOS.txt; do
 		cp -f "$HERE/$f" "$PM/$f"
 	fi
 done
+# PortMaster's notes of the device (device_info_*.env), put right about 32-bit
+# ports: mod_ChaOS.txt says it to what is started here, but an app that has
+# just updated itself starts again by its notes, and one from before an update
+# of ChaOS would have it refuse ports that run (2026-12-24)
+if [ -e "${CHAOS_ARMHF_LD:-/lib/ld-linux-armhf.so.3}" ]; then
+	for f in "$PM"/device_info_chaos_*.env; do
+		grep -q '^DEVICE_HAS_ARMHF="N"' "$f" 2> /dev/null || continue
+		sed -e 's/^DEVICE_HAS_ARMHF="N"/DEVICE_HAS_ARMHF="Y"/' \
+			-e '/^DEVICE_CAPABILITIES=/{/ armhf/!s/"$/ armhf"/;}' "$f" > "$f.new" &&
+			mv -f "$f.new" "$f"
+	done
+fi
 
 # The input devices once the port is going, for the log: the pad, and the
 # keyboard gptokeyb makes of it. And whether its sound is playing, from the
