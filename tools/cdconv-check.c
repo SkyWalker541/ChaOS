@@ -194,6 +194,14 @@ int main(int argc, char **argv)
 		CK(cv_recover(R, "PlayStation", was, now, sizeof was), "and told again till it is cleared");
 		cv_clean(R, "PlayStation");
 		CK(!cv_recover(R, "PlayStation", was, now, sizeof was), "once");
+		/* a playlist that can't be written, its tracks half gone: the .chd is
+		 * the only whole copy, and was deleted (the review) */
+		put("PlayStation/Half.cue", "FILE \"gone.bin\" BINARY\n"); put("PlayStation/Half.chd", "x"); put("PlayStation/O.m3u", "Other.chd\n");
+		sh("mkdir -p %s/PlayStation/" CV_WORK " %s/PlayStation/O.m3u.new && printf 'Half.cue\\tHalf.chd\\n' > %s/PlayStation/" CV_WORK "/finishing", R, R, R);
+		CK(cv_recover(R, "PlayStation", was, now, sizeof was) == -1 && there("PlayStation/Half.chd") && there("PlayStation/" CV_WORK "/finishing"), "what can't be finished yet keeps its .chd, and is tried again");
+		sh("rmdir %s/PlayStation/O.m3u.new", R);
+		CK(cv_recover(R, "PlayStation", was, now, sizeof was) == 1 && !there("PlayStation/Half.cue") && there("PlayStation/Half.chd"), "and is finished then");
+		cv_clean(R, "PlayStation");
 		put("PlayStation/End.cue", "FILE \"end.bin\" BINARY\n"); put("PlayStation/end.bin", "1");
 		one = *find("PlayStation", "End.cue");
 		tools("[ $1 = verify ] && { (sleep 0.02; kill -TERM $PPID) & }");

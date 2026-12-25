@@ -675,8 +675,8 @@ static bool same_disc(const char *a, const char *b)
 
 /* What was a .cue, .gdi or .iso is a checked .chd beside it, `now`: the
  * playlists told, then the original gone, its sheet last of all, so this is
- * done again from the start after a power cut. False with the original whole
- * and the .chd gone, when a playlist couldn't be written. */
+ * done again from the start after a power cut. False when a playlist couldn't
+ * be written, with nothing deleted: they name the original again. */
 static bool take_over(const char *cdir, const char *was, const char *now)
 {
 	static char t[TRACKS][256];
@@ -689,7 +689,6 @@ static bool take_over(const char *cdir, const char *was, const char *now)
 	if (!playlists(dir, name, base_of(now)) || (strcmp(dir, cdir) && !playlists(cdir, was, now))) {
 		playlists(dir, base_of(now), name);
 		if (strcmp(dir, cdir)) playlists(cdir, now, was);
-		if (fits(snprintf(p, sizeof p, "%s/%s", cdir, now), sizeof p)) unlink(p);
 		return false;
 	}
 	sync();
@@ -716,24 +715,26 @@ static bool journal(const char *work, const char *was, const char *now)
 	return fclose(f) == 0 && ok;
 }
 
-bool cv_recover(const char *roms, const char *folder, char *was, char *now, size_t n)
+int cv_recover(const char *roms, const char *folder, char *was, char *now, size_t n)
 {
 	char cdir[1024], p[1700], line[1300], *tab;
-	bool ok = false;
+	int ok = 0;
 	FILE *f;
 
 	if (!fits(snprintf(cdir, sizeof cdir, "%s/%s", roms, folder), sizeof cdir) ||
 	    !fits(snprintf(p, sizeof p, "%s/" CV_WORK "/finishing", cdir), sizeof p) || !(f = fopen(p, "r")))
-		return false;
+		return 0;
 	if (fgets(line, sizeof line, f) && strchr(line, '\n') && (tab = strchr(line, '\t'))) {
 		line[strcspn(line, "\n")] = '\0';
 		*tab = '\0';
 		/* begun only if the .chd got its name: it had been checked by then */
 		if (fits(snprintf(was, n, "%s", line), n) && fits(snprintf(now, n, "%s", tab + 1), n) &&
 		    fits(snprintf(p, sizeof p, "%s/%s", cdir, now), sizeof p) && access(p, F_OK) == 0) {
-			ok = true;
+			ok = 1;
+			/* some of its tracks may be gone: the .chd is the game now,
+			 * whatever else can't be done yet */
 			if (fits(snprintf(p, sizeof p, "%s/%s", cdir, was), sizeof p) && access(p, F_OK) == 0)
-				ok = take_over(cdir, was, now);
+				ok = take_over(cdir, was, now) ? 1 : -1;
 		}
 	}
 	fclose(f);
@@ -757,6 +758,8 @@ int cv_work(const char *roms, const cv_item *it, const char *chdman, int fd)
 		why = CV_PUT;
 		goto out;
 	}
+	/* one a power cut stopped waits for the next start */
+	if (fits(snprintf(in, sizeof in, "%s/finishing", work), sizeof in) && access(in, F_OK) == 0) { why = CV_PUT; goto out; }
 	rm_tree(work);
 	/* the .chd is no bigger than the disc; out of a .zip, both at once */
 	want = it->bytes * (it->kind == CV_ZIP ? 2 : 1) + it->bytes / 50 + SPARE;
@@ -793,13 +796,13 @@ int cv_work(const char *roms, const cv_item *it, const char *chdman, int fd)
 		if (!as_is && !strcmp(it->folder, "PlayStation") && !whole_sectors(disc[i])) { why = CV_KIND; break; }
 		if (is(disc[i], "iso") && strcmp(it->folder, "PlayStation")) { why = CV_KIND; break; }
 		for (j = 0; j < n; j++) if (j != i && !strcasecmp(base_of(disc[j]), b)) twice = true;
-		if (n == 1) snprintf(one, sizeof one, "%s", name);
+		if (n == 1) snprintf(one, sizeof one, "%.255s", name);
 		else if (twice) {
 			const char *e = b - 1, *s = e;
 
 			while (s > disc[i] && s[-1] != '/') s--;
 			snprintf(one, sizeof one, "%.*s.x", (int)(e - s), s);
-		} else snprintf(one, sizeof one, "%s", b);
+		} else snprintf(one, sizeof one, "%.255s", b);
 		if (!fits(snprintf(sub, sizeof sub, "%.*s%s", lead, it->file, one), sizeof sub) ||
 		    !with_ext(sub, as_is ? ext_of(disc[i]) : "chd", as[i], sizeof as[i]) ||
 		    !fits(snprintf(full, sizeof full, "%s/%s", cdir, as[i]), sizeof full) || access(full, F_OK) == 0)
@@ -836,7 +839,7 @@ int cv_work(const char *roms, const cv_item *it, const char *chdman, int fd)
 	if (!why) {
 		sync();
 		if (it->kind == CV_ZIP) unlink(from);
-		else if (!take_over(cdir, it->file, as[0])) { why = CV_PUT; put = 0; }
+		else if (!take_over(cdir, it->file, as[0])) why = CV_PUT;
 	}
 	if (why) {
 		/* half a game is none: the .zip has it whole */

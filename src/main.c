@@ -25580,7 +25580,13 @@ static void cv_after_cut(app *a)
 	int k;
 
 	for (k = 0; CV_FOLDERS[k]; k++) {
-		if (cv_recover(P_ROMS, CV_FOLDERS[k], was, now, sizeof was)) {
+		int r = cv_recover(P_ROMS, CV_FOLDERS[k], was, now, sizeof was);
+
+		if (r < 0) {
+			fprintf(stderr, "cdconv: %s: one a power cut stopped can't be finished yet\n", CV_FOLDERS[k]);
+			continue;
+		}
+		if (r) {
 			cv_records(a, CV_FOLDERS[k], was, now);
 			fprintf(stderr, "cdconv: %s: one a power cut stopped, finished\n", CV_FOLDERS[k]);
 		}
@@ -25624,6 +25630,7 @@ static int cv_do(app *a, const cv_item *it, int n, int *why, bool *stopped)
 		fflush(NULL);
 		if ((pid = fork()) == 0) {
 			setpgid(0, 0);
+			signal(SIGTERM, SIG_DFL);   /* the launcher's own only makes a note of it */
 			close(p[0]);
 			(void)cv_work(P_ROMS, &it[i], chdman, p[1]);
 			_exit(0);
@@ -26856,7 +26863,11 @@ static bool romm_scan_one(int rom_id, const char *folder, const char *file, void
 	sc->games[sc->ng].rom_id = rom_id;
 	snprintf(sc->games[sc->ng].stem, LIB_NAME, "%s", stem);
 	/* ChaOS 2.7.3: its states are Saves/States/<folder>/<file>.<slot>.state */
-	snprintf(sc->games[sc->ng].base, LIB_NAME, "%s", base ? base + 1 : file);
+	{
+		char nb[LIB_PATH];
+
+		snprintf(sc->games[sc->ng].base, LIB_NAME, "%s", ds_state_name(folder ? folder : "", file, nb, sizeof nb));
+	}
 	snprintf(sc->games[sc->ng].folder, CFG_STR, "%s", folder ? folder : "");
 	sc->ng++;
 	snprintf(path, sizeof path, "%s/Saves/%s.srm", P_CARD, stem);

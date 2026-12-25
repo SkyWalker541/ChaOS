@@ -62,9 +62,11 @@ int cv_scan(const char *roms, const char *folder, cv_item *out, int max);
 int cv_work(const char *roms, const cv_item *it, const char *chdman, int fd);
 
 /* A disc's conversion a power cut stopped in its last part, finished: what was
- * what is now, for what goes by the name. False for none, as nearly always.
- * cv_clean after. `n` is the size of both. */
-bool cv_recover(const char *roms, const char *folder, char *was, char *now, size_t n);
+ * what is now, for what goes by the name. 1 for one finished, 0 for none, as
+ * nearly always: cv_clean after either. -1 for one that can't be finished yet,
+ * the card full, say: nothing is cleared, and the next start tries again.
+ * `n` is the size of both names. */
+int cv_recover(const char *roms, const char *folder, char *was, char *now, size_t n);
 
 /* What a work left behind: its journal, once that is dealt with, or what it
  * was at when it was stopped */
