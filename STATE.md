@@ -31,7 +31,26 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
-**Now (2026-12-25, 02:15), on his word (01:33: "make drafts for both ... I
+**Now (2026-12-25, 06:10): test image 4 of 2.9.5-test is with him**
+(`wip/pre-2.9.5` c536995, all of GitHub's checks passed). He tried the draft
+on his Brick Pro: Dreamcast plays, and six things were wrong, all changed here
+and none yet seen on a Brick:
+  1. The squelch on the Dreamcast's title screen, at a game's first start. The
+     game sends exact silence there for about 6 s (measured), so the draft's
+     `silence()` filter was the wrong answer and is gone. The likely cause is
+     the amplifier's 1.5 s hold after the start-up sound: it is 0.1 s for that
+     first load alone. `last.log` ends with the amplifier's `amp_stats`; if
+     he still hears it, that is where to look.
+  2. One stick row: Left Stick as D-Pad swaps the stick and the d-pad (D-Pad
+     as Stick on a Brick). Select does nothing.
+  3. The menu opening and Quit: a page is written before it is shown, and the
+     launcher keeps the screen from Quit on ("Saving...").
+  4. Show FPS and Texture Filter show behind the menu at once (REDRAW).
+**The 2.9.5-test draft on GitHub hasn't these: not to be published.** On his
+word: a new release commit on `testing` (the notes' line on Select changes),
+and he deletes the old draft first. Public 2.9.3 is as below.
+
+**Before that (2026-12-25, 02:15), on his word (01:33: "make drafts for both ... I
 will test and release if they are good"):**
   1. **2.9.5-test is drafted** (`testing` 884f380; its files' sums and notes
      looked at). The same as test image 3 but CREDITS.md and this file. He
