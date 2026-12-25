@@ -816,13 +816,13 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   device before an update, and ended "incompatible", "failed to install", with
   no art. mod_ChaOS.txt now says it from the system itself; check-portenv.
   (In that PortMaster message A is Cancel and B goes on.)
-- **Minecraft Java's title screen shows only its bottom left 256x256 (the
-  maintainer, a Brick Pro, 2026-12-24): open.** The game has the whole
-  1024x768. Its menu copies a 256x256 square of the screen for its background
-  each frame (glCopyTexSubImage2D, through gl4es), and what it draws after
-  lands only in that square: the PowerVR driver, likeliest, not proven.
-  Whether a world fills the screen isn't known yet. (It didn't start at all
-  before: log4j 2.8.1 wasn't among the files copied from the PC.)
+- **Minecraft Java 1.12.2 shows only the title screen's bottom left 256x256,
+  and its Realms screen all black (the maintainer, a Brick Pro, 2026-12-24):
+  open, cause not proven.** The game has the whole 1024x768, and Crusty's
+  cursor crosses all of it; what the game draws through its own off-screen
+  buffer is lost (gl4es over the PowerVR driver, likeliest). To try: its own
+  fboEnable:false. (It didn't start at all before: log4j 2.8.1 wasn't among
+  the files copied from the PC.)
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
   Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and
@@ -1611,8 +1611,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 ## Proposed, not yet approved
 
 - **Notifications (the maintainer asked, 2026-12-24): built on this branch,
-  not yet tried on a Brick; its separate review was stopped before it
-  reported and is still to be done.** The shelf's pill (src/notices.c) says when
+  in test image 4, not yet tried on a Brick; separately reviewed, its
+  findings fixed.** The shelf's pill (src/notices.c) says when
   Syncthing syncs and how far a game sent from RomM's page is, beside the
   updates and favorites it already said. B hides it on the main row; System
   Settings > Notifications turns each off, and holds Update Available Dot and
