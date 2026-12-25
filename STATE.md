@@ -26,8 +26,14 @@ his Brick Pro, and no player's report on either release yet. In this order:
   2. **Whisper Mode** (Night Mode's new name; its setting still volume.night)
      and **Dark Mode for Muse and Lore: built here** (one switch in both's
      Settings and MENU, "muse.dark", off to begin with), not on a Brick.
-  3. **Square Pixels for NES and SNES**, a player's request: approved
-     (2026-12-25, 14:55; "Aspect's shape" in Proposed has it all).
+  3. **Aspect Shape for NES and SNES (Square Pixels): built here**, with Diatom
+     0.9.35 (chaos-diatom `wip/square-0.9.35`), not on a Brick. Diatom has a mode
+     "square" for it rather than the cores' own options, so it works in a
+     paused game at once. Tried with the real cores: SNES 878x768 also in its
+     double-width mode, NES by the lines the crop leaves. Found on the way and
+     fixed in it: Crop Overscan changed over three seconds into a game left the
+     picture stretched until the game ended. Known, as before: a SNES game that
+     turns on 239 lines is drawn in 224's shape, at Aspect too.
   4. **Control Center on the slider** (Proposed, first, with all he decided):
      looks to choose from before any code; and the Brick Pro's switch tried.
 
@@ -1793,7 +1799,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **Aspect's shape: APPROVED (the maintainer, 2026-12-25, 14:55).** A row,
+- **Aspect's shape: BUILT on `wip/next-2.9.6` (approved by the maintainer,
+  2026-12-25, 14:55).** A row,
   Aspect Shape, under Display Mode, for NES and SNES alone and only while it is
   Aspect: **TV** (as now, the default) or **Square Pixels** (hint: "8:7 on most
   games"; no "8:7" in the name). Crop Overscan stays as it is, NES's default

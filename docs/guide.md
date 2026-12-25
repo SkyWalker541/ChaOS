@@ -252,6 +252,7 @@ The system menu opens on a shelf of games and applies to that system alone:
 | **Core** | which libretro core runs them |
 | **Sort By** | left/right; `Name`, `Play Time`, `Last Played` or `Recently Added` |
 | **Display Mode** | left/right cycles `Integer`, `Aspect` and `Stretch`; saved the moment it changes |
+| **Aspect Shape** (ChaOS) | NES and SNES at `Aspect` only - `TV`, the shape a television gave them (the default), or `Square Pixels`, the game's own pixels at the screen's full height: 8:7 on most games. In the in-game menu too |
 | **Crop Overscan** (ChaOS) | NES, TurboGrafx-16 and Master System only - trims the edges an old TV hid; see below |
 | **Box Art** | fetch what this system is missing, and nothing else |
 | **Rescan Folder** | read the card again, for ROMs that arrived since boot |
@@ -336,6 +337,9 @@ moment the game goes on again.
 | NES | `Off`, `Top & Bottom` (the default, as the NES has always looked here), `All Sides` |
 | TurboGrafx-16 | `Off` (the default), `On` - 8 lines off the top and bottom |
 | Master System | `Off` (the default), `Left`, `Both Sides` - `Both Sides` keeps the picture centered |
+
+With **Aspect Shape** at `Square Pixels`, the picture's shape is that of the
+lines and columns left.
 
 The row is only there for those three. Genesis already hides its borders, and
 the handhelds and SNES show only what they should. The choice is kept with the

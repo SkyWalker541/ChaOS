@@ -87,16 +87,17 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 		if (u->no_wifi && r == SM_BOXART) continue;
 		if (!u->shader && r == SM_SHADER) continue;
 		if (!u->overscan && r == SM_OVERSCAN) continue;
+		if (!u->shape && r == SM_SHAPE) continue;
 		/* ChaOS: Overlay stays: one is drawn over PICO-8 too (res/pico8) */
 		if (r == SM_STICK && !(u->native && u->sticks)) continue;
-		if (u->native && (r == SM_DISPLAY || r == SM_BUTTONS ||
+		if (u->native && (r == SM_DISPLAY || r == SM_SHAPE || r == SM_BUTTONS ||
 		                  r == SM_REWIND || r == SM_PERF || r == SM_BOXART))
 			continue;
-		if (u->own_menu && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
+		if (u->own_menu && (r == SM_DISPLAY || r == SM_SHAPE || r == SM_SHADER || r == SM_OVERLAY ||
 		                    r == SM_OVERSCAN || r == SM_REWIND))
 			continue;
 		if (!u->ports && r == SM_LAYOUT) continue;
-		if (u->ports && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
+		if (u->ports && (r == SM_DISPLAY || r == SM_SHAPE || r == SM_SHADER || r == SM_OVERLAY ||
 		                 r == SM_OVERSCAN || r == SM_REWIND || r == SM_BOXART))
 			continue;
 		out[n++] = (sm_row)r;
@@ -195,6 +196,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		                              u->sort ? u->sort : "Name", true  };
 		full[SM_DISPLAY] = (menu_row){ "Display Mode",
 		                              u->dmode ? u->dmode : "Integer", true };
+		full[SM_SHAPE]   = (menu_row){ "Aspect Shape", u->shape ? u->shape : "TV", true, .cycles = true,
+		                              .hint = "TV, or square pixels: 8:7 on most games" };
 		full[SM_SHADER]  = (menu_row){ "Shader",        u->shader,   true, !u->shader_blocked };
 		full[SM_OVERLAY] = (menu_row){ "Overlay",
 		                              u->overlay ? u->overlay : "None", true };

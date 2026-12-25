@@ -174,6 +174,7 @@ typedef struct {
 	char overlay[256];
 	/* ChaOS: index into DMODES, the console's Display Mode */
 	int dmode;
+	bool square;          /* ChaOS: Aspect Shape is Square Pixels (shape_load) */
 	/* Index into SORTS. Zero is by name, which is what every shelf was
 	 * before this existed and what an untouched one still is. On Muse's
 	 * shelf an ml_order instead, whose zero is by artist. */
@@ -436,6 +437,54 @@ static int dmode_default(const char *tag)
 	return 0;
 }
 
+/* ChaOS: ASPECT SHAPE (the maintainer, 2026-12-25; a player's request): what
+ * Aspect draws NES and SNES as. TV, the shape a television gave them and what
+ * Aspect always was, or Square Pixels: the picture's own, 256x224 on most games,
+ * 8:7, at the screen's full height where Integer leaves a border. The row is
+ * there for those two alone, and only while the console is at Aspect. The
+ * other consoles have no use for it: a handheld's pixels are square already, and
+ * the rest are near 4:3 or were made for it. Kept as "chaos.shape.<tag>",
+ * only when it is square; Crop Overscan's lines are the shape's too. */
+static const char *const SHAPES[2] = { "TV", "Square Pixels" };
+
+static bool shape_console(const char *tag) { return !strcmp(tag, "NES") || !strcmp(tag, "SFC"); }
+
+static bool shape_shown(const app *a, int i)
+{
+	return shape_console(a->sys.systems[i].tag) && !strcmp(DMODES[a->view[i].dmode].name, "aspect");
+}
+
+/* What Diatom is told: its name for how the console is drawn (its 0.9.35 has
+ * "square") */
+static const char *display_sent(const app *a, int i)
+{
+	return shape_shown(a, i) && a->view[i].square ? "square" : DMODES[a->view[i].dmode].name;
+}
+
+static void shape_key(const app *a, int i, char *key, size_t n)
+{
+	snprintf(key, n, "chaos.shape.%s", a->sys.systems[i].tag);
+}
+
+static void shape_load(app *a, int i)
+{
+	char key[CFG_STR + 32], v[16];
+
+	shape_key(a, i, key, sizeof key);
+	db_get_str(db_dev(), key, v, sizeof v, "");
+	a->view[i].square = shape_console(a->sys.systems[i].tag) && !strcmp(v, "square");
+}
+
+static void shape_toggle(app *a, int i)
+{
+	char key[CFG_STR + 32];
+
+	a->view[i].square = !a->view[i].square;
+	shape_key(a, i, key, sizeof key);
+	if (a->view[i].square) db_set_str(db_dev(), key, "square");
+	else db_del(db_dev(), key);
+}
+
 static void display_load_one(app *a, int i)
 {
 	char key[CFG_STR + 32], name[16];
@@ -446,6 +495,7 @@ static void display_load_one(app *a, int i)
 	db_get_str(db_dev(), key, name, sizeof name, DMODES[def].name);
 	for (k = 0; k < DMODE_COUNT; k++)
 		if (!strcmp(DMODES[k].name, name)) a->view[i].dmode = k;
+	shape_load(a, i);
 	look_size_sync(a, i);
 }
 
@@ -7514,6 +7564,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 			          : a->view[sys].look.on ? "On" : "Off";
 			u.overlay = u.fav || u.muse ? NULL : overlay_label(a, sys, ovl, sizeof ovl);
 			u.dmode   = DMODES[a->view[sys].dmode].label;
+			u.shape   = shape_shown(a, sys) ? SHAPES[a->view[sys].square] : NULL;
 			u.no_overlays = !u.fav && !u.muse && overlay_none_at_all(a, sys);
 			u.overlay_hint = u.fav || u.muse ? NULL : overlay_hint(a, sys);
 			u.shader_blocked = !u.fav && !u.muse && overlay_blocks_shader(a, sys);
@@ -13847,6 +13898,10 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 			}
 			return MENU_STAY;
 		}
+		if (sel == SM_SHAPE) {
+			if ((d || key == IN_ACCEPT) && shape_shown(a, a->sys_cursor)) shape_toggle(a, a->sys_cursor);
+			return MENU_STAY;
+		}
 		if (sel == SM_BUTTONS) {
 			if (key == IN_ACCEPT) console_controls_screen(a, a->sys_cursor, NULL, NULL, NULL);
 			return MENU_STAY;
@@ -14681,6 +14736,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 		          : a->view[o].look.on ? "On" : "Off";
 		u.overlay = overlay_label(a, o, ovl, sizeof ovl);
 		u.dmode   = DMODES[a->view[o].dmode].label;
+		u.shape   = SHAPES[a->view[o].square];
 		u.no_overlays = overlay_none_at_all(a, o);
 		u.overlay_hint = overlay_hint(a, o);
 		u.shader_blocked = overlay_blocks_shader(a, o);
@@ -21034,6 +21090,8 @@ static void notice_shot(app *a, int sys, bool grid)
 	menu_draw(a, heading, rows, n, n - 1, menu_shelf_width(a), a->tint);
 }
 
+static void gm_send_display(gm_ctx *c);
+
 static void gm_cycle_display(gm_ctx *c, int d)
 {
 	app *a = c->a;
@@ -21043,7 +21101,18 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	look_size_sync(a, o);
 	display_save(a, o);
 	overlay_reload(a, o);                  /* that mode's overlay, if any */
-	plat_resident_line("SETDISPLAY\tmode=%s", DMODES[v->dmode].name);
+	gm_send_display(c);
+}
+
+/* How the console is drawn now, to the paused game and the picture behind the
+ * menu */
+static void gm_send_display(gm_ctx *c)
+{
+	app *a = c->a;
+	int o = gm_owner(a);
+	sysview *v = &a->view[o];
+
+	plat_resident_line("SETDISPLAY\tmode=%s", display_sent(a, o));
 	plat_resident_sync_rect(1000);
 	gm_apply_overlay(c);
 	if (look_console_of(a->sys.systems[o].tag) != LOOK_NONE && v->look.on) gm_apply_shader(c);
@@ -21080,6 +21149,8 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 		/* ChaOS: rows this game hasn't - Cheats for a game with none to
 		 * get, Crop Overscan for a console that can't crop - left out;
 		 * gm_key counts past the gaps */
+		/* asked each time: Display Mode, a row up, brings it and takes it away */
+		c->hide[GM_SHAPE] = c->hide[GM_DISPLAY] || !shape_shown(c->a, gm_owner(c->a));
 		return gm_drop_hidden(rows, n, c->hide);
 	}
 }
@@ -21765,6 +21836,12 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	if (sel == GM_DISPLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		gm_cycle_display(c, key == IN_LEFT ? -1 : 1);
 		/* power with its notice up stopped the game: out, as gm_key's end */
+		return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
+	}
+	if (sel == GM_SHAPE && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		if (!shape_shown(a, gm_owner(a))) return MENU_STAY;
+		shape_toggle(a, gm_owner(a));
+		gm_send_display(c);
 		return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
 	}
 	if (sel == GM_OVERSCAN && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
@@ -31524,7 +31601,7 @@ static void launch_game(app *a)
 
 			look_files(a, o, &lcfg, &ldtov, &ldx, &ldy, &lover);
 			plat_resident_set_look(lcfg, ldtov, ldx, ldy, lover);
-			plat_resident_set_display(DMODES[a->view[o].dmode].name);
+			plat_resident_set_display(display_sent(a, o));
 			{
 				char tz[64];
 
@@ -31764,7 +31841,7 @@ static void launch_game(app *a)
 		argv[n++] = (char *)"--save";            argv[n++] = save;
 		argv[n++] = (char *)"--system";          argv[n++] = bios;
 		argv[n++] = (char *)"--display";
-		argv[n++] = (char *)DMODES[a->view[o].dmode].name;   /* ChaOS: the console's */
+		argv[n++] = (char *)display_sent(a, o);   /* ChaOS: the console's */
 		/* The channels too: this path is rare, but a player who hears with
 		 * one ear should not lose half a game to it. It plays on the codec,
 		 * so the cable decides between headphones and the speaker. */
@@ -34644,6 +34721,87 @@ static int display_check(app *a)
 		look_load_one(a, i);
 	}
 
+	/* ChaOS: Aspect Shape (2026-12-25): there for NES and SNES, at Aspect and
+	 * nowhere else; pressed on the shelf's menu and in a game's, by its id, it
+	 * moves itself alone, and no row beside it moves it; kept, whatever the
+	 * mode does meanwhile; and Diatom is told "square" only then. */
+	for (i = 0; i < a->sys.count; i++) {
+		const char *tag = a->sys.systems[i].tag;
+		bool has = !strcmp(tag, "NES") || !strcmp(tag, "SFC");
+		int was_sys = a->sys_cursor, was_screen = a->screen, in_game;
+		char skey[CFG_STR + 32];
+
+		if (dmode_default(tag) != 1 && strcmp(tag, "GB")) continue;
+		shape_key(a, i, skey, sizeof skey);
+		a->sys_cursor = i;
+		a->screen = SCREEN_GAMES;
+		for (int m = 0; m < DMODE_COUNT; m++)
+			for (in_game = 0; in_game <= 1; in_game++) {
+				static gm_ctx g;
+				menu_row rows[MENU_MAX_ROWS];
+				menu_bufs bufs;
+				const char *heading;
+				int r, n, at = -1;
+
+				db_del(db_dev(), skey);
+				shape_load(a, i);
+				a->view[i].dmode = m;
+				memset(&g, 0, sizeof g);
+				g.a = a;
+				n = in_game ? gm_menu_build(&g, rows, MENU_MAX_ROWS, &heading)
+				            : menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
+				for (r = 0; r < n; r++)
+					if (rows[r].label && !strcmp(rows[r].label, "Aspect Shape")) at = r;
+#define SHC(c, what) do { if (!(c)) { printf("FAIL %s at %s, %s: %s\n", tag, DMODES[m].name, \
+	in_game ? "in a game" : "its shelf", what); bad++; } } while (0)
+				SHC((at >= 0) == (has && m == 1), "Aspect Shape there, or not");
+				SHC(!strcmp(display_sent(a, i), DMODES[m].name), "Diatom told the mode as it was");
+				for (r = 0; r < n; r++) {
+					const char *lab = rows[r].label;
+					bool sq = a->view[i].square, shape = r == at;
+					int id = rows[r].id - 1, dm = a->view[i].dmode;
+
+					if (!lab || !rows[r].live || (strcmp(lab, "Display Mode") && strcmp(lab, "Overlay") &&
+					    strcmp(lab, "Crop Overscan") && strcmp(lab, "Rewind") && !shape)) continue;
+					g_menu_id = id;
+					if (in_game) gm_key(a, &g, IN_RIGHT, r);
+					else         sysmenu_key(a, NULL, IN_RIGHT, r);
+					g_menu_id = -1;
+					SHC((a->view[i].square != sq) == shape, lab);
+					SHC((a->view[i].dmode != dm) == !strcmp(lab, "Display Mode"), lab);
+					if (shape) {
+						SHC(!strcmp(display_sent(a, i), "square"), "Diatom told square");
+						a->view[i].square = false;
+						shape_load(a, i);
+						SHC(a->view[i].square, "kept");
+					}
+					a->view[i].dmode = dm;
+				}
+			}
+		/* through the other modes and back */
+		if (has) {
+			for (int m = 0; m <= DMODE_COUNT; m++) {
+				a->view[i].dmode = (1 + m) % DMODE_COUNT;
+				if (!a->view[i].square) shape_toggle(a, i);
+				display_save(a, i);
+				display_load_one(a, i);
+				if (!a->view[i].square || strcmp(display_sent(a, i), a->view[i].dmode == 1 ? "square" : DMODES[a->view[i].dmode].name)) {
+					printf("FAIL %s: Square Pixels not kept through %s\n", tag, DMODES[a->view[i].dmode].name);
+					bad++;
+				}
+			}
+			shape_toggle(a, i);
+			if (db_get_str(db_dev(), skey, got, sizeof got, NULL)) { printf("FAIL %s: TV is stored\n", tag); bad++; }
+		}
+#undef SHC
+		db_del(db_dev(), skey);
+		snprintf(key, sizeof key, "chaos.display.%s", tag);
+		db_del(db_dev(), key);
+		display_load_one(a, i);
+		a->sys_cursor = was_sys;
+		a->screen = was_screen;
+	}
+
 	/* ChaOS: a notice draws the screen it came from once, as it opens
 	 * (notice_snapshot): over a Game Boy's Shader page, the picture is
 	 * drawn - not left black. */
@@ -35609,6 +35767,7 @@ static void take_shot(app *a)
 
 			hide[GM_DISC] = g_disc_n < 2;
 			hide[GM_OVERSCAN] = !os_for(a->sys.systems[gm_owner(a)].tag);
+			hide[GM_SHAPE] = !shape_shown(a, gm_owner(a));
 			hide[GM_STICK] = hide[GM_ANALOG] = !shot_gmstick;
 			hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = !shot_gmundo;
 			gn = gm_drop_hidden(rows, gn, hide);

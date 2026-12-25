@@ -109,7 +109,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc", "Take Screenshot", "Screenshots",
-		"Display Mode", "Shader", "Overlay", "Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
+		"Display Mode", "Aspect Shape", "Shader", "Overlay", "Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
 		"Options",
 		"Cheats", "RetroAchievements", "Reset", "Quit"
 	};
@@ -129,6 +129,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 			"A picture of the game, kept on the card",
 			"This game's screenshots",
 			"How the picture fills the screen",
+			"TV, or square pixels: 8:7 on most games",
 			"A screen effect, like a CRT's or a Game Boy's LCD",
 			"A frame drawn around the picture",
 			"Trim the edges an old TV hid",
@@ -150,6 +151,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_DISPLAY].cycles = out[GM_OVERLAY].cycles = true;
 	out[GM_OVERSCAN].value = u->overscan ? u->overscan : "Off";
 	out[GM_OVERSCAN].cycles = true;
+	out[GM_SHAPE].value = u->shape ? u->shape : "TV";
+	out[GM_SHAPE].cycles = true;
 	out[GM_DISC].value = u->disc ? u->disc : "";
 	out[GM_DISC].opens = true;      /* ChaOS: the Disc page (main.c, disc_screen) */
 	out[GM_SHADER].toggle = false;   /* ChaOS: switched on its page (A) */

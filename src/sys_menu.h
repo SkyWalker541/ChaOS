@@ -76,7 +76,11 @@ typedef enum {
 	/* ChaOS: how the console's games fill the screen (Integer, Aspect or
 	 * Stretch), its shader, which opens its settings, and its overlay.
 	 * Shader is left out for a console with no shader made for it. */
-	SM_DISPLAY, SM_SHADER, SM_OVERLAY,
+	SM_DISPLAY,
+	/* ChaOS: Aspect Shape, a TV's or square pixels: NES and SNES at Aspect
+	 * alone (main.c, shape_shown) */
+	SM_SHAPE,
+	SM_SHADER, SM_OVERLAY,
 	/* ChaOS: Crop Overscan (overscan.h), only where the emulator can */
 	SM_OVERSCAN,
 	/* ChaOS: what each of the Brick's buttons presses (src/remap.h), and
@@ -261,6 +265,7 @@ typedef struct {
 	const char *perf;        /* ChaOS: its Performance (cpumode.h); NULL reads Auto */
 	const char *layout;      /* ChaOS: Ports' Controls Layout (padlayout.h); NULL reads Xbox */
 	const char *overscan;    /* ChaOS: Crop Overscan's choice, NULL for no row */
+	const char *shape;       /* ChaOS: Aspect Shape's, NULL for no row */
 	/* ChaOS: a shelf whose games run outside the emulator (PICO-8): none
 	 * of its rows about the picture (but Overlay), the buttons, rewind or
 	 * box art */

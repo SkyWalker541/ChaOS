@@ -111,7 +111,10 @@ typedef enum {
 	/* ChaOS: shown only when there is something to undo this game, by the
 	 * state chords or the rows above (main.c leaves them out otherwise) */
 	GM_UNDO_LOAD, GM_UNDO_SAVE,
-	GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
+	GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY,
+	/* ChaOS: Aspect Shape, NES and SNES at Aspect alone (the caller leaves it
+	 * out for the rest) */
+	GM_SHAPE, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
 	GM_BUTTONS,
 	/* ChaOS: on a device with sticks (the Brick Pro), the left one as the
 	 * d-pad too, for the console */
@@ -158,6 +161,7 @@ typedef struct {
 	/* ChaOS: Crop Overscan's choice (overscan.h); the caller leaves the row
 	 * out for a console with none */
 	const char *overscan;
+	const char *shape;    /* ChaOS: Aspect Shape's choice, "TV" or "Square Pixels" */
 	/* ChaOS: the disc that is in, "Disc 1 loaded", for a game on more than one; the
 	 * caller leaves the row out for the rest */
 	const char *disc;

@@ -640,6 +640,7 @@ static void system_menu(void)
 	u.shader = "On";
 	u.overlay = "Clean Frame";
 	u.overscan = "Top & Bottom";
+	u.shape = "TV";      /* ChaOS: Aspect Shape, so every row is where its id is */
 	n = sys_menu_build(&u, rows, &b, &heading);
 
 	printf("system menu:\n");
@@ -913,7 +914,7 @@ static void cursor_reaches(void)
 	ck(reaches(rows, got, k, "Display Mode") && !strcmp(val(&rows[SM_DISPLAY]), "Integer"),
 	   "Display Mode, Integer when nothing says otherwise");
 	ck(!reaches(rows, got, k, "Shader"), "no Shader: nothing is made for the NES yet");
-	ck(n == SM_ROWS - 4 && !strcmp(rows[SM_SHADER].label, "Overlay"),
+	ck(n == SM_ROWS - 5 && !strcmp(rows[SM_SHAPE].label, "Overlay"),
 	   "and Overlay moves up into its place");
 	ck(!reaches(rows, got, k, "Crop Overscan"), "no Crop Overscan where nothing can crop");
 	/* Live since sorting stopped being alphabetical-only. It was a
@@ -1128,6 +1129,7 @@ static void radio_less(void)
 	 * and Appearance in their place */
 	ck(k == TOP_ROWS && ok, "every TortOS row, in the enum's order");
 	u.overscan = "Off";
+	u.shape = "TV";      /* ChaOS: Aspect Shape, NES and SNES at Aspect */
 	k = sys_menu_system_rows(&u, sm);
 	for (i = 0, ok = true; i < k; i++) if (sm[i] != (sm_row)i) ok = false;
 	ck(k == SM_ROWS - 2 && ok, "every system row, in the enum's order (Controls Layout is Ports', Left Stick as D-Pad PICO-8's)");
@@ -1197,7 +1199,7 @@ static void radio_less(void)
 	u.games = true;
 	u.no_wifi = true;
 	u.sys_name = "NES"; u.sys_core = "nestopia";
-	u.game_count = 3; u.shader = "Off"; u.overscan = "All Sides";
+	u.game_count = 3; u.shader = "Off"; u.overscan = "All Sides"; u.shape = "Square Pixels";
 	n = sys_menu_build(&u, rows, &b, &heading);
 	k = sys_menu_system_rows(&u, sm);
 	printf("system menu, no radio at all:\n");
@@ -1205,6 +1207,23 @@ static void radio_less(void)
 	ck(!has_label(rows, n, "Box Art"), "no Box Art");
 	ck(sm[n - 1] == SM_RESCAN && !strcmp(rows[n - 1].label, "Rescan Folder"),
 	   "Rescan Folder moves up into its place");
+	/* ChaOS: Aspect Shape there and not: the row under Display Mode, saying
+	 * its choice, and every other row the same by its id */
+	ck(sm[SM_SHAPE] == SM_SHAPE && !strcmp(rows[SM_SHAPE].label, "Aspect Shape") &&
+	   !strcmp(val(&rows[SM_SHAPE]), "Square Pixels") && rows[SM_SHAPE].cycles &&
+	   sm[SM_SHAPE - 1] == SM_DISPLAY, "Aspect Shape under Display Mode, saying Square Pixels");
+	u.shape = NULL;
+	{
+		menu_row rows2[MENU_MAX_ROWS];
+		int j, n2 = sys_menu_build(&u, rows2, &b, &heading);
+
+		for (i = j = 0, ok = n2 == n - 1; ok && i < n; i++) {
+			if (rows[i].id == MENU_ID(SM_SHAPE)) continue;
+			if (rows2[j].id != rows[i].id || strcmp(rows2[j].label, rows[i].label)) ok = false;
+			j++;
+		}
+		ck(ok && !has_label(rows2, n2, "Aspect Shape"), "without it, every other row as it was, by its id");
+	}
 
 	k = sys_menu_muse_rows(false, true, false, mu);
 	for (i = 0, ok = true; i < k; i++) if (mu[i] == SMM_ART) ok = false;
@@ -1492,7 +1511,7 @@ static void ingame_undo_rows(void)
 {
 	static const char *const want[GM_ROWS] = {
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc",
-		"Take Screenshot", "Screenshots", "Display Mode", "Shader", "Overlay",
+		"Take Screenshot", "Screenshots", "Display Mode", "Aspect Shape", "Shader", "Overlay",
 		"Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
 		"Options", "Cheats", "RetroAchievements", "Reset", "Quit"
 	};
@@ -1508,7 +1527,7 @@ static void ingame_undo_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(val(&rows[GM_SAVE]), "Slot 3") && !strcmp(val(&rows[GM_LOAD]), "Slot 3"),
 	   "Save and Load show the current slot, the chords' slot");
-	for (st = 0; st < 128; st++) {
+	for (st = 0; st < 256; st++) {
 		bool hide[GM_ROWS] = { false };
 		int shown = 0;
 
@@ -1525,6 +1544,8 @@ static void ingame_undo_rows(void)
 		 * one stick row is on a Brick too, by the d-pad's name (2026-12-25:
 		 * two rows said much the same) */
 		hide[GM_OPTIONS] = !(st & 64);
+		/* ChaOS: Aspect Shape, NES and SNES at Aspect alone (2026-12-25) */
+		hide[GM_SHAPE] = !(st & 128);
 		u.stick_swaps = st & 64;
 		u.dpad_only = st & 16;
 		if (st & 64) hide[GM_STICK] = false;
