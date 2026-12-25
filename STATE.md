@@ -17,7 +17,18 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-23): six priority areas, for Public and Pre-Release both**
+**Now (2026-12-25, 14:37): the next Pre-Release, in a new chat, from branch
+`wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits). The
+version, 2.9.6-test, is a suggestion: ask. 2.9.5-test "seems OK right now" on
+his Brick Pro, and no player's report on either release yet. In this order:
+  1. **A wired USB-C headset's microphone is heard in it** (Known bugs, first).
+  2. **Whisper Mode** (Night Mode's new name) and **Dark Mode for Muse and
+     Lore** (`wip/dark-mode`, 9e24cb9, the palette only).
+  3. **Control Center on the slider** (Proposed, first, with all he decided):
+     looks to choose from before any code; and the Brick Pro's switch tried.
+  4. **Aspect's shape**, a player's request (Proposed): his to approve.
+
+**Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;
 he has players' findings and his own for each, asked for before any
 diagnosis). Branch `wip/fixes-2.9.3`, from `testing` at 2.9.2-test.
@@ -951,6 +962,16 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+
+- **A wired USB-C headset's microphone is heard in its own earphones** (a
+  player, 2026-12-25): Apple's USB-C EarPods, and 3.5 mm ones through Apple's
+  adapter; not a Bluetooth headset. Which version and device he has: ask.
+  Read, not proven: TortOS's `usbrole` (plastron, buildroot/package/usbrole,
+  dac_full) sets a DAC's playback controls to full as it appears and passes
+  over any named Mic or Sidetone, so the microphone's monitor stays as the
+  headset itself starts, which on these may be on. To try: turn those off
+  there (their switch off, their volume at its least). Needs such a headset on
+  a Brick; its controls' names belong in the log. TortOS has it too: tell Eric.
 - **Combining a multi-disc game lost its save states** (found 2026-12-24,
   reading; since 2.7.3): they were moved a folder deeper than anything looks.
   FIXED in 69737db, for both releases, with those already moved put back at the
@@ -1767,6 +1788,14 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`).
 
 ## Proposed, not yet approved
+
+- **Aspect's shape, a choice of 4:3 or 8:7** (a player's request, 2026-12-25):
+  NES and SNES the full height of the screen but with square pixels, as
+  RetroArch's "uncorrected" or 8:7; only Integer gives that today. Aspect
+  takes the shape the core reports (Diatom's src/scale.c, target_aspect), so
+  this is one more choice beside Display Mode, per console and game: Diatom
+  and the launcher both, with overlays, shaders, Crop Overscan and
+  screenshots looked at.
 
 - **Control Center on the slider switch (the maintainer's idea, 2026-12-25,
   being talked over; nothing decided or built).** For the next Pre-Release, on
