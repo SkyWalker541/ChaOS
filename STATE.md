@@ -30,6 +30,23 @@ The order (agreed 2026-12-23): PT, cover art, the update notice, RomM (first
 if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
+
+**Where it stands (2026-12-24, 17:40): test image 4 of 2.9.3-test is sent
+(def9a73; every check passes on GitHub) and he has yet to try it.** Since
+image 1: old ports, the quick MENU, Notifications, RomM's games in the
+background, PortMaster and 32-bit ports. Next, in order:
+  1. His results with image 4: MENU just after a start with Bluetooth on;
+     Wi-Fi and Bluetooth off and on; AM2R or Need for Speed II SE reinstalled
+     in PortMaster; Syncthing's notice and B; a game sent from RomM's page with
+     another played meanwhile; Notifications.
+  2. **Agreed for the next test image (he: "Looks good"), not started,** all in
+     what ports are told (res/ports/mod_ChaOS.txt, run.sh): PortMaster given
+     ChaOS's own version, not Buildroot's 2026.02.3; the Brick named "TrimUI
+     Brick", not sun50iw10; the Brick Pro's chip a133plus, as the Brick's (the
+     same part; the Pro's device tree stays as it is, since it starts from it);
+     fboEnable:false for Minecraft Java (Known bugs).
+  3. **Physical Media's icons updated** (he asked, in a new chat; what about
+     them is still to be asked): res/cards/media.
   1. **PT shader: fixed, on chaos-diatom `wip/pt-speed-0.9.33`** (Diatom
      0.9.33, 4822130; separately reviewed, no fault in the shader, its check
      mended; in dist/brick here, not on a Brick). His report: PT was
