@@ -140,12 +140,16 @@ bool ml_tidy_folder(const char *name, const char *artist, char *out, size_t n);
  *
  *   author  the folder it was filed under, Audiobooks/<author>/<book>
  *           (`author_folder`, NULL for a book straight in Audiobooks); then
- *           its first file's tags, album artist before artist; then the
+ *           its first file's tags, album artist before artist unless the two
+ *           differ and the book's folder names the artist and not the album
+ *           artist, the other being a narrator; then the
  *           book's folder's name up to its first " - ", a guess. "Banks, Iain
  *           M" is shown "Iain M. Banks" when the shape leaves no doubt, and
  *           sorts as it was written.
  *   title   the album tag; a lone file's title tag; the folder's name after
- *           its last " - ". Without a series or edition at its end, in
+ *           its last " - ", up to a bracket that says what the download
+ *           was ("(32 kbps)", "(Unabr - CD ...)") or one never closed.
+ *           Without a series or edition at its end, in
  *           brackets ("(Culture book 10)", "[Unabridged]") or after a colon
  *           naming a book's number (": Dungeon Crawler Carl, Book 3"), and
  *           never left empty.
@@ -157,11 +161,23 @@ typedef struct { char author[128], title[128], sort[128]; } ml_book_names;
 void ml_book_name(const char *folder, const char *author_folder, const file_tags *t,
                   int files, ml_book_names *out);
 
+/* The series and the book's number in it, from a book's folder: a part
+ * between its first " - " and its last that names a book's number ("Bk 1",
+ * "Book 3", "Vol. 2", "#4"), its quotes gone: "Stephen King - 'The Dark
+ * Tower', Bk 1 - The Gunslinger" is "The Dark Tower, Bk 1". False with none. */
+bool ml_book_series(const char *folder, char *out, size_t n);
+
 /* A file's name under its book's title, without the title in front: "The
  * Hobbit 01-03" under "The Hobbit" is "01-03". A leading The, A or An is passed
  * over on both, and case is not minded. `name` itself when it does not start
  * with the title, or nothing would be left. */
 const char *ml_drop_title(const char *name, const char *title, char *out, size_t n);
+
+/* What Lore lists a book's track as: ml_drop_title's, or where that would be
+ * only the book's title again - a book whose files are "001 Revival.mp3" in
+ * "Revival" lists 124 "Revival"s - the number its file `path` starts with,
+ * "001". `name` when its file has none. */
+const char *ml_book_label(const char *name, const char *path, const char *title, char *out, size_t n);
 
 /* The album `track` - a path relative to the root - is in, or -1. By folder,
  * not by name: two artists can each have a "Greatest Hits", and the folder is

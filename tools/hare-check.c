@@ -867,6 +867,31 @@ int main(void)
 		CHECK(get("/api/update", g_cookie) == 404, "updates still answered once unset");
 	}
 
+	/* A folder is tidied whole or not at all, and never into another order:
+	 * a book past 400 files was renamed in part and played out of order, and
+	 * "D01-22" fell behind "D01 01" once its dots were spaces (TortOS's
+	 * dc105f0) */
+	printf("  Tidy names keeps a book's order:\n");
+	{
+		char dir[300], f[400], *body = malloc(1 << 20);
+		int i;
+
+		snprintf(dir, sizeof dir, "%s/Audiobooks", g_card); mkdir(dir, 0755);
+		snprintf(dir, sizeof dir, "%s/Audiobooks/Long", g_card); mkdir(dir, 0755);
+		for (i = 1; i <= 450; i++) {
+			snprintf(f, sizeof f, "%s/%03d.part_%c.mp3", dir, i, 'a' + i % 26);
+			mkfile(f, "x");
+		}
+		CHECK(body && req("POST", "/api/tidy?p=books/Long", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+		      strstr(body, "\"renamed\":450"), "450 files tidied whole: %.80s", body);
+		snprintf(dir, sizeof dir, "%s/Audiobooks/Odd", g_card); mkdir(dir, 0755);
+		snprintf(f, sizeof f, "%s/D01-22.mp3", dir); mkfile(f, "x");
+		snprintf(f, sizeof f, "%s/D01.01.mp3", dir); mkfile(f, "x");
+		CHECK(body && req("POST", "/api/tidy?p=books/Odd", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+		      strstr(body, "\"renamed\":0"), "names that would change the order are kept: %.80s", body);
+		free(body);
+	}
+
 	printf("  the lockout, which is what makes four digits a lock:\n");
 	{
 		char wrong[5];
