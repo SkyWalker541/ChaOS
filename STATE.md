@@ -816,13 +816,14 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   device before an update, and ended "incompatible", "failed to install", with
   no art. mod_ChaOS.txt now says it from the system itself; check-portenv.
   (In that PortMaster message A is Cancel and B goes on.)
-- **Minecraft Java 1.12.2 shows only the title screen's bottom left 256x256,
-  and its Realms screen all black (the maintainer, a Brick Pro, 2026-12-24):
-  open, cause not proven.** The game has the whole 1024x768, and Crusty's
-  cursor crosses all of it; what the game draws through its own off-screen
-  buffer is lost (gl4es over the PowerVR driver, likeliest). To try: its own
-  fboEnable:false. (It didn't start at all before: log4j 2.8.1 wasn't among
-  the files copied from the PC.)
+- **Minecraft Java 1.12.2 showed only the title screen's bottom left 256x256,
+  other screens black (the maintainer, a Brick Pro, 2026-12-24): worked around
+  on his card, not in ChaOS yet.** `fboEnable:false` in the game's own
+  options.txt gives the whole picture: what it draws through its off-screen
+  buffer is lost (gl4es over the PowerVR driver, likeliest). Anyone else on a
+  Brick would meet it. Proposed: run.sh sets it as that port starts, making
+  the file when there is none and changing that line alone when there is.
+  (Separately, the port needs log4j 2.8.1 among the files copied from a PC.)
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
   Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and
