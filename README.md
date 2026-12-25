@@ -55,7 +55,7 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 - **Names in every language**: Japanese, Chinese, Korean, Ukrainian, Greek, Arabic, Hebrew, Thai and more, on shelves, in Muse and Lore and everywhere else.
 - **Screenshots anywhere**: MENU + X in menus, Muse, Lore and ports too, sorted into folders.
 - **Physical Media** has new cartridges and discs.
-- **Fixed**: coins at different loudness and flattened crescendos on the speaker and headphones; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save.
+- **Fixed**: coins at different loudness and flattened crescendos on the speaker and headphones; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save; a multi-disc game made one game in ROM Management lost its save states (they come back); some Game Boy Advance achievements never came; a save the card refused could replace the good one; audiobooks showed the wrong names for some authors and chapters.
 
 ## New in 2.9.0
 
