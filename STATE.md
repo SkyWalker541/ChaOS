@@ -816,9 +816,13 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   device before an update, and ended "incompatible", "failed to install", with
   no art. mod_ChaOS.txt now says it from the system itself; check-portenv.
   (In that PortMaster message A is Cancel and B goes on.)
-- **Minecraft Java didn't start (the maintainer, 2026-12-24): the files, not
-  ChaOS.** Java and its display started; the game's folder lacks log4j 2.8.1,
-  which Minecraft 1.12.2's start script names.
+- **Minecraft Java's title screen shows only its bottom left 256x256 (the
+  maintainer, a Brick Pro, 2026-12-24): open.** The game has the whole
+  1024x768. Its menu copies a 256x256 square of the screen for its background
+  each frame (glCopyTexSubImage2D, through gl4es), and what it draws after
+  lands only in that square: the PowerVR driver, likeliest, not proven.
+  Whether a world fills the screen isn't known yet. (It didn't start at all
+  before: log4j 2.8.1 wasn't among the files copied from the PC.)
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
   Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and

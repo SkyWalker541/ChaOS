@@ -115,6 +115,7 @@ typedef struct {
 	int nfields;
 	const char *accept;        /* the Accept header; NULL is JSON's */
 	bool no_follow;            /* a redirect is answered, not followed */
+	bool resume;               /* ChaOS: on from what the file has already */
 	/* ChaOS: the reply's headers, written here as well (RomM's Date, for
 	 * the clock check before Save Sync) */
 	const char *headers_to;

@@ -161,12 +161,18 @@ class H(BaseHTTPRequestHandler):
                 cut = state.get('slow_cut', 0) > 0
                 if cut:
                     state['slow_cut'] -= 1
-                self.send_response(200)
-                self.send_header('Content-Length', '2000000')
+                whole = b''.join(bytes([i]) * 100000 for i in range(20))
+                at = self.headers.get('Range') if not state.get('slow_norange') else None
+                at = int(at.split('=')[1].split('-')[0]) if at else 0
+                state.setdefault('slow_from', []).append(at)
+                self.send_response(206 if at else 200)
+                if at:
+                    self.send_header('Content-Range', 'bytes %d-1999999/2000000' % at)
+                self.send_header('Content-Length', str(2000000 - at))
                 self.end_headers()
                 try:
-                    for i in range(6 if cut else 20):
-                        self.wfile.write(bytes([i]) * 100000)
+                    for i in range(at, 600000 if cut else 2000000, 100000):
+                        self.wfile.write(whole[i:min(i + 100000, 600000 if cut else 2000000)])
                         self.wfile.flush()
                         time.sleep(0.1)
                 except OSError:
@@ -283,6 +289,7 @@ class H(BaseHTTPRequestHandler):
             state['ids'], state['noids'], state['asked'], state['asked_rom'] = j.get('ids'), j.get('noids'), [], []
             state['queue'], state['installs_on'], state['installs_old'] = j.get('queue', []), j.get('installs_on'), j.get('installs_old')
             state['slow_asked'], state['slow_cut'], state['slow_name'] = 0, j.get('slow_cut', 0), j.get('slow_name')
+            state['slow_from'], state['slow_norange'] = [], j.get('slow_norange')
             state['reports'], state['caps'], state['claims'] = [], [], 0
             state['rom_fail'], state['noplat'] = j.get('rom_fail'), j.get('noplat')
             state['rom_broken'] = j.get('rom_broken')

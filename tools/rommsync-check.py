@@ -695,24 +695,44 @@ def main():
     out, s = installs(CHAOS_RINST_HOLD='2500')
     ck('romm: held: nothing came, stopped' in out, 'stopped for a game: %r' % re.findall('held: .*', out))
     ck(raw('Slow.gb') == slow and s['reports'] == [['aaaa-77', 'done', None]], 'and it comes whole after it: %r' % s['reports'])
-    # the server hung up while it was stopped, or in the middle twice: again
+    # the server hung up while it was stopped: on from what it has, or, from
+    # one that can't do that, from the start; whole either way
+    inc = lambda: [os.path.join(r, f) for r, _, fs in os.walk(S + '/ud/romm/incoming') for f in fs]
+    for norange in (False, True):
+        os.unlink(roms + '/Game Boy/Slow.gb')
+        post('/__set', {'installs_on': True, 'queue': q(77), 'slow_cut': 1, 'slow_norange': norange})
+        out, s = installs(CHAOS_RINST_HOLD='1500')
+        ck(raw('Slow.gb') == slow and s['reports'] == [['aaaa-77', 'done', None]] and inc() == [], 'hung up on while stopped: %r %r' % (s['reports'], inc()))
+        ck(s['slow_from'][0] == 0 and (s['slow_from'][1:] == [0, 0] if norange else len(s['slow_from']) == 2 and s['slow_from'][1] >= 100000),
+           'goes on from where it was%s: %r' % (' only where it can' if norange else '', s['slow_from']))
+    # nothing of a half of one is among the games, where Syncthing would send
+    # it on; ended with the launcher, it is kept to go on from
     os.unlink(roms + '/Game Boy/Slow.gb')
-    post('/__set', {'installs_on': True, 'queue': q(77), 'slow_cut': 1})
-    out, s = installs(CHAOS_RINST_HOLD='1500')
-    ck(raw('Slow.gb') == slow and s['slow_asked'] == 2 and s['reports'] == [['aaaa-77', 'done', None]], 'hung up on while stopped: begun again: %r %r' % (s.get('slow_asked'), s['reports']))
-    # signed out or turned off in the middle: ended, nothing left behind
-    os.unlink(roms + '/Game Boy/Slow.gb')
-    post('/__set', {'installs_on': True, 'queue': q(77), 'slow_cut': 0})
-    out, s = installs(CHAOS_RINST_DROP='1')
-    ck(raw('Slow.gb') is None and left() == [] and s['reports'] == [], 'ended in the middle: %r %r' % (left(), s['reports']))
-    # an arcade game is a zip itself, not one of ours to unpack: a folder of
-    # the player's beside it, with the name ours would have, stays
-    put(roms + '/Game Boy/Slow.new/mine.txt', 'MINE')
-    post('/__set', {'installs_on': True, 'queue': q(77), 'slow_name': 'Slow.zip'})
-    out, s = installs(CHAOS_RINST_DROP='1')
-    ck(s['slow_asked'] == 1 and raw('Slow.zip') is None and raw('Slow.new/mine.txt') == b'MINE' and left() == [],
-       "ended in the middle of a zip: what is the player's is as it was: %r %r" % (raw('Slow.new/mine.txt'), left()))
-    ck(subprocess.run(['pgrep', '-f', 'romm-install'], capture_output=True).returncode != 0, 'and nothing of it runs on')
+    tmp = lambda: set(n for n in os.listdir('/tmp') if n.startswith('chaos-get-'))
+    had = tmp()
+    post('/__set', {'installs_on': True, 'queue': q(77)})
+    out, s = installs(CHAOS_RINST_DROP='end')
+    ck(raw('Slow.gb') is None and left() == [] and len(inc()) == 1 and s['reports'] == [], 'ended with the launcher: %r %r %r' % (left(), inc(), s['reports']))
+    ck(tmp() == had, "the sign-in isn't left in /tmp: %r" % (tmp() - had))
+    # turned off by its own row, or signed out, in the middle: ended, and the
+    # rest of the queue with it, though the shelf goes on
+    for how in ('off', 'out'):
+        post('/__set', {'installs_on': True, 'queue': q(77, 2), 'slow_from': []})
+        if os.path.exists(roms + '/Game Boy/Tetris.gb'):
+            os.unlink(roms + '/Game Boy/Tetris.gb')
+        out, s = installs(CHAOS_RINST_DROP=how)
+        time.sleep(0.3)
+        ck(raw('Slow.gb') is None and raw('Tetris.gb') is None and s['slow_asked'] == 1 and s['reports'] == [] and inc() == [] and left() == [],
+           '%s in the middle: %r %r %r' % (how, s['slow_asked'], s['reports'], inc()))
+        ck(subprocess.run(['pgrep', '-f', '--', '--romm-install aaaa-77'], capture_output=True).returncode != 0, 'and nothing of it runs on')
+        if how == 'off':
+            subprocess.run(['python3', '-c', "import sqlite3,sys,glob\nfor p in glob.glob(sys.argv[1]+'/ud/**/*.db',recursive=True):\n c=sqlite3.connect(p); "
+                            "c.execute(\"insert or replace into settings values('romm_installs','1')\"); c.commit()", S], check=True)
+            os.unlink(S + '/ud/romm/installs')
+    stage(plan=[])
+    os.unlink(roms + '/Game Boy/Tetris.gb')
+    post('/__set', {'installs_on': True, 'queue': []})
+    installs()                # its settings made
     # turned off on the Brick: RomM told, nothing asked for
     subprocess.run(['python3', '-c', "import sqlite3,sys,glob\nfor p in glob.glob(sys.argv[1]+'/ud/**/*.db',recursive=True):\n c=sqlite3.connect(p); "
                     "c.execute(\"insert or replace into settings values('romm_installs','0')\"); c.commit()", S], check=True)

@@ -293,6 +293,15 @@ static void live(const char *bin)
 			sth_folder_set(2, true);
 			watch(25, "8 GB looked through", &sy, &ch, &f1, &l1, &back);
 			CK(ch > 20 && !sy, "a long look isn't said");
+			/* hundreds of looks while nobody asked (hours in Muse): the
+			 * next long one is said all the same */
+			snprintf(cmd, sizeof cmd, "K=$(cat %s/syncthing/apikey); rm -f %s/Bios/big.bin; for i in $(seq 1 180); do curl -s -H \"Authorization: Bearer $K\" -X POST http://127.0.0.1:%d/rest/db/scan; done; truncate -s 9G %s/Bios/big2.bin;"
+			         "(curl -s -H \"Authorization: Bearer $K\" -X POST 'http://127.0.0.1:%d/rest/db/scan?folder=chaos-bios' >/dev/null 2>&1 &)", ud, card, STH_GUI_PORT, card, STH_GUI_PORT);
+			sh(cmd);
+			watch(30, "9 GB, after 180 scans unheard", &sy, &ch, &f1, &l1, &back);
+			CK(ch > 20, "deaf after many events");
+			snprintf(cmd, sizeof cmd, "rm -f %s/Bios/big2.bin", card);
+			sh(cmd);
 			sth_folder_set(2, false);
 			snprintf(cmd, sizeof cmd, "rm -f %s/Bios/big.bin %s/Saves/n?.srm %s/Saves/in.srm; curl -s -H 'Authorization: Bearer kb' -X PATCH -d '{\"maxRecvKbps\":0,\"maxSendKbps\":0}' http://127.0.0.1:18385/rest/config/options", card, card, card);
 			sh(cmd);

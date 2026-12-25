@@ -53,8 +53,19 @@ printf 'pcm_type.chaostestsink { lib "%s" }\npcm.mixer { type chaostestsink id "
 	"$B/libtestsink.so" "$B/st" > "$B/player.conf"
 printf '#!/bin/sh\nALSA_CONFIG_PATH="%s" exec "%s"\n' "$B/player.conf" "$B/snd32" > "$B/player"
 chmod +x "$B/player"
-# RATE CHANNELS GAP: played, and checked
+# RATE CHANNELS GAP: played, and checked. In real time, so a machine busy
+# with something else for a moment makes it run dry too (GitHub's did, on a
+# commit that changed only notes): three goes, and one has to be right. One
+# that is wrong is wrong every time.
 tone() {
+	for go in 1 2 3; do
+		why=$(tone_once "$@") && return
+		echo "armhf: go $go: $why" >&2
+	done
+	fail "${why#armhf: }"
+}
+tone_once() (
+	fail() { echo "armhf: $*"; exit 1; }
 	rm -f "$B/st/"*
 	out=$(ALSA_CONFIG_PATH="$B/port.conf" CHAOS_SND32_PLAYER="$B/player" ${3:+env GAP=1} timeout 30 "$B/tone" "$1" "$2" 2 2> "$B/tone.err")
 	set -- "$1" "$2" "${3:-0}" $out
@@ -66,7 +77,7 @@ tone() {
 	[ "$5" -ge $((19 + $3 * 2)) ] && [ "$5" -le $((24 + $3 * 5)) ] || fail "sound at $1 Hz: 2 s of it took $5 tenths"
 	[ "$6" = "$3" ] || fail "sound at $1 Hz: ran dry $6 times, not $3"
 	[ "$7" -le 65 ] || fail "sound at $1 Hz: $7 ms late, for a buffer of 60"
-}
+)
 tone 48000 2
 tone 44100 2
 tone 22050 1
@@ -74,9 +85,12 @@ tone 48000 2 1
 # small buffers, written to in pieces that aren't periods: ran dry fifty
 # times in 3 s until the port was told of room as it came (the same review)
 for s in "512 1024 300" "512 1024 100" "1024 2048 700"; do
-	rm -f "$B/st/"*
-	out=$(ALSA_CONFIG_PATH="$B/port.conf" CHAOS_SND32_PLAYER="$B/player" timeout 30 "$B/tone" 48000 2 2 - $s 2> "$B/tone.err")
-	set -- $out
+	for go in 1 2 3; do      # as above
+		rm -f "$B/st/"*
+		out=$(ALSA_CONFIG_PATH="$B/port.conf" CHAOS_SND32_PLAYER="$B/player" timeout 30 "$B/tone" 48000 2 2 - $s 2> "$B/tone.err")
+		set -- $out
+		[ $# = 4 ] && [ "$3" = 0 ] && break
+	done
 	[ $# = 4 ] && [ "$3" = 0 ] || fail "a period, buffer and write of $s: ran dry (frames, tenths, times dry, ms: $out)"
 done
 # and the samples themselves, each in its place and its channel

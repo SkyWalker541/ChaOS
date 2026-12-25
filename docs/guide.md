@@ -163,7 +163,7 @@ than any one console:
 | **Date & Time** (System Settings) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
 | **Show Clock** (System Settings) | `On` or `Off` - the time at the top of every menu |
 | **Show Battery** (System Settings) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
-| **Notifications** (System Settings) | the small messages at the top of the shelf, each `On` or `Off`: **Syncthing Syncing**, **Games from RomM**, **Update Available**, **Update Downloading** and **Favorites**. Off hides the message only: the sync or the download goes on. **B** on the main row hides the one that is up until it is done. If a game from RomM doesn't come, that is always said |
+| **Notifications** (System Settings) | the small messages at the top of the shelf, each `On` or `Off`: **Syncthing Syncing**, **Games from RomM**, **Update Available**, **Update Downloading** and **Favorites**. Off hides the message only: the sync or the download goes on. **B** on the main row hides the one that is up until it is done (not with a card layout that shows consoles and games at once, where **B** is the games' menu). If a game from RomM doesn't come, that is always said |
 | **Battery Warnings** (System Settings > Notifications) | when the low battery dot shows (5% to 30%, 10% to start) and when it starts to blink (Auto, which goes by the battery itself, or a percentage under the first), and whether each shows over your games too. At 2% ChaOS saves your game and turns off, whatever these say |
 | **Update Available Dot** (System Settings > Notifications) | `On` or `Off` - a dot beside **Updates** while a newer ChaOS is waiting |
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
@@ -1001,7 +1001,8 @@ Wi-Fi is on, the Brick looks for one about once a minute (every five minutes
 once nobody has touched it for five), downloads it onto its shelf and tells RomM
 how it went. The download runs beside whatever you are doing, with how far it is
 at the top of the shelf (**B** there hides that, not the download), stops while a
-game or a port plays and goes on after it. Turning Remote Install off ends it.
+game or a port plays and goes on after it. Turning Remote Install off, or
+signing out, ends it.
 
 With saves of a game in more than one of RomM's slots, the newest comes down.
 A save deleted from the card stays deleted: RomM knows it was here, and sends it

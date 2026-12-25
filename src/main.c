@@ -24457,7 +24457,8 @@ static bool romm_own(const char *url)
 }
 
 /* A RomM download with the panel up: pm_fetch's way, with the token */
-static void worker_file(const char *path);
+static bool worker_fetch(const char *what, const char *url, const char *path, long size, char *why, size_t wn);
+static const char *worker_dir(void);
 static bool romm_fetch(app *a, const char *title, const char *what, const char *url,
                        const char *path, long size, char *why, size_t wn)
 {
@@ -24466,10 +24467,8 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 	pid_t pid;
 	int rc;
 
-	/* the worker's under a name of its own: the same game or cover may be
-	 * asked for on RomM's own screen meanwhile */
-	snprintf(part, sizeof part, "%s%s.part", path, g_worker ? ".sent" : "");
-	if (g_worker) worker_file(part);
+	if (g_worker) return worker_fetch(what, url, path, size, why, wn);
+	snprintf(part, sizeof part, "%s.part", path);
 	unlink(part);
 	memset(&r, 0, sizeof r);
 	r.url = url;
@@ -24550,7 +24549,8 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 	} else {
 		char zip[LIB_PATH * 2], to[LIB_PATH * 2], disc[LIB_NAME];
 
-		snprintf(zip, sizeof zip, "%s/.romm-%d.zip", dir, g->id);
+		/* the worker's apart from the shelves (worker_fetch) */
+		snprintf(zip, sizeof zip, "%s/.romm-%d.zip", g_worker ? worker_dir() : dir, g->id);
 		if (!romm_fetch(a, g->name, "Downloading", url, zip, g->size, why, wn)) return false;
 		snprintf(to, sizeof to, "%s/%s", dir, g->fs_name);
 		/* Unpacked beside its place and put there whole: cut short in it, the
@@ -24563,7 +24563,7 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 			const char *argv[] = { pm_unzip_bin(), "-oq", zip, "-d", there ? to : fresh, NULL };
 			int rc;
 
-			snprintf(fresh, sizeof fresh, "%s/.romm-%d.new", dir, g->id);
+			snprintf(fresh, sizeof fresh, "%s/.romm-%d.new", g_worker ? worker_dir() : dir, g->id);
 			if (access(fresh, F_OK) == 0) pm_run(a, g->name, "Unpacking", MENU_ACCENT, rm, NULL);
 			mkdir(there ? to : fresh, 0755);
 			rc = pm_run(a, g->name, "Unpacking", MENU_ACCENT, argv, NULL);
@@ -26113,6 +26113,7 @@ static struct {
 	romm_install q[RINST_MAX];
 	char again[64];              /* one whose download the network broke, */
 	int tries;                   /* and how often */
+	char bad[64];                /* one that can't be done at all, till the next start */
 	int fails;                   /* questions in a row with no good answer */
 } g_rinst;
 
@@ -26242,7 +26243,7 @@ static bool rinst_here(const char *rdir, const romm_rom *g, const char *folder)
  * of its own until 2.9.3-test, which nobody at the Brick had asked for. It
  * has no window, no settings open and a low priority, and the launcher can
  * stop it for a game as it stops Syncthing. What it says, a line each:
- *   F <path>               a file it has begun, unlinked if it is ended
+ *   C <pid>                the curl it has started
  *   N <name>               the game's name
  *   P <done> <total> <what>  how far
  *   D <rom>\t<folder>\t<file>\t<stem>\t<name>   it is on the card
@@ -26264,7 +26265,76 @@ static void worker_line(const char *fmt, ...)
 	if (write(1, b, (size_t)n) != n) { kill(0, SIGKILL); _exit(3); }   /* the launcher has gone: this, and its curl */
 }
 
-static void worker_file(const char *path) { worker_line("F %s", path); }
+/* Where it keeps what isn't whole yet: in RomM's own folder, not among the
+ * games, where Syncthing would have sent every half a download on to the
+ * player's other devices. The same card, so what is whole is only renamed. */
+static int g_worker_rom;
+static void rinst_part_dir(int rom, char *out, size_t n)
+{
+	char d[LIB_PATH];
+
+	romm_dir(d, sizeof d);
+	snprintf(out, n, "%s/incoming/%d", d, rom);
+}
+
+static const char *worker_dir(void)
+{
+	static char d[LIB_PATH + 32];
+
+	rinst_part_dir(g_worker_rom, d, sizeof d);
+	return d;
+}
+
+/* A file of the game's, on from where it was left when it is the game itself
+ * and its size is known: a game played meanwhile, or the Wi-Fi gone, needn't
+ * mean all of it again. Not a zip, which RomM makes as it sends it. */
+static bool worker_fetch(const char *what, const char *url, const char *path, long size, char *why, size_t wn)
+{
+	const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+	char part[LIB_PATH * 2 + 8];
+	bool whole = size > 0 && strncmp(base, ".romm-", 6) != 0, went_on = false;
+	struct stat st;
+	off_t had;
+	int go, rc = 1;
+
+	if (!fits(snprintf(part, sizeof part, "%s/%s.part", worker_dir(), base), sizeof part)) {
+		snprintf(why, wn, "Its name is too long");
+		return false;
+	}
+	for (go = 0; go < 2; go++) {
+		net_req r;
+		pid_t pid;
+
+		memset(&r, 0, sizeof r);
+		r.resume = whole && go == 0 && stat(part, &st) == 0 && st.st_size > 0 && st.st_size < size;
+		if (!r.resume) unlink(part);
+		went_on |= r.resume;
+		had = r.resume ? st.st_size : 0;
+		r.url = url;
+		r.bearer = romm_own(url) ? g_romm.token : NULL;
+		/* the time it is stopped for a game counts too: a day; a server
+		 * that sends nothing is given up on after three minutes */
+		r.timeout_s = 86400;
+		r.stall_s = 180;
+		pid = net_request_spawn(&r, part);
+		if (pid <= 0) { snprintf(why, wn, "Couldn't start the download"); return false; }
+		worker_line("C %d", (int)pid);
+		rc = worker_wait(pid, what, part, size, true);
+		/* a server that can't go on from there (curl has several words for
+		 * it): nothing more came, so from the start, once */
+		if (rc == 0 || !r.resume || (stat(part, &st) == 0 && st.st_size > had)) break;
+		unlink(part);
+	}
+	if (rc != 0) {
+		if (!whole) unlink(part);
+		snprintf(why, wn, "Couldn't download it");
+		return false;
+	}
+	/* pieces of it must make up the whole: checked by its size */
+	if (whole && (stat(part, &st) != 0 || st.st_size != size) && went_on) rc = 1;
+	if (rc != 0 || rename(part, path) != 0) { unlink(part); snprintf(why, wn, "Couldn't save it to the card"); return false; }
+	return true;
+}
 
 static void worker_done(const romm_rom *g, const char *folder, const char *file, const char *stem)
 {
@@ -26295,6 +26365,33 @@ static int worker_wait(pid_t pid, const char *what, const char *file, long total
 	return rc;
 }
 
+/* What other games left there goes; this one's part stays, to go on from */
+static void worker_clear(int keep)
+{
+	char d[LIB_PATH + 16], mine[16];
+	struct dirent *e;
+	DIR *dd;
+
+	romm_dir(d, sizeof d);
+	strncat(d, "/incoming", sizeof d - strlen(d) - 1);
+	mkdir(d, 0755);
+	snprintf(mine, sizeof mine, "%d", keep);
+	if ((dd = opendir(d))) {
+		while ((e = readdir(dd))) {
+			char p[LIB_PATH * 2];
+			const char *rm[] = { "/bin/rm", "-rf", p, NULL };
+			pid_t pid;
+
+			if (e->d_name[0] == '.' || !strcmp(e->d_name, mine)) continue;
+			snprintf(p, sizeof p, "%s/%s", d, e->d_name);
+			if ((pid = fork()) == 0) { execv(rm[0], (char *const *)rm); _exit(127); }
+			if (pid > 0) waitpid(pid, NULL, 0);
+		}
+		closedir(dd);
+	}
+	if (keep >= 0) mkdir(worker_dir(), 0755);
+}
+
 /* argv: --romm-install <queue id> <rom id> <1 on the last try> */
 static int rinst_worker(const char *id, int rom_id, bool last)
 {
@@ -26306,7 +26403,16 @@ static int rinst_worker(const char *id, int rom_id, bool last)
 	int http = 0;
 	char rdir[LIB_PATH];
 
+	/* the launcher's open files are not its own: the screen's and the
+	 * sound's, held by a stopped process while a port wants them, once froze
+	 * a Brick (plat_spawn_detached) */
+	{
+		int fd;
+
+		for (fd = 3; fd < 1024; fd++) close(fd);
+	}
 	g_worker = a.running = true;
+	g_worker_rom = rom_id;
 	paths_init();
 	signal(SIGPIPE, SIG_IGN);
 	if (setpriority(PRIO_PROCESS, 0, 15) != 0) {}
@@ -26316,6 +26422,7 @@ static int rinst_worker(const char *id, int rom_id, bool last)
 	if (!g_romm.token[0]) return 1;
 	memset(&g, 0, sizeof g);
 	romm_dir(rdir, sizeof rdir);
+	worker_clear(rom_id);
 	if (!romm_rom_get(&g_romm, rom_id, &g, slug, sizeof slug, fs, sizeof fs, &http, why, sizeof why)) {
 		if (!http) { worker_line("E net\t\t"); return 0; }   /* no network: another time */
 		again = http != 404;
@@ -26331,6 +26438,7 @@ static int rinst_worker(const char *id, int rom_id, bool last)
 		if (romm_get_game(&a, &g, &g, folder, why, sizeof why)) { status = "done"; why[0] = '\0'; }
 		else again = true;
 	}
+	if (!again || last) worker_clear(-1);
 	/* it may only be the Wi-Fi: twice more, then said */
 	if (again && !last) { worker_line("E again\t%s\t%s", why, g.name); return 0; }
 	if (!romm_install_report(&g_romm, id, status, why)) { worker_line("E %s?\t%s\t%s", status, why, g.name); return 0; }
@@ -26346,7 +26454,8 @@ static struct {
 	int rom;
 	char in[LIB_PATH * 5];       /* what it said, up to a whole line */
 	size_t n;
-	char name[ROMM_STR], what[24], file[LIB_PATH * 2 + 16], end[24], why[160];
+	char name[ROMM_STR], what[24], end[24], why[160];
+	pid_t curl;                  /* the one it runs, for what that leaves in /tmp */
 	long long done, total;
 	int got;                     /* games on the card and not on the shelf yet */
 	char last[ROMM_STR];
@@ -26427,7 +26536,8 @@ static bool rinst_start(const romm_install *q)
 	g_rwork.rom = q->rom_id;
 	g_rwork.n = 0;
 	g_rwork.done = g_rwork.total = 0;
-	g_rwork.name[0] = g_rwork.what[0] = g_rwork.file[0] = g_rwork.end[0] = g_rwork.why[0] = '\0';
+	g_rwork.curl = 0;
+	g_rwork.name[0] = g_rwork.what[0] = g_rwork.end[0] = g_rwork.why[0] = '\0';
 	return true;
 }
 
@@ -26446,10 +26556,7 @@ static void rinst_heard(char *l)
 
 	if (!l[0] || l[1] != ' ') return;
 	switch (l[0]) {
-	case 'F':
-		/* whole or not at all: it is a path to unlink */
-		if (!fits(snprintf(g_rwork.file, sizeof g_rwork.file, "%s", p), sizeof g_rwork.file)) g_rwork.file[0] = '\0';
-		break;
+	case 'C': g_rwork.curl = (pid_t)atoi(p); break;
 	case 'N': snprintf(g_rwork.name, sizeof g_rwork.name, "%.*s", (int)sizeof g_rwork.name - 1, p); break;
 	case 'P': {
 		char what[24] = "";
@@ -26469,7 +26576,6 @@ static void rinst_heard(char *l)
 		if (access(art, R_OK) == 0) art_shrink(art);
 		snprintf(g_rwork.last, sizeof g_rwork.last, "%s", rinst_field(&p));
 		g_rwork.got++;
-		g_rwork.file[0] = '\0';
 		break;
 	}
 	case 'E':
@@ -26517,40 +26623,20 @@ static void rinst_ended(void)
 		if (e[0] || g_rinst.tries < 3) { g_rinst.n = g_rinst.at = 0; return; }
 		snprintf(g_rwork.why, sizeof g_rwork.why, "Couldn't download it");
 	}
+	/* ended without a word three times: RomM can't be told by it, so it is
+	 * left for the next start rather than tried again every minute */
+	if (!e[0] && g_rinst.at < g_rinst.n) snprintf(g_rinst.bad, sizeof g_rinst.bad, "%s", g_rinst.q[g_rinst.at].id);
 	if (!strcmp(e, "net")) { g_rinst.n = g_rinst.at = 0; return; }
 	if (!strncmp(e, "failed", 6) || !e[0]) {
 		char m[400], it[ROMM_STR + 8];
 
-		rinst_name(name, 36, it, sizeof it);
-		snprintf(m, sizeof m, "Didn't come: %.110s\n%.90s", it, g_rwork.why);
+		rinst_name(name, 28, it, sizeof it);   /* 28 of any letters are 115 bytes at most */
+		snprintf(m, sizeof m, "Didn't come: %.116s\n%.90s", it, g_rwork.why);
 		shelf_say(NT_FAILED, m, 10000);
 	}
 	g_rinst.at++;
 	/* RomM wasn't told: the rest with the next question */
 	if (e[0] && e[strlen(e) - 1] == '?') g_rinst.n = g_rinst.at = 0;
-}
-
-/* What it left half done: the file it was fetching, and an unpacking */
-static void rinst_sweep(void)
-{
-	char *z, *base = strrchr(g_rwork.file, '/');
-
-	if (!g_rwork.file[0]) return;
-	unlink(g_rwork.file);
-	/* only the worker's own zip, .romm-<n>.zip: an arcade game is a zip too,
-	 * and one of the player's by that name is not ours to remove */
-	z = strstr(g_rwork.file, ".zip.sent.part");
-	if (z && base && !strncmp(base, "/.romm-", 7) && !strcmp(z, ".zip.sent.part")) {
-		char dir[sizeof g_rwork.file + 8];
-		char *argv[] = { (char *)"/bin/rm", (char *)"-rf", dir, NULL };
-
-		strcpy(z, ".zip");
-		unlink(g_rwork.file);
-		*z = '\0';
-		snprintf(dir, sizeof dir, "%s.new", g_rwork.file);
-		if (access(dir, F_OK) == 0) plat_spawn_detached(argv, NULL, "/");
-	}
-	g_rwork.file[0] = '\0';
 }
 
 static void rinst_kill(void)
@@ -26563,7 +26649,8 @@ static void rinst_kill(void)
 	close(g_rwork.fd);
 	g_rwork.fd = -1;
 	g_rwork.pid = 0;
-	rinst_sweep();
+	if (g_rwork.curl > 0) net_spawn_done(g_rwork.curl);   /* its config holds the token */
+	g_rwork.curl = 0;
 }
 
 /* A pass over the one being fetched; true while there is one */
@@ -26579,17 +26666,34 @@ static bool rinst_work(void)
 	g_rwork.fd = -1;
 	g_rwork.pid = 0;
 	rinst_ended();
-	if (!g_rwork.end[0]) rinst_sweep();
+	if (!g_rwork.end[0] && g_rwork.curl > 0) net_spawn_done(g_rwork.curl);
 	return false;
 }
 
 /* What came goes onto the shelves once nobody is in the middle of a move */
 static void rinst_shelve(app *a)
 {
-	char m[160], name[ROMM_STR + 8];
+	char m[160], name[ROMM_STR + 8], on[LIB_PATH * 2] = "", tag[CFG_STR] = "";
+	int s = a->sys_cursor, i;
 
+	/* where the player was is where they stay: a scan begins every list
+	 * again, and the next A was for another game (the separate review) */
+	if (a->sys.count > 0) {
+		const sysview *v = &a->view[s];
+
+		snprintf(tag, sizeof tag, "%s", a->sys.systems[s].tag);
+		if (v->cursor >= 0 && v->cursor < v->list.count) snprintf(on, sizeof on, "%s", v->list.items[v->cursor].file);
+	}
 	rescan_all(a);
-	rinst_name(g_rwork.last, 36, name, sizeof name);
+	s = a->sys_cursor;
+	if (on[0] && a->sys.count > 0 && !strcmp(a->sys.systems[s].tag, tag))
+		for (i = 0; i < a->view[s].list.count; i++)
+			if (!strcmp(a->view[s].list.items[i].file, on)) {
+				a->view[s].cursor = i;
+				cf_reset(&a->view[s].cf, i);
+				break;
+			}
+	rinst_name(g_rwork.last, 28, name, sizeof name);
 	if (g_rwork.got == 1) snprintf(m, sizeof m, "From RomM: %.130s", name);
 	else snprintf(m, sizeof m, "%d games from RomM are on the shelves", g_rwork.got);
 	g_rwork.got = 0;
@@ -26620,17 +26724,22 @@ static void rinst_poll(app *a, bool touched)
 		return;
 	}
 	if (rinst_work()) return;
+	/* each as it comes, not after a whole queue of them; not in the middle
+	 * of a player's own move, and a little later still among the games */
+	if (g_rwork.got && now - g_rinst.touched >= (a->screen == SCREEN_SYSTEMS ? 2000u : 5000u)) rinst_shelve(a);
+	/* turned off or signed out meanwhile: none of them */
+	if (!rinst_on() || !g_romm.token[0]) rinst_forget();
+	while (g_rinst.at < g_rinst.n && !strcmp(g_rinst.q[g_rinst.at].id, g_rinst.bad)) g_rinst.at++;
 	if (g_rinst.n > 0) {
-		if (g_rinst.at < g_rinst.n && romm_online() && rinst_start(&g_rinst.q[g_rinst.at])) return;
+		if (g_rinst.at < g_rinst.n && romm_online()) {
+			if (rinst_start(&g_rinst.q[g_rinst.at])) return;
+			fprintf(stderr, "romm: couldn't start fetching a game: %s\n", strerror(errno));
+		}
 		if (g_rinst.at < g_rinst.n || g_rinst.n < RINST_MAX) g_rinst.next = now + RINST_EACH_MS;
 		else g_rinst.next = 0;                 /* there may be more of them */
 		g_rinst.n = g_rinst.at = 0;
 	}
-	if (g_rwork.got) {
-		/* not in the middle of a player's own move */
-		if (now - g_rinst.touched >= 2000) rinst_shelve(a);
-		return;
-	}
+	if (g_rwork.got) return;
 	if (g_rinst.said_no || (g_rinst.next && (int)(now - g_rinst.next) < 0)) return;
 	g_rinst.next = now + RINST_EACH_MS;
 	romm_get();
@@ -26651,7 +26760,32 @@ static void rinst_hold(bool hold)
 	fprintf(stderr, "romm: a game on its way %s\n", hold ? "stopped for this one" : "goes on");
 }
 
-/* Signed out, turned off, or it all ends: nothing of it is left running */
+/* It all ends: nothing of it is left running. Signed out, turned off or
+ * another server: rinst_none, for the rest of the queue as well. Dropped
+ * alone, the shelf began the same game again (the separate review) */
+static void rinst_none(void)
+{
+	char d[LIB_PATH + 16];
+	char *argv[] = { (char *)"/bin/rm", (char *)"-rf", d, NULL };
+
+	rinst_drop();
+	rinst_forget();
+	/* and what came of one, which nothing would go on from */
+	romm_dir(d, sizeof d - 16);
+	strncat(d, "/incoming", sizeof d - strlen(d) - 1);
+	if (access(d, F_OK) == 0) plat_spawn_detached(argv, NULL, "/");
+}
+
+/* Signed out: the row's, once confirmed */
+static void romm_sign_out(void)
+{
+	char d[LIB_PATH];
+
+	romm_dir(d, sizeof d);
+	romm_forget(&g_romm, d);
+	rinst_none();
+}
+
 static void rinst_drop(void)
 {
 	rinst_ask_drop();
@@ -26841,7 +26975,7 @@ static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 	case RM_BIOS:  romm_bios_screen(a); break;
 	case RM_INSTALLS:
 		db_set_int(db_dev(), "romm_installs", !rinst_on());
-		rinst_drop();
+		rinst_none();
 		rinst_soon();          /* RomM told so back on the shelves */
 		break;
 	case RM_SERVER: {
@@ -26856,17 +26990,18 @@ static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 		kr = kb_prompt(a->r, &a->in, "RomM Server", typed, (int)sizeof typed, MENU_ACCENT,
 		               wifi_backdrop, idle_due_ctx, a);
 		if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
-		if (kr == KB_ACCEPT) romm_server_typed(a, typed);
+		if (kr == KB_ACCEPT) {
+			romm_conn was = g_romm;
+
+			romm_server_typed(a, typed);
+			if (strcmp(was.url, g_romm.url) || strcmp(was.token, g_romm.token)) rinst_none();
+		}
 		break;
 	}
 	case RM_SIGNOUT:
 		if (in) {
-			if (confirm_panel(a, "Sign Out", "Forget this sign-in?\nYour games and saves stay.", "Sign Out")) {
-				char d[LIB_PATH];
-
-				romm_dir(d, sizeof d);
-				romm_forget(&g_romm, d);
-			}
+			if (confirm_panel(a, "Sign Out", "Forget this sign-in?\nYour games and saves stay.", "Sign Out"))
+				romm_sign_out();
 		} else if (g_romm.url[0]) {
 			romm_pair_screen(a);
 		}
@@ -32228,7 +32363,25 @@ static void romm_shot(app *a)
 				rinst_hold(false);
 				hold = NULL;
 			}
-			if (drop && g_rwork.pid > 0 && g_rwork.done > 0) { rinst_drop(); rinst_forget(); drop = NULL; break; }
+			/* $CHAOS_RINST_DROP: Remote Install's own row pressed ("off"),
+			 * the shelf's loop going on; "out", signed out as its row does
+			 * once confirmed */
+			if (drop && g_rwork.pid > 0 && g_rwork.done > 0) {
+				if (!strcmp(drop, "off")) {
+					romm_home_ctx c;
+
+					memset(&c, 0, sizeof c);
+					g_menu_id = RM_INSTALLS;
+					romm_home_key(a, &c, IN_ACCEPT, 0);
+					g_menu_id = -1;
+				} else if (!strcmp(drop, "out")) {
+					romm_sign_out();
+				} else {
+					rinst_drop();          /* the launcher ending */
+					break;
+				}
+				drop = NULL;
+			}
 			{
 				char w[160];
 				static char last[160];

@@ -1138,7 +1138,10 @@ bool sth_watch(sth_doing *out)
 
 		if (now < g_w.next) return false;
 		g_w.next = now + 5000;
-		snprintf(p, sizeof p, "/rest/events?events=StateChanged&since=%ld&timeout=0", g_w.since);
+		/* the newest hundred: after hours in Muse with nobody asking there
+		 * were more than the answer has room for, and every round after it
+		 * failed the same way (the separate review) */
+		snprintf(p, sizeof p, "/rest/events?events=StateChanged&since=%ld&timeout=0&limit=100", g_w.since);
 		if (!w_ask(W_EVENTS, p)) { w_close(); g_w.st = W_IDLE; }
 		return false;
 	}
