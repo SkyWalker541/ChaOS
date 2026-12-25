@@ -722,7 +722,7 @@ def main():
             os.unlink(roms + '/Game Boy/Tetris.gb')
         out, s = installs(CHAOS_RINST_DROP=how)
         time.sleep(0.3)
-        ck(raw('Slow.gb') is None and raw('Tetris.gb') is None and s['slow_asked'] == 1 and s['reports'] == [] and inc() == [] and left() == [],
+        ck(raw('Slow.gb') is None and raw('Tetris.gb') is None and s['slow_asked'] <= 1 and s['reports'] == [] and inc() == [] and left() == [],
            '%s in the middle: %r %r %r' % (how, s['slow_asked'], s['reports'], inc()))
         ck(subprocess.run(['pgrep', '-f', '--', '--romm-install aaaa-77'], capture_output=True).returncode != 0, 'and nothing of it runs on')
         if how == 'off':

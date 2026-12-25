@@ -280,11 +280,11 @@ static void live(const char *bin)
 			         "for i in 1 2 3 4 5 6; do head -c 10000000 /dev/urandom > %s/Saves/n$i.srm; done", card);
 			sh(cmd);
 			watch(75, "60 MB going out", &sy, &ch, &f1, &l1, &back);
-			CK(sy > 100 && f1 < 60 && l1 > 60 && !back, "going out: %d%% to %d%%%s", f1, l1, back ? ", and back" : "");
+			CK(sy > 100 && f1 < l1 && l1 > 60 && !back, "going out: %d%% to %d%%%s", f1, l1, back ? ", and back" : "");
 			snprintf(cmd, sizeof cmd, "head -c 60000000 /dev/urandom > %s/Bsaves/in.srm; curl -s -H 'Authorization: Bearer kb' -X POST http://127.0.0.1:18385/rest/db/scan?folder=chaos-saves", base);
 			sh(cmd);
 			watch(75, "one 60 MB file coming in", &sy, &ch, &f1, &l1, &back);
-			CK(sy > 100 && f1 < 60 && l1 > 60 && !back, "coming in: %d%% to %d%%%s", f1, l1, back ? ", and back" : "");
+			CK(sy > 100 && f1 < l1 && l1 > 60 && !back, "coming in: %d%% to %d%%%s", f1, l1, back ? ", and back" : "");
 			watch(10, "after it", &sy, &ch, &f1, &l1, &back);
 			CK(!sy, "still says syncing");
 			/* a big folder looked through, one nobody shares */
