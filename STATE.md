@@ -34,8 +34,16 @@ his Brick Pro, and no player's report on either release yet. In this order:
      fixed in it: Crop Overscan changed over three seconds into a game left the
      picture stretched until the game ended. Known, as before: a SNES game that
      turns on 239 lines is drawn in 224's shape, at Aspect too.
-  4. **Control Center on the slider** (Proposed, first, with all he decided):
-     looks to choose from before any code; and the Brick Pro's switch tried.
+  4. **Control Center on the slider: his look is chosen (2026-12-25, 15:46):
+     Drawer**, the half-screen one of three (Tiles, List, Drawer): the cover
+     and the transport, two upright bars (brightness, volume), the clock and
+     battery, and one row of eleven round buttons, the chosen one's name and
+     state under it. Not built. He has run ChaOS Slider Test
+     (tools/slidertest, a port) on his Brick Pro; its log wasn't read yet (his
+     computer couldn't be reached): `.userdata/brick/ports/last.log`.
+  **1 to 3 are separately reviewed** (two faults, both fixed with checks, the
+  fixes not reviewed again; none in the launcher) and in **test image 1 of
+  2.9.6-test**. Then 4 is built.
 
 **Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;
@@ -973,8 +981,8 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 - **A wired USB-C headset's microphone is heard in its own earphones** (a
   player, 2026-12-25): Apple's USB-C EarPods, and 3.5 mm ones through Apple's
-  adapter. **FIXED on `wip/next-2.9.6` (2026-12-25), not on a Brick; to be
-  separately reviewed.** `usbrole` itself turned it on: the kernel names the
+  adapter. **FIXED on `wip/next-2.9.6` (2026-12-25), separately reviewed, not
+  on a Brick.** `usbrole` itself turned it on: the kernel names the
   microphone's monitor "Headset", as it does the music, so it was turned up to
   full with it. ChaOS now ships its own build (tools/usbrole,
   dist/brick/usbrole), which tells them apart by the headset's wiring. Seen

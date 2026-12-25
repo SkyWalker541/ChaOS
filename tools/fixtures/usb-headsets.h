@@ -3,7 +3,8 @@
  * controls as players have reported Apple's (05ac:110b): "Headset Playback
  * Volume" twice, a mono one of the microphone's first, then the music's. */
 #define DEV(uac) 18,1, 0,2, uac?0xef:0,uac?2:0,uac?1:0, 64, 0x09,0x12, 1,0, 0,1, 0,0,0, 1
-#define CFG(len) 9,2, (len)&255,(len)>>8, 1,1,0,0x80,50
+#define CFG(len) CFGN(len, 1)
+#define CFGN(len, num) 9,2, (len)&255,(len)>>8, 1,num,0,0x80,50
 #define AC1 9,4, 0,0,0, 1,1,0, 0
 #define HDR(total) 9,0x24,1, 0,1, (total)&255,(total)>>8, 1, 1
 /* the music's own interface: off, and 48 kHz stereo into terminal 1 */
@@ -41,3 +42,16 @@ static const unsigned char mic[] = { DEV(0), CFG(9+9+9+UNITS(U_MIC)+61), AC1, HD
 /* a line in played through: not a microphone, as before */
 #define U_LINE IT(1,1,1,2), IT(2,3,6,2), FU_ST(4,2), FU_ST(5,1), MIX(6,4,5), OT(7,1,3,6)
 static const unsigned char line_in[] = { DEV(0), CFG(9+9+9+UNITS(U_LINE)+61), AC1, HDR(9+UNITS(U_LINE)), U_LINE, AS };
+
+/* Two configurations, the second in use: unit 5 is the microphone's in the
+ * first and the music's in the second */
+#define U_MIC5 IT(1,1,1,2), IT(2,2,4,1), FU_MONO(5,2), MIX(6,5,1), OT(7,2,4,6)
+static const unsigned char two_configs[] = { DEV(0),
+	CFGN(9+9+9+UNITS(U_MIC5)+61, 1), AC1, HDR(9+UNITS(U_MIC5)), U_MIC5, AS,
+	CFGN(9+9+9+UNITS(U_DAC)+61, 2), AC1, HDR(9+UNITS(U_DAC)), U_DAC, AS };
+
+/* Two audio control interfaces in one: the first's 5 is a microphone's, the
+ * second's the music's */
+static const unsigned char two_controls[] = { DEV(0),
+	CFG(9+2*(9+9)+UNITS(U_MIC5)+UNITS(U_DAC)+61), AC1, HDR(9+UNITS(U_MIC5)), U_MIC5,
+	9,4, 2,0,0, 1,1,0, 0, HDR(9+UNITS(U_DAC)), U_DAC, AS };

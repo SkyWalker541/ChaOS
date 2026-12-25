@@ -229,21 +229,22 @@ static size_t read_all(const char *path, char *out, size_t n)
  * second at the very most, and only for a USB card. */
 static char mixer_text[32768];
 static unsigned char descriptors[16384];
-static size_t descriptors_n;
 static struct mon_units units;
 
 static int card_units(int card)
 {
 	static const struct timespec nap = { 0, 10 * 1000000L };
-	char path[64];
+	char path[80], config[8];
 	size_t n;
 
 	snprintf(path, sizeof path, "/sys/class/sound/card%d/device/../descriptors", card);
 	n = read_all(path, (char *)descriptors, sizeof descriptors);
 	if (!n)
 		return -1;
-	descriptors_n = n;
-	mon_units_read(&units, descriptors, n);
+	snprintf(path, sizeof path, "/sys/class/sound/card%d/device/../bConfigurationValue", card);
+	if (read_line(path, config, sizeof config) < 0)
+		return -1;
+	mon_units_read(&units, descriptors, n, atoi(config));
 	snprintf(path, sizeof path, "/proc/asound/card%d/usbmixer", card);
 	for (int i = 0; i < 50; i++) {
 		n = read_all(path, mixer_text, sizeof mixer_text - 1);
@@ -264,13 +265,12 @@ static void dac_full(int card)
 	struct snd_ctl_elem_id ids[64];
 	struct snd_ctl_elem_list list = { .space = 64, .pids = ids };
 	char path[32];
-	int fd, known, uac2, set = 0, quiet = 0;
+	int fd, known, set = 0, quiet = 0;
 
 	snprintf(path, sizeof path, "/dev/snd/controlC%d", card);
 	if ((fd = open(path, O_RDWR | O_CLOEXEC)) < 0)
 		return;
 	known = card_units(card) == 0;
-	uac2 = known && mon_is_uac2(descriptors, descriptors_n);
 	if (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &list) < 0)
 		list.used = 0;
 	for (unsigned int i = 0; i < list.used; i++) {
@@ -284,7 +284,7 @@ static void dac_full(int card)
 		if (!volume && !on)
 			continue;
 		unit = known ? mon_unit_of(mixer_text, name, ids[i].index) : -1;
-		monitor = unit >= 0 && mon_only_monitor(&units, unit, uac2);
+		monitor = unit >= 0 && mon_only_monitor(&units, unit);
 		/* One only its name calls a microphone's is left alone, as before:
 		 * a name can be the maker's own words ("Micro DAC") */
 		if (!monitor && (strstr(name, "Mic") || strstr(name, "Sidetone") ||

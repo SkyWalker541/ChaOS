@@ -25,6 +25,7 @@ struct device {
 	const char *what;
 	const unsigned char *desc;
 	size_t desc_n;
+	int config;    /* the configuration in use */
 	int late;      /* how many looks before /proc has the card, -1 for never */
 	struct ctl ctl[8];
 	long want[8];
@@ -33,7 +34,7 @@ struct device {
 static struct device *dev;
 static int looks, naps;
 static char klog[256];
-enum { FD_CTL = 1000, FD_DESC, FD_MIXER, FD_KMSG };
+enum { FD_CTL = 1000, FD_CONFIG, FD_DESC, FD_MIXER, FD_KMSG };
 static size_t desc_at, mixer_at;
 static char mixer[4096];
 
@@ -46,6 +47,7 @@ static int fake_open(const char *path, int flags, ...)
 		desc_at = 0;
 		return FD_DESC;
 	}
+	if (!strcmp(path, "/sys/class/sound/card1/device/../bConfigurationValue")) return FD_CONFIG;
 	if (!strcmp(path, "/proc/asound/card1/usbmixer") && dev->late >= 0 && looks++ >= dev->late) {
 		size_t n = (size_t)snprintf(mixer, sizeof mixer, "USB Mixer: usb_id=0x12090001, ctrlif=0, ctlerr=0\nCard: a card\n");
 
@@ -71,6 +73,7 @@ static ssize_t give(const void *from, size_t n, size_t *at, void *to, size_t roo
 
 static ssize_t fake_read(int fd, void *to, size_t n)
 {
+	if (fd == FD_CONFIG) return snprintf(to, n, "%d\n", dev->config);
 	if (fd == FD_DESC) return give(dev->desc, dev->desc_n, &desc_at, to, n);
 	if (fd == FD_MIXER) return give(mixer, strlen(mixer), &mixer_at, to, n);
 	return -1;
@@ -149,20 +152,26 @@ static int fake_ioctl(int fd, unsigned long what, void *arg)
 	{ "Headset Capture Volume", 0, 1, 8, 1, { 7, 7 } } }
 
 static struct device devices[] = {
-	{ "EarPods: the microphone off, the music full, recording left alone", earpods, sizeof earpods, 0,
+	{ "EarPods: the microphone off, the music full, recording left alone", earpods, sizeof earpods, 1, 0,
 	  EAR, { 0, 0, 38, 1, 7 } },
-	{ "EarPods, their files in /proc late", earpods, sizeof earpods, 7, EAR, { 0, 0, 38, 1, 7 } },
-	{ "EarPods that say nothing of themselves: by name, as before", earpods, sizeof earpods, -1,
+	{ "EarPods, their files in /proc late", earpods, sizeof earpods, 1, 7, EAR, { 0, 0, 38, 1, 7 } },
+	{ "EarPods that say nothing of themselves: by name, as before", earpods, sizeof earpods, 1, -1,
 	  EAR, { 38, 1, 38, 1, 7 } },
-	{ "a DAC with two volumes of one name: both full", dac, sizeof dac, 0,
+	{ "a DAC with two volumes of one name: both full", dac, sizeof dac, 1, 0,
 	  { VOL("PCM", 0, 2, 5), VOL("PCM", 1, 1, 5), SW("PCM", 0, 5) }, { 38, 38, 1 } },
-	{ "a headset whose microphone is called one", mic, sizeof mic, 0,
+	{ "a headset whose microphone is called one", mic, sizeof mic, 1, 0,
 	  { VOL("Mic", 0, 1, 4), SW("Mic", 0, 4), VOL("Headphone", 0, 2, 5), SW("Headphone", 0, 5) }, { 0, 0, 38, 1 } },
-	{ "a line in, played through: as before", line_in, sizeof line_in, 0,
+	{ "a line in, played through: as before", line_in, sizeof line_in, 1, 0,
 	  { VOL("Line", 0, 2, 4), SW("Line", 0, 4), VOL("PCM", 0, 2, 5), SW("PCM", 0, 5) }, { 38, 1, 38, 1 } },
-	{ "a DAC whose maker's name has Mic in it: left alone, as before", dac, sizeof dac, 0,
+	{ "a DAC whose maker's name has Mic in it: left alone, as before", dac, sizeof dac, 1, 0,
 	  { VOL("Micro DAC", 0, 2, 5) }, { 7 } },
-	{ "no USB card: no wait", NULL, 0, -1, { VOL("Master", 0, 2, 0) }, { 38 } },
+	{ "two configurations, the second in use: its own units, all music", two_configs, sizeof two_configs, 2, 0,
+	  { VOL("PCM", 0, 2, 5), VOL("PCM", 1, 1, 5), SW("PCM", 0, 5) }, { 38, 38, 1 } },
+	{ "the same with the first in use: its microphone's is off", two_configs, sizeof two_configs, 1, 0,
+	  { VOL("Headset", 0, 1, 5), SW("Headset", 0, 5) }, { 0, 0 } },
+	{ "two audio controls with one number for two units: never silenced", two_controls, sizeof two_controls, 1, 0,
+	  { VOL("PCM", 0, 2, 5), SW("PCM", 0, 5) }, { 38, 1 } },
+	{ "no USB card: no wait", NULL, 0, 1, -1, { VOL("Master", 0, 2, 0) }, { 38 } },
 };
 
 int main(void)
@@ -192,9 +201,8 @@ int main(void)
 			memcpy(d, earpods, cut);
 			if (cut) d[cut * 7 % cut ? cut * 7 % cut : cut / 2] = (unsigned char)wrong;
 			if (cut > 40) d[27 + (size_t)wrong % (cut - 27)] = (unsigned char)(cut + (size_t)wrong);
-			mon_units_read(&u, d, cut);
-			for (int id = 0; id < 256; id++) mon_only_monitor(&u, id, wrong & 1);
-			mon_is_uac2(d, cut);
+			mon_units_read(&u, d, cut, 1);
+			for (int id = 0; id < 256; id++) mon_only_monitor(&u, id);
 			free(d);
 		}
 	if (bad) return 1;

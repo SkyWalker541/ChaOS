@@ -27,35 +27,45 @@
 #define MON_OTHER   4   /* fed by a line in and the like: left as it was */
 #define MON_UNKNOWN 8   /* something here isn't understood */
 
-/* The audio control interface's units, by id, in the configuration's
- * descriptors as sysfs gives them (the device's first, then the rest) */
+/* The audio control interface's units, by id, in one configuration's
+ * descriptors */
 struct mon_units {
 	const unsigned char *unit[256];
+	int uac2;                               /* USB Audio 2.0 */
+	int mixed;                              /* not to be relied on, below */
 };
 
-static void mon_units_read(struct mon_units *u, const unsigned char *d, size_t n)
+/* `d` is the device's descriptors as sysfs gives them: the device's own, then
+ * every configuration's, one after another. `config` is the one in use
+ * (bConfigurationValue), whose units alone the kernel has controls for. A
+ * unit's id is its own only within one audio control interface: a
+ * configuration with two of them, or an id used twice, can't be told apart
+ * from the kernel's list, and is `mixed` (the separate review, 2026-12-25:
+ * the music's unit was read as the other's microphone and silenced). */
+static void mon_units_read(struct mon_units *u, const unsigned char *d, size_t n, int config)
 {
-	int control = 0;   /* inside an audio control interface */
+	int control = 0, ours = 0, controls = 0;
 
 	memset(u, 0, sizeof *u);
 	for (size_t at = 0; at + 2 <= n && d[at] >= 2 && at + d[at] <= n; at += d[at]) {
 		const unsigned char *p = d + at;
 
-		if (p[1] == 0x04 && p[0] >= 9)          /* an interface */
+		if (p[1] == 0x02 && p[0] >= 9) {        /* a configuration */
+			ours = p[5] == config;
+			control = 0;
+		} else if (!ours) {
+			continue;
+		} else if (p[1] == 0x04 && p[0] >= 9) { /* an interface */
 			control = p[5] == 1 && p[6] == 1;
-		else if (p[1] == 0x24 && control && p[0] >= 5 && p[2] >= 0x02 &&
-		         !u->unit[p[3]])                /* one of its units */
-			u->unit[p[3]] = p;
+			if (control && p[3] == 0) {
+				if (++controls > 1) u->mixed = 1;
+				u->uac2 = p[7] == 0x20;
+			}
+		} else if (p[1] == 0x24 && control && p[0] >= 5 && p[2] >= 0x02) {
+			if (u->unit[p[3]]) u->mixed = 1;
+			u->unit[p[3]] = p;              /* one of its units */
+		}
 	}
-}
-
-/* USB Audio 2.0, by its control interface's protocol */
-static int mon_is_uac2(const unsigned char *d, size_t n)
-{
-	for (size_t at = 0; at + 2 <= n && d[at] >= 2 && at + d[at] <= n; at += d[at])
-		if (d[at + 1] == 0x04 && d[at] >= 9 && d[at + 5] == 1 && d[at + 6] == 1)
-			return d[at + 7] == 0x20;
-	return 0;
 }
 
 /* What feeds a unit, all the way up: MON_ bits. `uac2` for USB Audio 2.0,
@@ -96,11 +106,11 @@ static int mon_feeds(const struct mon_units *u, int id, int uac2, unsigned char 
 }
 
 /* A microphone's alone: nothing from the bus, nothing not understood */
-static int mon_only_monitor(const struct mon_units *u, int id, int uac2)
+static int mon_only_monitor(const struct mon_units *u, int id)
 {
 	unsigned char seen[256] = { 0 };
 
-	return mon_feeds(u, id, uac2, seen) == MON_MIC;
+	return !u->mixed && mon_feeds(u, id, u->uac2, seen) == MON_MIC;
 }
 
 /* The unit of a control, by its name and number, in the text of usbmixer:
