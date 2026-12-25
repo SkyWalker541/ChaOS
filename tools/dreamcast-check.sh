@@ -24,7 +24,7 @@ S
 printf '#!/bin/sh\n' > "$D/bin/sleep"
 chmod +x "$D/bin/"*
 gpu() { T=$D PATH="$D/bin:$PATH" CHAOS_GPU_NEW=$D/new CHAOS_GPU_OLD=$D/old CHAOS_GPU_FW=$D/fw CHAOS_GPU_MODS=$D/modules \
-	CHAOS_GPU_DRI=$D/dri CHAOS_GPU_MARK=$D/mark sh "$ROOT/res/deadcast/gpu.sh" "$1" > "$D/said" 2>&1; }
+	CHAOS_GPU_DRI=$D/dri CHAOS_GPU_MARK=$D/mark CHAOS_GPU_PROC=$D/proc sh "$ROOT/res/deadcast/gpu.sh" "$1" > "$D/said" 2>&1; }
 boot() { rm -f "$D"/busy-* "$D"/no-* "$D"/mark* "$D/did"; printf 'pvrsrvkm 1 0\ndc_sunxi 1 0\n' > "$D/modules"; : > "$D/fw"; : > "$D/dri/renderD128"; }
 did() { [ -e "$D/did" ] && tr '\n' ';' < "$D/did"; }
 fw() { tr -d '\0' < "$D/fw"; }
@@ -49,6 +49,19 @@ ck "$(did | grep -c 'out pvrsrvkm;in old/pvrsrvkm.ko fw=;in old/dc_sunxi.ko')" 1
 boot; gpu new; : > "$D/busy-pvrsrvkm"; gpu old; ck "$?" 1 "one that won't come out again: said, for a restart"
 ck "$([ -e "$D/mark" ] && echo there)" there "and the mark stays, for the next launcher"
 rm "$D/busy-pvrsrvkm"; gpu old; ck "$?" 0 "which puts it right"
+
+# a launcher that died with a game running: the game still has the GPU open,
+# and the driver couldn't be changed back until it was ended (the review,
+# 2026-12-24)
+boot; gpu new; /bin/sleep 60 & P=$!
+mkdir -p "$D/proc/$P/fd" "$D/proc/1/fd"; ln -s /dev/dri/renderD128 "$D/proc/$P/fd/5"; ln -s /dev/null "$D/proc/1/fd/0"
+( while kill -0 $P 2>/dev/null; do /bin/sleep 0.05; done; rm -rf "$D/proc/$P" ) &
+printf '#!/bin/sh\nexec /bin/sleep 0.05\n' > "$D/bin/sleep"
+gpu recover; ck "$?" 0 "after a launcher that died, the system's driver comes back"
+kill -0 $P 2>/dev/null; ck "$?" 1 "whatever still had the GPU open ended first"
+ck "$(did | grep -c 'in old/dc_sunxi.ko fw=;')$(ls "$D"/mark* 2>/dev/null)" 1 "and nothing left to put right"
+printf '#!/bin/sh\n' > "$D/bin/sleep"
+boot; gpu recover; ck "$? $(did)" "0 " "nothing to recover: nothing touched"
 
 boot; rm "$D/new/libvulkan.so.1"; gpu new; ck "$? $(did)" "1 " "files missing: nothing touched"
 
@@ -81,6 +94,12 @@ ck "$(said disc)" "$C/Roms/Dreamcast/Shenmue/Shenmue (Disc 1).gdi" "a playlist s
 ck "$(val rend.ShowFPS)|$(val Dreamcast.VMUPath)" "yes|$C/Saves/Dreamcast" "the player's settings are kept, and the saves' place"
 ck "$(grep -c '^Dreamcast.VMUPath' "$CFG") $(grep -c '^\[' "$CFG")" "1 $(grep -c '^\[' "$ROOT/res/deadcast/emu.cfg")" "said once, and no section lost"
 rm "$C/Roms/Dreamcast/Shenmue/Shenmue (Disc 1).gdi"; run "$C/Roms/Dreamcast/Shenmue/Shenmue.m3u"; ck "$?" 3 "a playlist whose disc is gone ends at once"
+
+# the Brick's sed is BusyBox's, which reads no \x: a playlist with a byte order
+# mark straight before #EXTM3U started nothing there, and passed here
+grep -v '^#' "$ROOT/res/deadcast/run.sh" "$ROOT/res/deadcast/gpu.sh" | grep -q '\\x'; ck "$?" 1 "no \\x in what the Brick runs"
+printf '\357\273\277#EXTM3U\nRez.chd\n' > "$C/Roms/Dreamcast/Rez.m3u"
+run "$C/Roms/Dreamcast/Rez.m3u"; ck "$(said disc)" "$C/Roms/Dreamcast/Rez.chd" "a byte order mark before the first line is passed over"
 
 # --- what ships
 tar -xJf "$ROOT/dist/brick/gpu119.tar.xz" -C "$D" usr/lib/chaos-gpu

@@ -139,6 +139,41 @@ int main(void)
 		snprintf(roms, sizeof roms, "%s/roms", root);
 		CHECK(ds_scan(roms, "PlayStation", s, DS_MAX) == 0, "nothing left to do");
 	}
+	/* Dreamcast: a .gdi's tracks go with it, quoted names and plain; a set with
+	 * more files than a set holds is left as it was, never half moved */
+	{
+		char roms[1024], many[4096] = "33\n";
+
+		snprintf(p, sizeof p, "mkdir -p '%s/roms/Dreamcast'", root);
+		if (system(p) != 0) return 1;
+#define R(f) (snprintf(p, sizeof p, "%s/roms/Dreamcast/%s", root, f), p)
+		put(R("Skies (Disc 1).gdi"), "3\n1 0 4 2352 \"Skies (Disc 1) (Track 1).bin\" 0\n2 600 0 2352 s1t2.raw 0\r\n3 45000 4 2352 s1t3.bin 0\n");
+		put(R("Skies (Disc 1) (Track 1).bin"), "x"); put(R("s1t2.raw"), "x"); put(R("s1t3.bin"), "x");
+		put(R("Skies (Disc 2).gdi"), "1\n1 0 4 2352 s2t1.bin 0\n"); put(R("s2t1.bin"), "x");
+		for (i = 0; i < 33; i++) {
+			char t[32];
+
+			snprintf(t, sizeof t, "m%02d.bin", i);
+			put(R(t), "x");
+			snprintf(many + strlen(many), sizeof many - strlen(many), "%d %d 4 2352 %s 0\n", i + 1, i * 600, t);
+		}
+		put(R("Many (Disc 1).gdi"), many); put(R("Many (Disc 2).chd"), "2");
+		snprintf(roms, sizeof roms, "%s/roms", root);
+		n = ds_scan(roms, "Dreamcast", s, DS_MAX);
+		CHECK(n == 2, "two Dreamcast sets, got %d", n);
+		for (i = 0; i < n; i++) {
+			char sh[1024], card[1024];
+
+			snprintf(sh, sizeof sh, "%s/shared", root);
+			snprintf(card, sizeof card, "%s/card", root);
+			if (!strcmp(s[i].base, "Many")) CHECK(s[i].clash, "too many tracks: left alone");
+			else CHECK(!s[i].clash && ds_apply(roms, sh, card, &s[i]), "Skies made");
+		}
+		CHECK(access(R("Skies/s1t2.raw"), F_OK) == 0 && access(R("Skies/Skies (Disc 1) (Track 1).bin"), F_OK) == 0 &&
+		      access(R("Skies/s1t3.bin"), F_OK) == 0 && access(R("Skies/s2t1.bin"), F_OK) == 0, "a .gdi's tracks went with it");
+		CHECK(!strcmp(slurp(R("Skies/Skies.m3u")), "Skies (Disc 1).gdi\nSkies (Disc 2).gdi\n"), "Skies lists its .gdis");
+#undef R
+	}
 	{
 		char cmd[1100];
 

@@ -34,8 +34,8 @@
 /* The game to run: its file on the shelf and its title, a line each */
 #define DC_REQUEST "/tmp/chaos-dreamcast"
 /* For the launcher started after it, a line each: "off" (Power Off chosen, or
- * the battery empty), "music" (Muse was playing), "say <words>", a "|"
- * where a line of it ends */
+ * the battery empty), "music" or "book" (Muse or Lore was playing), "say
+ * <words>", a "|" where a line of it ends */
 #define DC_AFTER "/tmp/chaos-dreamcast-after"
 
 /* In the root: Deadcast, its settings and scripts, and the driver's files */

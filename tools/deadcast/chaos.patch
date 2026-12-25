@@ -55,8 +55,32 @@ index dc97fae..08fbd47 100644
  	host.emulatorSettings = liveSettings();
  	// a page's settings, as the game has them, the defaults for every game, none keeping its own; written once
  	if (config::Settings::instance().hasPerGameConfig())
+diff --git a/core/hw/maple/maple_devs.cpp b/core/hw/maple/maple_devs.cpp
+index dcd014b..34c6d1f 100755
+--- a/core/hw/maple/maple_devs.cpp
++++ b/core/hw/maple/maple_devs.cpp
+@@ -410,7 +410,8 @@ struct maple_sega_vmu: maple_base
+ 			ERROR_LOG(MAPLE, "VMU %s: I/O error", logical_port);
+ 			return false;
+ 		}
+-		if (std::fwrite(flash_data, sizeof(flash_data), 1, file) != 1) {
++		// ChaOS: with the flush: a game ended from outside (its power menu, an empty battery) lost the last of a save
++		if (std::fwrite(flash_data, sizeof(flash_data), 1, file) != 1 || std::fflush(file) != 0) {
+ 			ERROR_LOG(MAPLE, "Failed to write the VMU %s to disk", logical_port);
+ 			return false;
+ 		}
+@@ -728,7 +729,8 @@ struct maple_sega_vmu: maple_base
+ 									return MDRE_FileError;
+ 							}
+ 							else if (std::fseek(file, write_adr, SEEK_SET) != 0
+-									|| std::fwrite(&flash_data[write_adr], write_len, 1, file) != 1)
++									|| std::fwrite(&flash_data[write_adr], write_len, 1, file) != 1
++									|| std::fflush(file) != 0)
+ 							{
+ 								ERROR_LOG(MAPLE, "Failed to save VMU %s: I/O error", logical_port);
+ 								return MDRE_FileError; // I/O error
 diff --git a/core/linux-dist/main.cpp b/core/linux-dist/main.cpp
-index 93375de..74ff03d 100644
+index 93375de..32e6f02 100644
 --- a/core/linux-dist/main.cpp
 +++ b/core/linux-dist/main.cpp
 @@ -272,13 +272,16 @@ int main(int argc, char* argv[])
@@ -78,6 +102,17 @@ index 93375de..74ff03d 100644
  		deadui::recomp::runChosen(argv[1], deadcast::menu::hostedPages([] {
  			static const bool once = (setDirectories(), true);
  			(void)once;
+@@ -313,6 +316,10 @@ int main(int argc, char* argv[])
+ 	auto async = std::async(std::launch::async, uploadCrashes, "/tmp");
+ #endif
+ 
++	// ChaOS ends a game with SIGTERM: as Quit does it, the memory cards closed
++	if (deadcast::device::chaos())
++		std::signal(SIGTERM, [](int) { chaosQuit = 1; });
++
+ 	try {
+ 		mainui_loop();
+ 	} catch (const std::exception& e) {
 diff --git a/core/oslib/oslib.cpp b/core/oslib/oslib.cpp
 index dca0c2a..2f951f9 100644
 --- a/core/oslib/oslib.cpp
@@ -241,6 +276,52 @@ index a3a891c..3f244d4 100644
  	switch (event.type)
  	{
  	case SDL_JOYBUTTONDOWN:
+diff --git a/core/ui/mainui.cpp b/core/ui/mainui.cpp
+index eec46a8..50a6e2d 100644
+--- a/core/ui/mainui.cpp
++++ b/core/ui/mainui.cpp
+@@ -104,6 +104,8 @@ void mainui_term()
+ 	rend_term_renderer();
+ }
+ 
++volatile std::sig_atomic_t chaosQuit;
++
+ void mainui_loop(bool forceStart)
+ {
+ 	ThreadName _("deadcast-rend");
+@@ -115,6 +117,12 @@ void mainui_loop(bool forceStart)
+ 
+ 	while (mainui_enabled)
+ 	{
++		if (chaosQuit)
++		{
++			chaosQuit = 0;
++			dc_exit();
++			break;
++		}
+ 		fc_profiler::startThread("main");
+ 
+ 		const bool rendered = mainui_rend_frame();
+diff --git a/core/ui/mainui.h b/core/ui/mainui.h
+index f2bfb60..a49d551 100644
+--- a/core/ui/mainui.h
++++ b/core/ui/mainui.h
+@@ -19,11 +19,15 @@
+ #pragma once
+ #include "types.h"
+ 
++#include <csignal>
++
+ extern u32 MainFrameCount;
+ 
+ bool mainui_rend_frame();
+ void mainui_init();
+ void mainui_term();
++// ChaOS: set by SIGTERM, which ends the game as Quit does
++extern volatile std::sig_atomic_t chaosQuit;
+ void mainui_loop(bool forceStart = true);
+ void mainui_start();
+ void mainui_stop();
 diff --git a/ui/src/ui.cpp b/ui/src/ui.cpp
 index 73d9850..03b1b89 100644
 --- a/ui/src/ui.cpp

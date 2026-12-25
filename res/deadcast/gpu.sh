@@ -10,6 +10,8 @@
 #   gpu.sh new     1.11 out, 1.19 in. On any failure 1.11 back in, and 1.
 #   gpu.sh old     1.19 out, 1.11 in. 1 if that can't be done: only a restart
 #                  brings the screen's driver back then.
+#   gpu.sh recover old, after a launcher that died in between: whatever still
+#                  has the GPU open is ended first.
 #
 # Nothing may have the GPU open: the launcher is a new process by then, with no
 # video of its own, and its resident emulator has ended. Each step is said, for
@@ -26,6 +28,7 @@ FW=${CHAOS_GPU_FW:-/sys/module/firmware_class/parameters/path}
 MODS=${CHAOS_GPU_MODS:-/proc/modules}
 DRI=${CHAOS_GPU_DRI:-/dev/dri}
 MARK=${CHAOS_GPU_MARK:-/tmp/chaos-gpu-new}
+PROC=${CHAOS_GPU_PROC:-/proc}
 
 say() { echo "gpu: $*"; }
 loaded() { grep -q "^$1 " "$MODS"; }
@@ -77,7 +80,35 @@ new() {
 	say "the driver with Vulkan"
 }
 
+# TERM, 3 s to save and end, then KILL
+holders() {
+	for fd in "$PROC"/[0-9]*/fd/*; do
+		case "$(readlink "$fd" 2> /dev/null)" in
+		/dev/dri/*) p=${fd#"$PROC"/}; echo "${p%%/*}" ;;
+		esac
+	done | sort -u
+}
+free_gpu() {
+	i=0
+	while h=$(holders); [ -n "$h" ]; do
+		case $i in
+		0) say "still using the GPU, ended:" $h; kill -TERM $h 2> /dev/null ;;
+		30) kill -KILL $h 2> /dev/null ;;
+		40) say "and won't end:" $h; return 0 ;;
+		esac
+		i=$((i + 1)); sleep 0.1
+	done
+}
+
 case "$1" in
+recover)
+	[ -e "$MARK" ] || exit 0
+	free_gpu
+	old && exit 0
+	# one that opened it just after the look
+	free_gpu
+	old
+	;;
 new)
 	for f in "$NEW/pvrsrvkm.ko" "$NEW/libvulkan.so.1" "$NEW/firmware/rgx.fw.22.102.54.38" "$OLD/pvrsrvkm.ko" "$OLD/dc_sunxi.ko"; do
 		[ -s "$f" ] || { say "no $f"; exit 1; }
@@ -90,5 +121,5 @@ old)
 	[ -e "$MARK" ] || exit 0
 	old
 	;;
-*) echo "usage: $0 new|old" >&2; exit 2 ;;
+*) echo "usage: $0 new|old|recover" >&2; exit 2 ;;
 esac

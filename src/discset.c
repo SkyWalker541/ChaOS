@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 /* The images a playlist lists, best first when one disc comes in two */
-static const char *const IMAGES[] = { "chd", "cue", "ccd", "pbp", "iso", "img", "toc", NULL };
+static const char *const IMAGES[] = { "chd", "gdi", "cdi", "cue", "ccd", "pbp", "iso", "img", "toc", NULL };
 
 static const char *ext_of(const char *n)
 {
@@ -147,11 +147,12 @@ static int disc_cmp(const void *x, const void *y)
 	return image_rank(a->file) - image_rank(b->file);
 }
 
-/* The files a .cue or .ccd brings with it: its tracks */
+/* The files a .cue, .ccd or .gdi brings with it: its tracks */
 static void companions(const char *dir, const char *file, ds_set *s)
 {
 	char p[1024], line[600];
 	FILE *f;
+	bool gdi;
 
 	if (!strcasecmp(ext_of(file), "ccd")) {
 		static const char *const more[] = { "img", "sub", NULL };
@@ -173,24 +174,39 @@ static void companions(const char *dir, const char *file, ds_set *s)
 		}
 		return;
 	}
-	if (strcasecmp(ext_of(file), "cue")) return;
+	gdi = !strcasecmp(ext_of(file), "gdi");
+	if (!gdi && strcasecmp(ext_of(file), "cue")) return;
 	/* unread tracks would be left behind when the discs move: leave the set */
 	if (!fits(snprintf(p, sizeof p, "%s/%s", dir, file), sizeof p)) { s->clash = true; return; }
 	if (!(f = fopen(p, "r"))) return;
-	while (fgets(line, sizeof line, f) && s->nf < DS_FILES) {
+	while (fgets(line, sizeof line, f)) {
 		char *a = line, *q1, *q2;
 		int i;
 		bool dup = false;
 
 		while (*a == ' ' || *a == '\t') a++;
-		if (strncasecmp(a, "FILE", 4)) continue;
-		if (!(q1 = strchr(a, '"')) || !(q2 = strchr(q1 + 1, '"'))) continue;
-		*q2 = '\0';
-		q1++;
+		if (gdi) {
+			/* "3 45000 4 2352 track03.bin 0", the name quoted when it has a space */
+			int at = 0;
+
+			if (sscanf(a, "%*d %*d %*d %*d %n", &at) != 0 || !at) continue;
+			q1 = a + at;
+			if (*q1 == '"') q2 = strchr(++q1, '"');
+			else q2 = q1 + strcspn(q1, " \t\r\n");
+			if (!q2 || q2 == q1) continue;
+			*q2 = '\0';
+		} else {
+			if (strncasecmp(a, "FILE", 4)) continue;
+			if (!(q1 = strchr(a, '"')) || !(q2 = strchr(q1 + 1, '"'))) continue;
+			*q2 = '\0';
+			q1++;
+		}
 		if (strchr(q1, '/') || strchr(q1, '\\') || !exists_at(dir, q1)) continue;
 		for (i = 0; i < s->nf; i++) if (!strcmp(s->files[i], q1)) dup = true;
 		/* as the .ccd's: a track whose name won't fit would be left behind */
 		if (dup) continue;
+		/* no room for them all: some would be left behind */
+		if (s->nf >= DS_FILES) { s->clash = true; break; }
 		if (!fits(snprintf(s->files[s->nf], sizeof s->files[0], "%s", q1), sizeof s->files[0]))
 			s->clash = true;
 		else
@@ -233,7 +249,7 @@ static int group(disc *d, int nd, ds_set *out, int max, const char *folder)
 /* What library.c's folder_launch_file picks, so records follow the game */
 static void launched(const char *dir, char *out, size_t n)
 {
-	static const char *const RANK[] = { "m3u", "chd", "cue", "ccd", "toc", "iso", "img", "pbp", "bin", NULL };
+	static const char *const RANK[] = { "m3u", "chd", "gdi", "cdi", "cue", "ccd", "toc", "iso", "img", "pbp", "bin", NULL };
 	DIR *d = opendir(dir);
 	struct dirent *e;
 	int best = 999;

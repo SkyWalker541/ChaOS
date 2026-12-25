@@ -655,6 +655,22 @@ void upd_hold(bool hold)
 	}
 }
 
+/* ChaOS: held for a game this process ends for (Dreamcast): nothing is left to
+ * let it go on, so what is running of it ends. A frozen child would have
+ * stayed for good, and one going on would have run through the game. The files
+ * are left as a power off would leave them: Updates offers it again. */
+void upd_let_go(void)
+{
+	if (g_pid > 0 && (g_state == UPD_DOWNLOADING || g_state == UPD_UNPACKING)) {
+		kill(g_state == UPD_UNPACKING ? -g_pid : g_pid, SIGKILL);
+		waitpid(g_pid, NULL, 0);
+		net_spawn_done(g_pid);
+		g_pid = -1;
+	}
+	if (g_held_dl || g_held_unpack) fprintf(stderr, "update: stopped for a Dreamcast game\n");
+	g_held_dl = g_held_unpack = false;
+}
+
 void upd_cancel(void)
 {
 	if (g_held_unpack && g_pid > 0) kill(-g_pid, SIGCONT);

@@ -27,7 +27,9 @@ case "$ROM" in
 *.[mM]3[uU])
 	# the first disc it names, beside it unless the path is whole; the others
 	# are found by Deadcast in the same folder (Options > Console > Change Disc)
-	DISC=$(tr -d '\r' < "$ROM" | sed -e 's/^\xef\xbb\xbf//' -e '/^[[:space:]]*$/d' -e '/^#/d' | head -n 1)
+	# (the byte order mark by its bytes, which the Brick's sed must be given)
+	BOM=$(printf '\357\273\277')
+	DISC=$(tr -d '\r' < "$ROM" | sed -e "1s/^$BOM//" -e '/^[[:space:]]*$/d' -e '/^#/d' | head -n 1)
 	case "$DISC" in /*) ;; *) DISC="$(dirname "$ROM")/$DISC" ;; esac
 	;;
 esac

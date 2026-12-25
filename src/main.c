@@ -22124,6 +22124,7 @@ static void respawn_resident(app *a)
 }
 
 static void launch_game(app *a);
+static bool g_dc_go;   /* a Dreamcast game is next (dc_launch) */
 
 /* ChaOS: a game first. Nothing of ChaOS's own runs while one does - an
  * update's download stops and its unpacking freezes, covers still to resize
@@ -22136,6 +22137,9 @@ static void launch(app *a)
 	upd_hold(true);
 	art_shrink_hold(true);
 	launch_game(a);
+	/* a Dreamcast game starts after this process's end: an update's work,
+	 * let go on here, went on through it (the review, 2026-12-24) */
+	if (g_dc_go) { upd_let_go(); return; }
 	art_shrink_hold(false);
 	upd_hold(false);
 }
@@ -23097,7 +23101,6 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
  *
  * In the launcher: what the game needs looked at, then the request left and
  * the launcher ended the way a restart ends it; main becomes --dreamcast. */
-static bool g_dc_go;
 
 static void dc_after(const char *line)
 {
@@ -23124,7 +23127,7 @@ static void dc_launch(app *a, int o, const char *file, const char *title)
 	}
 	unlink(DC_AFTER);
 	if (musec_playing()) {
-		dc_after("music");
+		dc_after(musec_is_book() ? "book" : "music");
 		musec_pause_let_go(2500);   /* as a port's, above */
 	}
 	wait_panel(a, title, "Loading...");
@@ -23149,31 +23152,46 @@ static bool dc_gpu(const char *how)
 		_exit(127);
 	}
 	if (pid < 0) return false;
-	while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
-	return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+	/* 45 s: gpu.sh gives up on its own well before, unless the kernel has it */
+	for (int i = 0; i < 900; i++) {
+		pid_t r = waitpid(pid, &st, WNOHANG);
+
+		if (r == pid) return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+		if (r < 0 && errno != EINTR) return false;
+		usleep(50 * 1000);
+	}
+	fprintf(stderr, "dreamcast: gpu.sh %s is stuck\n", how);
+	kill(pid, SIGKILL);
+	return false;
 }
 
-/* The system's driver back, or a restart, which brings it back whatever the
- * matter is: without it there is no launcher to see */
-static void dc_gpu_back(void)
+/* The system's driver back: `how` is gpu.sh's "old", or "recover". False for
+ * a restart asked for, which brings it back whatever the matter is: without
+ * it there is no launcher to see. `off`: the player, or an empty battery,
+ * wants the Brick off, so it goes off, not round again. */
+static bool dc_gpu_back(const char *how, bool off)
 {
 	FILE *f;
 
-	if (dc_gpu("old")) return;
-	fprintf(stderr, "dreamcast: the screen's driver didn't come back; restarting\n");
-	if ((f = fopen(CHAOS_REBOOT_FLAG, "w"))) fclose(f);
+	if (dc_gpu(how)) return true;
+	fprintf(stderr, "dreamcast: the screen's driver didn't come back; %s\n",
+	        off ? "powering off" : "restarting");
+	if (!off && (f = fopen(CHAOS_REBOOT_FLAG, "w"))) fclose(f);
 	sync();
 	plat_request_poweroff();
+	return false;
 }
 
 /* A launcher that died with the other driver in: put right before anything
- * looks at the screen. Nothing at any other start but an access() */
-static void dc_recover(void)
+ * looks at the screen, whatever still has the GPU open ended first (the
+ * game itself, and the emulator launch.sh has just started). Nothing at any
+ * other start but an access(). False: this start is over, a restart asked for */
+static bool dc_recover(void)
 {
-	if (access("/tmp/chaos-gpu-new", F_OK) != 0) return;
+	if (access("/tmp/chaos-gpu-new", F_OK) != 0) return true;
 	fprintf(stderr, "dreamcast: the last game's driver was never changed back; now\n");
 	device_fb_settle(true);
-	dc_gpu_back();
+	return dc_gpu_back("recover", false);
 }
 
 /* --dreamcast: the game between two launchers. No video here and nothing on
@@ -23197,7 +23215,7 @@ static int dc_run(app *a)
 	device_fb_settle(true);
 	if (!dc_gpu("new")) {
 		dc_after("say The screen's driver couldn't be changed.|Try again, or restart the Brick");
-		if (access("/tmp/chaos-gpu-new", F_OK) == 0) dc_gpu_back();
+		if (access("/tmp/chaos-gpu-new", F_OK) == 0) dc_gpu_back("old", false);
 		return 0;
 	}
 	snprintf(ud, sizeof ud, "CHAOS_USERDATA=%s", P_USERDATA);
@@ -23242,7 +23260,7 @@ static int dc_run(app *a)
 	if (how == PORT_POWER || how == PORT_BATTERY) dc_after("off");
 	else if (how == PORT_ENDED && rc != 0 && (unsigned long)time(NULL) - t0 < 10)
 		dc_after("say The game didn't start. Its log is|.userdata/brick/deadcast/last.log");
-	dc_gpu_back();
+	dc_gpu_back("old", how == PORT_POWER || how == PORT_BATTERY);
 	return 0;
 }
 
@@ -23250,7 +23268,7 @@ static int dc_run(app *a)
 static void dc_afterwards(app *a)
 {
 	char line[256];
-	bool off = false, music = false;
+	bool off = false, music = false, book = false;
 	char say[256] = "";
 	FILE *f = fopen(DC_AFTER, "r");
 
@@ -23259,13 +23277,18 @@ static void dc_afterwards(app *a)
 		line[strcspn(line, "\n")] = '\0';
 		if (!strcmp(line, "off")) off = true;
 		else if (!strcmp(line, "music")) music = true;
+		else if (!strcmp(line, "book")) music = book = true;
 		else if (!strncmp(line, "say ", 4)) snprintf(say, sizeof say, "%s", line + 4);
 	}
 	for (char *c = say; *c; c++) if (*c == '|') *c = '\n';
 	fclose(f);
 	unlink(DC_AFTER);
 	if (off) { power_off(a); return; }
-	if (music && !sleep_ran_out()) musec_toggle();
+	/* a new process, with nothing to resume: cued at its place, then on */
+	if (music) {
+		muse_restore(book);
+		if (musec_now()->state == MU_PAUSED) musec_toggle();
+	}
 	if (say[0]) pick_say(a, "Dreamcast", say, a->tint);
 }
 
@@ -25531,7 +25554,7 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 
 /* The first file in `dir` with one of `exts` (a disc's .m3u or .cue) */
 /* what a multi-file game starts from, in its folder */
-static const char *const romm_firsts[] = { "m3u", "cue", "ccd", "chd", "toc", NULL };
+static const char *const romm_firsts[] = { "m3u", "gdi", "cue", "ccd", "chd", "toc", NULL };
 
 static bool romm_first_of(const char *dir, const char *const *exts, char *out, size_t n)
 {
@@ -35549,7 +35572,7 @@ int main(int argc, char *argv[])
 	paths_init();
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
 	portsys_recover();    /* and a port's swap */
-	if (!shot_path) dc_recover();   /* and the GPU's driver */
+	if (!shot_path && !dc_recover()) return 0;   /* and the GPU's driver */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
 	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
 	battery_log_boot();
@@ -35754,8 +35777,12 @@ int main(int argc, char *argv[])
 		if (g_status_batt < 0 || g_status_batt >= STATUS_BATT_COUNT) g_status_batt = STATUS_BATT_ICON;
 	}
 	if (argc == 2 && !strcmp(argv[1], "--dreamcast")) {
-		int rc = dc_run(&a);
+		char mc[CFG_STR];
+		int rc;
 
+		db_get_str(db_dev(), "menu_color", mc, sizeof mc, "chaos");
+		g_menu_color = menu_color_index(mc);   /* the power menu's */
+		rc = dc_run(&a);
 		db_shutdown();
 		return rc;
 	}

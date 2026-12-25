@@ -637,7 +637,7 @@ static bool ext_allowed(const char *name, const char *exts)
  * into `out`. False when the folder holds no disc of this console's. */
 static bool folder_disc(const char *path, const char *exts, char *out, size_t n)
 {
-	static const char *const RANK[] = { "m3u", "chd", "cue", "ccd", "toc", "iso", "img", "pbp", "bin", NULL };
+	static const char *const RANK[] = { "m3u", "chd", "gdi", "cdi", "cue", "ccd", "toc", "iso", "img", "pbp", "bin", NULL };
 	DIR *d = opendir(path);
 	struct dirent *e;
 	int best = 99;
