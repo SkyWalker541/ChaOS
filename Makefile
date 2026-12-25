@@ -20,7 +20,7 @@ all: check
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
-         check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-controls check-logpack \
+         check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
          check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick
 
@@ -1044,6 +1044,16 @@ build-native/museart-check: tools/museart-check.c src/museart.c src/museart.h \
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/museart-check.c src/museart.c src/urlenc.c src/rajson.c
+
+# ChaOS: Change Artwork in Muse and Lore: its searches, and the files it writes
+check-artfind: build-native/artfind-check
+	@./build-native/artfind-check
+
+build-native/artfind-check: tools/artfind-check.c src/artfind.c src/artfind.h src/urlenc.c src/rajson.c \
+                            tools/fixtures/musicbrainz/*.json FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined \
+	      -o $@ tools/artfind-check.c src/artfind.c src/urlenc.c src/rajson.c
 
 # src/main.c hand-keeps a copy of the mark that C cannot import from
 # tools/markdef.py. Run it before a release, for the same reason payload.sh

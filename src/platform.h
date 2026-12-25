@@ -447,6 +447,21 @@ const char *plat_device_name(void);
  * once init has been told; false, with nothing done, where there is no
  * updater to hand to (a system from before it, or the desktop build). */
 bool plat_update_handoff(void);
+/* ChaOS: MENU + X, a screenshot, on every screen of the launcher and in ports
+ * (games have Diatom's own). The press is the device's (key_in): it says so
+ * with plat_shot_press, and the next frame shown is handed to plat_shot_hook,
+ * read back before it goes to the panel. In a port, whose screen it is,
+ * plat_run_port copies the panel's instead (device_fb_frame). The hook owns
+ * the picture. */
+void plat_shot_press(in_state *st);
+bool plat_shot_take(void);                       /* asked, and not yet taken */
+void plat_shot_frame(SDL_Renderer *r);           /* plat_present calls it first */
+extern void (*plat_shot_hook)(SDL_Surface *s);
+SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NULL if it can't be read */
+/* A few words over whatever is drawn, for a moment, from the next frame. From
+ * any thread; `words` is kept, not copied. */
+void plat_osd_say(const char *words);
+
 /* kind: 1 = brightness, 2 = volume */
 void plat_osd_show(int kind, int val, int max);
 void plat_draw_osd(SDL_Renderer *r);

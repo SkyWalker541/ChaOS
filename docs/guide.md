@@ -98,6 +98,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **Volume rocker** | volume, everywhere, including in game |
 | **F1 or F2** (alone) | Home: out of every menu, back to the shelves. Inside a system, back to the systems row. Not in a game, where they rewind and fast forward, nor in Muse or Lore, where both held lock the screen |
 | **MENU+volume up/down** | brighter / dimmer, everywhere, including in game |
+| **MENU+X** | a screenshot, everywhere, including in games and ports (below) |
 | **MENU** (on the systems row) | the main menu - settings that are about the firmware |
 | **MENU** (inside a system) | that system's menu, below |
 | **MENU** (in `Cubic`) | always the main menu; B is the system's |
@@ -110,6 +111,21 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **SELECT** | Muse, the music player, from anywhere but a running game - the in-game menu included. Again to close it |
 | **START** | Lore, the audiobook player, the same way. Inside either, the other button switches to the other |
 | **POWER** | powers off. In a game, the game is saved first |
+
+**Screenshots** are PNGs in `Screenshots` on the card, in ChaOS Transfer too:
+
+| Taken in | Folder |
+|---|---|
+| a game, or its in-game menu | `<console>/<game>` |
+| a port | `Ports/<port>` |
+| PICO-8 | `PICO-8/<cart>`, or `PICO-8/Splore` |
+| the shelves | `ChaOS/Home` |
+| a menu or a setting | `ChaOS/Menus` |
+| Muse or Lore | `ChaOS/Muse`, `ChaOS/Lore` |
+| Get Homebrew | `ChaOS/Get Homebrew` |
+
+A port has the whole screen, so nothing can be written over it: the screen
+blinks once instead. The port sees the X too.
 
 **On the Pixel 2:**
 
@@ -500,14 +516,26 @@ Singles shows its own artist, album and picture, from its tags and its file,
 or the picture Album Art found for it.
 
 **Cover Flow** is the albums' covers side by side, as on the iPod: Left and
-Right move along them, the other axis jumps by initial, and A opens the
-album's songs (a book in Lore plays from where it was left). B goes back.
+Right move along them, Up and Down jump by initial, and the album's name and
+artist are under the middle one. A turns the cover over to its songs: Up and
+Down choose, A plays, and B turns it back. A playlist's cover turns over the
+same way; a book in Lore plays from where it was left. L1 and R1 skip tracks,
+as everywhere in Muse.
+
+**Change Artwork** is on X, for an album, a song or a book: **Find Artwork
+Online** looks it up by its name and artist, **Search by Name** lets you type
+the words (both need Wi-Fi: music from MusicBrainz and the Cover Art Archive,
+books from Open Library), and **Pictures on the Card** offers the JPEGs and
+PNGs in the album's own folder and the ones above it. Look through what is
+found with Left and Right; A uses the one in the middle. **Original Artwork**
+goes back to the picture in the music's own files. Album Art leaves a cover
+you chose alone.
 
 **Now Playing**: the cover, where in the queue (or the chapter, in a book),
 the song, its artist and album (a book's title and the part playing), and the
 time gone and left. Y steps the play order (a book's speed), Left/Right seek,
 L1/R1 go to the previous and next track (or chapter) when you let go, and X
-adds the song to a playlist (in a book with its text, X shows the words).
+adds the song to a playlist or changes its artwork (in a book with its text, X shows the words).
 
 **Settings** (MENU opens it too, anywhere in Muse or Lore): **Play Order** (In
 Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
@@ -543,7 +571,7 @@ stays on.
 
 **Lore** is the same: **Now Playing** while a book is loaded, **Chapters**
 (the chapters of the file playing when it has them, else the book's files,
-when there is more than one), **Covers**, **Books**, **Authors** and their
+when there is more than one), **Cover Flow**, **Books**, **Authors** and their
 books, the Sleep Timer and Settings. A on a book plays it from where it was
 left; A on a chapter goes to its start. A read-along book's page is drawn in
 the same light style, and **Reading Size** makes its words Small, Medium or

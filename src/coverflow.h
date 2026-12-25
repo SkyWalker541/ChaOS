@@ -79,6 +79,10 @@ typedef struct {
 	float wide_area;
 	int side_alpha;   /* alpha of fully off-center cards (center is 255) */
 	int strips;       /* vertical subdivisions per card */
+	/* ChaOS: clear room beside the centre card, in card widths, on top of
+	 * `step`: Classic's Cover Flow has its side covers close together and
+	 * away from the middle one. 0 on every shelf. */
+	float gap;
 } cf_layout;
 
 extern const cf_layout CF_LAYOUT_SYSTEMS;
@@ -99,6 +103,12 @@ extern const cf_layout CF_LAYOUT_GAME_FACE;
 extern const cf_layout CF_LAYOUT_ALBUMS;
 extern const cf_layout CF_LAYOUT_ALBUMS_V;
 extern const cf_layout CF_LAYOUT_ALBUM_FACE;
+/* ChaOS: Muse's and Lore's Cover Flow, on Classic's light page */
+extern const cf_layout CF_LAYOUT_CLASSIC;
+
+/* ChaOS: `tex` in `at`, turned `ang` radians about its upright middle: a cover
+ * turning over to its back. */
+void cf_draw_turned(SDL_Renderer *r, SDL_Texture *tex, const SDL_Rect *at, float ang);
 
 /* Turn two full-screen faces of a cube about a horizontal axis.
  *

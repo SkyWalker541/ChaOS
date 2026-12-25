@@ -24,6 +24,20 @@ int shots_dir(const char *card, const char *folder, const char *rom,
 	return k > 0 && (size_t)k < n;
 }
 
+const char *shots_place_name(shots_place p)
+{
+	static const char *const N[SHOTS_PLACES] = { "Home", "Menus", "Muse", "Lore", "Get Homebrew" };
+
+	return p >= 0 && p < SHOTS_PLACES ? N[p] : N[SHOTS_MENUS];
+}
+
+int shots_place_dir(const char *card, shots_place p, char *out, size_t n)
+{
+	int k = snprintf(out, n, "%s/Screenshots/ChaOS/%s", card, shots_place_name(p));
+
+	return k > 0 && (size_t)k < n;
+}
+
 static int is_shot(const char *name)
 {
 	size_t l = strlen(name);

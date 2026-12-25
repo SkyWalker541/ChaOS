@@ -529,6 +529,24 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			/* ChaOS: MENU and the volume keys, brightness, in ports too */
 			if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 			if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+			/* ChaOS: MENU + X, a screenshot. The port held still for the copy,
+			 * a few hundredths of a second, so the page on show isn't drawn on
+			 * meanwhile; nothing can be written over a port's screen, so the
+			 * light blinks once, a camera's, when there is a picture. */
+			if (plat_shot_take() && plat_shot_hook) {
+				SDL_Surface *s;
+
+				kill(-pid, SIGSTOP);
+				usleep(4 * 1000);
+				s = device_fb_frame();
+				kill(-pid, SIGCONT);
+				if (s) {
+					plat_backlight(false);
+					usleep(60 * 1000);
+					plat_backlight(true);
+					plat_shot_hook(s);
+				}
+			}
 			/* Select+Start: out to ChaOS, at once */
 			if (in.down[IN_SELECT] && in.down[IN_START]) {
 				*how = PORT_QUIT;
@@ -619,6 +637,73 @@ static int    osd_kind = 0; /* 0 none, 1 brightness, 2 volume */
 static int    osd_val = 0, osd_max = 1;
 static Uint32 osd_shown_at = 0;
 
+/* ChaOS: words waiting to be shown (plat_osd_say, from any thread) */
+static void  *osd_said;                     /* a const char *, by SDL_Atomic* */
+static const char *osd_words;
+static Uint32 osd_words_at;
+#define OSD_WORDS_MS 1300
+
+void plat_osd_say(const char *words) { SDL_AtomicSetPtr(&osd_said, (void *)(uintptr_t)words); }
+
+static void osd_draw_words(SDL_Renderer *r)
+{
+	const char *w = SDL_AtomicSetPtr(&osd_said, NULL);
+	TTF_Font *f;
+	int tw, h;
+
+	if (w) { osd_words = w; osd_words_at = SDL_GetTicks(); }
+	if (!osd_words) return;
+	if (SDL_GetTicks() - osd_words_at > OSD_WORDS_MS || !(f = ui_font(UI_F_META))) { osd_words = NULL; return; }
+	tw = ui_text_width(f, osd_words);
+	h = ui_font_height(UI_F_META);
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, 0, 0, 0, 235);
+	SDL_RenderFillRect(r, &(SDL_Rect){ (TORTOS_SCREEN_W - tw) / 2 - 24, TORTOS_SCREEN_H - h - 44, tw + 48, h + 20 });
+	ui_text(r, f, osd_words, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - h - 34, 0, UI_TEXT);
+}
+
+/* ---- ChaOS: MENU + X, a screenshot (platform.h) ---- */
+void (*plat_shot_hook)(SDL_Surface *s);
+static bool   shot_asked;
+static Uint32 shot_asked_at;
+
+void plat_shot_press(in_state *st)
+{
+	shot_asked = true;
+	shot_asked_at = SDL_GetTicks();
+	/* Most screens draw only when something changes, and at least once a
+	 * second. MENU as held, with no press, is something they redraw for and
+	 * nothing acts on: the device lets go of it on the next poll. */
+	st->down[IN_MENU] = true;
+}
+
+bool plat_shot_take(void)
+{
+	bool yes = shot_asked && SDL_GetTicks() - shot_asked_at < 2000;
+
+	/* older: pressed where nothing was drawn (Muse locked): not a frame
+	 * of whatever comes after */
+	shot_asked = false;
+	return yes;
+}
+
+void plat_shot_frame(SDL_Renderer *r)
+{
+	SDL_Surface *s;
+	int w = 0, h = 0;
+
+	if (!shot_asked || SDL_GetRenderTarget(r)) return;
+	if (!plat_shot_take() || !plat_shot_hook) return;
+	if (SDL_GetRendererOutputSize(r, &w, &h) != 0 || w <= 0 || h <= 0 ||
+	    !(s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_RGB24))) return;
+	if (SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_RGB24, s->pixels, s->pitch) != 0) {
+		fprintf(stderr, "screenshot: the frame couldn't be read: %s\n", SDL_GetError());
+		SDL_FreeSurface(s);
+		return;
+	}
+	plat_shot_hook(s);
+}
+
 void plat_osd_show(int kind, int val, int max)
 {
 	osd_kind = kind;
@@ -631,12 +716,16 @@ void plat_osd_show(int kind, int val, int max)
  * `>`: asking at exactly the window's end would still find it showing. */
 Uint32 plat_osd_until(void)
 {
-	return osd_kind ? osd_shown_at + OSD_WINDOW_MS + 1 : UINT32_MAX;
+	Uint32 bar = osd_kind ? osd_shown_at + OSD_WINDOW_MS + 1 : UINT32_MAX;
+	Uint32 words = osd_words ? osd_words_at + OSD_WORDS_MS + 1 : UINT32_MAX;
+
+	return bar < words ? bar : words;
 }
 
 
 void plat_draw_osd(SDL_Renderer *r)
 {
+	osd_draw_words(r);
 	if (!osd_kind) return;
 	if (SDL_GetTicks() - osd_shown_at > OSD_WINDOW_MS) { osd_kind = 0; return; }
 

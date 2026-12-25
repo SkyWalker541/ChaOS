@@ -34,6 +34,27 @@ int main(void)
 	   "named by when, with no colons, the folders made");
 	ck(stat(dir, &st) == 0, "the folder is there");
 	touch(p);
+	/* MENU + X outside a game: five places, each its own folder, and none a
+	 * console's (they are under ChaOS) */
+	{
+		char a[512], b[512];
+		int i, k;
+
+		for (i = 0; i < SHOTS_PLACES; i++) {
+			ck(shots_place_dir(card, (shots_place)i, a, sizeof a) &&
+			   !strncmp(a, "/tmp/chaos-shots-check/Screenshots/ChaOS/", 41) && a[41], "a place's folder");
+			for (k = 0; k < i; k++)
+				ck(shots_place_dir(card, (shots_place)k, b, sizeof b) && strcmp(a, b), "no two places share one");
+		}
+		ck(!shots_place_dir(card, SHOTS_MUSE, a, 12), "one that doesn't fit is refused");
+		ck(shots_place_dir(card, SHOTS_LORE, a, sizeof a) && shots_new_path(a, t, b, sizeof b) &&
+		   !strcmp(b, "/tmp/chaos-shots-check/Screenshots/ChaOS/Lore/2026-11-08 18.05.09.png"),
+		   "one of Lore's");
+		/* half written, under its hidden name, it is not listed */
+		snprintf(b, sizeof b, "%s/.2026-11-08 18.05.09.png.new", a);
+		touch(b);
+		ck(shots_list(a, names, 8) == 0, "one being written isn't listed");
+	}
 	ck(shots_new_path(dir, t, p, sizeof p) && strstr(p, "18.05.09-2.png"),
 	   "two in the same second do not collide");
 	touch(p);

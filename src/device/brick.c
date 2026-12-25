@@ -143,6 +143,7 @@ void plat_present(void)
 #endif
 		shown = true;
 	}
+	plat_shot_frame(ren);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
 	SDL_RenderPresent(ren);
 }
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, NULL); }
@@ -681,6 +682,19 @@ static void key_in(in_state *st, int code, bool down)
 		}
 		return;
 	}
+	/* ChaOS: MENU + X, a screenshot, as in games: the X is MENU's, so no
+	 * screen sees it, nor its letting go */
+	if (code == BTN_NORTH) {
+		static bool taken;
+
+		if (down && menu_held) {
+			taken = menu_chorded = true;
+			plat_shot_press(st);
+			menu_release_next = true;
+			return;
+		}
+		if (!down && taken) { taken = false; return; }
+	}
 	if (code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN) {
 		int k = code == KEY_VOLUMEUP ? 0 : 1;
 
@@ -838,6 +852,12 @@ void plat_input_poll(in_state *st)
 		case SDL_KEYDOWN:
 		case SDL_KEYUP:
 			if (e.key.repeat) break;
+			/* ChaOS: MENU + X on a desktop build */
+			if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_p) {
+				plat_shot_press(st);
+				menu_release_next = true;
+				break;
+			}
 			plat_set_btn(st, map_key(e.key.keysym.sym), e.type == SDL_KEYDOWN);
 			if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_q)
 				st->quit_requested = true;
@@ -1763,15 +1783,77 @@ _Static_assert(sizeof(void *) != 8 || (sizeof(struct chaos_disp_layer) == 184 &&
                offsetof(struct chaos_disp_layer, enable) == 168),
                "struct disp_layer_config as the kernel has it");
 
+/* Which layer is fb0's: the one whose picture is in its memory */
+static bool fb_layer(struct chaos_disp_layer *l, unsigned *ch, unsigned *id)
+{
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)l, 1, 0 };
+	struct fb_fix_screeninfo fix;
+	int fd;
+
+	if (disp_fd < 0 || (fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC)) < 0) return false;
+	if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0) { close(fd); return false; }
+	close(fd);
+	for (*ch = 0; *ch < 4; ++*ch)
+		for (*id = 0; *id < 4; ++*id) {
+			memset(l, 0, sizeof *l);
+			l->channel = *ch;
+			l->layer_id = *id;
+			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) >= 0 && l->enable && l->mode == 0 &&
+			    l->channel == *ch && l->layer_id == *id && l->fb.addr[0] >= fix.smem_start &&
+			    l->fb.addr[0] < (unsigned long long)fix.smem_start + fix.smem_len)
+				return true;
+		}
+	return false;
+}
+
+/* ChaOS: a port's frame, for MENU + X: the page of fb0 the panel is showing.
+ * By the display engine's own address for it: a port drawing through the GPU
+ * flips pages without fb0's yoffset saying so (port_power_prompt); that is
+ * only what is left when no layer answers. */
+SDL_Surface *device_fb_frame(void)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	struct chaos_disp_layer l;
+	unsigned ch, id, y;
+	size_t off, len;
+	SDL_Surface *s = NULL;
+	uint8_t *m;
+	int fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+
+	if (fd < 0) return NULL;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0 ||
+	    v.bits_per_pixel != 32 || !v.xres || !v.yres || f.line_length < v.xres * 4) {
+		fprintf(stderr, "screenshot: the framebuffer isn't one this can read\n");
+		close(fd);
+		return NULL;
+	}
+	len = (size_t)v.yres * f.line_length;
+	off = fb_layer(&l, &ch, &id) ? (size_t)(l.fb.addr[0] - f.smem_start) : (size_t)v.yoffset * f.line_length;
+	/* its first line: a page, not a point in one */
+	off -= off % f.line_length;
+	if (off + len > f.smem_len) off = 0;
+	m = off + len <= f.smem_len ? mmap(NULL, f.smem_len, PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
+	if (m != MAP_FAILED) {
+		/* its top byte is no colour: XRGB, or as fb0 says */
+		if ((s = SDL_CreateRGBSurfaceWithFormat(0, (int)v.xres, (int)v.yres, 32,
+		                                        v.red.offset == 0 ? SDL_PIXELFORMAT_XBGR8888 : SDL_PIXELFORMAT_XRGB8888)))
+			for (y = 0; y < v.yres; y++)
+				memcpy((uint8_t *)s->pixels + (size_t)y * s->pitch, m + off + (size_t)y * f.line_length,
+				       (size_t)v.xres * 4);
+		munmap(m, f.smem_len);
+	}
+	close(fd);
+	return s;
+}
+
 void plat_port_opaque(bool on)
 {
 	static struct { unsigned ch, id; unsigned char mode, value; } was;
 	static bool changed;
 	struct chaos_disp_layer l;
-	struct fb_fix_screeninfo fix;
 	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
 	unsigned ch, id;
-	int fd;
 
 	if (disp_fd < 0) return;
 	if (!on) {
@@ -1786,36 +1868,25 @@ void plat_port_opaque(bool on)
 		ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a);
 		return;
 	}
-	/* which layer is fb0's: the one whose picture is in its memory */
-	if ((fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC)) < 0) return;
-	if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0) { close(fd); return; }
-	close(fd);
-	for (ch = 0; ch < 4; ch++)
-		for (id = 0; id < 4; id++) {
-			memset(&l, 0, sizeof l);
-			l.channel = ch;
-			l.layer_id = id;
-			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable || l.mode != 0 ||
-			    l.channel != ch || l.layer_id != id || l.fb.addr[0] < fix.smem_start ||
-			    l.fb.addr[0] >= (unsigned long long)fix.smem_start + fix.smem_len)
-				continue;
-			if (l.alpha_mode == 1 && l.alpha_value == 255) return;   /* it is already */
-			was.ch = ch;
-			was.id = id;
-			was.mode = l.alpha_mode;
-			was.value = l.alpha_value;
-			l.alpha_mode = 1;
-			l.alpha_value = 255;
-			changed = ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) >= 0;
-			fprintf(stderr, "port: the screen's layer %s\n", changed ? "opaque" : "left as it was");
-			return;
-		}
-	fprintf(stderr, "port: no layer of the screen's found; left as it was\n");
+	if (!fb_layer(&l, &ch, &id)) {
+		fprintf(stderr, "port: no layer of the screen's found; left as it was\n");
+		return;
+	}
+	if (l.alpha_mode == 1 && l.alpha_value == 255) return;   /* it is already */
+	was.ch = ch;
+	was.id = id;
+	was.mode = l.alpha_mode;
+	was.value = l.alpha_value;
+	l.alpha_mode = 1;
+	l.alpha_value = 255;
+	changed = ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) >= 0;
+	fprintf(stderr, "port: the screen's layer %s\n", changed ? "opaque" : "left as it was");
 }
 
 #else   /* not __linux__ */
 
 void plat_port_opaque(bool on) { (void)on; }
+SDL_Surface *device_fb_frame(void) { return NULL; }
 
 /* The host build exists to look at the shelf while changing how it looks
  * (mk/native.mk). There is no codec and no display engine here, so the

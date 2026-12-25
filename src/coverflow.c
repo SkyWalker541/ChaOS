@@ -146,6 +146,17 @@ const cf_layout CF_LAYOUT_ALBUM_FACE = {
 	.side_alpha = 255, .strips = 16,
 };
 
+/* ChaOS: COVER FLOW IN CLASSIC, an iPod's: the middle cover square on, three
+ * either side turned well away and close together, whole colours (a side cover
+ * faded toward a light page looks washed out), and the title under the
+ * reflection. Muse borrowed the shelf's dark row until 2.9.3-test, the one
+ * dark screen in a light Muse (the maintainer, 2026-12-24). */
+const cf_layout CF_LAYOUT_CLASSIC = {
+	.size = 0.52f, .aspect = 1.00f, .step = 0.23f, .gap = 0.50f, .side_scale = 0.80f,
+	.center_y = 0.41f, .tilt = 1.13f, .reflect = 1.50f,
+	.side_alpha = 255, .strips = 16,
+};
+
 void cf_focus_rect(const cf_layout *lay, int screen_w, int screen_h, SDL_Rect *out)
 {
 	float ch = screen_h * lay->size;
@@ -543,7 +554,8 @@ static void draw_card(SDL_Renderer *r, SDL_Texture *tex, int tw, int th,
 
 	SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
 
-	int n = lay->strips > 0 ? lay->strips : 16;
+	/* ChaOS: square on, one piece is exact, and has no joins to show */
+	int n = fabsf(ang) < 0.0005f ? 1 : lay->strips > 0 ? lay->strips : 16;
 	/* The reflection reaches a common baseline (lay->reflect * hh below the
 	 * card center) no matter how tall the fitted art is: short art gets a
 	 * longer reflection so it reflects to the same depth as tall art. The
@@ -701,11 +713,35 @@ bool cf_draw(coverflow *cf, SDL_Renderer *r, int screen_w, int screen_h,
 		SDL_Texture *tex = get_tex(ctx, slots[a].item, &tw, &th, &cb);
 		if (!tex) continue;
 		draw_card(r, tex, tw, th, cb,
-		          lay->vertical ? cx : cx + d * step,
+		          lay->vertical ? cx : cx + d * step + clampf(d, -1.0f, 1.0f) * lay->gap * cw,
 		          lay->vertical ? cy + d * step : cy,
 		          cw * 0.5f * scale, ch * 0.5f * scale, ang, alpha, lay);
 	}
 	return cf->active;
+}
+
+void cf_draw_turned(SDL_Renderer *r, SDL_Texture *tex, const SDL_Rect *at, float ang)
+{
+	float hw = at->w * 0.5f, hh = at->h * 0.5f;
+	cf_proj p = {
+		.ox = at->x + hw, .oy = at->y + hh,
+		.cosa = cosf(ang), .sina = sinf(ang),
+		.focal = hw * 6.0f + 1.0f,
+	};
+	SDL_Color w = { 255, 255, 255, 255 }, col[4] = { w, w, w, w };
+	int i, n = 24;
+
+	SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+	for (i = 0; i < n; i++) {
+		float u0 = (float)i / n, u1 = (float)(i + 1) / n, xy[8];
+		float uv[8] = { u0, 0, u1, 0, u1, 1, u0, 1 };
+
+		proj_point(&p, (u0 * 2 - 1) * hw, -hh, &xy[0], &xy[1]);
+		proj_point(&p, (u1 * 2 - 1) * hw, -hh, &xy[2], &xy[3]);
+		proj_point(&p, (u1 * 2 - 1) * hw, +hh, &xy[4], &xy[5]);
+		proj_point(&p, (u0 * 2 - 1) * hw, +hh, &xy[6], &xy[7]);
+		render_quad(r, tex, xy, uv, col);
+	}
 }
 
 void cf_tick(coverflow *cf, int count)

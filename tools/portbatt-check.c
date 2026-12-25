@@ -29,10 +29,14 @@ static char out[] = "/tmp/portbattXXXXXX";
 /* the device: no buttons, one press of power at `press_at` */
 bool device_power_pressed(void) { return false; }
 bool device_power_event(bool *down) { if (down) *down = false; return down && ((press_at && polls == press_at) || (press2_at && polls == press2_at)); }
-void device_child_poll(in_state *st) { (void)st; }
+/* ChaOS: MENU + X in the port at polls `shot_at`, and what the panel shows */
+static int shot_at, shots, no_fb, lit_off;
+void device_child_poll(in_state *st) { if (shot_at && polls == shot_at) plat_shot_press(st); }
+SDL_Surface *device_fb_frame(void) { return no_fb ? NULL : SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32, SDL_PIXELFORMAT_XRGB8888); }
+static void on_shot(SDL_Surface *s) { shots++; SDL_FreeSurface(s); }
 void device_child_grab(bool on) { (void)on; }
 bool device_child_held(void) { return false; }
-void plat_backlight(bool on) { light = on; }
+void plat_backlight(bool on) { light = on; lit_off += !on; }
 void plat_volume_nudge(int d) { (void)d; }
 void plat_brightness_nudge(int d) { (void)d; }
 
@@ -148,6 +152,19 @@ int main(void)
 	how = run("8", 0, 0, 0, 0, &end);
 	CHECK(how == PORT_ENDED && !rests[0], "never frozen: never rests (%s)", rests);
 	plat_port_rest_hook = NULL;
+
+	/* MENU + X in a port (2026-12-24): one picture, the light blinked and
+	 * back on, and the port goes on to its own end; with nothing to read,
+	 * no blink, which would say there was one */
+	plat_shot_hook = on_shot;
+	shot_at = 3; lit_off = 0;
+	how = run("8", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && shots == 1 && lit_off == 1 && light == 1 && !asked,
+	      "a screenshot: one, a blink, and the port goes on (%d %c, %d, light %d)", how, end, shots, light);
+	no_fb = 1; lit_off = 0;
+	how = run("8", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && shots == 1 && lit_off == 0, "one that can't be read: nothing said (%d, %d)", shots, lit_off);
+	shot_at = 0; plat_shot_hook = NULL;
 
 	unlink(out);
 	if (!fails) printf("ok: a port is warned of a low battery once, and ended cleanly at empty; a game run outright too\n");

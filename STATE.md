@@ -51,6 +51,21 @@ background, PortMaster and 32-bit ports. Next, in order:
      Played as they were. His Dreamcast disc is cut too and waits for its
      shelf (Proposed: Dreamcast through Deadcast, which he means to do soon;
      after the bugs). In the next test image, with 2.
+  4. **Muse, Lore and screenshots** (he asked, 2026-12-24 18:04 and 18:14;
+     built on this branch, not on a Brick): Cover Flow on Classic's light page
+     as an iPod's, a cover turning over to its songs (cl_flow_screen; the
+     shelf's dark row gone); **Change Artwork** on X for albums, songs and
+     books (src/artfind.c, check-artfind; found online, by name, on the card,
+     or the original); the panel never blank, Settings' rows as the lists',
+     Lore's Covers called Cover Flow. **MENU + X everywhere**: shelves, menus,
+     Muse, Lore, Get Homebrew (Screenshots/ChaOS/...) and ports
+     (Screenshots/Ports/<port>; PICO-8 too). Shuffle all is there already
+     (Shuffle Songs). To try on a Brick: MusicBrainz and Open Library for
+     real, a port's screenshot (the page on show, a click in its sound), the
+     turn's smoothness.
+  **What goes where (his word, 18:04):** all of this and the icons in both
+  Public and Pre-Release; then Deadcast, in a new chat, puts Pre-Release ahead
+  of Public. The drafts still wait for his tests and his word.
   - To watch: check-armhf failed once on GitHub (2174e4e, notes only): one
     dropout at 22050 Hz in each of its three goes. The same code passed there
     before, and six runs out of six here with no second go. Likely a busy
