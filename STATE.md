@@ -31,29 +31,31 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
-**Now (2026-12-24, 22:15):**
-  1. **Public 2.9.3 is on `main` (8990ca5) and drafted** (22:27; its files and
-     notes looked at, its image's sum right). Image 5 as he approved it. He
-     publishes it, or says "publish 2.9.3".
-  2. **Test image 2 of 2.9.5-test is sent** (22:23; `wip/pre-2.9.5`: 2.9.3 with
-     the gradient border and Dreamcast). Separately reviewed twice, every
-     finding fixed; the last three small fixes, and image 2's, not reviewed.
-     Image 1 on his Brick Pro (22:14, his card's logs): **the driver was
-     changed and changed back and Vulkan started**; Deadcast then ended, fb0
-     holding four pages of 640x480, not five. Fixed in image 2. Still not
-     seen: a picture, speed, sound, pad, the power menu, a save after
-     Select+Start, a plain Brick. The 1.19 module says "client drivers not
-     freeing allocations" after a Deadcast that crashed: to look at after a
-     clean Quit. On a test image a newer Deadcast at
-     .userdata/<device>/deadcast/deadcast on the card is run instead (stripped,
-     from tools/build-deadcast.sh): a fix to try with no new image. **Take it
-     off his card when a fix goes into an image.**
-  3. **Then the 2.9.5-test draft on `testing`**, once he says the image is
-     good: this branch, then the release commit. Its notes, on GitHub and for
-     Discord and Reddit, **must say how Dreamcast games are laid out** (his
-     word, 22:10; the guide has the text), and call 32-bit ports experimental
-     (his word). Discord and Reddit texts go with each draft.
-  4. Diatom 0.9.33 is on chaos-diatom's `main` (51f5b11) and `testing`.
+**Now (2026-12-25, 00:20):**
+  1. **Test image 3 of 2.9.5-test is sent** (`wip/pre-2.9.5`): Dreamcast in
+     ChaOS's own in-game menu, with Button Mapping, save slots, Undo, resume
+     and the MENU shortcuts; the squelch in silence; ROM Management > Convert
+     Discs to CHD (PlayStation and Dreamcast, out of a .zip too); Diatom
+     0.9.34; the Lore fixes; combined multi-disc games keeping their states.
+     Separately reviewed twice, every finding fixed; the fixes to the second
+     look's three findings weren't looked at again. **On a Brick, none of
+     it.** To see: the menu's speed (drawn without the GPU), the way in and out
+     of it, a save state and going back into a game, sound in silence, how
+     long a conversion takes, and a plain Brick.
+  2. **Then the drafts, his word already given (2026-12-24 22:47, "added to
+     these releases"), once image 3 is good:**
+     - **Public 2.9.3 again.** `main` is 8990ca5 and its draft must NOT be
+       published: `wip/public-2.9.3` (worktree, local) has the Lore fixes,
+       Diatom 0.9.34 and the states fix on it. release.yml makes no draft
+       while one of that version exists: the old draft is deleted first. The
+       pushed commit must be titled "ChaOS 2.9.3" and hold the notes.
+     - **2.9.5-test**: this branch and its release commit on `testing`. Its
+       notes say how Dreamcast games are laid out (his word) and call 32-bit
+       ports experimental (his word). Discord and Reddit texts with each.
+     - Diatom 0.9.34 (`wip/upstream-0.9.34`) to its `testing` and `main`.
+  3. On a test image a newer Deadcast at .userdata/<device>/deadcast/deadcast
+     on the card is run instead: **take one off his card when a fix goes into
+     an image.**
 
 **His word (the maintainer, 2026-12-24 20:05), after test image 5: "OK,
 everything looks good, lets move to a new chat, add the additional items for
@@ -898,6 +900,15 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 4. The rest of "Proposed", in the order the maintainer chooses.
 
 **Known bugs:**
+- **Combining a multi-disc game lost its save states** (found 2026-12-24,
+  reading; since 2.7.3): they were moved a folder deeper than anything looks.
+  FIXED in 69737db, for both releases, with those already moved put back at the
+  next start. Not tried on a card that has some.
+- **The Diatom ones below, from upstream, are FIXED in Diatom 0.9.34**, in both
+  releases to come.
+- Two PlayStation games whose files have the same name in two folders still
+  share their states (Dreamcast's don't): by design since the start, worth
+  asking him about.
 - **Diatom lacks fixes upstream has (found 2026-12-24; in Public 2.9.0, 2.9.3
   and every Pre-Release).** Read in the code, not seen on a Brick: a save the
   card wouldn't write fully replaces the good one (save.c doesn't look at
