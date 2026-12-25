@@ -31,11 +31,13 @@ int main()
 	firstLoad(true);
 	play(900, 0); ck(hold == "1500", "nothing before the first sound");
 	play(500, 700); ck(hold == "100", "short from the console's start-up sound on");
+	ampHold(false); play(20, 700); ck(hold == "100", "and again after the menu, which puts it back");
 	play(7000, 20000); play(6000, 0); ck(hold == "100", "and through the silence after it");
 	play(50, 3000); ck(hold == "1500", "as ever from the game's first sound");
 	play(9000, 3000); play(700, 0); ck(hold == "1500", "and in every silence after"); play(100, 3000); play(5000, 0); ck(hold == "1500", "a long one too");
 	firstLoad(true); play(400, 0); play(300, 5000); ck(hold == "100", "a game reset starts so again");
 	play(11000, 5000); ck(hold == "1500", "for 10 s at most, with no silence to end it");
+	firstLoad(true); play(300, 5000); play(400, 0); play(20, 5000); ck(hold == "1500", "one gap ends it: never off between two of a game's sounds twice");
 	firstLoad(true); play(300, 5000); firstLoad(false); play(20, 0); ck(hold == "1500", "a state loaded ends it");
 	play(3000, 5000); ck(hold == "1500", "for good");
 	puts(bad ? "amp-check: FAILED" : "amp-check: ok");

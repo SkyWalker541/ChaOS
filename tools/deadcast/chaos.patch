@@ -30,7 +30,7 @@ index c6703c2..d0d19ea 100644
  		unsigned tocopy = samples < free_samples ? samples : free_samples;
  		memcpy(&sample_buffer[sample_count], frame, tocopy * sizeof(uint32_t));
 diff --git a/core/audio/audiostream.cpp b/core/audio/audiostream.cpp
-index fe9a0cf..0568cfe 100644
+index fe9a0cf..ccce63e 100644
 --- a/core/audio/audiostream.cpp
 +++ b/core/audio/audiostream.cpp
 @@ -7,6 +7,12 @@
@@ -46,7 +46,7 @@ index fe9a0cf..0568cfe 100644
  #include <chrono>
  
  static void registerForEvents();
-@@ -79,6 +85,91 @@ static void dumpAudio(const void *frames, u32 count)
+@@ -79,6 +85,90 @@ static void dumpAudio(const void *frames, u32 count)
  	}
  }
  
@@ -54,7 +54,7 @@ index fe9a0cf..0568cfe 100644
 +// while something louder than 8 plays, and for amp_hold_ms (1.5 s) after, so that it never goes off between a game's
 +// sounds. The Dreamcast's own start-up sound ends with six seconds of nothing while the game loads (measured,
 +// 2026-12-25), and began with that second and a half of squelch. So from that first sound of a game started from its
-+// beginning (firstLoad) the hold is short, until the first sound after a second of silence, or 10 s on: only the
++// beginning (firstLoad) the hold is short, until the first sound after a third of a second of silence, or 10 s on: only the
 +// console's own start, whose one sound has no gap in it, never the quiet between a game's sounds. Nothing it plays is
 +// changed.
 +static std::atomic<bool> firstLoadOn;
@@ -123,22 +123,21 @@ index fe9a0cf..0568cfe 100644
 +		return;
 +	}
 +	if (firstAt == 0)
-+	{
 +		firstAt = now;
-+		ampHold(true);
-+	}
-+	if ((silentSince != 0 && now - silentSince > 1000) || now - firstAt > 10000)
++	if ((silentSince != 0 && now - silentSince > 300) || now - firstAt > 10000)
 +	{
 +		ampHold(false);
 +		firstLoadOn = false;
 +	}
++	else
++		ampHold(true);		// again after a pause, which puts it back (TermAudio)
 +	silentSince = 0;
 +}
 +
  void WriteSample(s16 r, s16 l)
  {
  	Buffer[writePtr].r = r * config::AudioVolume.dbPower();
-@@ -86,6 +177,10 @@ void WriteSample(s16 r, s16 l)
+@@ -86,6 +176,10 @@ void WriteSample(s16 r, s16 l)
  
  	if (++writePtr == SAMPLE_COUNT)
  	{
@@ -149,7 +148,7 @@ index fe9a0cf..0568cfe 100644
  		dumpAudio(Buffer, SAMPLE_COUNT);
  		if (currentBackend != nullptr)
  		{
-@@ -146,6 +241,7 @@ void InitAudio()
+@@ -146,6 +240,7 @@ void InitAudio()
  
  void TermAudio()
  {
