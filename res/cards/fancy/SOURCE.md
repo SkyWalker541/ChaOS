@@ -91,3 +91,11 @@ above. It has no maker's name on it. It replaced a rendered arcade stick
 Original work, made for Lore's card: a closed book bound in red leather,
 with headphones pressed into the cover in gold inside an ornate double
 border, their ear cups laid out as a tortoise's shell.
+
+## DC.png
+
+The Dreamcast, the same photographer's (Evan Amos, public domain), on pure
+white, supplied by SkyWalker541 on 2026-12-24 (`source/dreamcast-console.jpg`,
+kept here). `tools/gendreamcast.py` takes away the backdrop and nothing of the
+console, white on white, and frames it as above; it draws Plain Jane's card
+too.

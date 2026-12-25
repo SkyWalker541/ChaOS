@@ -263,6 +263,9 @@ typedef struct {
 	 * of its rows about the picture (but Overlay), the buttons, rewind or
 	 * box art */
 	bool        native;
+	/* ChaOS: Dreamcast (dreamcast.h): its emulator has a menu of its own,
+	 * where the picture and the buttons are; here only the CPU's speed */
+	bool        own_menu;
 	/* ChaOS: the Ports shelf: a port is its own program too, so none of
 	 * the emulator's rows (picture, Rewind, Box Art); its Controls is the
 	 * page of what ChaOS's buttons do in a port (controls.h ctl_ports_rows),

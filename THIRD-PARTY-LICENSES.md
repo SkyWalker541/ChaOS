@@ -56,7 +56,8 @@ restriction.
 
 The image carries the PowerVR graphics driver's libraries and firmware
 (**Imagination Technologies**) and the XR829 Wi-Fi and Bluetooth firmware
-(**XRadio Technology**), unchanged, as TortOS's system does. They are
+(**XRadio Technology**), unchanged, as TortOS's system does; and, which TortOS's
+doesn't, the PowerVR driver's version with Vulkan, for Dreamcast games. They are
 proprietary, their makers' own, with no source and no license of ChaOS's; the
 files are named in CREDITS.md.
 

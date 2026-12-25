@@ -46,6 +46,13 @@ because the Brick's screen and Wi-Fi don't work without them.
   `libGLESv2`, `libGLESv1_CM`, `libsrv_um`, `libusc`, `libglslcompiler` and
   those beside them) and the GPU's firmware (`rgx.fw.22.102.54.38`). The
   driver's kernel part, `pvrsrvkm`, is open: MIT or GPL-2.0.
+  And, from 2.9.5-test, for Dreamcast games alone, the same driver's newer
+  version with Vulkan (DDK 1.19), in `/usr/lib/chaos-gpu`: `libVK_IMG`,
+  `libvulkan`, `libsrv_um`, `libusc`, `libufwriter` and its firmware, as
+  TrimUI's own firmware has them, from
+  https://github.com/knulli-cfw/ge8300-drivers. TortOS doesn't carry these;
+  ChaOS adds them. Its kernel part is open, MIT or GPL-2.0: **PocketForge**'s
+  gpu-km-tsp (https://github.com/pocketforge-os/gpu-km-tsp).
 - **XRadio Technology**: the XR829 chip's Wi-Fi and Bluetooth firmware
   (`fw_xr829.bin`, `fw_xr829_bt.bin`, `boot_xr829.bin`, `sdd_xr829.bin`). Its
   kernel drivers are open: GPL.
@@ -128,6 +135,7 @@ its authors' work.
 | FCEUmm | NES | GPL-2.0-or-later | https://github.com/libretro/libretro-fceumm |
 | Beetle PCE Fast | TurboGrafx-16 and CD | GPL-2.0 | https://github.com/libretro/beetle-pce-fast-libretro |
 | Beetle NeoPop | Neo Geo Pocket and Color | GPL-2.0 | https://github.com/libretro/beetle-ngp-libretro |
+| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
 | PCSX-ReARMed | PlayStation (ChaOS's own build, `tools/build-pcsx.sh`) | GPL-2.0 | https://github.com/libretro/pcsx_rearmed |
 | mGBA | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba |
 | Snes9x 2010 | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 |

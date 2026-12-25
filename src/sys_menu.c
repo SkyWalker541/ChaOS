@@ -92,6 +92,9 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 		if (u->native && (r == SM_DISPLAY || r == SM_BUTTONS ||
 		                  r == SM_REWIND || r == SM_PERF || r == SM_BOXART))
 			continue;
+		if (u->own_menu && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
+		                    r == SM_OVERSCAN || r == SM_BUTTONS || r == SM_REWIND))
+			continue;
 		if (!u->ports && r == SM_LAYOUT) continue;
 		if (u->ports && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
 		                 r == SM_OVERSCAN || r == SM_REWIND || r == SM_BOXART))

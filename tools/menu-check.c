@@ -942,6 +942,21 @@ static void cursor_reaches(void)
 		k = reachable(rows, n, got, MENU_MAX_ROWS);
 	}
 
+	/* ChaOS: Dreamcast, whose emulator has the picture and the buttons in a
+	 * menu of its own: the shelf's rows, box art and the CPU's speed */
+	{
+		sys_ui d = u;
+
+		d.sys_name = "Dreamcast"; d.sys_core = "deadcast"; d.own_menu = true;
+		d.shader = NULL; d.overscan = NULL;
+		n = sys_menu_build(&d, rows, &b, &heading);
+		k = reachable(rows, n, got, MENU_MAX_ROWS);
+		ck(reaches(rows, got, k, "Sort By") && reaches(rows, got, k, "Performance") &&
+		   reaches(rows, got, k, "Rescan Folder") && !reaches(rows, got, k, "Display Mode") &&
+		   !reaches(rows, got, k, "Overlay") && !reaches(rows, got, k, "Controls") &&
+		   !reaches(rows, got, k, "Rewind") && !reaches(rows, got, k, "Shader"),
+		   "Dreamcast: no row about the picture, the buttons or rewind, and Performance");
+	}
 	/* ChaOS: PICO-8, which runs outside the emulator */
 	u.sys_name = "PICO-8"; u.sys_core = "pico8"; u.native = true;
 	n = sys_menu_build(&u, rows, &b, &heading);

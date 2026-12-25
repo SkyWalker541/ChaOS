@@ -1,0 +1,302 @@
+diff --git a/core/deadcast/device.cpp b/core/deadcast/device.cpp
+index 774e45e..7d37159 100644
+--- a/core/deadcast/device.cpp
++++ b/core/deadcast/device.cpp
+@@ -41,6 +41,15 @@ Kind kind()
+ 	return k;
+ }
+ 
++bool chaos()
++{
++	static const bool is = [] {
++		const char *v = getenv("DEADCAST_CHAOS");
++		return v != nullptr && v[0] == '1' && brick();
++	}();
++	return is;
++}
++
+ const char *platformName()
+ {
+ 	return brick() ? "tg5040" : "h700";
+diff --git a/core/deadcast/device.h b/core/deadcast/device.h
+index ac11aaa..90bbec6 100644
+--- a/core/deadcast/device.h
++++ b/core/deadcast/device.h
+@@ -18,6 +18,10 @@ enum class Kind { Brick, H700 };
+ Kind kind();
+ inline bool brick() { return kind() == Kind::Brick; }
+ inline bool h700() { return kind() == Kind::H700; }
++// ChaOS (github.com/SkyWalker541/ChaOS): the Brick or Brick Pro on ChaOS's own system, $DEADCAST_CHAOS set by its
++// run.sh. brick() too; what differs is fb0 (three pages of the panel, not NextUI's sixteen and room after), the
++// pad (the kernel's own, no trimui_inputd), and that nothing here goes online or drives the USB ports
++bool chaos();
+ // "tg5040" or "h700"
+ const char *platformName();
+ // The Vulkan driver to open directly: the H700's, malisx2 in the pak's lib/ (beside deadcast); empty on the Brick,
+diff --git a/core/deadcast/menu.cpp b/core/deadcast/menu.cpp
+index dc97fae..08fbd47 100644
+--- a/core/deadcast/menu.cpp
++++ b/core/deadcast/menu.cpp
+@@ -632,6 +632,9 @@ std::vector<Item> ownPages(std::function<void()> controls, std::function<void()>
+ {
+ 	Item localMultiplayer = entry("Local Multiplayer", "Two players on two Bricks.", std::move(multiplayer));
+ 	localMultiplayer.available = [] { return !device::h700(); };
++	// ChaOS: the link drives NextUI's USB gadget and its Bluetooth programs, which ChaOS has not
++	if (deadcast::device::chaos())
++		return { entry("Controls", "", std::move(controls)) };
+ 	return { entry("Controls", "", std::move(controls)), std::move(localMultiplayer) };
+ }
+ 
+@@ -660,6 +663,7 @@ ui::Host host()
+ 		item->aside = drawPreview;
+ 	}
+ 	host.version = "Deadcast " DEADCAST_VERSION;
++	host.noStore = deadcast::device::chaos();	// ChaOS: so no core but this one to pick
+ 	host.emulatorSettings = liveSettings();
+ 	// a page's settings, as the game has them, the defaults for every game, none keeping its own; written once
+ 	if (config::Settings::instance().hasPerGameConfig())
+diff --git a/core/linux-dist/main.cpp b/core/linux-dist/main.cpp
+index 93375de..74ff03d 100644
+--- a/core/linux-dist/main.cpp
++++ b/core/linux-dist/main.cpp
+@@ -272,13 +272,16 @@ int main(int argc, char* argv[])
+ 	std::fflush(stdout);
+ 	// Deadcast: recomp modules marked for deletion deleted, an install cut short tidied away; then the
+ 	// disc's recomp module hosted, if that is its chosen core (no emulator started)
+-	deadui::recomp::tidy();
++	// (ChaOS: neither: it has no recomp modules)
++	const bool modules = !deadcast::device::chaos();
++	if (modules)
++		deadui::recomp::tidy();
+ 	if (deadui::recomp::get("app.version") != DEADCAST_VERSION)
+ 		deadui::recomp::set("app.version", DEADCAST_VERSION);
+ 	// a recomp module opens the Vulkan driver Deadcast does (an H700 has no Vulkan loader of its own)
+ 	if (const std::string driver = deadcast::device::vulkanDriver(); !driver.empty())
+ 		setenv("DEADCAST_VULKAN_DRIVER", driver.c_str(), 1);
+-	if (argc > 1)
++	if (argc > 1 && modules)
+ 		deadui::recomp::runChosen(argv[1], deadcast::menu::hostedPages([] {
+ 			static const bool once = (setDirectories(), true);
+ 			(void)once;
+diff --git a/core/oslib/oslib.cpp b/core/oslib/oslib.cpp
+index dca0c2a..2f951f9 100644
+--- a/core/oslib/oslib.cpp
++++ b/core/oslib/oslib.cpp
+@@ -18,6 +18,7 @@
+     You should have received a copy of the GNU General Public License
+     along with Flycast.  If not, see <https://www.gnu.org/licenses/>.
+  */
++#include "deadcast/device.h"
+ #include "oslib.h"
+ #include "stdclass.h"
+ #include "cfg/cfg.h"
+@@ -248,6 +249,10 @@ std::string findNaomiBios(const std::string& name)
+ 
+ std::string getGameDataPath(const std::string& extension)
+ {
++	// ChaOS: the states' folder is the player's Saves, which go between their devices; what is made for this
++	// one's driver stays with the settings
++	if (deadcast::device::chaos())
++		return get_writable_data_path(get_file_basename(settings.content.fileName) + extension);
+ 	std::string path = getSavestatePath(0, true);
+ 	const std::string state = ".state";
+ 	if (path.size() > state.size() && path.compare(path.size() - state.size(), state.size(), state) == 0)
+diff --git a/core/rend/vulkan/panel.cpp b/core/rend/vulkan/panel.cpp
+index 2e19a9c..4a9cffd 100644
+--- a/core/rend/vulkan/panel.cpp
++++ b/core/rend/vulkan/panel.cpp
+@@ -101,6 +101,9 @@ bool Panel::init(vk::PhysicalDevice physicalDevice, vk::Device device, std::stri
+ 		mode.yres = 480;
+ 		mode.xres_virtual = 640;
+ 		mode.xoffset = mode.yoffset = 0;
++		// ChaOS: fb0 is three of the panel's pages, seven of 640 x 480; its height raised to ours
++		if (deadcast::device::chaos())
++			mode.yres_virtual = Pages * 480;
+ 		if (ioctl(fd, FBIOPUT_VSCREENINFO, &mode) != 0 || ioctl(fd, FBIOGET_VSCREENINFO, &mode) != 0
+ 				|| ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0 || mode.xres != 640 || mode.yres != 480)
+ 		{
+@@ -114,6 +117,13 @@ bool Panel::init(vk::PhysicalDevice physicalDevice, vk::Device device, std::stri
+ 	lineLength = fix.line_length;
+ 	pageRows = mode.yres;
+ 	borrow = false;
++	// ChaOS: no room past another firmware's pages: ours from the first, and the pictures borrow two of them, as on
++	// an H700 whose fb0 holds no more
++	if (deadcast::device::chaos())
++	{
++		firstRow = 0;
++		borrow = true;
++	}
+ 	const u32 imageWidth = fix.line_length / 4;
+ 	// as wide as fb0's lines: frames are drawn in its first mode.xres columns
+ 	vk::ExternalMemoryImageCreateInfo external(vk::ExternalMemoryHandleTypeFlagBits::eDmaBufEXT);
+diff --git a/core/sdl/sdl.cpp b/core/sdl/sdl.cpp
+index a3a891c..3f244d4 100644
+--- a/core/sdl/sdl.cpp
++++ b/core/sdl/sdl.cpp
+@@ -13,6 +13,7 @@
+ #endif
+ #endif
+ #include "hw/maple/maple_devs.h"
++#include "deadcast/device.h"
+ #include "sdl_gamepad.h"
+ #include "sdl_keyboard.h"
+ #include "sdl_keyboard_mac.h"
+@@ -314,9 +315,99 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
+ 	return mouse;
+ }
+ 
++// ChaOS: the Brick's pad as ChaOS's kernel driver has it, numbered as NextUI's is, which the menu, the names of the
++// controls and the default mapping all go by: the buttons by letter, L2 and R2 as the triggers' axes, the d-pad as
++// a hat. A Brick Pro's left stick from $CHAOS_STICKS ("leftx:a0,lefty:a1~,", ~ where the axis runs the other way).
++// MENU is let through as it is let go of, and only if it was a tap: held with X or a volume key it is ChaOS's
++// (a screenshot, the brightness).
++namespace chaospad
++{
++struct Stick { int axis = -1; bool flipped = false; };
++static Stick stickX, stickY;
++static Uint32 menuAt;
++static bool menuUsed;
++
++static void readSticks()
++{
++	static bool done;
++	if (done)
++		return;
++	done = true;
++	const char *env = getenv("CHAOS_STICKS");
++	const std::string list = env != nullptr ? env : "";
++	auto find = [&list](const char *name, Stick& stick) {
++		const size_t at = list.find(std::string(name) + ":a");
++		if (at == std::string::npos)
++			return;
++		const size_t end = list.find(',', at);
++		const std::string one = list.substr(at, end == std::string::npos ? end : end - at);
++		stick.axis = atoi(one.c_str() + strlen(name) + 2);
++		stick.flipped = one.back() == '~';
++	};
++	find("leftx", stickX);
++	find("lefty", stickY);
++}
++
++static void event(SDLGamepad& pad, const SDL_Event& event)
++{
++	readSticks();
++	if (event.type == SDL_JOYAXISMOTION)
++	{
++		const int value = event.jaxis.value;
++		for (const auto& [stick, code] : { std::make_pair(stickX, 0u), std::make_pair(stickY, 1u) })
++			if (stick.axis == event.jaxis.axis)
++				pad.gamepad_axis_input(code, stick.flipped ? std::min(32767, -value) : value);
++		return;
++	}
++	if (event.type != SDL_JOYBUTTONDOWN && event.type != SDL_JOYBUTTONUP)
++		return;
++	const bool down = event.type == SDL_JOYBUTTONDOWN;
++	const int button = event.jbutton.button;
++	if (button == 10)
++	{
++		if (down)
++		{
++			menuAt = SDL_GetTicks();
++			menuUsed = false;
++		}
++		else if (!menuUsed && SDL_GetTicks() - menuAt < 600)
++		{
++			pad.gamepad_btn_input(8, true);
++			pad.gamepad_btn_input(8, false);
++		}
++		menuAt = 0;
++		return;
++	}
++	// with MENU held, X is not the game's; its letting go still is, for one held before
++	if (menuAt != 0 && down)
++	{
++		menuUsed = true;
++		if (button == 2)
++			return;
++	}
++	if (button == 6 || button == 7)
++	{
++		pad.gamepad_axis_input(button == 6 ? 2 : 5, down ? 32767 : -32768);
++		return;
++	}
++	// A, B, X, Y, L1, R1, -, -, Select, Start, -, F1, F2, up, down, left, right
++	static constexpr int codes[] = { 1, 0, 3, 2, 4, 5, -1, -1, 6, 7, -1, 9, 10, 256, 257, 258, 259 };
++	if (button >= 0 && button < (int)std::size(codes) && codes[button] >= 0)
++		pad.gamepad_btn_input(codes[button], down);
++}
++}
++
+ // a joystick's event, to its gamepad
+ static void joystickEvent(const SDL_Event& event)
+ {
++	if (deadcast::device::chaos())
++	{
++		std::shared_ptr<SDLGamepad> device = SDLGamepad::GetSDLGamepad((SDL_JoystickID)(event.type == SDL_JOYAXISMOTION
++				? event.jaxis.which : event.jbutton.which));
++		if (device != nullptr)
++			chaospad::event(*device, event);
++		return;
++	}
+ 	switch (event.type)
+ 	{
+ 	case SDL_JOYBUTTONDOWN:
+diff --git a/ui/src/ui.cpp b/ui/src/ui.cpp
+index 73d9850..03b1b89 100644
+--- a/ui/src/ui.cpp
++++ b/ui/src/ui.cpp
+@@ -1059,7 +1059,7 @@ void addEmulatorOptions(Screen& screen)
+ // what Options shows under Core: the options of the core it is on
+ void showCoreOptions(Screen& screen)
+ {
+-	screen.items.erase(screen.items.begin() + 1, screen.items.end());
++	screen.items.erase(screen.items.begin() + (st.host.noStore ? 0 : 1), screen.items.end());
+ 	screen.status = nullptr;
+ 	screen.desc.clear();
+ 	if (const recomp::Module *module = chosenModule())
+@@ -1089,7 +1089,8 @@ Screen optionsScreen()
+ 		st.chosen = value > 0 ? st.modules[value - 1].id : "";
+ 		showCoreOptions(page());
+ 	};
+-	screen.items.push_back(std::move(core));
++	if (!st.host.noStore)
++		screen.items.push_back(std::move(core));
+ 	showCoreOptions(screen);
+ 	screen.back = [] {
+ 		if (st.chosen == st.running)
+@@ -1601,12 +1602,15 @@ Screen mainScreen(const std::string& title, Host host)
+ 		screen.items.push_back(*item);
+ 	}
+ 	screen.items.push_back(entry("Options", "", [] { push(optionsScreen()); }));
+-	screen.items.push_back(entry("Recomp Store", "", [store = host.store] {
+-		if (store)
+-			store();
+-		else
+-			openStore();
+-	}));
++	if (!host.noStore)
++		screen.items.push_back(entry("Recomp Store", "", [store = host.store] {
++			if (store)
++				store();
++			else
++				openStore();
++		}));
++	else
++		screen.status = nullptr;
+ 	screen.items.push_back(entry("Quit", "", [] { finish(Result::Quit); }));
+ 	st.discSha1 = recomp::discId(host.disc);
+ 	st.modules = recomp::installedFor(st.discSha1);
+diff --git a/ui/src/ui.h b/ui/src/ui.h
+index 63fc68f..fbbe6b2 100644
+--- a/ui/src/ui.h
++++ b/ui/src/ui.h
+@@ -116,6 +116,9 @@ enum class Core { Emulator, Recomp };
+ // what the host brings to the main page and Options
+ struct Host
+ {
++	// no Recomp Store and no core to pick: the firmware leaves them out (ChaOS, whose programs come with it, and
++	// which goes online for nothing while a game runs)
++	bool noStore = false;
+ 	Core core = Core::Emulator;					// the core this process plays the game with
+ 	std::string disc;							// the disc played (its recomp module found by it)
+ 	Item save;									// the emulator's save states (a module: none, disabled)

@@ -13,6 +13,8 @@ release it is built on (`TORTOS_BASE`), and this repository, when a version in
 | `diatom` | ChaOS-diatom, the emulator, built from `ChaOS-diatom-source.tar.gz` (`make PORT=brick`) |
 | `ChaOS-diatom-source.tar.gz` | ChaOS-diatom's source at the commit `diatom` was built from (MPL-2.0) |
 | `ChaOS-diatom-THIRD-PARTY.md` | What ChaOS-diatom is built from, and their licenses |
+| `deadcast.tar.xz` | Deadcast, the Dreamcast emulator, and the licenses of what is in it, built from `deadcast-source.tar.xz` (`tools/build-deadcast.sh`) |
+| `gpu119.tar.xz` | The kernel module of the PowerVR driver with Vulkan, for Dreamcast games alone (`res/deadcast/gpu.sh`), built from `gpu119-source.tar.xz`. Its libraries and firmware are closed and not in this repository: `tools/gpu119-get.sh` fetches them as the image is made and `tools/gpu119-check.sh` checks them |
 
 The release carries:
 

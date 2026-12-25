@@ -249,7 +249,7 @@ const char *lbox_platform(const char *tag)
 		{ "md", "Sega Genesis" }, { "sms", "Sega Master System" }, { "gg", "Sega Game Gear" },
 		{ "pce", "NEC TurboGrafx-16" }, { "ngp", "SNK Neo Geo Pocket" },
 		{ "ngpc", "SNK Neo Geo Pocket Color" }, { "ps", "Sony Playstation" },
-		{ "psx", "Sony Playstation" }, { "pico8", "PICO-8" }, { "p8", "PICO-8" },
+		{ "psx", "Sony Playstation" }, { "dc", "Sega Dreamcast" }, { "pico8", "PICO-8" }, { "p8", "PICO-8" },
 		{ NULL, NULL }
 	};
 	int i;

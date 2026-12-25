@@ -1846,6 +1846,125 @@ SDL_Surface *device_fb_frame(void)
 	return s;
 }
 
+static struct {
+	bool on;
+	struct fb_var_screeninfo var;
+	uint8_t *mem;
+	size_t len;
+} g_fb_was;                                 /* device_fb_native's */
+static struct fb_var_screeninfo g_fb_panel;     /* device_fb_settle's */
+static bool g_fb_noted;
+
+/* fb0 in `v`'s size, at its page */
+static bool fb_mode(int fd, const struct fb_var_screeninfo *v)
+{
+	struct fb_var_screeninfo w = *v;
+	bool ok = ioctl(fd, FBIOPUT_VSCREENINFO, &w) == 0;
+
+	w = *v;
+	return ioctl(fd, FBIOPAN_DISPLAY, &w) == 0 && ok;
+}
+
+bool device_fb_native(bool on)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	SDL_Surface *shown, *whole = NULL;
+	uint8_t *m;
+	bool ok = false;
+	int fd, y;
+
+	if (on ? g_fb_was.on : !g_fb_was.on) return true;
+	if ((fd = open("/dev/fb0", O_RDWR | O_CLOEXEC)) < 0) return false;
+	if (!on) {
+		m = mmap(NULL, g_fb_was.len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+		/* the memory first: the page shown is the program's the moment the
+		 * size is */
+		if (m != MAP_FAILED) {
+			memcpy(m, g_fb_was.mem, g_fb_was.len);
+			munmap(m, g_fb_was.len);
+		}
+		ok = fb_mode(fd, &g_fb_was.var);
+		free(g_fb_was.mem);
+		memset(&g_fb_was, 0, sizeof g_fb_was);
+		close(fd);
+		return ok;
+	}
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0) { close(fd); return false; }
+	if (!g_fb_noted || (v.xres == g_fb_panel.xres && v.yres == g_fb_panel.yres)) { close(fd); return true; }
+	shown = device_fb_frame();
+	m = mmap(NULL, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	g_fb_was.mem = malloc(f.smem_len);
+	if (m == MAP_FAILED || !g_fb_was.mem) goto out;
+	memcpy(g_fb_was.mem, m, f.smem_len);
+	g_fb_was.len = f.smem_len;
+	g_fb_was.var = v;
+	whole = SDL_CreateRGBSurfaceWithFormat(0, (int)g_fb_panel.xres, (int)g_fb_panel.yres, 32, SDL_PIXELFORMAT_XRGB8888);
+	if (!whole) goto out;
+	if (shown) {
+		SDL_Surface *c = SDL_ConvertSurfaceFormat(shown, SDL_PIXELFORMAT_XRGB8888, 0);
+
+		if (c) { SDL_BlitScaled(c, NULL, whole, NULL); SDL_FreeSurface(c); }
+	}
+	if (!fb_mode(fd, &g_fb_panel) || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0) { fb_mode(fd, &v); goto out; }
+	for (y = 0; y < (int)(f.smem_len / f.line_length); y++) {
+		uint32_t *d = (uint32_t *)(m + (size_t)y * f.line_length);
+		const uint32_t *p = (const uint32_t *)((uint8_t *)whole->pixels + (size_t)(y % whole->h) * whole->pitch);
+		int x;
+
+		for (x = 0; x < whole->w; x++) d[x] = p[x] | 0xff000000u;
+	}
+	g_fb_was.on = ok = true;
+out:
+	if (!ok) { free(g_fb_was.mem); memset(&g_fb_was, 0, sizeof g_fb_was); }
+	if (m != MAP_FAILED) munmap(m, f.smem_len);
+	if (shown) SDL_FreeSurface(shown);
+	if (whole) SDL_FreeSurface(whole);
+	close(fd);
+	return ok;
+}
+
+void device_fb_settle(bool before)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+
+	if (fd < 0) return;
+	if (before) {
+		g_fb_noted = ioctl(fd, FBIOGET_VSCREENINFO, &g_fb_panel) == 0;
+		g_fb_panel.activate = FB_ACTIVATE_NOW;
+		/* what a game that died in it left, from a launcher that died too */
+		if (g_fb_noted && (g_fb_panel.xres != TORTOS_SCREEN_W || g_fb_panel.yres != TORTOS_SCREEN_H) &&
+		    ioctl(fd, FBIOGET_FSCREENINFO, &f) == 0) {
+			g_fb_panel.xres = g_fb_panel.xres_virtual = TORTOS_SCREEN_W;
+			g_fb_panel.yres = TORTOS_SCREEN_H;
+			g_fb_panel.yres_virtual = f.smem_len / (TORTOS_SCREEN_W * 4);
+			g_fb_panel.xoffset = g_fb_panel.yoffset = 0;
+			fb_mode(fd, &g_fb_panel);
+		}
+	} else if (g_fb_noted) {
+		free(g_fb_was.mem);
+		memset(&g_fb_was, 0, sizeof g_fb_was);
+		if (ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && ioctl(fd, FBIOGET_FSCREENINFO, &f) == 0) {
+			uint8_t *m = mmap(NULL, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+
+			if (m != MAP_FAILED) {
+				uint32_t *d = (uint32_t *)m;
+				size_t i;
+
+				for (i = 0; i < f.smem_len / 4; i++) d[i] = 0xff000000u;
+				munmap(m, f.smem_len);
+			}
+			if (v.xres != g_fb_panel.xres || v.yres != g_fb_panel.yres || v.yres_virtual != g_fb_panel.yres_virtual) {
+				fb_mode(fd, &g_fb_panel);
+				fprintf(stderr, "port: the screen %ux%u again (it was %ux%u)\n", g_fb_panel.xres, g_fb_panel.yres, v.xres, v.yres);
+			}
+		}
+	}
+	close(fd);
+}
+
 void plat_port_opaque(bool on)
 {
 	static struct { unsigned ch, id; unsigned char mode, value; } was;
@@ -1886,6 +2005,8 @@ void plat_port_opaque(bool on)
 
 void plat_port_opaque(bool on) { (void)on; }
 SDL_Surface *device_fb_frame(void) { return NULL; }
+bool device_fb_native(bool on) { (void)on; return true; }
+void device_fb_settle(bool before) { (void)before; }
 
 /* The host build exists to look at the shelf while changing how it looks
  * (mk/native.mk). There is no codec and no display engine here, so the

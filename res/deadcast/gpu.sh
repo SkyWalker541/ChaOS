@@ -1,0 +1,94 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ChaOS: the GPU's driver changed for Dreamcast games, and back
+# (src/dreamcast.h). Deadcast draws with Vulkan, which the system's PowerVR
+# driver (DDK 1.11) hasn't got; DDK 1.19 has, and needs its own kernel module
+# and firmware. Everything else ChaOS runs keeps 1.11, so 1.19 is there only
+# between these two:
+#
+#   gpu.sh new     1.11 out, 1.19 in. On any failure 1.11 back in, and 1.
+#   gpu.sh old     1.19 out, 1.11 in. 1 if that can't be done: only a restart
+#                  brings the screen's driver back then.
+#
+# Nothing may have the GPU open: the launcher is a new process by then, with no
+# video of its own, and its resident emulator has ended. Each step is said, for
+# the log. /tmp/chaos-gpu-new is there from the first step out to the last one
+# back, for a launcher that died in between.
+#
+# The two firmwares have the same name, so the kernel is told the folder. It
+# reads it when a driver first wants its firmware: 1.11 finding 1.19's there
+# would be no picture at all, so putting it back is checked.
+# CHAOS_GPU_* are a check's stand-ins (make check-dreamcast).
+NEW=${CHAOS_GPU_NEW:-/usr/lib/chaos-gpu}
+OLD=${CHAOS_GPU_OLD:-/usr/lib/brick}
+FW=${CHAOS_GPU_FW:-/sys/module/firmware_class/parameters/path}
+MODS=${CHAOS_GPU_MODS:-/proc/modules}
+DRI=${CHAOS_GPU_DRI:-/dev/dri}
+MARK=${CHAOS_GPU_MARK:-/tmp/chaos-gpu-new}
+
+say() { echo "gpu: $*"; }
+loaded() { grep -q "^$1 " "$MODS"; }
+
+out() {
+	loaded "$1" || return 0
+	i=0
+	# 3 s: the driver lets go of a program that has just ended in its own time
+	until err=$(rmmod "$1" 2>&1); do
+		i=$((i + 1))
+		[ $i -lt 30 ] || { say "$1 won't unload: $err"; return 1; }
+		sleep 0.1
+	done
+	say "$1 out"
+}
+
+in_() {
+	loaded "$(basename "$1" .ko)" && return 0
+	err=$(insmod "$1" 2>&1) || { say "$1 won't load: $err"; return 1; }
+	say "$1 in"
+}
+
+firmware() {
+	if [ -n "$1" ]; then printf '%s' "$1" > "$FW"; else printf '\0' > "$FW"; fi
+	[ "$(tr -d '\0\n' < "$FW")" = "$1" ] || { say "the firmware's folder couldn't be set"; return 1; }
+}
+
+node() {
+	i=0
+	until ls "$DRI"/renderD* > /dev/null 2>&1 || [ $i -ge 30 ]; do i=$((i + 1)); sleep 0.1; done
+	ls "$DRI"/renderD* > /dev/null 2>&1 || { say "no $DRI/renderD* after 3 s"; return 1; }
+}
+
+old() {
+	# whichever pvrsrvkm is in, it goes: the two have one name
+	if [ -e "$MARK.in" ]; then out dc_sunxi && out pvrsrvkm || return 1; rm -f "$MARK.in"; fi
+	firmware "" || return 1
+	in_ "$OLD/pvrsrvkm.ko" && in_ "$OLD/dc_sunxi.ko" || return 1
+	rm -f "$MARK"
+	say "the system's driver again"
+}
+
+new() {
+	: > "$MARK"
+	out dc_sunxi && out pvrsrvkm || return 1
+	firmware "$NEW/firmware" || return 1
+	: > "$MARK.in"
+	in_ "$NEW/pvrsrvkm.ko" && node || return 1
+	say "the driver with Vulkan"
+}
+
+case "$1" in
+new)
+	for f in "$NEW/pvrsrvkm.ko" "$NEW/libvulkan.so.1" "$NEW/firmware/rgx.fw.22.102.54.38" "$OLD/pvrsrvkm.ko" "$OLD/dc_sunxi.ko"; do
+		[ -s "$f" ] || { say "no $f"; exit 1; }
+	done
+	new && exit 0
+	old || say "and the system's driver didn't come back"
+	exit 1
+	;;
+old)
+	[ -e "$MARK" ] || exit 0
+	old
+	;;
+*) echo "usage: $0 new|old" >&2; exit 2 ;;
+esac

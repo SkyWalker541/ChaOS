@@ -17,9 +17,8 @@ cartridges, and he had them put back.
 on a square canvas. The full-size originals are kept outside the
 repository, as Fancy Pants' are; run the script on them to frame them again.
 
-Every system in `config/systems.cfg` has its media. A Dreamcast disc (DC)
-came with the set and is cut with it, but ChaOS has no Dreamcast shelf yet, so
-it isn't here: it goes in with the shelf, under the name systems.cfg gives it.
+Every system in `config/systems.cfg` has its media. The Dreamcast disc (DC)
+came with the set and went in with its shelf, in 2.9.5-test.
 
 FAVORITES.png, RECENT.png, LORE.png and MUSE.png are not media: those shelves
 aren't systems, so they are Fancy Pants' own cards, copied by the script

@@ -902,6 +902,37 @@ Either goes back to the game; **B** leaves everything as it was. Nothing on
 a disc says which kind of game it is, so ChaOS doesn't guess: Restart With
 This Disc always does exactly what the console would.
 
+### Dreamcast (ChaOS)
+
+Dreamcast games run on [Deadcast](https://github.com/tyrannotorus/emulator-dreamcast-deadcast)
+by tyrannotorus, built on Flycast and made for the Brick's own chip. Games go in
+`Roms/Dreamcast`: `.chd`, `.cdi`, or a `.gdi` with its tracks beside it, best in
+a folder of its own.
+
+- **It needs a BIOS**, yours: `dc_boot.bin` in `Bios/` (or `Bios/DC/`).
+- **MENU** opens Deadcast's own menu: Save and Load (ten slots, with
+  pictures), Options (picture, sound, controls) and Quit. Held with X or a
+  volume key it is ChaOS's, for a screenshot or the brightness. Select+Start
+  leaves at once, and the power button asks, as in a port.
+- **The buttons** are by place, as on the Dreamcast's pad: the bottom one is
+  its A. L2 and R2 are the triggers. Select makes the d-pad the analog stick,
+  and the d-pad again, for games that read only the stick; on a **Brick Pro**
+  the left stick is the stick.
+- **Saves**: each game has a memory card (VMU) of its own, and it and the
+  save states are in `Saves/Dreamcast`, so Syncthing carries them. RomM's
+  sync doesn't.
+- **More than one disc**: a folder of the discs and an `.m3u`, as for the
+  PlayStation. Options > Console > Change Disc in Deadcast's menu.
+- **Performance** (MENU on the shelf, or X on a game) sets the CPU's speed.
+  Overlays, ChaOS's shaders, cheats, rewind and achievements aren't for it.
+
+The screen goes black for a moment before and after a game: Deadcast draws with
+Vulkan, which the Brick's usual graphics driver hasn't got, so ChaOS changes
+the driver for the game and changes it back after (`res/deadcast/gpu.sh`).
+Nothing else runs on the other one. Deadcast's Recomp Store and Local
+Multiplayer are left out: nothing goes online while a game runs, and the second
+is made for another firmware.
+
 ### PICO-8 (ChaOS)
 
 PICO-8 is Lexaloffle's fantasy console, and ChaOS runs the player's own copy:

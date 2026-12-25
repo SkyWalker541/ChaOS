@@ -81,6 +81,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "qrcodegen.h"
 #include "ports.h"
 #include "pico8.h"
+#include "dreamcast.h"
 #include "syncthing.h"
 #include "gamecore.h"
 #include "gbsort.h"
@@ -588,7 +589,8 @@ static void overlay_dirs_ensure(const app *a)
 	for (i = 0; i < a->sys.count; i++) {
 		/* ChaOS: PICO-8's too, for overlays of the player's own
 		 * (res/pico8/overlay.c) */
-		if (!a->sys.systems[i].folder[0]) continue;
+		/* not Dreamcast's: Deadcast draws none */
+		if (!a->sys.systems[i].folder[0] || !strcmp(a->sys.systems[i].core, DC_CORE)) continue;
 		overlay_dir(a, i, d, sizeof d);
 		mkdir(d, 0755);
 		if (seed) overlay_seed(a, i, d);
@@ -599,7 +601,8 @@ static void overlay_dirs_ensure(const app *a)
 	snprintf(d, sizeof d, "%s/Cheats", P_CARD);
 	mkdir(d, 0755);
 	for (i = 0; i < a->sys.count; i++) {
-		if (!a->sys.systems[i].folder[0] || !art_collection(a->sys.systems[i].folder, 0)) continue;
+		if (!a->sys.systems[i].folder[0] || !art_collection(a->sys.systems[i].folder, 0) ||
+		    !strcmp(a->sys.systems[i].core, DC_CORE)) continue;
 		snprintf(d, sizeof d, "%s/Cheats/%s", P_CARD, a->sys.systems[i].folder);
 		mkdir(d, 0755);
 	}
@@ -7436,6 +7439,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.overscan = u.fav || u.muse ? NULL : os_label(sc->tag);
 			u.native  = !strcmp(sc->core, PICO8_CORE);
 			u.ports   = !strcmp(sc->core, PORTS_CORE);
+			u.own_menu = !strcmp(sc->core, DC_CORE);
 			u.perf    = cpumode_name(cpu_mode_get(sc->tag, NULL));
 			u.layout  = padlayout_name(pad_layout_get(NULL));
 			u.shader  = look_console_of(sc->tag) == LOOK_NONE ? NULL
@@ -8726,6 +8730,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 		/* the updater's, PICO-8's, the last port's and each port's own */
 		up_path(p, sizeof p, "update.log");              MORE(p, "update.log");
 		snprintf(p, sizeof p, "%s/pico-8/last.log", P_USERDATA); MORE(p, "pico8-last.log");
+		snprintf(p, sizeof p, "%s/deadcast/last.log", P_USERDATA); MORE(p, "dreamcast-last.log");
 		snprintf(p, sizeof p, "%s/ports/last.log", P_USERDATA);  MORE(p, "port-last.log");
 		snprintf(p, sizeof p, "%s/ports/logs", P_USERDATA);
 		if ((d = opendir(p))) {
@@ -12222,7 +12227,8 @@ static const char *cht_coll_nth(const systems_cfg *sys, int k)
 
 	for (i = 0; i < sys->count; i++)
 		for (c = 0; c < 2; c++) {
-			const char *coll = art_collection(sys->systems[i].folder, c);
+			/* not Dreamcast: Deadcast takes none from ChaOS */
+			const char *coll = strcmp(sys->systems[i].core, DC_CORE) ? art_collection(sys->systems[i].folder, c) : NULL;
 			if (coll && k-- == 0) return coll;
 		}
 	return NULL;
@@ -14323,8 +14329,7 @@ static void slot_draw(app *a, const slot_view *sv, int sel)
 	 * color - a 240x160 GBA frame and a 256x224 NES frame are different
 	 * shapes, and neither should be padded out into the same rectangle. */
 	const SDL_Rect area = { (TORTOS_SCREEN_W - 700) / 2, 129, 700, 451 };
-	const int bw = 12;
-	SDL_Rect img = area, frame;
+	SDL_Rect img = area;
 	char slotname[16];
 	int line_menu = ui_font_line(UI_F_MENU), line_meta = ui_font_line(UI_F_META);
 	int i;
@@ -14351,19 +14356,15 @@ static void slot_draw(app *a, const slot_view *sv, int sel)
 	}
 	img.x = area.x + (area.w - img.w) / 2;
 	img.y = area.y + (area.h - img.h) / 2;
-	frame = (SDL_Rect){ img.x - bw, img.y - bw, img.w + bw * 2, img.h + bw * 2 };
 
 	ui_glow(a->r, &img, a->tint, 85, 1.35f);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-	/* Opaque, matching the menu panel's border. At alpha 150 the frame let the
-	 * background through and read as a darker accent than the system's own. The
-	 * thumbnail itself is drawn at full brightness below - it never was
-	 * darkened, only the frame around it.
+	/* ChaOS: the menus' own border (ui_panel_frame), its gradient and width.
+	 * The thumbnail itself is drawn at full brightness below.
 	 *
 	 * Rounded outside, square inside: the corner radius belongs to the chrome,
 	 * and rounding the image would mean clipping the game's own pixels. */
-	ui_round_rect(a->r, &frame, bw, (SDL_Color){
-		(Uint8)(a->tint >> 16), (Uint8)(a->tint >> 8), (Uint8)a->tint, 255 });
+	ui_panel_frame(a->r, &img, a->tint);
 	if (sv->thumb[sel]) {
 		SDL_SetTextureColorMod(sv->thumb[sel], 255, 255, 255);
 		SDL_RenderCopy(a->r, sv->thumb[sel], NULL, &img);
@@ -20602,7 +20603,7 @@ static void shots_draw(app *a, SDL_Texture *tex, int tw, int th, const char *nam
 		} else {
 			shown = 1.0f;            /* straight onto the screen */
 		}
-		ui_panel(a->r, &panel, MENU_RADIUS, MENU_ACCENT);
+		(shown < 1.0f ? ui_panel_layer : ui_panel)(a->r, &panel, MENU_RADIUS, MENU_ACCENT);
 		ui_text(a->r, fm, when, TORTOS_SCREEN_W / 2, panel.y + pad + 2, 0, UI_TEXT);
 		ui_text(a->r, fn, note, TORTOS_SCREEN_W / 2, panel.y + pad + 2 + lm, 0, UI_TEXT_DIM);
 		if (shown < 1.0f) {
@@ -22266,8 +22267,11 @@ static int port_power_prompt(void *ctx)
 	bool ready = !plat_port_battery_asks;   /* the battery's own opening waits: port_panel_ready */
 	unsigned opened;
 
+	/* a program that has the screen smaller than the panel (Dreamcast's): the
+	 * panel's size for the menu, and its own again after */
+	if (!device_fb_native(true)) return -1;
 	fd = open("/dev/fb0", O_RDWR);
-	if (fd < 0) return -1;
+	if (fd < 0) { device_fb_native(false); return -1; }
 	if (ioctl(fd, FBIOGET_VSCREENINFO, &var) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0 ||
 	    var.bits_per_pixel != 32 || var.xres != TORTOS_SCREEN_W || var.yres != TORTOS_SCREEN_H)
 		goto out;
@@ -22370,6 +22374,7 @@ out:
 	free(save);
 	if (mem != MAP_FAILED) munmap(mem, len);
 	close(fd);
+	device_fb_native(false);
 	return said;
 #else
 	(void)ctx;
@@ -23086,6 +23091,182 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	if (how == PORT_ENDED && rc != 0 && (unsigned long)time(NULL) - t0 < 3)
 		pick_say(a, title, "PICO-8 didn't start. Its log is\n.userdata/brick/pico-8/last.log", s->accent);
 	render(a);
+}
+
+/* ---- ChaOS: Dreamcast (dreamcast.h) ----------------------------------------
+ *
+ * In the launcher: what the game needs looked at, then the request left and
+ * the launcher ended the way a restart ends it; main becomes --dreamcast. */
+static bool g_dc_go;
+
+static void dc_after(const char *line)
+{
+	FILE *f = fopen(DC_AFTER, "a");
+
+	if (f) { fprintf(f, "%s\n", line); fclose(f); }
+}
+
+static void dc_launch(app *a, int o, const char *file, const char *title)
+{
+	const system_cfg *s = &a->sys.systems[o];
+
+	if (access(DC_DIR "/deadcast", X_OK) != 0 || access(DC_GPU_DIR "/pvrsrvkm.ko", R_OK) != 0) {
+		pick_say(a, title, "Dreamcast needs ChaOS's full update", s->accent);
+		return;
+	}
+	if (!dc_bios_there(P_CARD)) {
+		pick_say(a, title, "Dreamcast needs its BIOS:\ncopy dc_boot.bin into Bios", s->accent);
+		return;
+	}
+	if (!dc_request_write(DC_REQUEST, file, title)) {
+		pick_say(a, title, "It couldn't be started", s->accent);
+		return;
+	}
+	unlink(DC_AFTER);
+	if (musec_playing()) {
+		dc_after("music");
+		musec_pause_let_go(2500);   /* as a port's, above */
+	}
+	wait_panel(a, title, "Loading...");
+	remember_place(a);
+	place_keep(true);
+	plat_resident_end();             /* it has the GPU open too */
+	fprintf(stderr, "dreamcast %s: the launcher makes way\n", file);
+	g_dc_go = true;
+	a->running = false;
+}
+
+/* gpu.sh, waited for: its lines are the log's */
+static bool dc_gpu(const char *how)
+{
+	int st = -1;
+	pid_t pid;
+
+	fflush(stderr);
+	if ((pid = fork()) == 0) {
+		dup2(2, 1);
+		execl("/bin/sh", "sh", DC_DIR "/gpu.sh", how, (char *)NULL);
+		_exit(127);
+	}
+	if (pid < 0) return false;
+	while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
+	return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+
+/* The system's driver back, or a restart, which brings it back whatever the
+ * matter is: without it there is no launcher to see */
+static void dc_gpu_back(void)
+{
+	FILE *f;
+
+	if (dc_gpu("old")) return;
+	fprintf(stderr, "dreamcast: the screen's driver didn't come back; restarting\n");
+	if ((f = fopen(CHAOS_REBOOT_FLAG, "w"))) fclose(f);
+	sync();
+	plat_request_poweroff();
+}
+
+/* A launcher that died with the other driver in: put right before anything
+ * looks at the screen. Nothing at any other start but an access() */
+static void dc_recover(void)
+{
+	if (access("/tmp/chaos-gpu-new", F_OK) != 0) return;
+	fprintf(stderr, "dreamcast: the last game's driver was never changed back; now\n");
+	device_fb_settle(true);
+	dc_gpu_back();
+}
+
+/* --dreamcast: the game between two launchers. No video here and nothing on
+ * the GPU. What there is to say waits for the next launcher (DC_AFTER). */
+static int dc_run(app *a)
+{
+	char file[LIB_PATH], title[LIB_NAME], rom[LIB_PATH * 3];
+	char ud[LIB_PATH + 32], card[LIB_PATH + 32], root[CFG_STR + 32];
+	char *argv[4];
+	const char *envkv[8];
+	int o, k = 0, how = PORT_ENDED, rc;
+	unsigned long t0;
+
+	if (!dc_request_take(DC_REQUEST, file, sizeof file, title, sizeof title)) return 0;
+	for (o = 0; o < a->sys.count; o++) if (!strcmp(a->sys.systems[o].core, DC_CORE)) break;
+	if (o == a->sys.count) return 0;
+	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[o].folder, file);
+
+	plat_input_init();
+	plat_settings_init();
+	device_fb_settle(true);
+	if (!dc_gpu("new")) {
+		dc_after("say The screen's driver couldn't be changed.|Try again, or restart the Brick");
+		if (access("/tmp/chaos-gpu-new", F_OK) == 0) dc_gpu_back();
+		return 0;
+	}
+	snprintf(ud, sizeof ud, "CHAOS_USERDATA=%s", P_USERDATA);
+	snprintf(card, sizeof card, "CHAOS_CARD=%s", P_CARD);
+	snprintf(root, sizeof root, "CHAOS_ROOT=%s", P_ROOT);
+	envkv[k++] = ud;
+	envkv[k++] = card;
+	envkv[k++] = root;
+	{
+		static char sk[160];
+		const char *map = plat_port_sticks(true), *se = port_sink_env(), *fe = port_follow_env();
+
+		if (map) { snprintf(sk, sizeof sk, "CHAOS_STICKS=%s", map); envkv[k++] = sk; }
+		if (se) envkv[k++] = se;
+		if (fe) envkv[k++] = fe;
+	}
+	envkv[k] = NULL;
+	argv[0] = (char *)"/bin/sh";
+	argv[1] = (char *)DC_DIR "/run.sh";
+	argv[2] = rom;
+	argv[3] = NULL;
+
+	fprintf(stderr, "dreamcast %s: starting\n", file);
+	t0 = (unsigned long)time(NULL);
+	stats_begin(a->sys.systems[o].tag, file, plat_now_ms());
+	port_cpu_begin(cpu_mode_for(a->sys.systems[o].tag, file), true);
+	port_sink_begin();
+	plat_port_opaque(true);
+	g_shot_port = shots_dir(P_CARD, a->sys.systems[o].folder, file, g_shots_dir, sizeof g_shots_dir);
+	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
+	shot_finish();
+	g_shot_port = false;
+	plat_port_opaque(false);
+	port_sink_end();
+	port_cpu_end();
+	plat_port_sticks(false);
+	stats_tick(plat_now_ms());
+	stats_end(NULL, plat_now_ms());
+	fprintf(stderr, "dreamcast %s exited %d (%s)\n", file, rc, port_how(how));
+	perf_port(title);
+	device_fb_settle(false);
+	if (how == PORT_POWER || how == PORT_BATTERY) dc_after("off");
+	else if (how == PORT_ENDED && rc != 0 && (unsigned long)time(NULL) - t0 < 10)
+		dc_after("say The game didn't start. Its log is|.userdata/brick/deadcast/last.log");
+	dc_gpu_back();
+	return 0;
+}
+
+/* In the launcher after it, at its first frame */
+static void dc_afterwards(app *a)
+{
+	char line[256];
+	bool off = false, music = false;
+	char say[256] = "";
+	FILE *f = fopen(DC_AFTER, "r");
+
+	if (!f) return;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\n")] = '\0';
+		if (!strcmp(line, "off")) off = true;
+		else if (!strcmp(line, "music")) music = true;
+		else if (!strncmp(line, "say ", 4)) snprintf(say, sizeof say, "%s", line + 4);
+	}
+	for (char *c = say; *c; c++) if (*c == '|') *c = '\n';
+	fclose(f);
+	unlink(DC_AFTER);
+	if (off) { power_off(a); return; }
+	if (music && !sleep_ran_out()) musec_toggle();
+	if (say[0]) pick_say(a, "Dreamcast", say, a->tint);
 }
 
 /* ---- ChaOS: PortMaster's helpers -----------------------------------------
@@ -24700,7 +24881,7 @@ static void gbs_records(const gbs_move *m)
  * Multi-Disc Games makes any of them a playlist whenever it's chosen. */
 
 /* The consoles whose shelves take an .m3u */
-static const char *const DS_FOLDERS[] = { "PlayStation", "TurboGrafx-16", NULL };
+static const char *const DS_FOLDERS[] = { "PlayStation", "Dreamcast", "TurboGrafx-16", NULL };
 
 static void ds_declined_path(char *out, size_t n) { snprintf(out, n, "%s/discsets.declined", P_USERDATA); }
 
@@ -30292,6 +30473,11 @@ static void launch_game(app *a)
 		p8_launch(a, o, v->list.items[v->cursor].file, v->list.items[v->cursor].title);
 		return;
 	}
+	/* ChaOS: Dreamcast, on Deadcast */
+	if (!strcmp(s->core, DC_CORE)) {
+		dc_launch(a, o, v->list.items[v->cursor].file, v->list.items[v->cursor].title);
+		return;
+	}
 
 	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, s->core);
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
@@ -31211,7 +31397,7 @@ static void draw_letter_popup(app *a)
 			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 0);
 			SDL_RenderClear(a->r);
 			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-			ui_panel(a->r, &q, 28, menu_accent());
+			ui_panel_layer(a->r, &q, 28, menu_accent());
 			{
 				TTF_Font *bf = ui_pixel() && big_px ? big_px : big;
 			if (bf) {
@@ -31520,7 +31706,7 @@ static void draw_shelf_note(app *a)
 			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 0);
 			SDL_RenderClear(a->r);
 			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-			ui_panel(a->r, &q, 28, sy->accent);
+			ui_panel_layer(a->r, &q, 28, sy->accent);
 			SDL_RenderCopy(a->r, tt, NULL, &d);
 			SDL_SetRenderTarget(a->r, was);
 			{
@@ -31549,7 +31735,7 @@ static int shelf_maker_rank(const char *tag)
 	static const char *const order[] = {
 		"PCE",                                  /* NEC */
 		"NES", "SFC", "GB", "GBC", "GBA",       /* Nintendo */
-		"SMS", "MD", "GG",                      /* Sega */
+		"SMS", "MD", "DC", "GG",                /* Sega */
 		"NGP", "NGPC",                          /* SNK */
 		"PS",                                   /* Sony */
 		"PICO8",                                /* Lexaloffle */
@@ -35363,6 +35549,7 @@ int main(int argc, char *argv[])
 	paths_init();
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
 	portsys_recover();    /* and a port's swap */
+	if (!shot_path) dc_recover();   /* and the GPU's driver */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
 	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
 	battery_log_boot();
@@ -35565,6 +35752,12 @@ int main(int argc, char *argv[])
 		                              strstr(CHAOS_VERSION, "-test") ? 1 : 0) != 0;
 		upd_set_testing(g_test_updates);
 		if (g_status_batt < 0 || g_status_batt >= STATUS_BATT_COUNT) g_status_batt = STATUS_BATT_ICON;
+	}
+	if (argc == 2 && !strcmp(argv[1], "--dreamcast")) {
+		int rc = dc_run(&a);
+
+		db_shutdown();
+		return rc;
 	}
 	states_move();          /* ChaOS 2.7.3: before anything can load a state */
 	order_systems(&a);      /* ChaOS: Shelf Order, before the scan */
@@ -35838,6 +36031,7 @@ int main(int argc, char *argv[])
 
 	/* What the updater said, if it ran since the last start */
 	update_after_start(&a);
+	if (!shot_path) dc_afterwards(&a);
 	Uint32 last_pass = 0, last_render = 0;
 
 	while (a.running) {
@@ -36045,5 +36239,15 @@ done:
 	 *
 	 * A battery pull still leaves a WAL, which is what WAL recovery is for. */
 	db_shutdown();
+	/* ChaOS: a Dreamcast game: this process becomes the one that runs it
+	 * (dreamcast.h), its descriptors all closed but the log's */
+	if (g_dc_go && access(TORTOS_POWEROFF_FLAG, F_OK) != 0) {
+		char self[CFG_STR * 2];
+		int fd;
+
+		snprintf(self, sizeof self, "%s/tortos.elf", P_ROOT);
+		for (fd = 3; fd < 1024; fd++) close(fd);
+		execl(self, self, "--dreamcast", (char *)NULL);
+	}
 	return 0;
 }

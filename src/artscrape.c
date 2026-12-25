@@ -113,6 +113,7 @@ static const struct { const char *folder, *remote, *remote2; } MAP[] = {
 	{ "Neo Geo Pocket",       "SNK - Neo Geo Pocket", NULL },
 	{ "Neo Geo Pocket Color", "SNK - Neo Geo Pocket Color", NULL },
 	{ "PlayStation",          "Sony - PlayStation", NULL },
+	{ "Dreamcast",            "Sega - Dreamcast", NULL },
 };
 #define MAP_N ((int)(sizeof MAP / sizeof MAP[0]))
 

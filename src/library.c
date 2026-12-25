@@ -14,7 +14,7 @@
  * entry launching the image inside it. .m3u wins so a multi-disc set is a
  * single entry with disc switching. */
 static const char *DISC_EXTS[] = {
-	"m3u", "chd", "cue", "ccd", "toc", "iso", "img", "pbp", "bin", NULL
+	"m3u", "chd", "gdi", "cdi", "cue", "ccd", "toc", "iso", "img", "pbp", "bin", NULL
 };
 
 static const char *ext_of(const char *name)

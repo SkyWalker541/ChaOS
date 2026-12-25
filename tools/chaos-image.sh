@@ -198,6 +198,21 @@ for f in lib/ld-linux-armhf.so.3 usr/lib/arm-linux-gnueabihf usr/share/alsa32; d
 	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already: check the 32-bit libraries" >&2; exit 1; }
 done
 tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$W/root" --no-same-owner lib usr
+# Dreamcast (src/dreamcast.h): Deadcast with ChaOS's scripts and settings, and
+# the GPU driver with Vulkan it draws with, which goes in for a game and out
+# after it (res/deadcast/gpu.sh). Its two halves must be one version, and the
+# module this kernel's, or no Dreamcast game starts: both looked at here.
+for f in usr/lib/chaos-deadcast usr/lib/chaos-gpu; do
+	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already" >&2; exit 1; }
+done
+tar -xJf "$ROOT/dist/brick/deadcast.tar.xz" -C "$W/root" --no-same-owner usr
+tar -xJf "$ROOT/dist/brick/gpu119.tar.xz" -C "$W/root" --no-same-owner usr
+sh "$ROOT/tools/gpu119-get.sh" "$W/root" || { echo "the driver for Dreamcast couldn't be fetched" >&2; exit 1; }
+sh "$ROOT/tools/gpu119-check.sh" "$W/root" || { echo "the driver for Dreamcast doesn't fit this system" >&2; exit 1; }
+install -m 755 "$ROOT/res/deadcast/run.sh" "$ROOT/res/deadcast/gpu.sh" "$W/root/usr/lib/chaos-deadcast/"
+install -m 644 "$ROOT/res/deadcast/emu.cfg" "$W/root/usr/lib/chaos-deadcast/emu.cfg"
+mkdir -p "$W/root/usr/lib/chaos-deadcast/mappings"
+install -m 644 "$ROOT"/res/deadcast/mappings/*.cfg "$W/root/usr/lib/chaos-deadcast/mappings/"
 # Names in any language (src/names.c): Noto's fonts, and FreeType, HarfBuzz and
 # FriBidi, which the launcher opens by name when a name needs them
 [ ! -e "$W/root/usr/share/chaos/fonts" ] || { echo "the root has a usr/share/chaos/fonts already" >&2; exit 1; }
@@ -284,7 +299,7 @@ install -m 644 "$ROOT/res/fonts/menu-more.ttf" "$C/TortOS/"
 install -m 644 "$ROOT/res/fonts/OFL-jost.txt" "$ROOT/res/fonts/OFL-noto.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
 for set in classic fancy; do
-	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS; do
+	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS DC; do
 		install -m 644 "$ROOT/res/cards/$set/$card.png" "$C/TortOS/cards/$set/$card.png"
 	done
 done
@@ -332,6 +347,8 @@ tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$C/Licenses/ports/32-bit" --no-same
 grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | awk '{print $3}' > "$C/Licenses/ports/sources.txt"
 # GCEM, inside FluidSynth
 tar -xJOf "$ROOT/dist/brick/portlibs-source.tar.xz" "portlibs-source/fluidsynth/gcem/LICENSE" > "$C/Licenses/ports/fluidsynth-gcem-LICENSE.txt"
+# Deadcast's, and what is in it
+tar -xJf "$ROOT/dist/brick/deadcast.tar.xz" -C "$C/Licenses" --no-same-owner --strip-components=1 Licenses
 # PortMaster's Python (tools/build-python.sh): CPython's license
 install -m 644 "$ROOT/res/ports/python/LICENSE.Python.txt" "$C/Licenses/ports/python-LICENSE.txt"
 find "$C/Licenses/ports" -type f -exec chmod 644 {} +

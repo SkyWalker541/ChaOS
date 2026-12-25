@@ -458,6 +458,15 @@ bool plat_shot_take(void);                       /* asked, and not yet taken */
 void plat_shot_frame(SDL_Renderer *r);           /* plat_present calls it first */
 extern bool (*plat_shot_hook)(SDL_Surface *s);   /* false: not taken, one is being written */
 SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NULL if it can't be read */
+/* ChaOS: fb0 in the panel's own size, for the power menu over a program that
+ * has it smaller (Deadcast draws at 640x480, and the display engine enlarges
+ * it). true: its size, page and memory noted, then the panel's size with the
+ * frame on show in every page; false: all of it back as it was. Does nothing
+ * where the size is the panel's already. False when it can't. */
+bool device_fb_native(bool on);
+/* And around such a program: true before it starts notes the panel's size;
+ * false after, however it ended, puts it back, the screen black */
+void device_fb_settle(bool before);
 /* A few words over whatever is drawn, for a moment, from the next frame. From
  * any thread; `words` is kept, not copied. */
 void plat_osd_say(const char *words);
