@@ -31,7 +31,23 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
-**Now (2026-12-25, 06:10): test image 4 of 2.9.5-test is with him**
+**Now (2026-12-25, after 07:00): test image 5 of 2.9.5-test is with him**
+(`wip/pre-2.9.5` e5c2054, all of GitHub's checks passed). On image 4 he found,
+and image 5 changes, none of it seen on a Brick yet:
+  1. **After one Dreamcast game no other started until a restart** ("the
+     driver couldn't be changed"). The Vulkan driver turned the GPU's runtime
+     power off twice as it left (kernel.log: pm_runtime_get_sync -13). Fixed
+     in it (tools/deadcast/gpu-km.patch), with a check in gpu119-check.sh.
+  2. **The menu lagged**: 408 MHz, and its panel drawn anew each time. The log
+     now says how many pictures the menu showed and the CPU time of each.
+  3. **The squelch was still there**: image 4's early release was used up by
+     the silence before the start-up sound. It starts from that sound now.
+  ZyperOS (looked at 2026-12-25: source, branches, issues) has no fix for the
+  Brick Pro's idle noise; ChaOS's amplifier gate goes further. It runs the
+  1.19 GPU driver for its whole system, so it never changes drivers: an idea
+  for ChaOS (Proposed), as the change costs seconds and was this bug.
+
+**Before that (2026-12-25, 06:10): test image 4 of 2.9.5-test was with him**
 (`wip/pre-2.9.5` c536995, all of GitHub's checks passed). He tried the draft
 on his Brick Pro: Dreamcast plays, and six things were wrong, all changed here
 and none yet seen on a Brick:
