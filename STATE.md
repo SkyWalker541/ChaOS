@@ -1812,6 +1812,11 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   PP), Snes9x 2010 as snes9x_2010_aspect uncorrected, set as Crop Overscan
   sets its own (src/overscan.c), so perhaps no Diatom change; but Snes9x's
   takes a 512-wide picture as twice as wide: to look at first.
+  **NES's lines (14:51):** ChaOS crops 8 at the top and bottom unless told not
+  to (Crop Overscan), so NES is 224 lines, the same sizes as SNES: 1003 today,
+  878 square. With Off it is 240: 936 and 819. The other cores (Nestopia,
+  Mesen, QuickNES) keep the crop and the shape as two settings too, and work
+  the shape out from the lines left.
 
 - **Control Center on the slider switch (the maintainer's idea, 2026-12-25,
   being talked over; nothing decided or built).** For the next Pre-Release, on
