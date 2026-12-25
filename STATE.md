@@ -39,12 +39,10 @@ background, PortMaster and 32-bit ports. Next, in order:
      Wi-Fi and Bluetooth off and on; AM2R or Need for Speed II SE reinstalled
      in PortMaster; Syncthing's notice and B; a game sent from RomM's page with
      another played meanwhile; Notifications.
-  2. **Agreed for the next test image (he: "Looks good"), not started,** all in
-     what ports are told (res/ports/mod_ChaOS.txt, run.sh): PortMaster given
-     ChaOS's own version, not Buildroot's 2026.02.3; the Brick named "TrimUI
-     Brick", not sun50iw10; the Brick Pro's chip a133plus, as the Brick's (the
-     same part; the Pro's device tree stays as it is, since it starts from it);
-     fboEnable:false for Minecraft Java (Known bugs).
+  2. **Done (his "Looks good"), in test image 5:** what ports are told
+     (mod_ChaOS.txt, run.sh; check-portenv): ChaOS's own version, not
+     Buildroot's; "TrimUI Brick", not sun50iw10; a133plus on both; and
+     fboEnable:false for Minecraft Java as it starts.
   3. **Physical Media's icons: his second set is in** (2026-12-24, this
      branch; not on a Brick): all 14 shelves, cut by tools/cutmedia.py
      and framed by tools/genmediacards.py; Muse, Lore, Favorites and Recently
@@ -52,7 +50,9 @@ background, PortMaster and 32-bit ports. Next, in order:
      shelf (Proposed: Dreamcast through Deadcast, which he means to do soon;
      after the bugs). In the next test image, with 2.
   4. **Muse, Lore and screenshots** (he asked, 2026-12-24 18:04 and 18:14;
-     built on this branch, not on a Brick): Cover Flow on Classic's light page
+     built on this branch, separately reviewed (one must-fix, a port's
+     screenshot read the wrong page, and seven others, all fixed), not on a
+     Brick): Cover Flow on Classic's light page
      as an iPod's, a cover turning over to its songs (cl_flow_screen; the
      shelf's dark row gone); **Change Artwork** on X for albums, songs and
      books (src/artfind.c, check-artfind; found online, by name, on the card,
@@ -857,12 +857,12 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   no art. mod_ChaOS.txt now says it from the system itself; check-portenv.
   (In that PortMaster message A is Cancel and B goes on.)
 - **Minecraft Java 1.12.2 showed only the title screen's bottom left 256x256,
-  other screens black (the maintainer, a Brick Pro, 2026-12-24): worked around
-  on his card, not in ChaOS yet.** `fboEnable:false` in the game's own
+  other screens black (the maintainer, a Brick Pro, 2026-12-24): fixed on this
+  branch, in test image 5** (worked around by hand on his card before). `fboEnable:false` in the game's own
   options.txt gives the whole picture: what it draws through its off-screen
   buffer is lost (gl4es over the PowerVR driver, likeliest). Anyone else on a
-  Brick would meet it. Proposed: run.sh sets it as that port starts, making
-  the file when there is none and changing that line alone when there is.
+  Brick would meet it: run.sh sets it as that port starts, making the file
+  when there is none and changing that line alone when there is.
   (Separately, the port needs log4j 2.8.1 among the files copied from a PC.)
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
@@ -1650,6 +1650,11 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`).
 
 ## Proposed, not yet approved
+
+- **The menus' orange edge, softer** (his idea, 2026-12-24, "just show me"):
+  shown as pictures only, nothing changed: a border solid at the box and clear
+  at its outer edge, and a raised 3D one. ui_panel draws every one of them;
+  Pixel Burst has its own. Waits for his word.
 
 - **Notifications (the maintainer asked, 2026-12-24): built on this branch,
   in test image 4, not yet tried on a Brick; separately reviewed, its

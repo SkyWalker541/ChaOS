@@ -51,7 +51,10 @@ else
 fi
 # ChaOS's own version is in CHAOS; VERSION is the one the updater compares
 # and can lag (it said 2.7.8 on a 2.7.9-test5 card)
-echo "ChaOS $(cat "$HERE/../CHAOS" 2>/dev/null || cat "$HERE/../VERSION" 2>/dev/null): $PORT"
+# (for mod_ChaOS.txt, which tells PortMaster and ports)
+CHAOS_VERSION=$(cat "$HERE/../CHAOS" 2>/dev/null || cat "$HERE/../VERSION" 2>/dev/null)
+export CHAOS_VERSION
+echo "ChaOS $CHAOS_VERSION: $PORT"
 date
 
 # The Brick's pad for SDL, by position (see mod_ChaOS.txt): with SDL's
@@ -346,6 +349,25 @@ if [ -f /usr/lib/chaos-ports/libSDL2-2.0.so.0 ] &&
 		echo "ChaOS: its script puts /usr/lib first; ChaOS's SDL preloaded"
 	fi
 fi
+# Minecraft Java Edition (1.12.2), the whole picture: what it draws through
+# its off-screen buffer is lost on the Brick's graphics driver, so the title
+# screen was its bottom left corner and the rest black (the maintainer, a Brick
+# Pro, 2026-12-24). That setting of the game's off, its line alone changed; with
+# no file yet, one with it and the version that keeps the game from "updating" it.
+_mc=${CHAOS_MC_DIR:-/roms/ports/minecraftjava}/.minecraft
+if grep -q '/minecraftjava' "$PORT" 2> /dev/null && [ -d "${_mc%/.minecraft}" ] &&
+   ! grep -q '^fboEnable:false' "$_mc/options.txt" 2> /dev/null; then
+	mkdir -p "$_mc"
+	if [ ! -s "$_mc/options.txt" ]; then
+		printf 'version:1343\nfboEnable:false\n' > "$_mc/options.txt.new"
+	elif grep -q '^fboEnable:' "$_mc/options.txt"; then
+		sed 's/^fboEnable:[a-z]*/fboEnable:false/' "$_mc/options.txt" > "$_mc/options.txt.new"
+	else
+		{ cat "$_mc/options.txt"; printf '\nfboEnable:false\n'; } > "$_mc/options.txt.new"
+	fi && [ -s "$_mc/options.txt.new" ] && mv -f "$_mc/options.txt.new" "$_mc/options.txt" &&
+		echo "ChaOS: Minecraft's off-screen buffer turned off, for the whole picture"
+fi
+unset _mc
 # ChaOS's ALSA helper (tools/alsafix/chaos-alsafix.c): a port's sound brought
 # back after the power menu froze it, which a port playing through cpal
 # (Doukutsu-rs) didn't do on its own. It calls the port's own ALSA, and only

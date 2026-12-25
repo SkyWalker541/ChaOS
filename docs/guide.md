@@ -118,7 +118,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 |---|---|
 | a game, or its in-game menu | `<console>/<game>` |
 | a port | `Ports/<port>` |
-| PICO-8 | `PICO-8/<cart>`, or `PICO-8/Splore` |
+| PICO-8 | `PICO-8/<cart>` (`name.p8`), or `PICO-8/Splore` |
 | the shelves | `ChaOS/Home` |
 | a menu or a setting | `ChaOS/Menus` |
 | Muse or Lore | `ChaOS/Muse`, `ChaOS/Lore` |
@@ -526,7 +526,7 @@ as everywhere in Muse.
 Online** looks it up by its name and artist, **Search by Name** lets you type
 the words (both need Wi-Fi: music from MusicBrainz and the Cover Art Archive,
 books from Open Library), and **Pictures on the Card** offers the JPEGs and
-PNGs in the album's own folder and the ones above it. Look through what is
+PNGs in the album's own folder and the ones above it (up to 16 megapixels). Look through what is
 found with Left and Right; A uses the one in the middle. **Original Artwork**
 goes back to the picture in the music's own files. Album Art leaves a cover
 you chose alone.

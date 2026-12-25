@@ -22,6 +22,14 @@ export ASPECT_X=4
 export ASPECT_Y=3
 export DISPLAY_ORIENTATION=0
 
+# What it is, as a player knows it (the maintainer, 2026-12-24). PortMaster
+# reads the version from the system ChaOS is built with (2026.02.3), a Brick's
+# name from its device tree, which says only sun50iw10, and a Brick Pro's chip
+# as an a133: both are the A133 Plus. The device tree itself stays as it is.
+[ -n "$CHAOS_VERSION" ] && export CFW_VERSION="$CHAOS_VERSION"
+case "$DEVICE_NAME" in sun50iw10*) export DEVICE_NAME="TrimUI Brick" ;; esac
+case "$DEVICE_CPU" in a133|sun50iw10*) export DEVICE_CPU=a133plus ;; esac
+
 # Two sticks on a Brick Pro (CHAOS_STICKS, from run.sh's ChaOS), none on a
 # Brick: said outright, as spruce does. This said 0 on both until 2.9.2-test:
 # a port on a Pro that asks how many there are (about 50 do) set itself up for

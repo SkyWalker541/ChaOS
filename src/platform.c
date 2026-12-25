@@ -540,11 +540,10 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				usleep(4 * 1000);
 				s = device_fb_frame();
 				kill(-pid, SIGCONT);
-				if (s) {
+				if (s && plat_shot_hook(s)) {
 					plat_backlight(false);
 					usleep(60 * 1000);
 					plat_backlight(true);
-					plat_shot_hook(s);
 				}
 			}
 			/* Select+Start: out to ChaOS, at once */
@@ -663,7 +662,7 @@ static void osd_draw_words(SDL_Renderer *r)
 }
 
 /* ---- ChaOS: MENU + X, a screenshot (platform.h) ---- */
-void (*plat_shot_hook)(SDL_Surface *s);
+bool (*plat_shot_hook)(SDL_Surface *s);
 static bool   shot_asked;
 static Uint32 shot_asked_at;
 
@@ -671,6 +670,7 @@ void plat_shot_press(in_state *st)
 {
 	shot_asked = true;
 	shot_asked_at = SDL_GetTicks();
+	osd_words = NULL;            /* the last one's "saved" isn't in this one */
 	/* Most screens draw only when something changes, and at least once a
 	 * second. MENU as held, with no press, is something they redraw for and
 	 * nothing acts on: the device lets go of it on the next poll. */

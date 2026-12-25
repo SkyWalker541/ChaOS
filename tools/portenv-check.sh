@@ -26,6 +26,15 @@ try "a Brick Pro, its pad not believed by the probe" "$pro" "aarch64 analog_0 po
 try "a Brick Pro, believed" "$pro" "aarch64 analog_0 analog_1 analog_2" "2/2/aarch64 analog_0 analog_1 analog_2"
 try "a Pro's card in a Brick" "" "aarch64 analog_0 analog_1 analog_2" "0/0/aarch64 analog_0"
 try "no probe has run" "$pro" "" "2/2/"
+# what it says it is: a Brick, a Brick Pro, and another device's name let be
+is() {
+	got=$(CHAOS_VERSION="$2" CFW_VERSION=2026.02.3 DEVICE_NAME="$3" DEVICE_CPU="$4" HOME=/nonexistent controlfolder=/nonexistent \
+		bash -c '. "$0"; echo "$CFW_VERSION/$DEVICE_NAME/$DEVICE_CPU"' "$ROOT/res/ports/mod_ChaOS.txt")
+	[ "$got" = "$5" ] || { echo "portenv: $1: got \"$got\", not \"$5\""; fails=1; }
+}
+is "a Brick" 2.9.3 sun50iw10 a133plus "2.9.3/TrimUI Brick/a133plus"
+is "a Brick Pro" 2.9.3 "TrimUI Brick Pro" a133 "2.9.3/TrimUI Brick Pro/a133plus"
+is "no version to say" "" "TrimUI Brick Pro" a133plus "2026.02.3/TrimUI Brick Pro/a133plus"
 # 32-bit ports, by the system there is and not by what the probe kept: a card
 # updated from a ChaOS without them, and one put back on it
 ld=/bin/sh
@@ -48,6 +57,30 @@ DEVICE_CAPABILITIES="1gb aarch64 analog_0 armhf"' ] || { echo "portenv: a note i
 [ "$(cat "$T/device_info_muos_x.env")" = "$note" ] || { echo "portenv: another system's note was changed"; fails=1; }
 echo "$note" > "$T/device_info_chaos_a b.env"; PM="$T" CHAOS_ARMHF_LD=/nonexistent sh "$T/lines"
 [ "$(cat "$T/device_info_chaos_a b.env")" = "$note" ] || { echo "portenv: changed where there are no 32-bit ports"; fails=1; }
+# Minecraft Java's one setting, by run.sh's own lines: no file, one with it on,
+# one without it, one already right; every other line as it was; another port not
+sed -n '/^# Minecraft Java Edition/,/^unset _mc$/p' "$ROOT/res/ports/run.sh" > "$T/mc"
+[ -s "$T/mc" ] || { echo "portenv: run.sh's lines for Minecraft aren't there"; fails=1; }
+echo 'GAMEDIR=/$directory/ports/minecraftjava' > "$T/Minecraft.sh"; echo 'GAMEDIR=/x/ports/other' > "$T/Other.sh"
+mc() { PORT="$T/$1" CHAOS_MC_DIR="$T/mcj" sh "$T/mc" > /dev/null; cat "$T/mcj/.minecraft/options.txt" 2> /dev/null; }
+same() { [ "$2" = "$3" ] || { echo "portenv: Minecraft, $1: got \"$2\""; fails=1; }; }
+[ -z "$(mc Minecraft.sh)" ] || { echo "portenv: Minecraft's folder made where it isn't installed"; fails=1; }
+mkdir -p "$T/mcj"
+same "another port" "$(mc Other.sh)" ""
+same "no file" "$(mc Minecraft.sh)" "version:1343
+fboEnable:false"
+printf 'version:1343\nfov:0.5\nfboEnable:true\nlang:de_de\n' > "$T/mcj/.minecraft/options.txt"
+same "on" "$(mc Minecraft.sh)" "version:1343
+fov:0.5
+fboEnable:false
+lang:de_de"
+same "already off" "$(mc Minecraft.sh)" "version:1343
+fov:0.5
+fboEnable:false
+lang:de_de"
+printf 'fov:0.5' > "$T/mcj/.minecraft/options.txt"
+same "without the line" "$(mc Minecraft.sh)" "fov:0.5
+fboEnable:false"
 # and what PortMaster's own app makes of that, when its code is here
 if [ -f "${PM_PYLIBS:-/nonexistent}/harbourmaster/hm_ports.py" ]; then
 	caps=$(CHAOS_ARMHF_LD=/bin/sh DEVICE_CAPABILITIES="1gb aarch64 analog_0" HOME=/nonexistent controlfolder=/nonexistent \

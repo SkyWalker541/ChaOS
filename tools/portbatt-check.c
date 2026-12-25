@@ -30,10 +30,10 @@ static char out[] = "/tmp/portbattXXXXXX";
 bool device_power_pressed(void) { return false; }
 bool device_power_event(bool *down) { if (down) *down = false; return down && ((press_at && polls == press_at) || (press2_at && polls == press2_at)); }
 /* ChaOS: MENU + X in the port at polls `shot_at`, and what the panel shows */
-static int shot_at, shots, no_fb, lit_off;
+static int shot_at, shots, no_fb, lit_off, busy;
 void device_child_poll(in_state *st) { if (shot_at && polls == shot_at) plat_shot_press(st); }
 SDL_Surface *device_fb_frame(void) { return no_fb ? NULL : SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32, SDL_PIXELFORMAT_XRGB8888); }
-static void on_shot(SDL_Surface *s) { shots++; SDL_FreeSurface(s); }
+static bool on_shot(SDL_Surface *s) { SDL_FreeSurface(s); if (busy) return false; shots++; return true; }
 void device_child_grab(bool on) { (void)on; }
 bool device_child_held(void) { return false; }
 void plat_backlight(bool on) { light = on; lit_off += !on; }
@@ -164,6 +164,9 @@ int main(void)
 	no_fb = 1; lit_off = 0;
 	how = run("8", 0, 0, 0, 0, &end);
 	CHECK(how == PORT_ENDED && end == 'D' && shots == 1 && lit_off == 0, "one that can't be read: nothing said (%d, %d)", shots, lit_off);
+	no_fb = 0; busy = 1; lit_off = 0;
+	how = run("8", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && shots == 1 && lit_off == 0, "one while the last is written: no blink (%d, %d)", shots, lit_off);
 	shot_at = 0; plat_shot_hook = NULL;
 
 	unlink(out);

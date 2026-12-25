@@ -456,7 +456,7 @@ bool plat_update_handoff(void);
 void plat_shot_press(in_state *st);
 bool plat_shot_take(void);                       /* asked, and not yet taken */
 void plat_shot_frame(SDL_Renderer *r);           /* plat_present calls it first */
-extern void (*plat_shot_hook)(SDL_Surface *s);
+extern bool (*plat_shot_hook)(SDL_Surface *s);   /* false: not taken, one is being written */
 SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NULL if it can't be read */
 /* A few words over whatever is drawn, for a moment, from the next frame. From
  * any thread; `words` is kept, not copied. */

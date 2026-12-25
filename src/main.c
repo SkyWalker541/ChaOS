@@ -2340,7 +2340,7 @@ static void faces_stale(void);
  * that arrived mid-turn stayed blank on its face until the turn ended. Staling
  * them costs a render of both faces on a frame where art arrived - a handful
  * per turn, not the render every frame the cache exists to avoid. */
-static void texload_drain(app *a)
+static bool texload_drain(app *a)
 {
 	SDL_Surface *surf;
 	int s, i;
@@ -2415,6 +2415,7 @@ static void texload_drain(app *a)
 		landed = true;
 	}
 	if (landed) faces_stale();
+	return landed;
 }
 
 static void evict_far(sysview *v, int keep)
@@ -3846,20 +3847,21 @@ static void shot_finish(void)
 	g_shot_thread = NULL;
 }
 
-static void shot_anywhere(SDL_Surface *s)
+static bool shot_anywhere(SDL_Surface *s)
 {
 	shots_place at = g_muse_visit ? (g_muse_kind ? SHOTS_LORE : SHOTS_MUSE)
 	               : g_shot_hb ? SHOTS_HOMEBREW : g_shot_home ? SHOTS_HOME : SHOTS_MENUS;
 	bool game = g_shots_dir[0] && (g_shot_port || (g_game_menu_up && !g_muse_visit));
 
 	/* one at a time: a second press while it writes takes nothing */
-	if (SDL_AtomicGet(&g_shot_busy)) { SDL_FreeSurface(s); return; }
+	if (SDL_AtomicGet(&g_shot_busy)) { SDL_FreeSurface(s); return false; }
 	shot_finish();
 	if (game) snprintf(g_shot_job.dir, sizeof g_shot_job.dir, "%s", g_shots_dir);
-	else if (!shots_place_dir(P_CARD, at, g_shot_job.dir, sizeof g_shot_job.dir)) { SDL_FreeSurface(s); return; }
+	else if (!shots_place_dir(P_CARD, at, g_shot_job.dir, sizeof g_shot_job.dir)) { SDL_FreeSurface(s); return false; }
 	g_shot_job.s = s;
 	SDL_AtomicSet(&g_shot_busy, 1);
 	if (!(g_shot_thread = SDL_CreateThread(shot_worker, "chaos-shot", NULL))) (void)shot_worker(NULL);
+	return true;
 }
 
 /* MENU+X in a game: Diatom wrote the frame; filed here, and said over the
@@ -5911,6 +5913,7 @@ static void power_off(app *a)
 	if (going) { a->running = false; return; }
 	going = true;
 	fprintf(stderr, "power: turning off\n");
+	plat_shot_hook = NULL;       /* no more: the last frames are the logo's */
 	shot_finish();
 	saves_away(a);
 	clock_keep_note();
@@ -15110,56 +15113,30 @@ static SDL_Texture *load_cover(SDL_Renderer *r, const char *path, bool whole)
 
 /* ChaOS: the same, no bigger than `max` a side (the Classic panel's covers,
  * eight kept: a 3000 px one full size was 36 MB, the review) */
-static SDL_Texture *load_cover_max(SDL_Renderer *r, const char *path, int max, bool whole)
+static SDL_Surface *cover_decode(const char *path, int max, bool whole)
 {
 	SDL_Surface *raw = IMG_Load(path), *s;
-	SDL_Texture *t;
 
 	if (!raw) return NULL;
 	s = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
 	SDL_FreeSurface(raw);
 	if (!s) return NULL;
 	cover_shape(&s, whole);
-	/* halved by averaging each 2x2 while it is still twice too big, so a
-	 * 3000 px cover's text isn't jagged (nearest-pixel scaling alone was,
-	 * the review; src/artshrink.c averages for the same reason) */
-	while (s->w >= 2 * max && s->h >= 2 * max) {
-		SDL_Surface *h = SDL_CreateRGBSurfaceWithFormat(0, s->w / 2, s->h / 2, 32, SDL_PIXELFORMAT_ARGB8888);
-		int x, y;
+	return texload_fit(s, max);
+}
 
-		if (!h || SDL_LockSurface(s) || SDL_LockSurface(h)) { if (h) SDL_FreeSurface(h); break; }
-		for (y = 0; y < h->h; y++) {
-			const Uint32 *r0 = (const Uint32 *)((const Uint8 *)s->pixels + (size_t)(2 * y) * s->pitch);
-			const Uint32 *r1 = (const Uint32 *)((const Uint8 *)s->pixels + (size_t)(2 * y + 1) * s->pitch);
-			Uint32 *o = (Uint32 *)((Uint8 *)h->pixels + (size_t)y * h->pitch);
+static SDL_Texture *cover_texture(SDL_Renderer *r, SDL_Surface *s)
+{
+	SDL_Texture *t = s ? SDL_CreateTextureFromSurface(r, s) : NULL;
 
-			for (x = 0; x < h->w; x++) {
-				Uint32 p0 = r0[2 * x], p1 = r0[2 * x + 1], p2 = r1[2 * x], p3 = r1[2 * x + 1], v = 0;
-				int c;
-
-				for (c = 0; c < 32; c += 8)
-					v |= ((((p0 >> c) & 255) + ((p1 >> c) & 255) + ((p2 >> c) & 255) + ((p3 >> c) & 255) + 2) / 4) << c;
-				o[x] = v;
-			}
-		}
-		SDL_UnlockSurface(h);
-		SDL_UnlockSurface(s);
-		SDL_FreeSurface(s);
-		s = h;
-	}
-	if (s->w > max || s->h > max) {
-		SDL_Surface *d = SDL_CreateRGBSurfaceWithFormat(0, max, max, 32, SDL_PIXELFORMAT_ARGB8888);
-
-		if (d) {
-			SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
-			if (SDL_BlitScaled(s, NULL, d, NULL) == 0) { SDL_FreeSurface(s); s = d; }
-			else SDL_FreeSurface(d);
-		}
-	}
-	t = SDL_CreateTextureFromSurface(r, s);
 	SDL_FreeSurface(s);
 	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
 	return t;
+}
+
+static SDL_Texture *load_cover_max(SDL_Renderer *r, const char *path, int max, bool whole)
+{
+	return cover_texture(r, cover_decode(path, max, whole));
 }
 
 static void np_forget(void)
@@ -18429,6 +18406,7 @@ static muse_exit cl_play_playlist(app *a, const cl_row *rows, int n, int start, 
 #define FL_HEAD    84
 #define FL_PANEL   (SDL_Rect){ (TORTOS_SCREEN_W - FL_PANEL_W) / 2, CL_TOP + 40, FL_PANEL_W, FL_HEAD + FL_ROWS * CL_ROW_H }
 #define FL_TURN_MS 320
+#define FL_WARM    5          /* covers asked for ahead, either side */
 
 typedef struct {
 	sysview *v;
@@ -18682,7 +18660,7 @@ static muse_exit cl_flow_screen(app *a, bool books)
 
 		muse_screen_poll();
 		if (cover_answers()) dirty = true;
-		texload_drain(a);
+		if (texload_drain(a)) dirty = true;      /* a cover for its tile */
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
@@ -18819,7 +18797,7 @@ static muse_exit cl_flow_screen(app *a, bool books)
 		/* the covers a little further along, asked for one a pass while the
 		 * row is still: a step then never meets a tile */
 		if (warmed != v->cursor) { warmed = v->cursor; warm = 1; }
-		if (!v->cf.active && warm <= 2 * TEX_KEEP_NEAR && warm / 2 + 1 < n) {
+		if (!v->cf.active && warm <= 2 * FL_WARM && warm / 2 + 1 < n) {
 			int w, h, k = (warm + 1) / 2 * (warm % 2 ? 1 : -1);
 
 			(void)game_get_tex(a, ((v->cursor + k) % n + n) % n, &w, &h, NULL);
@@ -18962,6 +18940,29 @@ static int art_search(app *a, bool book, const char *heading, const char *words,
 	return n;
 }
 
+/* One picture decoded off the screen's thread: a photograph takes the Brick a
+ * second or more, and the row still moves meanwhile */
+static struct { SDL_Thread *t; char path[LIB_PATH * 2]; bool whole; SDL_Surface *s; SDL_atomic_t done; } g_ad;
+
+static int art_decoder(void *arg)
+{
+	(void)arg;
+	g_ad.s = cover_decode(g_ad.path, ART_SIDE, g_ad.whole);
+	SDL_AtomicSet(&g_ad.done, 1);
+	return 0;
+}
+
+static SDL_Surface *art_decoded(void)
+{
+	SDL_Surface *s;
+
+	if (g_ad.t) SDL_WaitThread(g_ad.t, NULL);
+	g_ad.t = NULL;
+	s = g_ad.s;
+	g_ad.s = NULL;
+	return s;
+}
+
 static SDL_Texture *art_tex(void *ctx, int i, int *w, int *h, float *cb)
 {
 	art_cand *c = ((art_cand **)ctx)[0];
@@ -18981,7 +18982,7 @@ static SDL_Texture *art_tex(void *ctx, int i, int *w, int *h, float *cb)
 static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool whole, const char **none)
 {
 	coverflow cf = { 0 };
-	int n = *count, sel = 0, coming = -1, chosen = -1, failed = 0, i;
+	int n = *count, sel = 0, coming = -1, reading = -1, chosen = -1, failed = 0, i;
 	bool dirty = true;
 	Uint32 due = 0;
 
@@ -19007,16 +19008,23 @@ static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool w
 				coming = -1;
 			}
 		}
-		/* nearest first: fetched, and decoded one a pass */
+		if (gone < 0 && reading >= 0 && SDL_AtomicGet(&g_ad.done)) {
+			c[reading].tex = cover_texture(a->r, art_decoded());
+			if (!c[reading].tex) gone = reading;     /* not a picture */
+			reading = -1;
+			dirty = true;
+		}
+		/* nearest first: one fetched and one decoded at a time */
 		for (k = 0; k < 2 * CF_WARM_CARDS && gone < 0; k++) {
 			i = sel + (k + 1) / 2 * (k % 2 ? 1 : -1);
 			if (n < 2 && k) break;
 			i = (i % n + n) % n;
-			if (c[i].state == 2 && !c[i].tex) {
-				c[i].tex = load_cover_max(a->r, c[i].path, ART_SIDE, whole);
-				if (!c[i].tex) gone = i;         /* not a picture */
-				dirty = true;
-				break;
+			if (c[i].state == 2 && !c[i].tex && reading < 0) {
+				snprintf(g_ad.path, sizeof g_ad.path, "%s", c[i].path);
+				g_ad.whole = whole;
+				SDL_AtomicSet(&g_ad.done, 0);
+				reading = i;
+				if (!(g_ad.t = SDL_CreateThread(art_decoder, "chaos-artwork", NULL))) (void)art_decoder(NULL);
 			}
 			if (c[i].state == 0 && coming < 0) {
 				if (net_get_async(c[i].it.url, c[i].path, 40)) { c[i].state = 1; coming = i; }
@@ -19028,6 +19036,7 @@ static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool w
 			memmove(&c[gone], &c[gone + 1], (size_t)(n - gone - 1) * sizeof *c);
 			n--;
 			if (coming > gone) coming--;
+			if (reading > gone) reading--;
 			if (sel > gone || (sel == n && sel > 0)) sel--;
 			cf_reset(&cf, sel);
 			dirty = true;
@@ -19070,6 +19079,7 @@ static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool w
 		}
 	}
 	if (coming >= 0) net_async_abort();
+	if (reading >= 0) SDL_FreeSurface(art_decoded());
 	if (!n) *none = failed ? "Couldn't reach the covers" : "No covers found";
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -19095,15 +19105,21 @@ static int art_on_card(int al, art_cand *c, int max)
 			while (n < max && (e = readdir(d))) {
 				const char *dot = strrchr(e->d_name, '.');
 				char p[LIB_PATH * 2];
+				int pw, ph;
 
 				if (e->d_name[0] == '.' || !dot || (strcasecmp(dot, ".jpg") && strcasecmp(dot, ".jpeg") &&
 				    strcasecmp(dot, ".png"))) continue;
 				if (!fits(snprintf(p, sizeof p, "%s/%s", full, e->d_name), sizeof p) || !file_nonempty(p)) continue;
+				/* a picture of more than 16 megapixels is 64 MB and up
+				 * while it is read, on a Brick with a few hundred spare */
+				if (!museart_image_size(p, &pw, &ph) || (long)pw * ph > 16000000L) continue;
 				if (c) {
 					memset(&c[n], 0, sizeof c[n]);
 					snprintf(c[n].path, sizeof c[n].path, "%s", p);
 					snprintf(c[n].it.title, sizeof c[n].it.title, "%.150s", e->d_name);
+					artfind_whole(c[n].it.title);
 					snprintf(c[n].it.by, sizeof c[n].it.by, "%.150s", (slash = strrchr(dir, '/')) ? slash + 1 : dir);
+					artfind_whole(c[n].it.by);
 					c[n].state = 2;
 				}
 				n++;
@@ -19183,13 +19199,20 @@ static bool art_use(app *a, int al, int track, char *path, size_t n)
 {
 	char base[LIB_PATH * 2], kind = '\0';
 	int i, many = 1;
+	bool ok = true;
 
 	if (!art_fit(path, n)) return false;
+	/* every song of a tagged album tried: what did change is shown changed */
 	for (i = 0; i < many; i++) {
+		char k;
+
 		many = art_bases(al, track, i, base, sizeof base);
-		if (!(kind = artfind_put(base, path))) return false;
+		if ((k = artfind_put(base, path))) kind = k; else ok = false;
 	}
-	art_landed(a, al, kind == 'p' ? COV_PNG : COV_JPG);
+	/* the kind only matters for an album with one file; a tagged one's card
+	 * is its first pictured song's, looked for again */
+	if (kind) art_landed(a, al, !ok || many > 1 ? COV_UNKNOWN : kind == 'p' ? COV_PNG : COV_JPG);
+	if (!ok) return false;
 	fprintf(stderr, "artwork: a cover chosen for %s\n", track >= 0 ? "a song" : g_muse.albums[al].book ? "a book" : "an album");
 	return true;
 }
@@ -19271,6 +19294,7 @@ static bool art_from(app *a, int al, int track, int from, const char *heading)
 		k = art_pick(a, heading, c, &n, book, &none);
 		if (k >= 0) {
 			snprintf(path, sizeof path, "%s", c[k].path);
+			art_page(a, heading, "Saving...", "");
 			done = art_use(a, al, track, path, sizeof path);
 			if (!done) none = "Couldn't write it to the card";
 		}
@@ -35987,6 +36011,8 @@ done:
 	 * same IMG_Quit - it is in IMG_Load and IMG_SavePNG. */
 	texload_stop();
 	art_shrink_stop();
+	plat_shot_hook = NULL;
+	shot_finish();                /* in IMG_SavePNG: a restart left half of one on the card */
 	/* Told, not waited for - see ra_flush_stop. */
 	ra_flush_stop();
 	for (int i = 0; i < a.sys.count; i++) {

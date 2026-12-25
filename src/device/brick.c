@@ -41,6 +41,7 @@ static int fd_power = -1;   /* "axp2202-pek" */
 static int jack_fd = -1;
 /* ChaOS: MENU as a modifier for brightness (key_in) */
 static bool menu_held, menu_chorded, menu_release_next;
+static bool shot_x;   /* ChaOS: the X of MENU + X, still down */
 static in_button vol_as[2] = { IN_NONE, IN_NONE };    /* "audiocodec sunxi Audio Jack": the jack switch, for the settings */
 
 /* TORTOS_INPUT_DEBUG=1 logs raw evdev codes, so one press tells you exactly
@@ -344,7 +345,7 @@ void plat_input_flush(void)
 			while (fds[i] >= 0 &&
 			       read(fds[i], &ev, sizeof ev) == (ssize_t)sizeof ev) { }
 		/* ChaOS: a MENU held across this is not a tap on its release */
-		menu_held = menu_chorded = false;
+		menu_held = menu_chorded = shot_x = false;
 		vol_as[0] = vol_as[1] = IN_NONE;
 		/* ChaOS: the sticks' moves were thrown away with the rest, so read
 		 * where they are now; a stick let go of in a game would otherwise
@@ -685,15 +686,14 @@ static void key_in(in_state *st, int code, bool down)
 	/* ChaOS: MENU + X, a screenshot, as in games: the X is MENU's, so no
 	 * screen sees it, nor its letting go */
 	if (code == BTN_NORTH) {
-		static bool taken;
-
 		if (down && menu_held) {
-			taken = menu_chorded = true;
+			shot_x = menu_chorded = true;
 			plat_shot_press(st);
 			menu_release_next = true;
 			return;
 		}
-		if (!down && taken) { taken = false; return; }
+		if (!down && shot_x) { shot_x = false; return; }
+		shot_x = false;          /* its letting go was thrown away: a plain X again */
 	}
 	if (code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN) {
 		int k = code == KEY_VOLUMEUP ? 0 : 1;
@@ -1807,9 +1807,9 @@ static bool fb_layer(struct chaos_disp_layer *l, unsigned *ch, unsigned *id)
 }
 
 /* ChaOS: a port's frame, for MENU + X: the page of fb0 the panel is showing.
- * By the display engine's own address for it: a port drawing through the GPU
- * flips pages without fb0's yoffset saying so (port_power_prompt); that is
- * only what is left when no layer answers. */
+ * By the display engine's own word (fbhold_shown): a port drawing through the
+ * GPU flips pages without fb0's yoffset saying so (port_power_prompt); that
+ * is only what is left when no layer answers. */
 SDL_Surface *device_fb_frame(void)
 {
 	struct fb_var_screeninfo v;
@@ -1817,6 +1817,7 @@ SDL_Surface *device_fb_frame(void)
 	struct chaos_disp_layer l;
 	unsigned ch, id, y;
 	size_t off, len;
+	long long shown;
 	SDL_Surface *s = NULL;
 	uint8_t *m;
 	int fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
@@ -1829,10 +1830,8 @@ SDL_Surface *device_fb_frame(void)
 		return NULL;
 	}
 	len = (size_t)v.yres * f.line_length;
-	off = fb_layer(&l, &ch, &id) ? (size_t)(l.fb.addr[0] - f.smem_start) : (size_t)v.yoffset * f.line_length;
-	/* its first line: a page, not a point in one */
-	off -= off % f.line_length;
-	if (off + len > f.smem_len) off = 0;
+	shown = fb_layer(&l, &ch, &id) ? fbhold_shown(l.fb.addr[0], l.fb.crop.y, f.smem_start, f.smem_len, f.line_length, v.yres) : -1;
+	off = shown >= 0 ? (size_t)shown : (size_t)v.yoffset * f.line_length;
 	m = off + len <= f.smem_len ? mmap(NULL, f.smem_len, PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
 	if (m != MAP_FAILED) {
 		/* its top byte is no colour: XRGB, or as fb0 says */
