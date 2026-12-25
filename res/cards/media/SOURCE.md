@@ -7,9 +7,9 @@ supplied on 2026-12-24 as one picture per system on a plain background; the
 first was of 2026-12-12.
 
 `tools/cutmedia.py` cuts each out of its background: a cartridge by its own
-outline, a disc by its circle and middle hole. Leftovers at the pictures'
-edges (a sliver of shadow, a torn strip, a ragged underside) are trimmed
-there and listed in it; nothing inside the art is changed.
+outline, whatever its shape, a disc by its circle and middle hole. Never by a
+straight line: the first try trimmed the tops of the SNES and Master System
+cartridges, and he had them put back.
 
 `tools/genmediacards.py` frames them as Fancy Pants' consoles are
 (`res/cards/fancy/SOURCE.md`): trimmed to their own alpha, the longest side

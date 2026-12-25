@@ -8,8 +8,9 @@ The pictures are named by system (GB.jpg, GENESIS.jpg...), each a cartridge,
 card or disc on plain black, or on white (told by the corners). Only what
 joins the picture's edge is background, so black inside the art stays. A disc
 is cut by the circle fitted to its rim, with its middle hole; the rest by
-their own outline, less stray specks and the last pixels of the edge, where
-the background is mixed in. Needs OpenCV and NumPy.
+their own outline, whatever its shape, less stray specks and the last pixel
+of the edge, where the background is mixed in. Never by a straight line: a
+label's rim, a shoulder or a step is part of the media. Needs OpenCV and NumPy.
 """
 import glob
 import os
@@ -20,22 +21,8 @@ import numpy as np
 
 DISCS = ("PS", "DC")
 BLACK = 7           # the backgrounds are 0 to 3; the darkest plastic is 9
-EDGE = 3            # pixels taken off the outline, of about 2000 across
-
-# What the 2026-12-24 pictures have at their edges that isn't the media: a
-# ragged underside, a shadow's sliver, a torn strip over the Master System's
-# label, half-cut dots. Cleared: x0, y0, x1, y1 in the picture's own pixels
-# (None: to its edge). Pictures of another size are other pictures, and a
-# trim is not for them.
-TRIM = {
-    "GB": ((1856, 2138), [(0, 2131, None, None)]),
-    "GENESIS": ((2352, 1728), [(0, 0, None, 5), (0, 1716, None, None)]),
-    "GG": ((2010, 1984), [(740, 0, 1270, 8)]),
-    "NES": ((1920, 2056), [(0, 0, None, 6)]),
-    "SMS": ((2496, 1664), [(75, 0, 2420, 59), (0, 1628, None, None)]),
-    "SNES": ((2548, 1600), [(0, 0, None, 12)]),
-}
-
+PALE = ("GB", "PCE", "SNES")   # light plastic all round: the dark beside it is not theirs
+EDGE = 1            # pixels taken off the outline, of about 2000 across
 
 def outside(bg):
     """The background that joins the edge of the picture."""
@@ -77,24 +64,45 @@ def disc_alpha(im):
     return a * np.clip(np.hypot(xx - hx, yy - hy) - hr - EDGE + .5, 0, 1)
 
 
-def cart_alpha(im):
+def cart_alpha(im, n):
+    h, w = im.shape[:2]
     white = np.median([im[3, 3].min(), im[3, -4].min(), im[-4, 3].min()]) > 128
     if white:
-        # the plastic is dark and the labels coloured; the background and the
-        # shadow on it are light and grey
+        # Grey and light is the background. The shadow under and to the right
+        # of the cartridge is darker than the shine on its shoulders, so it is
+        # told by where it is.
         s = cv2.GaussianBlur(im, (3, 3), 0).astype(int)
-        bg = (s.min(2) > 95) & (s.max(2) - s.min(2) < 40)
+        yy, xx = np.mgrid[:h, :w]
+        least = np.where((yy > h * 0.96) | (xx > w * 0.985), 85, 175)
+        bg = (s.min(2) > least) & (s.max(2) - s.min(2) < 30)
     else:
-        bg = cv2.GaussianBlur(im.max(2), (5, 5), 0) <= BLACK
+        v = cv2.GaussianBlur(im.max(2), (3, 3), 0)
+        bg = v <= BLACK
+        if n in PALE:
+            # the dark right beside the background goes with it, and no
+            # further: a groove between two ribs is as dark, and is theirs
+            out = outside(bg).astype(np.uint8)
+            out = cv2.copyMakeBorder(out, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=1)
+            near = cv2.dilate(out, np.ones((11, 11), np.uint8))[1:-1, 1:-1]
+            bg |= (v <= 70) & (near > 0)
+        if n == "SNES":
+            # its black label runs off the top of the picture and is no
+            # background; only its sides are cut by colour
+            bg[:, int(w * 0.157):int(w * 0.845)] = False
     m = biggest(~outside(bg)).astype(np.uint8)
-    pad = 40                               # the art can touch the edge
-    m = cv2.copyMakeBorder(m, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
-    k = lambda n: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (n, n))
-    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, k(9))
-    m = biggest(cv2.morphologyEx(m, cv2.MORPH_OPEN, k(9))).astype(np.uint8)
+    # where the art runs off the picture it is whole there, not an edge
+    pad = 40
+    m = cv2.copyMakeBorder(m, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
+    k = lambda x: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (x, x))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, k(5))
+    if n == "GENESIS":
+        # its underside fades into the black in crumbs: joined, not cut off
+        y = pad + h - 45
+        m[y:] = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((1, 121), np.uint8))[y:]
+    m = biggest(cv2.morphologyEx(m, cv2.MORPH_OPEN, k(5))).astype(np.uint8)
     m = cv2.erode(m, k(2 * EDGE + 1))
-    a = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 3)
-    a = np.clip((a - .5) * 6 + .5, 0, 1)   # smooth outline, one-pixel edge
+    a = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.5)
+    a = np.clip((a - .5) * 3 + .5, 0, 1)   # smooth outline, one-pixel edge
     return a[pad:-pad, pad:-pad]
 
 
@@ -105,13 +113,7 @@ def main():
     for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.jpg"))):
         n = os.path.splitext(os.path.basename(f))[0]
         im = cv2.imread(f)
-        a = (disc_alpha if n in DISCS else cart_alpha)(im)
-        size, boxes = TRIM.get(n, (None, []))
-        if size == (im.shape[1], im.shape[0]):
-            for x0, y0, x1, y1 in boxes:
-                a[y0:y1, x0:x1] = 0
-        elif boxes:
-            print(n, "is another size than its trims are for: look at its edges")
+        a = disc_alpha(im) if n in DISCS else cart_alpha(im, n)
         out = np.dstack([im, np.rint(a * 255).astype(np.uint8)])
         cv2.imwrite(os.path.join(sys.argv[2], n + ".png"), out)
         print("cut", n)
