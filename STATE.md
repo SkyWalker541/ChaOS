@@ -32,14 +32,22 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
 **Now (2026-12-24, 22:15):**
-  1. **Public 2.9.3 is on `main` (8990ca5), its draft built by release.yml.**
-     Image 5 as he approved it. He publishes it, or says "publish 2.9.3".
-  2. **Test image 1 of 2.9.5-test is sent** (`wip/pre-2.9.5`: 2.9.3 with the
-     gradient border and Dreamcast). Separately reviewed twice, every finding
-     fixed; the last three small fixes not reviewed again. **Nothing of
-     Dreamcast has run on a Brick**: the driver changed for real, the picture
-     (fb0 at 640x480), speed, sound, pad, power menu, a save after
-     Select+Start, a Brick Pro. He is trying it with Unreal Tournament.
+  1. **Public 2.9.3 is on `main` (8990ca5) and drafted** (22:27; its files and
+     notes looked at, its image's sum right). Image 5 as he approved it. He
+     publishes it, or says "publish 2.9.3".
+  2. **Test image 2 of 2.9.5-test is sent** (22:23; `wip/pre-2.9.5`: 2.9.3 with
+     the gradient border and Dreamcast). Separately reviewed twice, every
+     finding fixed; the last three small fixes, and image 2's, not reviewed.
+     Image 1 on his Brick Pro (22:14, his card's logs): **the driver was
+     changed and changed back and Vulkan started**; Deadcast then ended, fb0
+     holding four pages of 640x480, not five. Fixed in image 2. Still not
+     seen: a picture, speed, sound, pad, the power menu, a save after
+     Select+Start, a plain Brick. The 1.19 module says "client drivers not
+     freeing allocations" after a Deadcast that crashed: to look at after a
+     clean Quit. On a test image a newer Deadcast at
+     .userdata/<device>/deadcast/deadcast on the card is run instead (stripped,
+     from tools/build-deadcast.sh): a fix to try with no new image. **Take it
+     off his card when a fix goes into an image.**
   3. **Then the 2.9.5-test draft on `testing`**, once he says the image is
      good: this branch, then the release commit. Its notes, on GitHub and for
      Discord and Reddit, **must say how Dreamcast games are laid out** (his
@@ -2009,7 +2017,7 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
 - **TortOS 2.4.0** is out (2026-12-21), looked at, nothing taken for 2.9.3:
   ebooks in Lore (EPUBs in Books, autoread), Tidy names for music and
   audiobooks, album order from FLAC, Ogg and Opus tags.
-- **Built, in test image 1 of 2.9.5-test: Dreamcast through Deadcast** (a standalone Flycast fork for the
+- **Built, in 2.9.5-test's test images: Dreamcast through Deadcast** (a standalone Flycast fork for the
   tg5040, Vulkan to /dev/fb0): run like a port, the launcher handing off
   and waiting, with its saves and VMUs in Saves/ and BIOS in Bios/, not
   NextUI's .pak paths; its wrapper's performance governor restored after.
