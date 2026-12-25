@@ -136,6 +136,14 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brick.dtb" "$P/brickpro.dtb" "$P/Image.lz4" "$W/ImageSafe.lz4" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
+	# usbrole itself, ChaOS's build of plastron's (tools/build-usbrole.sh): a
+	# USB headset's microphone isn't heard in its own earphones. Only over the
+	# one it was made from: another TortOS's is looked at first
+	[ "$(sha256sum < "$W/root/usr/sbin/usbrole" | cut -d' ' -f1)" = 56c511767c913801777538123ad360da9583a68ada53491be582c9f2c5c7267f ] ||
+		{ echo "TortOS's usbrole isn't 2.3.0's: bring its changes to tools/usbrole" >&2; exit 1; }
+	file "$ROOT/dist/brick/usbrole" | grep -q 'ARM aarch64.*statically linked' ||
+		{ echo "dist/brick/usbrole isn't a static aarch64 one (tools/build-usbrole.sh)" >&2; exit 1; }
+	install -m 755 "$ROOT/dist/brick/usbrole" "$W/root/usr/sbin/usbrole"
 	# usbrole, which inittab respawns from TortOS 2.3.0 on, only where the
 	# USB port has the host side it switches. The Pro's kernel and tree are
 	# 2.3.0's from 2.8.5-test, with that host side, so there it runs as on

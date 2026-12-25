@@ -36,7 +36,9 @@ Diatom carries, under their own licences:
 
 The system libraries TortOS and Diatom link against on the device (SDL2,
 SQLite, curl, FFmpeg and others). Their licences are in plastron's package
-list, `Licenses/plastron-packages.md` on the card.
+list, `Licenses/plastron-packages.md` on the card. Its `usbrole` (GPL-3.0),
+which looks after what is plugged into the USB-C port, is ChaOS's build of it
+with one change (`tools/usbrole`).
 
 **The Brick's graphics driver and Wi-Fi firmware** are their makers' own,
 closed: there is no source to publish, and they are not under ChaOS's

@@ -966,13 +966,15 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 - **A wired USB-C headset's microphone is heard in its own earphones** (a
   player, 2026-12-25): Apple's USB-C EarPods, and 3.5 mm ones through Apple's
-  adapter; not a Bluetooth headset. Which version and device he has: ask.
-  Read, not proven: TortOS's `usbrole` (plastron, buildroot/package/usbrole,
-  dac_full) sets a DAC's playback controls to full as it appears and passes
-  over any named Mic or Sidetone, so the microphone's monitor stays as the
-  headset itself starts, which on these may be on. To try: turn those off
-  there (their switch off, their volume at its least). Needs such a headset on
-  a Brick; its controls' names belong in the log. TortOS has it too: tell Eric.
+  adapter. **FIXED on `wip/next-2.9.6` (2026-12-25), not on a Brick; to be
+  separately reviewed.** `usbrole` itself turned it on: the kernel names the
+  microphone's monitor "Headset", as it does the music, so it was turned up to
+  full with it. ChaOS now ships its own build (tools/usbrole,
+  dist/brick/usbrole), which tells them apart by the headset's wiring. Seen
+  with a stand-in headset on a real kernel (6.8, in a virtual machine; the
+  Brick's 4.9 names them the same way, by its source): the old one put it on at
+  full, the new one off. check-usbrole. It is in the root, so the release's
+  update is the full one. Public has the bug too. TortOS as well: tell Eric.
 - **Combining a multi-disc game lost its save states** (found 2026-12-24,
   reading; since 2.7.3): they were moved a folder deeper than anything looks.
   FIXED in 69737db, for both releases, with those already moved put back at the
@@ -1823,6 +1825,11 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   878 square. With Off it is 240: 936 and 819. The other cores (Nestopia,
   Mesen, QuickNES) keep the crop and the shape as two settings too, and work
   the shape out from the lines left.
+
+- **Crop Overscan for SNES** (the maintainer asked, 2026-12-25, 15:08, if it
+  had been missed): not missed. The SNES draws only the 224 lines a TV showed,
+  and Snes9x 2010 has no crop option. Trimming a game's blank strip at an edge
+  would be ChaOS's own crop, in Diatom or the core. Asked him for a game.
 
 - **Control Center on the slider switch (the maintainer's idea, 2026-12-25,
   being talked over; nothing decided or built).** For the next Pre-Release, on
