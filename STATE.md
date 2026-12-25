@@ -66,10 +66,13 @@ background, PortMaster and 32-bit ports; new in 5: items 2 to 4. Next:
   **What goes where (his word, 18:04):** all of this and the icons in both
   Public and Pre-Release; then Deadcast, in a new chat, puts Pre-Release ahead
   of Public. The drafts still wait for his tests and his word.
-  - To watch: check-armhf failed once on GitHub (2174e4e, notes only): one
-    dropout at 22050 Hz in each of its three goes. The same code passed there
-    before, and six runs out of six here with no second go. Likely a busy
-    machine; if 22050 Hz fails again, look at the sound code, not the check.
+  - To watch: check-armhf's sound part has now failed twice on GitHub (2174e4e
+    at 22050 Hz, 7c0b1d9 at 48000 Hz, and 44100 needed more than one go), both
+    commits that changed no sound code; 8932243, the same code, passed. Here:
+    six runs of six pass, three with the machine kept busy, but one quiet run
+    needed a second go ("waited a second for room"). Unexplained. It runs in an
+    emulator, so it may be only that; listen for gaps in a 32-bit port's sound
+    on a Brick, and look at chaos-snd32's waiting before calling it the check.
   1. **PT shader: fixed, on chaos-diatom `wip/pt-speed-0.9.33`** (Diatom
      0.9.33, 4822130; separately reviewed, no fault in the shader, its check
      mended; in dist/brick here, not on a Brick). His report: PT was
@@ -1651,11 +1654,17 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **The menus' orange edge, softer** (his idea, 2026-12-24, "just show me"):
-  shown as pictures only, nothing changed: a border solid at the box and clear
-  at its outer edge (20 wide, then thinner, 10 and 6, as he asked), and a
-  raised 3D one. ui_panel draws every one of them;
-  Pixel Burst has its own. Waits for his word.
+- **The menus' orange border as a gradient: approved (the maintainer,
+  2026-12-24 19:12), to be built in the Deadcast chat, not before.** He chose
+  it from pictures ("half the last one (10)"), over a wider one, a 3D one and
+  ones that fade quicker. Exactly: 10 pixels, inside today's outline (nothing
+  outside ui_panel's rectangle), the accent colour solid where it meets the
+  box and clear at the outer edge, in even steps, round the corners too; the
+  box behind it 99% solid. ui_panel (src/ui.c) draws nearly every one;
+  UI_PANEL_BORDER is 12 today, and the save/load frame's `bw` matches it, so
+  look at both, the keyboard, the light theme and Diatom's own menus. Pixel
+  Burst has its own frame. The picture was made pixel by pixel each time: on a
+  Brick make it once a size and keep it.
 
 - **Notifications (the maintainer asked, 2026-12-24): built on this branch,
   in test image 4, not yet tried on a Brick; separately reviewed, its
