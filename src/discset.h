@@ -59,6 +59,14 @@ int  ds_scan(const char *roms, const char *folder, ds_set *out, int max);
 
 /* One set made a playlist, its files and things with it. `shared` is
  * .userdata/shared, `card` the card's root. False if nothing was done. */
+/* The states of the game it was (`was`, `now`, `folder`), under its name now */
+void ds_move_states(const char *card, const ds_set *s);
+
+/* The states releases before 2.9.3 put a folder too deep (Saves/States/
+ * <console>/<game>/), where nothing looked: up beside the rest, unless there
+ * is one of that name. `states` is Saves/States. How many went. */
+int ds_states_flatten(const char *states);
+
 bool ds_apply(const char *roms, const char *shared, const char *card, const ds_set *s);
 
 #endif

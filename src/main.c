@@ -35803,12 +35803,21 @@ int main(int argc, char *argv[])
 		int rc;
 
 		db_get_str(db_dev(), "menu_color", mc, sizeof mc, "chaos");
-		g_menu_color = menu_color_index(mc);   /* the power menu's */
+		g_menu_color = menu_color_index(mc);
+		notice_set_accent(MENU_ACCENT);
+		db_get_str(db_dev(), "cards", mc, sizeof mc, CARDS_DEFAULT);
+		g_cards = cards_index(mc);      /* a pixel theme's font */
 		rc = dc_run(&a);
 		db_shutdown();
 		return rc;
 	}
 	states_move();          /* ChaOS 2.7.3: before anything can load a state */
+	if (!db_get_int(db_dev(), "states.flat", 0)) {
+		int up = ds_states_flatten(states_root());
+
+		if (up) fprintf(stderr, "states: %d of combined games put back where they are looked for\n", up);
+		db_set_int(db_dev(), "states.flat", 1);
+	}
 	order_systems(&a);      /* ChaOS: Shelf Order, before the scan */
 	scan_all(&a);
 	t_mark("library scan");
