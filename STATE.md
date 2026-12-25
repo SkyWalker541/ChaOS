@@ -38,6 +38,10 @@ release from now on**, Public and Pre-Release (CLAUDE.md, Before a release;
 release has them from `main`. 2.9.5-test's card names Deadcast and Flycast
 already; 2.9.3's has no Dreamcast.
 
+**Release notes no longer say Dreamcast games may be slow or not run** (the
+maintainer, 2026-12-25): not in any later notes either. 32-bit ports keep
+their "experimental" line.
+
 **Both releases are out (2026-12-25): Public 2.9.3 at 08:50, Pre-Release
 2.9.5-test at 09:38.**
 
