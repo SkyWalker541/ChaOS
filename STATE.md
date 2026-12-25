@@ -1787,6 +1787,11 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   Bluetooth, Airplane Mode, music controls, connect headphones, Syncthing's
   Sync Now, sleep. Suggested then, his to pick: Night Mode, Audio Output,
   Sleep Timer, ChaOS Transfer, Quiet Notifications.
+  **His picks (14:33):** ChaOS Transfer; Do Not Disturb (its name) for
+  notifications; Dark Mode for Muse and Lore, so `wip/dark-mode` is to be
+  finished; Night Mode renamed **Whisper Mode**, and in it too (keep the
+  stored key, volume.night, so the setting survives). Audio Output and Sleep
+  Timer: not answered.
 
 - **The menus' orange border as a gradient: built, in test image 1 of
   2.9.5-test (approved by the maintainer, 2026-12-24 19:12).** He chose
