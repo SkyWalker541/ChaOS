@@ -1796,6 +1796,12 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   this is one more choice beside Display Mode, per console and game: Diatom
   and the launcher both, with overlays, shaders, Crop Overscan and
   screenshots looked at.
+  What he means, made sure of (14:47): square pixels ("8:7", 256x224 as it is)
+  or the TV's 4:3, both the screen's full height. On the Brick, worked out:
+  square 878x768 (NES's whole 240 lines: 819), 4:3 all 1024x768; Aspect today
+  is between, 8:7 *pixels*: 1003 wide (NES's 240: 936). So the row names the
+  look, not "8:7", which means both. Square at full height is 3.43 to 1: rows
+  uneven without a shader.
 
 - **Control Center on the slider switch (the maintainer's idea, 2026-12-25,
   being talked over; nothing decided or built).** For the next Pre-Release, on
