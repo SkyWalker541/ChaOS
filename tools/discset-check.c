@@ -97,6 +97,13 @@ int main(void)
 	snprintf(p, sizeof p, "%s/card/Saves/States/PlayStation/Final Fantasy VII (USA) (Disc 1).chd.1.state", root);
 	put(p, "state");
 #undef R
+	{
+		char nb[300];
+
+		CHECK(!strcmp(ds_state_name("Dreamcast", "Crazy Taxi/disc.gdi", nb, sizeof nb), "Crazy Taxi - disc.gdi"), "every Dreamcast disc.gdi has states of its own");
+		CHECK(!strcmp(ds_state_name("Dreamcast", "Rez.chd", nb, sizeof nb), "Rez.chd") &&
+		      !strcmp(ds_state_name("PlayStation", "Two/Two.m3u", nb, sizeof nb), "Two.m3u"), "and no other name changes");
+	}
 	/* the states releases before 2.9.3 put a folder too deep, where the
 	 * launcher never looked: up again, and one made since kept */
 	{

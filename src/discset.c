@@ -440,17 +440,27 @@ static void stem_of(const char *file, char *out, size_t n)
 	snprintf(out, n, "%.*s", dot ? (int)(dot - b) : (int)strlen(b), b);
 }
 
+const char *ds_state_name(const char *folder, const char *file, char *buf, size_t n)
+{
+	const char *b = strrchr(file, '/');
+
+	if (!b) return file;
+	if (strcmp(folder, "Dreamcast")) return b + 1;
+	(void)fits(snprintf(buf, n, "%.*s - %s", (int)(b - file), file, b + 1), n);
+	for (char *c = buf; *c; c++) if (*c == '/') *c = ' ';
+	return buf;
+}
+
 void ds_move_states(const char *card, const ds_set *s)
 {
-	char dir[1200];
-	const char *w = strrchr(s->was, '/'), *n = strrchr(s->now, '/');
+	char dir[1200], w[600], n[600];
 
 	/* Saves/States/<console>/<file>.<slot>.state, the file with no folder
 	 * before it wherever the game is (main.c's slot_state_path). They went
 	 * into a folder of the game's, where nothing looks: a combined game had
 	 * lost its states (found 2026-12-24; states_flatten puts those back) */
 	if (fits(snprintf(dir, sizeof dir, "%s/Saves/States/%s", card, s->folder), sizeof dir))
-		move_renamed(dir, w ? w + 1 : s->was, dir, n ? n + 1 : s->now);
+		move_renamed(dir, ds_state_name(s->folder, s->was, w, sizeof w), dir, ds_state_name(s->folder, s->now, n, sizeof n));
 }
 
 int ds_states_flatten(const char *states)

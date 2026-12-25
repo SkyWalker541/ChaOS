@@ -254,6 +254,7 @@ static void hb_screen(app *a);
 /* ChaOS: ROM Management > Multi-Disc Games (discset.h) */
 static void ds_screen(app *a);
 static void cv_screen(app *a);
+static void cv_after_cut(app *a);
 static void ds_ask(app *a);
 static bool hb_has_key(void);
 static bool hb_save_key(const char *key, char *who, size_t wn, char *why, size_t yn);
@@ -2119,8 +2120,9 @@ static void states_move(void)
 
 static void preview_path(app *a, int s, const game_entry *g, char *out, size_t n)
 {
-	const char *base = strrchr(g->file, '/');
-	base = base ? base + 1 : g->file;
+	char nb[LIB_PATH];
+	const char *base = ds_state_name(a->sys.systems[s].folder, g->file, nb, sizeof nb);
+
 	snprintf(out, n, "%s/%s/%s.%s.bmp",
 	         states_root(), a->sys.systems[s].folder, base, slot_name(SLOT_AUTO));
 }
@@ -2156,8 +2158,9 @@ static void pause_preview_path(char *out, size_t n)
 static void slot_state_path(app *a, int s, const game_entry *g, int slot,
                             char *out, size_t n)
 {
-	const char *base = strrchr(g->file, '/');
-	base = base ? base + 1 : g->file;
+	char nb[LIB_PATH];
+	const char *base = ds_state_name(a->sys.systems[s].folder, g->file, nb, sizeof nb);
+
 	snprintf(out, n, "%s/%s/%s.%s.state",
 	         states_root(), a->sys.systems[s].folder, base, slot_name(slot));
 }
@@ -2165,8 +2168,9 @@ static void slot_state_path(app *a, int s, const game_entry *g, int slot,
 static void slot_preview_path(app *a, int s, const game_entry *g, int slot,
                               char *out, size_t n)
 {
-	const char *base = strrchr(g->file, '/');
-	base = base ? base + 1 : g->file;
+	char nb[LIB_PATH];
+	const char *base = ds_state_name(a->sys.systems[s].folder, g->file, nb, sizeof nb);
+
 	snprintf(out, n, "%s/%s/%s.%s.bmp",
 	         states_root(), a->sys.systems[s].folder, base, slot_name(slot));
 }
@@ -3964,12 +3968,12 @@ static void st_pend(char what, bool note, int slot)
  * has always opened (the first empty one, game_menu.h) - and nothing to undo */
 static void st_begin(app *a, int o, const game_entry *g)
 {
-	const char *base = strrchr(g->file, '/');
+	char nb[LIB_PATH];
+	const char *base = ds_state_name(a->sys.systems[o].folder, g->file, nb, sizeof nb);
 	bool have[GM_SLOTS + 1] = { false };
 	char d[CFG_STR * 2];
 	int i, kept;
 
-	base = base ? base + 1 : g->file;
 	st_undo_dir(d, sizeof d);
 	st_undo_forget(&g_st.usave, d);   /* and any a power cut left */
 	memset(&g_st, 0, sizeof g_st);
@@ -4085,6 +4089,10 @@ static void on_state(const char *l)
 	/* ChaOS: Deadcast's own, no answer to anything sent */
 	if (!strcmp(l, "NEWERSAVE")) {
 		st_note("Newer save found", "Load > Auto goes back", NULL, 5000);
+		return;
+	}
+	if (!strcmp(l, "NOTRESUMED")) {
+		st_note("Couldn't go back in", "From its beginning instead", NULL, 5000);
 		return;
 	}
 	if (!strncmp(l, "DPADSTICK\ton=", 13)) {
@@ -23571,7 +23579,7 @@ static int dc_run(app *a)
 	} else {
 		fprintf(stderr, "dreamcast: Deadcast never answered\n");
 	}
-	rc = plat_group_finish(g_dc_pid, r == RES_EXIT ? 8000 : 500);
+	rc = plat_group_finish(g_dc_pid, r == RES_EXIT ? 8000 : 3000);
 	off = plat_run_power_pressed();
 	shot_finish();
 	g_shot_port = false;
@@ -25531,7 +25539,7 @@ static void cv_look(const char *path)
 static void cv_records(app *a, const char *folder, const char *was, const char *now)
 {
 	static ds_set s;
-	const char *tag = ds_tag(a, folder), *wb, *nb;
+	const char *tag = ds_tag(a, folder);
 	char fk[3][CFG_STR + LIB_PATH * 2 + 24], tk[3][CFG_STR + LIB_PATH * 2 + 24], v[600];
 	int i;
 
@@ -25542,8 +25550,6 @@ static void cv_records(app *a, const char *folder, const char *was, const char *
 		return;
 	was = s.was;
 	now = s.now;
-	wb = strrchr(was, '/');
-	nb = strrchr(now, '/');
 	ds_records(a, &s);
 	ds_move_states(P_CARD, &s);
 	if (!tag[0]) return;
@@ -25551,8 +25557,8 @@ static void cv_records(app *a, const char *folder, const char *was, const char *
 	remap_key(tk[0], sizeof tk[0], tag, now);
 	snprintf(fk[1], sizeof fk[1], "cpu.%s:%s", tag, was);
 	snprintf(tk[1], sizeof tk[1], "cpu.%s:%s", tag, now);
-	snprintf(fk[2], sizeof fk[2], "stslot:%s/%s", folder, wb ? wb + 1 : was);
-	snprintf(tk[2], sizeof tk[2], "stslot:%s/%s", folder, nb ? nb + 1 : now);
+	snprintf(fk[2], sizeof fk[2], "stslot:%s/%s", folder, ds_state_name(folder, was, v, sizeof v));
+	snprintf(tk[2], sizeof tk[2], "stslot:%s/%s", folder, ds_state_name(folder, now, v, sizeof v));
 	for (i = 0; i < 3; i++) {
 		db *at = i == 2 ? db_lib() : db_dev();
 
@@ -25567,11 +25573,27 @@ static void cv_records(app *a, const char *folder, const char *was, const char *
 	}
 }
 
+/* At start-up: a conversion a power cut stopped is finished or cleared */
+static void cv_after_cut(app *a)
+{
+	char was[600], now[600];
+	int k;
+
+	for (k = 0; CV_FOLDERS[k]; k++) {
+		if (cv_recover(P_ROMS, CV_FOLDERS[k], was, now, sizeof was)) {
+			cv_records(a, CV_FOLDERS[k], was, now);
+			fprintf(stderr, "cdconv: %s: one a power cut stopped, finished\n", CV_FOLDERS[k]);
+		}
+		cv_clean(P_ROMS, CV_FOLDERS[k]);
+	}
+}
+
 static const char *cv_why(int e)
 {
 	return e == CV_FULL ? "The card hasn't the room" : e == CV_UNZIP ? "The .zip is damaged" :
 	       e == CV_NODISC ? "There's no disc in it" : e == CV_CHECK ? "It didn't check out" :
-	       e == CV_PUT ? "It couldn't be saved" : "It couldn't be read";
+	       e == CV_PUT ? "It couldn't be saved" : e == CV_MIXED ? "The .zip holds other files too" :
+	       e == CV_KIND ? "Its .chd wouldn't play" : "It couldn't be read";
 }
 
 /* The items of `it` that can be, one after another. How many were; *why the
@@ -25639,26 +25661,27 @@ static int cv_do(app *a, const cv_item *it, int n, int *why, bool *stopped)
 			}
 			plat_input_poll(&a->in);
 			if (a->in.pressed[IN_BACK] || a->in.pressed[IN_POWER] || a->in.quit_requested || want_quit || battery_empty()) {
+				/* it may be in its last second, which it finishes */
+				if (!*stopped) kill(-pid, SIGTERM);
 				*stopped = true;
-				kill(-pid, SIGKILL);
-				break;
 			}
 			if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 			if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
-			if (step < 0) snprintf(note, sizeof note, "%d of %d: starting. B stops", at, all);
+			if (*stopped) snprintf(note, sizeof note, "Stopping...");
+			else if (step < 0) snprintf(note, sizeof note, "%d of %d: starting. B stops", at, all);
 			else snprintf(note, sizeof note, "%d of %d: %s, %d%%. B stops", at, all, STEP[step > 2 ? 2 : step], pct);
 			pick_frame(a, title, NULL, 0, 0, NULL, 0, 0, note, MENU_ACCENT);
 			SDL_Delay(60);
 		}
 		close(p[0]);
 		waitpid(pid, &st, 0);
-		if (*stopped) kill(-pid, SIGKILL);
+		kill(-pid, SIGKILL);     /* chdman, if it is still there */
 		cv_clean(P_ROMS, it[i].folder);
 		if (res == CV_OK) done++;
 		else if (!*stopped) *why = res > 0 ? res : CV_CONVERT;
 		/* no names: which game it was is the player's */
 		fprintf(stderr, "cdconv: %s, %llu MB: %s, %u s\n", it[i].folder, it[i].bytes >> 20,
-		        *stopped ? "stopped" : res == CV_OK ? "a .chd now" : cv_why(res), (plat_now_ms() - t0) / 1000);
+		        res == CV_OK ? "a .chd now" : *stopped ? "stopped" : cv_why(res), (plat_now_ms() - t0) / 1000);
 	}
 	sth_hold(false);
 	plat_input_flush();
@@ -25755,7 +25778,6 @@ static void cv_refresh(cv_ctx *c)
 
 	c->n = 0;
 	for (k = 0; CV_FOLDERS[k]; k++) {
-		cv_clean(P_ROMS, CV_FOLDERS[k]);
 		c->n += cv_scan(P_ROMS, CV_FOLDERS[k], c->it + c->n, CV_MAX - c->n);
 	}
 }
@@ -36491,6 +36513,7 @@ int main(int argc, char *argv[])
 		if (up) fprintf(stderr, "states: %d of combined games put back where they are looked for\n", up);
 		db_set_int(db_dev(), "states.flat", 1);
 	}
+	if (!shot_path) cv_after_cut(&a);   /* before the scan: which file is there */
 	order_systems(&a);      /* ChaOS: Shelf Order, before the scan */
 	scan_all(&a);
 	t_mark("library scan");

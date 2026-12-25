@@ -82,6 +82,7 @@ static void press(void *, u32 code, bool down) { SAY("%s %u", down ? "down" : "u
 int main(int argc, char **argv)
 {
 	setvbuf(stdin, nullptr, _IONBF, 0);
+	if (const char *id = getenv("GAME_ID")) settings.content.gameId = id;
 	launcher::start();
 	if (argc > 1 && !strcmp(argv[1], "--broken")) { usleep(300000); launcher::failed("not a disc"); launcher::stop(); return 1; }
 	usleep(300000);

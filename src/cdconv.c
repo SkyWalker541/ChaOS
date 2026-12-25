@@ -113,6 +113,33 @@ int cv_tracks(const char *sheet, char (*out)[256], int max)
 	return n;
 }
 
+/* Whether PlayStation's emulator reads a .chd of this disc. It takes every
+ * sector of one for a whole one, 2352 bytes, whatever the .chd says: one made
+ * from an .iso of 2048, or a .cue that says so, checks out and doesn't play. */
+static bool whole_sectors(const char *path)
+{
+	static const uint8_t SYNC[12] = { 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0 };
+	char line[1024];
+	uint8_t h[12];
+	bool ok = true;
+	FILE *f = fopen(path, "rb");
+
+	if (!f) return false;
+	if (is(path, "iso")) {
+		ok = fread(h, 1, 12, f) == 12 && !memcmp(h, SYNC, 12);
+	} else {
+		while (ok && fgets(line, sizeof line, f)) {
+			char *p = line, kind[32];
+
+			while (isspace((unsigned char)*p)) p++;
+			if (sscanf(p, "%*[Tt]%*[Rr]%*[Aa]%*[Cc]%*[Kk] %*d %31s", kind) == 1)
+				ok = !strcasecmp(kind, "AUDIO") || (strlen(kind) > 5 && !strcmp(kind + strlen(kind) - 5, "/2352"));
+		}
+	}
+	fclose(f);
+	return ok;
+}
+
 /* A disc's bytes: its tracks', or the file itself */
 static unsigned long long disc_bytes(const char *dir, const char *name)
 {
@@ -150,6 +177,7 @@ typedef struct {
 	uint32_t crc;
 	int method;                    /* 0 stored, 8 deflate */
 	bool locked;
+	bool lost;                     /* a name too long to keep */
 } zip_entry;
 
 typedef struct { FILE *f; uint8_t *dir, *p, *end; uint64_t left; } zip_file;
@@ -212,8 +240,7 @@ static bool zip_next(zip_file *z, zip_entry *e)
 	z->left--;
 	z->p += skip;
 	memset(e, 0, sizeof *e);
-	/* one too long to keep is one with no name: passed over */
-	if (nl < sizeof e->name) memcpy(e->name, p + 46, nl);
+	if (nl < sizeof e->name) memcpy(e->name, p + 46, nl); else e->lost = true;
 	e->locked = le16(p + 8) & 1;
 	e->method = le16(p + 10);
 	e->crc = le32(p + 16);
@@ -271,7 +298,7 @@ static bool zip_disc(const char *path, unsigned long long *bytes, bool *locked)
 static void tell(int fd, const char *fmt, int step, int pct);
 
 /* One file of it, checked against its length and its CRC */
-static bool zip_one(FILE *f, const zip_entry *e, const char *to, int fd, uint64_t *done, uint64_t whole, int *last)
+static int zip_one(FILE *f, const zip_entry *e, const char *to, int fd, uint64_t *done, uint64_t whole, int *last)
 {
 	static uint8_t in[1 << 16], out[1 << 18];
 	uint8_t h[30];
@@ -281,13 +308,14 @@ static bool zip_one(FILE *f, const zip_entry *e, const char *to, int fd, uint64_
 	z_stream s;
 	bool ok = false, end = false;
 
-	if (e->locked || (e->method != 0 && e->method != 8)) return false;
+	if (e->locked || (e->method != 0 && e->method != 8)) return CV_UNZIP;
 	if (fseeko(f, (off_t)e->at, SEEK_SET) != 0 || fread(h, 1, 30, f) != 30 || le32(h) != 0x04034b50 ||
 	    fseeko(f, le16(h + 26) + le16(h + 28), SEEK_CUR) != 0)
-		return false;
+		return CV_UNZIP;
 	memset(&s, 0, sizeof s);
-	if (e->method == 8 && inflateInit2(&s, -15) != Z_OK) return false;
-	if ((o = fopen(to, "wb"))) {
+	if (!(o = fopen(to, "wb"))) return CV_PUT;   /* a name the card can't have, say */
+	if (e->method == 8 && inflateInit2(&s, -15) != Z_OK) { fclose(o); return CV_UNZIP; }
+	{
 		ok = true;
 		while (ok && left && !end) {
 			size_t n = fread(in, 1, left < sizeof in ? (size_t)left : sizeof in, f);
@@ -324,29 +352,30 @@ static bool zip_one(FILE *f, const zip_entry *e, const char *to, int fd, uint64_
 	}
 	if (e->method == 8) inflateEnd(&s);
 	*done += made;
-	return ok && made == e->size && crc == e->crc;
+	return ok && made == e->size && crc == e->crc ? CV_OK : CV_UNZIP;
 }
 
-static bool zip_unpack(const char *path, const char *into, int fd, uint64_t whole)
+static int zip_unpack(const char *path, const char *into, int fd, uint64_t whole)
 {
 	zip_file z;
 	static zip_entry e;
 	uint64_t done = 0;
-	bool ok = true;
-	int last = -1;
+	int last = -1, why = CV_OK;
 
-	if (!zip_open(&z, path)) return false;
-	while (ok && zip_next(&z, &e)) {
+	if (!zip_open(&z, path)) return CV_UNZIP;
+	while (!why && zip_next(&z, &e)) {
 		char to[1200], *c;
 
+		/* nothing it holds is passed over unsaid: the .zip goes after */
+		if (e.lost) { why = CV_PUT; break; }
 		if (!zip_wanted(e.name)) continue;
-		if (!fits(snprintf(to, sizeof to, "%s/%s", into, e.name), sizeof to)) { ok = false; break; }
+		if (!fits(snprintf(to, sizeof to, "%s/%s", into, e.name), sizeof to)) { why = CV_PUT; break; }
 		for (c = to + strlen(into) + 1; (c = strchr(c, '/')); c++) { *c = '\0'; mkdir(to, 0755); *c = '/'; }
-		ok = zip_one(z.f, &e, to, fd, &done, whole, &last);
+		why = zip_one(z.f, &e, to, fd, &done, whole, &last);
 	}
-	if (z.left) ok = false;           /* the list stopped short */
+	if (!why && z.left) why = CV_UNZIP;   /* the list stopped short */
 	zip_close(&z);
-	return ok;
+	return why;
 }
 
 /* ---- looking --------------------------------------------------------------- */
@@ -401,6 +430,7 @@ static int look_in(const char *cdir, const char *folder, const char *sub, cv_ite
 		    (is(e->d_name, "iso") && !strcmp(folder, "PlayStation"))) {
 			if (is(e->d_name, "iso") && named_elsewhere(dir, e->d_name, NULL)) continue;
 			it->kind = CV_DISC;
+			if (!strcmp(folder, "PlayStation") && !whole_sectors(p)) continue;
 			if (!(it->bytes = disc_bytes(dir, e->d_name))) continue;
 		} else if (is(e->d_name, "zip")) {
 			if (!zip_disc(p, &it->bytes, &big)) continue;
@@ -532,23 +562,30 @@ static bool run(char *const argv[], int fd, int step)
 	return WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 
-/* The discs an unpacked .zip holds, a folder or two down */
-static void find_discs(const char *dir, char (*out)[1200], int max, int *n, int deep)
+/* The discs an unpacked .zip holds, however deep; past `max` they are still
+ * counted. *loose: something as big as a disc that no sheet names, which
+ * can't be converted and mustn't be lost. */
+static void find_discs(const char *dir, char (*out)[1200], int max, int *n, bool *loose)
 {
 	DIR *d = opendir(dir);
 	struct dirent *e;
 
-	if (!d) return;
+	if (!d) { *loose = true; return; }
 	while ((e = readdir(d))) {
 		char p[1200];
 		struct stat st;
 
 		if (e->d_name[0] == '.' || !strcmp(e->d_name, "__MACOSX")) continue;
-		if (!fits(snprintf(p, sizeof p, "%s/%s", dir, e->d_name), sizeof p) || lstat(p, &st) != 0) continue;
-		if (S_ISDIR(st.st_mode)) { if (deep > 0) find_discs(p, out, max, n, deep - 1); continue; }
-		if (*n < max && S_ISREG(st.st_mode) &&
-		    disc_name(p))
-			snprintf(out[(*n)++], sizeof out[0], "%s", p);
+		if (!fits(snprintf(p, sizeof p, "%s/%s", dir, e->d_name), sizeof p) || lstat(p, &st) != 0) { *loose = true; continue; }
+		if (S_ISDIR(st.st_mode)) { find_discs(p, out, max, n, loose); continue; }
+		if (!S_ISREG(st.st_mode)) continue;
+		if (disc_name(p)) {
+			if (is(p, "iso") && named_elsewhere(dir, e->d_name, NULL)) continue;
+			if (*n < max) snprintf(out[*n], sizeof out[0], "%s", p);
+			(*n)++;
+		} else if (st.st_size > (1 << 20) && !named_elsewhere(dir, e->d_name, NULL)) {
+			*loose = true;
+		}
 	}
 	closedir(d);
 }
@@ -619,20 +656,104 @@ static int make_chd(const char *from, const char *to, const char *chdman, int fd
 	return run(check, fd, 2) ? CV_OK : CV_CHECK;
 }
 
+/* Whether `b` is the same disc as `a` in a kind no better: beside it, with
+ * its name or one of its tracks */
+static bool same_disc(const char *a, const char *b)
+{
+	static char ta[TRACKS][256], tb[TRACKS][256];
+	const char *na = base_of(a), *nb = base_of(b);
+	int i, j, ka, kb;
+
+	if (na - a != nb - b || strncmp(a, b, (size_t)(na - a)) || rank_of(a) >= rank_of(b)) return false;
+	if (strlen(na) - strlen(ext_of(na)) == strlen(nb) - strlen(ext_of(nb)) &&
+	    !strncasecmp(na, nb, strlen(na) - strlen(ext_of(na)))) return true;
+	ka = is(a, "cue") || is(a, "gdi") ? cv_tracks(a, ta, TRACKS) : 0;
+	kb = is(b, "cue") || is(b, "gdi") ? cv_tracks(b, tb, TRACKS) : 0;
+	for (i = 0; i < ka; i++) for (j = 0; j < kb; j++) if (!strcasecmp(ta[i], tb[j])) return true;
+	return false;
+}
+
+/* What was a .cue, .gdi or .iso is a checked .chd beside it, `now`: the
+ * playlists told, then the original gone, its sheet last of all, so this is
+ * done again from the start after a power cut. False with the original whole
+ * and the .chd gone, when a playlist couldn't be written. */
+static bool take_over(const char *cdir, const char *was, const char *now)
+{
+	static char t[TRACKS][256];
+	char dir[1200], from[1200], p[1700];
+	const char *name = base_of(was);
+	int i, nt;
+
+	if (!fits(snprintf(from, sizeof from, "%s/%s", cdir, was), sizeof from)) return false;
+	snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(from, '/') - from), from);
+	if (!playlists(dir, name, base_of(now)) || (strcmp(dir, cdir) && !playlists(cdir, was, now))) {
+		playlists(dir, base_of(now), name);
+		if (strcmp(dir, cdir)) playlists(cdir, now, was);
+		if (fits(snprintf(p, sizeof p, "%s/%s", cdir, now), sizeof p)) unlink(p);
+		return false;
+	}
+	sync();
+	nt = is(name, "iso") ? 0 : cv_tracks(from, t, TRACKS);
+	for (i = 0; i < nt; i++) {
+		if (named_elsewhere(dir, t[i], name)) continue;
+		if (fits(snprintf(p, sizeof p, "%s/%s", dir, t[i]), sizeof p)) unlink(p);
+	}
+	unlink(from);
+	sync();
+	return true;
+}
+
+/* The one line a power cut can't lose: what is about to be what */
+static bool journal(const char *work, const char *was, const char *now)
+{
+	char p[1300];
+	FILE *f;
+	bool ok;
+
+	if (!fits(snprintf(p, sizeof p, "%s/finishing", work), sizeof p) || !(f = fopen(p, "w"))) return false;
+	fprintf(f, "%s\t%s\n", was, now);
+	ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
+	return fclose(f) == 0 && ok;
+}
+
+bool cv_recover(const char *roms, const char *folder, char *was, char *now, size_t n)
+{
+	char cdir[1024], p[1700], line[1300], *tab;
+	bool ok = false;
+	FILE *f;
+
+	if (!fits(snprintf(cdir, sizeof cdir, "%s/%s", roms, folder), sizeof cdir) ||
+	    !fits(snprintf(p, sizeof p, "%s/" CV_WORK "/finishing", cdir), sizeof p) || !(f = fopen(p, "r")))
+		return false;
+	if (fgets(line, sizeof line, f) && strchr(line, '\n') && (tab = strchr(line, '\t'))) {
+		line[strcspn(line, "\n")] = '\0';
+		*tab = '\0';
+		/* begun only if the .chd got its name: it had been checked by then */
+		if (fits(snprintf(was, n, "%s", line), n) && fits(snprintf(now, n, "%s", tab + 1), n) &&
+		    fits(snprintf(p, sizeof p, "%s/%s", cdir, now), sizeof p) && access(p, F_OK) == 0) {
+			ok = true;
+			if (fits(snprintf(p, sizeof p, "%s/%s", cdir, was), sizeof p) && access(p, F_OK) == 0)
+				ok = take_over(cdir, was, now);
+		}
+	}
+	fclose(f);
+	return ok;
+}
+
 int cv_work(const char *roms, const cv_item *it, const char *chdman, int fd)
 {
-	char cdir[1024], dir[1100], work[1100], from[1200], made[1200], to[1700], rel[600];
-	static char disc[32][1200];
-	static char t[TRACKS][256];
+	char cdir[1024], work[1100], from[1200], in[1200];
+	static char disc[32][1200], made[32][1200], as[32][600];
 	const char *name = base_of(it->file);
+	int lead = (int)(name - it->file);
 	unsigned long long want;
-	int n = 0, i, nt, why = CV_OK, best = 9, put = 0;
+	bool drop[32] = { false }, loose = false;
+	int n = 0, i, j, why = CV_OK, put = 0, keep = 0;
 
 	if (it->clash || it->kind == CV_ELSEWHERE) { why = CV_PUT; goto out; }
 	if (!fits(snprintf(cdir, sizeof cdir, "%s/%s", roms, it->folder), sizeof cdir) ||
 	    !fits(snprintf(work, sizeof work, "%s/" CV_WORK, cdir), sizeof work) ||
-	    !fits(snprintf(from, sizeof from, "%s/%s", cdir, it->file), sizeof from) ||
-	    !fits(snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(from, '/') - from), from), sizeof dir)) {
+	    !fits(snprintf(from, sizeof from, "%s/%s", cdir, it->file), sizeof from)) {
 		why = CV_PUT;
 		goto out;
 	}
@@ -643,94 +764,99 @@ int cv_work(const char *roms, const cv_item *it, const char *chdman, int fd)
 	if (mkdir(work, 0755) != 0) { why = CV_PUT; goto out; }
 
 	if (it->kind == CV_ZIP) {
-		char in[1200];
-
-		snprintf(in, sizeof in, "%s/in", work);
-		if (mkdir(in, 0755) != 0 || !zip_unpack(from, in, fd, it->bytes)) { why = CV_UNZIP; goto done; }
-		find_discs(in, disc, 32, &n, 2);
-		/* a disc in two kinds is taken once: the best there is */
-		for (i = 0; i < n; i++) if (rank_of(disc[i]) < best) best = rank_of(disc[i]);
-		for (i = 0; i < n; ) {
-			if (rank_of(disc[i]) == best || (best == 0 && rank_of(disc[i]) == 0)) i++;
-			else memmove(disc[i], disc[i + 1], sizeof disc[0] * (size_t)(--n - i));
-		}
+		if (!fits(snprintf(in, sizeof in, "%s/in", work), sizeof in) || mkdir(in, 0755) != 0) { why = CV_PUT; goto done; }
+		if ((why = zip_unpack(from, in, fd, it->bytes))) goto done;
+		find_discs(in, disc, 32, &n, &loose);
 		if (!n) { why = CV_NODISC; goto done; }
+		/* the .zip goes when this is done, so every disc in it is taken or
+		 * none is. A disc in two kinds is taken once, the better one */
+		if (loose || n > 32) { why = CV_MIXED; goto done; }
+		for (i = 0; i < n; i++)
+			for (j = 0; j < n; j++) if (i != j && same_disc(disc[j], disc[i])) drop[i] = true;
+		for (i = 0; i < n; i++) if (!drop[i]) {
+			if (keep != i) memcpy(disc[keep], disc[i], sizeof disc[0]);
+			keep++;
+		}
+		n = keep;
 	} else {
 		snprintf(disc[0], sizeof disc[0], "%s", from);
 		n = 1;
 	}
+	/* the names they get, beside the original: a .zip of one disc gives it
+	 * its own, of several each keeps its own, or its folder's when two are
+	 * both "disc.gdi" */
 	for (i = 0; i < n && !why; i++) {
-		bool as_is = is(disc[i], "chd") || is(disc[i], "cdi") || is(disc[i], "pbp");
-		const char *ext = as_is ? ext_of(disc[i]) : "chd", *as = n == 1 ? name : base_of(disc[i]);
-		char sub[600];
+		bool as_is = rank_of(disc[i]) == 0 || rank_of(disc[i]) == 3, twice = false;
+		char sub[600], one[256], full[1700];
+		const char *b = base_of(disc[i]);
 
-		/* beside the original: a .zip of one disc gives it its name, of
-		 * several each its own */
-		if (!fits(snprintf(sub, sizeof sub, "%.*s%.255s", (int)(name - it->file), it->file, as), sizeof sub)) { why = CV_PUT; break; }
-		if (!with_ext(sub, ext, rel, sizeof rel) || !fits(snprintf(to, sizeof to, "%s/%s", cdir, rel), sizeof to)) { why = CV_PUT; break; }
-		if (access(to, F_OK) == 0) { why = CV_PUT; break; }
-		if (as_is) {
-			memcpy(made, disc[i], sizeof made);
-			if (!sync_file(made)) why = CV_PUT;
-		} else {
-			snprintf(made, sizeof made, "%s/%d.chd", work, i);
-			why = make_chd(disc[i], made, chdman, fd);
-		}
-		if (!why && rename(made, to) != 0) why = CV_PUT;
-		if (!why) put++;
-		/* a PlayStation disc's protection, a small file of its name beside it */
-		if (!why && it->kind == CV_ZIP) {
-			char sf[1300], st2[1800];
+		if (!as_is && !strcmp(it->folder, "PlayStation") && !whole_sectors(disc[i])) { why = CV_KIND; break; }
+		if (is(disc[i], "iso") && strcmp(it->folder, "PlayStation")) { why = CV_KIND; break; }
+		for (j = 0; j < n; j++) if (j != i && !strcasecmp(base_of(disc[j]), b)) twice = true;
+		if (n == 1) snprintf(one, sizeof one, "%s", name);
+		else if (twice) {
+			const char *e = b - 1, *s = e;
 
-			if (with_ext(disc[i], "sbi", sf, sizeof sf) && access(sf, F_OK) == 0 &&
-			    with_ext(to, "sbi", st2, sizeof st2) && access(st2, F_OK) != 0 && rename(sf, st2) != 0)
-				why = CV_PUT;
-		}
+			while (s > disc[i] && s[-1] != '/') s--;
+			snprintf(one, sizeof one, "%.*s.x", (int)(e - s), s);
+		} else snprintf(one, sizeof one, "%s", b);
+		if (!fits(snprintf(sub, sizeof sub, "%.*s%s", lead, it->file, one), sizeof sub) ||
+		    !with_ext(sub, as_is ? ext_of(disc[i]) : "chd", as[i], sizeof as[i]) ||
+		    !fits(snprintf(full, sizeof full, "%s/%s", cdir, as[i]), sizeof full) || access(full, F_OK) == 0)
+			why = CV_PUT;
+		for (j = 0; j < i; j++) if (!strcasecmp(as[j], as[i])) why = CV_PUT;
 	}
-	if (why && put) {
-		/* some of a .zip's discs: none, rather than half a game */
-		for (i = 0; i < put; i++) {
-			const char *as = n == 1 ? name : base_of(disc[i]);
-			const char *ext = is(disc[i], "chd") || is(disc[i], "cdi") || is(disc[i], "pbp") ? ext_of(disc[i]) : "chd";
-			char sub[600];
-
-			(void)fits(snprintf(sub, sizeof sub, "%.*s%.255s", (int)(name - it->file), it->file, as), sizeof sub);
-			if (with_ext(sub, ext, rel, sizeof rel) && fits(snprintf(to, sizeof to, "%s/%s", cdir, rel), sizeof to)) unlink(to);
+	/* made and checked, every one, before any has its place */
+	for (i = 0; i < n && !why; i++) {
+		if (rank_of(disc[i]) == 0 || rank_of(disc[i]) == 3) {
+			memcpy(made[i], disc[i], sizeof made[0]);
+			if (!sync_file(made[i])) why = CV_PUT;
+		} else {
+			snprintf(made[i], sizeof made[0], "%.1080s/%d.chd", work, i);
+			why = make_chd(disc[i], made[i], chdman, fd);
 		}
 	}
 	if (why) goto done;
-	sync();
-	if (it->kind == CV_DISC) {
-		char now[600];
 
-		with_ext(it->file, "chd", now, sizeof now);
-		/* told before the original goes: a playlist never names nothing */
-		if (!playlists(dir, name, base_of(now)) || (strcmp(dir, cdir) && !playlists(cdir, it->file, now))) {
-			snprintf(to, sizeof to, "%s/%s", cdir, now);
-			playlists(dir, base_of(now), name);
-			if (strcmp(dir, cdir)) playlists(cdir, now, it->file);
-			unlink(to);
+	/* From here it is seconds, and isn't stopped (the launcher asks with a
+	 * SIGTERM): what goes by the file's name has to follow it */
+	signal(SIGTERM, SIG_IGN);
+	if (it->kind == CV_DISC && !journal(work, it->file, as[0])) { why = CV_PUT; goto done; }
+	for (i = 0; i < n && !why; i++) {
+		char to[1700], sf[1300], st2[1800];
+
+		snprintf(to, sizeof to, "%s/%.599s", cdir, as[i]);
+		if (rename(made[i], to) != 0) { why = CV_PUT; break; }
+		put++;
+		/* a PlayStation disc's protection, a small file of its name beside it */
+		if (it->kind == CV_ZIP && with_ext(disc[i], "sbi", sf, sizeof sf) && access(sf, F_OK) == 0 &&
+		    with_ext(to, "sbi", st2, sizeof st2) && access(st2, F_OK) != 0 && rename(sf, st2) != 0)
 			why = CV_PUT;
-			goto done;
-		}
-		nt = is(name, "iso") ? 0 : cv_tracks(from, t, TRACKS);
-		for (i = 0; i < nt; i++) {
-			if (named_elsewhere(dir, t[i], name)) continue;
-			if (fits(snprintf(to, sizeof to, "%s/%s", dir, t[i]), sizeof to)) unlink(to);
-		}
-		unlink(from);
-		{
-			char say[1300];
-			int k = snprintf(say, sizeof say, "D%s\t%s\n", it->file, now);
+	}
+	if (!why) {
+		sync();
+		if (it->kind == CV_ZIP) unlink(from);
+		else if (!take_over(cdir, it->file, as[0])) { why = CV_PUT; put = 0; }
+	}
+	if (why) {
+		/* half a game is none: the .zip has it whole */
+		for (i = 0; i < put; i++) {
+			char to[1700];
 
-			if (write(fd, say, (size_t)k) < 0) { /* as tell */ }
+			snprintf(to, sizeof to, "%s/%.599s", cdir, as[i]);
+			unlink(to);
 		}
-	} else {
-		unlink(from);
+	} else if (it->kind == CV_DISC) {
+		char say[1300];
+		int k = snprintf(say, sizeof say, "D%s\t%s\n", it->file, as[0]);
+
+		if (write(fd, say, (size_t)k) < 0) { /* as tell */ }
 	}
 	sync();
 done:
-	rm_tree(work);
+	/* a disc's journal is the launcher's to clear, once it has moved what
+	 * goes by the name (cv_clean) */
+	if (why || it->kind == CV_ZIP) rm_tree(work);
 out:
 	{
 		char say[16];

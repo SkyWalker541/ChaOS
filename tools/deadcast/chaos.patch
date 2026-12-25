@@ -158,10 +158,10 @@ index e1ad4df..304fae9 100644
  bool beforeLoad(const std::string& stateFile, std::string& error);
 diff --git a/core/deadcast/launcher.cpp b/core/deadcast/launcher.cpp
 new file mode 100644
-index 0000000..4f44fed
+index 0000000..23286c1
 --- /dev/null
 +++ b/core/deadcast/launcher.cpp
-@@ -0,0 +1,937 @@
+@@ -0,0 +1,961 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast. See launcher.h.
 +#include "launcher.h"
@@ -367,7 +367,7 @@ index 0000000..4f44fed
 +// after its zipped data, which reading a state never reaches
 +constexpr const char *DiscScratch = "/tmp/chaos-deadcast-state";
 +constexpr char DiscMark[] = "CHAOSDC1";
-+constexpr size_t DiscRecord = 64;
++constexpr size_t DiscRecord = 64, GameAt = 40;
 +
 +bool keepDisc(const std::string& path)
 +{
@@ -383,9 +383,11 @@ index 0000000..4f44fed
 +	}
 +	if (FILE *f = fopen(beside.c_str(), "rb"))
 +	{
-+		(void)!fread(record + 8, 1, DiscRecord - 9, f);
++		(void)!fread(record + 8, 1, GameAt - 9, f);
 +		fclose(f);
 +	}
++	// and whose state it is: another game's would bring its memory card with it
++	snprintf(record + GameAt, DiscRecord - GameAt, "%s", settings.content.gameId.c_str());
 +	FILE *f = fopen(path.c_str(), "ab");
 +	if (f == nullptr)
 +		return false;
@@ -407,6 +409,13 @@ index 0000000..4f44fed
 +		fclose(f);
 +	}
 +	record[DiscRecord - 1] = '\0';
++	const std::string id = settings.content.gameId.substr(0, DiscRecord - GameAt - 1);
++	if (memcmp(record, DiscMark, 8) == 0 && id != record + GameAt)
++	{
++		ERROR_LOG(SAVESTATE, "launcher: another game's state");
++		return false;
++	}
++	record[GameAt - 1] = '\0';
 +	if (record[8] != '\0')
 +		if (FILE *f = fopen(beside.c_str(), "w"))
 +		{
@@ -971,8 +980,23 @@ index 0000000..4f44fed
 +		send("NEWERSAVE");
 +		return;
 +	}
-+	if (!load(path))
-+		send("ERROR\tcode=state_rejected\tmsg=%s", path);
++	std::vector<u8> before;
++	keepMoment(before);
++	if (load(path))
++		return;
++	// refused, perhaps halfway in: the game from its beginning. The file kept aside, or the next start would be
++	// this one again (not an ERROR: before RUNNING that is a game that can't start)
++	if (!before.empty())
++	{
++		try {
++			Deserializer deser(before.data(), before.size());
++			emu.loadstate(deser);
++		} catch (const std::exception& e) {
++			ERROR_LOG(SAVESTATE, "launcher: %s", e.what());
++		}
++	}
++	rename(path, (std::string(path) + ".refused").c_str());
++	send("NOTRESUMED");
 +}
 +
 +void started()

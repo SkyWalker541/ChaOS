@@ -1058,7 +1058,7 @@ static int diatom_wait(void)
 				fprintf(stderr, "analog: ANALOG already being pressed\n");
 			/* ChaOS: Deadcast's: the memory card is newer than the place it
 			 * would have gone back to; its d-pad turned stick, or back */
-			else if (strcmp(l, "NEWERSAVE") == 0 || strncmp(l, "DPADSTICK\t", 10) == 0) {
+			else if (strcmp(l, "NEWERSAVE") == 0 || strcmp(l, "NOTRESUMED") == 0 || strncmp(l, "DPADSTICK\t", 10) == 0) {
 				if (d_on_state) d_on_state(l);
 			}
 			else if (strncmp(l, "ERROR", 5) && d_note_state(l)) { }
@@ -1098,6 +1098,8 @@ static int diatom_wait(void)
 				 * exit says nothing about the interesting ones. */
 				if (strncmp(l, "EXIT\treason=user", 16) != 0)
 					fprintf(stderr, "diatom: %s\n", l);
+				/* ChaOS: Deadcast, ended by an error of its own: no place kept */
+				if (d_other[0] && strncmp(l, "EXIT\treason=user", 16) != 0) return RES_DEAD;
 				d_apply_levels();
 				if (g_perf) perf_at_exit();
 				return RES_EXIT;

@@ -184,6 +184,15 @@ g.c.shutdown(socket.SHUT_RDWR); g.c.close(); time.sleep(0.3); m = g.moment(); ti
 ck(g.moment() > m, "the launcher gone with its menu up: the game goes on")
 g.key("menu"); ck(g.did("nobody") is not None, "and MENU has nobody to open one")
 g.connect(); ck(g.hear("READY") is not None, "till one is back"); g.say("STOP"); g.end()
+# another game's state, or one cut short: from the beginning, said, and not again
+def auto(b): open(A, "wb").write(b)
+g = Play(GAME_ID="T-1"); g.hear("RUNNING"); g.say("SAVE\tpath=" + A); g.hear("SAVED"); g.say("STOP"); g.end()
+whole = open(A, "rb").read()
+g = Play(GAME_ID="T-2"); ck(g.hear("NOTRESUMED") is not None and g.hear("RUNNING") is not None and g.did("moment") == "moment 1000", "another game's state isn't gone back into")
+ck(not os.path.exists(A) and open(A + ".refused", "rb").read() == whole, "and is kept aside"); g.say("STOP"); g.end()
+auto(b"\1\0"); g = Play(); ck(g.hear("NOTRESUMED") is not None and g.hear("RUNNING") is not None, "one cut short doesn't keep the game from starting"); g.say("STOP"); g.end()
+auto(b"\1\0\0\0"); g = Play(); ck(g.hear("NOTRESUMED") is not None and g.did("moment") == "moment 1000", "nor one refused halfway in"); g.say("STOP"); g.end()
+auto(whole); g = Play(GAME_ID="T-1"); ck(g.did("moment") != "moment 1000", "its own is"); g.say("STOP"); g.end()
 g = Play("--broken"); ck(g.hear("ERROR") == "ERROR\tcode=rom_unreadable\tmsg=not a disc", "a game that can't start says why")
 ck(g.hear("EXIT", 0.5) is None, "and isn't said to have been left"); g.end()
 

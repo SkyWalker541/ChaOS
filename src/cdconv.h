@@ -21,9 +21,10 @@
  *   original told
  *   and only then the original removed, with the tracks nothing else names.
  *
- * Stopped anywhere, by the player, an empty battery or a pulled plug, the
- * original is as it was: at worst .converting is left, removed at the next
- * look. The launcher moves what goes by the file's name (main.c, cv_records).
+ * Stopped before that last part, by the player (a SIGTERM), an empty battery
+ * or a pulled plug, the original is as it was: at worst .converting is left,
+ * removed at the next look. The last part takes a second or two and isn't
+ * stopped; a power cut in it is finished at the next start (cv_recover). The launcher moves what goes by the file's name (main.c, cv_records).
  * No SDL here; tools/cdconv-check.c checks it. */
 
 #define CV_MAX  200
@@ -44,7 +45,9 @@ typedef struct {
 } cv_item;
 
 /* What went wrong, in cv_work's last line ("E<n>") */
-enum { CV_OK, CV_FULL, CV_UNZIP, CV_NODISC, CV_CONVERT, CV_CHECK, CV_PUT };
+enum { CV_OK, CV_FULL, CV_UNZIP, CV_NODISC, CV_CONVERT, CV_CHECK, CV_PUT,
+       CV_MIXED,       /* a .zip holding more than its discs' own files */
+       CV_KIND };      /* a kind of disc whose .chd wouldn't play */
 
 /* The consoles', NULL after */
 extern const char *const CV_FOLDERS[];
@@ -58,7 +61,13 @@ int cv_scan(const char *roms, const char *folder, cv_item *out, int max);
  * place, in the console's folder, and "E<reason>" last. */
 int cv_work(const char *roms, const cv_item *it, const char *chdman, int fd);
 
-/* What a work that was stopped left behind */
+/* A disc's conversion a power cut stopped in its last part, finished: what was
+ * what is now, for what goes by the name. False for none, as nearly always.
+ * cv_clean after. `n` is the size of both. */
+bool cv_recover(const char *roms, const char *folder, char *was, char *now, size_t n);
+
+/* What a work left behind: its journal, once that is dealt with, or what it
+ * was at when it was stopped */
 void cv_clean(const char *roms, const char *folder);
 
 /* The files a .cue or .gdi names, in its own folder: how many of `max` */

@@ -78,7 +78,8 @@ static int work(const char *folder, const char *file)
 	k = fread(said, 1, sizeof said - 1, f);
 	said[k] = '\0';
 	fclose(f);
-	CK(!there("PlayStation/" CV_WORK) && !there("Dreamcast/" CV_WORK), "%s: nothing left of the work", file);
+	CK(there("PlayStation/" CV_WORK) + there("Dreamcast/" CV_WORK) == (r == CV_OK && i->kind == CV_DISC), "%s: only a disc's journal left of the work", file);
+	cv_clean(R, folder);
 	return r;
 }
 /* chdman: says how far, writes what its sheet names into one file; its verify
@@ -109,7 +110,8 @@ int main(int argc, char **argv)
 	put("PlayStation/Game (USA).cue", "\xEF\xBB\xBF" CUE);
 	put("PlayStation/Game (USA) (Track 1).bin", "11111");
 	put("PlayStation/Lost.cue", "FILE \"gone.bin\" BINARY\n");
-	put("PlayStation/Plain.iso", "iso");
+	sh("printf '\\000\\377\\377\\377\\377\\377\\377\\377\\377\\377\\377\\000iso' > %s/PlayStation/Plain.iso", R);
+	put("PlayStation/Cooked.iso", "2048 a sector"); put("PlayStation/Cooked.cue", "FILE \"Cooked.dat\" BINARY\n  TRACK 01 MODE1/2048\n"); put("PlayStation/Cooked.dat", "x");
 	put("PlayStation/Done.chd", "x"); put("PlayStation/Done.cue", "FILE \"Done.bin\" BINARY\n"); put("PlayStation/Done.bin", "1");
 	put("PlayStation/Packed.7z", "7z");
 	put("PlayStation/Up.cue", "FILE \"../Dreamcast/x\" BINARY\nFILE \"/etc/passwd\" BINARY\n");
@@ -118,6 +120,9 @@ int main(int argc, char **argv)
 	CK(find("PlayStation", "Game (USA).cue") && find("PlayStation", "Game (USA).cue")->bytes == 8, "whole, it is, with its tracks' bytes");
 	CK(!find("PlayStation", "Lost.cue") && !find("PlayStation", "Up.cue"), "none with nothing of its own beside it");
 	CK(find("PlayStation", "Plain.iso") && find("PlayStation", "Done.cue")->clash, "an .iso; and one done already is not done twice");
+	/* the shipped PlayStation core reads 2352 a sector of any .chd: one of
+	 * these checked out and didn't play, its original gone (the review) */
+	CK(!find("PlayStation", "Cooked.iso") && !find("PlayStation", "Cooked.cue"), "none whose .chd wouldn't play");
 	CK(n == 4 && it[n - 1].kind == CV_ELSEWHERE, "a .7z is a computer's job, and last");
 	snprintf(T, sizeof T, "%s/PlayStation/Up.cue", R);
 	CK(cv_tracks(T, t, 4) == 0, "no path out of the folder is followed");
@@ -158,6 +163,48 @@ int main(int argc, char **argv)
 	CK(there("PlayStation/Sonic (USA).sbi"), "with its .sbi");
 	CK(work("Dreamcast", "Ship.zip") == CV_OK && there("Dreamcast/Ship (Disc 1).chd") && there("Dreamcast/Ship (Disc 2).chd") && !there("Dreamcast/Ship.zip"),
 	   "two discs that are .chd already: only unzipped, under their own names");
+
+	/* every disc in it, however deep and in whatever kind: two of three were
+	 * lost with the .zip (the review) */
+	sh("mkdir -p %s/z/a/b/c && cd %s/z && printf 'FILE \"1.bin\" BINARY\n' > 'M (Disc 1).cue' && echo 1 > 1.bin && cp '../PlayStation/Plain.iso' 'M (Disc 2).iso' && printf 'FILE \"3.bin\" BINARY\n' > 'a/b/c/M (Disc 3).cue' && echo 3 > a/b/c/3.bin && zip -qr '%s/PlayStation/M.zip' . && mv %s/z %s/zm", R, R, R, R, R);
+	CK(work("PlayStation", "M.zip") == CV_OK && there("PlayStation/M (Disc 1).chd") && there("PlayStation/M (Disc 2).chd") && there("PlayStation/M (Disc 3).chd"),
+	   "three discs of two kinds, three folders down");
+	sh("mkdir -p %s/z && cd %s/z && printf 'FILE \"1.bin\" BINARY\n' > d.cue && echo 1 > 1.bin && head -c 2000000 /dev/zero > other.bin && zip -qr '%s/PlayStation/L.zip' . && mv %s/z %s/zl", R, R, R, R, R);
+	CK(work("PlayStation", "L.zip") == CV_MIXED && there("PlayStation/L.zip") && !there("PlayStation/L.chd"), "a disc's worth that no sheet names: left alone");
+	sh("mkdir -p %s/z && cd %s/z && printf 'FILE \"1.bin\" BINARY\n TRACK 01 MODE1/2048\n' > d.cue && echo 1 > 1.bin && zip -qr '%s/PlayStation/K.zip' . && mv %s/z %s/zk", R, R, R, R, R);
+	CK(work("PlayStation", "K.zip") == CV_KIND && there("PlayStation/K.zip"), "nor one whose .chd wouldn't play");
+	sh("mkdir -p '%s/z/One' '%s/z/Two' && cd %s/z && for d in One Two; do printf '1\n1 0 4 2352 t.bin 0\n' > $d/disc.gdi; echo $d > $d/t.bin; done && zip -qr '%s/Dreamcast/Pair.zip' . && mv %s/z %s/zp", R, R, R, R, R, R);
+	CK(work("Dreamcast", "Pair.zip") == CV_OK && there("Dreamcast/One.chd") && there("Dreamcast/Two.chd"), "two called disc.gdi: their folders' names");
+	sh("mkdir -p '%s/z' && cd %s/z && printf '1\n1 0 4 2352 t.bin 0\n' > disc.gdi && printf 'FILE \"t.bin\" BINARY\n' > Name.cue && echo t > t.bin && zip -qr '%s/Dreamcast/Both.zip' . && mv %s/z %s/zb", R, R, R, R, R);
+	CK(work("Dreamcast", "Both.zip") == CV_OK && there("Dreamcast/Both.chd") && !there("Dreamcast/Name.chd"), "one disc with two sheets: once");
+
+	printf("a power cut, and a stop, in the last second\n");
+	{
+		char was[600], now[600];
+		cv_item one;
+		pid_t p;
+		int st;
+
+		put("PlayStation/Cut.cue", "FILE \"cut.bin\" BINARY\n"); put("PlayStation/cut.bin", "1"); put("PlayStation/Cut.m3u", "Cut.cue\n");
+		sh("mkdir -p %s/PlayStation/" CV_WORK " && printf 'Cut.cue\\tCut.chd\\n' > %s/PlayStation/" CV_WORK "/finishing", R, R);
+		CK(!cv_recover(R, "PlayStation", was, now, sizeof was) && there("PlayStation/Cut.cue") && there("PlayStation/cut.bin"), "cut before the .chd had its name: nothing is done");
+		put("PlayStation/Cut.chd", "x");
+		CK(cv_recover(R, "PlayStation", was, now, sizeof was) && !strcmp(was, "Cut.cue") && !strcmp(now, "Cut.chd"), "after: finished, and what became what is told");
+		CK(!there("PlayStation/Cut.cue") && !there("PlayStation/cut.bin") && !strcmp(slurp("PlayStation/Cut.m3u"), "Cut.chd\n"), "the original gone, the playlist told");
+		CK(cv_recover(R, "PlayStation", was, now, sizeof was), "and told again till it is cleared");
+		cv_clean(R, "PlayStation");
+		CK(!cv_recover(R, "PlayStation", was, now, sizeof was), "once");
+		put("PlayStation/End.cue", "FILE \"end.bin\" BINARY\n"); put("PlayStation/end.bin", "1");
+		one = *find("PlayStation", "End.cue");
+		tools("[ $1 = verify ] && { (sleep 0.02; kill -TERM $PPID) & }");
+		if ((p = fork()) == 0) { int r = cv_work(R, &one, CD, open("/dev/null", O_WRONLY)); _exit(r); }
+		waitpid(p, &st, 0);
+		usleep(100000);
+		CK(there("PlayStation/End.cue") ? there("PlayStation/end.bin") && !there("PlayStation/End.chd") : there("PlayStation/End.chd") && !there("PlayStation/end.bin"),
+		   "stopped as it ends: all of one or all of the other");
+		cv_clean(R, "PlayStation");
+		tools("");
+	}
 
 	printf("when it goes wrong, the original is whole\n");
 	put("PlayStation/Bad.cue", "FILE \"bad.bin\" BINARY\nREM BAD\n"); put("PlayStation/bad.bin", "1");

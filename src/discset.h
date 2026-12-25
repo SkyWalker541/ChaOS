@@ -59,6 +59,12 @@ int  ds_scan(const char *roms, const char *folder, ds_set *out, int max);
 
 /* One set made a playlist, its files and things with it. `shared` is
  * .userdata/shared, `card` the card's root. False if nothing was done. */
+/* The name a game's states have in Saves/States/<folder>: its file's, with no
+ * folder. Dreamcast's say the folder too, "Crazy Taxi - disc.gdi": every .gdi
+ * is likely to be a disc.gdi, and one's states were the next one's, memory
+ * card and all (the separate review, 2026-12-24). Into `buf`, or `file`'s end. */
+const char *ds_state_name(const char *folder, const char *file, char *buf, size_t n);
+
 /* The states of the game it was (`was`, `now`, `folder`), under its name now */
 void ds_move_states(const char *card, const ds_set *s);
 
