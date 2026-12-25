@@ -46,6 +46,13 @@ because the Brick's screen and Wi-Fi don't work without them.
   `libGLESv2`, `libGLESv1_CM`, `libsrv_um`, `libusc`, `libglslcompiler` and
   those beside them) and the GPU's firmware (`rgx.fw.22.102.54.38`). The
   driver's kernel part, `pvrsrvkm`, is open: MIT or GPL-2.0.
+  And, on Pre-Release from 2.9.5-test, for Dreamcast games alone, the same driver's newer
+  version with Vulkan (DDK 1.19), in `/usr/lib/chaos-gpu`: `libVK_IMG`,
+  `libvulkan`, `libsrv_um`, `libusc`, `libufwriter` and its firmware, as
+  TrimUI's own firmware has them, from
+  https://github.com/knulli-cfw/ge8300-drivers. TortOS doesn't carry these;
+  ChaOS adds them. Its kernel part is open, MIT or GPL-2.0: **PocketForge**'s
+  gpu-km-tsp (https://github.com/pocketforge-os/gpu-km-tsp).
 - **XRadio Technology**: the XR829 chip's Wi-Fi and Bluetooth firmware
   (`fw_xr829.bin`, `fw_xr829_bt.bin`, `boot_xr829.bin`, `sdd_xr829.bin`). Its
   kernel drivers are open: GPL.
@@ -132,6 +139,8 @@ its authors' work.
 | mGBA | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba |
 | Snes9x 2010 | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 |
 | Genesis Plus GX | Genesis, Master System, Game Gear | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX |
+| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast, on Pre-Release (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
+| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD, on Pre-Release (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
 
 **Snes9x 2010 and Genesis Plus GX forbid commercial use.** This OS may not be
 sold, put behind a paywall, or shipped with a device that is sold.
@@ -236,6 +245,45 @@ names, and the port screenshot shown is from PortMaster's catalog.
 - **Syncthing** (https://syncthing.net, https://github.com/syncthing/syncthing, MPL-2.0): keeps folders the same across the player's devices. Not in the image: the Brick downloads Syncthing's own arm64 release, the version and its SHA-256 pinned in `src/syncthing.h`, only when you choose **Get Syncthing**, and runs it unchanged. ChaOS talks to it through its REST API; no Syncthing code is in ChaOS.
 - **PICO-8** by Lexaloffle Games (https://www.lexaloffle.com/pico-8.php), proprietary: not included and never downloaded by ChaOS. ChaOS runs the player's own purchased copy (its Raspberry Pi build) from the card's `PICO-8` folder. Running it through a `wget` that hands Splore's downloads to curl (`res/pico8/bin/wget`) is **spruceUI**'s approach (https://github.com/spruceUI/spruceOS, `Emu/PICO8`); ChaOS's script is its own, written for the two calls PICO-8 makes.
 - **RomM** support speaks [RomM](https://github.com/rommapp/romm)'s own API (AGPL-3.0 server, not included), as its handheld client [Grout](https://github.com/rommapp/grout) (MIT) uses it; no code from either is in ChaOS.
+
+---
+
+## Links
+
+Where to find those named above without a link beside their name. Everyone the
+website credits is in this file, which goes on every card (`make check-credits`).
+
+- **Eric Reinsmidt**: https://github.com/ericreinsmidt
+- **SkyWalker541**: https://github.com/SkyWalker541
+- **ChaOS-diatom**: https://github.com/SkyWalker541/ChaOS-diatom
+- **Claude, by Anthropic**: https://claude.ai
+- **tyrannotorus (Deadcast)**: https://github.com/tyrannotorus
+- **flyinghead (Flycast)**: https://github.com/flyinghead
+- **crt-lottes-fast**: https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes-fast.glsl
+- **lcd3x**: https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/lcd3x.glsl
+- **Resolution-Independent Scanlines**: https://github.com/libretro/glsl-shaders/blob/master/scanlines/shaders/res-independent-scanlines.glsl
+- **Themaister**: https://github.com/Themaister
+- **libretro**: https://www.libretro.com
+- **Evan Amos**: https://commons.wikimedia.org/wiki/User:Evan-Amos
+- **Josefin Sans**: https://github.com/googlefonts/josefinsans
+- **Jost**: https://github.com/indestructible-type/Jost
+- **Noto**: https://fonts.google.com/noto
+- **Galmuri11**: https://github.com/quiple/galmuri
+- **Tiny5**: https://github.com/Gissio/font_tiny5
+- **NextUI (ports' buttons, as PortMaster sets them, follow its lead)**: https://github.com/LoveRetro/NextUI
+- **RomM**: https://romm.app
+- **Cover Art Archive**: https://coverartarchive.org
+- **SDL**: https://www.libsdl.org
+- **OpenAL Soft**: https://openal-soft.org
+- **FluidSynth**: https://www.fluidsynth.org
+- **libsndfile**: https://github.com/libsndfile/libsndfile
+- **Xiph.Org**: https://xiph.org
+- **FreeType**: https://freetype.org
+- **HarfBuzz**: https://github.com/harfbuzz/harfbuzz
+- **FriBidi**: https://github.com/fribidi/fribidi
+- **rsync**: https://rsync.samba.org
+- **Ubuntu**: https://ubuntu.com
+- **MAME (chdman, on Pre-Release)**: https://www.mamedev.org
 
 ---
 

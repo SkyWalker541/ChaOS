@@ -184,6 +184,13 @@ to be tested.
 - Check the newest TortOS and Diatom upstream for anything to take.
 - Send sample images of what changed on screen.
 - Update the README and the website's release list (`web/index.html`).
+- **Everyone is credited, in every release** (the maintainer, 2026-12-25): each
+  person and project whose work is in ChaOS is in `CREDITS.md`, which goes on
+  every card (`Licenses/ChaOS.md`), Public and Pre-Release alike, and in the
+  website's Credits, by name and with a link. New work brought in is credited
+  in the same change, as its author asks (Deadcast's README asks for two lines
+  in ours). `make check-credits` fails when the website names someone the card
+  doesn't.
 - Full `make check`; build `dist/brick/tortos.elf` clean for the new version.
 - Release notes in the release commit's body, plain and short.
 
