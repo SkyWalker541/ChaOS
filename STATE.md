@@ -1802,6 +1802,16 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   is between, 8:7 *pixels*: 1003 wide (NES's 240: 936). So the row names the
   look, not "8:7", which means both. Square at full height is 3.43 to 1: rows
   uneven without a shader.
+  **Which consoles (14:49), read from the cores:** only the square one is to
+  add, and only NES and SNES want it. Genesis is close to 4:3 today and square
+  would be wider and shorter (1024x717); its 256-wide games would gain. Master
+  System square is Integer's 4x, the whole screen, already. PC Engine changes
+  its width in games: left out. Game Boy, Color, Advance and Neo Geo Pocket
+  are square already; Game Gear's wide pixels are the real one's; PlayStation
+  and Dreamcast were made for 4:3. FCEUmm has it as a core option (fceumm_aspect
+  PP), Snes9x 2010 as snes9x_2010_aspect uncorrected, set as Crop Overscan
+  sets its own (src/overscan.c), so perhaps no Diatom change; but Snes9x's
+  takes a 512-wide picture as twice as wide: to look at first.
 
 - **Control Center on the slider switch (the maintainer's idea, 2026-12-25,
   being talked over; nothing decided or built).** For the next Pre-Release, on
