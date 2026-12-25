@@ -1777,6 +1777,12 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   unconfirmed (plat_has_slider says none). To settle: what becomes of Mute and
   Muse's Lock L1/R1, which use the switch now; games, ports and PICO-8; what
   is in it.
+  **Agreed so far (14:20):** the slider is Control Center only. Mute moves to
+  Volume Up and Down pressed together. The note at the first start when the
+  switch is down ("The slider now opens Control Center. Move it up to
+  begin..."). He asks to drop Lock L1/R1 altogether: it is ChaOS's own
+  (d7149db, 2026-12-18), TortOS has none; Lock Screen (F1+F2 held) is
+  TortOS's and stays.
 
 - **The menus' orange border as a gradient: built, in test image 1 of
   2.9.5-test (approved by the maintainer, 2026-12-24 19:12).** He chose
