@@ -10,8 +10,10 @@
 
 /* ChaOS: Dreamcast, on Deadcast (https://github.com/tyrannotorus/
  * emulator-dreamcast-deadcast, GPL-2.0-or-later), a Flycast made for the
- * Brick's GPU: a program of its own, not a core Diatom loads, with its own
- * menu under MENU.
+ * Brick's GPU: a program of its own, not a core Diatom loads. ChaOS's build of
+ * it answers the lines Diatom does (its core/deadcast/launcher.cpp), so the
+ * in-game menu, save slots, shortcuts and notices are the ones every console
+ * has, and its own menu never opens.
  *
  * It draws with Vulkan, which the system's PowerVR driver (DDK 1.11) hasn't
  * got. TrimUI's (1.19) has, and needs its own kernel module and firmware, so
@@ -23,15 +25,20 @@
  *   the launcher writes DC_REQUEST, closes down as it does for a restart, and
  *   becomes `tortos.elf --dreamcast` (main's end): the same process to
  *   launch.sh, with nothing of the old one left;
- *   that changes the driver, runs the game as a port is run, changes the
- *   driver back and ends, and launch.sh starts the launcher again, as it does
+ *   that changes the driver, runs the game beside it as Diatom's are, draws
+ *   the in-game menu without the GPU (plat_soft_begin), changes the driver
+ *   back and ends, and launch.sh starts the launcher again, as it does
  *   after any exit, which finds its place on the shelf and, in DC_AFTER, what
  *   is left to say or do. */
 
 /* systems.cfg's core field for the shelf */
 #define DC_CORE "deadcast"
 
-/* The game to run: its file on the shelf and its title, a line each */
+/* Deadcast's socket, in Diatom's place */
+#define DC_SOCKET "/tmp/chaos-deadcast.sock"
+
+/* The game to run: its file on the shelf and its title, a line each, and
+ * "menu" for one gone back into at start-up, which opens with the menu up */
 #define DC_REQUEST "/tmp/chaos-dreamcast"
 /* For the launcher started after it, a line each: "off" (Power Off chosen, or
  * the battery empty), "music" or "book" (Muse or Lore was playing), "say
@@ -54,25 +61,27 @@ static inline bool dc_bios_there(const char *card)
 	return access(p, R_OK) == 0;
 }
 
-static inline bool dc_request_write(const char *path, const char *file, const char *title)
+static inline bool dc_request_write(const char *path, const char *file, const char *title, bool menu)
 {
 	FILE *f;
 
 	if (!file[0] || strchr(file, '\n')) return false;
 	if (!(f = fopen(path, "w"))) return false;
-	fprintf(f, "%s\n%.*s\n", file, (int)strcspn(title, "\n"), title);
+	fprintf(f, "%s\n%.*s\n%s", file, (int)strcspn(title, "\n"), title, menu ? "menu\n" : "");
 	return fclose(f) == 0;
 }
 
 /* False for none, or one that isn't whole. Taken: the file is gone after, so
  * a game that ends the launcher isn't started again by the next one */
-static inline bool dc_request_take(const char *path, char *file, size_t fn, char *title, size_t tn)
+static inline bool dc_request_take(const char *path, char *file, size_t fn, char *title, size_t tn, bool *menu)
 {
+	char more[16] = "";
 	FILE *f = fopen(path, "r");
 	bool ok;
 
 	if (!f) return false;
 	ok = fgets(file, (int)fn, f) && strchr(file, '\n') && fgets(title, (int)tn, f);
+	*menu = ok && fgets(more, sizeof more, f) && !strcmp(more, "menu\n");
 	fclose(f);
 	unlink(path);
 	if (!ok) return false;

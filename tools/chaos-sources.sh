@@ -41,6 +41,7 @@ grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | while read -r sum size url
 done || exit 1
 cp "$ROOT/dist/brick/portset/PACKAGES.txt" "$ROOT/dist/brick/portset/PACKAGES32.txt" "$ROOT/dist/brick/portset/SOURCES.txt" "$S/portset/"
 cp "$ROOT/dist/brick/unsquashfs-source.tar.xz" "$S/"
+cp "$ROOT/dist/brick/chdman-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/deadcast-source.tar.xz" "$ROOT/dist/brick/gpu119-source.tar.xz" "$S/"
 cat > "$S/README.txt" <<EOF
@@ -98,6 +99,11 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
       ChaOS/ports/bin: ports' runtimes are unpacked with it where they can't
       be mounted: on the fallback kernel (tools/build-unsquashfs.sh builds it).
       tools/build-portlibs.sh builds them.
+
+  chdman-source.tar.xz
+      chdman of MAME 0.273 (BSD-3-Clause; the FLAC, zlib, Zstandard, LZMA
+      and utf8proc in it are under their own licenses, all there), static, in
+      ChaOS: disc games are made .chd files with it. build.sh builds it.
 
   pcsx_rearmed-source.tar.xz
       PCSX-ReARMed, the PlayStation core (pcsx_rearmed_libretro.so), at

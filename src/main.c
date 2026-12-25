@@ -86,6 +86,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "gamecore.h"
 #include "gbsort.h"
 #include "discset.h"
+#include "cdconv.h"
 #include "romm.h"
 #include "rommbak.h"
 #include "resumepick.h"
@@ -252,6 +253,7 @@ static void romm_covers_forget(void);
 static void hb_screen(app *a);
 /* ChaOS: ROM Management > Multi-Disc Games (discset.h) */
 static void ds_screen(app *a);
+static void cv_screen(app *a);
 static void ds_ask(app *a);
 static bool hb_has_key(void);
 static bool hb_save_key(const char *key, char *who, size_t wn, char *why, size_t yn);
@@ -1737,6 +1739,11 @@ static int g_sleep_pick;
  * idle_due does; never armed during a game, and called off when one starts */
 static sleepoff g_sleep_off;
 static bool g_game_ticking;     /* inside on_game_tick: a game is running */
+/* ChaOS: a Dreamcast game (dreamcast.h): this process runs it and draws its
+ * menu. No Muse or Lore in it, and no sound to send anywhere */
+static bool g_dc_play;
+static bool g_dc_dpadstick;     /* its d-pad is the stick now */
+static bool g_dc_menu_resumed;  /* its menu was left to go on playing */
 static bool g_game_tick;        /* muse_poll from on_game_tick (g_game_ticking is aout_apply's only) */
 static bool g_game_menu_up;     /* the in-game menu (and Muse over it) is up */
 static Uint32 g_sleep_fired;    /* when it powered off: idle_due says so again for 250 ms */
@@ -3827,6 +3834,7 @@ static bool        g_shot_hb;         /* Get Homebrew is open */
 static SDL_Thread *g_shot_thread;
 static struct { SDL_Surface *s; char dir[LIB_PATH * 2]; } g_shot_job;
 static SDL_atomic_t g_shot_busy;
+static SDL_atomic_t g_shot_kept;      /* and whether the last was, for a Dreamcast game's notice */
 
 static int shot_worker(void *arg)
 {
@@ -3844,6 +3852,7 @@ static int shot_worker(void *arg)
 	if (ok) sync();
 	fprintf(stderr, "screenshot: %s\n", ok ? "kept" : "could not keep it");
 	if (!g_shot_port) plat_osd_say(ok ? "Screenshot saved" : "Couldn't save the screenshot");
+	SDL_AtomicSet(&g_shot_kept, ok);
 	SDL_AtomicSet(&g_shot_busy, 0);
 	return 0;
 }
@@ -4072,6 +4081,18 @@ static void on_hotkey(const char *l)
 static void on_state(const char *l)
 {
 	char what = g_st.pending, body[64];
+
+	/* ChaOS: Deadcast's own, no answer to anything sent */
+	if (!strcmp(l, "NEWERSAVE")) {
+		st_note("Newer save found", "Load > Auto goes back", NULL, 5000);
+		return;
+	}
+	if (!strncmp(l, "DPADSTICK\ton=", 13)) {
+		g_dc_dpadstick = l[13] == '1';
+		db_set_int(db_dev(), "dpadstick.DC", g_dc_dpadstick);
+		st_note("D-Pad", g_dc_dpadstick ? "Now the analog stick" : "Now the d-pad", NULL, 1500);
+		return;
+	}
 	bool note = g_st.pending_note;
 	int slot = g_st.pending_slot;
 
@@ -7868,8 +7889,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * end of a track, which is when the next is sent - waited for the menus
 		 * to be left, so the row read stale and an album stopped at the end of a
 		 * song while a menu was open. #45. */
-		muse_poll();
-		aout_apply(false);
+		if (!g_dc_play) {
+			muse_poll();
+			aout_apply(false);
+		}
 		if (a->in.quit_requested) { a->running = false; return MENU_LEFT_GONE; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			if (!st->on_power) { power_off(a); return MENU_LEFT_GONE; }
@@ -7881,11 +7904,11 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * borrows its backdrop and its power rule for as long as it is up.
 		 * Rebuilt on the way back, because anything may have changed while
 		 * Muse covered it - a Bluetooth headset connecting, for one. */
-		if (a->in.pressed[IN_SELECT]) {
+		if (a->in.pressed[IN_SELECT] && !g_dc_play) {
 			if (muse_open(a, st, ctx)) return MENU_LEFT_GONE;
 			continue;
 		}
-		if (a->in.pressed[IN_START]) {
+		if (a->in.pressed[IN_START] && !g_dc_play) {
 			if (lore_open(a, st, ctx)) return MENU_LEFT_GONE;
 			continue;
 		}
@@ -14069,6 +14092,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_SYNC:         sth_screen(a); break;
 	case PM_GBSORT:       gbs_screen(a); break;
 	case PM_DISCSETS:     ds_screen(a); break;
+	case PM_CDCONV:       cv_screen(a); break;
 	case PM_UPDATE:       update_screen(a); break;
 	case PM_ABOUT:        about_screen(a); break;
 	default: break;
@@ -14617,13 +14641,19 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 
 		u.stick = stick_dpad_load(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag) ? "On" : "Off";
 	}
+	u.dpadstick = g_dc_dpadstick ? "On" : "Off";
 	u.slot = g_st.base[0] ? g_st.slot : 0;
 	u.disc = NULL;
 	if (g_disc_n > 1) {
 		snprintf(disc, sizeof disc, "Disc %d loaded", g_disc_i + 1);
 		u.disc = disc;
 	}
-	return gm_rows(&u, out, b);
+	{
+		int n = gm_rows(&u, out, b);
+
+		if (g_dc_play) out[GM_DISC].hint = "Change discs, when the game asks for one";
+		return n;
+	}
 }
 
 /* The list itself, over the paused frame. menu_draw already windows a list
@@ -20764,8 +20794,24 @@ static void gm_load_bg(gm_ctx *c)
 
 	if (!pv) pv = plat_resident_last_preview();
 	if (!pv || !*pv || !(sf = IMG_Load(pv))) return;
+	/* ChaOS: Dreamcast's menu is drawn without the GPU: the picture made the
+	 * screen's size once here, not on every frame */
+	if (g_dc_play) {
+		SDL_Surface *in = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ARGB8888, 0);
+		SDL_Surface *big = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32,
+		                                                  SDL_PIXELFORMAT_ARGB8888);
+
+		if (in && big && SDL_SoftStretchLinear(in, NULL, big, NULL) == 0) {
+			SDL_FreeSurface(sf);
+			sf = big;
+			big = NULL;
+		}
+		SDL_FreeSurface(in);
+		SDL_FreeSurface(big);
+	}
 	if (c->bg) SDL_DestroyTexture(c->bg);
 	c->bg = SDL_CreateTextureFromSurface(c->a->r, sf);
+	if (c->bg && g_dc_play) SDL_SetTextureBlendMode(c->bg, SDL_BLENDMODE_NONE);
 	SDL_FreeSurface(sf);
 }
 
@@ -21441,6 +21487,9 @@ static menu_result disc_key(app *a, void *ctx, in_button key, int sel)
 	if (key != IN_ACCEPT || sel < 0 || sel >= g_disc_n || sel == g_disc_i) return MENU_STAY;
 	u->pick = sel;
 	u->how = 0;
+	/* a Dreamcast game asks for its next disc itself; Deadcast starts only
+	 * from the disc the game was started with */
+	if (g_dc_play) { u->how = 1; return MENU_DONE; }
 	menu_run(a, &u->st, how_build, how_key, u);
 	return u->how ? MENU_DONE : MENU_STAY;
 }
@@ -21475,6 +21524,97 @@ static bool disc_screen(app *a, gm_ctx *g)
 		plat_resident_line("RESET");
 	}
 	return true;
+}
+
+/* ---- ChaOS: Dreamcast's Options --------------------------------------------
+ *
+ * Deadcast's own settings, as it lists them (OPTIONS), under ChaOS's names
+ * for none of them: a row each, left and right going round its choices, sent
+ * as it changes and kept by Deadcast for this game. */
+#define DCO_MAX 12
+enum { DCO_CACHE = 100 };
+typedef struct {
+	gm_ctx     *game;
+	plat_option o[DCO_MAX];
+	int         n;
+	char        val[DCO_MAX][40];
+	bool        cleared;
+	menu_style  st;
+} dco_ctx;
+
+/* The `i`th of a `|` list into `out`; false past the end */
+static bool dco_nth(const char *list, int i, char *out, size_t n)
+{
+	while (i-- > 0) {
+		if (!(list = strchr(list, '|'))) return false;
+		list++;
+	}
+	snprintf(out, n, "%.*s", (int)strcspn(list, "|"), list);
+	return true;
+}
+
+static int dco_at(const plat_option *o)
+{
+	char v[16];
+	int i;
+
+	for (i = 0; dco_nth(o->values, i, v, sizeof v); i++) if (atoi(v) == o->value) return i;
+	return -1;
+}
+
+static int dco_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	dco_ctx *c = ctx;
+	int i, n = 0;
+
+	*heading = "Options";
+	for (i = 0; i < c->n && n < max - 2; i++) {
+		if (!dco_nth(c->o[i].labels, dco_at(&c->o[i]), c->val[i], sizeof c->val[i]) || dco_at(&c->o[i]) < 0)
+			snprintf(c->val[i], sizeof c->val[i], "%d", c->o[i].value);
+		rows[n++] = (menu_row){ c->o[i].name, c->val[i], true, .toggle = c->o[i].flag, .cycles = !c->o[i].flag,
+		                        .hint = c->o[i].desc, .id = MENU_ID(i) };
+	}
+	rows[n++] = MENU_RULE;
+	rows[n++] = (menu_row){ "Delete Shader Cache", c->cleared ? "Deleted" : NULL, true, .id = MENU_ID(DCO_CACHE),
+	                        .hint = "This game's. Built again as it plays" };
+	return n;
+}
+
+static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
+{
+	dco_ctx *c = ctx;
+	int id = menu_id(), at, k = 0;
+	char v[16];
+
+	(void)a; (void)sel;
+	if (id == DCO_CACHE) {
+		if (key == IN_ACCEPT) c->cleared = plat_resident_line("CLEARSHADERS");
+		return MENU_STAY;
+	}
+	if (id < 0 || id >= c->n || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT)) return MENU_STAY;
+	while (dco_nth(c->o[id].values, k, v, sizeof v)) k++;
+	at = dco_at(&c->o[id]);
+	at = (at + (key == IN_LEFT ? -1 : 1) + k) % k;
+	if (dco_nth(c->o[id].values, at, v, sizeof v)) {
+		c->o[id].value = atoi(v);
+		plat_resident_line("SETOPT\tkey=%s\tvalue=%d", c->o[id].key, c->o[id].value);
+	}
+	return MENU_STAY;
+}
+
+static void dco_backdrop(app *a, void *ctx) { gm_backdrop(a, ((dco_ctx *)ctx)->game); }
+
+static void dc_options_screen(app *a, gm_ctx *g)
+{
+	static dco_ctx c;
+
+	memset(&c, 0, sizeof c);
+	c.game = g;
+	c.n = plat_resident_options(c.o, DCO_MAX, 1500);
+	c.st = g->st;
+	c.st.root = false;
+	c.st.backdrop = dco_backdrop;
+	menu_run(a, &c.st, dco_build, dco_key, &c);
 }
 
 static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
@@ -21519,6 +21659,12 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 
 		stick_dpad_save(tag, on);
 		plat_resident_line("SETSTICKDPAD\ton=%d", on ? 1 : 0);
+		return MENU_STAY;
+	}
+	if (sel == GM_DPADSTICK && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		g_dc_dpadstick = !g_dc_dpadstick;
+		db_set_int(db_dev(), "dpadstick.DC", g_dc_dpadstick);
+		plat_resident_line("SETDPADSTICK\ton=%d", g_dc_dpadstick ? 1 : 0);
 		return MENU_STAY;
 	}
 	if (sel == GM_OVERLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
@@ -21623,6 +21769,9 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		console_controls_screen(a, gm_owner(a), sv->list.items[sv->cursor].file, c, &c->st);
 		break;
 	}
+	case GM_OPTIONS:
+		dc_options_screen(a, c);
+		break;
 	case GM_CHEATS:
 		cheats_screen(a, c);
 		break;
@@ -22018,6 +22167,11 @@ static void game_menu(app *a)
 			 * Diatom that presses it */
 			c.hide[GM_ANALOG] = c.hide[GM_STICK] || plat_resident_proto() < 13 ||
 			                    strcmp(a->sys.systems[gm_owner(a)].tag, "PS");
+			c.hide[GM_DPADSTICK] = c.hide[GM_OPTIONS] = !g_dc_play;
+			/* Deadcast draws its picture its own way, and has none of these */
+			if (g_dc_play)
+				c.hide[GM_DISPLAY] = c.hide[GM_SHADER] = c.hide[GM_OVERLAY] =
+				c.hide[GM_CHEATS] = c.hide[GM_CHEEVOS] = true;
 		}
 	}
 	/* The frame as the shader drew it, when it did: what the player was
@@ -22099,6 +22253,7 @@ static void game_menu(app *a)
 				                   vol, plat_volume_max() + 1);
 		}
 	}
+	g_dc_menu_resumed = c.resume;
 	/* Nothing presents from here: the next frame on screen is the game's. */
 }
 
@@ -22146,6 +22301,7 @@ static void respawn_resident(app *a)
 
 static void launch_game(app *a);
 static bool g_dc_go;   /* a Dreamcast game is next (dc_launch) */
+#define DC_STOP_MS 15000   /* a state to write, on a slow card */
 
 /* ChaOS: a game first. Nothing of ChaOS's own runs while one does - an
  * update's download stops and its unpacking freezes, covers still to resize
@@ -22292,11 +22448,8 @@ static int port_power_prompt(void *ctx)
 	bool ready = !plat_port_battery_asks;   /* the battery's own opening waits: port_panel_ready */
 	unsigned opened;
 
-	/* a program that has the screen smaller than the panel (Dreamcast's): the
-	 * panel's size for the menu, and its own again after */
-	if (!device_fb_native(true)) return -1;
 	fd = open("/dev/fb0", O_RDWR);
-	if (fd < 0) { device_fb_native(false); return -1; }
+	if (fd < 0) return -1;
 	if (ioctl(fd, FBIOGET_VSCREENINFO, &var) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0 ||
 	    var.bits_per_pixel != 32 || var.xres != TORTOS_SCREEN_W || var.yres != TORTOS_SCREEN_H)
 		goto out;
@@ -22399,7 +22552,6 @@ out:
 	free(save);
 	if (mem != MAP_FAILED) munmap(mem, len);
 	close(fd);
-	device_fb_native(false);
 	return said;
 #else
 	(void)ctx;
@@ -23142,10 +23294,11 @@ static void dc_launch(app *a, int o, const char *file, const char *title)
 		pick_say(a, title, "Dreamcast needs its BIOS:\ncopy dc_boot.bin into Bios", s->accent);
 		return;
 	}
-	if (!dc_request_write(DC_REQUEST, file, title)) {
+	if (!dc_request_write(DC_REQUEST, file, title, a->resume_menu)) {
 		pick_say(a, title, "It couldn't be started", s->accent);
 		return;
 	}
+	a->resume_menu = false;
 	unlink(DC_AFTER);
 	if (musec_playing()) {
 		dc_after(musec_is_book() ? "book" : "music");
@@ -23216,36 +23369,164 @@ static bool dc_recover(void)
 	return dc_gpu_back("recover", false);
 }
 
-/* --dreamcast: the game between two launchers. No video here and nothing on
- * the GPU. What there is to say waits for the next launcher (DC_AFTER). */
+/* What is said while it starts and ends, on the panel, with no shelf behind */
+static void dc_say(app *a, const char *title, const char *msg)
+{
+	menu_row row = { msg, NULL, false };
+
+	if (!plat_soft_show(true)) return;
+	g_menu_root = true;
+	for (int i = 0; i < 2; i++) {   /* both pages */
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+		SDL_RenderClear(a->r);
+		menu_draw(a, title, &row, 1, -1, 0, MENU_ACCENT);
+		plat_present();
+	}
+	g_menu_root = false;
+	plat_soft_show(false);
+}
+
+/* Beside the running game, some twenty times a second (plat_resident_on_tick):
+ * what Diatom does itself and Deadcast doesn't, the volume and brightness keys
+ * and MENU + X, and what on_game_tick does for the rest */
+static int      g_dc_pid;
+static unsigned g_dc_stop_at;      /* the menu stopped the game: when, or 0 */
+
+static void dc_tick(void)
+{
+	static in_state in;
+	static bool warned, shot;
+	bool up, dn;
+
+	plat_child_input(&in);
+	up = in_repeat(&in, IN_VOLUP);
+	dn = in_repeat(&in, IN_VOLDN);
+	if (up) plat_volume_nudge(+1);
+	if (dn) plat_volume_nudge(-1);
+	if ((up || dn) && plat_port_volume_hook) plat_port_volume_hook();   /* a headset's too */
+	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+	if (plat_shot_take() && plat_shot_hook) {
+		SDL_Surface *s;
+
+		/* held still for the copy, as a port is */
+		kill(-g_dc_pid, SIGSTOP);
+		usleep(4 * 1000);
+		s = device_fb_frame();
+		kill(-g_dc_pid, SIGCONT);
+		if (s) shot = plat_shot_hook(s);
+	}
+	if (shot && !SDL_AtomicGet(&g_shot_busy)) {
+		shot = false;
+		st_note("Screenshot", SDL_AtomicGet(&g_shot_kept) ? "Saved" : "Couldn't save", NULL, 1200);
+	}
+	stats_tick(plat_now_ms());
+	if (port_battery() != PORT_BATT_LOW) warned = false;
+	else if (!warned) {
+		warned = true;
+		st_note("Battery almost empty", "Save soon", NULL, 4000);
+	}
+	if (g_idle_secs > 0 && on_charger() != g_idle_charging) {
+		g_idle_charging = !g_idle_charging;
+		plat_resident_line("SETIDLE\tms=%d", g_idle_charging ? 0 : g_idle_secs * 1000);
+	}
+	/* stopped from the menu and still there: the wait has no clock of its own
+	 * for that, only for the power button's */
+	if (g_dc_stop_at && plat_now_ms() - g_dc_stop_at > DC_STOP_MS) {
+		fprintf(stderr, "dreamcast: it doesn't end; ended\n");
+		g_dc_stop_at = 0;
+		kill(-g_dc_pid, SIGKILL);
+	}
+}
+
+/* The in-game menu, over the paused game. Deadcast holds still, and its
+ * picture's size and pages are put back, before SCREEN says they are its own */
+static void dc_menu(app *a)
+{
+	unsigned t0 = plat_now_ms();
+	bool shown = device_fb_native(true) && plat_soft_show(true);
+
+	if (shown) {
+		plat_child_grab(true);
+		game_menu(a);
+		plat_child_grab(false);
+	} else {
+		fprintf(stderr, "dreamcast: the menu can't be drawn; the game goes on\n");
+		plat_resident_line("RESUME");
+	}
+	plat_soft_show(false);
+	device_fb_native(false);
+	if (plat_run_power_pressed() || (shown && !g_dc_menu_resumed)) g_dc_stop_at = plat_now_ms() | 1;
+	plat_resident_line("SCREEN");
+	fprintf(stderr, "dreamcast: the menu was up %u ms\n", plat_now_ms() - t0);
+}
+
+/* --dreamcast: the game between two launchers, and its in-game menu. Nothing
+ * here opens the GPU. What there is to say waits for the next launcher
+ * (DC_AFTER). */
 static int dc_run(app *a)
 {
 	char file[LIB_PATH], title[LIB_NAME], rom[LIB_PATH * 3];
-	char ud[LIB_PATH + 32], card[LIB_PATH + 32], root[CFG_STR + 32];
+	char ud[LIB_PATH + 32], card[LIB_PATH + 32], root[CFG_STR + 32], pv[LIB_PATH + 32], pvenv[LIB_PATH + 64];
+	char st[LIB_PATH * 2], rs[LIB_PATH * 2 + 32], xs[LIB_PATH * 2 + 32], spec[512];
 	char *argv[4];
-	const char *envkv[8];
-	int o, k = 0, how = PORT_ENDED, rc;
-	unsigned long t0;
+	const char *envkv[12];
+	static game_entry game;
+	const char *tag, *why = "";
+	int o, k = 0, rc, r = RES_DEAD;
+	bool menu, off, connected = false;
+	unsigned t0;
 
-	if (!dc_request_take(DC_REQUEST, file, sizeof file, title, sizeof title)) return 0;
+	if (!dc_request_take(DC_REQUEST, file, sizeof file, title, sizeof title, &menu)) return 0;
 	for (o = 0; o < a->sys.count; o++) if (!strcmp(a->sys.systems[o].core, DC_CORE)) break;
 	if (o == a->sys.count) return 0;
+	tag = a->sys.systems[o].tag;
 	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[o].folder, file);
+
+	/* a shelf of the one game, which is all the in-game menu looks at */
+	snprintf(game.file, sizeof game.file, "%s", file);
+	snprintf(game.title, sizeof game.title, "%s", title);
+	snprintf(game.name, sizeof game.name, "%s", title);
+	a->view[o].list.items = &game;
+	a->view[o].list.count = 1;
+	a->view[o].cursor = 0;
+	a->sys_cursor = o;
+	a->screen = SCREEN_GAMES;
+	a->tint = a->sys.systems[o].accent;
+	a->running = g_dc_play = true;
 
 	plat_input_init();
 	plat_settings_init();
 	device_fb_settle(true);
+	if (!plat_soft_begin()) return 0;
+	a->r = plat_renderer();
+	if (!ui_init(a->r, P_FONT)) fprintf(stderr, "font init failed\n");
+	ui_set_pixel(CARDS_PIXEL_UI(g_cards));
+	a->menu_w = 0;
+	dc_say(a, title, "Loading...");
 	if (!dc_gpu("new")) {
 		dc_after("say The screen's driver couldn't be changed.|Try again, or restart the Brick");
 		if (access("/tmp/chaos-gpu-new", F_OK) == 0) dc_gpu_back("old", false);
 		return 0;
 	}
+	dc_say(a, title, "Loading...");
+
+	persist_dir_ensure(a, o);
+	state_path(a, o, &game, st, sizeof st);
+	pause_preview_path(pv, sizeof pv);
 	snprintf(ud, sizeof ud, "CHAOS_USERDATA=%s", P_USERDATA);
 	snprintf(card, sizeof card, "CHAOS_CARD=%s", P_CARD);
 	snprintf(root, sizeof root, "CHAOS_ROOT=%s", P_ROOT);
+	snprintf(pvenv, sizeof pvenv, "CHAOS_PREVIEW=%s", pv);
+	snprintf(rs, sizeof rs, "CHAOS_RESUME=%s", st);
+	snprintf(xs, sizeof xs, "CHAOS_EXIT_STATE=%s", st);
 	envkv[k++] = ud;
 	envkv[k++] = card;
 	envkv[k++] = root;
+	envkv[k++] = "CHAOS_SOCKET=" DC_SOCKET;
+	envkv[k++] = pvenv;
+	envkv[k++] = rs;
+	envkv[k++] = xs;
 	{
 		static char sk[160];
 		const char *map = plat_port_sticks(true), *se = port_sink_env(), *fe = port_follow_env();
@@ -23261,13 +23542,37 @@ static int dc_run(app *a)
 	argv[3] = NULL;
 
 	fprintf(stderr, "dreamcast %s: starting\n", file);
-	t0 = (unsigned long)time(NULL);
-	stats_begin(a->sys.systems[o].tag, file, plat_now_ms());
-	port_cpu_begin(cpu_mode_for(a->sys.systems[o].tag, file), true);
+	stats_begin(tag, file, plat_now_ms());
+	port_cpu_begin(cpu_mode_for(tag, file), true);
 	port_sink_begin();
 	plat_port_opaque(true);
-	g_shot_port = shots_dir(P_CARD, a->sys.systems[o].folder, file, g_shots_dir, sizeof g_shots_dir);
-	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
+	shots_dir(P_CARD, a->sys.systems[o].folder, file, g_shots_dir, sizeof g_shots_dir);
+	g_shot_port = true;
+	unlink(DC_SOCKET);
+	plat_resident_other(DC_SOCKET, DC_STOP_MS);
+	plat_resident_on_tick(dc_tick);
+	g_dc_pid = plat_group_start(argv, envkv);
+	/* it listens before it looks at the game; the card may be slow */
+	for (t0 = plat_now_ms(); g_dc_pid > 0 && plat_group_runs(g_dc_pid) && plat_now_ms() - t0 < 15000; usleep(20 * 1000))
+		if ((connected = plat_resident_ready())) break;
+	if (connected) {
+		plat_resident_line("SETMAP\tmap=%s", remap_spec(tag, file, spec, sizeof spec));
+		plat_resident_line("SETSTICKDPAD\ton=%d", plat_sticks((int[4]){ 0 }) && stick_dpad_load(tag));
+		g_dc_dpadstick = db_get_int(db_dev(), "dpadstick.DC", 0) == 1;
+		plat_resident_line("SETDPADSTICK\ton=%d", g_dc_dpadstick);
+		g_idle_secs = a->auto_off;
+		g_idle_charging = on_charger();
+		plat_resident_line("SETIDLE\tms=%d", g_idle_secs > 0 && !g_idle_charging ? g_idle_secs * 1000 : 0);
+		if (menu) plat_resident_line("PAUSE");
+		st_begin(a, o, &game);
+		while ((r = plat_resident_wait()) == RES_PAUSED) dc_menu(a);
+		st_end();
+		why = plat_resident_error();
+	} else {
+		fprintf(stderr, "dreamcast: Deadcast never answered\n");
+	}
+	rc = plat_group_finish(g_dc_pid, r == RES_EXIT ? 8000 : 500);
+	off = plat_run_power_pressed();
 	shot_finish();
 	g_shot_port = false;
 	plat_port_opaque(false);
@@ -23276,13 +23581,30 @@ static int dc_run(app *a)
 	plat_port_sticks(false);
 	stats_tick(plat_now_ms());
 	stats_end(NULL, plat_now_ms());
-	fprintf(stderr, "dreamcast %s exited %d (%s)\n", file, rc, port_how(how));
+	fprintf(stderr, "dreamcast %s exited %d (%s)\n", file, rc,
+	        off ? "powering off" : r == RES_EXIT ? "its place kept, or it never had one" : "by itself");
 	perf_port(title);
+	if (r == RES_EXIT) {
+		/* the Auto slot's picture, with the state it belongs to */
+		char ap[LIB_PATH * 2];
+
+		preview_path(a, o, &game, ap, sizeof ap);
+		copy_file(plat_resident_last_preview(), ap);
+	}
+	/* off in the middle of a game: back into it at the next start, once */
+	if (off && r == RES_EXIT) playing_set(a);
+	else playing_clear();
+	sync();
 	device_fb_settle(false);
-	if (how == PORT_POWER || how == PORT_BATTERY) dc_after("off");
-	else if (how == PORT_ENDED && rc != 0 && (unsigned long)time(NULL) - t0 < 10)
-		dc_after("say The game didn't start. Its log is|.userdata/brick/deadcast/last.log");
-	dc_gpu_back("old", how == PORT_POWER || how == PORT_BATTERY);
+	if (off) dc_after("off");
+	else if (r != RES_EXIT) {
+		char say[200];
+
+		if (why[0]) snprintf(say, sizeof say, "say The game didn't start:|%.100s", why);
+		else        snprintf(say, sizeof say, "say The game ended by itself. Its log is|.userdata/brick/deadcast/last.log");
+		dc_after(say);
+	}
+	dc_gpu_back("old", off);
 	return 0;
 }
 
@@ -24729,11 +25051,13 @@ static void sth_screen(app *a)
 #define GBS_EVERY (7L * 24 * 3600)
 /* ChaOS 2.8.5-test: the Neo Geo Pockets too, looked at once soon after the
  * update that brings them, as the Game Boys were (gbsort_pairs below 2) */
-#define GBS_PAIRS_LOOKED 2
+#define GBS_PAIRS_LOOKED 3   /* 3: discs to make .chd (2.9.5) */
 #define GBS_RESULT "/tmp/chaos-gbsort.txt"
 
 #define DS_RESULT "/tmp/chaos-discsets.txt"
 static void ds_look(const char *path);
+#define CV_RESULT "/tmp/chaos-cdconv.txt"
+static void cv_look(const char *path);
 
 static pid_t g_gbs_pid = -1;   /* g_gbs_due, above: a look wanted once the shelf is quiet */
 
@@ -24772,6 +25096,7 @@ static void gbs_start(void)
 	if (g_gbs_pid > 0) return;
 	unlink(GBS_RESULT);
 	unlink(DS_RESULT);
+	unlink(CV_RESULT);
 	pid = fork();
 	if (pid == 0) {
 		static gbs_move mv[GBS_MAX];
@@ -24790,6 +25115,7 @@ static void gbs_start(void)
 		}
 		/* ChaOS: and multi-disc games with no playlist (discset.h) */
 		ds_look(DS_RESULT);
+		cv_look(CV_RESULT);
 		_exit(0);
 	}
 	if (pid > 0) { g_gbs_pid = pid; g_gbs_due = false; }
@@ -25173,6 +25499,331 @@ static void ds_screen(app *a)
 	free(c);
 }
 
+/* ---- ChaOS: disc games made .chd (cdconv.h) ---------------------------------
+ *
+ * As the multi-disc games are: looked for with the Game Boy look, asked about
+ * once each, and MENU > ROM Management > Convert Discs to CHD does any of them
+ * whenever it's chosen. The work is a process of its own, minutes long for a
+ * big disc, with this drawing how far it is; B stops it, and so does a battery
+ * about to run out, with the original as it was. */
+
+static void cv_declined_path(char *out, size_t n) { snprintf(out, n, "%s/cdconv.declined", P_USERDATA); }
+
+static void cv_look(const char *path)
+{
+	static cv_item it[CV_MAX];
+	char tmp[128];
+	FILE *f;
+	int k, i, n;
+
+	snprintf(tmp, sizeof tmp, "%s.new", path);
+	if (!(f = fopen(tmp, "w"))) return;
+	for (k = 0; CV_FOLDERS[k]; k++) {
+		n = cv_scan(P_ROMS, CV_FOLDERS[k], it, CV_MAX);
+		for (i = 0; i < n; i++)
+			if (!it[i].clash && it[i].kind != CV_ELSEWHERE) fprintf(f, "%s\t%s\n", it[i].folder, it[i].file);
+	}
+	if (fclose(f) == 0) rename(tmp, path);
+}
+
+/* What goes by the file's name on the shelf, to its new one: what ds_records
+ * moves, its states, and its own mapping, speed and save slot */
+static void cv_records(app *a, const char *folder, const char *was, const char *now)
+{
+	static ds_set s;
+	const char *tag = ds_tag(a, folder), *wb, *nb;
+	char fk[3][CFG_STR + LIB_PATH * 2 + 24], tk[3][CFG_STR + LIB_PATH * 2 + 24], v[600];
+	int i;
+
+	memset(&s, 0, sizeof s);
+	snprintf(s.folder, sizeof s.folder, "%s", folder);
+	if (!fits(snprintf(s.was, sizeof s.was, "%s", was), sizeof s.was) ||
+	    !fits(snprintf(s.now, sizeof s.now, "%s", now), sizeof s.now))
+		return;
+	was = s.was;
+	now = s.now;
+	wb = strrchr(was, '/');
+	nb = strrchr(now, '/');
+	ds_records(a, &s);
+	ds_move_states(P_CARD, &s);
+	if (!tag[0]) return;
+	remap_key(fk[0], sizeof fk[0], tag, was);
+	remap_key(tk[0], sizeof tk[0], tag, now);
+	snprintf(fk[1], sizeof fk[1], "cpu.%s:%s", tag, was);
+	snprintf(tk[1], sizeof tk[1], "cpu.%s:%s", tag, now);
+	snprintf(fk[2], sizeof fk[2], "stslot:%s/%s", folder, wb ? wb + 1 : was);
+	snprintf(tk[2], sizeof tk[2], "stslot:%s/%s", folder, nb ? nb + 1 : now);
+	for (i = 0; i < 3; i++) {
+		db *at = i == 2 ? db_lib() : db_dev();
+
+		if (db_get_str(at, fk[i], v, sizeof v, NULL) && db_set_str(at, tk[i], v)) db_del(at, fk[i]);
+	}
+	{
+		char d[LIB_PATH + 32];
+		int id;
+
+		romm_dir(d, sizeof d);
+		if ((id = romm_map_find(d, folder, was)) > 0) romm_map_add(d, id, folder, now);
+	}
+}
+
+static const char *cv_why(int e)
+{
+	return e == CV_FULL ? "The card hasn't the room" : e == CV_UNZIP ? "The .zip is damaged" :
+	       e == CV_NODISC ? "There's no disc in it" : e == CV_CHECK ? "It didn't check out" :
+	       e == CV_PUT ? "It couldn't be saved" : "It couldn't be read";
+}
+
+/* The items of `it` that can be, one after another. How many were; *why the
+ * last that wasn't, and *stopped when the player or the battery said so. */
+static int cv_do(app *a, const cv_item *it, int n, int *why, bool *stopped)
+{
+	static const char *const STEP[] = { "Unzipping", "Converting", "Checking" };
+	char chdman[CFG_STR + 16];
+	int i, done = 0, all = 0, at = 0;
+
+	*why = CV_OK;
+	*stopped = false;
+	snprintf(chdman, sizeof chdman, "%s/chdman", P_ROOT);
+	for (i = 0; i < n; i++) if (!it[i].clash && it[i].kind != CV_ELSEWHERE) all++;
+	sth_hold(true);           /* its folder is Syncthing's too */
+	plat_input_flush();
+	for (i = 0; i < n && !*stopped; i++) {
+		char title[600], note[160], buf[2048];
+		size_t have = 0;
+		int p[2], step = -1, pct = 0, res = -1, st;
+		pid_t pid;
+		unsigned t0 = plat_now_ms();
+		const char *b = strrchr(it[i].file, '/');
+
+		if (it[i].clash || it[i].kind == CV_ELSEWHERE) continue;
+		at++;
+		if (pipe(p) != 0) break;
+		fflush(NULL);
+		if ((pid = fork()) == 0) {
+			setpgid(0, 0);
+			close(p[0]);
+			(void)cv_work(P_ROMS, &it[i], chdman, p[1]);
+			_exit(0);
+		}
+		close(p[1]);
+		if (pid < 0) { close(p[0]); break; }
+		setpgid(pid, pid);
+		fcntl(p[0], F_SETFL, O_NONBLOCK);
+		fcntl(p[0], F_SETFD, FD_CLOEXEC);
+		snprintf(title, sizeof title, "%s", b ? b + 1 : it[i].file);
+		if (strrchr(title, '.')) *strrchr(title, '.') = '\0';
+		memset(&a->in, 0, sizeof a->in);
+		for (;;) {
+			ssize_t got = read(p[0], buf + have, sizeof buf - 1 - have);
+			char *nl;
+
+			if (got == 0) break;           /* it has ended */
+			if (got > 0) {
+				have += (size_t)got;
+				buf[have] = '\0';
+				while ((nl = strchr(buf, '\n'))) {
+					char *tab;
+
+					*nl = '\0';
+					if (buf[0] == 'P') sscanf(buf + 1, "%d %d", &step, &pct);
+					else if (buf[0] == 'E') res = atoi(buf + 1);
+					else if (buf[0] == 'D' && (tab = strchr(buf, '\t'))) {
+						*tab = '\0';
+						cv_records(a, it[i].folder, buf + 1, tab + 1);
+					}
+					have -= (size_t)(nl + 1 - buf);
+					memmove(buf, nl + 1, have + 1);
+				}
+				if (have >= sizeof buf - 1) have = 0;
+			}
+			plat_input_poll(&a->in);
+			if (a->in.pressed[IN_BACK] || a->in.pressed[IN_POWER] || a->in.quit_requested || want_quit || battery_empty()) {
+				*stopped = true;
+				kill(-pid, SIGKILL);
+				break;
+			}
+			if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+			if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+			if (step < 0) snprintf(note, sizeof note, "%d of %d: starting. B stops", at, all);
+			else snprintf(note, sizeof note, "%d of %d: %s, %d%%. B stops", at, all, STEP[step > 2 ? 2 : step], pct);
+			pick_frame(a, title, NULL, 0, 0, NULL, 0, 0, note, MENU_ACCENT);
+			SDL_Delay(60);
+		}
+		close(p[0]);
+		waitpid(pid, &st, 0);
+		if (*stopped) kill(-pid, SIGKILL);
+		cv_clean(P_ROMS, it[i].folder);
+		if (res == CV_OK) done++;
+		else if (!*stopped) *why = res > 0 ? res : CV_CONVERT;
+		/* no names: which game it was is the player's */
+		fprintf(stderr, "cdconv: %s, %llu MB: %s, %u s\n", it[i].folder, it[i].bytes >> 20,
+		        *stopped ? "stopped" : res == CV_OK ? "a .chd now" : cv_why(res), (plat_now_ms() - t0) / 1000);
+	}
+	sth_hold(false);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	if (done) rescan_all(a);
+	return done;
+}
+
+/* Asked, and enough battery for it; then done, and said how it went */
+static void cv_run(app *a, const cv_item *it, int n)
+{
+	unsigned long long all = 0;
+	char msg[240], why_batt[48];
+	int i, k = 0, made, why;
+	bool stopped;
+
+	for (i = 0; i < n; i++) if (!it[i].clash && it[i].kind != CV_ELSEWHERE) { k++; all += it[i].bytes; }
+	if (!k) return;
+	if (!upd_battery_ok(why_batt, sizeof why_batt)) {
+		snprintf(msg, sizeof msg, "This takes a while:\n%s first", why_batt);
+		pick_say(a, "Convert Discs", msg, MENU_ACCENT);
+		return;
+	}
+	snprintf(msg, sizeof msg, "%d game%s, %.1f GB.\nMinutes for each. The original\ngoes once its .chd is checked.",
+	         k, k == 1 ? "" : "s", (double)all / 1e9);
+	if (!confirm_panel_ex(a, "Convert Discs", msg, "Convert", "Not Now")) return;
+	made = cv_do(a, it, n, &why, &stopped);
+	if (stopped && plat_run_power_pressed()) return;
+	if (stopped) snprintf(msg, sizeof msg, "Stopped. %d converted,\nthe rest are as they were", made);
+	else if (why) snprintf(msg, sizeof msg, "%d of %d converted.\n%s:\nthe original is as it was", made, k, cv_why(why));
+	else snprintf(msg, sizeof msg, "%d game%s converted", made, made == 1 ? "" : "s");
+	pick_say(a, "Convert Discs", msg, MENU_ACCENT);
+}
+
+/* On the shelf, when a look has come back: once about each */
+static void cv_ask(app *a)
+{
+	static cv_item it[CV_MAX], some[CV_MAX];
+	char line[700], p[LIB_PATH + 32], msg[240];
+	int k, i, n, m = 0;
+	FILE *f = fopen(CV_RESULT, "r"), *d;
+	bool any = f && fgets(line, sizeof line, f);
+
+	if (f) fclose(f);
+	unlink(CV_RESULT);
+	if (!any) return;
+	cv_declined_path(p, sizeof p);
+	for (k = 0; CV_FOLDERS[k]; k++) {
+		n = cv_scan(P_ROMS, CV_FOLDERS[k], it, CV_MAX);
+		for (i = 0; i < n && m < CV_MAX; i++) {
+			char want[700];
+			bool asked = false;
+
+			if (it[i].clash || it[i].kind == CV_ELSEWHERE) continue;
+			snprintf(want, sizeof want, "%.63s\t%.519s", it[i].folder, it[i].file);
+			if ((d = fopen(p, "r"))) {
+				while (!asked && fgets(line, sizeof line, d)) {
+					line[strcspn(line, "\r\n")] = '\0';
+					asked = !strcmp(line, want);
+				}
+				fclose(d);
+			}
+			if (!asked) some[m++] = it[i];
+		}
+	}
+	fprintf(stderr, "cdconv: %d to ask about\n", m);
+	if (!m) return;
+	/* asked once, whatever is said: ROM Management has them after */
+	if ((d = fopen(p, "a"))) {
+		for (i = 0; i < m; i++) fprintf(d, "%s\t%s\n", some[i].folder, some[i].file);
+		fclose(d);
+	}
+	snprintf(msg, sizeof msg, "%d disc game%s could be %s\nsmaller, faster .chd file%s.\nZipped ones can be played then.",
+	         m, m == 1 ? "" : "s", m == 1 ? "a" : "made", m == 1 ? "" : "s");
+	if (!confirm_panel_ex(a, "Convert Discs", msg, "Convert", "Not Now")) {
+		pick_say(a, "Convert Discs", "Left as they are.\nConvert them any time in\nROM Management", MENU_ACCENT);
+		return;
+	}
+	cv_run(a, some, m);
+}
+
+/* MENU > ROM Management > Convert Discs to CHD. A row's id is its place in
+ * `it`, the array both its build and its keys index. */
+enum { CVR_ALL = CV_MAX };
+typedef struct {
+	cv_item it[CV_MAX];
+	int  n;
+	char names[MENU_RUN_ROWS][LIB_NAME], vals[MENU_RUN_ROWS][24], all[24];
+} cv_ctx;
+
+static void cv_refresh(cv_ctx *c)
+{
+	int k;
+
+	c->n = 0;
+	for (k = 0; CV_FOLDERS[k]; k++) {
+		cv_clean(P_ROMS, CV_FOLDERS[k]);
+		c->n += cv_scan(P_ROMS, CV_FOLDERS[k], c->it + c->n, CV_MAX - c->n);
+	}
+}
+
+static int cv_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	cv_ctx *c = ctx;
+	int n = 0, i, k = 0;
+
+	*heading = "Convert Discs to CHD";
+	for (i = 0; i < c->n; i++) if (!c->it[i].clash && c->it[i].kind != CV_ELSEWHERE) k++;
+	if (!c->n) {
+		rows[n++] = MENU_NOTE("No discs to convert");
+		rows[n++] = MENU_NOTE("in PlayStation or Dreamcast");
+		return n;
+	}
+	if (k) {
+		snprintf(c->all, sizeof c->all, "%d", k);
+		rows[n++] = (menu_row){ "Convert All", c->all, true, .opens = true, .id = MENU_ID(CVR_ALL),
+		                        .hint = "Smaller files that load faster, one after another" };
+		rows[n++] = MENU_RULE;
+	}
+	for (i = 0; i < c->n && n < max; i++) {
+		const cv_item *t = &c->it[i];
+		const char *b = strrchr(t->file, '/');
+		bool ok = !t->clash && t->kind != CV_ELSEWHERE;
+
+		snprintf(c->names[n], sizeof c->names[n], "%s", b ? b + 1 : t->file);
+		if (ok) snprintf(c->vals[n], sizeof c->vals[n], "%llu MB", (t->bytes + 500000) / 1000000);
+		else snprintf(c->vals[n], sizeof c->vals[n], "%s", t->clash ? "Done already" : "Not here");
+		rows[n] = (menu_row){ c->names[n], c->vals[n], true, .id = MENU_ID(i),
+		                      .hint = ok ? "A: convert this one" : t->clash ? "Its .chd is beside it: this can be deleted"
+		                                                                    : "Unzip it on a computer first" };
+		n++;
+	}
+	return n;
+}
+
+static menu_result cv_key(app *a, void *ctx, in_button key, int sel)
+{
+	cv_ctx *c = ctx;
+	int id = menu_id();
+
+	(void)sel;
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (id == CVR_ALL) cv_run(a, c->it, c->n);
+	else if (id >= 0 && id < c->n && !c->it[id].clash && c->it[id].kind != CV_ELSEWHERE) cv_run(a, &c->it[id], 1);
+	else return MENU_STAY;
+	if (plat_run_power_pressed()) return MENU_DONE;
+	cv_refresh(c);
+	return MENU_STAY;
+}
+
+static void cv_screen(app *a)
+{
+	cv_ctx *c = calloc(1, sizeof *c);
+	menu_style st = { 0 };
+
+	if (!c) return;
+	pick_frame(a, "Convert Discs to CHD", NULL, 0, 0, NULL, 0, 0, "Looking for discs...", MENU_ACCENT);
+	cv_refresh(c);
+	st.accent = MENU_ACCENT;
+	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
+	menu_run(a, &st, cv_build, cv_key, c);
+	free(c);
+}
+
 /* The moves, each with its files and records; how many went */
 static int gbs_do(app *a, const gbs_move *m, int n)
 {
@@ -25253,6 +25904,7 @@ static void gbs_poll(app *a)
 			fprintf(stderr, "gbsort: %d in the other folder\n", n);
 			if (n > 0) gbs_ask(a, mv, n);
 			ds_ask(a);
+			cv_ask(a);
 		}
 		return;
 	}
@@ -33049,6 +33701,7 @@ static int shot_screen = -1;
 static int shot_menu, shot_menu_sel;
 static int shot_gbask, shot_gbsort;   /* ChaOS: --gbask N, --gbsort [row] */
 static bool shot_ngpask;              /* ChaOS: --ngpask N, the Neo Geo Pocket's question */
+static int shot_cv = -1;              /* ChaOS: --cv [row], 100 for the work */
 static int shot_dsask, shot_ds = -1;  /* ChaOS: --dsask N, --ds [row] */
 static int shot_gmenu = -1;           /* ChaOS: --gmenu ROW, the in-game menu */
 static int shot_cheats = -1;          /* ChaOS: --cheats ROW FILE.cht, the Cheats screen */
@@ -34463,6 +35116,25 @@ static void take_shot(app *a)
 	if (shot_port_power >= 0) port_power_draw(a, shot_port_power);
 	if (shot_romm) romm_shot(a);
 	if (shot_hb) hb_shot(a);
+	if (shot_cv >= 0) {
+		static cv_ctx c;
+		menu_row rows[MENU_RUN_ROWS];
+		const char *heading;
+		int q;
+
+		if (shot_cv == 100) {
+			pick_frame(a, "Demo Disc (USA)", NULL, 0, 0, NULL, 0, 0, "1 of 3: Converting, 42%. B stops", MENU_ACCENT);
+		} else {
+			cv_refresh(&c);
+			q = cv_build(&c, rows, MENU_RUN_ROWS, &heading);
+			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+			SDL_RenderFillRect(a->r, NULL);
+			g_menu_status = true;
+			menu_draw(a, heading, rows, q, shot_cv, menu_std_width(a), MENU_ACCENT);
+			g_menu_status = false;
+		}
+	}
 	if (shot_dsask || shot_ds >= 0) {
 		menu_row rows[40];
 		int q = 0;
@@ -35138,6 +35810,7 @@ int main(int argc, char *argv[])
 		 * main menu */
 		else if (!strcmp(argv[i], "--gbask") && i + 1 < argc) shot_gbask = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--ngpask") && i + 1 < argc) { shot_gbask = atoi(argv[++i]); shot_ngpask = true; }
+		else if (!strcmp(argv[i], "--cv") && i + 1 < argc) shot_cv = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--dsask") && i + 1 < argc) shot_dsask = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--ds")) {
 			shot_ds = 0;

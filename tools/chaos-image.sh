@@ -252,6 +252,9 @@ install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/re
 # unsquashfs, for runtimes the kernel can't mount (res/ports/bin/mount,
 # tools/build-unsquashfs.sh)
 install -m 755 "$ROOT/dist/brick/unsquashfs" "$C/TortOS/ports/bin/unsquashfs"
+# MAME's chdman, for ROM Management > Convert Discs to CHD (src/cdconv.h,
+# tools/chdman/build.sh)
+install -m 755 "$ROOT/dist/brick/chdman" "$C/TortOS/chdman"
 # PortMaster's own app: ChaOS's hooks for it, and the Python it runs on
 # (tools/build-python.sh), unpacked by run.sh --portmaster on first use
 # python3 for ports, at the end of their PATH (res/ports/pybin/python3)
@@ -325,6 +328,8 @@ tar -xJOf "$ROOT/dist/brick/bash-source.tar.xz" bash-5.1.16/COPYING > "$C/Licens
 chmod 644 "$C/Licenses/bash.txt"
 tar -xJOf "$ROOT/dist/brick/unsquashfs-source.tar.xz" unsquashfs-source/squashfs-tools/COPYING > "$C/Licenses/squashfs-tools.txt"
 chmod 644 "$C/Licenses/squashfs-tools.txt"
+tar -xJOf "$ROOT/dist/brick/chdman-source.tar.xz" chdman-source/LICENSES.txt > "$C/Licenses/ChaOS-chdman.txt"
+chmod 644 "$C/Licenses/ChaOS-chdman.txt"
 # PCSX-ReARMed's (GPL-2.0), named ChaOS- so that a small update brings it with
 # the core; its source is in the sources archive
 tar -xJOf "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" pcsx_rearmed-7b0e8f8f/COPYING > "$C/Licenses/ChaOS-PCSX-ReARMed.md"

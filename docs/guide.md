@@ -902,32 +902,54 @@ Either goes back to the game; **B** leaves everything as it was. Nothing on
 a disc says which kind of game it is, so ChaOS doesn't guess: Restart With
 This Disc always does exactly what the console would.
 
+### Convert Discs to CHD (ChaOS)
+
+A `.chd` is a whole disc in one file, often half the size, and it loads faster
+from a card. **MENU > ROM Management > Convert Discs to CHD** lists the
+PlayStation and Dreamcast games that aren't one yet: a `.cue` with its `.bin`
+files, a `.gdi` with its tracks, a PlayStation `.iso`, and any of those in a
+`.zip`. **Convert All** does every one, or press **A** on a game. ChaOS also asks
+about new ones on the shelf, once each.
+
+- It takes minutes for a big disc; **B** stops it. It needs a quarter of a
+  charge, or the cable, and room on the card for the new file (and for the
+  unpacked one, from a `.zip`).
+- The original goes only once its `.chd` has been read back and checked. If
+  anything goes wrong, or it is stopped, the original is as it was.
+- The game keeps its saves, save states, box art, favorite, play time and
+  button mapping, and playlists (`.m3u`) that name it are changed to match.
+- A `.cdi` can't be converted, and plays as it is. A `.7z`, or a `.zip` with a
+  password, has to be unpacked on a computer.
+
 ### Dreamcast (ChaOS)
 
 Dreamcast games run on [Deadcast](https://github.com/tyrannotorus/emulator-dreamcast-deadcast)
 by tyrannotorus, built on Flycast and made for the Brick's own chip. Games go in
-`Roms/Dreamcast`, unzipped: `.chd` (the best choice, one file and much smaller),
-`.cdi`, or a `.gdi` with its tracks beside it, best in a folder of its own. The
-shelf shows once there is one. A `.zip`, `.7z`, or a `.cue` with `.bin` files
-doesn't show: unzip it, and make a `.cue` a `.chd` on a computer with MAME's
-chdman (`chdman createcd -i "Game.cue" -o "Game.chd"`).
+`Roms/Dreamcast`: `.chd` (the best choice, one file and much smaller), `.cdi`,
+or a `.gdi` or `.cue` with its tracks beside it, best in a folder of its own. The
+shelf shows once there is one. A game in a `.zip` doesn't show until ROM
+Management > **Convert Discs to CHD** has unpacked it; unpack a `.7z` on a
+computer.
 
 - **It needs a BIOS**, yours: `dc_boot.bin` in `Bios/` (or `Bios/DC/`).
-- **MENU** opens Deadcast's own menu: Save and Load (ten slots, with
-  pictures), Options (picture, sound, controls) and Quit. Held with X or a
-  volume key it is ChaOS's, for a screenshot or the brightness. Select+Start
-  leaves at once, and the power button asks, as in a port.
+- **MENU** is the same in-game menu as every console's, with the same save
+  slots, Undo, screenshots and shortcuts, and Quit keeps your place. Its own
+  rows: **D-Pad as Stick**, for games that read only the analog stick, and
+  **Options**, Deadcast's settings for this game (region, language, texture
+  filter, sound). The picture is held still while the menu is up.
 - **The buttons** are by place, as on the Dreamcast's pad: the bottom one is
-  its A. L2 and R2 are the triggers. Select makes the d-pad the analog stick,
-  and the d-pad again, for games that read only the stick; on a **Brick Pro**
-  the left stick is the stick.
-- **Saves**: each game has a memory card (VMU) of its own, and it and the
-  save states are in `Saves/Dreamcast`, so Syncthing carries them. RomM's
-  sync doesn't.
+  its A. L1 and L2 are its L trigger, R1 and R2 its R. Select swaps the d-pad
+  for the stick and back. All of it can be changed in **Controls > Button
+  Mapping**, for the console or one game, turbo too. On a **Brick Pro** the left
+  stick is the stick.
+- **Saves**: each game has a memory card (VMU) of its own in
+  `Saves/Dreamcast`, and its save states are in `Saves/States/Dreamcast`, so
+  Syncthing carries them. RomM's sync doesn't.
 - **More than one disc**: a folder of the discs and an `.m3u`, as for the
-  PlayStation. Options > Console > Change Disc in Deadcast's menu.
+  PlayStation, and **Disc** in the in-game menu.
 - **Performance** (MENU on the shelf, or X on a game) sets the CPU's speed.
-  Overlays, ChaOS's shaders, cheats, rewind and achievements aren't for it.
+  Overlays, ChaOS's shaders, Display Mode, cheats, rewind and achievements
+  aren't for it.
 
 The screen goes black for a moment before and after a game: Deadcast draws with
 Vulkan, which the Brick's usual graphics driver hasn't got, so ChaOS changes

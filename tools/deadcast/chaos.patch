@@ -1,3 +1,97 @@
+diff --git a/core/audio/audiostream.cpp b/core/audio/audiostream.cpp
+index fe9a0cf..13c0d15 100644
+--- a/core/audio/audiostream.cpp
++++ b/core/audio/audiostream.cpp
+@@ -7,6 +7,8 @@
+ #include "emulator.h"
+ #include "hw/aica/aica.h"
+ #include "hw/pvr/spg.h"
++#include "deadcast/device.h"
++#include <algorithm>
+ #include <chrono>
+ 
+ static void registerForEvents();
+@@ -79,6 +81,59 @@ static void dumpAudio(const void *frames, u32 count)
+ 	}
+ }
+ 
++// ChaOS: near silence made silence. A Brick Pro's speaker amplifier turns the board's own noise into a squelch, so
++// ChaOS's kernel has it on only while something louder than 8 plays, and off after 1.5 s without. Games that load with
++// their music stopped still give out a few steps of noise or a level that stays, and held it on through every
++// loading screen (the maintainer, 2026-12-24). A block that stays within Quiet of one level, after about 0.1 s of
++// such blocks, goes out as nothing: -52 dB, under what the speaker or headphones give at any volume. The first block
++// with more in it goes out whole.
++static void silence(SoundFrame *frames, u32 count)
++{
++	constexpr int Quiet = 80;		// from its lowest sample to its highest
++	constexpr int After = 8;		// blocks
++	static int quietBlocks;
++	static u64 blocks, silenced, kept;	// kept: louder than the amplifier's own 8, quieter than Quiet
++	int low[2] = { 32767, 32767 }, high[2] = { -32768, -32768 }, sum[2] = {};
++	for (u32 i = 0; i < count; i++)
++	{
++		const int v[2] = { frames[i].l, frames[i].r };
++		for (int c = 0; c < 2; c++)
++		{
++			low[c] = std::min(low[c], v[c]);
++			high[c] = std::max(high[c], v[c]);
++			sum[c] += v[c];
++		}
++	}
++	const bool quiet = high[0] - low[0] <= Quiet && high[1] - low[1] <= Quiet;
++	const int level[2] = { sum[0] / (int)count, sum[1] / (int)count };
++	const int before = quietBlocks;
++	quietBlocks = quiet ? std::min(quietBlocks + 1, After) : 0;
++	// for the log, now and then: what a game's silences hold
++	blocks++;
++	if (quiet && std::max({ high[0], high[1], -low[0], -low[1] }) > 8)
++		kept++;
++	if (quietBlocks == After || before == After)
++		for (u32 i = 0; i < count; i++)
++		{
++			// into silence and out of it without a step
++			const int part = quietBlocks == After ? (before == After ? 0 : (int)(count - i)) : (int)i;
++			if (quietBlocks == After)
++			{
++				frames[i].l = (s16)((int)frames[i].l * part / (int)count);
++				frames[i].r = (s16)((int)frames[i].r * part / (int)count);
++			}
++			else
++			{
++				frames[i].l = (s16)std::clamp((int)frames[i].l - level[0] * ((int)count - part) / (int)count, -32768, 32767);
++				frames[i].r = (s16)std::clamp((int)frames[i].r - level[1] * ((int)count - part) / (int)count, -32768, 32767);
++			}
++		}
++	if (quietBlocks == After)
++		silenced++;
++	if (blocks % 5168 == 0)		// a minute
++		NOTICE_LOG(AUDIO, "Sound: of %u blocks, %u silent, %u of them more than the amplifier's 8", (u32)blocks, (u32)silenced, (u32)kept);
++}
++
+ void WriteSample(s16 r, s16 l)
+ {
+ 	Buffer[writePtr].r = r * config::AudioVolume.dbPower();
+@@ -86,6 +141,8 @@ void WriteSample(s16 r, s16 l)
+ 
+ 	if (++writePtr == SAMPLE_COUNT)
+ 	{
++		if (deadcast::device::chaos())
++			silence(Buffer, SAMPLE_COUNT);
+ 		dumpAudio(Buffer, SAMPLE_COUNT);
+ 		if (currentBackend != nullptr)
+ 		{
+diff --git a/core/deadcast/CMakeLists.txt b/core/deadcast/CMakeLists.txt
+index d72e67a..6ff67c3 100644
+--- a/core/deadcast/CMakeLists.txt
++++ b/core/deadcast/CMakeLists.txt
+@@ -16,6 +16,7 @@ target_sources(${PROJECT_NAME} PRIVATE
+         netplay.cpp
+         netplay.h
+         osd.cpp
++        launcher.cpp
+         osd.h
+         profiler.cpp
+         profiler.h
 diff --git a/core/deadcast/device.cpp b/core/deadcast/device.cpp
 index 774e45e..7d37159 100644
 --- a/core/deadcast/device.cpp
@@ -33,6 +127,1043 @@ index ac11aaa..90bbec6 100644
  // "tg5040" or "h700"
  const char *platformName();
  // The Vulkan driver to open directly: the H700's, malisx2 in the pak's lib/ (beside deadcast); empty on the Brick,
+diff --git a/core/deadcast/discs.cpp b/core/deadcast/discs.cpp
+index e618340..fbf0b3e 100644
+--- a/core/deadcast/discs.cpp
++++ b/core/deadcast/discs.cpp
+@@ -254,6 +254,11 @@ bool changing()
+ 	return gdr::changingDisc();
+ }
+ 
++std::string stateRecord(const std::string& stateFile)
++{
++	return discFile(stateFile);
++}
++
+ bool stateSaved(const std::string& stateFile, std::string& error)
+ {
+ 	Discs& d = discs();
+diff --git a/core/deadcast/discs.h b/core/deadcast/discs.h
+index e1ad4df..304fae9 100644
+--- a/core/deadcast/discs.h
++++ b/core/deadcast/discs.h
+@@ -28,6 +28,8 @@ void pick(int index);
+ void menuClosed(bool toGame);
+ // a state just saved to this file: the disc in the drive recorded beside it (several discs only); false with why
+ bool stateSaved(const std::string& stateFile, std::string& error);
++// that file's name, for a state of this name
++std::string stateRecord(const std::string& stateFile);
+ // a state about to be loaded from this file: the disc it was saved with put in the drive first; false with why
+ // (the disc not found: nothing changed)
+ bool beforeLoad(const std::string& stateFile, std::string& error);
+diff --git a/core/deadcast/launcher.cpp b/core/deadcast/launcher.cpp
+new file mode 100644
+index 0000000..4f44fed
+--- /dev/null
++++ b/core/deadcast/launcher.cpp
+@@ -0,0 +1,937 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast. See launcher.h.
++#include "launcher.h"
++#include "device.h"
++#include "discs.h"
++#include "rows.h"
++#include "shaders.h"
++#include "options.h"
++#include "cfg/option.h"
++#include "emulator.h"
++#include "hw/aica/aica.h"
++#include "hw/pvr/Renderer_if.h"
++#include "input/gamepad.h"
++#include "input/gamepad_device.h"
++#include "log/Log.h"
++#include "oslib/oslib.h"
++#include "serialize.h"
++#include "codecache.h"
++
++#include <algorithm>
++#include <atomic>
++#include <cstdarg>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <deque>
++#include <mutex>
++#include <thread>
++#include <fcntl.h>
++#include <poll.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++extern bool dcSavestateOk;		// nullDC.cpp: the last dc_savestate or dc_loadstate went through
++
++namespace deadcast::launcher
++{
++namespace
++{
++
++int listenFd = -1;
++int wakePipe[2] = { -1, -1 };
++std::thread thread;
++std::atomic<bool> stopping { false };
++std::mutex mutex;				// client, lines
++int client = -1;
++std::deque<std::string> lines;
++
++// the main loop's
++bool isPaused = false;
++bool resuming = false, quitting = false, restarting = false;	// asked while paused; done once the screen is ours
++bool running = false;
++bool ended = false;		// EXIT or why it couldn't start: said, once
++std::vector<u8> undo;			// the moment before the last load
++u64 lastInput = 0;
++u32 idleMs = 0;
++bool idleSaid = false;
++
++struct Notice
++{
++	std::vector<u32> pixels;
++	int width = 0, height = 0;
++	u64 end = 0;
++	bool changed = false;
++} note;
++
++void send(const char *format, ...)
++{
++	char line[1600];
++	va_list args;
++	va_start(args, format);
++	int n = vsnprintf(line, sizeof(line) - 1, format, args);
++	va_end(args);
++	if (n < 0)
++		return;
++	n = std::min(n, (int)sizeof(line) - 2);
++	line[n++] = '\n';
++	std::lock_guard<std::mutex> lock(mutex);
++	if (client >= 0 && ::send(client, line, n, MSG_NOSIGNAL) != n)
++		WARN_LOG(COMMON, "launcher: a line did not go: %s", strerror(errno));
++}
++
++// one launcher at a time, its lines queued for the main loop
++void listenLoop()
++{
++	std::string pending;
++	while (!stopping)
++	{
++		pollfd fds[3] = { { wakePipe[0], POLLIN, 0 }, { listenFd, POLLIN, 0 }, { client, POLLIN, 0 } };
++		if (poll(fds, client >= 0 ? 3 : 2, -1) < 0)
++			continue;
++		if (fds[0].revents)
++			break;
++		if (fds[1].revents)
++		{
++			const int fd = accept4(listenFd, nullptr, nullptr, SOCK_CLOEXEC);
++			if (fd >= 0)
++			{
++				std::lock_guard<std::mutex> lock(mutex);
++				if (client >= 0)
++					::close(client);
++				client = fd;
++				pending.clear();
++				const char ready[] = "READY\tproto=13\tstate=idle\n";
++				(void)!::send(fd, ready, sizeof(ready) - 1, MSG_NOSIGNAL);
++			}
++			continue;
++		}
++		if (client >= 0 && fds[2].revents)
++		{
++			char buffer[2048];
++			const ssize_t n = read(client, buffer, sizeof(buffer));
++			std::lock_guard<std::mutex> lock(mutex);
++			if (n <= 0)
++			{
++				::close(client);
++				client = -1;
++				continue;
++			}
++			pending.append(buffer, n);
++			for (size_t end; (end = pending.find('\n')) != std::string::npos; pending.erase(0, end + 1))
++				lines.push_back(pending.substr(0, end));
++			if (pending.size() > 8192)
++				pending.clear();
++		}
++	}
++}
++
++bool next(std::string& line)
++{
++	std::lock_guard<std::mutex> lock(mutex);
++	if (lines.empty())
++		return false;
++	line = std::move(lines.front());
++	lines.pop_front();
++	return true;
++}
++
++// "SAVE\tpath=/x\tpreview=/y": a field's value, "" without it
++std::string field(const std::string& line, const char *key)
++{
++	const std::string want = std::string("\t") + key + "=";
++	const size_t at = line.find(want);
++	if (at == std::string::npos)
++		return "";
++	const size_t from = at + want.size();
++	return line.substr(from, line.find('\t', from) - from);
++}
++
++//
++// Pictures and states
++//
++
++// the frame on the screen, a BMP as Diatom's previews are
++bool writeFrame(const std::string& path)
++{
++	std::vector<u8> rgb;
++	int width = 0, height = 0;
++	if (path.empty() || renderer == nullptr || !renderer->GetLastFrame(rgb, width, height) || width <= 0)
++		return false;
++	const int stride = (width * 3 + 3) & ~3;
++	const u32 size = 54 + stride * height;
++	std::vector<u8> out(size);
++	auto put32 = [&out](int at, u32 v) { for (int i = 0; i < 4; i++) out[at + i] = (u8)(v >> (8 * i)); };
++	out[0] = 'B'; out[1] = 'M';
++	put32(2, size); put32(10, 54); put32(14, 40); put32(18, width); put32(22, height);
++	out[26] = 1; out[28] = 24;
++	put32(34, stride * height);
++	for (int y = 0; y < height; y++)
++	{
++		const u8 *from = &rgb[(size_t)(height - 1 - y) * width * 3];
++		u8 *to = &out[54 + (size_t)y * stride];
++		for (int x = 0; x < width; x++)
++		{
++			to[x * 3] = from[x * 3 + 2];
++			to[x * 3 + 1] = from[x * 3 + 1];
++			to[x * 3 + 2] = from[x * 3];
++		}
++	}
++	FILE *f = fopen(path.c_str(), "wb");
++	if (f == nullptr)
++		return false;
++	const bool ok = fwrite(out.data(), 1, size, f) == size;
++	return (fclose(f) == 0) && ok;
++}
++
++const char *previewPath()
++{
++	const char *path = getenv("CHAOS_PREVIEW");
++	return path != nullptr ? path : "";
++}
++
++void sendPreview()
++{
++	if (writeFrame(previewPath()))
++		send("PREVIEW\tpath=%s", previewPath());
++}
++
++// A game on several discs: which one is in the drive, which Deadcast keeps in a file beside the state (discs.h).
++// ChaOS's launcher moves, swaps back (Undo Save) and deletes states as one file each, so it goes at the state's end,
++// after its zipped data, which reading a state never reaches
++constexpr const char *DiscScratch = "/tmp/chaos-deadcast-state";
++constexpr char DiscMark[] = "CHAOSDC1";
++constexpr size_t DiscRecord = 64;
++
++bool keepDisc(const std::string& path)
++{
++	std::string error;
++	char record[DiscRecord] = {};
++	memcpy(record, DiscMark, 8);
++	const std::string beside = discs::stateRecord(DiscScratch);
++	remove(beside.c_str());
++	if (!discs::stateSaved(DiscScratch, error))
++	{
++		ERROR_LOG(SAVESTATE, "launcher: %s", error.c_str());
++		return false;
++	}
++	if (FILE *f = fopen(beside.c_str(), "rb"))
++	{
++		(void)!fread(record + 8, 1, DiscRecord - 9, f);
++		fclose(f);
++	}
++	FILE *f = fopen(path.c_str(), "ab");
++	if (f == nullptr)
++		return false;
++	const bool ok = fwrite(record, 1, DiscRecord, f) == DiscRecord && fflush(f) == 0 && fsync(fileno(f)) == 0;
++	return fclose(f) == 0 && ok;
++}
++
++bool putDiscBack(const std::string& path)
++{
++	std::string error;
++	char record[DiscRecord] = {};
++	const std::string beside = discs::stateRecord(DiscScratch);
++	remove(beside.c_str());
++	if (FILE *f = fopen(path.c_str(), "rb"))
++	{
++		if (fseek(f, -(long)DiscRecord, SEEK_END) != 0 || fread(record, 1, DiscRecord, f) != DiscRecord
++				|| memcmp(record, DiscMark, 8) != 0)
++			record[8] = '\0';
++		fclose(f);
++	}
++	record[DiscRecord - 1] = '\0';
++	if (record[8] != '\0')
++		if (FILE *f = fopen(beside.c_str(), "w"))
++		{
++			fputs(record + 8, f);
++			fclose(f);
++		}
++	if (discs::beforeLoad(DiscScratch, error))
++		return true;
++	ERROR_LOG(SAVESTATE, "launcher: %s", error.c_str());
++	return false;
++}
++
++// the game stopped. Whole or not at all: written beside, then renamed over the old one
++bool save(const std::string& path)
++{
++	if (path.empty() || !dc_savestateAllowed() || discs::changing())
++		return false;
++	const std::string part = path + ".new";
++	hostfs::statePath = part;
++	dcSavestateOk = false;
++	try {
++		dc_savestate(0);
++	} catch (const FlycastException& e) {
++		ERROR_LOG(SAVESTATE, "launcher: %s", e.what());
++		dcSavestateOk = false;
++	}
++	hostfs::statePath.clear();
++	const bool ok = dcSavestateOk && keepDisc(part) && rename(part.c_str(), path.c_str()) == 0;
++	if (!ok)
++		remove(part.c_str());
++	return ok;
++}
++
++bool keepMoment(std::vector<u8>& out)
++{
++	try {
++		Serializer size;
++		dc_serialize(size);
++		out.resize(size.size());
++		Serializer ser(out.data(), out.size());
++		dc_serialize(ser);
++		return true;
++	} catch (const std::exception& e) {
++		ERROR_LOG(SAVESTATE, "launcher: %s", e.what());
++		out.clear();
++		return false;
++	}
++}
++
++bool load(const std::string& path)
++{
++	struct stat st;
++	if (!dc_savestateAllowed() || stat(path.c_str(), &st) != 0 || st.st_size == 0)
++		return false;
++	if (!putDiscBack(path))
++		return false;
++	hostfs::statePath = path;
++	dcSavestateOk = false;
++	try {
++		dc_loadstate(0);
++	} catch (const FlycastException& e) {
++		ERROR_LOG(SAVESTATE, "launcher: %s", e.what());
++		dcSavestateOk = false;
++	}
++	hostfs::statePath.clear();
++	return dcSavestateOk;
++}
++
++// to the moment before the last load; again, back to the load
++bool undoLoad()
++{
++	std::vector<u8> now;
++	if (undo.empty() || !keepMoment(now))
++		return false;
++	try {
++		Deserializer deser(undo.data(), undo.size());
++		emu.loadstate(deser);
++	} catch (const std::exception& e) {
++		ERROR_LOG(SAVESTATE, "launcher: undo: %s", e.what());
++		return false;
++	}
++	undo = std::move(now);
++	return true;
++}
++
++//
++// The pad, through ChaOS's Button Mapping
++//
++
++// Diatom's names of the Brick's buttons, as the kernel's driver numbers them (0 to 9)
++constexpr const char *Sources[] = { "a", "b", "x", "y", "l1", "r1", "l2", "r2", "select", "start" };
++// and Deadcast's code for each as the Dreamcast's pad lies: A on the right is its B (res/deadcast/mappings)
++constexpr int Codes[] = { 1, 0, 3, 2, 4, 5, 4, 5, 6, 7 };
++constexpr int None = -1;
++struct Bound { int code; int period; };		// period: half a turbo press, in frames; 0 for a plain one
++Bound bound[10];
++bool held[10];
++int pressed[8];		// how many buttons hold each code down: L1 and L2 can both be L
++bool turboDown[10];
++u64 turboAt[10];
++bool dpadStickOn = false, stickDpadOn = false;
++int stickHeld[4];
++
++int sourceOf(const std::string& name)
++{
++	for (int i = 0; i < 10; i++)
++		if (name == Sources[i])
++			return i;
++	return None;
++}
++
++void setMap(const std::string& map)
++{
++	for (int i = 0; i < 10; i++)
++		bound[i] = { Codes[i], 0 };
++	for (size_t at = 0; at < map.size(); )
++	{
++		size_t end = map.find(',', at);
++		if (end == std::string::npos)
++			end = map.size();
++		const std::string pair = map.substr(at, end - at);
++		at = end + 1;
++		const size_t colon = pair.find(':');
++		if (colon == std::string::npos)
++			continue;
++		const int from = sourceOf(pair.substr(0, colon));
++		const size_t tilde = pair.find('~', colon);
++		const int to = sourceOf(pair.substr(colon + 1, tilde == std::string::npos ? tilde : tilde - colon - 1));
++		if (from != None)
++			bound[from] = { to == None ? None : Codes[to],
++					tilde == std::string::npos ? 0 : std::clamp(atoi(pair.c_str() + tilde + 1), 1, 30) };
++	}
++}
++
++void change(int code, bool down, void (*press)(void *, u32, bool), void *pad)
++{
++	if (code < 0 || code >= 8)
++		return;
++	const int was = pressed[code];
++	pressed[code] = std::max(0, was + (down ? 1 : -1));
++	if ((was == 0) != (pressed[code] == 0))
++		press(pad, code, down);
++}
++
++// what the game holds, let go: the launcher has the pad while its menu is up, and what is let go of there
++// would stay down
++void letGo()
++{
++	for (int i = 0; i < 10; i++)
++		held[i] = turboDown[i] = false;
++	std::fill(std::begin(pressed), std::end(pressed), 0);
++	std::fill(std::begin(stickHeld), std::end(stickHeld), 0);
++	kcode[0] = ~0u;
++	joyx[0] = joyy[0] = 0;
++	lt[0] = rt[0] = 0;
++}
++
++//
++// Options: Deadcast's own, by their keys
++//
++
++const deadui::options::Setting *settingOf(const std::string& key)
++{
++	for (const deadui::options::Page& page : deadui::options::pages())
++		for (const deadui::options::Setting& s : page.settings)
++			if (key == s.key)
++				return &s;
++	return nullptr;
++}
++
++int valueOf(const deadui::options::Setting& s)
++{
++	const rows::Bound o = rows::option(s);
++	return o.flag != nullptr ? (o.flag->get() ? 1 : 0) : o.number->get();
++}
++
++void sendOptions()
++{
++	int count = 0;
++	for (const deadui::options::Page& page : deadui::options::pages())
++		count += (int)page.settings.size();
++	send("OPTIONS\tcount=%d", count);
++	for (const deadui::options::Page& page : deadui::options::pages())
++		for (const deadui::options::Setting& s : page.settings)
++		{
++			std::string labels, values;
++			for (const auto& [label, value] : s.choices)
++			{
++				labels += (labels.empty() ? "" : "|") + std::string(label);
++				values += (values.empty() ? "" : "|") + std::to_string(value);
++			}
++			send("OPTION\tkey=%s\tvalue=%d\tflag=%d\tvalues=%s\tlabels=%s\tname=%s\tdesc=%s", s.key, valueOf(s), s.flag ? 1 : 0,
++					values.c_str(), labels.c_str(), s.name, s.desc);
++		}
++}
++
++void setOption(const std::string& key, int value)
++{
++	const deadui::options::Setting *s = settingOf(key);
++	if (s == nullptr || std::none_of(s->choices.begin(), s->choices.end(), [value](const auto& c) { return c.second == value; }))
++	{
++		send("ERROR\tcode=bad_option\tmsg=%s", key.c_str());
++		return;
++	}
++	const rows::Bound o = rows::option(*s);
++	const int clock = config::Sh4Clock;
++	if (o.flag != nullptr)
++	{
++		o.flag->set(value != 0);
++		o.flag->save();
++		if (o.flag == &config::ThreadedAudio)
++			aica::applyThreadedAudio();
++	}
++	else
++	{
++		o.number->set(value);
++		o.number->save();
++		// the blocks compiled already too
++		if (config::Sh4Clock != clock)
++			codecache::recompile();
++	}
++}
++
++void setNotice(const std::string& path, int ms)
++{
++	Notice n;
++	n.changed = true;
++	FILE *f = path.empty() || ms <= 0 ? nullptr : fopen(path.c_str(), "rb");
++	if (f != nullptr)
++	{
++		u8 header[8];
++		if (fread(header, 1, 8, f) == 8 && memcmp(header, "DTOV", 4) == 0)
++		{
++			const int w = header[4] | header[5] << 8, h = header[6] | header[7] << 8;
++			std::vector<u32> big((size_t)w * h);
++			if (w > 0 && h > 0 && w <= 1024 && h <= 768 && fread(big.data(), 4, big.size(), f) == big.size())
++			{
++				// drawn for the panel's 1024 x 768, shown in the frame's 640 x 480: each pixel the average of
++				// those it covers, over black, as the panel puts it back up to size
++				n.width = w * 5 / 8;
++				n.height = h * 5 / 8;
++				n.pixels.resize((size_t)n.width * n.height);
++				for (int y = 0; y < n.height; y++)
++					for (int x = 0; x < n.width; x++)
++					{
++						const int x0 = x * 8 / 5, x1 = std::min(w, (x * 8 + 12) / 5), y0 = y * 8 / 5, y1 = std::min(h, (y * 8 + 12) / 5);
++						u32 r = 0, g = 0, b = 0, a = 0, k = 0;
++						for (int yy = y0; yy < std::max(y1, y0 + 1); yy++)
++							for (int xx = x0; xx < std::max(x1, x0 + 1); xx++, k++)
++							{
++								const u32 p = big[(size_t)yy * w + xx], al = p >> 24;
++								a += al;
++								r += (p >> 16 & 255) * al / 255;
++								g += (p >> 8 & 255) * al / 255;
++								b += (p & 255) * al / 255;
++							}
++						// nearly clear: the game's own pixel (setCorners leaves this colour out)
++						const u32 c = 0xff000000 | (r / k) << 16 | (g / k) << 8 | (b / k);
++						n.pixels[(size_t)y * n.width + x] = a / k < 48 ? 0xff202020 : (c & 0xffffff) == 0x202020 ? 0xff212020 : c;
++					}
++				n.end = getTimeMs() + ms;
++			}
++		}
++		fclose(f);
++	}
++	note = std::move(n);
++}
++
++// a line that means the same paused or playing, the game stopped for it; false for any other
++bool common(const std::string& line)
++{
++	const std::string verb = line.substr(0, line.find('\t'));
++	if (verb == "SAVE")
++	{
++		const std::string path = field(line, "path");
++		if (save(path))
++		{
++			if (!isPaused)
++				writeFrame(field(line, "preview"));
++			send("SAVED\tpath=%s", path.c_str());
++		}
++		else
++			send("ERROR\tcode=save_failed\tmsg=%s", path.c_str());
++	}
++	else if (verb == "LOAD")
++	{
++		const std::string path = field(line, "path");
++		std::vector<u8> before;
++		keepMoment(before);
++		if (load(path))
++		{
++			undo = std::move(before);
++			send("LOADED\tpath=%s", path.c_str());
++		}
++		else
++		{
++			// a state refused halfway in: the game as it was
++			if (!before.empty())
++			{
++				try {
++					Deserializer deser(before.data(), before.size());
++					emu.loadstate(deser);
++				} catch (const std::exception& e) {
++					ERROR_LOG(SAVESTATE, "launcher: %s", e.what());
++				}
++			}
++			send("ERROR\tcode=state_rejected\tmsg=%s", path.c_str());
++		}
++	}
++	else if (verb == "UNDOLOAD")
++	{
++		if (undoLoad())
++			send("UNDONE");
++		else
++			send("ERROR\tcode=undo_failed\tmsg=nothing to undo");
++	}
++	else if (verb == "SETOPT")
++		setOption(field(line, "key"), atoi(field(line, "value").c_str()));
++	else if (verb == "CLEARSHADERS")
++	{
++		std::string error;
++		if (shaders::remove(error))
++			send("CLEARED");
++		else
++			send("ERROR\tcode=not_cleared\tmsg=%s", error.c_str());
++	}
++	else if (verb == "SETDISC")
++	{
++		const int index = atoi(field(line, "index").c_str());
++		const int count = discs::changeable() ? (int)discs::names().size() : 0;
++		if (index >= 0 && index < count)
++			discs::pick(index);
++		send("DISC\tcount=%d\tindex=%d", count, count > 0 ? discs::picked() : -1);
++	}
++	else
++		return false;
++	return true;
++}
++
++// what stops nothing
++bool light(const std::string& line)
++{
++	const std::string verb = line.substr(0, line.find('\t'));
++	if (verb == "SETMAP")
++		setMap(field(line, "map"));
++	else if (verb == "SETSTICKDPAD")
++		stickDpadOn = field(line, "on") == "1";
++	else if (verb == "SETDPADSTICK")
++	{
++		dpadStickOn = field(line, "on") == "1";
++		setDpadStick(dpadStickOn);
++	}
++	else if (verb == "SETIDLE")
++	{
++		idleMs = (u32)std::max(0, atoi(field(line, "ms").c_str()));
++		activity();
++	}
++	else if (verb == "OVERLAY")
++		setNotice(field(line, "path"), atoi(field(line, "ms").c_str()));
++	else if (verb == "OPTIONS")
++		sendOptions();
++	else if (verb == "DISC")
++	{
++		const int count = discs::changeable() ? (int)discs::names().size() : 0;
++		send("DISC\tcount=%d\tindex=%d", count, count > 0 ? discs::picked() : -1);
++	}
++	else
++		return false;
++	return true;
++}
++
++// the game ends, its place kept
++void leave()
++{
++	const char *path = getenv("CHAOS_EXIT_STATE");
++	// paused, the launcher has it already, and the screen is its menu
++	if (!isPaused)
++	{
++		if (GraphicsContext *context = GraphicsContext::Instance())
++		{
++			context->present();
++			context->drainFrames();
++		}
++		sendPreview();
++	}
++	if (path != nullptr && *path != '\0' && !save(path))
++		send("ERROR\tcode=save_failed\tmsg=%s", path);
++	send("EXIT\treason=user");
++	ended = true;
++}
++
++}	// namespace
++
++bool on()
++{
++	static const bool is = [] {
++		const char *path = getenv("CHAOS_SOCKET");
++		return deadcast::device::chaos() && path != nullptr && *path != '\0';
++	}();
++	return is;
++}
++
++void start()
++{
++	if (!on() || listenFd >= 0)
++		return;
++	setMap("");
++	sockaddr_un address {};
++	address.sun_family = AF_UNIX;
++	snprintf(address.sun_path, sizeof(address.sun_path), "%s", getenv("CHAOS_SOCKET"));
++	unlink(address.sun_path);
++	listenFd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++	if (listenFd < 0 || pipe2(wakePipe, O_CLOEXEC) != 0 || bind(listenFd, (sockaddr *)&address, sizeof(address)) != 0
++			|| listen(listenFd, 1) != 0)
++	{
++		ERROR_LOG(COMMON, "launcher: no socket at %s: %s", address.sun_path, strerror(errno));
++		if (listenFd >= 0)
++			::close(listenFd);
++		listenFd = -1;
++		return;
++	}
++	thread = std::thread(listenLoop);
++}
++
++void stop()
++{
++	if (listenFd < 0)
++		return;
++	// left while it loaded, or ended by itself
++	if (!ended)
++		send("EXIT\treason=%s", running ? "ended" : "user");
++	stopping = true;
++	(void)!write(wakePipe[1], "x", 1);
++	if (thread.joinable())
++		thread.join();
++	std::lock_guard<std::mutex> lock(mutex);
++	if (client >= 0)
++		::close(client);
++	client = -1;
++	::close(listenFd);
++	listenFd = -1;
++	unlink(getenv("CHAOS_SOCKET"));
++}
++
++bool paused()
++{
++	return isPaused;
++}
++
++bool pause()
++{
++	{
++		// nobody there to draw a menu: the game goes on
++		std::lock_guard<std::mutex> lock(mutex);
++		if (client < 0)
++			return false;
++	}
++	GraphicsContext *context = GraphicsContext::Instance();
++	if (context == nullptr)
++		return false;
++	// a frame drawn as the game stopped too: after this the screen is the launcher's
++	context->present();
++	context->drainFrames();
++	letGo();
++	shaders::save();
++	isPaused = true;
++	resuming = quitting = restarting = false;
++	sendPreview();
++	send("PAUSED");
++	return true;
++}
++
++Result frame()
++{
++	std::string line;
++	while (next(line))
++	{
++		if (common(line) || light(line))
++			continue;
++		const std::string verb = line.substr(0, line.find('\t'));
++		if (verb == "RESUME")
++			resuming = true;
++		else if (verb == "RESET")
++			restarting = true;
++		else if (verb == "STOP" && !quitting)
++		{
++			// at once: the state doesn't touch the screen, which is the launcher's until SCREEN
++			quitting = true;
++			leave();
++		}
++		else if (verb == "SCREEN" && (resuming || quitting || restarting))
++		{
++			isPaused = false;
++			activity();
++			discs::menuClosed(resuming && !restarting && !quitting);
++			return quitting ? Result::Quit : restarting ? Result::Restart : Result::Resume;
++		}
++	}
++	// the launcher gone with its menu up: the game goes on rather than wait for it
++	std::unique_lock<std::mutex> lock(mutex);
++	if (client < 0 && lines.empty())
++	{
++		lock.unlock();
++		WARN_LOG(COMMON, "launcher: gone with its menu up");
++		isPaused = false;
++		discs::menuClosed(!quitting);
++		return quitting ? Result::Quit : Result::Resume;
++	}
++	return Result::Open;
++}
++
++Result playing()
++{
++	std::string line;
++	if (!on())
++		return Result::Open;
++	while (next(line))
++	{
++		if (light(line))
++			continue;
++		const std::string verb = line.substr(0, line.find('\t'));
++		if (verb == "PAUSE")
++			return Result::Resume;
++		if (verb == "RESET")
++			return Result::Restart;
++		const bool stop = verb == "STOP";
++		if (!stop && verb != "SAVE" && verb != "LOAD" && verb != "UNDOLOAD" && verb != "SETOPT" && verb != "CLEARSHADERS"
++				&& verb != "SETDISC")
++			continue;
++		emu.stop();
++		if (stop)
++		{
++			leave();
++			return Result::Quit;
++		}
++		common(line);
++		if (verb == "SETDISC")
++			discs::menuClosed(true);
++		emu.start();
++	}
++	if (idleMs != 0 && !idleSaid && getTimeMs() - lastInput > idleMs)
++	{
++		idleSaid = true;
++		send("IDLE");
++	}
++	return Result::Open;
++}
++
++void loaded()
++{
++	const char *path = getenv("CHAOS_RESUME");
++	if (!on() || running || path == nullptr || *path == '\0')
++		return;
++	// a memory card written after it (a game cut off before it could keep its place) holds the newer save: the
++	// game from its start, not its card put back as it was
++	struct stat state, card;
++	if (stat(path, &state) != 0)
++		return;
++	if (stat(hostfs::getVmuPath("A1", false).c_str(), &card) == 0 && card.st_mtime > state.st_mtime + 2)
++	{
++		NOTICE_LOG(SAVESTATE, "launcher: the memory card is newer than the resume: not resumed");
++		send("NEWERSAVE");
++		return;
++	}
++	if (!load(path))
++		send("ERROR\tcode=state_rejected\tmsg=%s", path);
++}
++
++void started()
++{
++	activity();
++	if (!on())
++		return;
++	if (running)
++		send("RESETDONE");
++	else
++		send("RUNNING");
++	running = true;
++}
++
++void failed(const std::string& why)
++{
++	if (!on())
++		return;
++	std::string line = why;
++	std::replace(line.begin(), line.end(), '\n', ' ');
++	send("ERROR\tcode=rom_unreadable\tmsg=%s", line.c_str());
++	ended = true;
++}
++
++void activity()
++{
++	lastInput = getTimeMs();
++	idleSaid = false;
++}
++
++void quit()
++{
++	std::lock_guard<std::mutex> lock(mutex);
++	lines.push_back("STOP");
++}
++
++void fastForward()
++{
++	settings.input.fastForwardMode = !settings.input.fastForwardMode;
++	send("SPEED\tx=%d", settings.input.fastForwardMode ? 2 : 1);
++}
++
++void hotkey(const char *key)
++{
++	send("HOTKEY\tkey=%s%s", key, dc_savestateAllowed() ? "" : "\tstates=0");
++}
++
++void button(int button, bool down, void (*press)(void *, u32, bool), void *pad)
++{
++	activity();
++	if (button < 0 || button >= 10 || held[button] == down)
++		return;
++	held[button] = down;
++	const Bound b = bound[button];
++	if (b.code == Codes[8])
++	{
++		// Select, unless the player gave it a button: the d-pad as the stick, and back
++		if (down)
++		{
++			dpadStickOn = !dpadStickOn;
++			setDpadStick(dpadStickOn);
++			send("DPADSTICK\ton=%d", dpadStickOn ? 1 : 0);
++		}
++		return;
++	}
++	if (b.period == 0)
++	{
++		change(b.code, down, press, pad);
++		return;
++	}
++	if (turboDown[button] != down)
++		change(b.code, down, press, pad);
++	turboDown[button] = down;
++	turboAt[button] = getTimeMs();
++}
++
++void turbo(void (*press)(void *, u32, bool), void *pad)
++{
++	const u64 now = getTimeMs();
++	for (int i = 0; i < 10; i++)
++	{
++		if (!held[i] || bound[i].period == 0 || now - turboAt[i] < (u64)bound[i].period * 1000 / 60)
++			continue;
++		turboAt[i] = now;
++		turboDown[i] = !turboDown[i];
++		change(bound[i].code, turboDown[i], press, pad);
++	}
++}
++
++void stickAsDpad(int x, int y, void (*press)(void *, u32, bool), void *pad)
++{
++	// pressed past half way, let go of a little nearer the middle, so it doesn't flutter there
++	const int value[4] = { -y, y, -x, x };		// up, down, left, right
++	for (int i = 0; i < 4; i++)
++	{
++		const int now = stickDpadOn && value[i] > (stickHeld[i] ? 14000 : 18000);
++		if (now != stickHeld[i])
++		{
++			stickHeld[i] = now;
++			press(pad, deadcast::device::PadUp + i, now != 0);
++		}
++		if (now)
++			activity();
++	}
++}
++
++bool notice(GraphicsContext::Corner& corner, bool& shown)
++{
++	if (!note.pixels.empty() && getTimeMs() >= note.end)
++	{
++		note = Notice();
++		note.changed = true;
++	}
++	shown = !note.pixels.empty();
++	if (shown)
++	{
++		corner.pixels = note.pixels;
++		corner.width = note.width;
++		corner.height = note.height;
++	}
++	const bool changed = note.changed;
++	note.changed = false;
++	return changed;
++}
++
++}
+diff --git a/core/deadcast/launcher.h b/core/deadcast/launcher.h
+new file mode 100644
+index 0000000..81ad563
+--- /dev/null
++++ b/core/deadcast/launcher.h
+@@ -0,0 +1,59 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast.
++//
++// The launcher's in-game menu over a Dreamcast game: Deadcast answers the lines ChaOS's launcher speaks with its own
++// emulator, Diatom (tab-separated, over a unix socket at $CHAOS_SOCKET), so the menu, its save slots, its hotkeys and
++// its notices are the same ones every console has, and Deadcast's own menu is not opened. Only with that socket set.
++//
++// In: PAUSE, RESUME, SCREEN (the screen is Deadcast's again), STOP, RESET, SAVE path= [preview=], LOAD path=,
++// UNDOLOAD, DISC, SETDISC index=, SETMAP map=, SETSTICKDPAD on=, SETDPADSTICK on=, OVERLAY path= ms=, SETIDLE ms=,
++// OPTIONS, SETOPT key= value=, CLEARSHADERS. Any other is let pass.
++// Out: READY, RUNNING, PREVIEW path=, PAUSED, SAVED, LOADED, UNDONE, ERROR code=, DISC count= index=, HOTKEY key=,
++// SPEED x=, DPADSTICK on=, IDLE, OPTIONS count=, OPTION ..., RESETDONE, EXIT reason=user.
++#pragma once
++#include "types.h"
++#include "wsi/context.h"
++
++#include <string>
++
++namespace deadcast::launcher
++{
++
++// $CHAOS_SOCKET: the launcher's menu, not Deadcast's
++bool on();
++// as Deadcast starts: listening, before anything is loaded
++void start();
++void stop();
++
++enum class Result { Open, Resume, Quit, Restart };
++
++// MENU, or the launcher's PAUSE: the game is stopped (emu.stop()), its frame written for the menu's background
++bool pause();
++bool paused();
++// every turn of the loop while paused
++Result frame();
++// every turn while the game plays: what the launcher asked. Quit and Restart as above, Open for nothing to do,
++// Resume for a pause asked for
++Result playing();
++// the game loaded and about to start: its resume, if the launcher gave one; then RUNNING
++void loaded();
++void started();
++// it could not start: said to the launcher, which says it to the player
++void failed(const std::string& why);
++
++// The pad's button, as the kernel numbers it (sdl.cpp), through the player's Button Mapping: false for one the
++// game does not get. press() is called with Deadcast's own code for each change.
++void button(int button, bool down, void (*press)(void *pad, u32 code, bool down), void *pad);
++void stickAsDpad(int x, int y, void (*press)(void *pad, u32 code, bool down), void *pad);
++void turbo(void (*press)(void *pad, u32 code, bool down), void *pad);
++void activity();
++void hotkey(const char *key);
++// MENU + Select: as the launcher's STOP
++void quit();
++// F2: on and off, said by the launcher
++void fastForward();
++
++// the launcher's notice, for the frame's corners (osd.cpp): true when it changed since the last call
++bool notice(GraphicsContext::Corner& corner, bool& shown);
++
++}
 diff --git a/core/deadcast/menu.cpp b/core/deadcast/menu.cpp
 index dc97fae..08fbd47 100644
 --- a/core/deadcast/menu.cpp
@@ -55,6 +1186,62 @@ index dc97fae..08fbd47 100644
  	host.emulatorSettings = liveSettings();
  	// a page's settings, as the game has them, the defaults for every game, none keeping its own; written once
  	if (config::Settings::instance().hasPerGameConfig())
+diff --git a/core/deadcast/osd.cpp b/core/deadcast/osd.cpp
+index 3d25c0f..10322df 100644
+--- a/core/deadcast/osd.cpp
++++ b/core/deadcast/osd.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ // Copyright 2026 tyrannotorus, from Deadcast (built on Flycast): https://github.com/tyrannotorus/emulator-dreamcast-deadcast
+ #include "osd.h"
++#include "launcher.h"
+ #include "ui.h"
+ #include "cfg/option.h"
+ #include "emulator.h"
+@@ -36,7 +37,7 @@ std::string shownMessage;
+ // frames shown each second, from what reached the screen, as a module's counter is
+ std::string counter(GraphicsContext *context, u64 now)
+ {
+-	const bool fastForward = settings.input.fastForwardMode;
++	const bool fastForward = settings.input.fastForwardMode && !launcher::on();	// ChaOS says it in a notice
+ 	if (!config::ShowFPS)
+ 	{
+ 		countedAt = 0;
+@@ -68,6 +69,8 @@ std::string counter(GraphicsContext *context, u64 now)
+ 
+ void notify(const std::string& text, int durationMs, const std::string& under)
+ {
++	if (launcher::on())
++		return;		// ChaOS: said by the launcher's notices, and in the log
+ 	std::lock_guard<std::mutex> lock(mutex);
+ 	message = text;
+ 	details = under;
+@@ -91,7 +94,11 @@ bool frame(bool rendered)
+ 		under = details;
+ 	}
+ 	const std::string all = text.empty() ? "" : text + "\n" + under;
+-	if (count == shownCounter && all == shownMessage)
++	// ChaOS: the launcher's notice, where Diatom puts it: in the middle, a little above the bottom
++	GraphicsContext::Corner fromLauncher;
++	bool launcherShown = false;
++	const bool launcherChanged = launcher::notice(fromLauncher, launcherShown);
++	if (count == shownCounter && all == shownMessage && !launcherChanged)
+ 		return false;
+ 	shownCounter = count;
+ 	shownMessage = all;
+@@ -118,6 +125,12 @@ bool frame(bool rendered)
+ 		for (auto line = lines.rbegin(); line != lines.rend(); ++line)
+ 			add(*line);
+ 	}
++	if (launcherShown)
++	{
++		fromLauncher.left = (maxWidth - fromLauncher.width) / 2;
++		fromLauncher.bottom = 20;
++		corners.push_back(std::move(fromLauncher));
++	}
+ 	context->setCorners(std::move(corners));
+ 	if (rendered || !context->showLastFrameAgain())
+ 		return false;
 diff --git a/core/hw/maple/maple_devs.cpp b/core/hw/maple/maple_devs.cpp
 index dcd014b..34c6d1f 100755
 --- a/core/hw/maple/maple_devs.cpp
@@ -79,11 +1266,73 @@ index dcd014b..34c6d1f 100755
  							{
  								ERROR_LOG(MAPLE, "Failed to save VMU %s: I/O error", logical_port);
  								return MDRE_FileError; // I/O error
+diff --git a/core/input/gamepad_device.cpp b/core/input/gamepad_device.cpp
+index d7d34c9..9a0665f 100644
+--- a/core/input/gamepad_device.cpp
++++ b/core/input/gamepad_device.cpp
+@@ -24,6 +24,7 @@
+ #include "stdclass.h"
+ #include "ui/gui.h"
+ #include "deadcast/menu.h"
++#include "deadcast/launcher.h"
+ #include "emulator.h"
+ #include "hw/maple/maple_devs.h"
+ #include "mouse.h"
+@@ -49,6 +50,12 @@ u16 lt2[4];
+ u16 rt2[4];
+ // Deadcast: ports whose d-pad drives the analog stick (EMU_BTN_DPAD_STICK), for games that only read the stick
+ static bool dpadStick[4];
++void setDpadStick(bool on)	// ChaOS (deadcast/launcher.cpp)
++{
++	dpadStick[0] = on;
++	kcode[0] |= DC_DPAD_UP | DC_DPAD_DOWN | DC_DPAD_LEFT | DC_DPAD_RIGHT;
++	joyx[0] = joyy[0] = 0;
++}
+ // Keyboards
+ u8 kb_shift[MAPLE_PORTS];	// shift keys pressed (bitmask)
+ u8 kb_key[MAPLE_PORTS][6];	// normal keys pressed
+@@ -264,6 +271,8 @@ bool GamepadDevice::gamepad_btn_input(u32 code, bool pressed)
+ {
+ 	// Deadcast: the MENU button always opens the menu; while it is open it takes the presses, and releases
+ 	// still reach the game so no button stays down
++	if (deadcast::launcher::paused())
++		return true;
+ 	if (deadcast::menu::isOpen())
+ 	{
+ 		deadcast::menu::button(code, pressed);
+@@ -387,6 +396,8 @@ bool GamepadDevice::detectAxis(u32 code, int value)
+ bool GamepadDevice::gamepad_axis_input(u32 code, int value)
+ {
+ 	// Deadcast: presses go to the menu while it is open, releases to the game too
++	if (deadcast::launcher::paused())
++		return true;
+ 	if (deadcast::menu::isOpen())
+ 	{
+ 		deadcast::menu::axis(code, value);
+diff --git a/core/input/gamepad_device.h b/core/input/gamepad_device.h
+index 86c54e9..6dd57cc 100644
+--- a/core/input/gamepad_device.h
++++ b/core/input/gamepad_device.h
+@@ -298,5 +298,6 @@ void replay_input();
+ extern u32 kcode[4];
+ extern u16 rt[4], lt[4], rt2[4], lt2[4];
+ extern s16 joyx[4], joyy[4];
++void setDpadStick(bool on);
+ extern s16 joyrx[4], joyry[4];
+ extern s16 joy3x[4], joy3y[4];
 diff --git a/core/linux-dist/main.cpp b/core/linux-dist/main.cpp
-index 93375de..32e6f02 100644
+index 93375de..9fc6679 100644
 --- a/core/linux-dist/main.cpp
 +++ b/core/linux-dist/main.cpp
-@@ -272,13 +272,16 @@ int main(int argc, char* argv[])
+@@ -15,6 +15,7 @@
+ #include "stdclass.h"
+ #include "deadcast/device.h"
+ #include "deadcast/menu.h"
++#include "deadcast/launcher.h"
+ #include "recomp.h"
+ #include "version.h"
+ 
+@@ -272,13 +273,16 @@ int main(int argc, char* argv[])
  	std::fflush(stdout);
  	// Deadcast: recomp modules marked for deletion deleted, an install cut short tidied away; then the
  	// disc's recomp module hosted, if that is its chosen core (no emulator started)
@@ -102,7 +1351,18 @@ index 93375de..32e6f02 100644
  		deadui::recomp::runChosen(argv[1], deadcast::menu::hostedPages([] {
  			static const bool once = (setDirectories(), true);
  			(void)once;
-@@ -313,6 +316,10 @@ int main(int argc, char* argv[])
+@@ -306,13 +310,21 @@ int main(int argc, char* argv[])
+ 
+ 	common_linux_setup();
+ 
++	deadcast::launcher::start();
+ 	if (flycast_init(argc, argv))
++	{
++		deadcast::launcher::failed("the graphics didn't start");
+ 		die("Deadcast initialization failed\n");
++	}
+ 
+ #if defined(USE_BREAKPAD)
  	auto async = std::async(std::launch::async, uploadCrashes, "/tmp");
  #endif
  
@@ -113,8 +1373,45 @@ index 93375de..32e6f02 100644
  	try {
  		mainui_loop();
  	} catch (const std::exception& e) {
+@@ -322,6 +334,7 @@ int main(int argc, char* argv[])
+ 	}
+ 
+ 	flycast_term();
++	deadcast::launcher::stop();
+ 	os_UninstallFaultHandler();
+ 
+ 	// Deadcast: another core chosen in Options: the launcher starts the game again in it (the
+diff --git a/core/nullDC.cpp b/core/nullDC.cpp
+index a4e7f27..d2b67bc 100644
+--- a/core/nullDC.cpp
++++ b/core/nullDC.cpp
+@@ -170,6 +170,8 @@ void flycast_term()
+ 	os_TermInput();
+ }
+ 
++bool dcSavestateOk;	// ChaOS: the last save or load went through (deadcast/launcher.cpp)
++
+ bool dc_savestateAllowed() {
+ 	return !settings.content.path.empty() && !settings.network.online
+ 			&& !settings.naomi.multiboard && !MapleLink::StorageEnabled();
+@@ -243,6 +245,7 @@ void dc_savestate(int index, const u8 *pngData, u32 pngSize)
+ #endif
+ 
+ 	free(data);
++	dcSavestateOk = true;
+ 	NOTICE_LOG(SAVESTATE, "Saved state to %s size %d", filename.c_str(), (int)ser.size());
+ 	os_notify(i18n::T("State saved"), 2000);
+ 	return;
+@@ -354,6 +357,7 @@ void dc_loadstate(int index)
+ 	try {
+ 		Deserializer deser(data, total_size);
+ 		emu.loadstate(deser);
++		dcSavestateOk = true;
+ 	    NOTICE_LOG(SAVESTATE, "Loaded state ver %d from %s size %d", deser.version(), filename.c_str(), total_size);
+ 		if (deser.size() != total_size)
+ 			// Note: this isn't true for RA savestates
 diff --git a/core/oslib/oslib.cpp b/core/oslib/oslib.cpp
-index dca0c2a..2f951f9 100644
+index dca0c2a..b89bd9f 100644
 --- a/core/oslib/oslib.cpp
 +++ b/core/oslib/oslib.cpp
 @@ -18,6 +18,7 @@
@@ -136,8 +1433,33 @@ index dca0c2a..2f951f9 100644
  	std::string path = getSavestatePath(0, true);
  	const std::string state = ".state";
  	if (path.size() > state.size() && path.compare(path.size() - state.size(), state.size(), state) == 0)
+@@ -255,8 +260,12 @@ std::string getGameDataPath(const std::string& extension)
+ 	return path + extension;
+ }
+ 
++std::string statePath;
++
+ std::string getSavestatePath(int index, bool writable)
+ {
++	if (!statePath.empty())
++		return statePath;
+ 	std::string state_file = get_file_basename(settings.content.fileName);
+ 
+ 	char index_str[4] = "";
+diff --git a/core/oslib/oslib.h b/core/oslib/oslib.h
+index f736161..2ef6f93 100644
+--- a/core/oslib/oslib.h
++++ b/core/oslib/oslib.h
+@@ -60,6 +60,7 @@ namespace hostfs
+ 	std::string findBios(const std::string& prefix, const std::string& names);
+ 
+ 	std::string getSavestatePath(int index, bool writable);
++	extern std::string statePath;	// ChaOS: when set, the state's file, whatever the slot (deadcast/launcher.cpp)
+ 	// Deadcast: a file of the game's own beside its save states, <disc><extension> (".blocks", ".shaders")
+ 	std::string getGameDataPath(const std::string& extension);
+ 
 diff --git a/core/rend/vulkan/panel.cpp b/core/rend/vulkan/panel.cpp
-index 2e19a9c..cadc532 100644
+index 2e19a9c..28dfadf 100644
 --- a/core/rend/vulkan/panel.cpp
 +++ b/core/rend/vulkan/panel.cpp
 @@ -101,6 +101,10 @@ bool Panel::init(vk::PhysicalDevice physicalDevice, vk::Device device, std::stri
@@ -174,19 +1496,50 @@ index 2e19a9c..cadc532 100644
  	framePages = Pages;
  	const u32 rowsUsed = rowOf(Pages - 1) + mode.yres;
  	// the last page's image to its end as the driver sizes it (rounded up to its alignment: 2048 bytes past an RGSP's
+@@ -510,7 +523,7 @@ void Panel::setCorners(std::vector<GraphicsContext::Corner> pictures)
+ 	for (const GraphicsContext::Corner& corner : pictures)
+ 	{
+ 		const int top = (int)mode.yres - corner.bottom - corner.height;
+-		if (top < 0 || corner.width > (int)mode.xres)
++		if (top < 0 || corner.left < 0 || corner.left + corner.width > (int)mode.xres)
+ 			continue;
+ 		for (int y = 0; y < corner.height; y++)
+ 		{
+@@ -525,7 +538,7 @@ void Panel::setCorners(std::vector<GraphicsContext::Corner> pictures)
+ 				int end = x;
+ 				while (end < corner.width && (row[end] & 0xffffff) != 0x202020)
+ 					end++;
+-				runs.push_back({ (size_t)lineLength * (top + y) + (size_t)x * 4, (u32)pixels.size(), (u32)(end - x) });
++				runs.push_back({ (size_t)lineLength * (top + y) + (size_t)(corner.left + x) * 4, (u32)pixels.size(), (u32)(end - x) });
+ 				pixels.insert(pixels.end(), row + x, row + end);
+ 				x = end;
+ 			}
+diff --git a/core/rend/vulkan/vulkan_context.h b/core/rend/vulkan/vulkan_context.h
+index 605e4d1..2d3fcea 100644
+--- a/core/rend/vulkan/vulkan_context.h
++++ b/core/rend/vulkan/vulkan_context.h
+@@ -127,6 +127,7 @@ public:
+ 	vk::DescriptorPool GetDescriptorPool() const { return *descriptorPool; }
+ 	vk::Extent2D GetViewPort() const { return { (u32)settings.display.width, (u32)settings.display.height }; }
+ 	// Deadcast: the frames in flight: one for each of the panel's pages (panel.h)
++	void drainFrames() override { panel.drain(); }
+ 	u32 GetSwapChainSize() const { return Panel::pages(); }
+ 	int GetCurrentImageIndex() const { return currentImage; }
+ 	void WaitIdle() const;
 diff --git a/core/sdl/sdl.cpp b/core/sdl/sdl.cpp
-index a3a891c..3f244d4 100644
+index a3a891c..a6153cd 100644
 --- a/core/sdl/sdl.cpp
 +++ b/core/sdl/sdl.cpp
-@@ -13,6 +13,7 @@
+@@ -13,6 +13,8 @@
  #endif
  #endif
  #include "hw/maple/maple_devs.h"
 +#include "deadcast/device.h"
++#include "deadcast/launcher.h"
  #include "sdl_gamepad.h"
  #include "sdl_keyboard.h"
  #include "sdl_keyboard_mac.h"
-@@ -314,9 +315,99 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
+@@ -314,9 +316,172 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
  	return mouse;
  }
  
@@ -223,9 +1576,82 @@ index a3a891c..3f244d4 100644
 +	find("lefty", stickY);
 +}
 +
++// with ChaOS's launcher there (deadcast/launcher.h): the buttons through the player's Button Mapping, MENU's
++// shortcuts and fast forward as in its other emulator
++static void press(void *pad, u32 code, bool down)
++{
++	((SDLGamepad *)pad)->gamepad_btn_input(code, down);
++}
++
++static void launcherEvent(SDLGamepad& pad, const SDL_Event& event)
++{
++	namespace launcher = deadcast::launcher;
++	static int axes[2];
++
++	if (event.type == SDL_JOYAXISMOTION)
++	{
++		for (const auto& [stick, code] : { std::make_pair(stickX, 0), std::make_pair(stickY, 1) })
++			if (stick.axis == event.jaxis.axis)
++			{
++				axes[code] = stick.flipped ? std::min(32767, -event.jaxis.value) : event.jaxis.value;
++				pad.gamepad_axis_input(code, axes[code]);
++				if (std::abs(axes[code]) > 8000)
++					launcher::activity();
++				launcher::stickAsDpad(axes[0], axes[1], press, &pad);
++			}
++		return;
++	}
++	if (event.type != SDL_JOYBUTTONDOWN && event.type != SDL_JOYBUTTONUP)
++		return;
++	const bool down = event.type == SDL_JOYBUTTONDOWN;
++	const int button = event.jbutton.button;	// A, B, X, Y, L1, R1, L2, R2, Select, Start, MENU, F1, F2, up, down, left, right
++	launcher::activity();
++	if (launcher::paused())
++		return;
++	if (button == 10)
++	{
++		if (down)
++		{
++			menuAt = SDL_GetTicks() | 1;
++			menuUsed = false;
++		}
++		else if (menuAt != 0 && !menuUsed && SDL_GetTicks() - menuAt < 600)
++			gui_open_settings();
++		if (!down)
++			menuAt = 0;
++		return;
++	}
++	// with MENU held a button is not the game's; its letting go still is, for one held before
++	if (menuAt != 0 && down)
++	{
++		menuUsed = true;
++		switch (button)
++		{
++		case 8: launcher::quit(); break;		// Select: save and quit
++		case 5: launcher::hotkey("save"); break;
++		case 4: launcher::hotkey("load"); break;
++		case 15: launcher::hotkey("prev"); break;
++		case 16: launcher::hotkey("next"); break;
++		default: break;		// X, a screenshot, is the launcher's own
++		}
++		return;
++	}
++	if (button >= 0 && button < 10)
++		launcher::button(button, down, press, &pad);
++	else if (button == 12 && down)
++		launcher::fastForward();
++	else if (button >= 13 && button <= 16)
++		pad.gamepad_btn_input(256 + button - 13, down);
++}
++
 +static void event(SDLGamepad& pad, const SDL_Event& event)
 +{
 +	readSticks();
++	if (deadcast::launcher::on())
++	{
++		launcherEvent(pad, event);
++		return;
++	}
 +	if (event.type == SDL_JOYAXISMOTION)
 +	{
 +		const int value = event.jaxis.value;
@@ -286,11 +1712,166 @@ index a3a891c..3f244d4 100644
  	switch (event.type)
  	{
  	case SDL_JOYBUTTONDOWN:
+@@ -431,6 +596,9 @@ void input_sdl_pad_close()
+ void input_sdl_handle()
+ {
+ 	SDLGamepad::UpdateRumble();
++	if (deadcast::launcher::on() && !deadcast::launcher::paused())
++		if (std::shared_ptr<SDLGamepad> gamepad = GamepadDevice::GetGamepad<SDLGamepad>(); gamepad != nullptr)
++			deadcast::launcher::turbo(chaospad::press, gamepad.get());
+ 
+ 	SDL_Event event;
+ 	while (SDL_PollEvent(&event))
+diff --git a/core/ui/gui.cpp b/core/ui/gui.cpp
+index e705d79..8c47dde 100644
+--- a/core/ui/gui.cpp
++++ b/core/ui/gui.cpp
+@@ -32,6 +32,7 @@
+ #include "rend/osd.h"
+ #include "stdclass.h"
+ #include "deadcast/menu.h"
++#include "deadcast/launcher.h"
+ #include "deadcast/netplay.h"
+ #include "deadcast/osd.h"
+ 
+@@ -151,7 +152,15 @@ void gui_open_settings()
+ 		}
+ 		try {
+ 			emu.stop();
+-			if (deadcast::menu::open())
++			// ChaOS: its launcher's menu; with nobody there to draw it, the game goes on
++			if (deadcast::launcher::on())
++			{
++				if (deadcast::launcher::pause())
++					gui_setState(GuiState::Menu);
++				else
++					emu.start();
++			}
++			else if (deadcast::menu::open())
+ 				gui_setState(GuiState::Menu);
+ 			else
+ 			{
+@@ -244,6 +253,49 @@ static void startPageMissing()
+ 	said = true;
+ }
+ 
++// ChaOS: what its launcher's menu came to
++static void launcherAsked(deadcast::launcher::Result result)
++{
++	switch (result)
++	{
++	case deadcast::launcher::Result::Resume:
++		gui_setState(GuiState::Closed);
++		emu.start();
++		break;
++	case deadcast::launcher::Result::Quit:
++		dc_exit();
++		break;
++	case deadcast::launcher::Result::Restart:
++	{
++		const std::string path = settings.content.path;
++		gui_setState(GuiState::Closed);
++		gui_start_game(path);
++		break;
++	}
++	default:
++		break;
++	}
++}
++
++// ChaOS: every turn while the game plays: what its launcher asked
++void gui_launcher()
++{
++	if (gui_state != GuiState::Closed || !deadcast::launcher::on())
++		return;
++	try {
++		const deadcast::launcher::Result result = deadcast::launcher::playing();
++		if (result == deadcast::launcher::Result::Resume)
++			gui_open_settings();
++		else
++		{
++			const LockGuard lock(guiMutex);
++			launcherAsked(result);
++		}
++	} catch (const FlycastException& e) {
++		gui_stop_game(e.what());
++	}
++}
++
+ void gui_display_ui()
+ {
+ 	const LockGuard lock(guiMutex);
+@@ -267,7 +319,7 @@ void gui_display_ui()
+ 		break;
+ 
+ 	case GuiState::Loading:
+-		if (!deadcast::menu::showStart())
++		if (!deadcast::launcher::on() && !deadcast::menu::showStart())
+ 			startPageMissing();
+ 		try {
+ 			if (gameLoader.ready() && !custom_texture.isPreloading())
+@@ -283,12 +335,15 @@ void gui_display_ui()
+ 				{
+ 					deadcast::menu::endStart();
+ 					gui_setState(GuiState::Closed);
++					deadcast::launcher::loaded();
+ 					emu.start();
++					deadcast::launcher::started();
+ 				}
+ 			}
+ 		} catch (const BiosMissingException& ex) {
+ 			ERROR_LOG(BOOT, "%s", ex.what());
+-			if (deadcast::menu::showBiosMissing(ex.file))
++			deadcast::launcher::failed(std::string("needs Bios/") + ex.file);
++			if (!deadcast::launcher::on() && deadcast::menu::showBiosMissing(ex.file))
+ 				gui_setState(GuiState::Menu);
+ 			else
+ 			{
+@@ -297,6 +352,7 @@ void gui_display_ui()
+ 			}
+ 		} catch (const FlycastException& ex) {
+ 			ERROR_LOG(BOOT, "%s", ex.what());
++			deadcast::launcher::failed(ex.what());
+ 			deadcast::menu::showStartError(ex.what());
+ 			deadcast::menu::endStart();
+ 			gui_stop_game(ex.what());
+@@ -324,6 +380,11 @@ void gui_display_ui()
+ 		break;
+ 
+ 	case GuiState::Menu:
++		if (deadcast::launcher::on())
++		{
++			launcherAsked(deadcast::launcher::frame());
++			break;
++		}
+ 		switch (deadcast::menu::frame())
+ 		{
+ 		case deadcast::menu::Result::Resume:
+diff --git a/core/ui/gui.h b/core/ui/gui.h
+index 228f6d8..a88e0bc 100644
+--- a/core/ui/gui.h
++++ b/core/ui/gui.h
+@@ -33,6 +33,7 @@ void gui_open_settings();
+ void gui_netplay_check();
+ // while gui_is_open(): the start page, or the menu
+ void gui_display_ui();
++void gui_launcher();
+ // each time round the main loop while the game plays, with whether it drew a frame: true if a frame goes to the screen
+ // because of it (deadcast/osd.h)
+ bool gui_frame(bool rendered);
 diff --git a/core/ui/mainui.cpp b/core/ui/mainui.cpp
-index eec46a8..50a6e2d 100644
+index eec46a8..af05396 100644
 --- a/core/ui/mainui.cpp
 +++ b/core/ui/mainui.cpp
-@@ -104,6 +104,8 @@ void mainui_term()
+@@ -44,6 +44,7 @@ bool mainui_rend_frame()
+ 	FC_PROFILE_SCOPE;
+ 
+ 	os_DoEvents();
++	gui_launcher();
+ 	os_UpdateInputState();
+ 	// Deadcast: a two-player session paused: its menu
+ 	gui_netplay_check();
+@@ -104,6 +105,8 @@ void mainui_term()
  	rend_term_renderer();
  }
  
@@ -299,7 +1880,7 @@ index eec46a8..50a6e2d 100644
  void mainui_loop(bool forceStart)
  {
  	ThreadName _("deadcast-rend");
-@@ -115,6 +117,12 @@ void mainui_loop(bool forceStart)
+@@ -115,6 +118,12 @@ void mainui_loop(bool forceStart)
  
  	while (mainui_enabled)
  	{
@@ -332,6 +1913,21 @@ index f2bfb60..a49d551 100644
  void mainui_loop(bool forceStart = true);
  void mainui_start();
  void mainui_stop();
+diff --git a/core/wsi/context.h b/core/wsi/context.h
+index 9dec8c9..632e4d6 100644
+--- a/core/wsi/context.h
++++ b/core/wsi/context.h
+@@ -60,7 +60,10 @@ public:
+ 		int width = 0;
+ 		int height = 0;
+ 		int bottom = 0;
++		int left = 0;
+ 	};
++	// ChaOS: every frame queued is on the screen: another program may have it then
++	virtual void drainFrames() {}
+ 	virtual void setCorners(std::vector<Corner> corners) {}
+ 	virtual int frameWidth() const { return 0; }
+ 	// frames that have reached the screen
 diff --git a/ui/src/ui.cpp b/ui/src/ui.cpp
 index 73d9850..03b1b89 100644
 --- a/ui/src/ui.cpp

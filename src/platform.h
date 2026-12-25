@@ -119,6 +119,13 @@ enum { PORT_ENDED, PORT_POWER, PORT_QUIT, PORT_BATTERY };
 /* For on_power, which runs while the port is frozen and the launcher has no
  * window: the buttons, read without SDL, and the power key's presses */
 void plat_child_input(in_state *st);
+/* ChaOS: a program run beside the launcher rather than waited on: a process
+ * group of its own, started (its pid, or -1), looked at (true while it runs),
+ * and ended: up to grace_ms to end by itself, then as a port is. Its exit
+ * code, -1 for none. */
+int  plat_group_start(char *const argv[], const char *const envkv[]);
+bool plat_group_runs(int pid);
+int  plat_group_finish(int pid, unsigned grace_ms);
 void plat_child_grab(bool on);   /* the buttons kept from the port while it asks */
 bool plat_power_event(bool *down);
 bool plat_child_held(void);      /* any button down now */
@@ -177,6 +184,17 @@ const char *plat_resident_socket(void);
 bool plat_resident_ready(void);
 /* ChaOS: end an idle resident emulator, for a port (src/ports.h) */
 void plat_resident_end(void);
+/* ChaOS: another program that speaks Diatom's protocol (Deadcast), at a
+ * socket of its own, for the rest of this process: nothing it says is of a
+ * game before it, and its STOP may take stop_ms (a state to write). */
+void plat_resident_other(const char *socket, unsigned stop_ms);
+/* ChaOS: its options (OPTIONS): the choices, `|` between, and which is set */
+typedef struct {
+	char key[48], name[40], desc[80], values[96], labels[160];
+	int  value;
+	bool flag;
+} plat_option;
+int  plat_resident_options(plat_option *out, int max, int timeout_ms);
 /* plat_resident_ready, waiting up to max_ms for a Diatom that is running but
  * not answering yet (still starting); false at once when none is running. */
 bool plat_resident_await(unsigned max_ms, unsigned *waited_ms);
@@ -464,6 +482,13 @@ SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NU
  * frame on show in every page; false: all of it back as it was. Does nothing
  * where the size is the panel's already. False when it can't. */
 bool device_fb_native(bool on);
+/* ChaOS: the launcher's own screens with no GPU (Dreamcast, whose driver
+ * SDL can't draw with): begin makes plat_renderer's renderer SDL's software
+ * one, a picture in memory, for as long as the process lives. Shown (on, over
+ * a game that is held still), plat_present puts that picture on the panel, on
+ * the page not on show; off, drawing reaches no screen. False when it can't. */
+bool plat_soft_begin(void);
+bool plat_soft_show(bool on);
 /* And around such a program: true before it starts notes the panel's size;
  * false after, however it ended, puts it back, the screen black */
 void device_fb_settle(bool before);

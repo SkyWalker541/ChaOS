@@ -110,6 +110,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	static const char *label[GM_ROWS] = {
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc", "Take Screenshot", "Screenshots",
 		"Display Mode", "Shader", "Overlay", "Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
+		"D-Pad as Stick", "Options",
 		"Cheats", "RetroAchievements", "Reset", "Quit"
 	};
 	int i;
@@ -134,6 +135,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 			"What each button does in this console's games",
 			"Pushing the left stick presses the d-pad",
 			"The pad's ANALOG button: the game's sticks on/off",
+			"The d-pad moves the analog stick instead",
+			"More settings for this game",
 			"Codes for this game, turned on and off here",
 			"This game's achievements and how many you have",
 			"Start the game over, as if switched off and on",
@@ -171,6 +174,9 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_BUTTONS].opens = true;   /* ChaOS: Button Mapping, for this game */
 	out[GM_STICK].value = u->stick ? u->stick : "Off";
 	out[GM_STICK].toggle = true;
+	out[GM_DPADSTICK].value = u->dpadstick ? u->dpadstick : "Off";
+	out[GM_DPADSTICK].toggle = true;
+	out[GM_OPTIONS].opens = true;
 	/* ChaOS: pressed, back to the game, which takes it there. No On or Off:
 	 * a load, a reset, the game itself or L1+R1+Select (PCSX's own combo)
 	 * change the mode too, and nothing tells the launcher */

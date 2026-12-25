@@ -224,7 +224,7 @@ static bool has_label(const menu_row *rows, int n, const char *label);
  * Shelf Order, Arrange Shelves and the four shelf switches (Lore's, 2.3.0) */
 #define SHELF_ROWS 8
 /* ChaOS: and the ROM Management page's two, RomM and Syncthing */
-#define ROM_ROWS 5
+#define ROM_ROWS 6
 /* ChaOS: and the Wi-Fi & Bluetooth page's two, and System Settings' eight
  * (Audio Output, Audio Channels, Night Mode, Date & Time, Show Clock, Show
  * Battery, Update Available Dot, Auto Off) */
@@ -283,7 +283,7 @@ static void tortos_menu_offline(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(n == ROM_ROWS && !strcmp(heading, "ROM Management") && has_label(rows, n, "RomM") &&
 	   has_label(rows, n, "Syncthing") && !strcmp(val(by_id(&u, rows, n, PM_SYNC)), "Off") &&
-	   has_label(rows, n, "Mono and Color Games") && has_label(rows, n, "Get Homebrew"),
+	   has_label(rows, n, "Mono and Color Games") && has_label(rows, n, "Get Homebrew") && has_label(rows, n, "Convert Discs to CHD"),
 	   "the ROM Management page holds RomM, Get Homebrew, Syncthing and Mono and Color Games, under its own heading");
 	u.rom_page = false;
 	n = sys_menu_build(&u, rows, &b, &heading);
@@ -942,8 +942,8 @@ static void cursor_reaches(void)
 		k = reachable(rows, n, got, MENU_MAX_ROWS);
 	}
 
-	/* ChaOS: Dreamcast, whose emulator has the picture and the buttons in a
-	 * menu of its own: the shelf's rows, box art and the CPU's speed */
+	/* ChaOS: Dreamcast, whose emulator draws the picture its own way: the
+	 * shelf's rows, box art, Controls and the CPU's speed */
 	{
 		sys_ui d = u;
 
@@ -953,9 +953,9 @@ static void cursor_reaches(void)
 		k = reachable(rows, n, got, MENU_MAX_ROWS);
 		ck(reaches(rows, got, k, "Sort By") && reaches(rows, got, k, "Performance") &&
 		   reaches(rows, got, k, "Rescan Folder") && !reaches(rows, got, k, "Display Mode") &&
-		   !reaches(rows, got, k, "Overlay") && !reaches(rows, got, k, "Controls") &&
+		   !reaches(rows, got, k, "Overlay") && reaches(rows, got, k, "Controls") &&
 		   !reaches(rows, got, k, "Rewind") && !reaches(rows, got, k, "Shader"),
-		   "Dreamcast: no row about the picture, the buttons or rewind, and Performance");
+		   "Dreamcast: Controls and Performance, and no row about the picture or rewind");
 	}
 	/* ChaOS: PICO-8, which runs outside the emulator */
 	u.sys_name = "PICO-8"; u.sys_core = "pico8"; u.native = true;
@@ -1117,7 +1117,7 @@ static void radio_less(void)
 		if (pm[i] == PM_THEME || pm[i] == PM_DIR || pm[i] == PM_SPEED ||
 		    pm[i] == PM_LISTVIEW || pm[i] == PM_COLOR || pm[i] == PM_SHELF_FAV ||
 		    pm[i] == PM_RECENT || pm[i] == PM_SHELF_MUSE || pm[i] == PM_SHELF_LORE || pm[i] == PM_SHELF_ORDER || pm[i] == PM_SHELF_ARRANGE || pm[i] == PM_SHELF_NAME || pm[i] == PM_ROMM || pm[i] == PM_HOMEBREW ||
-		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_WIFI ||
+		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_CDCONV || pm[i] == PM_WIFI ||
 		    pm[i] == PM_BT || pm[i] == PM_AUDIO || pm[i] == PM_CHANNELS ||
 		    pm[i] == PM_NIGHT || pm[i] == PM_CLOCK || pm[i] == PM_SHOWCLOCK ||
 		    pm[i] == PM_SHOWBATT || pm[i] == PM_NOTICES || pm[i] == PM_SLEEP) ok = false;
@@ -1491,7 +1491,7 @@ static void ingame_undo_rows(void)
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc",
 		"Take Screenshot", "Screenshots", "Display Mode", "Shader", "Overlay",
 		"Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
-		"Cheats", "RetroAchievements", "Reset", "Quit"
+		"D-Pad as Stick", "Options", "Cheats", "RetroAchievements", "Reset", "Quit"
 	};
 	gm_ui u;
 	gm_bufs b;
@@ -1505,7 +1505,7 @@ static void ingame_undo_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(val(&rows[GM_SAVE]), "Slot 3") && !strcmp(val(&rows[GM_LOAD]), "Slot 3"),
 	   "Save and Load show the current slot, the chords' slot");
-	for (st = 0; st < 64; st++) {
+	for (st = 0; st < 128; st++) {
 		bool hide[GM_ROWS] = { false };
 		int shown = 0;
 
@@ -1518,6 +1518,11 @@ static void ingame_undo_rows(void)
 		/* ChaOS: the ANALOG button, the PlayStation's on a Brick Pro only,
 		 * so shown with the stick row or not at all (2026-12-10) */
 		hide[GM_ANALOG]    = (st & 16) || (st & 32);
+		/* ChaOS: Dreamcast's two, and what its game never has (2026-12-24) */
+		hide[GM_DPADSTICK] = hide[GM_OPTIONS] = !(st & 64);
+		if (st & 64)
+			hide[GM_DISPLAY] = hide[GM_SHADER] = hide[GM_OVERLAY] = hide[GM_CHEATS] =
+			hide[GM_CHEEVOS] = hide[GM_OVERSCAN] = hide[GM_ANALOG] = true;
 		n = gm_rows(&u, rows, &b);
 		n = gm_drop_hidden(rows, n, hide);
 		for (i = 0; i < n; i++) {
@@ -1537,7 +1542,7 @@ static void ingame_undo_rows(void)
 			if (shown != expect) counts_right = false;
 		}
 	}
-	ck(all_right, "in all 64 states, every row pressed is the row it says");
+	ck(all_right, "in all 128 states, every row pressed is the row it says");
 	ck(counts_right, "and every row not hidden is there, once");
 	ck(GM_UNDO_LOAD == GM_LOAD + 1 && GM_UNDO_SAVE == GM_LOAD + 2,
 	   "the Undo rows sit under Load");

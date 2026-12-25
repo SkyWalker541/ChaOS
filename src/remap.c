@@ -51,6 +51,12 @@ static const pad PADS[] = {
 	          { "l1", "L1" }, { "r1", "R1" }, { "l2", "L2" }, { "r2", "R2" },
 	          { "select", "Select" }, { "start", "Start" } } },
 	/* Beetle NeoPop */
+	/* ChaOS: Dreamcast (Deadcast, res/deadcast): its pad by place, so the
+	 * Brick's B is its A. L1 and L2 are both its L, its trigger; Select is
+	 * no button of its pad, and turns the d-pad into the stick and back */
+	{ "DC", { { "b", "A" }, { "a", "B" }, { "y", "X" }, { "x", "Y" },
+	          { "l2", "L" }, { "r2", "R" }, { "start", "Start" },
+	          { "select", "Swap D-Pad" } } },
 	{ "NGP NGPC", { { "a", "A" }, { "b", "B" }, { "start", "Option" } } },
 };
 
@@ -99,8 +105,13 @@ void rm_from_spec(const char *tag, const char *spec, rm_map *m)
 
 	bool timed = false;
 
-	/* Each button as itself first, which is what an empty map means */
-	for (i = 0; i < RM_BUTTONS; i++) m->choice[i] = choice_of(c, n, BTN_ID[i], false);
+	/* Each button as itself first, which is what an empty map means; L1 and
+	 * R1 as L2 and R2 on a pad with only those (Dreamcast's triggers) */
+	for (i = 0; i < RM_BUTTONS; i++) {
+		m->choice[i] = choice_of(c, n, BTN_ID[i], false);
+		if (m->choice[i] == n - 1 && (!strcmp(BTN_ID[i], "l1") || !strcmp(BTN_ID[i], "r1")))
+			m->choice[i] = choice_of(c, n, BTN_ID[i][0] == 'l' ? "l2" : "r2", false);
+	}
 	m->period = RM_TURBO;
 	if (!spec || !*spec || !strcmp(spec, "identity")) return;
 	snprintf(buf, sizeof buf, "%s", spec);

@@ -62,7 +62,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			             r == PM_SHELF_ARRANGE || r == PM_SHELF_FAV || r == PM_RECENT ||
 			             r == PM_SHELF_MUSE || r == PM_SHELF_LORE;
 			bool roms = r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC || r == PM_GBSORT ||
-			            r == PM_DISCSETS;
+			            r == PM_DISCSETS || r == PM_CDCONV;
 			bool net  = r == PM_WIFI || r == PM_BT;
 			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_NIGHT ||
 			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_NOTICES ||
@@ -93,7 +93,7 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 		                  r == SM_REWIND || r == SM_PERF || r == SM_BOXART))
 			continue;
 		if (u->own_menu && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
-		                    r == SM_OVERSCAN || r == SM_BUTTONS || r == SM_REWIND))
+		                    r == SM_OVERSCAN || r == SM_REWIND))
 			continue;
 		if (!u->ports && r == SM_LAYOUT) continue;
 		if (u->ports && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
@@ -396,6 +396,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SYNC]         = (menu_row){ "Syncthing", u->sync ? u->sync : "Off", true };
 	full[PM_GBSORT]       = (menu_row){ "Mono and Color Games", NULL, true };
 	full[PM_DISCSETS]     = (menu_row){ "Multi-Disc Games", NULL, true };
+	full[PM_CDCONV]       = (menu_row){ "Convert Discs to CHD", NULL, true };
 	full[PM_UPDATE]       = (menu_row){ "Updates", u->update, true };
 	/* ChaOS: a dot while one waits, unless the player turned it off */
 	full[PM_UPDATE].badge = u->update_new && !(u->update_dot && !strcmp(u->update_dot, "Off"));
@@ -445,6 +446,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SYNC].hint         = "Saves, games and BIOS on all your devices";
 	full[PM_GBSORT].hint       = "Game Boy and Neo Geo Pocket, by cartridge";
 	full[PM_DISCSETS].hint     = "Combine games split across discs";
+	full[PM_CDCONV].hint       = "Smaller PlayStation and Dreamcast games";
 	full[PM_UPDATE].hint       = "Check for a newer ChaOS and install it";
 	full[PM_CONTROLS].hint     = "What every button does";
 	full[PM_ABOUT].hint        = "Version, storage and this device";
@@ -455,7 +457,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_CONTROLS].opens = full[PM_ABOUT].opens = true;
 	full[PM_UPDATE].opens = full[PM_PORTS].opens = full[PM_ROMM].opens = true;
 	full[PM_ROMMGMT].opens = full[PM_SYNC].opens = full[PM_GBSORT].opens = true;
-	full[PM_HOMEBREW].opens = full[PM_DISCSETS].opens = true;
+	full[PM_HOMEBREW].opens = full[PM_DISCSETS].opens = full[PM_CDCONV].opens = true;
 	full[PM_APPEARANCE].opens = full[PM_SHELVES].opens = true;
 	full[PM_NETPAGE].opens = full[PM_SYSPAGE].opens = true;
 	/* ChaOS: the rows left and right go round (menu.h, cycles) */

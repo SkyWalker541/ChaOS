@@ -362,6 +362,11 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 /* ChaOS: power held this long during a port powers off (a press pauses) */
 #define PORT_POWER_HOLD_MS 3000
 
+/* ChaOS: what the kernel counted for the last port, when it was reaped
+ * (Logging > Performance); zeroed when one starts */
+static struct rusage g_port_ru;
+static unsigned      g_port_ms;
+
 static void port_group_end(pid_t pid, int *status)
 {
 	int waited;
@@ -377,15 +382,62 @@ static void port_group_end(pid_t pid, int *status)
 	waitpid(pid, status, 0);
 }
 
+int plat_group_start(char *const argv[], const char *const envkv[])
+{
+	pid_t pid;
+	char **env = child_environ(envkv);
+	size_t alen = strlen(argv[0]);
+
+	if (!env) return -1;
+	memset(&g_port_ru, 0, sizeof g_port_ru);
+	g_port_ms = plat_now_ms();
+	pid = fork();
+	if (pid == 0) {
+		ssize_t w;
+
+		setpgid(0, 0);
+		execve(argv[0], argv, env);
+		w = write(2, "execve ", 7);
+		w = write(2, argv[0], alen);
+		w = write(2, ": failed\n", 9);
+		(void)w;
+		_exit(127);
+	}
+	free(env);
+	if (pid > 0) setpgid(pid, pid);
+	return (int)pid;
+}
+
+bool plat_group_runs(int pid)
+{
+	siginfo_t si;
+
+	/* looked at, not reaped: plat_group_finish wants its exit code */
+	memset(&si, 0, sizeof si);
+	return pid > 0 && waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 && si.si_pid == 0;
+}
+
+int plat_group_finish(int pid, unsigned grace_ms)
+{
+	unsigned t0 = plat_now_ms();
+	int status = 0;
+
+	if (pid <= 0) return -1;
+	while (plat_group_runs(pid) && plat_now_ms() - t0 < grace_ms) usleep(20 * 1000);
+	if (plat_group_runs(pid)) {
+		kill(-pid, SIGTERM);
+		for (t0 = plat_now_ms(); plat_group_runs(pid) && plat_now_ms() - t0 < 3000; ) usleep(50 * 1000);
+	}
+	kill(-pid, SIGKILL);   /* and whatever it left running */
+	if (wait4(pid, &status, 0, &g_port_ru) < 0) return -1;
+	g_port_ms = plat_now_ms() - g_port_ms;
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 void plat_child_input(in_state *st) { device_child_poll(st); }
 void plat_child_grab(bool on) { device_child_grab(on); }
 bool plat_power_event(bool *down) { return device_power_event(down); }
 bool plat_child_held(void) { return device_child_held(); }
-
-/* ChaOS: what the kernel counted for the last port, when it was reaped
- * (Logging > Performance); zeroed when one starts */
-static struct rusage g_port_ru;
-static unsigned      g_port_ms;
 
 bool plat_port_usage(long *maxrss_kb, int *cpu_pct, unsigned *secs)
 {

@@ -16,17 +16,20 @@ int main(void)
 	char dir[] = "/tmp/dccheckXXXXXX", p[300], file[256], title[256];
 	game_list l;
 	int i, n = 0;
+	bool menu = true;
 
 	if (!mkdtemp(dir)) return 1;
 	snprintf(p, sizeof p, "%s/req", dir);
-	ck(!dc_request_take(p, file, sizeof file, title, sizeof title), "no request, no game");
-	ck(dc_request_write(p, "Crazy Taxi (USA)/Crazy Taxi (USA).gdi", "Crazy Taxi"), "a request is left");
-	ck(dc_request_take(p, file, sizeof file, title, sizeof title) &&
-	   !strcmp(file, "Crazy Taxi (USA)/Crazy Taxi (USA).gdi") && !strcmp(title, "Crazy Taxi"), "and read back whole");
-	ck(!dc_request_take(p, file, sizeof file, title, sizeof title), "once: the next launcher starts no game by itself");
-	ck(!dc_request_write(p, "two\nlines.chd", "x"), "a name that would read as two lines is refused");
+	ck(!dc_request_take(p, file, sizeof file, title, sizeof title, &menu), "no request, no game");
+	ck(dc_request_write(p, "Crazy Taxi (USA)/Crazy Taxi (USA).gdi", "Crazy Taxi", false), "a request is left");
+	ck(dc_request_take(p, file, sizeof file, title, sizeof title, &menu) &&
+	   !strcmp(file, "Crazy Taxi (USA)/Crazy Taxi (USA).gdi") && !strcmp(title, "Crazy Taxi") && !menu, "and read back whole");
+	ck(!dc_request_take(p, file, sizeof file, title, sizeof title, &menu), "once: the next launcher starts no game by itself");
+	ck(dc_request_write(p, "Rez.chd", "Rez", true) && dc_request_take(p, file, sizeof file, title, sizeof title, &menu) && menu &&
+	   !strcmp(title, "Rez"), "and one gone back into at start-up, with its menu");
+	ck(!dc_request_write(p, "two\nlines.chd", "x", false), "a name that would read as two lines is refused");
 	{ FILE *f = fopen(p, "w"); fputs("cut short", f); fclose(f); }
-	ck(!dc_request_take(p, file, sizeof file, title, sizeof title), "one cut short is no game");
+	ck(!dc_request_take(p, file, sizeof file, title, sizeof title, &menu), "one cut short is no game");
 
 	ck(!dc_bios_there(dir), "no BIOS");
 	snprintf(p, sizeof p, "%s/Bios", dir); mkdir(p, 0755);

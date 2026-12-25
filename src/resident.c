@@ -107,10 +107,17 @@ static int    d_lowbat, d_lowbat_said = -1;
  * connection was last told, "" being never. */
 static char   d_chan[8] = "stereo", d_chan_said[8];
 
+/* ChaOS: another program in Diatom's place (plat_resident_other) */
+static char     d_other[108];
+static unsigned d_stop_ms = 5000;
+
 const char *plat_resident_socket(void)
 {
+	if (d_other[0]) return d_other;
+	{
 	const char *v = getenv("TORTOS_DIATOM_SOCKET");
 	return v ? v : "/tmp/diatom.sock";
+	}
 }
 
 static void dclose(void)
@@ -346,6 +353,18 @@ static int d_got_running;
 /* ChaOS: why the last game didn't start, from Diatom's ERROR before RUNNING
  * ("" when it did, or said nothing) */
 static char d_error[160];
+
+void plat_resident_other(const char *socket, unsigned stop_ms)
+{
+	dclose();
+	snprintf(d_other, sizeof d_other, "%s", socket);
+	d_stop_ms = stop_ms;
+	d_got_running = 0;
+	d_error[0] = d_preview[0] = d_glass[0] = d_shaded[0] = '\0';
+	d_speed_known = d_rect_known = false;
+	d_pend_vol = d_pend_bri = -1;
+	plat_set_power_pressed(false);
+}
 
 bool plat_resident_send(const char *tag, const char *core, const char *rom,
                         const char *resume, const char *exit_state,
@@ -583,7 +602,7 @@ bool plat_resident_line(const char *fmt, ...)
 			}
 		}
 		for (h = 0; shown[h]; h++) if (shown[h] == '\t') shown[h] = ' ';
-		fprintf(stderr, "to diatom: %s\n", shown);
+		fprintf(stderr, "to %s: %s\n", d_other[0] ? "deadcast" : "diatom", shown);
 	}
 	if (dsend("%s", line)) return true;
 	/* Closed under us - Diatom restarted, or a newer client displaced this
@@ -687,6 +706,53 @@ bool plat_resident_disc(int set, int *count, int *index, int timeout_ms)
 		else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
 	}
 	return false;
+}
+
+/* "\tkey=value" of a line into `out`, whole or cut to it */
+static void d_text(const char *l, const char *key, char *out, size_t n)
+{
+	const char *p = strstr(l, key);
+
+	out[0] = '\0';
+	if (!p) return;
+	p += strlen(key);
+	snprintf(out, n, "%.*s", (int)strcspn(p, "\t\r\n"), p);
+}
+
+int plat_resident_options(plat_option *out, int max, int timeout_ms)
+{
+	unsigned t0 = SDL_GetTicks();
+	int want = -1, n = 0;
+	char *l;
+
+	if (dsock < 0 || !plat_resident_line("OPTIONS")) return 0;
+	while ((want < 0 || n < want) && (int)(SDL_GetTicks() - t0) < timeout_ms) {
+		l = dline(timeout_ms);
+		if (!l) break;
+		if (strncmp(l, "OPTIONS\t", 8) == 0) {
+			const char *c = strstr(l, "count=");
+
+			want = c ? atoi(c + 6) : 0;
+			if (want > max) want = max;
+			n = 0;
+		} else if (strncmp(l, "OPTION\t", 7) == 0 && want > 0 && n < want) {
+			plat_option *o = &out[n++];
+			char v[16];
+
+			d_text(l, "\tkey=", o->key, sizeof o->key);
+			d_text(l, "\tname=", o->name, sizeof o->name);
+			d_text(l, "\tdesc=", o->desc, sizeof o->desc);
+			d_text(l, "\tvalues=", o->values, sizeof o->values);
+			d_text(l, "\tlabels=", o->labels, sizeof o->labels);
+			d_text(l, "\tvalue=", v, sizeof v);
+			o->value = atoi(v);
+			d_text(l, "\tflag=", v, sizeof v);
+			o->flag = v[0] == '1';
+		} else {
+			(void)d_note_state(l);
+		}
+	}
+	return n;
 }
 
 void plat_resident_set_display(const char *mode)
@@ -950,7 +1016,7 @@ static int diatom_wait(void)
 		 * below the mixer: measured 2026-09-16 by muting a tone played from a
 		 * second process while Diatom held the dmix slave. */
 		plat_mute_poll(false);
-		while ((l = dline(100))) {
+		while ((l = dline(d_other[0] ? 50 : 100))) {   /* its keys are the launcher's too */
 			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
 			/* The menu is the launcher's, and so are the levels while it is
 			 * up: taken at PAUSED as at EXIT. Taken only at EXIT, a press in
@@ -990,6 +1056,11 @@ static int diatom_wait(void)
 				fprintf(stderr, "analog: no DualShock to press ANALOG on\n");
 			else if (strcmp(l, "ERROR\tcode=analog_busy") == 0)
 				fprintf(stderr, "analog: ANALOG already being pressed\n");
+			/* ChaOS: Deadcast's: the memory card is newer than the place it
+			 * would have gone back to; its d-pad turned stick, or back */
+			else if (strcmp(l, "NEWERSAVE") == 0 || strncmp(l, "DPADSTICK\t", 10) == 0) {
+				if (d_on_state) d_on_state(l);
+			}
 			else if (strncmp(l, "ERROR", 5) && d_note_state(l)) { }
 			/* Nobody has pressed anything for as long as the player asked.
 			 * Handled exactly as a power press: STOP the game, and the
@@ -1103,7 +1174,7 @@ static int diatom_wait(void)
 		if (sent_stop && stop_at) {
 			unsigned waited = plat_now_ms() - stop_at;
 			pid_t pid = diatom_pid();
-			if (waited > 5000) {
+			if (waited > d_stop_ms) {
 				if (pid > 0) kill(pid, SIGKILL);
 				dclose();
 				return RES_DEAD;

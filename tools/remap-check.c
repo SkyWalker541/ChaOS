@@ -36,6 +36,17 @@ int main(void)
 	ck(!strcmp(lab("GBA", &m, 6), "Turbo L") && !strcmp(lab("GBA", &m, 4), "L"),
 	   "GBA keeps mGBA's own turbo L on L2");
 
+	/* ChaOS: Dreamcast, by place, L1 and L2 both its L (Deadcast) */
+	rm_from_spec("DC", "", &m);
+	ck(!strcmp(lab("DC", &m, 0), "B") && !strcmp(lab("DC", &m, 1), "A") && !strcmp(lab("DC", &m, 2), "Y") && !strcmp(lab("DC", &m, 3), "X"),
+	   "the Dreamcast's buttons by place");
+	ck(!strcmp(lab("DC", &m, 4), "L") && !strcmp(lab("DC", &m, 6), "L") && !strcmp(lab("DC", &m, 5), "R") && !strcmp(lab("DC", &m, 7), "R") &&
+	   !strcmp(lab("DC", &m, 8), "Swap D-Pad"), "its triggers on L1 and L2, R1 and R2; Select swaps the d-pad");
+	ck(rm_to_spec("DC", &m, spec, sizeof spec) &&
+	   !strcmp(spec, "a:a,b:b,x:x,y:y,l1:l2,r1:r2,l2:l2,r2:r2,select:select,start:start"), "and into a line Deadcast reads the same");
+	rm_from_spec("SFC", "", &m);
+	ck(!strcmp(lab("SFC", &m, 6), "None") && !strcmp(lab("SFC", &m, 4), "L"), "no other console's L1 or L2 moved for it");
+
 	printf("into a SETMAP line and back:\n");
 	rm_from_spec("SFC", "a:b,b:a,x:y~3,start:select,select:none", &m);
 	ck(rm_to_spec("SFC", &m, spec, sizeof spec), "it fits");

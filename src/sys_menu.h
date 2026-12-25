@@ -60,9 +60,9 @@ typedef enum {
 	/* ChaOS: ROM Management, a page of its own (rom_page) for the ways games
 	 * and saves come and go: RomM, a self-hosted game library (src/romm.h),
 	 * and Syncthing, folders kept the same across devices (src/sync.h), and
-	 * Sort Game Boy Games (src/gbsort.h), and Get Homebrew, games from
+	 * Sort Game Boy Games (src/gbsort.h), discs made .chd (src/cdconv.h), and Get Homebrew, games from
 	 * itch.io (src/itchdl.h) */
-	PM_ROMMGMT, PM_ROMM, PM_HOMEBREW, PM_SYNC, PM_GBSORT, PM_DISCSETS,
+	PM_ROMMGMT, PM_ROMM, PM_HOMEBREW, PM_SYNC, PM_GBSORT, PM_DISCSETS, PM_CDCONV,
 	PM_UPDATE, PM_CONTROLS, PM_ABOUT, PM_ROWS
 } pm_row;
 
@@ -263,8 +263,9 @@ typedef struct {
 	 * of its rows about the picture (but Overlay), the buttons, rewind or
 	 * box art */
 	bool        native;
-	/* ChaOS: Dreamcast (dreamcast.h): its emulator has a menu of its own,
-	 * where the picture and the buttons are; here only the CPU's speed */
+	/* ChaOS: Dreamcast (dreamcast.h): its emulator is a program of its own
+	 * (Deadcast), which draws the picture its own way: none of the rows
+	 * about it, and no Rewind */
 	bool        own_menu;
 	/* ChaOS: the Ports shelf: a port is its own program too, so none of
 	 * the emulator's rows (picture, Rewind, Box Art); its Controls is the

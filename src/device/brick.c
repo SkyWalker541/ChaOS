@@ -121,11 +121,79 @@ static void signal_splash(int sig)
  * window. The first present tells the splash first, and goes on the kernel's
  * clock beside the splash's own lines, so the boot from power to shelf reads
  * off one log, as on the Pixel 2. */
+/* ChaOS: plat_soft_begin's renderer, a picture in memory, and the panel's
+ * pages while it is shown */
+static SDL_Surface *soft;
+#ifdef __linux__
+static struct { int fd; uint8_t *mem; size_t len; unsigned stride; struct fb_var_screeninfo v; } soft_fb = { .fd = -1 };
+
+static void soft_present(void)
+{
+	unsigned page = soft_fb.v.yoffset / soft_fb.v.yres;
+	uint8_t *to;
+	int x, y;
+
+	SDL_RenderFlush(ren);
+	if (!soft_fb.mem) return;
+	page = page ? 0 : 1;
+	to = soft_fb.mem + (size_t)page * soft_fb.v.yres * soft_fb.stride;
+	for (y = 0; y < soft->h; y++) {
+		uint32_t *d = (uint32_t *)(to + (size_t)y * soft_fb.stride);
+		const uint32_t *p = (const uint32_t *)((const uint8_t *)soft->pixels + (size_t)y * soft->pitch);
+
+		/* opaque: the display engine reads the top byte as alpha */
+		for (x = 0; x < soft->w; x++) d[x] = p[x] | 0xff000000u;
+	}
+	soft_fb.v.yoffset = page * soft_fb.v.yres;
+	ioctl(soft_fb.fd, FBIOPAN_DISPLAY, &soft_fb.v);   /* waits for the panel's refresh */
+}
+#endif
+
+bool plat_soft_begin(void)
+{
+	if (soft) return true;
+	soft = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (soft && !(ren = SDL_CreateSoftwareRenderer(soft))) { SDL_FreeSurface(soft); soft = NULL; }
+	if (!soft) { fprintf(stderr, "screen: no picture to draw in: %s\n", SDL_GetError()); return false; }
+	SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+	return true;
+}
+
+bool plat_soft_show(bool on)
+{
+#ifdef __linux__
+	struct fb_fix_screeninfo f;
+
+	if (soft_fb.mem) { munmap(soft_fb.mem, soft_fb.len); soft_fb.mem = NULL; }
+	if (soft_fb.fd >= 0) { close(soft_fb.fd); soft_fb.fd = -1; }
+	if (!on) return true;
+	if (!soft || (soft_fb.fd = open("/dev/fb0", O_RDWR | O_CLOEXEC)) < 0) return false;
+	if (ioctl(soft_fb.fd, FBIOGET_VSCREENINFO, &soft_fb.v) != 0 || ioctl(soft_fb.fd, FBIOGET_FSCREENINFO, &f) != 0 ||
+	    soft_fb.v.bits_per_pixel != 32 || (int)soft_fb.v.xres != soft->w || (int)soft_fb.v.yres != soft->h ||
+	    (size_t)f.smem_len < (size_t)f.line_length * soft_fb.v.yres * 2 || soft_fb.v.yres_virtual < soft_fb.v.yres * 2) {
+		fprintf(stderr, "screen: the framebuffer isn't the menu's shape (%ux%u)\n", soft_fb.v.xres, soft_fb.v.yres);
+		plat_soft_show(false);
+		return false;
+	}
+	soft_fb.stride = f.line_length;
+	soft_fb.len = f.smem_len;
+	soft_fb.mem = mmap(NULL, soft_fb.len, PROT_READ | PROT_WRITE, MAP_SHARED, soft_fb.fd, 0);
+	if (soft_fb.mem == MAP_FAILED) { soft_fb.mem = NULL; plat_soft_show(false); return false; }
+	return true;
+#else
+	(void)on;
+	return soft != NULL;
+#endif
+}
+
 void plat_present(void)
 {
 	static bool shown;
 
 	if (plat_frozen) return;   /* ChaOS: power off's logo stays */
+#ifdef __linux__
+	if (soft) { plat_shot_frame(ren); soft_present(); return; }
+#endif
 
 	if (!shown) {
 		signal_splash(SIGUSR1);

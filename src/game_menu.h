@@ -120,6 +120,9 @@ typedef enum {
 	 * the PlayStation on a device with sticks, with a Diatom that has it
 	 * (proto=13) */
 	GM_ANALOG,
+	/* ChaOS: Dreamcast's (Deadcast): its d-pad as the analog stick, for a
+	 * Brick with none, and its own settings */
+	GM_DPADSTICK, GM_OPTIONS,
 	GM_CHEATS,
 	GM_CHEEVOS, GM_RESET,
 	GM_QUIT,
@@ -160,6 +163,7 @@ typedef struct {
 	 * caller leaves the row out for the rest */
 	const char *disc;
 	const char *stick;    /* ChaOS: Left Stick as D-Pad, "On" or "Off" */
+	const char *dpadstick;   /* ChaOS: D-Pad as Stick, "On" or "Off" */
 	/* ChaOS: the current state slot, 1..GM_SLOTS, shown on Save and Load
 	 * (the slot MENU+R1 and MENU+L1 use); 0 shows none */
 	int         slot;
