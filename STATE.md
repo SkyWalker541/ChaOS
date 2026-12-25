@@ -31,7 +31,13 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
-**Now (2026-12-25, after 07:00): test image 5 of 2.9.5-test is with him**
+**Now (2026-12-25, 08:03): his word to release both**, Public 2.9.3 (`main`
+03a71a7) and Pre-Release 2.9.5-test (`testing`, with all of test image 5).
+The old drafts of both go first (his to delete), then release.yml makes the
+new ones. He didn't say how image 5 went on his Brick: ask, and look at a log.
+Next after it: what players report on the two.
+
+**Before that (2026-12-25, after 07:00): test image 5 of 2.9.5-test was with him**
 (`wip/pre-2.9.5` e5c2054, all of GitHub's checks passed). On image 4 he found,
 and image 5 changes, none of it seen on a Brick yet:
   1. **After one Dreamcast game no other started until a restart** ("the
