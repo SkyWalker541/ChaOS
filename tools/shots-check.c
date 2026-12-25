@@ -37,7 +37,7 @@ int main(void)
 	/* MENU + X outside a game: five places, each its own folder, and none a
 	 * console's (they are under ChaOS) */
 	{
-		char a[512], b[512];
+		char a[512], b[600];
 		int i, k;
 
 		for (i = 0; i < SHOTS_PLACES; i++) {

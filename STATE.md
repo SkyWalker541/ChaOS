@@ -31,11 +31,11 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
-**Where it stands (2026-12-24, 17:40): test image 4 of 2.9.3-test is sent
-(def9a73; every check passes on GitHub) and he has yet to try it.** Since
+**Where it stands (2026-12-24, 19:00): test image 5 of 2.9.3-test is sent
+(8932243); it takes the place of image 4, which he hadn't tried.** Since
 image 1: old ports, the quick MENU, Notifications, RomM's games in the
-background, PortMaster and 32-bit ports. Next, in order:
-  1. His results with image 4: MENU just after a start with Bluetooth on;
+background, PortMaster and 32-bit ports; new in 5: items 2 to 4. Next:
+  1. His results with image 5, items 2 to 4 below and: MENU just after a start with Bluetooth on;
      Wi-Fi and Bluetooth off and on; AM2R or Need for Speed II SE reinstalled
      in PortMaster; Syncthing's notice and B; a game sent from RomM's page with
      another played meanwhile; Notifications.
@@ -1653,7 +1653,8 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 - **The menus' orange edge, softer** (his idea, 2026-12-24, "just show me"):
   shown as pictures only, nothing changed: a border solid at the box and clear
-  at its outer edge, and a raised 3D one. ui_panel draws every one of them;
+  at its outer edge (20 wide, then thinner, 10 and 6, as he asked), and a
+  raised 3D one. ui_panel draws every one of them;
   Pixel Burst has its own. Waits for his word.
 
 - **Notifications (the maintainer asked, 2026-12-24): built on this branch,
