@@ -51,6 +51,10 @@ background, PortMaster and 32-bit ports. Next, in order:
      Played as they were. His Dreamcast disc is cut too and waits for its
      shelf (Proposed: Dreamcast through Deadcast, which he means to do soon;
      after the bugs). In the next test image, with 2.
+  - To watch: check-armhf failed once on GitHub (2174e4e, notes only): one
+    dropout at 22050 Hz in each of its three goes. The same code passed there
+    before, and six runs out of six here with no second go. Likely a busy
+    machine; if 22050 Hz fails again, look at the sound code, not the check.
   1. **PT shader: fixed, on chaos-diatom `wip/pt-speed-0.9.33`** (Diatom
      0.9.33, 4822130; separately reviewed, no fault in the shader, its check
      mended; in dist/brick here, not on a Brick). His report: PT was
