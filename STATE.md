@@ -45,8 +45,12 @@ background, PortMaster and 32-bit ports. Next, in order:
      Brick", not sun50iw10; the Brick Pro's chip a133plus, as the Brick's (the
      same part; the Pro's device tree stays as it is, since it starts from it);
      fboEnable:false for Minecraft Java (Known bugs).
-  3. **Physical Media's icons updated** (he asked, in a new chat; what about
-     them is still to be asked): res/cards/media.
+  3. **Physical Media's icons: his second set is in** (2026-12-24, this
+     branch; not on a Brick): all 14 shelves, cut by tools/cutmedia.py
+     and framed by tools/genmediacards.py; Muse, Lore, Favorites and Recently
+     Played as they were. His Dreamcast disc is cut too and waits for its
+     shelf (Proposed: Dreamcast through Deadcast, which he means to do soon;
+     after the bugs). In the next test image, with 2.
   1. **PT shader: fixed, on chaos-diatom `wip/pt-speed-0.9.33`** (Diatom
      0.9.33, 4822130; separately reviewed, no fault in the shader, its check
      mended; in dist/brick here, not on a Brick). His report: PT was
