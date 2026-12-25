@@ -55,12 +55,17 @@ printf '#!/bin/sh\nALSA_CONFIG_PATH="%s" exec "%s"\n' "$B/player.conf" "$B/snd32
 chmod +x "$B/player"
 # RATE CHANNELS GAP: played, and checked. In real time, so a machine busy
 # with something else for a moment makes it run dry too (GitHub's did, on a
-# commit that changed only notes): three goes, and one has to be right. One
-# that is wrong is wrong every time.
+# commit that changed only notes): GOES of them, the later ones further apart,
+# and one has to be right. One that is wrong is wrong every time. Three in six
+# seconds all fell in the other checks' busiest minute, three release builds
+# in a row (2026-12-25).
+GOES='1 2 3 4 5 6 7 8 9 10 11 12'
+breather() { [ "$1" -lt 3 ] || sleep 5; }
 tone() {
-	for go in 1 2 3; do
+	for go in $GOES; do
 		why=$(tone_once "$@") && return
 		echo "armhf: go $go: $why" >&2
+		breather "$go"
 	done
 	fail "${why#armhf: }"
 }
@@ -85,11 +90,12 @@ tone 48000 2 1
 # small buffers, written to in pieces that aren't periods: ran dry fifty
 # times in 3 s until the port was told of room as it came (the same review)
 for s in "512 1024 300" "512 1024 100" "1024 2048 700"; do
-	for go in 1 2 3; do      # as above
+	for go in $GOES; do      # as above
 		rm -f "$B/st/"*
 		out=$(ALSA_CONFIG_PATH="$B/port.conf" CHAOS_SND32_PLAYER="$B/player" timeout 30 "$B/tone" 48000 2 2 - $s 2> "$B/tone.err")
 		set -- $out
 		[ $# = 4 ] && [ "$3" = 0 ] && break
+		breather "$go"
 	done
 	[ $# = 4 ] && [ "$3" = 0 ] || fail "a period, buffer and write of $s: ran dry (frames, tenths, times dry, ms: $out)"
 done
