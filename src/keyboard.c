@@ -102,10 +102,20 @@ static const kb_look KB_LIGHT = {
 	{ 0xE2, 0xE2, 0xDE, 255 }, { 0x9C, 0x9E, 0xA4, 255 }, { 0x1C, 0x1C, 0x1E, 255 },
 	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x6A, 0x6A, 0x68, 255 },
 	{ 0xF4, 0xF4, 0xF1, 255 }, { 0xBE, 0xBE, 0xB8, 255 } };
-static bool kb_is_light;
-static const kb_look *look(void) { return kb_is_light ? &KB_LIGHT : &KB_DARK; }
+/* and the same with Muse's and Lore's Dark Mode (main.c's CL_DARK_P) */
+static const kb_look KB_GRAPHITE = {
+	{ 0x3C, 0x3C, 0x43, 255 }, { 0xEC, 0xEC, 0xEE, 255 }, { 0x9A, 0x9A, 0xA2, 255 },
+	{ 0x0E, 0x0E, 0x10, 255 }, { 0xEC, 0xEC, 0xEE, 255 },
+	{ 0x24, 0x24, 0x29, 255 }, { 0x55, 0x5A, 0x66, 255 }, { 0xEC, 0xEC, 0xEE, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x9A, 0x9A, 0xA2, 255 },
+	{ 0x16, 0x16, 0x19, 255 }, { 0x3C, 0x3C, 0x43, 255 } };
+static kb_colors kb_is;
+static const kb_look *look(void)
+{
+	return kb_is == KB_CLASSIC ? &KB_LIGHT : kb_is == KB_CLASSIC_DARK ? &KB_GRAPHITE : &KB_DARK;
+}
 
-void kb_light(bool on) { kb_is_light = on; }
+void kb_light(kb_colors c) { kb_is = c; }
 
 static void draw_hint(SDL_Renderer *r, int x, int y, const char *btn,
                       const char *label)
@@ -150,7 +160,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 
 	const kb_look *L = look();
 
-	if (kb_is_light) {
+	if (kb_is != KB_USUAL) {
 		/* a plain white-grey card with a grey edge, no glow */
 		SDL_Rect edge = { panel.x - 2, panel.y - 2, panel.w + 4, panel.h + 4 };
 
@@ -163,7 +173,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 	}
 
 	ui_text(r, ui_font(UI_F_LABEL), title, panel.x + PANEL_W / 2,
-	        panel.y + 22, 0, kb_is_light ? L->ink : UI_TEXT_SOFT);
+	        panel.y + 22, 0, kb_is != KB_USUAL ? L->ink : UI_TEXT_SOFT);
 
 	/* The field. Always in clear - see the note in keyboard.h.
 	 *

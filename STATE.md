@@ -21,9 +21,11 @@ new features after. Kept short and true: change it as each step is done.
 `wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits). The
 version, 2.9.6-test, is a suggestion: ask. 2.9.5-test "seems OK right now" on
 his Brick Pro, and no player's report on either release yet. In this order:
-  1. **A wired USB-C headset's microphone is heard in it** (Known bugs, first).
-  2. **Whisper Mode** (Night Mode's new name) and **Dark Mode for Muse and
-     Lore** (`wip/dark-mode`, 9e24cb9, the palette only).
+  1. **A wired USB-C headset's microphone is heard in it: fixed here**, not on
+     a Brick (Known bugs, first).
+  2. **Whisper Mode** (Night Mode's new name; its setting still volume.night)
+     and **Dark Mode for Muse and Lore: built here** (one switch in both's
+     Settings and MENU, "muse.dark", off to begin with), not on a Brick.
   3. **Square Pixels for NES and SNES**, a player's request: approved
      (2026-12-25, 14:55; "Aspect's shape" in Proposed has it all).
   4. **Control Center on the slider** (Proposed, first, with all he decided):
@@ -394,8 +396,7 @@ firmware stay in ChaOS and are credited (CREDITS.md, THIRD-PARTY-LICENSES.md).
 **Version numbers, to settle with him before a release:** a test build
 counts as its X.Y.Z less one, so Public 2.9.1 would tie 2.9.2-test, and
 Public 2.9.2 would tie a 2.9.3-test (Names and branches, CLAUDE.md).
-**Paused:** Dark Mode for Muse and Lore, `wip/dark-mode` (the palette only,
-no row, no setting); screenshots of Classic he asked for (2026-12-19), not
+**Paused:** screenshots of Classic he asked for (2026-12-19), not
 made; Cover Flow with Classic's top bar and the old looks' dead code.
 
 **Was (2026-12-19): 2.9.2-test pushed to `testing` for its draft** (his

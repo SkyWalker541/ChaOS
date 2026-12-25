@@ -51,9 +51,10 @@ kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
                     char *buf, int cap, unsigned accent,
                     kb_backdrop backdrop, kb_idle idle, void *ctx);
 
-/* ChaOS: draw the next prompts light (Muse Classic's look) or as always
- * (false). The caller sets it back when done. */
-void kb_light(bool on);
+/* ChaOS: draw the next prompts in Muse Classic's look, light or with its Dark
+ * Mode, or as always. The caller sets it back when done. */
+typedef enum { KB_USUAL, KB_CLASSIC, KB_CLASSIC_DARK } kb_colors;
+void kb_light(kb_colors c);
 
 /* One frame, no loop, for the --keyboard shot harness. The panel is dense
  * enough that laying it out against a screenshot beats laying it out against

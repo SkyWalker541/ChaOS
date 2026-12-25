@@ -134,8 +134,9 @@ typedef enum {
 /* ChaOS: Style (Classic or Shelf) went 2026-12-19: Classic is Muse's and
  * Lore's one look. Reading Size is Lore's alone. */
 typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_SLIDER, SMM_ART, SMM_RESCAN,
-               SMM_TEXT /* ChaOS: Lore's Reading Size, books only */ } sm_muse_row;
-#define SM_MUSE_ROWS 6
+               SMM_TEXT /* ChaOS: Lore's Reading Size, books only */,
+               SMM_DARK /* ChaOS: Dark Mode, Muse's and Lore's together */ } sm_muse_row;
+#define SM_MUSE_ROWS 7
 
 /* Muse's rows in order, for Lore's books or Muse's music. Returns how many.
  * The build and the key handler both ask this, so the two cannot disagree
@@ -187,6 +188,7 @@ typedef struct {
 	bool muse_playing;       /* and music is playing, so it can lock */
 	bool slider;             /* ChaOS: and the device has the mute switch */
 	const char *slider_mode; /* ChaOS: "Mute" or "Lock L1/R1" */
+	const char *dark;        /* ChaOS: Muse's and Lore's Dark Mode, "On" or "Off" */
 	const char *text_size;   /* ChaOS: Lore's read-along words, "Small", "Medium", "Large" */
 
 	/* What the device HAS, rather than what state it is in. A radio that is
@@ -236,7 +238,7 @@ typedef struct {
 	const char *lore_shelf;
 	const char *shelf_order;   /* ChaOS: Shelf Order's value */
 	const char *shelf_name;    /* ChaOS: Show Shelf Name, "On" or "Off" */
-	const char *night;       /* ChaOS: night volume, "On" or "Off" */
+	const char *night;       /* ChaOS: Whisper Mode (volume.night), "On" or "Off" */
 	bool        night_ok;    /* the device has a night ladder to offer */
 	/* ChaOS: the Appearance page, not the menu. It holds the look rows and
 	 * the menu holds Appearance in their place; the row list and the key

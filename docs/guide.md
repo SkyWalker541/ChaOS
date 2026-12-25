@@ -175,7 +175,7 @@ than any one console:
 | **System Settings** | a page of the device's own settings: the sound, the clock, the status line and Auto Off |
 | **Audio Output** (System Settings) | `Auto` or `Speaker`, and where Auto landed - see **Audio** below |
 | **Audio Channels** (System Settings) | `stereo`, `mono`, `mono left` or `mono right` - see **Audio** below |
-| **Night Mode** (System Settings) | `On` or `Off`, on the Brick only - eight quieter volume steps under the floor (its hint reads "quieter volume"), see **Night Mode** below |
+| **Whisper Mode** (System Settings) | `On` or `Off`, on the Brick only - eight quieter volume steps under the floor (its hint reads "quieter volume"), see **Whisper Mode** below |
 | **Date & Time** (System Settings) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
 | **Show Clock** (System Settings) | `On` or `Off` - the time at the top of every menu |
 | **Show Battery** (System Settings) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
@@ -431,7 +431,7 @@ only, with the other silent, on headphones, a Bluetooth headset or a USB-C
 adapter. On the speaker they play as `mono`, since a speaker is not on one
 ear. It covers games and Muse alike, and takes effect as you change it.
 
-**Night Mode** adds eight steps under the quietest level of the volume scale,
+**Whisper Mode** adds eight steps under the quietest level of the volume scale,
 for listening late without the speaker's floor being too loud. The steps are
 the same size as the normal ones, so the scale grows downward. Switching it on
 or off keeps the loudness you have, so nothing jumps. On headphones the floor
@@ -539,9 +539,9 @@ adds the song to a playlist or changes its artwork (in a book with its text, X s
 
 **Settings** (MENU opens it too, anywhere in Muse or Lore): **Play Order** (In
 Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
-Screen**, **Slider** where the switch is, **Album Art** and **Rescan Folder**;
-Lore's has **Reading Size** in place of Album Art. A, Left and Right change a
-row. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
+Screen**, **Slider** where the switch is, **Dark Mode**, **Album Art** and
+**Rescan Folder**; Lore's has **Reading Size** in place of Album Art. A, Left
+and Right change a row. **Dark Mode** draws Muse and Lore, both, in dark colors. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
 for the albums with none (or a small one), and for Singles by each song's
 artist and album tags, showing what it is looking up, how far it has got and
 what it found; it needs Wi-Fi, and B stops it.
@@ -574,7 +574,7 @@ stays on.
 when there is more than one), **Cover Flow**, **Books**, **Authors** and their
 books, the Sleep Timer and Settings. A on a book plays it from where it was
 left; A on a chapter goes to its start. A read-along book's page is drawn in
-the same light style, and **Reading Size** makes its words Small, Medium or
+the same style, light or dark, and **Reading Size** makes its words Small, Medium or
 Large.
 
 **Sort By** puts Albums and Cover Flow in order by artist, the way the folders are, or by

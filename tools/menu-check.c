@@ -226,7 +226,7 @@ static bool has_label(const menu_row *rows, int n, const char *label);
 /* ChaOS: and the ROM Management page's two, RomM and Syncthing */
 #define ROM_ROWS 6
 /* ChaOS: and the Wi-Fi & Bluetooth page's two, and System Settings' eight
- * (Audio Output, Audio Channels, Night Mode, Date & Time, Show Clock, Show
+ * (Audio Output, Audio Channels, Whisper Mode, Date & Time, Show Clock, Show
  * Battery, Update Available Dot, Auto Off) */
 #define NET_ROWS 2
 #define SYS_ROWS 10   /* ChaOS: with Button Test, Screen Test and Notifications (Update Available Dot and Battery Warnings are on its page), on every device */
@@ -490,20 +490,20 @@ static void tortos_menu_online(void)
 	ck(!strcmp(heading, "Shelves") && n == SHELF_ROWS, "and opened from there, it is Shelves");
 	u.shelf_page = u.appearance = false;
 	u.recent = u.fav_shelf = u.muse_shelf = NULL;
-	/* Night Mode: a switch on a device with a night ladder, gone without one */
+	/* Whisper Mode: a switch on a device with a night ladder, gone without one */
 	u.night = "On";
 	u.sys_page = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
 	u.sys_page = false;
 	{
 		int k, at = -1;
-		for (k = 0; k < n; k++) if (!strcmp(rows[k].label, "Night Mode")) at = k;
-		ck(at >= 0 && rows[at].toggle && !strcmp(val(&rows[at]), "On"), "Night Mode is a switch that says On");
+		for (k = 0; k < n; k++) if (!strcmp(rows[k].label, "Whisper Mode")) at = k;
+		ck(at >= 0 && rows[at].toggle && !strcmp(val(&rows[at]), "On"), "Whisper Mode is a switch that says On");
 	}
 	u.night_ok = false;
 	u.sys_page = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
-	ck(!has_label(rows, n, "Night Mode") && n == SYS_ROWS - 1, "no Night Mode row where there is no night ladder");
+	ck(!has_label(rows, n, "Whisper Mode") && n == SYS_ROWS - 1, "no Whisper Mode row where there is no night ladder");
 	u.sys_page = false;
 	u.night_ok = true;
 	u.night = NULL;
@@ -710,7 +710,7 @@ static void system_menu(void)
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
 		/* ChaOS: no Style row (2026-12-19): Classic is the one look */
-		ck(mn == 5, "five rows with only music");
+		ck(mn == 6, "six rows with only music");
 		ck(!strcmp(mrows[0].label, "Albums") && !strcmp(val(&mrows[0]), "7"),
 		   "how many albums");
 		ck(!strcmp(mrows[1].label, "Sort By") && mrows[1].live &&
@@ -719,9 +719,11 @@ static void system_menu(void)
 		ck(!strcmp(mrows[2].label, "Lock Screen") && !mrows[2].live &&
 		   !strcmp(val(&mrows[2]), "while playing"),
 		   "Lock Screen, dead and saying why with nothing playing");
-		ck(!strcmp(mrows[3].label, "Album Art") && mrows[3].live,
+		ck(!strcmp(mrows[3].label, "Dark Mode") && mrows[3].live && mrows[3].toggle &&
+		   !strcmp(val(&mrows[3]), "Off"), "Dark Mode, off to begin with");
+		ck(!strcmp(mrows[4].label, "Album Art") && mrows[4].live,
 		   "covers to fetch, on a network");
-		ck(!strcmp(mrows[4].label, "Rescan Folder") && mrows[4].live,
+		ck(!strcmp(mrows[5].label, "Rescan Folder") && mrows[5].live,
 		   "and a rescan that works");
 		m.muse_playing = true;
 		sys_menu_build(&m, mrows, &mb, &mhead);
@@ -731,9 +733,9 @@ static void system_menu(void)
 		m.wifi = WIFI_OFF;
 		sys_menu_build(&m, mrows, &mb, &mhead);
 		ck(!strcmp(val(&mrows[1]), "Album"), "the order it is in");
-		ck(!mrows[3].live && !strcmp(val(&mrows[3]), "needs Wi-Fi"),
+		ck(!mrows[4].live && !strcmp(val(&mrows[4]), "needs Wi-Fi"),
 		   "Album Art says why it cannot, off the network");
-		ck(mrows[1].live && mrows[4].live,
+		ck(mrows[1].live && mrows[5].live,
 		   "and neither Sort By nor Rescan Folder needs one");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Core") != 0, "no Core: it has none");
@@ -751,15 +753,16 @@ static void system_menu(void)
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		/* and Reading Size, the read-along page's words, Lore's alone; no
 		 * Style (2026-12-19) */
-		ck(mn == 5, "five rows on Lore's card");
+		ck(mn == 6, "six rows on Lore's card");
 		ck(!strcmp(mrows[0].label, "Books") && !strcmp(val(&mrows[0]), "2"),
 		   "how many books");
 		ck(!strcmp(mrows[1].label, "Sort By") && !strcmp(val(&mrows[1]), "Author"),
 		   "by author when nothing says otherwise");
 		ck(!strcmp(mrows[2].label, "Lock Screen") &&
 		   !strcmp(mrows[3].label, "Reading Size") && !strcmp(val(&mrows[3]), "Medium") &&
-		   !strcmp(mrows[4].label, "Rescan Folder"),
-		   "then Lock Screen, Reading Size (Medium) and Rescan Folder");
+		   !strcmp(mrows[4].label, "Dark Mode") && !strcmp(val(&mrows[4]), "Off") && mrows[4].toggle &&
+		   !strcmp(mrows[5].label, "Rescan Folder"),
+		   "then Lock Screen, Reading Size (Medium), Dark Mode (Off) and Rescan Folder");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Album Art") != 0,
 			   "no Album Art on books: MusicBrainz knows records");
@@ -768,9 +771,9 @@ static void system_menu(void)
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, false, false, ids) == 5 && ids[1] == SMM_SORT &&
-			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_RESCAN,
-			   "books: the count, Sort By, Lock Screen, Reading Size and Rescan Folder");
+			ck(sys_menu_muse_rows(true, false, false, ids) == 6 && ids[1] == SMM_SORT &&
+			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_DARK && ids[5] == SMM_RESCAN,
+			   "books: the count, Sort By, Lock Screen, Reading Size, Dark Mode and Rescan Folder");
 			ck(sys_menu_muse_rows(true, false, true, ids) <= SM_MUSE_ROWS,
 			   "books with the slider: no more rows than SM_MUSE_ROWS");
 			ck(sys_menu_muse_rows(false, false, true, ids) == SM_MUSE_ROWS,

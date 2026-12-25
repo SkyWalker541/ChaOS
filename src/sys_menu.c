@@ -113,6 +113,7 @@ int sys_menu_muse_rows(bool books, bool no_wifi, bool slider, sm_muse_row *out)
 	out[n++] = SMM_LOCK;
 	if (slider) out[n++] = SMM_SLIDER;
 	if (books) out[n++] = SMM_TEXT;      /* the read-along page's words */
+	out[n++] = SMM_DARK;
 	if (!books && !no_wifi) out[n++] = SMM_ART;
 	out[n++] = SMM_RESCAN;
 	return n;
@@ -166,6 +167,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					out[k] = (menu_row){ "Reading Size", u->text_size ? u->text_size : "Medium",
 					                     true, .cycles = true,
 					                     .hint = "The read-along page's words" };
+					break;
+				case SMM_DARK:
+					out[k] = (menu_row){ "Dark Mode", u->dark ? u->dark : "Off",
+					                     true, .toggle = true,
+					                     .hint = "Muse and Lore in dark colors" };
 					break;
 				case SMM_ART:
 					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(u, net), net,
@@ -313,9 +319,10 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * a side (src/audioout.h), and the row still says what was chosen. */
 	full[PM_CHANNELS]     = (menu_row){ "Audio Channels",
 	                                   aout_channels_name(u->audio_channels), true };
-	/* Night Mode: eight rungs quieter at the bottom of the volume ladder, for
-	 * quiet listening at night. Only where the device has the ladder to give. */
-	full[PM_NIGHT]        = (menu_row){ "Night Mode", u->night, true };
+	/* Whisper Mode (Night Mode until 2.9.6-test; its setting is still
+	 * volume.night): eight rungs quieter at the bottom of the volume ladder,
+	 * for playing at night. Only where the device has the ladder to give. */
+	full[PM_NIGHT]        = (menu_row){ "Whisper Mode", u->night, true };
 	full[PM_NIGHT].toggle = true;
 	/* Files onto and off the device over Wi-Fi: a small web server on the LAN
 	 * that a phone or a laptop opens. Named for OTA, which is what everyone
@@ -409,7 +416,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_BT].hint           = "Pair headphones or a speaker";
 	full[PM_AUDIO].hint        = "Speaker, headphones or Bluetooth";
 	full[PM_CHANNELS].hint     = "Stereo, or mono for one ear";
-	full[PM_NIGHT].hint        = "Extra-quiet volume steps for playing at night";
+	full[PM_NIGHT].hint        = "Extra-quiet volume steps, for playing at night";
 	full[PM_XFER].hint         = u->cable_xfer ? "Copy games and music over the USB cable"
 	                                           : "Copy games and music from a phone or computer";
 	full[PM_CLOCK].hint        = "The date, time, time zone and 12 or 24 hours";

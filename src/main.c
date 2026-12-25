@@ -320,6 +320,8 @@ static void muse_replaylist(sysview *v);
 static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are from */
 /* The pocket lock's gate and MENU's way in, defined with the lock itself. */
 static bool lock_allowed(void);
+static bool g_cl_dark;                /* ChaOS: Muse's and Lore's Dark Mode (cl_dark_load) */
+static void cl_dark_toggle(void);
 static bool g_slider_lock;            /* ChaOS: the slider locks L1/R1 (slider_load) */
 static void slider_toggle(void);
 static void muse_ask_lock(void);
@@ -7528,6 +7530,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.slider = u.muse && plat_has_slider();
 		u.slider_mode = g_slider_lock ? "Lock L1/R1" : "Mute";
 		u.text_size  = TEXT_SIZES[g_text_size].name;
+		u.dark       = g_cl_dark ? "On" : "Off";
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -13789,6 +13792,9 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (key == IN_ACCEPT || key == IN_RIGHT) text_size_step(+1);
 				else if (key == IN_LEFT) text_size_step(-1);
 				return MENU_STAY;
+			} else if (id == SMM_DARK) {
+				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) cl_dark_toggle();
+				return MENU_STAY;
 			} else if (id == SMM_LOCK) {
 				/* Closes the menu; the screen underneath locks. */
 				if (key != IN_ACCEPT) return MENU_STAY;
@@ -14054,7 +14060,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 
-	/* ChaOS: night volume, on or off. The ladder is remapped at once, so the
+	/* ChaOS: Whisper Mode (night volume), on or off. The ladder is remapped at once, so the
 	 * loudness holds and the level shown is the new one. */
 	if (sel == PM_NIGHT && (d || key == IN_ACCEPT)) {
 		plat_volume_night(!plat_volume_night_get());
@@ -15991,15 +15997,45 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 
 /* ChaOS: Muse and Lore Classic's colours: white and greys, a dark line for
  * the words. Here, ahead of Classic, for the read screen's Classic look. */
-/* The colours: white and greys, a dark line for the words */
-#define CL_BG      (SDL_Color){ 0xF4, 0xF4, 0xF1, 255 }
-#define CL_BAR     (SDL_Color){ 0xE2, 0xE2, 0xDE, 255 }
-#define CL_RULE    (SDL_Color){ 0xBE, 0xBE, 0xB8, 255 }
-#define CL_INK     (SDL_Color){ 0x1C, 0x1C, 0x1E, 255 }
-#define CL_SOFT    (SDL_Color){ 0x6A, 0x6A, 0x68, 255 }
-#define CL_HI      (SDL_Color){ 0x9C, 0x9E, 0xA4, 255 }
-#define CL_HI_INK  (SDL_Color){ 0xFF, 0xFF, 0xFF, 255 }
+/* The colours: white and greys, a dark line for the words; or, with Dark
+ * Mode on in Muse's and Lore's Settings (the maintainer, 2026-12-19), the
+ * same the other way round, graphite and light grey. Every Classic screen,
+ * its keyboard and the read page draw from these. */
+typedef struct { SDL_Color bg, bar, rule, ink, soft, hi, hi_ink, dim; } cl_palette;
+static const cl_palette CL_LIGHT_P = {
+	{ 0xF4, 0xF4, 0xF1, 255 }, { 0xE2, 0xE2, 0xDE, 255 }, { 0xBE, 0xBE, 0xB8, 255 },
+	{ 0x1C, 0x1C, 0x1E, 255 }, { 0x6A, 0x6A, 0x68, 255 }, { 0x9C, 0x9E, 0xA4, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x7C, 0x7C, 0x78, 255 },
+};
+static const cl_palette CL_DARK_P = {
+	{ 0x16, 0x16, 0x19, 255 }, { 0x24, 0x24, 0x29, 255 }, { 0x3C, 0x3C, 0x43, 255 },
+	{ 0xEC, 0xEC, 0xEE, 255 }, { 0x9A, 0x9A, 0xA2, 255 }, { 0x55, 0x5A, 0x66, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x82, 0x82, 0x8A, 255 },
+};
+#define CL_P       (g_cl_dark ? &CL_DARK_P : &CL_LIGHT_P)
+#define CL_BG      (CL_P->bg)
+#define CL_BAR     (CL_P->bar)
+#define CL_RULE    (CL_P->rule)
+#define CL_INK     (CL_P->ink)
+#define CL_SOFT    (CL_P->soft)
+#define CL_HI      (CL_P->hi)
+#define CL_HI_INK  (CL_P->hi_ink)
+#define CL_DIM     (CL_P->dim)         /* the read page's words not being read */
 static int cl_top(SDL_Renderer *r, const char *heading);
+
+#define CL_DARK_KEY "muse.dark"
+
+static void cl_dark_load(void)
+{
+	g_cl_dark = db_get_int(db_dev(), CL_DARK_KEY, 0) != 0;
+}
+
+static void cl_dark_toggle(void)
+{
+	g_cl_dark = !g_cl_dark;
+	db_set_int(db_dev(), CL_DARK_KEY, g_cl_dark ? 1 : 0);
+	fprintf(stderr, "muse: dark mode %s\n", g_cl_dark ? "on" : "off");
+}
 
 /* `cur` is the piece being read, -1 for none; `page` -1 when this part of the
  * book has no text. */
@@ -16015,7 +16051,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	 * page and the line along the top with the chapter in it; the same
 	 * words, pages and timing */
 	bool cl = true;   /* ChaOS: Classic is Muse's and Lore's one look (2026-12-19) */
-	SDL_Color c_text = cl ? CL_INK : UI_TEXT, c_dim = cl ? (SDL_Color){ 0x7C, 0x7C, 0x78, 255 } : UI_TEXT_DIM;
+	SDL_Color c_text = cl ? CL_INK : UI_TEXT, c_dim = cl ? CL_DIM : UI_TEXT_DIM;
 	SDL_Color c_soft = cl ? CL_SOFT : UI_TEXT_SOFT, c_head = cl ? CL_SOFT : acc;
 	SDL_Color c_head_lit = cl ? CL_INK : (SDL_Color){ 0xF0, 0xDC, 0xB8, 255 };
 
@@ -18233,10 +18269,10 @@ static bool pl_name_entry(app *a, const char *title, char *name, int cap)
 	kb_result kr;
 
 	snprintf(typed, sizeof typed, "%s", name);
-	kb_light(true);   /* Classic's, Muse's one look */
+	kb_light(g_cl_dark ? KB_CLASSIC_DARK : KB_CLASSIC);   /* Classic's, Muse's one look */
 	kr = kb_prompt(a->r, &a->in, title, typed, (int)sizeof typed, MUSE_ACCENT,
 	               pl_kb_backdrop, idle_due_ctx, a);
-	kb_light(false);
+	kb_light(KB_USUAL);
 	if (kr == KB_POWER) { power_off(a); return false; }
 	if (kr != KB_ACCEPT) return false;
 	if (!pl_clean_name(typed, name, cap)) {
@@ -18524,9 +18560,13 @@ typedef struct {
 static SDL_Texture *cl_blank_tile(SDL_Renderer *r)
 {
 	static SDL_Texture *t;
+	static bool dark;              /* the colours it was made in */
 	SDL_Surface *s;
 
-	if (t) return t;
+	if (t && dark == g_cl_dark) return t;
+	if (t) SDL_DestroyTexture(t);
+	t = NULL;
+	dark = g_cl_dark;
 	if (!(s = SDL_CreateRGBSurfaceWithFormat(0, 64, 64, 32, SDL_PIXELFORMAT_ARGB8888))) return NULL;
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255));
 	SDL_FillRect(s, &(SDL_Rect){ 1, 1, 62, 62 }, SDL_MapRGBA(s->format, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255));
@@ -19375,10 +19415,10 @@ static bool art_from(app *a, int al, int track, int from, const char *heading)
 			/* a name longer than the box begins with what it is called */
 			snprintf(typed, sizeof typed, "%.90s", words[0]);
 			artfind_whole(typed);
-			kb_light(true);
+			kb_light(g_cl_dark ? KB_CLASSIC_DARK : KB_CLASSIC);
 			kr = kb_prompt(a->r, &a->in, book ? "Search for a Book" : "Search for an Album", typed,
 			               (int)sizeof typed, book ? LORE_ACCENT : MUSE_ACCENT, pl_kb_backdrop, idle_due_ctx, a);
-			kb_light(false);
+			kb_light(KB_USUAL);
 			if (kr == KB_POWER) muse_power(a);
 			if (kr != KB_ACCEPT || !typed[0]) { free(it); free(c); return false; }
 			snprintf(words[0], sizeof words[0], "%s", typed);
@@ -34896,6 +34936,7 @@ static int muse_menu_check(app *a)
 		}
 		for (i = 0; i < n; i++) {
 			bool sl0 = g_slider_lock;
+			bool dk0 = g_cl_dark;
 			int so0 = a->view[card].sort, j, n2, rs0 = g_text_size;
 			const char *lab = rows[i].label;
 			menu_row after[MENU_MAX_ROWS];
@@ -34911,6 +34952,9 @@ static int muse_menu_check(app *a)
 			g_menu_id = rows[i].id - 1;
 			sysmenu_key(a, NULL, key, i);
 			g_menu_id = -1;
+			MMC((g_cl_dark != dk0) == !strcmp(lab, "Dark Mode"),
+			    "%s: %s %s Dark Mode", books ? "Lore" : "Muse", lab,
+			    !strcmp(lab, "Dark Mode") ? "moved" : "left");
 			if (!strcmp(lab, "Slider"))
 				MMC(g_slider_lock != sl0 && a->view[card].sort == so0,
 				    "%s: Slider moved the slider, and only it", books ? "Lore" : "Muse");
@@ -34934,6 +34978,10 @@ static int muse_menu_check(app *a)
 				if (!strcmp(lab, "Slider"))
 					MMC(!strcmp(after[j].value, g_slider_lock ? "Lock L1/R1" : "Mute"),
 					    "Slider says %s", after[j].value);
+				if (!strcmp(lab, "Dark Mode"))
+					MMC(!strcmp(after[j].value, g_cl_dark ? "On" : "Off") &&
+					    db_get_int(db_dev(), CL_DARK_KEY, 0) == g_cl_dark,
+					    "Dark Mode says %s, and is kept", after[j].value);
 				if (!strcmp(lab, "Reading Size"))
 					MMC(!strcmp(after[j].value, TEXT_SIZES[g_text_size].name),
 					    "Reading Size says %s", after[j].value);
@@ -36580,6 +36628,7 @@ int main(int argc, char *argv[])
 	 * not, since a slider set to lock mutes nothing */
 	slider_load();
 	text_size_load();    /* ChaOS: Lore's Reading Size */
+	cl_dark_load();      /* ChaOS: Muse's and Lore's Dark Mode */
 	t_mark("muse+accounts");
 
 	/* Scan every system now, not when one is opened: it is three directory
