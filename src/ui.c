@@ -130,6 +130,8 @@ static SDL_Texture *make_glow(SDL_Renderer *r)
 }
 
 
+static void panel_corners_free(void);
+
 bool ui_init(SDL_Renderer *r, const char *font_path)
 {
 	int i;
@@ -177,6 +179,7 @@ static void digits_free(void);
 
 void ui_quit(void)
 {
+	panel_corners_free();
 	names_quit();
 	glyphs_free();
 	digits_free();
@@ -1183,40 +1186,179 @@ void ui_round_rect(SDL_Renderer *r, const SDL_Rect *q, int radius, SDL_Color col
 	}
 }
 
-/* The border is the system's color at full strength, not a wash of it. At
- * alpha 110 over a near-black background it read as a darker version of the
- * accent rather than the accent, so a system's identity barely reached the one
- * piece of chrome that frames everything it does. Twelve pixels rather than two
- * for the same reason: at two it was a hairline that the eye resolved as gray.
+/* ChaOS: the panel's border, a gradient (the maintainer, 2026-12-24, from
+ * pictures: "half the last one"): UI_PANEL_BORDER pixels inside the panel's
+ * outline, the accent solid where it meets the box and clear at the outline,
+ * in even steps, round the corners too. It was solid, twelve pixels, and
+ * read heavy.
  *
- * Twelve specifically, matching the save/load frame's `bw`, so the two pieces
- * of accent chrome a player sees are the same weight rather than nearly so. */
+ * The straight sides are a fill a step. A corner is worked out pixel by pixel,
+ * so it is made once for a radius and a color and kept: a menu redraws every
+ * frame. Its picture holds the border and the box both, so that no edge is
+ * blended twice. */
+#define PANEL_BOX_R 22
+#define PANEL_BOX_G 24
+#define PANEL_BOX_B 32
+/* Opaque enough that a card title behind it does not ghost through the
+ * list, which at 95% it did. Lifted off the background's own near-black:
+ * at 10,11,16 the panel was a hole in the screen rather than a surface on
+ * it, and every row drawn on it inherited that as looking unlit. */
+#define PANEL_BOX_A 252
+#define PANEL_CORNERS 6
 
-void ui_panel(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border)
+static struct panel_corner {
+	SDL_Texture *tex;
+	SDL_Renderer *r;
+	int inner;          /* the box's own radius; the picture is this and the border */
+	unsigned border;
+	bool box;
+	unsigned used;
+} g_corner[PANEL_CORNERS];
+static unsigned g_corner_clock;
+
+static void panel_corners_free(void)
+{
+	int i;
+
+	for (i = 0; i < PANEL_CORNERS; i++)
+		if (g_corner[i].tex) SDL_DestroyTexture(g_corner[i].tex);
+	memset(g_corner, 0, sizeof g_corner);
+}
+
+/* The top left corner, `inner` + the border on a side */
+static SDL_Texture *panel_corner_tex(SDL_Renderer *r, int inner, unsigned border, bool box)
+{
+	const int bw = UI_PANEL_BORDER, n = inner + bw;
+	SDL_Surface *s;
+	SDL_Texture *t;
+	int i, x, y, at = 0;
+
+	for (i = 0; i < PANEL_CORNERS; i++) {
+		struct panel_corner *c = &g_corner[i];
+
+		if (c->tex && c->r == r && c->inner == inner && c->border == border && c->box == box) {
+			c->used = ++g_corner_clock;
+			return c->tex;
+		}
+		if (!c->tex || (g_corner[at].tex && c->used < g_corner[at].used)) at = i;
+	}
+	s = SDL_CreateRGBSurfaceWithFormat(0, n, n, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!s) return NULL;
+	for (y = 0; y < n; y++) {
+		Uint32 *row = (Uint32 *)((Uint8 *)s->pixels + (size_t)y * s->pitch);
+
+		for (x = 0; x < n; x++) {
+			/* from the box's edge: past it is the border */
+			double dx = n - (x + 0.5), dy = n - (y + 0.5);
+			double out = sqrt(dx * dx + dy * dy) - inner;
+			double in = 0.5 - out;                      /* the box's share of this pixel */
+			double ba = out > bw ? 0.0 : ui_border_at(out, bw), a, k;
+			int cr = (int)(border >> 16) & 255, cg = (int)(border >> 8) & 255, cb = (int)border & 255;
+
+			in = in < 0.0 ? 0.0 : in > 1.0 ? 1.0 : in;
+			if (box) {
+				a = in * PANEL_BOX_A / 255.0 + (1.0 - in) * ba;
+				k = a > 0.0 ? in * PANEL_BOX_A / 255.0 / a : 0.0;
+				cr = (int)(cr + (PANEL_BOX_R - cr) * k + 0.5);
+				cg = (int)(cg + (PANEL_BOX_G - cg) * k + 0.5);
+				cb = (int)(cb + (PANEL_BOX_B - cb) * k + 0.5);
+			} else {
+				a = (1.0 - in) * ba;
+			}
+			row[x] = (Uint32)(a * 255.0 + 0.5) << 24 | (Uint32)cr << 16 | (Uint32)cg << 8 | (Uint32)cb;
+		}
+	}
+	t = SDL_CreateTextureFromSurface(r, s);
+	SDL_FreeSurface(s);
+	if (!t) return NULL;
+	if (g_corner[at].tex) SDL_DestroyTexture(g_corner[at].tex);
+	g_corner[at] = (struct panel_corner){ t, r, inner, border, box, ++g_corner_clock };
+	return t;
+}
+
+/* `q` the outline, `inner` the box's radius, `box` whether it is filled */
+static void panel_draw(SDL_Renderer *r, const SDL_Rect *q, int inner, unsigned border,
+                       bool box, SDL_BlendMode mode)
 {
 	const int bw = UI_PANEL_BORDER;
-	SDL_Rect in = { q->x + bw, q->y + bw, q->w - bw * 2, q->h - bw * 2 };
+	const Uint8 cr = (Uint8)(border >> 16), cg = (Uint8)(border >> 8), cb = (Uint8)border;
+	SDL_Texture *t;
+	int n, i;
 
+	if (q->w < bw * 2 + 2 || q->h < bw * 2 + 2) return;
+	if (inner > q->w / 2 - bw) inner = q->w / 2 - bw;
+	if (inner > q->h / 2 - bw) inner = q->h / 2 - bw;
+	if (inner < 0) inner = 0;
+	n = inner + bw;
+
+	SDL_SetRenderDrawBlendMode(r, mode);
+	for (i = 0; i < bw; i++) {
+		Uint8 a = (Uint8)(ui_border_at(bw - i - 0.5, bw) * 255.0 + 0.5);
+
+		SDL_SetRenderDrawColor(r, cr, cg, cb, a);
+		SDL_RenderFillRect(r, &(SDL_Rect){ q->x + n, q->y + i, q->w - n * 2, 1 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ q->x + n, q->y + q->h - 1 - i, q->w - n * 2, 1 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ q->x + i, q->y + n, 1, q->h - n * 2 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ q->x + q->w - 1 - i, q->y + n, 1, q->h - n * 2 });
+	}
+	if (box) {
+		SDL_SetRenderDrawColor(r, PANEL_BOX_R, PANEL_BOX_G, PANEL_BOX_B, PANEL_BOX_A);
+		/* three pieces, none over another: it is not quite opaque */
+		SDL_RenderFillRect(r, &(SDL_Rect){ q->x + bw, q->y + n, q->w - bw * 2, q->h - n * 2 });
+		if (inner > 0) {
+			SDL_RenderFillRect(r, &(SDL_Rect){ q->x + n, q->y + bw, q->w - n * 2, inner });
+			SDL_RenderFillRect(r, &(SDL_Rect){ q->x + n, q->y + q->h - n, q->w - n * 2, inner });
+		}
+	}
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	if (!(t = panel_corner_tex(r, inner, border, box))) return;
+	SDL_SetTextureBlendMode(t, mode);
+	for (i = 0; i < 4; i++) {
+		SDL_Rect d = { i & 1 ? q->x + q->w - n : q->x, i & 2 ? q->y + q->h - n : q->y, n, n };
+
+		SDL_RenderCopyEx(r, t, NULL, &d, 0.0, NULL,
+		                 (SDL_RendererFlip)((i & 1 ? SDL_FLIP_HORIZONTAL : 0) | (i & 2 ? SDL_FLIP_VERTICAL : 0)));
+	}
+}
+
+static void panel_any(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border,
+                      SDL_BlendMode mode)
+{
 	/* ChaOS Pixel Burst: a cream rim, the logo's dark outline inside it, and
 	 * the logo's ground: the handheld's body, cut corners and all */
 	if (px_on) {
 		SDL_Rect o = { q->x + 4, q->y + 4, q->w - 8, q->h - 8 };
 		SDL_Rect f = { q->x + 10, q->y + 10, q->w - 20, q->h - 20 };
 
-		(void)border;
 		ui_round_rect(r, q, 16, (SDL_Color){ 0xF4, 0xEA, 0xD5, 255 });
 		ui_round_rect(r, &o, 16, (SDL_Color){ 0x3A, 0x34, 0x46, 255 });
 		ui_round_rect(r, &f, 8, (SDL_Color){ 0x17, 0x15, 0x1C, 252 });
 		return;
 	}
+	panel_draw(r, q, radius - UI_PANEL_BORDER, border, true, mode);
+}
 
-	ui_round_rect(r, q, radius, (SDL_Color){
-		(Uint8)(border >> 16), (Uint8)(border >> 8), (Uint8)border, 255 });
-	/* Opaque enough that a card title behind it does not ghost through the
-	 * list, which at 95% it did. Lifted off the background's own near-black:
-	 * at 10,11,16 the panel was a hole in the screen rather than a surface on
-	 * it, and every row drawn on it inherited that as looking unlit. */
-	ui_round_rect(r, &in, radius - bw, (SDL_Color){ 22, 24, 32, 252 });
+void ui_panel(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border)
+{
+	panel_any(r, q, radius, border, SDL_BLENDMODE_BLEND);
+}
+
+void ui_panel_layer(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border)
+{
+	panel_any(r, q, radius, border, SDL_BLENDMODE_NONE);
+}
+
+void ui_panel_frame(SDL_Renderer *r, const SDL_Rect *in, unsigned border)
+{
+	const int bw = UI_PANEL_BORDER;
+	SDL_Rect q = { in->x - bw, in->y - bw, in->w + bw * 2, in->h + bw * 2 };
+
+	if (px_on) {            /* Pixel Burst: solid, its corners cut */
+		ui_round_rect(r, &q, bw, (SDL_Color){
+			(Uint8)(border >> 16), (Uint8)(border >> 8), (Uint8)border, 255 });
+		return;
+	}
+	panel_draw(r, &q, 0, border, false, SDL_BLENDMODE_BLEND);
 }
 
 unsigned ui_mix(unsigned a, unsigned b, float t)

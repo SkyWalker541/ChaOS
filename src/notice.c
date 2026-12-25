@@ -117,7 +117,8 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	 * and their inks: the heading as a menu's notes, the body as its rows */
 	const SDL_Color WHITE = UI_TEXT;
 	const SDL_Color DIM   = UI_TEXT_DIM;
-	const int bw = UI_PANEL_BORDER / 2;
+	/* half the menus' border, as it always was; Pixel Burst's solid one is six */
+	const int bw = ui_pixel() ? 6 : UI_PANEL_BORDER / 2;
 
 	if (!fb) return false;
 	if (!fh) fh = fb;
@@ -175,8 +176,8 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	px = calloc((size_t)w * (size_t)h, 4);
 	if (!px) return false;
 
-	/* The menu's panel, as ui_panel draws it: a rounded border in the accent
-	 * round a near-opaque face. (TortOS's notice was a dark slab with a blue
+	/* The menu's panel, as ui_panel draws it: a rounded border in the accent,
+	 * solid at the face and clear at its outer edge, round a near-opaque face. (TortOS's notice was a dark slab with a blue
 	 * heading, the one thing in a game that did not look like the rest.) */
 	corner = 20;
 	for (y = 0; y < h; y++) {
@@ -189,12 +190,30 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 			uint8_t *d = px + ((size_t)y * w + x) * 4;
 
 			if (out <= 0.0) continue;
+			if (!px8) {
+				/* how far past the face this pixel is, round its corners too */
+				int r = corner - bw, x2 = w - bw - r, y2 = h - bw - r;
+				double cx = x + 0.5 < bw + r ? bw + r - x - 0.5 : x + 0.5 > x2 ? x + 0.5 - x2 : 0.0;
+				double cy = y + 0.5 < bw + r ? bw + r - y - 0.5 : y + 0.5 > y2 ? y + 0.5 - y2 : 0.0;
+
+				out = ui_border_at(sqrt(cx * cx + cy * cy) - r, bw);
+				/* both at once, and straight alpha, as Diatom reads it: blend
+				 * onto nothing would leave the see-through part dark */
+				{
+					double fa = in * 250.0 / 255.0, al = fa + (1.0 - in) * out;
+					double k = al > 0.0 ? fa / al : 0.0;
+					double ab = g_accent & 255, ag = (g_accent >> 8) & 255, ar = (g_accent >> 16) & 255;
+
+					d[0] = (uint8_t)(ab + (32 - ab) * k + 0.5);
+					d[1] = (uint8_t)(ag + (24 - ag) * k + 0.5);
+					d[2] = (uint8_t)(ar + (22 - ar) * k + 0.5);
+					d[3] = (uint8_t)(al * 255.0 + 0.5);
+				}
+				continue;
+			}
 			blend(d, g_accent & 255, (g_accent >> 8) & 255, (g_accent >> 16) & 255,
 			      (unsigned)(255 * out));
-			if (in > 0.0) {
-				if (px8) blend(d, 0x1C, 0x15, 0x17, 252);   /* ground #17151C */
-				else blend(d, 32, 24, 22, (unsigned)(250 * in));
-			}
+			if (in > 0.0) blend(d, 0x1C, 0x15, 0x17, 252);   /* ground #17151C */
 		}
 	}
 

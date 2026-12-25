@@ -212,8 +212,10 @@ int ui_scrollthrough(int cycle, unsigned phase);
  * to know it: centering anything inside a panel means centering against the
  * INNER edge, since the border is a visible frame and the eye reads the space
  * within it. Centering against the outer edge is arithmetically right and looks
- * high by exactly this many pixels. */
-#define UI_PANEL_BORDER 12
+ * high by exactly this many pixels.
+ *
+ * ChaOS: ten, a gradient (ui_panel), from 2.9.5-test; twelve and solid before. */
+#define UI_PANEL_BORDER 10
 
 /* An additive radial glow, tinted, centered on rect and spilling past it.
  * This is what tells you which card has focus without drawing a frame
@@ -254,6 +256,20 @@ void ui_round_rect(SDL_Renderer *r, const SDL_Rect *q, int radius, SDL_Color col
  * frame or a lit shelf without either showing through, with a hairline of the
  * system accent around it. `border` is 0xRRGGBB. */
 void ui_panel(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border);
+/* ChaOS: the same, as the first thing on a cleared layer that is blended onto
+ * the screen later: the border is see-through, and drawn the ordinary way it
+ * would be faded twice, dark at its edge */
+void ui_panel_layer(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border);
+/* ChaOS: the border alone, round `in` (a picture), UI_PANEL_BORDER outside it */
+void ui_panel_frame(SDL_Renderer *r, const SDL_Rect *in, unsigned border);
+/* ChaOS: how solid the border is `out` pixels from the box it frames, `bw`
+ * wide: 1 where they meet, 0 at its outer edge, even between */
+static inline double ui_border_at(double out, double bw)
+{
+	double a = 1.0 - out / bw;
+
+	return a < 0.0 ? 0.0 : a > 1.0 ? 1.0 : a;
+}
 
 /* A card for a game with no art: a tinted slab with the title on it. Owned by
  * the caller. */
