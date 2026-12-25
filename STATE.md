@@ -1783,6 +1783,10 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   begin..."). He asks to drop Lock L1/R1 altogether: it is ChaOS's own
   (d7149db, 2026-12-18), TortOS has none; Lock Screen (F1+F2 held) is
   TortOS's and stays.
+  **In it (14:24, he likes all of these):** Brightness, Volume, Mute, Wi-Fi,
+  Bluetooth, Airplane Mode, music controls, connect headphones, Syncthing's
+  Sync Now, sleep. Suggested then, his to pick: Night Mode, Audio Output,
+  Sleep Timer, ChaOS Transfer, Quiet Notifications.
 
 - **The menus' orange border as a gradient: built, in test image 1 of
   2.9.5-test (approved by the maintainer, 2026-12-24 19:12).** He chose
