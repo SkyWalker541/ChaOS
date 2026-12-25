@@ -137,20 +137,21 @@ index dca0c2a..2f951f9 100644
  	const std::string state = ".state";
  	if (path.size() > state.size() && path.compare(path.size() - state.size(), state.size(), state) == 0)
 diff --git a/core/rend/vulkan/panel.cpp b/core/rend/vulkan/panel.cpp
-index 2e19a9c..4a9cffd 100644
+index 2e19a9c..cadc532 100644
 --- a/core/rend/vulkan/panel.cpp
 +++ b/core/rend/vulkan/panel.cpp
-@@ -101,6 +101,9 @@ bool Panel::init(vk::PhysicalDevice physicalDevice, vk::Device device, std::stri
+@@ -101,6 +101,10 @@ bool Panel::init(vk::PhysicalDevice physicalDevice, vk::Device device, std::stri
  		mode.yres = 480;
  		mode.xres_virtual = 640;
  		mode.xoffset = mode.yoffset = 0;
-+		// ChaOS: fb0 is three of the panel's pages, seven of 640 x 480; its height raised to ours
++		// ChaOS: fb0 is three of the panel's pages. A line stays the panel's, 4096 bytes, in this mode too (the kernel
++		// only crops), so that is four pages of 640 x 480
 +		if (deadcast::device::chaos())
-+			mode.yres_virtual = Pages * 480;
++			mode.yres_virtual = fix.smem_len / fix.line_length;
  		if (ioctl(fd, FBIOPUT_VSCREENINFO, &mode) != 0 || ioctl(fd, FBIOGET_VSCREENINFO, &mode) != 0
  				|| ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0 || mode.xres != 640 || mode.yres != 480)
  		{
-@@ -114,6 +117,13 @@ bool Panel::init(vk::PhysicalDevice physicalDevice, vk::Device device, std::stri
+@@ -114,6 +118,13 @@ bool Panel::init(vk::PhysicalDevice physicalDevice, vk::Device device, std::stri
  	lineLength = fix.line_length;
  	pageRows = mode.yres;
  	borrow = false;
@@ -164,6 +165,15 @@ index 2e19a9c..4a9cffd 100644
  	const u32 imageWidth = fix.line_length / 4;
  	// as wide as fb0's lines: frames are drawn in its first mode.xres columns
  	vk::ExternalMemoryImageCreateInfo external(vk::ExternalMemoryHandleTypeFlagBits::eDmaBufEXT);
+@@ -163,6 +174,8 @@ bool Panel::init(vk::PhysicalDevice physicalDevice, vk::Device device, std::stri
+ 	}
+ 	else
+ 		held = fix.line_length != 0 && mode.yres != 0 ? (u32)(fix.smem_len / ((size_t)fix.line_length * mode.yres)) : 0;
++	if (deadcast::device::chaos())
++		Pages = std::min(Pages, held);	// as an H700's: 3 at least, 4 enough
+ 	framePages = Pages;
+ 	const u32 rowsUsed = rowOf(Pages - 1) + mode.yres;
+ 	// the last page's image to its end as the driver sizes it (rounded up to its alignment: 2048 bytes past an RGSP's
 diff --git a/core/sdl/sdl.cpp b/core/sdl/sdl.cpp
 index a3a891c..3f244d4 100644
 --- a/core/sdl/sdl.cpp

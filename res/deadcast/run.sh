@@ -75,7 +75,14 @@ quiet() { echo "$1" > /proc/sys/kernel/printk; } 2> /dev/null
 trap 'quiet "$LEVEL"; echo "run.sh: stopped by ChaOS"; exit 143' TERM HUP INT
 quiet 1
 cd "$HERE" || exit 1
-./deadcast "$DISC"
+# On a test image alone, a newer Deadcast put on the card is taken: a fix to try
+# without a whole image
+EXE=./deadcast
+if [ -f "$ROOT/TESTIMAGE" ] && [ -s "$DEADCAST_HOME/deadcast" ]; then
+	EXE="$DEADCAST_HOME/deadcast"
+	echo "ChaOS: the card's own Deadcast, to try"
+fi
+"$EXE" "$DISC"
 st=$?
 quiet "$LEVEL"
 echo "deadcast exited $st"

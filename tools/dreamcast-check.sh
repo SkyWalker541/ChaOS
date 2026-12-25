@@ -105,6 +105,12 @@ grep -v '^#' "$ROOT/res/deadcast/run.sh" "$ROOT/res/deadcast/gpu.sh" | grep -q '
 printf '\357\273\277#EXTM3U\nRez.chd\n' > "$C/Roms/Dreamcast/Rez.m3u"
 run "$C/Roms/Dreamcast/Rez.m3u"; ck "$(said disc)" "$C/Roms/Dreamcast/Rez.chd" "a byte order mark before the first line is passed over"
 
+# a Deadcast to try, on the card: a test image takes it, a release never
+mkdir -p "$D/ud/deadcast"; printf '#!/bin/sh\necho card; exit 9\n' > "$D/ud/deadcast/deadcast"; chmod +x "$D/ud/deadcast/deadcast"
+run "$C/Roms/Dreamcast/Rez.chd"; ck "$?" 7 "a release runs its own Deadcast"
+echo 1 > "$C/ChaOS/TESTIMAGE"; run "$C/Roms/Dreamcast/Rez.chd"; ck "$?" 9 "a test image, the one on the card"
+rm "$C/ChaOS/TESTIMAGE" "$D/ud/deadcast/deadcast"
+
 # --- what ships
 tar -xJf "$ROOT/dist/brick/gpu119.tar.xz" -C "$D" usr/lib/chaos-gpu
 strings "$D/usr/lib/chaos-gpu/pvrsrvkm.ko" | grep -q 'rogueddk 1.19@6345021'; ck "$?" 0 "the module is the libraries' own version"
