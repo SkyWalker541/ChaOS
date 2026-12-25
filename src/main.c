@@ -21602,7 +21602,7 @@ static void dc_redraw(gm_ctx *g)
 	bool fresh;
 
 	if (!device_fb_aside(false, &row, &rows)) return;
-	(void)plat_resident_redraw(row, rows, &fresh, 3000);
+	(void)plat_resident_redraw(row, rows, &fresh, 10000);   /* no late PAUSED left to be read as MENU */
 	device_fb_aside(true, &row, &rows);
 	if (fresh) gm_load_bg(g);
 }
@@ -23492,6 +23492,21 @@ static void dc_menu(app *a, const char *title)
 	fprintf(stderr, "dreamcast: the menu was up %u ms\n", plat_now_ms() - t0);
 }
 
+/* Deadcast lets the Brick Pro's speaker amplifier go sooner while a game first
+ * loads in silence (its core/audio/audiostream.cpp) and puts that back itself;
+ * here as well, for one that was killed. A Brick's kernel has none. */
+static void dc_amp_hold(bool before)
+{
+	static const char path[] = "/sys/module/sun50iw10_codec/parameters/amp_hold_ms";
+	static int hold = -1;
+	FILE *f = fopen(path, before ? "r" : "w");
+
+	if (!f) return;
+	if (before) { if (fscanf(f, "%d", &hold) != 1) hold = -1; }
+	else if (hold >= 0) fprintf(f, "%d", hold);
+	fclose(f);
+}
+
 /* --dreamcast: the game between two launchers, and its in-game menu. Nothing
  * here opens the GPU. What there is to say waits for the next launcher
  * (DC_AFTER). */
@@ -23582,6 +23597,7 @@ static int dc_run(app *a)
 	unlink(DC_SOCKET);
 	plat_resident_other(DC_SOCKET, DC_STOP_MS);
 	plat_resident_on_tick(dc_tick);
+	dc_amp_hold(true);
 	g_dc_pid = plat_group_start(argv, envkv);
 	/* it listens before it looks at the game; the card may be slow */
 	for (t0 = plat_now_ms(); g_dc_pid > 0 && plat_group_runs(g_dc_pid) && plat_now_ms() - t0 < 15000; usleep(20 * 1000))
@@ -23604,6 +23620,7 @@ static int dc_run(app *a)
 		fprintf(stderr, "dreamcast: Deadcast never answered\n");
 	}
 	rc = plat_group_finish(g_dc_pid, r == RES_EXIT ? 8000 : 3000);
+	dc_amp_hold(false);
 	off = plat_run_power_pressed();
 	shot_finish();
 	g_shot_port = false;

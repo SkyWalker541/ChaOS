@@ -72,12 +72,7 @@ fi
 # screen's flip (Deadcast's own launch.sh)
 LEVEL=$(cut -f1 /proc/sys/kernel/printk)
 quiet() { echo "$1" > /proc/sys/kernel/printk; } 2> /dev/null
-# Deadcast lets the speaker's amplifier go sooner while a game loads in silence
-# (core/audio/audiostream.cpp); as it was, however it ends
-AMP=/sys/module/sun50iw10_codec/parameters/amp_hold_ms
-HOLD=$(cat "$AMP" 2> /dev/null)
-amp() { [ -z "$HOLD" ] || echo "$HOLD" > "$AMP"; } 2> /dev/null
-trap 'quiet "$LEVEL"; amp; echo "run.sh: stopped by ChaOS"; exit 143' TERM HUP INT
+trap 'quiet "$LEVEL"; echo "run.sh: stopped by ChaOS"; exit 143' TERM HUP INT
 quiet 1
 cd "$HERE" || exit 1
 # On a test image alone, a newer Deadcast put on the card is taken: a fix to try
@@ -90,8 +85,7 @@ fi
 "$EXE" "$DISC"
 st=$?
 quiet "$LEVEL"
-amp
-echo "the speaker's amplifier: $(cat "${AMP%/*}/amp_stats" 2> /dev/null | tr '\n' ' ')"
+echo "the speaker's amplifier: $(cat /sys/module/sun50iw10_codec/parameters/amp_stats 2> /dev/null | tr '\n' ' ')"
 echo "deadcast exited $st"
 dmesg 2> /dev/null | grep -iE "killed process|out of memory|segfault|unhandled|oom|PVR" | tail -20
 sync

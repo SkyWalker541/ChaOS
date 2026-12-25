@@ -1,5 +1,5 @@
 diff --git a/core/audio/audiobackend_sdl2.cpp b/core/audio/audiobackend_sdl2.cpp
-index c6703c2..3a2f46b 100644
+index c6703c2..d0d19ea 100644
 --- a/core/audio/audiobackend_sdl2.cpp
 +++ b/core/audio/audiobackend_sdl2.cpp
 @@ -7,6 +7,7 @@
@@ -10,7 +10,7 @@ index c6703c2..3a2f46b 100644
  
  #include <algorithm>
  #include <atomic>
-@@ -156,6 +157,17 @@ public:
+@@ -156,6 +157,18 @@ public:
  		}
  
  		// Copy as many samples as possible, drop any remaining (this should not happen usually)
@@ -23,13 +23,14 @@ index c6703c2..3a2f46b 100644
 +			const s16 *out = (const s16 *)sample_buffer;
 +			const auto quiet = [](s16 v) { return v <= 8 && v >= -8; };
 +			if (sample_count > 0 && !std::all_of(in, in + samples * 2, quiet) && std::all_of(out, out + sample_count * 2, quiet))
-+				sample_buffer[0] = 9 | 9 << 16;
++				// (2 ms of it: one sample alone is under the 8 once ALSA has made it 48 kHz)
++				std::fill_n(sample_buffer, std::min<u32>(sample_count, 88), 9 | 9 << 16);
 +		}
  		unsigned free_samples = sample_buffer_size - sample_count;
  		unsigned tocopy = samples < free_samples ? samples : free_samples;
  		memcpy(&sample_buffer[sample_count], frame, tocopy * sizeof(uint32_t));
 diff --git a/core/audio/audiostream.cpp b/core/audio/audiostream.cpp
-index fe9a0cf..afe539c 100644
+index fe9a0cf..ed0a259 100644
 --- a/core/audio/audiostream.cpp
 +++ b/core/audio/audiostream.cpp
 @@ -7,6 +7,12 @@
@@ -45,7 +46,7 @@ index fe9a0cf..afe539c 100644
  #include <chrono>
  
  static void registerForEvents();
-@@ -79,6 +85,62 @@ static void dumpAudio(const void *frames, u32 count)
+@@ -79,6 +85,71 @@ static void dumpAudio(const void *frames, u32 count)
  	}
  }
  
@@ -53,7 +54,8 @@ index fe9a0cf..afe539c 100644
 +// while something louder than 8 plays, and for amp_hold_ms (1.5 s) after, so that it never goes off between a game's
 +// sounds. A game that loads in silence was heard with that second and a half of squelch: on the Dreamcast's own title
 +// screen the start-up sound ends and six seconds of nothing follow (measured, 2026-12-25). So while the disc is being
-+// read and nothing has played for a quarter of a second, the hold is short; the first sound has it back as it was.
++// read and nothing has played for a quarter of a second, the hold is short; the first sound has it back as it was, for
++// good: only that first load, never the quiet between sounds of a game that reads its disc as it plays.
 +// Nothing the game plays is changed.
 +std::atomic<u64> discRead;		// when a sector was last read (imgread/common.cpp)
 +
@@ -89,7 +91,11 @@ index fe9a0cf..afe539c 100644
 +static void ampFollow(const SoundFrame *frames, u32 count)
 +{
 +	static u64 silentSince;
++	static bool started, over;
 +	bool sound = false;
++
++	if (over)
++		return;
 +
 +	for (u32 i = 0; i < count && !sound; i++)
 +		sound = std::abs((int)frames[i].l) > 8 || std::abs((int)frames[i].r) > 8;
@@ -98,17 +104,21 @@ index fe9a0cf..afe539c 100644
 +	{
 +		silentSince = 0;
 +		ampHold(false);
++		over = started;
 +	}
 +	else if (silentSince == 0)
 +		silentSince = now;
 +	else if (now - silentSince > 250 && now - discRead < 1000)
++	{
 +		ampHold(true);
++		started = true;
++	}
 +}
 +
  void WriteSample(s16 r, s16 l)
  {
  	Buffer[writePtr].r = r * config::AudioVolume.dbPower();
-@@ -86,6 +148,10 @@ void WriteSample(s16 r, s16 l)
+@@ -86,6 +157,10 @@ void WriteSample(s16 r, s16 l)
  
  	if (++writePtr == SAMPLE_COUNT)
  	{
@@ -119,7 +129,7 @@ index fe9a0cf..afe539c 100644
  		dumpAudio(Buffer, SAMPLE_COUNT);
  		if (currentBackend != nullptr)
  		{
-@@ -146,6 +212,7 @@ void InitAudio()
+@@ -146,6 +221,7 @@ void InitAudio()
  
  void TermAudio()
  {
@@ -1216,7 +1226,7 @@ index 0000000..6f3bb95
 +}
 diff --git a/core/deadcast/launcher.h b/core/deadcast/launcher.h
 new file mode 100644
-index 0000000..7c82b85
+index 0000000..d64c149
 --- /dev/null
 +++ b/core/deadcast/launcher.h
 @@ -0,0 +1,70 @@
@@ -1232,7 +1242,7 @@ index 0000000..7c82b85
 +// UNDOLOAD, DISC, SETDISC index=, SETMAP map=, SETSTICKDPAD on=, SETDPADSTICK on=, OVERLAY path= ms=, SETIDLE ms=,
 +// OPTIONS, SETOPT key= value=, CLEARSHADERS. Any other is let pass.
 +// Out: READY, RUNNING, PREVIEW path=, PAUSED, SAVED, LOADED, UNDONE, ERROR code=, DISC count= index=, HOTKEY key=,
-+// SPEED x=, IDLE, OPTIONS count=, OPTION ..., RESETDONE, EXIT reason=user.
++// NEWERSAVE, NOTRESUMED, CLEARED, SPEED x=, IDLE, OPTIONS count=, OPTION ..., RESETDONE, EXIT reason=user.
 +#pragma once
 +#include "types.h"
 +#include "wsi/context.h"
@@ -1635,7 +1645,7 @@ index f736161..2ef6f93 100644
  	std::string getGameDataPath(const std::string& extension);
  
 diff --git a/core/rend/vulkan/panel.cpp b/core/rend/vulkan/panel.cpp
-index 2e19a9c..aeff260 100644
+index 2e19a9c..b21784e 100644
 --- a/core/rend/vulkan/panel.cpp
 +++ b/core/rend/vulkan/panel.cpp
 @@ -2,6 +2,7 @@
@@ -1698,7 +1708,17 @@ index 2e19a9c..aeff260 100644
  void Panel::waitWritable(u32 page)
  {
  	std::unique_lock<std::mutex> lock(mutex);
-@@ -510,7 +535,7 @@ void Panel::setCorners(std::vector<GraphicsContext::Corner> pictures)
+@@ -489,7 +514,8 @@ void Panel::showLoop()
+ 		if (res != vk::Result::eSuccess)
+ 			WARN_LOG(RENDERER, "Panel: waitForFences failed %d", (int)res);
+ 		drawCorners(frame.page, frame.source);
+-		if (modeAtFrame.exchange(false))
++		// ChaOS: (one drawn unseen leaves the mode for the first that is seen)
++		if (!deadcast::launcher::redraw() && !deadcast::launcher::screenGone() && modeAtFrame.exchange(false))
+ 			frameMode(frame.page);
+ 		pan(frame.page);
+ 		perfShown();
+@@ -510,7 +536,7 @@ void Panel::setCorners(std::vector<GraphicsContext::Corner> pictures)
  	for (const GraphicsContext::Corner& corner : pictures)
  	{
  		const int top = (int)mode.yres - corner.bottom - corner.height;
@@ -1707,7 +1727,7 @@ index 2e19a9c..aeff260 100644
  			continue;
  		for (int y = 0; y < corner.height; y++)
  		{
-@@ -525,7 +550,7 @@ void Panel::setCorners(std::vector<GraphicsContext::Corner> pictures)
+@@ -525,7 +551,7 @@ void Panel::setCorners(std::vector<GraphicsContext::Corner> pictures)
  				int end = x;
  				while (end < corner.width && (row[end] & 0xffffff) != 0x202020)
  					end++;
@@ -1716,7 +1736,7 @@ index 2e19a9c..aeff260 100644
  				pixels.insert(pixels.end(), row + x, row + end);
  				x = end;
  			}
-@@ -839,6 +864,9 @@ void Panel::frameMode(u32 page)
+@@ -839,6 +865,9 @@ void Panel::frameMode(u32 page)
  
  void Panel::restoreMode()
  {
@@ -1726,7 +1746,7 @@ index 2e19a9c..aeff260 100644
  	if (sizeDiffers() || mode.yres_virtual != var.yres_virtual)
  	{
  		fb_var_screeninfo v = var;
-@@ -851,6 +879,8 @@ void Panel::restoreMode()
+@@ -851,6 +880,8 @@ void Panel::restoreMode()
  
  void Panel::pan(u32 page)
  {

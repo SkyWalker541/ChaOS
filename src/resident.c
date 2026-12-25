@@ -737,7 +737,7 @@ bool plat_resident_redraw(int row, int rows, bool *fresh, int timeout_ms)
 		else if (strcmp(l, "PAUSED") == 0) return true;
 		else (void)d_note_state(l);
 	}
-	fprintf(stderr, "resident: no picture came back for the menu\n");
+	fprintf(stderr, "dreamcast: no picture came back for the menu\n");
 	return false;
 }
 

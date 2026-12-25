@@ -53,7 +53,7 @@ static const pad PADS[] = {
 	/* Beetle NeoPop */
 	/* ChaOS: Dreamcast (Deadcast, res/deadcast): its pad by place, so the
 	 * Brick's B is its A. L1 and L2 are both its L, its trigger; Select is
-	 * no button of its pad, and turns the d-pad into the stick and back */
+	 * no button of its pad */
 	{ "DC", { { "b", "A" }, { "a", "B" }, { "y", "X" }, { "x", "Y" },
 	          { "l2", "L" }, { "r2", "R" }, { "start", "Start" } } },
 	{ "NGP NGPC", { { "a", "A" }, { "b", "B" }, { "start", "Option" } } },
