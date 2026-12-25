@@ -933,15 +933,19 @@ computer.
 
 - **It needs a BIOS**, yours: `dc_boot.bin` in `Bios/` (or `Bios/DC/`).
 - **MENU** is the same in-game menu as every console's, with the same save
-  slots, Undo, screenshots and shortcuts, and Quit keeps your place. Its own
-  rows: **D-Pad as Stick**, for games that read only the analog stick, and
-  **Options**, Deadcast's settings for this game (region, language, texture
-  filter, sound). The picture is held still while the menu is up.
+  slots, Undo, screenshots and shortcuts, and Quit keeps your place. A row of
+  its own, **Options**, has Deadcast's settings for this game (region,
+  language, texture filter, sound). What changes the picture shows behind the
+  menu at once.
+- **Left Stick as D-Pad** swaps the two on a **Brick Pro**: the left stick acts
+  as the d-pad, and the d-pad as the stick. Off, each is itself, as on the
+  Dreamcast's pad; many games move with either, so there both seem to do the
+  same. A **Brick** has no stick, and its row is **D-Pad as Stick**, for the
+  games that need one.
 - **The buttons** are by place, as on the Dreamcast's pad: the bottom one is
-  its A. L1 and L2 are its L trigger, R1 and R2 its R. Select swaps the d-pad
-  for the stick and back. All of it can be changed in **Controls > Button
-  Mapping**, for the console or one game, turbo too. On a **Brick Pro** the left
-  stick is the stick.
+  its A. L1 and L2 are its L trigger, R1 and R2 its R. Select does nothing, as
+  the Dreamcast's pad has none. All of it can be changed in **Controls > Button
+  Mapping**, for the console or one game, turbo too.
 - **Saves**: each game has a memory card (VMU) of its own in
   `Saves/Dreamcast`, and its save states are in `Saves/States/Dreamcast`, so
   Syncthing carries them. RomM's sync doesn't.

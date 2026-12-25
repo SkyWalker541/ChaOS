@@ -1933,66 +1933,131 @@ static bool fb_mode(int fd, const struct fb_var_screeninfo *v)
 	return ioctl(fd, FBIOPAN_DISPLAY, &w) == 0 && ok;
 }
 
+/* A page of the panel's size with none of the rows [row, row + rows) in it,
+ * the first there is; -1 without one */
+static int fb_free_page(unsigned row, unsigned rows, size_t len, unsigned stride)
+{
+	unsigned h = g_fb_panel.yres, p;
+
+	for (p = 0; (size_t)(p + 1) * h * stride <= len && (p + 1) * h <= g_fb_panel.yres_virtual; p++)
+		if ((p + 1) * h <= row || p * h >= row + rows) return (int)p;
+	return -1;
+}
+
+/* fb0 is the program's (Deadcast's) while it plays: smaller, enlarged by the
+ * display engine, its lines as long as the panel's (the kernel's driver
+ * changes only which part is shown, at the panel's next refresh). So the size
+ * and the page change together, and a page is written before it is shown,
+ * never while it is: the menu used to come up over the game's memory seen at
+ * the panel's size, for as long as writing it all took (2.9.5-test's draft). */
 bool device_fb_native(bool on)
 {
 	struct fb_var_screeninfo v;
 	struct fb_fix_screeninfo f;
-	SDL_Surface *shown, *whole = NULL;
-	uint8_t *m;
+	SDL_Surface *shown = NULL, *c = NULL, *whole = NULL;
+	uint8_t *m = MAP_FAILED;
+	size_t page;
 	bool ok = false;
-	int fd, y;
+	int fd, y, p;
 
 	if (on ? g_fb_was.on : !g_fb_was.on) return true;
 	if ((fd = open("/dev/fb0", O_RDWR | O_CLOEXEC)) < 0) return false;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0) { close(fd); return false; }
+	if (on && !g_fb_noted) { close(fd); return true; }
+	m = mmap(NULL, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	page = (size_t)g_fb_panel.yres * f.line_length;
 	if (!on) {
-		m = mmap(NULL, g_fb_was.len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-		/* the memory first: the page shown is the program's the moment the
-		 * size is */
 		if (m != MAP_FAILED) {
-			memcpy(m, g_fb_was.mem, g_fb_was.len);
-			munmap(m, g_fb_was.len);
+			size_t len = g_fb_was.len < f.smem_len ? g_fb_was.len : f.smem_len, at, end;
+
+			/* the menu's page out of the way of the game's */
+			p = fb_free_page(g_fb_was.var.yoffset, g_fb_was.var.yres, len, f.line_length);
+			if (p >= 0 && (unsigned)p * g_fb_panel.yres != v.yoffset && ((size_t)v.yoffset + v.yres) * f.line_length <= len) {
+				memmove(m + p * page, m + (size_t)v.yoffset * f.line_length, page);
+				v.yoffset = (unsigned)p * g_fb_panel.yres;
+				ioctl(fd, FBIOPAN_DISPLAY, &v);
+			}
+			at = p >= 0 ? p * page : 0;
+			end = p >= 0 ? at + page : 0;
+			memcpy(m, g_fb_was.mem, at);
+			memcpy(m + end, g_fb_was.mem + end, len - end);
+			ok = fb_mode(fd, &g_fb_was.var);
+			memcpy(m + at, g_fb_was.mem + at, end - at);
+			munmap(m, f.smem_len);
+		} else {
+			ok = fb_mode(fd, &g_fb_was.var);
 		}
-		ok = fb_mode(fd, &g_fb_was.var);
 		free(g_fb_was.mem);
 		memset(&g_fb_was, 0, sizeof g_fb_was);
 		close(fd);
 		return ok;
 	}
-	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0) { close(fd); return false; }
-	if (!g_fb_noted || (v.xres == g_fb_panel.xres && v.yres == g_fb_panel.yres)) { close(fd); return true; }
 	shown = device_fb_frame();
-	m = mmap(NULL, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	g_fb_was.mem = malloc(f.smem_len);
 	if (m == MAP_FAILED || !g_fb_was.mem) goto out;
 	memcpy(g_fb_was.mem, m, f.smem_len);
 	g_fb_was.len = f.smem_len;
 	g_fb_was.var = v;
-	whole = SDL_CreateRGBSurfaceWithFormat(0, (int)g_fb_panel.xres, (int)g_fb_panel.yres, 32, SDL_PIXELFORMAT_XRGB8888);
+	whole = SDL_CreateRGBSurfaceWithFormat(0, (int)g_fb_panel.xres, (int)g_fb_panel.yres, 32, SDL_PIXELFORMAT_ARGB8888);
 	if (!whole) goto out;
-	if (shown) {
-		SDL_Surface *c = SDL_ConvertSurfaceFormat(shown, SDL_PIXELFORMAT_XRGB8888, 0);
-
-		if (c) { SDL_BlitScaled(c, NULL, whole, NULL); SDL_FreeSurface(c); }
-	}
-	if (!fb_mode(fd, &g_fb_panel) || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0) { fb_mode(fd, &v); goto out; }
-	for (y = 0; y < (int)(f.smem_len / f.line_length); y++) {
-		uint32_t *d = (uint32_t *)(m + (size_t)y * f.line_length);
-		const uint32_t *p = (const uint32_t *)((uint8_t *)whole->pixels + (size_t)(y % whole->h) * whole->pitch);
+	/* enlarged as the menu's own picture of it is (gm_load_bg) */
+	if (shown && (c = SDL_ConvertSurfaceFormat(shown, SDL_PIXELFORMAT_ARGB8888, 0))) SDL_SoftStretchLinear(c, NULL, whole, NULL);
+	if ((p = fb_free_page(v.yoffset, v.yres, f.smem_len, f.line_length)) < 0) p = 0;
+	for (y = 0; y < whole->h; y++) {
+		uint32_t *d = (uint32_t *)(m + p * page + (size_t)y * f.line_length);
+		const uint32_t *s = (const uint32_t *)((uint8_t *)whole->pixels + (size_t)y * whole->pitch);
 		int x;
 
-		for (x = 0; x < whole->w; x++) d[x] = p[x] | 0xff000000u;
+		for (x = 0; x < whole->w; x++) d[x] = s[x] | 0xff000000u;
+	}
+	{
+		struct fb_var_screeninfo w = g_fb_panel;
+
+		w.yoffset = (unsigned)p * g_fb_panel.yres;
+		if (!fb_mode(fd, &w)) { memcpy(m, g_fb_was.mem, f.smem_len); fb_mode(fd, &v); goto out; }
 	}
 	g_fb_was.on = ok = true;
 out:
 	if (!ok) { free(g_fb_was.mem); memset(&g_fb_was, 0, sizeof g_fb_was); }
 	if (m != MAP_FAILED) munmap(m, f.smem_len);
-	if (shown) SDL_FreeSurface(shown);
-	if (whole) SDL_FreeSurface(whole);
+	SDL_FreeSurface(shown);
+	SDL_FreeSurface(c);
+	SDL_FreeSurface(whole);
 	close(fd);
 	return ok;
 }
 
-void device_fb_settle(bool before)
+bool device_fb_aside(bool done, int *row, int *rows)
+{
+	unsigned h = g_fb_panel.yres, page = soft_fb.stride * h, last;
+	int p;
+
+	if (!g_fb_was.on || !soft_fb.mem || !page) return false;
+	last = (unsigned)(soft_fb.len / page);
+	if (last > soft_fb.v.yres_virtual / h) last = soft_fb.v.yres_virtual / h;
+	if (last < 3) return false;
+	/* the game's pages are from fb0's start, or past two of the panel's
+	 * (Deadcast's core/rend/vulkan/panel.cpp) */
+	p = g_fb_was.var.yoffset >= 2 * h ? 0 : (int)last - 1;
+	*row = p * (int)h;
+	*rows = (int)h;
+	if (!done) {
+		if (soft_fb.v.yoffset != (unsigned)p * h) {
+			memcpy(soft_fb.mem + (size_t)p * page, soft_fb.mem + (size_t)(soft_fb.v.yoffset / h) * page, page);
+			soft_fb.v.yoffset = (unsigned)p * h;
+			ioctl(soft_fb.fd, FBIOPAN_DISPLAY, &soft_fb.v);
+		}
+		/* the game's memory as it left it, but for the menu's page */
+		memcpy(soft_fb.mem, g_fb_was.mem, (size_t)p * page);
+		memcpy(soft_fb.mem + (size_t)(p + 1) * page, g_fb_was.mem + (size_t)(p + 1) * page, g_fb_was.len - (size_t)(p + 1) * page);
+		return true;
+	}
+	memcpy(g_fb_was.mem, soft_fb.mem, (size_t)p * page);
+	memcpy(g_fb_was.mem + (size_t)(p + 1) * page, soft_fb.mem + (size_t)(p + 1) * page, g_fb_was.len - (size_t)(p + 1) * page);
+	return true;
+}
+
+void device_fb_settle(bool before, bool keep)
 {
 	struct fb_var_screeninfo v;
 	struct fb_fix_screeninfo f;
@@ -2019,9 +2084,13 @@ void device_fb_settle(bool before)
 
 			if (m != MAP_FAILED) {
 				uint32_t *d = (uint32_t *)m;
-				size_t i;
+				size_t i, at = 0, end = 0;
 
-				for (i = 0; i < f.smem_len / 4; i++) d[i] = 0xff000000u;
+				if (keep && v.xres == g_fb_panel.xres && v.yres == g_fb_panel.yres) {
+					at = (size_t)v.yoffset * f.line_length / 4;
+					end = at + (size_t)v.yres * f.line_length / 4;
+				}
+				for (i = 0; i < f.smem_len / 4; i++) if (i < at || i >= end) d[i] = 0xff000000u;
 				munmap(m, f.smem_len);
 			}
 			if (v.xres != g_fb_panel.xres || v.yres != g_fb_panel.yres || v.yres_virtual != g_fb_panel.yres_virtual) {
@@ -2074,7 +2143,8 @@ void plat_port_opaque(bool on)
 void plat_port_opaque(bool on) { (void)on; }
 SDL_Surface *device_fb_frame(void) { return NULL; }
 bool device_fb_native(bool on) { (void)on; return true; }
-void device_fb_settle(bool before) { (void)before; }
+bool device_fb_aside(bool done, int *row, int *rows) { (void)done; (void)row; (void)rows; return false; }
+void device_fb_settle(bool before, bool keep) { (void)before; (void)keep; }
 
 /* The host build exists to look at the shelf while changing how it looks
  * (mk/native.mk). There is no codec and no display engine here, so the

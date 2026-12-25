@@ -1743,7 +1743,6 @@ static bool g_game_ticking;     /* inside on_game_tick: a game is running */
 /* ChaOS: a Dreamcast game (dreamcast.h): this process runs it and draws its
  * menu. No Muse or Lore in it, and no sound to send anywhere */
 static bool g_dc_play;
-static bool g_dc_dpadstick;     /* its d-pad is the stick now */
 static bool g_dc_menu_resumed;  /* its menu was left to go on playing */
 static bool g_game_tick;        /* muse_poll from on_game_tick (g_game_ticking is aout_apply's only) */
 static bool g_game_menu_up;     /* the in-game menu (and Muse over it) is up */
@@ -4093,12 +4092,6 @@ static void on_state(const char *l)
 	}
 	if (!strcmp(l, "NOTRESUMED")) {
 		st_note("Couldn't go back in", "From its beginning instead", NULL, 5000);
-		return;
-	}
-	if (!strncmp(l, "DPADSTICK\ton=", 13)) {
-		g_dc_dpadstick = l[13] == '1';
-		db_set_int(db_dev(), "dpadstick.DC", g_dc_dpadstick);
-		st_note("D-Pad", g_dc_dpadstick ? "Now the analog stick" : "Now the d-pad", NULL, 1500);
 		return;
 	}
 	bool note = g_st.pending_note;
@@ -11427,6 +11420,17 @@ static void stick_dpad_save(const char *tag, bool on)
 	db_set_int(db_dev(), k, on ? 1 : 0);
 }
 
+/* ChaOS: Dreamcast's, whose pad has both: on, the two are swapped, the stick
+ * the d-pad alone and the d-pad the stick, by Deadcast's own control (many of
+ * its games read both alike, and with the stick only added to the d-pad the
+ * row seemed to do nothing: the maintainer, 2026-12-25). On a Brick, with no
+ * stick, the d-pad's half. */
+static void dc_sticks(bool on)
+{
+	plat_resident_line("SETSTICKDPAD\ton=%d", on && plat_sticks((int[4]){ 0 }));
+	plat_resident_line("SETDPADSTICK\ton=%d", on ? 1 : 0);
+}
+
 /* ChaOS: Performance (cpumode.h): a console's in "cpu.<tag>", Auto unless
  * set; a game's or port's own in "cpu.<tag>:<file>", none meaning its
  * console's. Keyed by the file, so it stays with the game whatever moves on
@@ -14649,7 +14653,8 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 
 		u.stick = stick_dpad_load(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag) ? "On" : "Off";
 	}
-	u.dpadstick = g_dc_dpadstick ? "On" : "Off";
+	u.stick_swaps = g_dc_play;
+	u.dpad_only = !plat_sticks((int[4]){ 0 });
 	u.slot = g_st.base[0] ? g_st.slot : 0;
 	u.disc = NULL;
 	if (g_disc_n > 1) {
@@ -21588,6 +21593,20 @@ static int dco_build(void *ctx, menu_row *rows, int max, const char **heading)
 	return n;
 }
 
+/* What a changed option does to the game's picture, behind the menu and with
+ * Y held, at once: two frames of the game, unheard and not seen, and the menu
+ * stays up (REDRAW). The picture before stays where there is no room for that. */
+static void dc_redraw(gm_ctx *g)
+{
+	int row, rows;
+	bool fresh;
+
+	if (!device_fb_aside(false, &row, &rows)) return;
+	(void)plat_resident_redraw(row, rows, &fresh, 3000);
+	device_fb_aside(true, &row, &rows);
+	if (fresh) gm_load_bg(g);
+}
+
 static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
 {
 	dco_ctx *c = ctx;
@@ -21606,6 +21625,8 @@ static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
 	if (dco_nth(c->o[id].values, at, v, sizeof v)) {
 		c->o[id].value = atoi(v);
 		plat_resident_line("SETOPT\tkey=%s\tvalue=%d", c->o[id].key, c->o[id].value);
+		/* the two that change the picture (Deadcast's core/deadcast/rows.cpp) */
+		if (!strcmp(c->o[id].key, "rend.ShowFPS") || !strcmp(c->o[id].key, "rend.TextureFiltering")) dc_redraw(c->game);
 	}
 	return MENU_STAY;
 }
@@ -21666,13 +21687,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		bool on = !stick_dpad_load(tag);
 
 		stick_dpad_save(tag, on);
-		plat_resident_line("SETSTICKDPAD\ton=%d", on ? 1 : 0);
-		return MENU_STAY;
-	}
-	if (sel == GM_DPADSTICK && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
-		g_dc_dpadstick = !g_dc_dpadstick;
-		db_set_int(db_dev(), "dpadstick.DC", g_dc_dpadstick);
-		plat_resident_line("SETDPADSTICK\ton=%d", g_dc_dpadstick ? 1 : 0);
+		if (g_dc_play) dc_sticks(on);
+		else plat_resident_line("SETSTICKDPAD\ton=%d", on ? 1 : 0);
 		return MENU_STAY;
 	}
 	if (sel == GM_OVERLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
@@ -22169,13 +22185,14 @@ static void game_menu(app *a)
 		{
 			int raw[4];
 
-			c.hide[GM_STICK] = !plat_sticks(raw);
+			/* (Dreamcast's is there on a Brick too: its d-pad's) */
+			c.hide[GM_STICK] = !plat_sticks(raw) && !g_dc_play;
 			/* ChaOS: the DualShock's ANALOG button: the PlayStation on a
 			 * device with sticks (its pad is then the DualShock), with a
 			 * Diatom that presses it */
 			c.hide[GM_ANALOG] = c.hide[GM_STICK] || plat_resident_proto() < 13 ||
 			                    strcmp(a->sys.systems[gm_owner(a)].tag, "PS");
-			c.hide[GM_DPADSTICK] = c.hide[GM_OPTIONS] = !g_dc_play;
+			c.hide[GM_OPTIONS] = !g_dc_play;
 			/* Deadcast draws its picture its own way, and has none of these */
 			if (g_dc_play)
 				c.hide[GM_DISPLAY] = c.hide[GM_SHADER] = c.hide[GM_OVERLAY] =
@@ -22235,8 +22252,10 @@ static void game_menu(app *a)
 		 * Twice because this process alternates two pages and one present only
 		 * clears the one it lands on. Before RESUME and never after:
 		 * afterwards Diatom is drawing, and this would be a second presenter. */
-		present_black(a);
-		present_black(a);
+		if (!g_dc_play) {   /* whose memory is all put back (dc_menu) */
+			present_black(a);
+			present_black(a);
+		}
 		/* SELECT in this menu opens Muse, so the music may have started or
 		 * stopped while the game was paused. Said before the game moves, not
 		 * a tick after it. */
@@ -23373,7 +23392,7 @@ static bool dc_recover(void)
 {
 	if (access("/tmp/chaos-gpu-new", F_OK) != 0) return true;
 	fprintf(stderr, "dreamcast: the last game's driver was never changed back; now\n");
-	device_fb_settle(true);
+	device_fb_settle(true, false);
 	return dc_gpu_back("recover", false);
 }
 
@@ -23449,9 +23468,10 @@ static void dc_tick(void)
 
 /* The in-game menu, over the paused game. Deadcast holds still, and its
  * picture's size and pages are put back, before SCREEN says they are its own */
-static void dc_menu(app *a)
+static void dc_menu(app *a, const char *title)
 {
 	unsigned t0 = plat_now_ms();
+	bool ends;
 	bool shown = device_fb_native(true) && plat_soft_show(true);
 
 	if (shown) {
@@ -23463,8 +23483,11 @@ static void dc_menu(app *a)
 		plat_resident_line("RESUME");
 	}
 	plat_soft_show(false);
-	device_fb_native(false);
-	if (plat_run_power_pressed() || (shown && !g_dc_menu_resumed)) g_dc_stop_at = plat_now_ms() | 1;
+	ends = plat_run_power_pressed() || (shown && !g_dc_menu_resumed);
+	if (ends) g_dc_stop_at = plat_now_ms() | 1;
+	/* ending, it shows nothing more: the game isn't seen again on the way out */
+	if (shown && ends) dc_say(a, title, "Saving...");
+	else device_fb_native(false);
 	plat_resident_line("SCREEN");
 	fprintf(stderr, "dreamcast: the menu was up %u ms\n", plat_now_ms() - t0);
 }
@@ -23505,7 +23528,7 @@ static int dc_run(app *a)
 
 	plat_input_init();
 	plat_settings_init();
-	device_fb_settle(true);
+	device_fb_settle(true, false);
 	if (!plat_soft_begin()) return 0;
 	a->r = plat_renderer();
 	if (!ui_init(a->r, P_FONT)) fprintf(stderr, "font init failed\n");
@@ -23565,15 +23588,16 @@ static int dc_run(app *a)
 		if ((connected = plat_resident_ready())) break;
 	if (connected) {
 		plat_resident_line("SETMAP\tmap=%s", remap_spec(tag, file, spec, sizeof spec));
-		plat_resident_line("SETSTICKDPAD\ton=%d", plat_sticks((int[4]){ 0 }) && stick_dpad_load(tag));
-		g_dc_dpadstick = db_get_int(db_dev(), "dpadstick.DC", 0) == 1;
-		plat_resident_line("SETDPADSTICK\ton=%d", g_dc_dpadstick);
+		dc_sticks(stick_dpad_load(tag));
 		g_idle_secs = a->auto_off;
 		g_idle_charging = on_charger();
 		plat_resident_line("SETIDLE\tms=%d", g_idle_secs > 0 && !g_idle_charging ? g_idle_secs * 1000 : 0);
 		if (menu) plat_resident_line("PAUSE");
 		st_begin(a, o, &game);
-		while ((r = plat_resident_wait()) == RES_PAUSED) dc_menu(a);
+		while ((r = plat_resident_wait()) == RES_PAUSED) dc_menu(a, title);
+		/* it leaves the screen alone from here: the launcher's until the
+		 * driver is changed, with no picture of either's from before */
+		if (r == RES_EXIT && device_fb_native(true)) dc_say(a, title, "Saving...");
 		st_end();
 		why = plat_resident_error();
 	} else {
@@ -23603,7 +23627,7 @@ static int dc_run(app *a)
 	if (off && r == RES_EXIT) playing_set(a);
 	else playing_clear();
 	sync();
-	device_fb_settle(false);
+	device_fb_settle(false, r == RES_EXIT);
 	if (off) dc_after("off");
 	else if (r != RES_EXIT) {
 		char say[200];

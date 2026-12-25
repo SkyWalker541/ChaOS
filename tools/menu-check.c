@@ -1491,7 +1491,7 @@ static void ingame_undo_rows(void)
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc",
 		"Take Screenshot", "Screenshots", "Display Mode", "Shader", "Overlay",
 		"Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
-		"D-Pad as Stick", "Options", "Cheats", "RetroAchievements", "Reset", "Quit"
+		"Options", "Cheats", "RetroAchievements", "Reset", "Quit"
 	};
 	gm_ui u;
 	gm_bufs b;
@@ -1518,8 +1518,13 @@ static void ingame_undo_rows(void)
 		/* ChaOS: the ANALOG button, the PlayStation's on a Brick Pro only,
 		 * so shown with the stick row or not at all (2026-12-10) */
 		hide[GM_ANALOG]    = (st & 16) || (st & 32);
-		/* ChaOS: Dreamcast's two, and what its game never has (2026-12-24) */
-		hide[GM_DPADSTICK] = hide[GM_OPTIONS] = !(st & 64);
+		/* ChaOS: Dreamcast's, and what its game never has (2026-12-24). Its
+		 * one stick row is on a Brick too, by the d-pad's name (2026-12-25:
+		 * two rows said much the same) */
+		hide[GM_OPTIONS] = !(st & 64);
+		u.stick_swaps = st & 64;
+		u.dpad_only = st & 16;
+		if (st & 64) hide[GM_STICK] = false;
 		if (st & 64)
 			hide[GM_DISPLAY] = hide[GM_SHADER] = hide[GM_OVERLAY] = hide[GM_CHEATS] =
 			hide[GM_CHEEVOS] = hide[GM_OVERSCAN] = hide[GM_ANALOG] = true;
@@ -1531,7 +1536,8 @@ static void ingame_undo_rows(void)
 			if (!rows[i].label || ROW_IS_NOTE(rows[i]) || !rows[i].id) continue;
 			id = rows[i].id - 1;      /* MENU_ID's */
 			shown++;
-			if (id < 0 || id >= GM_ROWS || hide[id] || strcmp(rows[i].label, want[id])) {
+			if (id < 0 || id >= GM_ROWS || hide[id] ||
+			    strcmp(rows[i].label, id == GM_STICK && u.stick_swaps && u.dpad_only ? "D-Pad as Stick" : want[id])) {
 				printf("  state %d: row %d \"%s\" presses %d\n", st, i, rows[i].label, id);
 				all_right = false;
 			}

@@ -120,12 +120,15 @@ ck(sorted(f for f in os.listdir(D) if f.startswith("g.1.")) == ["g.1.state", "g.
 # the options
 g.key("menu"); g.hear("PAUSED")
 g.say("OPTIONS")
-ck(g.hear("OPTIONS") == "OPTIONS\tcount=3", "its options, counted")
+ck(g.hear("OPTIONS") == "OPTIONS\tcount=4", "its options, counted")
 o = g.hear("OPTION\t") or ""
 ck("\tkey=Region\tvalue=1\tflag=0\tvalues=0|1|2|3\tlabels=Japan|USA|Europe|Default\tname=Region" in o, "and each whole: " + o)
 g.say("SETOPT\tkey=Region\tvalue=2"); g.say("SETOPT\tkey=Region\tvalue=9")
 ck(g.hear("ERROR\tcode=bad_option") is not None, "a value it hasn't is refused")
 g.say("OPTIONS"); ck("\tvalue=2\t" in (g.hear("OPTION\t") or ""), "one it has is taken")
+m = g.moment(); g.say("REDRAW\trow=1536\trows=768")
+ck(g.hear("PREVIEW") is not None and g.hear("PAUSED") is not None, "REDRAW: the picture again, then paused again")
+n = g.moment(); ck(m < n <= m + 5, "a frame or two on, no more: %d" % (n - m)); time.sleep(0.2); ck(g.moment() == n, "and it holds still")
 g.say("RESET"); g.say("RESUME"); g.say("SCREEN")
 ck(g.did("restarted") is not None and g.hear("RESETDONE") is not None, "Reset starts it over")
 ck(g.moment() < 1100, "from its beginning, not its resume")
@@ -135,11 +138,10 @@ g.none(g.out)
 g.key("0 1", "0 0"); ck(g.did("down 1") is not None and g.did("up 1") is not None, "the Brick's A is the Dreamcast's B, by place")
 g.key("4 1", "6 1", "4 0"); ck(g.none(g.out) == ["down 4"], "L1 and L2 are both L: one let go leaves it held")
 g.key("6 0"); ck(g.did("up 4") is not None, "and the other lets it go")
-g.key("8 1", "8 0")
-ck(g.did("dpadstick 1") is not None and g.hear("DPADSTICK\ton=1") is not None, "Select: the d-pad is the stick, and the launcher told")
+g.key("8 1", "8 0"); ck(g.none(g.out) == [], "Select is nothing: no button of the Dreamcast's pad")
 g.say("SETMAP\tmap=a:b,b:none,x:x,y:y,l1:select,r1:r2,l2:l2,r2:r2,select:none,start:start"); time.sleep(0.1); g.none(g.out)
 g.key("0 1", "0 0", "1 1", "1 0", "8 1", "8 0"); ck(g.none(g.out) == ["down 0", "up 0"], "Button Mapping: A as B is; None and Select unset do nothing")
-g.key("4 1", "4 0"); ck(g.did("dpadstick 0") is not None, "and Swap D-Pad on another button")
+g.key("4 1", "4 0"); ck(g.none(g.out) == [], "nor is a mapping of 2.9.5-test's draft to it")
 g.say("SETMAP\tmap=a:b~3"); time.sleep(0.1); g.none(g.out)
 g.key("0 1"); time.sleep(0.6); g.key("0 0"); t = g.none(g.out)
 ck(8 <= len(t) <= 16 and t[-1] == "up 0" and t[0] == "down 0", "turbo presses and lets go, ten a second: %d" % len(t))
@@ -166,6 +168,10 @@ ck(g.hear("PREVIEW") is not None and g.hear("EXIT") == "EXIT\treason=user", "MEN
 ck(os.path.exists(A), "in the Auto state"); ck(g.end() == 0, "and it ends")
 ck(not os.path.exists(os.path.join(D, "s")), "its socket gone")
 kept = struct.unpack("i", open(A, "rb").read(4))[0]
+
+# --- a game drawing nothing (loading) has no new picture: the page would hold the menu
+g = Play(GAME_STILL="1"); g.hear("RUNNING"); g.key("menu"); g.hear("PAUSED"); g.say("REDRAW\trow=1536\trows=768")
+ck(g.hear("P", 2) == "PAUSED", "REDRAW with nothing drawn: paused again, and no picture"); g.say("STOP"); g.hear("EXIT"); g.say("SCREEN"); g.end()
 
 # --- the next start
 vmu = os.path.join(D, "vmu"); open(vmu, "w").close(); os.utime(vmu, (1, 1))

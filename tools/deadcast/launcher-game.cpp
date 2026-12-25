@@ -17,10 +17,11 @@ Emulator emu; Settings settings; static Renderer theRenderer; Renderer *renderer
 u32 kcode[4]; u16 lt[4], rt[4]; s16 joyx[4], joyy[4];
 std::string hostfs::statePath;
 config::Option<bool> config::ThreadedAudio(true); config::Option<int> config::Sh4Clock(200);
-static config::Option<int> region(1);
+static config::Option<int> region(1); static config::Option<bool> showFps(true);
 #define SAY(...) (printf(__VA_ARGS__), putchar('\n'), fflush(stdout))
 void Emulator::start() { running = true; }
 void Emulator::stop() { running = false; }
+unsigned long long GraphicsContext::framesShown() { return getenv("GAME_STILL") ? 0 : moment; }
 bool dc_savestateAllowed() { return true; }
 void setDpadStick(bool on) { SAY("dpadstick %d", on); }
 void dc_savestate(int)
@@ -45,6 +46,7 @@ bool Renderer::GetLastFrame(std::vector<u8>& rgb, int& w, int& h)
 {
 	w = 640; h = 480; rgb.resize(w * h * 3);
 	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { u8 *p = &rgb[(y * w + x) * 3]; p[0] = x / 3; p[1] = y / 2; p[2] = (x / 40 + y / 40) % 2 * 120; }
+	if (showFps) for (int y = 440; y < h; y++) for (int x = 0; x < 100; x++) memset(&rgb[(y * w + x) * 3], 255, 3);
 	return true;
 }
 const std::vector<deadui::options::Page>& deadui::options::pages()
@@ -52,7 +54,8 @@ const std::vector<deadui::options::Page>& deadui::options::pages()
 	static const std::vector<Page> p { { "Console", "", {
 		{ "config", "Region", "Region", "Applies on restart.", { { "Japan", 0 }, { "USA", 1 }, { "Europe", 2 }, { "Default", 3 } }, false, 3 },
 		{ "config", "Sh4Clock", "SH-4 CPU Frequency", "Overclock. Can smooth some games.", { { "Default", 200 }, { "240 MHz", 240 } }, false, 200 } } },
-		{ "Emulator", "", { { "aica", "ThreadedAudio", "Threaded Audio", "Turning off can fix some games.", { { "Off", 0 }, { "On", 1 } }, true, 1 } } } };
+		{ "Emulator", "", { { "aica", "ThreadedAudio", "Threaded Audio", "Turning off can fix some games.", { { "Off", 0 }, { "On", 1 } }, true, 1 },
+			{ "rend", "rend.ShowFPS", "Show FPS", "Frame rate overlay.", { { "Off", 0 }, { "On", 1 } }, true, 0 } } } };
 	return p;
 }
 rows::Bound rows::option(const deadui::options::Setting& s)
@@ -60,6 +63,7 @@ rows::Bound rows::option(const deadui::options::Setting& s)
 	Bound b;
 	if (!strcmp(s.key, "Region")) b.number = &region;
 	else if (!strcmp(s.key, "Sh4Clock")) b.number = &config::Sh4Clock;
+	else if (!strcmp(s.key, "rend.ShowFPS")) b.flag = &showFps;
 	else b.flag = &config::ThreadedAudio;
 	return b;
 }

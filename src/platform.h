@@ -194,6 +194,7 @@ typedef struct {
 	int  value;
 	bool flag;
 } plat_option;
+bool plat_resident_redraw(int row, int rows, bool *fresh, int timeout_ms);
 int  plat_resident_options(plat_option *out, int max, int timeout_ms);
 /* plat_resident_ready, waiting up to max_ms for a Diatom that is running but
  * not answering yet (still starting); false at once when none is running. */
@@ -479,9 +480,14 @@ SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NU
 /* ChaOS: fb0 in the panel's own size, for the power menu over a program that
  * has it smaller (Deadcast draws at 640x480, and the display engine enlarges
  * it). true: its size, page and memory noted, then the panel's size with the
- * frame on show in every page; false: all of it back as it was. Does nothing
- * where the size is the panel's already. False when it can't. */
+ * frame on show; false: all of it back as it was. Either way what is on the
+ * screen is never a page being written. False when it can't. */
 bool device_fb_native(bool on);
+/* With that menu up, room for the program to draw a frame without it being
+ * seen: the menu's picture moved to the page the program's own overlap least,
+ * whose rows are given (false: no room, or no menu up); then, with `done`,
+ * what the program drew kept as its memory. */
+bool device_fb_aside(bool done, int *row, int *rows);
 /* ChaOS: the launcher's own screens with no GPU (Dreamcast, whose driver
  * SDL can't draw with): begin makes plat_renderer's renderer SDL's software
  * one, a picture in memory, for as long as the process lives. Shown (on, over
@@ -490,8 +496,9 @@ bool device_fb_native(bool on);
 bool plat_soft_begin(void);
 bool plat_soft_show(bool on);
 /* And around such a program: true before it starts notes the panel's size;
- * false after, however it ended, puts it back, the screen black */
-void device_fb_settle(bool before);
+ * false after, however it ended, puts it back, the screen black - or, `keep`,
+ * with the launcher's own page left on it */
+void device_fb_settle(bool before, bool keep);
 /* A few words over whatever is drawn, for a moment, from the next frame. From
  * any thread; `words` is kept, not copied. */
 void plat_osd_say(const char *words);

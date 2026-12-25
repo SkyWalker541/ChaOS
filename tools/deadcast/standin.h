@@ -27,6 +27,7 @@ struct GraphicsContext
 	static GraphicsContext *Instance() { static GraphicsContext c; return &c; }
 	void drainFrames() {}
 	void present() {}
+	unsigned long long framesShown();
 };
 struct Renderer { bool GetLastFrame(std::vector<u8>& rgb, int& w, int& h); };
 extern Renderer *renderer;

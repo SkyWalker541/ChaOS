@@ -719,6 +719,28 @@ static void d_text(const char *l, const char *key, char *out, size_t n)
 	snprintf(out, n, "%.*s", (int)strcspn(p, "\t\r\n"), p);
 }
 
+/* ChaOS: Deadcast's picture as a changed option makes it, with its menu up:
+ * REDRAW, which leaves fb0's rows given alone, then its PREVIEW and PAUSED
+ * again. True once it is paused again; whether the picture is a new one, in
+ * `fresh` */
+bool plat_resident_redraw(int row, int rows, bool *fresh, int timeout_ms)
+{
+	unsigned t0 = SDL_GetTicks();
+	char *l;
+
+	*fresh = false;
+	if (dsock < 0 || !plat_resident_line("REDRAW\trow=%d\trows=%d", row, rows)) return false;
+	while ((int)(SDL_GetTicks() - t0) < timeout_ms) {
+		l = dline(timeout_ms);
+		if (!l) break;
+		if (strncmp(l, "PREVIEW\t", 8) == 0) *fresh = true;   /* the same file */
+		else if (strcmp(l, "PAUSED") == 0) return true;
+		else (void)d_note_state(l);
+	}
+	fprintf(stderr, "resident: no picture came back for the menu\n");
+	return false;
+}
+
 int plat_resident_options(plat_option *out, int max, int timeout_ms)
 {
 	unsigned t0 = SDL_GetTicks();
@@ -1057,8 +1079,8 @@ static int diatom_wait(void)
 			else if (strcmp(l, "ERROR\tcode=analog_busy") == 0)
 				fprintf(stderr, "analog: ANALOG already being pressed\n");
 			/* ChaOS: Deadcast's: the memory card is newer than the place it
-			 * would have gone back to; its d-pad turned stick, or back */
-			else if (strcmp(l, "NEWERSAVE") == 0 || strcmp(l, "NOTRESUMED") == 0 || strncmp(l, "DPADSTICK\t", 10) == 0) {
+			 * would have gone back to, or that place couldn't be taken */
+			else if (strcmp(l, "NEWERSAVE") == 0 || strcmp(l, "NOTRESUMED") == 0) {
 				if (d_on_state) d_on_state(l);
 			}
 			else if (strncmp(l, "ERROR", 5) && d_note_state(l)) { }

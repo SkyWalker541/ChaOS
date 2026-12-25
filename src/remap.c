@@ -55,8 +55,7 @@ static const pad PADS[] = {
 	 * Brick's B is its A. L1 and L2 are both its L, its trigger; Select is
 	 * no button of its pad, and turns the d-pad into the stick and back */
 	{ "DC", { { "b", "A" }, { "a", "B" }, { "y", "X" }, { "x", "Y" },
-	          { "l2", "L" }, { "r2", "R" }, { "start", "Start" },
-	          { "select", "Swap D-Pad" } } },
+	          { "l2", "L" }, { "r2", "R" }, { "start", "Start" } } },
 	{ "NGP NGPC", { { "a", "A" }, { "b", "B" }, { "start", "Option" } } },
 };
 
