@@ -26,7 +26,8 @@ his Brick Pro, and no player's report on either release yet. In this order:
      Lore** (`wip/dark-mode`, 9e24cb9, the palette only).
   3. **Control Center on the slider** (Proposed, first, with all he decided):
      looks to choose from before any code; and the Brick Pro's switch tried.
-  4. **Aspect's shape**, a player's request (Proposed): his to approve.
+  4. **Square Pixels for NES and SNES**, a player's request: approved
+     (2026-12-25, 14:55; "Aspect's shape" in Proposed has it all).
 
 **Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;
@@ -1789,7 +1790,12 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **Aspect's shape, a choice of 4:3 or 8:7** (a player's request, 2026-12-25):
+- **Aspect's shape: APPROVED (the maintainer, 2026-12-25, 14:55).** A row,
+  Aspect Shape, under Display Mode, for NES and SNES alone and only while it is
+  Aspect: **TV** (as now, the default) or **Square Pixels** (hint: "8:7 on most
+  games"; no "8:7" in the name). Crop Overscan stays as it is, NES's default
+  Top & Bottom too, and the shape follows the lines it leaves. What was asked
+  (a player's request, a choice of 4:3 or 8:7):
   NES and SNES the full height of the screen but with square pixels, as
   RetroArch's "uncorrected" or 8:7; only Integer gives that today. Aspect
   takes the shape the core reports (Diatom's src/scale.c, target_aspect), so
