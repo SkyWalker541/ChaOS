@@ -31,29 +31,25 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
-**Now (2026-12-25, 00:20):**
-  1. **Test image 3 of 2.9.5-test is sent** (`wip/pre-2.9.5`): Dreamcast in
-     ChaOS's own in-game menu, with Button Mapping, save slots, Undo, resume
-     and the MENU shortcuts; the squelch in silence; ROM Management > Convert
-     Discs to CHD (PlayStation and Dreamcast, out of a .zip too); Diatom
-     0.9.34; the Lore fixes; combined multi-disc games keeping their states.
-     Separately reviewed twice, every finding fixed; the fixes to the second
-     look's three findings weren't looked at again. **On a Brick, none of
-     it.** To see: the menu's speed (drawn without the GPU), the way in and out
-     of it, a save state and going back into a game, sound in silence, how
-     long a conversion takes, and a plain Brick.
-  2. **Then the drafts, his word already given (2026-12-24 22:47, "added to
-     these releases"), once image 3 is good:**
-     - **Public 2.9.3 again.** `main` is 8990ca5 and its draft must NOT be
-       published: `wip/public-2.9.3` (worktree, local) has the Lore fixes,
-       Diatom 0.9.34 and the states fix on it. release.yml makes no draft
-       while one of that version exists: the old draft is deleted first. The
-       pushed commit must be titled "ChaOS 2.9.3" and hold the notes.
-     - **2.9.5-test**: this branch and its release commit on `testing`. Its
-       notes say how Dreamcast games are laid out (his word) and call 32-bit
-       ports experimental (his word). Discord and Reddit texts with each.
-     - Diatom 0.9.34 (`wip/upstream-0.9.34`) to its `testing` and `main`.
-  3. On a test image a newer Deadcast at .userdata/<device>/deadcast/deadcast
+**Now (2026-12-25, 02:15), on his word (01:33: "make drafts for both ... I
+will test and release if they are good"):**
+  1. **2.9.5-test is drafted** (`testing` 884f380; its files' sums and notes
+     looked at). The same as test image 3 but CREDITS.md and this file. He
+     gave no results for image 3: Dreamcast's menu, the squelch and Convert
+     Discs have not been seen on a Brick by anyone here.
+  2. **Public 2.9.3 is on `main` (03a71a7), its checks passed, but it is NOT
+     drafted**: release.yml makes none while one of its version exists, and
+     the old draft (of 8990ca5, 2026-12-24 22:26 his time, without the Lore,
+     Diatom and states fixes) can't be deleted by a Claude session (GitHub
+     answers 403 for releases). He deletes it, then the release workflow is
+     run again on `main` (Actions > release > Run workflow, or `gh run
+     rerun`). **The old draft must not be published.** Publishing a draft is
+     likely his to do as well, for the same 403.
+  3. Diatom 0.9.34 is on its `main` (8bc8bb6) and `testing` (35d34e4).
+  4. check-armhf's sound part at 48000 Hz failed on GitHub a third time (the
+     same commit passed in another run at the same minute, and on the rerun):
+     To watch. It costs a release run a quarter of an hour each time.
+  5. On a test image a newer Deadcast at .userdata/<device>/deadcast/deadcast
      on the card is run instead: **take one off his card when a fix goes into
      an image.**
 
