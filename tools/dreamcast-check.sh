@@ -54,11 +54,15 @@ rm "$D/busy-pvrsrvkm"; gpu old; ck "$?" 0 "which puts it right"
 # and the driver couldn't be changed back until it was ended (the review,
 # 2026-12-24)
 boot; gpu new; /bin/sleep 60 & P=$!
+kill -STOP $P   # as the power menu leaves it
 mkdir -p "$D/proc/$P/fd" "$D/proc/1/fd"; ln -s /dev/dri/renderD128 "$D/proc/$P/fd/5"; ln -s /dev/null "$D/proc/1/fd/0"
+for i in 2 3 4 5 6 7 8 9; do mkdir -p "$D/proc/$i/fd"; for j in 0 1 2 3 4 5 6 7 8 9; do ln -s /dev/null "$D/proc/$i/fd/$j"; done; done
+T0=$(date +%s)
 ( while kill -0 $P 2>/dev/null; do /bin/sleep 0.05; done; rm -rf "$D/proc/$P" ) &
 printf '#!/bin/sh\nexec /bin/sleep 0.05\n' > "$D/bin/sleep"
 gpu recover; ck "$?" 0 "after a launcher that died, the system's driver comes back"
-kill -0 $P 2>/dev/null; ck "$?" 1 "whatever still had the GPU open ended first"
+kill -0 $P 2>/dev/null; ck "$?" 1 "whatever still had the GPU open ended first, stopped or not"
+ck "$([ $(($(date +%s) - T0)) -lt 6 ] && echo soon)" soon "well inside the launcher's 45 s"
 ck "$(did | grep -c 'in old/dc_sunxi.ko fw=;')$(ls "$D"/mark* 2>/dev/null)" 1 "and nothing left to put right"
 printf '#!/bin/sh\n' > "$D/bin/sleep"
 boot; gpu recover; ck "$? $(did)" "0 " "nothing to recover: nothing touched"

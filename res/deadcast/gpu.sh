@@ -82,17 +82,16 @@ new() {
 
 # TERM, 3 s to save and end, then KILL
 holders() {
-	for fd in "$PROC"/[0-9]*/fd/*; do
-		case "$(readlink "$fd" 2> /dev/null)" in
-		/dev/dri/*) p=${fd#"$PROC"/}; echo "${p%%/*}" ;;
-		esac
-	done | sort -u
+	# one ls for them all: a program for each descriptor took most of a minute
+	ls -l "$PROC"/[0-9]*/fd 2> /dev/null |
+		awk '/\/fd:$/ { n = split($0, a, "/"); p = a[n - 1] } / -> \/dev\/dri\// && p != "" { print p; p = "" }'
 }
 free_gpu() {
 	i=0
 	while h=$(holders); [ -n "$h" ]; do
 		case $i in
-		0) say "still using the GPU, ended:" $h; kill -TERM $h 2> /dev/null ;;
+		0) say "still using the GPU, ended:" $h; kill -TERM $h 2> /dev/null
+		   kill -CONT $h 2> /dev/null ;;   # one stopped, under the power menu, hears it
 		30) kill -KILL $h 2> /dev/null ;;
 		40) say "and won't end:" $h; return 0 ;;
 		esac

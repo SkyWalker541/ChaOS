@@ -193,8 +193,11 @@ static void companions(const char *dir, const char *file, ds_set *s)
 			q1 = a + at;
 			if (*q1 == '"') q2 = strchr(++q1, '"');
 			else q2 = q1 + strcspn(q1, " \t\r\n");
-			if (!q2 || q2 == q1) continue;
+			if (!q2 || q2 == q1) { s->clash = true; break; }
 			*q2 = '\0';
+			/* a name with a space and no quotes, or a track elsewhere:
+			 * it would be left behind, and the game wouldn't start */
+			if (strchr(q1, '/') || strchr(q1, '\\') || !exists_at(dir, q1)) { s->clash = true; break; }
 		} else {
 			if (strncasecmp(a, "FILE", 4)) continue;
 			if (!(q1 = strchr(a, '"')) || !(q2 = strchr(q1 + 1, '"'))) continue;

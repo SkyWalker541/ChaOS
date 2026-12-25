@@ -23130,6 +23130,7 @@ static void dc_launch(app *a, int o, const char *file, const char *title)
 		dc_after(musec_is_book() ? "book" : "music");
 		musec_pause_let_go(2500);   /* as a port's, above */
 	}
+	gbs_cancel();                    /* the Game Boy look, tried again later */
 	wait_panel(a, title, "Loading...");
 	remember_place(a);
 	place_keep(true);

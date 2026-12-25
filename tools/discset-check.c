@@ -157,16 +157,19 @@ int main(void)
 			put(R(t), "x");
 			snprintf(many + strlen(many), sizeof many - strlen(many), "%d %d 4 2352 %s 0\n", i + 1, i * 600, t);
 		}
+		put(R("Bare (Disc 1).gdi"), "1\n1 0 4 2352 Bare (Disc 1) t1.bin 0\n"); put(R("Bare (Disc 1) t1.bin"), "x");
+		put(R("Bare (Disc 2).chd"), "2");
 		put(R("Many (Disc 1).gdi"), many); put(R("Many (Disc 2).chd"), "2");
 		snprintf(roms, sizeof roms, "%s/roms", root);
 		n = ds_scan(roms, "Dreamcast", s, DS_MAX);
-		CHECK(n == 2, "two Dreamcast sets, got %d", n);
+		CHECK(n == 3, "three Dreamcast sets, got %d", n);
 		for (i = 0; i < n; i++) {
 			char sh[1024], card[1024];
 
 			snprintf(sh, sizeof sh, "%s/shared", root);
 			snprintf(card, sizeof card, "%s/card", root);
 			if (!strcmp(s[i].base, "Many")) CHECK(s[i].clash, "too many tracks: left alone");
+			else if (!strcmp(s[i].base, "Bare")) CHECK(s[i].clash, "a track with a space and no quotes: left alone");
 			else CHECK(!s[i].clash && ds_apply(roms, sh, card, &s[i]), "Skies made");
 		}
 		CHECK(access(R("Skies/s1t2.raw"), F_OK) == 0 && access(R("Skies/Skies (Disc 1) (Track 1).bin"), F_OK) == 0 &&
