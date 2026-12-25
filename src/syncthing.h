@@ -135,14 +135,66 @@ bool sth_start(void);
 void sth_stop(void);
 const char *sth_password(void);
 
-/* Around a game, a port or PICO-8: true stops it, false lets it go on */
+/* Around a game, a port or PICO-8: true stops it, false lets it go on, and
+ * has it look at the saves at once: what a game wrote while it was stopped
+ * was otherwise found some ten seconds later, its wait for a folder to go
+ * quiet (measured, 2026-12-24), and a power off straight from a game came
+ * first: the save went out at the next start. */
 void sth_hold(bool hold);
+/* Now and then, on the shelf: what that look left is cleared up */
+void sth_tick(void);
+
+/* At power off: whether the saves have reached the devices that are on. Begun,
+ * then stepped until it says otherwise; never waits. */
+typedef enum {
+	STH_SENT_WAIT,      /* some of it is still to go */
+	STH_SENT_ALL,       /* every connected device has every save */
+	STH_SENT_NOBODY     /* nothing to wait for: off, not shared, nobody on */
+} sth_sent;
+void sth_sent_begin(void);
+sth_sent sth_sent_step(void);
+void sth_sent_end(void);
+/* /rest/db/completion?folder=&device=: that device needs nothing more, or
+ * won't be having it: one that never took the folder answers for good that it
+ * needs everything. One just connecting says "unknown" for a second. */
+bool sth_parse_has_all(const char *json);
+/* /rest/stats/device: `id` was seen no longer than `secs` before `now` */
+bool sth_parse_seen(const char *json, const char *id, long long now, int secs);
 
 /* ---- the REST API, on the device: each asks 127.0.0.1 and waits */
 
 /* All of sth_info, started in the background; then polled until it's in */
 bool sth_poll_begin(void);
 bool sth_poll_step(sth_info *out);   /* true when `out` is new */
+
+/* ---- what it is doing, for the shelf's notice (notices.h)
+ *
+ * Asked straight over the loopback, without curl and without waiting: one small
+ * question a pass, a round every few seconds, and only what the last answers
+ * leave open. Nothing is asked while it is stopped for a game. */
+typedef struct {
+	bool syncing;        /* files going out or coming in, for some seconds now */
+	int  percent;        /* of what this sync began with, 0..99 */
+	bool checking;       /* or looking through a folder, which reads the card */
+} sth_doing;
+bool sth_watch(sth_doing *out);      /* each pass of the shelf; true on a change */
+
+/* Its judgement, on its own for the check: `need` bytes still to go either
+ * way, `moved` bytes in and out since it started, `scanning` a folder. A sync
+ * shows once it has gone on for STH_SHOW_MS, and no longer once nothing has
+ * moved for STH_STILL_MS: a device that never takes a folder needs all of it
+ * for good, and that isn't syncing. */
+#define STH_SHOW_MS  3000
+#define STH_STILL_MS 20000
+typedef struct {
+	long long start, active, scan, needmax, base, need, moved;
+	bool begun, seen;
+	int pct;
+} sth_judge;
+sth_doing sth_judge_step(sth_judge *j, long long now, long long need, long long moved, bool scanning);
+/* /rest/events of StateChanged: which of the three are scanning after it (kept
+ * in `scan`), and the last event's id, or `since` for none */
+long sth_parse_states(const char *json, long since, bool scan[STH_FOLDERS]);
 
 bool sth_set_name(const char *name);
 bool sth_accept(const char *id, const char *name);

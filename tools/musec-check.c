@@ -166,6 +166,23 @@ int main(int argc, char **argv)
 	check(count("PLAY") == 3 && strstr(g_got, "Music/c.mp3") && count("PAUSE") == 4,
 	      "a new queue isn't moved on by an END held from the old one");
 
+	/* ChaOS: a queue across albums (Muse Classic's Songs) names each
+	 * track's artist and album from its folders, until its tags do */
+	{
+		const char *across[] = { "Music/Artist A/Album A/01 One.mp3",
+		                         "Music/Singles/02 Two.mp3" };
+
+		musec_play(across, 2, 0, 0, false, 1.0, "", "");
+		check(!strcmp(musec_now()->artist, "Artist A") && !strcmp(musec_now()->album, "Album A"),
+		      "a queue across albums names the track's own artist and album");
+		musec_play(across, 2, 1, 0, false, 1.0, "", "");
+		check(!musec_now()->artist[0] && !strcmp(musec_now()->album, "Singles"),
+		      "and a folder straight in Music is its album");
+		musec_play(across, 2, 0, 0, false, 1.0, "The Band", "The Record");
+		check(!strcmp(musec_now()->artist, "The Band"), "an album's own names still win");
+		pump(200);
+	}
+
 	unlink(argv[1]);
 	if (fails) { fprintf(stderr, "musec-check: %d failure(s)\n", fails); return 1; }
 	printf("musec-check: ok\n");

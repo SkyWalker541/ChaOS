@@ -41,7 +41,7 @@ typedef enum {
 	 * (net_page), and System Settings (sys_page) - the sound, the clock, the
 	 * status line's clock and battery, Auto Off */
 	PM_NETPAGE, PM_WIFI, PM_BT,
-	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_NIGHT, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_BATTWARN, PM_UPDDOT,
+	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_NIGHT, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_NOTICES,
 	PM_SLEEP,
 	/* ChaOS: on the Brick Pro only, its sticks taught to ChaOS */
 	PM_STICKS,
@@ -127,13 +127,20 @@ typedef enum {
  *
  * Lock Screen is the pocket lock, the way to find it without knowing
  * F1+F2 held: live while music plays, and saying so when it does not. */
-typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN } sm_muse_row;
-#define SM_MUSE_ROWS 5
+/* ChaOS: Slider, what the mute switch does (the iPod work, the maintainer's
+ * call 2026-12-18): Mute, as it always has, or Lock L1/R1, where it mutes
+ * nothing and locks the shoulders' skip and seek on Muse's and Lore's
+ * screens. Only on a device that has the switch (plat_has_slider). */
+/* ChaOS: Style (Classic or Shelf) went 2026-12-19: Classic is Muse's and
+ * Lore's one look. Reading Size is Lore's alone. */
+typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_SLIDER, SMM_ART, SMM_RESCAN,
+               SMM_TEXT /* ChaOS: Lore's Reading Size, books only */ } sm_muse_row;
+#define SM_MUSE_ROWS 6
 
 /* Muse's rows in order, for Lore's books or Muse's music. Returns how many.
  * The build and the key handler both ask this, so the two cannot disagree
  * about what row 2 is. */
-int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out);
+int sys_menu_muse_rows(bool books, bool no_wifi, bool slider, sm_muse_row *out);
 
 #define MENU_MAX_ROWS 45
 
@@ -178,6 +185,9 @@ typedef struct {
 	bool muse;               /* or Muse's or Lore's; see SM_MUSE_ROWS */
 	bool muse_books;         /* and it is Lore's, the books */
 	bool muse_playing;       /* and music is playing, so it can lock */
+	bool slider;             /* ChaOS: and the device has the mute switch */
+	const char *slider_mode; /* ChaOS: "Mute" or "Lock L1/R1" */
+	const char *text_size;   /* ChaOS: Lore's read-along words, "Small", "Medium", "Large" */
 
 	/* What the device HAS, rather than what state it is in. A radio that is
 	 * merely off keeps its rows, saying "needs Wi-Fi", because turning it on
@@ -193,6 +203,7 @@ typedef struct {
 	bool        cable_xfer;
 
 	wifi_state  wifi;        /* already cached by the caller; see menu_wifi */
+	bool        wifi_asking; /* ChaOS: no answer yet: "checking", not "off" */
 	const char *ssid;        /* the network's name when connected, else NULL */
 
 	/* The TortOS menu */
@@ -275,6 +286,7 @@ typedef struct {
 	const char *bt_name;
 	bool        bt_off;     /* ChaOS: Bluetooth off (bt_status not READY) */
 	bool        bt_starting; /* ChaOS: and on its way up (BT_STARTING) */
+	bool        bt_asking;  /* ChaOS: no answer yet */
 
 	/* The system menu */
 	const char *sys_name;

@@ -181,6 +181,20 @@ static void show_track(const char *q)
 	                 g_now.title, sizeof g_now.title);
 	snprintf(g_now.artist, sizeof g_now.artist, "%s", g_artist);
 	snprintf(g_now.album, sizeof g_now.album, "%s", g_album);
+	/* ChaOS: a queue across albums (Muse Classic's Songs and Shuffle Songs)
+	 * names no artist or album of its own: each track's folders stand in,
+	 * Music/<artist>/<album>/<file> or Music/<album>/<file>, until its tags
+	 * say otherwise */
+	if (!g_artist[0] && !g_album[0] && !strncmp(q, "Music/", 6)) {
+		const char *a1 = q + 6, *s1 = strchr(a1, '/'), *s2 = s1 ? strchr(s1 + 1, '/') : NULL;
+
+		if (s1 && s2) {
+			snprintf(g_now.artist, sizeof g_now.artist, "%.*s", (int)(s1 - a1), a1);
+			snprintf(g_now.album, sizeof g_now.album, "%.*s", (int)(s2 - s1 - 1), s1 + 1);
+		} else if (s1) {
+			snprintf(g_now.album, sizeof g_now.album, "%.*s", (int)(s1 - a1), a1);
+		}
+	}
 	g_now.at = g_start_at;
 	g_now.speed = g_speed;
 	g_now.len = 0;
@@ -647,6 +661,16 @@ static void seek_to(double t)
 	g_seek_to = t;
 	g_seek_ms = plat_now_ms();
 	sendf("SEEK\tat=%.1f", t);
+}
+
+/* ChaOS: a chapter of the book's file playing, from its start (Lore
+ * Classic's Chapters); false when there is no such chapter */
+bool musec_chapter_go(int c)
+{
+	if (!g_book || c < 0 || c >= g_nch) return false;
+	if (g_now.state != MU_PLAYING && g_now.state != MU_PAUSED) return false;
+	seek_to(g_ch_at[c]);
+	return true;
 }
 
 void musec_prev(void)

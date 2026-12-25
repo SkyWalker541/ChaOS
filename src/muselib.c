@@ -24,7 +24,10 @@ bool ml_is_audio(const char *name)
 	const char *dot = strrchr(name, '.');
 	int i;
 
-	if (!dot || name[0] == '.') return false;
+	/* A dot then a letter is a hidden file (macOS's ._ copies among them),
+	 * and a bare ".mp3" no song; ChaOS: but dots then a dot are a title,
+	 * "...Baby One More Time.mp3", never found until 2026-12-19 */
+	if (!dot || dot == name || (name[0] == '.' && name[1] != '.')) return false;
 	for (i = 0; AUDIO[i]; i++)
 		if (!strcasecmp(dot + 1, AUDIO[i])) return true;
 	return false;
@@ -455,6 +458,15 @@ int ml_album_of(const ml_lib *l, const char *track)
 
 		if (al->n <= 0) continue;
 		p = l->tracks[al->first].path;
+		/* ChaOS: Singles' albums share a folder: by the song itself */
+		if (al->singles) {
+			int k;
+
+			if (dir_len(p) != n || strncmp(p, track, n)) continue;
+			for (k = 0; k < al->n; k++)
+				if (!strcmp(l->tracks[al->first + k].path, track)) return i;
+			continue;
+		}
 		/* A read-along book's files are anywhere inside its EPUB: the
 		 * EPUB's path and a slash */
 		if (al->read_along) {
@@ -478,6 +490,14 @@ void ml_cover_base(const char *root, const ml_lib *l, int al, char *out, size_t 
 	out[0] = '\0';
 	if (al < 0 || al >= l->nalbums || l->albums[al].n <= 0) return;
 	p = l->tracks[l->albums[al].first].path;
+	if (l->albums[al].tagged) {             /* its first pictured song's own (ChaOS) */
+		if (l->albums[al].cover > 0 && l->albums[al].cover < l->albums[al].n)
+			p = l->tracks[l->albums[al].first + l->albums[al].cover].path;
+		const char *f = strrchr(p, '/');
+
+		snprintf(out, n, "%s/%.*s/.media/%s", root, (int)(f ? f - p : 0), p, f ? f + 1 : p);
+		return;
+	}
 	d = l->albums[al].folder;               /* "Radiohead/The Bends" */
 	for (cut = d; cut > 0 && p[cut - 1] != '/'; cut--) { }
 	/* p[0..cut) is the parent with its slash, p[cut..d) the album's name. */
@@ -531,7 +551,14 @@ static void list_dir(const char *dir, names *dirs, names *files, names *epubs)
 		struct stat st;
 		bool is_dir, is_reg;
 
-		if (e->d_name[0] == '.') continue;
+		/* ChaOS: a folder starting with a dot is hidden (.media, .Trashes,
+		 * .Spotlight-V100) and so is macOS's ._ beside each file; a song
+		 * whose name starts with dots is a song ("...Baby One More Time":
+		 * skipped, never found, the maintainer's card, 2026-12-19) */
+		if (e->d_name[0] == '.' &&
+		    (e->d_name[1] == '\0' || e->d_name[1] == '_' || !strcmp(e->d_name, "..") ||
+		     !ml_is_audio(e->d_name)))
+			continue;
 		if (snprintf(full, sizeof full, "%s/%s", dir, e->d_name) >= (int)sizeof full)
 			continue;
 		/* The listing says what each entry is, on the card's exFAT and FAT32
@@ -551,7 +578,7 @@ static void list_dir(const char *dir, names *dirs, names *files, names *epubs)
 			is_dir = S_ISDIR(st.st_mode);
 			is_reg = S_ISREG(st.st_mode);
 		}
-		if (is_dir) { if (dirs) names_add(dirs, e->d_name); }
+		if (is_dir) { if (dirs && e->d_name[0] != '.') names_add(dirs, e->d_name); }
 		else if (files && ml_is_audio(e->d_name)) names_add(files, e->d_name);
 		/* a file: the listing's word for it, or stat's (TortOS asked stat
 		 * alone; with the listing's word st is never filled in) */
@@ -605,6 +632,8 @@ static void add_album(ml_lib *l, int *acap, int *tcap, bool book, bool read_alon
 	snprintf(al->name, sizeof al->name, "%s", name);
 	al->book = book;
 	al->singles = false;
+	al->tagged = false;
+	al->cover = 0;
 	al->read_along = read_along;
 	al->folder = (int)strlen(rel);
 	al->first = l->ntracks;
@@ -802,6 +831,9 @@ bool ml_folder_image(const char *root, const ml_lib *l, int al, char *out, size_
 	const char *p;
 	DIR *d;
 	struct dirent *e;
+
+	/* ChaOS: a tagged album's folder is Singles': no picture there is its */
+	if (al >= 0 && al < l->nalbums && l->albums[al].tagged) return false;
 	int pictures = 0, k;
 	bool found = false;
 
@@ -826,6 +858,187 @@ bool ml_folder_image(const char *root, const ml_lib *l, int al, char *out, size_
 	closedir(d);
 	if (!found && pictures != 1) return false;
 	return snprintf(out, n, "%s/%s", dir, only) < (int)n;
+}
+
+/* ---- ChaOS: Singles' songs as albums, by their tags ---------------------- */
+
+typedef struct { int track; ml_song_tags t; int group; } sg_song;
+typedef struct { char artist[128], album[128]; int *songs, n, cap; } sg_album;
+
+static const sg_song *g_sort_songs;   /* qsort has no context */
+/* by artist and album, letter case aside, then the folder's order: the
+ * first song's spelling names the album */
+static int sg_key_cmp(const void *a, const void *b)
+{
+	const sg_song *x = &g_sort_songs[*(const int *)a], *y = &g_sort_songs[*(const int *)b];
+	int c;
+
+	if ((c = strcasecmp(x->t.artist, y->t.artist))) return c;
+	if ((c = strcasecmp(x->t.album, y->t.album))) return c;
+	return *(const int *)a - *(const int *)b;
+}
+
+static int sg_song_cmp(const void *a, const void *b)
+{
+	const sg_song *x = &g_sort_songs[*(const int *)a], *y = &g_sort_songs[*(const int *)b];
+	/* disc 0 is no number: disc 1, as the tracks' order has it (ti_track_cmp) */
+	int dx = x->t.disc ? x->t.disc : 1, dy = y->t.disc ? y->t.disc : 1;
+
+	if (dx != dy) return dx - dy;
+	if (x->t.track != y->t.track) return x->t.track - y->t.track;
+	return *(const int *)a - *(const int *)b;        /* the folder's order */
+}
+
+/* the albums' new places: an artist's albums together, folders' first */
+typedef struct { const char *artist; bool book, tagged; const char *album; int old, order; } sg_place;
+static int sg_place_cmp(const void *a, const void *b)
+{
+	const sg_place *x = a, *y = b;
+	int c;
+
+	if (x->book != y->book) return x->book - y->book;           /* music first */
+	if (x->book) return x->order - y->order;                    /* books as scanned */
+	if ((c = strcasecmp(x->artist, y->artist))) return c;
+	if (x->tagged != y->tagged) return x->tagged - y->tagged;   /* folders' first */
+	if (!x->tagged) return x->order - y->order;
+	if ((c = strcasecmp(x->album, y->album))) return c;
+	return x->order - y->order;
+}
+
+bool ml_split_singles(ml_lib *l, ml_tags_fn tags, void *ctx)
+{
+	int s, i, k, nsg = 0, left = 0, nplace = 0, na, nr = 0, nt = 0, cur = -1;
+	sg_song *songs = NULL;
+	sg_album *sg = NULL;
+	sg_place *pl = NULL;
+	ml_album *albums = NULL, *src;
+	ml_artist *artists = NULL;
+	ml_track *tracks = NULL;
+	int *lefts = NULL;
+	bool ok = false;
+
+	for (s = 0; s < l->nalbums; s++) if (l->albums[s].singles && !l->albums[s].book) break;
+	if (s == l->nalbums || !tags) return true;
+	src = &l->albums[s];
+	if (!(songs = calloc((size_t)src->n + 1, sizeof *songs)) || !(lefts = calloc((size_t)src->n + 1, sizeof *lefts)))
+		goto out;
+	/* the tagged songs sorted by artist and album, letter case aside, then
+	 * by where they are in the folder, and each run of one album an album:
+	 * n log n, where looking each song's album up was songs times albums
+	 * (the review: 46 ms on a PC for 5000 one-song albums) */
+	{
+		int *ord = calloc((size_t)src->n + 1, sizeof *ord), no = 0;
+
+		if (!ord) goto out;
+		for (i = 0; i < src->n; i++) {
+			sg_song *g = &songs[i];
+
+			g->track = src->first + i;
+			g->group = -1;
+			if (!tags(ctx, l->tracks[g->track].path, &g->t) || !g->t.album[0] || !g->t.artist[0])
+				lefts[left++] = i;
+			else
+				ord[no++] = i;
+		}
+		g_sort_songs = songs;
+		qsort(ord, (size_t)no, sizeof *ord, sg_key_cmp);
+		for (i = 0; i < no; i++) {
+			sg_song *g = &songs[ord[i]];
+
+			if (!nsg || strcasecmp(sg[nsg - 1].artist, g->t.artist) || strcasecmp(sg[nsg - 1].album, g->t.album)) {
+				sg_album *more = realloc(sg, (size_t)(nsg + 1) * sizeof *sg);
+
+				if (!more) { free(ord); g_sort_songs = NULL; goto out; }
+				sg = more;
+				memset(&sg[nsg], 0, sizeof sg[nsg]);
+				snprintf(sg[nsg].artist, sizeof sg[nsg].artist, "%s", g->t.artist);
+				snprintf(sg[nsg].album, sizeof sg[nsg].album, "%s", g->t.album);
+				nsg++;
+			}
+			k = nsg - 1;
+			if (sg[k].n == sg[k].cap) {
+				int cap = sg[k].cap ? sg[k].cap * 2 : 8, *more = realloc(sg[k].songs, (size_t)cap * sizeof *more);
+
+				if (!more) { free(ord); g_sort_songs = NULL; goto out; }
+				sg[k].songs = more;
+				sg[k].cap = cap;
+			}
+			sg[k].songs[sg[k].n++] = ord[i];
+			g->group = k;
+		}
+		g_sort_songs = NULL;
+		free(ord);
+	}
+	if (!nsg) { ok = true; goto out; }
+	g_sort_songs = songs;
+	for (k = 0; k < nsg; k++) qsort(sg[k].songs, (size_t)sg[k].n, sizeof *sg[k].songs, sg_song_cmp);
+	g_sort_songs = NULL;
+
+	/* every album's place: the folders' (Singles itself only if songs are
+	 * left in it), then the tagged ones */
+	na = l->nalbums - 1 + nsg + (left ? 1 : 0);
+	if (!(pl = calloc((size_t)na, sizeof *pl))) goto out;
+	for (i = 0; i < l->nartists; i++)
+		for (k = l->artists[i].first; k < l->artists[i].first + l->artists[i].n; k++) {
+			if (k == s && !left) continue;
+			pl[nplace++] = (sg_place){ l->artists[i].name, l->artists[i].book, false,
+			                           l->albums[k].name, k, k };
+		}
+	for (k = 0; k < nsg; k++) pl[nplace++] = (sg_place){ sg[k].artist, false, true, sg[k].album, -1 - k, k };
+	qsort(pl, (size_t)nplace, sizeof *pl, sg_place_cmp);
+
+	if (!(albums = calloc((size_t)nplace + 1, sizeof *albums)) ||
+	    !(artists = calloc((size_t)nplace + 1, sizeof *artists)) ||
+	    !(tracks = calloc((size_t)l->ntracks + 1, sizeof *tracks)))
+		goto out;
+	for (i = 0; i < nplace; i++) {
+		ml_album *b = &albums[i];
+
+		if (cur < 0 || pl[i].book != artists[cur].book || strcasecmp(pl[i].artist, artists[cur].name)) {
+			cur = nr++;
+			snprintf(artists[cur].name, sizeof artists[cur].name, "%s", pl[i].artist);
+			artists[cur].first = i;
+			artists[cur].book = pl[i].book;
+		}
+		artists[cur].n++;
+		if (pl[i].old >= 0) {
+			const ml_album *o = &l->albums[pl[i].old];
+
+			*b = *o;
+			b->first = nt;
+			if (pl[i].old == s) {
+				b->n = left;
+				for (k = 0; k < left; k++) tracks[nt++] = l->tracks[songs[lefts[k]].track];
+			} else {
+				memcpy(&tracks[nt], &l->tracks[o->first], (size_t)o->n * sizeof *tracks);
+				nt += o->n;
+			}
+		} else {
+			const sg_album *g = &sg[-1 - pl[i].old];
+
+			*b = *src;
+			snprintf(b->name, sizeof b->name, "%s", g->album);
+			b->tagged = true;
+			b->first = nt;
+			b->n = g->n;
+			b->cover = 0;
+			for (k = 0; k < g->n; k++)
+				if (songs[g->songs[k]].t.picture) { b->cover = k; break; }
+			for (k = 0; k < g->n; k++) tracks[nt++] = l->tracks[songs[g->songs[k]].track];
+		}
+	}
+	if (nt != l->ntracks) goto out;      /* every song once: else left as it was */
+	free(l->albums); free(l->artists); free(l->tracks);
+	l->albums = albums; l->nalbums = nplace;
+	l->artists = artists; l->nartists = nr;
+	l->tracks = tracks;
+	albums = NULL; artists = NULL; tracks = NULL;
+	ok = true;
+out:
+	for (k = 0; k < nsg; k++) free(sg[k].songs);
+	free(sg); free(songs); free(lefts); free(pl);
+	free(albums); free(artists); free(tracks);
+	return ok;
 }
 
 void ml_free(ml_lib *lib)

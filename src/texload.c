@@ -103,6 +103,49 @@ static bool queued(int sys, int idx)
 	return false;
 }
 
+/* ChaOS: no card is drawn larger than about 660 pixels, and an album's own
+ * cover can be 3000 a side: 36 MB each as a texture, seventeen kept (the
+ * separate review, 2026-12-24). */
+#define CARD_MAX 1000
+
+SDL_Surface *texload_fit(SDL_Surface *s, int max)
+{
+	SDL_Surface *d;
+	float k;
+
+	/* halved by averaging each 2x2 while it is twice too big, so what is
+	 * left for the smooth scaling is under two: no jagged lettering */
+	while (s && (s->w >= 2 * max || s->h >= 2 * max) && s->w > 1 && s->h > 1) {
+		int x, y;
+
+		if (!(d = SDL_CreateRGBSurfaceWithFormat(0, s->w / 2, s->h / 2, 32, SDL_PIXELFORMAT_ARGB8888))) return s;
+		for (y = 0; y < d->h; y++) {
+			const Uint32 *r0 = (const Uint32 *)((const Uint8 *)s->pixels + (size_t)(2 * y) * s->pitch);
+			const Uint32 *r1 = (const Uint32 *)((const Uint8 *)s->pixels + (size_t)(2 * y + 1) * s->pitch);
+			Uint32 *o = (Uint32 *)((Uint8 *)d->pixels + (size_t)y * d->pitch);
+
+			for (x = 0; x < d->w; x++) {
+				Uint32 p0 = r0[2 * x], p1 = r0[2 * x + 1], p2 = r1[2 * x], p3 = r1[2 * x + 1], v = 0;
+				int c;
+
+				for (c = 0; c < 32; c += 8)
+					v |= ((((p0 >> c) & 255) + ((p1 >> c) & 255) + ((p2 >> c) & 255) + ((p3 >> c) & 255) + 2) / 4) << c;
+				o[x] = v;
+			}
+		}
+		SDL_FreeSurface(s);
+		s = d;
+	}
+	if (!s || (s->w <= max && s->h <= max)) return s;
+	k = (float)max / (s->w > s->h ? s->w : s->h);
+	d = SDL_CreateRGBSurfaceWithFormat(0, (int)(s->w * k + .5f) > 0 ? (int)(s->w * k + .5f) : 1,
+	                                   (int)(s->h * k + .5f) > 0 ? (int)(s->h * k + .5f) : 1, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!d) return s;
+	if (SDL_SoftStretchLinear(s, NULL, d, NULL) != 0) { SDL_FreeSurface(d); return s; }
+	SDL_FreeSurface(s);
+	return d;
+}
+
 /* Worker side. Touches no renderer and no launcher state - only its own copy
  * of the job, which is why the paths are copied into the request rather than
  * pointed at: the list they came from can be rebuilt while this runs. */
@@ -114,7 +157,7 @@ static SDL_Surface *decode(const char *path)
 	if (!(raw = IMG_Load(path))) return NULL;
 	conv = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
 	SDL_FreeSurface(raw);
-	return conv;
+	return texload_fit(conv, CARD_MAX);
 }
 
 static int worker(void *arg)

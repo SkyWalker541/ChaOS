@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """ChaOS: which libraries PortMaster's ports need that a Brick under ChaOS
-hasn't got - the list the port library pack (tools/build-libpack.sh) is
-made from.
+hasn't got - what dist/brick/portset (tools/build-portset.sh) is made to
+answer, and tools/fixtures/ports-ask-for.txt keeps.
 
     tools/ports-survey.py PORTS_JSON HAVE.txt OUT_DIR [--jobs N] [--max-mb N] [--have-dir D]...
 

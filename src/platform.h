@@ -142,6 +142,11 @@ enum { PORT_BATT_OK, PORT_BATT_LOW, PORT_BATT_EMPTY };
 extern int (*plat_port_battery_hook)(void);
 /* Set while on_power is asked because the battery is low, not for a press */
 extern bool plat_port_battery_asks;
+/* ChaOS: told when the port is frozen (true) and when it goes on again
+ * (false), when set: the clock floor raised for it rests meanwhile
+ * (main.c port_cpu_rest). Not told when it is ended: its end puts the clock
+ * back anyway. */
+extern void (*plat_port_rest_hook)(bool rest);
 /* Say that something equivalent to a power press has happened, for the paths
  * the evdev watchdog cannot see: a screen the launcher is drawing over a
  * paused game, where plat_resident_wait is not running and so nothing is
@@ -398,6 +403,12 @@ void plat_audio_jack_poll(void);
  * so only the speaker switch may be touched and never the gain. */
 bool plat_mute_poll(bool own_volume);
 bool plat_muted(void);
+/* ChaOS: the slider as a lock instead (Muse's Slider row): whether the device
+ * has the switch, set it to lock (true) or mute (false), and whether it is
+ * down now, read from the pin whatever it is set to. Locked, it mutes nothing. */
+bool plat_has_slider(void);
+void plat_slider_lock(bool on);
+bool plat_slider_down(void);
 
 /* Is a cable in the headphone jack? SW_HEADPHONE_INSERT on the codec's input
  * node, the same switch the volume ladder above already follows.
@@ -436,6 +447,21 @@ const char *plat_device_name(void);
  * once init has been told; false, with nothing done, where there is no
  * updater to hand to (a system from before it, or the desktop build). */
 bool plat_update_handoff(void);
+/* ChaOS: MENU + X, a screenshot, on every screen of the launcher and in ports
+ * (games have Diatom's own). The press is the device's (key_in): it says so
+ * with plat_shot_press, and the next frame shown is handed to plat_shot_hook,
+ * read back before it goes to the panel. In a port, whose screen it is,
+ * plat_run_port copies the panel's instead (device_fb_frame). The hook owns
+ * the picture. */
+void plat_shot_press(in_state *st);
+bool plat_shot_take(void);                       /* asked, and not yet taken */
+void plat_shot_frame(SDL_Renderer *r);           /* plat_present calls it first */
+extern bool (*plat_shot_hook)(SDL_Surface *s);   /* false: not taken, one is being written */
+SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NULL if it can't be read */
+/* A few words over whatever is drawn, for a moment, from the next frame. From
+ * any thread; `words` is kept, not copied. */
+void plat_osd_say(const char *words);
+
 /* kind: 1 = brightness, 2 = volume */
 void plat_osd_show(int kind, int val, int max);
 void plat_draw_osd(SDL_Renderer *r);
@@ -503,6 +529,11 @@ float plat_stick_axis(const plat_stick_cal *c, const int raw[4]);
  * on, the SDL mapping's stick fields ("leftx:a0,..."), the axes' ranges set
  * for the port; off, the ranges put back. NULL with no sticks. */
 const char *plat_port_sticks(bool on);
+/* ChaOS: the screen's layer opaque while a port runs, and as it was after. The
+ * display blends the picture by its own alpha, over black: a port that leaves
+ * alpha under 255 (many do: nothing showed it where they were made) came out
+ * dark or with holes in it. */
+void plat_port_opaque(bool on);
 /* ChaOS: the panel as the display driver has it, for Screen Test: its size,
  * the framebuffer's, its depth and refresh, one line. False with none. */
 bool plat_panel_info(char *out, size_t n, double *hz);

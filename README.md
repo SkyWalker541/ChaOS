@@ -45,6 +45,18 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 
+## New in 2.9.3
+
+- **A whole-system update**: 2.9.3 changes the card's boot files too, so **Update** in MENU > Updates downloads the whole system over Wi-Fi and installs it at the restart. Your games, saves and settings stay. A card from before 2.8.5 updates with [ChaOS Installer](https://github.com/SkyWalker541/ChaOS-Installer/releases/latest).
+- **Muse and Lore** look and work like an iPod Classic: Cover Flow, playlists, songs grouped by their tags, a Sleep Timer, and **Change Artwork** on X for albums, songs and books.
+- **Ports**: about 150 libraries ports count on are in the system now, so many that wouldn't start do. Older ports start and keep their saves, and small windows fill the screen. **32-bit ports are experimental**: they show in PortMaster, but some will be slow or won't run.
+- **RomM**: covers show, big collections list every console, **Remote Install** sends a game to the Brick from RomM's page (RomM 5.4 or later), and Sync does only what there is to do.
+- **PT** draws at Aspect and Stretch too, and quicker than before.
+- **Names in every language**: Japanese, Chinese, Korean, Ukrainian, Greek, Arabic, Hebrew, Thai and more, on shelves, in Muse and Lore and everywhere else.
+- **Screenshots anywhere**: MENU + X in menus, Muse, Lore and ports too, sorted into folders.
+- **Physical Media** has new cartridges and discs.
+- **Fixed**: coins at different loudness and flattened crescendos on the speaker and headphones; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save.
+
 ## New in 2.9.0
 
 - **Pre-Release users: you can come back to Public Release now.** 2.9.0 has everything Pre-Release had, and is newer than every Pre-Release so far. Set About ChaOS > Update Channels to **Public Release**, then update.

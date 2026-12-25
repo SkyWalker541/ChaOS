@@ -88,6 +88,9 @@ int bt_mark_connected_now(bt_device *list, int n);
  * is meant to be on (bt_status_now in main.c), so off stays one access() */
 bt_state bt_status(void);
 
+/* ChaOS: for this thread, the flag that ends what it is waiting for (radio.c) */
+void bt_quit_flag(const _Atomic bool *quit);
+
 /* Whether the system's Bluetooth start script (/etc/init.d/bluetooth start)
  * is running, by the processes in `proc` ("/proc"; a check's stand-in
  * otherwise). POSIX, so the check runs the real one. */

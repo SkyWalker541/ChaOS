@@ -38,6 +38,18 @@ The system libraries TortOS and Diatom link against on the device (SDL2,
 SQLite, curl, FFmpeg and others). Their licences are in plastron's package
 list, `Licenses/plastron-packages.md` on the card.
 
+**The Brick's graphics driver and Wi-Fi firmware** are their makers' own,
+closed: there is no source to publish, and they are not under ChaOS's
+license. They are in the image as TortOS's system carries them, unchanged,
+because the Brick's screen and Wi-Fi don't work without them.
+- **Imagination Technologies**: the PowerVR driver's libraries (`libEGL`,
+  `libGLESv2`, `libGLESv1_CM`, `libsrv_um`, `libusc`, `libglslcompiler` and
+  those beside them) and the GPU's firmware (`rgx.fw.22.102.54.38`). The
+  driver's kernel part, `pvrsrvkm`, is open: MIT or GPL-2.0.
+- **XRadio Technology**: the XR829 chip's Wi-Fi and Bluetooth firmware
+  (`fw_xr829.bin`, `fw_xr829_bt.bin`, `boot_xr829.bin`, `sdd_xr829.bin`). Its
+  kernel drivers are open: GPL.
+
 ---
 
 ## Shaders
@@ -142,11 +154,29 @@ Programs ports ask the Brick for, which it hasn't got. Each one's licence text g
 ## Ideas from players
 
 - **Trebuchet**: Turbo Speed, how fast a turbo button presses (Button Mapping). Thank you.
+- **ppy** (on Discord): found that the codec's DAC compressor squashed the
+  sound on the Brick's speaker and headphones (Super Mario Bros.' coins at
+  different loudness, a crescendo in Muse flattened), and how to turn it
+  off. ChaOS turns it off in the device tree, on the Brick and the Brick
+  Pro (2.9.2-test). Thank you.
+- **Aquilus** (on Discord): a port's log grown to 800 MB, now capped at
+  8 MB; Einhänder's box art, now found when a card writes it "Einhaender";
+  and the Windows installer's false alarm. Thank you.
 
 ## Art, fonts and data
 
 - **Josefin Sans** by **Santiago Orozco**: the UI and wordmark font. SIL Open
   Font License 1.1; full text in `res/fonts/OFL.txt`.
+- **Jost** by **Owen Earl** (indestructible type): ChaOS's fallback for the
+  letters Josefin Sans doesn't have, Russian's Cyrillic,
+  `res/fonts/menu-more.ttf`. SIL Open Font License 1.1; full text in
+  `res/fonts/OFL-jost.txt`.
+- **Noto Sans** (Google, and for Japanese, Chinese and Korean, Adobe), 39
+  files, and **Noto Serif Tibetan** (`res/fonts/names`), unchanged, as
+  Debian packages them: names in every other language. SIL Open Font License
+  1.1; full text in `res/fonts/OFL-noto.txt`. They are put together by
+  **FreeType**, **HarfBuzz** (MIT) and **FriBidi** (LGPL-2.1-or-later), which
+  are among the port libraries below.
 - **Galmuri11** (Lee Minseo) and **Tiny5** (the
   Tiny5 Project Authors, Stefan Schmidt): the ChaOS Pixel Burst theme's
   fonts, `res/fonts/pixel.ttf` and `pixel-head.ttf`. SIL Open Font License 1.1;
@@ -161,9 +191,12 @@ Programs ports ask the Brick for, which it hasn't got. Each one's licence text g
   their makers and appear here to identify each platform.
 - **Mozilla's root certificate list**, as published by the curl project: used
   to check HTTPS servers. MPL-2.0.
-- **Libraries for ports**, added to the image's `/usr/lib` because ports expect any system to have them: **OpenAL Soft** 1.24.3 (LGPL-2.1-or-later), **mpg123** (LGPL-2.1), **libsndfile** 1.2.2 (LGPL-2.1-or-later), **Ogg**, **Vorbis**, **FLAC**, **Opus**, **opusfile** and **Speex** (BSD-3-Clause, Xiph.Org), **bzip2** 1.0.8 (bzip2 licence), **Zstandard** 1.5.7 (BSD), **libmodplug** (public domain), **FluidSynth** 2.5.7 (LGPL-2.1-or-later, with **GCEM**, Apache-2.0, built in), **SDL2_mixer** 2.8.1, **SDL2_net** 2.2.0 and **SDL2_gfx** (zlib), and, for ports alone in `/usr/lib/chaos-ports`, **SDL2** 2.32.10 with plastron's PowerVR driver and ChaOS's two changes (`res/ports/sdl2`). Built by `tools/build-portlibs.sh` from `dist/brick/portlibs-source.tar.xz`, which is in each release's sources archive and says where each came from; their licences are in `Licenses/ports/` on the card.
+- **Libraries for ports**, added to the image's `/usr/lib` because ports expect any system to have them: **OpenAL Soft** 1.24.3 (LGPL-2.1-or-later), **mpg123** (LGPL-2.1), **libsndfile** 1.2.2 (LGPL-2.1-or-later), **Ogg**, **Vorbis**, **FLAC**, **Opus**, **opusfile** and **Speex** (BSD-3-Clause, Xiph.Org), **bzip2** 1.0.8 (bzip2 licence), **Zstandard** 1.5.7 (BSD), **libmodplug** (public domain), **FluidSynth** 2.5.7 (LGPL-2.1-or-later, with **GCEM**, Apache-2.0, built in), **SDL2_mixer** 2.8.1, **SDL2_net** 2.2.0 and **SDL2_gfx** (zlib), and, for ports alone in `/usr/lib/chaos-ports`, **SDL2** 2.32.10 with plastron's PowerVR driver and ChaOS's changes (`res/ports/sdl2`). Built by `tools/build-portlibs.sh` from `dist/brick/portlibs-source.tar.xz`, which is in each release's sources archive and says where each came from; their licences are in `Licenses/ports/` on the card.
 
-- **The port library pack** (`dist/libpack/`, the "portlibs" release, `tools/build-libpack.sh`): libraries a port may need that the Brick hasn't got, fetched by ChaOS only for a port that needs one, into `.userdata/brick/ports/lib`: **libtheora** 1.1.1 (BSD-3-Clause), **pixman** 0.42.2 (MIT), **GMP** 6.3.0 (LGPL-3.0-or-later or GPL-2.0-or-later), **cairo** 1.18.0 (LGPL-2.1 or MPL-1.1), **fontconfig** 2.15.0 (MIT), **FLAC** 1.3.3 (BSD-3-Clause), **libevdev** 1.13.1 (MIT), GCC 13.3.0's **libgomp** (GPL-3.0-or-later with the GCC Runtime Library Exception), and ChaOS's own stand-in for PulseAudio's **libpulse-simple** (MIT). `dist/libpack/SOURCES.txt` says where each source came from; the sources go with the release.
+- **The rest of the libraries ports count on**, in the image's `/usr/lib` too, with **stat** and sha256sum (GNU coreutils), GNU **find**, **grep** and **tar** (GPL-3.0-or-later), **bzip2** and **rsync** (GPL-3.0-or-later): X11's, Wayland's and PulseAudio's client libraries, cairo, pixman, fontconfig, OpenSSL 1.1, ICU, libevdev, libtheora and about a hundred more, and the **DejaVu** fonts, each under its own licence, unchanged from **Ubuntu** 20.04's packages (SDL 1.2, as **sdl12-compat**, from 24.04 and **{fmt}** from 25.10); and, built by ChaOS, **FFmpeg** 4.4.2 (https://ffmpeg.org, LGPL-2.1-or-later, its own decoders alone) and **ICU** 63's data (Unicode's licence). `dist/brick/portset/PACKAGES.txt` lists every package and library, `SOURCES.txt` every source, all of which are in each release's sources archive; the licences are in `Licenses/ports/` on the card. Built by `tools/build-portset.sh`.
+- **For ports whose program is 32-bit alone**, the same from Ubuntu 20.04's 32-bit packages: the **GNU C Library** (LGPL-2.1-or-later), GCC's **libstdc++** and libgcc (GPL-3.0 with the runtime exception), **OpenAL Soft** (LGPL-2.0-or-later), FreeType, OpenSSL, **SDL2_ttf** (zlib), **Vorbis** and **Ogg** (BSD-3-Clause), **libmodplug** (public domain) and about forty more, unchanged (`dist/brick/portset/PACKAGES32.txt`); **alsa-lib** 1.2.2 (LGPL-2.1-or-later), built from Ubuntu's source with the name of one setting changed; and **SDL2** and **SDL2_mixer** as ChaOS builds them for ports. Their licences are in `Licenses/ports/32-bit/` on the card. What draws and plays for them, `tools/gl32` and `tools/snd32`, is ChaOS's. Built by `tools/build-armhf.sh`.
+- **ChaOS's own pieces that load inside a game** (its screen and sound helpers' halves, and two small ALSA libraries) are GPL-3.0-or-later like the rest of ChaOS, with an additional permission under section 7, at the head of each source file, to be loaded by any program.
+- **spruce** (https://github.com/spruceUI/spruceOS), with its team's kind permission: the guide to which libraries ports need on a Brick, from the set spruce ships with its PortMaster, and to telling PortMaster how many sticks a device has. No file of spruce's is in ChaOS.
 - **GNU bash** 5.1.16 (https://www.gnu.org/software/bash/, GPL-3.0-or-later): `/bin/bash` in the image, unchanged, for ports. Its licence is `Licenses/bash.txt` on the card and its source is in each release's sources archive (`dist/brick/bash-source.tar.xz`, built by `tools/build-bash.sh`).
 - **squashfs-tools** 4.6.1's **unsquashfs** (https://github.com/plougher/squashfs-tools, GPL-2.0-or-later), built static with **zlib** 1.3.1 (zlib licence), **xz** 5.6.3 (0BSD and public domain), **Zstandard** 1.5.6 (BSD) and **LZ4** 1.10.0 (BSD-2-Clause): unpacks ports' runtimes on the card (`TortOS/ports/bin/unsquashfs`), unchanged. Its licence is `Licenses/squashfs-tools.txt` on the card and its source is in each release's sources archive (`dist/brick/unsquashfs-source.tar.xz`, built by `tools/build-unsquashfs.sh`).
 - **The Favorites, Muse, Recently Played, Ports and PICO-8 cards** are ChaOS's own, with no third-party images: in Plain Jane on the drawn set's own card (`tools/cardstyle.py`, `tools/genpico8card.py`), in Fancy Pants the PICO-8 card is rendered in 3D (`tools/raymarch.py`, `tools/genpico8fancy.py`) and the other four are pictures made for ChaOS, below. The PICO-8 cards are a generic cartridge with a pixel heart, nothing of PICO-8's own logo; their pink is a color of its palette. Muse's Fancy Pants card is a first-generation iPod, its picture by SkyWalker541 for ChaOS (`res/cards/fancy/source/muse-ipod.png`), cleaned and framed by `tools/genmusephoto.py`; it replaces TortOS's iPod photograph, whose source was never recorded. Favorites' and Recently Played's Fancy Pants cards are a red heart and a wall clock, their pictures by SkyWalker541, generated with Gemini for ChaOS (`res/cards/fancy/source/favorites-heart.jpg`, `recent-clock.jpg`), cut by `tools/genfavrecentphoto.py`.

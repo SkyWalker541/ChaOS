@@ -30,7 +30,11 @@ void net_set_ca_path(const char *path)
 
 static const char *curl_bin(void)
 {
-	static const char *tried[] = { "/usr/bin/curl", "/bin/curl", "curl" };
+	static const char *tried[] = {
+#ifdef NET_CHECK_CURL
+		NET_CHECK_CURL,         /* a check's stand-in (make check-update) */
+#endif
+		"/usr/bin/curl", "/bin/curl", "curl" };
 	static const char *found;
 	size_t i;
 
@@ -300,6 +304,8 @@ static bool write_req_config(const char *path, const net_req *r, const char *bod
 	if (body_path) { fprintf(f, "output = "); cfg_quote(f, body_path); fputc('\n', f); }
 	if (r->headers_to) { fprintf(f, "dump-header = "); cfg_quote(f, r->headers_to); fputc('\n', f); }
 	fprintf(f, "max-time = %d\n", r->timeout_s > 0 ? r->timeout_s : 30);
+	if (r->resume) fprintf(f, "continue-at = -\n");
+	if (r->stall_s > 0) fprintf(f, "speed-limit = 1\nspeed-time = %d\n", r->stall_s);
 	if (g_ca[0]) { fprintf(f, "cacert = "); cfg_quote(f, g_ca); fputc('\n', f); }
 	fprintf(f, "user-agent = "); cfg_quote(f, NET_UA); fputc('\n', f);
 	if (r->method) { fprintf(f, "request = "); cfg_quote(f, r->method); fputc('\n', f); }
@@ -452,7 +458,7 @@ pid_t net_request_spawn(const net_req *r, const char *path)
 
 	if (!bin || !r || !r->url) return -1;
 	g = *r;
-	g.json = NULL;      /* a download: a GET, or what the request says */
+	g.json = NULL;      /* in the config itself, below: no second file to clear up */
 	/* ChaOS: and a count, for several started in the same millisecond
 	 * (Syncthing's poll asks eight things at once) */
 	snprintf(cfg, sizeof cfg, "/tmp/chaos-get-%ld-%u-%u.curl", (long)getpid(), (unsigned)now_ms(),
@@ -462,7 +468,14 @@ pid_t net_request_spawn(const net_req *r, const char *path)
 		/* `fail` here: a download that comes back 4xx is no file at all */
 		FILE *f = fopen(cfg, "a");
 
-		if (f) { fputs("fail\n", f); fclose(f); }
+		if (f) {
+			fputs("fail\n", f);
+			if (r->json) {
+				fprintf(f, "header = "); cfg_quote(f, "Content-Type: application/json"); fputc('\n', f);
+				fprintf(f, "data-raw = "); cfg_quote(f, r->json); fputc('\n', f);
+			}
+			fclose(f);
+		}
 	}
 	pid = fork();
 	if (pid < 0) { unlink(cfg); return -1; }

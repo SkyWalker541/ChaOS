@@ -90,4 +90,21 @@ static inline bool cpumode_plan(int m, bool port, long hw_min, long hw_max, long
 	return true;
 }
 
+/* ChaOS: the floor while the game or port that raised it rests: a port
+ * frozen by the power button (its screen off, for as long as it is left),
+ * a game paused in its menu. Found 2026-12-18 (battery drain): the raised
+ * floor, a port's 1608 MHz in Auto or 1800 in Performance, a game's 1800,
+ * stayed until the game or port ended, so the CPU idled at 1.6 to 1.8 GHz
+ * with nothing to do. While it rests the floor is the one it had before
+ * (`was_min`), never over the top now set (`top`); `lo` is the raised one.
+ * False when the plan raised no floor, and nothing is written. */
+static inline bool cpumode_rest_floor(long lo, long was_min, long top, long *floor)
+{
+	long f = was_min < top ? was_min : top;
+
+	if (lo <= f || f <= 0) return false;
+	*floor = f;
+	return true;
+}
+
 #endif

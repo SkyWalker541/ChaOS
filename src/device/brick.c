@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #ifdef __linux__
 #include <linux/fb.h>
+#include <stddef.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -40,6 +41,7 @@ static int fd_power = -1;   /* "axp2202-pek" */
 static int jack_fd = -1;
 /* ChaOS: MENU as a modifier for brightness (key_in) */
 static bool menu_held, menu_chorded, menu_release_next;
+static bool shot_x;   /* ChaOS: the X of MENU + X, still down */
 static in_button vol_as[2] = { IN_NONE, IN_NONE };    /* "audiocodec sunxi Audio Jack": the jack switch, for the settings */
 
 /* TORTOS_INPUT_DEBUG=1 logs raw evdev codes, so one press tells you exactly
@@ -142,6 +144,7 @@ void plat_present(void)
 #endif
 		shown = true;
 	}
+	plat_shot_frame(ren);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
 	SDL_RenderPresent(ren);
 }
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, NULL); }
@@ -342,7 +345,7 @@ void plat_input_flush(void)
 			while (fds[i] >= 0 &&
 			       read(fds[i], &ev, sizeof ev) == (ssize_t)sizeof ev) { }
 		/* ChaOS: a MENU held across this is not a tap on its release */
-		menu_held = menu_chorded = false;
+		menu_held = menu_chorded = shot_x = false;
 		vol_as[0] = vol_as[1] = IN_NONE;
 		/* ChaOS: the sticks' moves were thrown away with the rest, so read
 		 * where they are now; a stick let go of in a game would otherwise
@@ -680,6 +683,18 @@ static void key_in(in_state *st, int code, bool down)
 		}
 		return;
 	}
+	/* ChaOS: MENU + X, a screenshot, as in games: the X is MENU's, so no
+	 * screen sees it, nor its letting go */
+	if (code == BTN_NORTH) {
+		if (down && menu_held) {
+			shot_x = menu_chorded = true;
+			plat_shot_press(st);
+			menu_release_next = true;
+			return;
+		}
+		if (!down && shot_x) { shot_x = false; return; }
+		shot_x = false;          /* its letting go was thrown away: a plain X again */
+	}
 	if (code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN) {
 		int k = code == KEY_VOLUMEUP ? 0 : 1;
 
@@ -803,6 +818,12 @@ static in_button map_key(SDL_Keycode k)
 	case SDLK_BACKSPACE: return IN_BACK;
 	case SDLK_MINUS: return IN_VOLDN;
 	case SDLK_EQUALS: return IN_VOLUP;
+	/* ChaOS: the face and menu buttons too, so a host build can drive the
+	 * screens that need them (X's playlists, the keyboard's START) */
+	case SDLK_x: return IN_X;
+	case SDLK_y: return IN_Y;
+	case SDLK_s: return IN_START;
+	case SDLK_m: return IN_MENU;
 	default: return IN_NONE;
 	}
 }
@@ -831,6 +852,12 @@ void plat_input_poll(in_state *st)
 		case SDL_KEYDOWN:
 		case SDL_KEYUP:
 			if (e.key.repeat) break;
+			/* ChaOS: MENU + X on a desktop build */
+			if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_p) {
+				plat_shot_press(st);
+				menu_release_next = true;
+				break;
+			}
 			plat_set_btn(st, map_key(e.key.keysym.sym), e.type == SDL_KEYDOWN);
 			if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_q)
 				st->quit_requested = true;
@@ -1358,6 +1385,14 @@ static int jack_was = -1;         /* last state acted on; -1 = never asked */
  * which every screen calls once a frame. */
 #define MUTE_GPIO "/sys/class/gpio/gpio243/value"
 static int mute_fd = -1;
+/* ChaOS: the pin's file, or for checks on a computer (make check-muse-menu)
+ * a file standing in for it, named by TORTOS_SLIDER_GPIO */
+static const char *mute_path(void)
+{
+	const char *e = getenv("TORTOS_SLIDER_GPIO");
+
+	return e && *e ? e : MUTE_GPIO;
+}
 /* Tri-state: -1 means "not known", which is not the same as "not muted".
  *
  * The switch can be flipped DURING a game, when Diatom owns the codec and this
@@ -1372,7 +1407,7 @@ static bool mute_switch_down(void)
 {
 	char c = 0;
 
-	if (mute_fd < 0) mute_fd = open(MUTE_GPIO, O_RDONLY | O_CLOEXEC);
+	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
 	if (mute_fd < 0) return false;
 	if (pread(mute_fd, &c, 1, 0) != 1) return false;
 	return c == '1';
@@ -1552,9 +1587,35 @@ bool plat_update_handoff(void)
  * told to it, not by both of them reading the same pin. Deciding what a
  * physical control MEANS is the launcher's job; being quiet when asked is the
  * emulator's. */
+/* ChaOS: the slider set to lock L1 and R1 (plat_slider_lock): it mutes
+ * nothing then, here or in a game */
+static bool slider_locks;
+
+bool plat_has_slider(void)
+{
+	/* the Brick's; the Pro's switch isn't confirmed yet (the maintainer,
+	 * 2026-12-18) */
+	static int pro = -1;
+
+	if (pro < 0) pro = plat_is_brick_pro();
+	if (pro) return false;
+	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
+	return mute_fd >= 0;
+}
+
+void plat_slider_lock(bool on)
+{
+	if (on == slider_locks) return;
+	slider_locks = on;
+	/* the next poll sees a change and applies it, muting or unmuting */
+	muted = -1;
+}
+
+bool plat_slider_down(void) { return mute_switch_down(); }
+
 bool plat_mute_poll(bool own_volume)
 {
-	int now = mute_switch_down() ? 1 : 0;
+	int now = !slider_locks && mute_switch_down() ? 1 : 0;
 
 	if (now == muted) return false;
 	muted = now;
@@ -1691,7 +1752,140 @@ void plat_backlight(bool on)
 	ioctl(disp_fd, on ? DISP_LCD_BACKLIGHT_ENABLE : DISP_LCD_BACKLIGHT_DISABLE, a);
 }
 
+/* ChaOS: the layer fb0 is shown through, as the vendor's sunxi_display2.h has
+ * it (struct disp_layer_config, laid out by hand: the toolchain has no such
+ * header). The kernel's fb driver sets alpha_mode once, and each frame shown
+ * keeps what is there, so it is changed around a port and put back. */
+#define DISP_LAYER_SET_CONFIG 0x47
+#define DISP_LAYER_GET_CONFIG 0x48
+struct chaos_disp_layer {
+	int mode;                        /* 0: a buffer */
+	unsigned char zorder, alpha_mode, alpha_value;   /* 0 the pixels', 1 one value for all */
+	struct { int x, y; unsigned w, h; } screen_win;
+	bool trd_out;
+	int out_trd_mode;
+	struct {
+		unsigned long long addr[3];
+		struct { unsigned w, h; } size[3];
+		unsigned align[3];
+		int format, color_space;
+		unsigned trd_right_addr[3];
+		bool pre_multiply;
+		struct { long long x, y, w, h; } crop;
+		int flags, scan;
+	} fb;
+	unsigned id, pad;
+	bool enable;
+	unsigned channel, layer_id;
+};
+_Static_assert(sizeof(void *) != 8 || (sizeof(struct chaos_disp_layer) == 184 &&
+               offsetof(struct chaos_disp_layer, fb) == 32 && offsetof(struct chaos_disp_layer, fb.crop) == 120 &&
+               offsetof(struct chaos_disp_layer, enable) == 168),
+               "struct disp_layer_config as the kernel has it");
+
+/* Which layer is fb0's: the one whose picture is in its memory */
+static bool fb_layer(struct chaos_disp_layer *l, unsigned *ch, unsigned *id)
+{
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)l, 1, 0 };
+	struct fb_fix_screeninfo fix;
+	int fd;
+
+	if (disp_fd < 0 || (fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC)) < 0) return false;
+	if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0) { close(fd); return false; }
+	close(fd);
+	for (*ch = 0; *ch < 4; ++*ch)
+		for (*id = 0; *id < 4; ++*id) {
+			memset(l, 0, sizeof *l);
+			l->channel = *ch;
+			l->layer_id = *id;
+			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) >= 0 && l->enable && l->mode == 0 &&
+			    l->channel == *ch && l->layer_id == *id && l->fb.addr[0] >= fix.smem_start &&
+			    l->fb.addr[0] < (unsigned long long)fix.smem_start + fix.smem_len)
+				return true;
+		}
+	return false;
+}
+
+/* ChaOS: a port's frame, for MENU + X: the page of fb0 the panel is showing.
+ * By the display engine's own word (fbhold_shown): a port drawing through the
+ * GPU flips pages without fb0's yoffset saying so (port_power_prompt); that
+ * is only what is left when no layer answers. */
+SDL_Surface *device_fb_frame(void)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	struct chaos_disp_layer l;
+	unsigned ch, id, y;
+	size_t off, len;
+	long long shown;
+	SDL_Surface *s = NULL;
+	uint8_t *m;
+	int fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+
+	if (fd < 0) return NULL;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0 ||
+	    v.bits_per_pixel != 32 || !v.xres || !v.yres || f.line_length < v.xres * 4) {
+		fprintf(stderr, "screenshot: the framebuffer isn't one this can read\n");
+		close(fd);
+		return NULL;
+	}
+	len = (size_t)v.yres * f.line_length;
+	shown = fb_layer(&l, &ch, &id) ? fbhold_shown(l.fb.addr[0], l.fb.crop.y, f.smem_start, f.smem_len, f.line_length, v.yres) : -1;
+	off = shown >= 0 ? (size_t)shown : (size_t)v.yoffset * f.line_length;
+	m = off + len <= f.smem_len ? mmap(NULL, f.smem_len, PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
+	if (m != MAP_FAILED) {
+		/* its top byte is no colour: XRGB, or as fb0 says */
+		if ((s = SDL_CreateRGBSurfaceWithFormat(0, (int)v.xres, (int)v.yres, 32,
+		                                        v.red.offset == 0 ? SDL_PIXELFORMAT_XBGR8888 : SDL_PIXELFORMAT_XRGB8888)))
+			for (y = 0; y < v.yres; y++)
+				memcpy((uint8_t *)s->pixels + (size_t)y * s->pitch, m + off + (size_t)y * f.line_length,
+				       (size_t)v.xres * 4);
+		munmap(m, f.smem_len);
+	}
+	close(fd);
+	return s;
+}
+
+void plat_port_opaque(bool on)
+{
+	static struct { unsigned ch, id; unsigned char mode, value; } was;
+	static bool changed;
+	struct chaos_disp_layer l;
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
+	unsigned ch, id;
+
+	if (disp_fd < 0) return;
+	if (!on) {
+		if (!changed) return;
+		changed = false;
+		memset(&l, 0, sizeof l);
+		l.channel = was.ch;
+		l.layer_id = was.id;
+		if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable) return;
+		l.alpha_mode = was.mode;
+		l.alpha_value = was.value;
+		ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a);
+		return;
+	}
+	if (!fb_layer(&l, &ch, &id)) {
+		fprintf(stderr, "port: no layer of the screen's found; left as it was\n");
+		return;
+	}
+	if (l.alpha_mode == 1 && l.alpha_value == 255) return;   /* it is already */
+	was.ch = ch;
+	was.id = id;
+	was.mode = l.alpha_mode;
+	was.value = l.alpha_value;
+	l.alpha_mode = 1;
+	l.alpha_value = 255;
+	changed = ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) >= 0;
+	fprintf(stderr, "port: the screen's layer %s\n", changed ? "opaque" : "left as it was");
+}
+
 #else   /* not __linux__ */
+
+void plat_port_opaque(bool on) { (void)on; }
+SDL_Surface *device_fb_frame(void) { return NULL; }
 
 /* The host build exists to look at the shelf while changing how it looks
  * (mk/native.mk). There is no codec and no display engine here, so the
@@ -1715,6 +1909,9 @@ void plat_audio_jack_poll(void) { }
 /* And no switch to flip. */
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
+bool plat_has_slider(void) { return false; }
+void plat_slider_lock(bool on) { (void)on; }
+bool plat_slider_down(void) { return false; }
 bool plat_headphones_present(void) { return false; }
 bool plat_usb_audio_present(void) { return false; }
 bool plat_cable_link(char *addr, size_t n)

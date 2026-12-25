@@ -72,6 +72,8 @@ int         musec_chapters(void);
 const char *musec_chapter_title(int i);
 /* The chapter the playing position is in, or -1 with none. */
 int         musec_chapter_now(void);
+/* ChaOS: seek to chapter `c`'s start; false when the file has no such one */
+bool        musec_chapter_go(int c);
 
 /* True once each time a queue plays out to its end - the last track ended by
  * itself, not stopped or replaced. A book that does has been finished. */

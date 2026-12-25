@@ -16,7 +16,9 @@
 #include "bt.h"
 #include "fits.h"
 
+#ifndef BLUETOOTHCTL                /* a stand-in, for tools/radio-check.c */
 #define BLUETOOTHCTL "/usr/bin/bluetoothctl"
+#endif
 #define BONDS        "/var/lib/bluetooth"   /* bluetoothd's own default */
 #define BT_SCRIPT    "/etc/init.d/bluetooth"
 
@@ -259,10 +261,16 @@ int bt_sweep_cache(const char *root)
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <poll.h>
+#include <spawn.h>
 #include <time.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+/* ChaOS: set on radio.c's thread only: once it is true, what that thread is
+ * waiting for is ended, so nothing of it outlives the launcher (radio_stop) */
+static _Thread_local const _Atomic bool *g_quit;
+void bt_quit_flag(const _Atomic bool *quit) { g_quit = quit; }
 
 /* Run a command with a DEADLINE, capture stdout, return its exit status - or
  * -1 if it could not be run, and -2 if it had to be killed.
@@ -279,26 +287,26 @@ int bt_sweep_cache(const char *root)
  * it from outside, where a tool that ignores its own timeout cannot reach. */
 static int run(char *const argv[], char *out, size_t cap, int timeout_s)
 {
-	int fd[2], status = -1;
+	posix_spawn_file_actions_t fa;
+	int fd[2], status = -1, i;
 	pid_t pid;
 	size_t used = 0;
 	struct timespec t0, now;
-	bool killed = false;
+	bool killed = false, reaped = false;
 
 	if (out && cap) out[0] = '\0';
-	if (pipe(fd) < 0) return -1;
-
-	pid = fork();
-	if (pid < 0) { close(fd[0]); close(fd[1]); return -1; }
-	if (pid == 0) {
-		close(fd[0]);
-		dup2(fd[1], STDOUT_FILENO);
-		dup2(fd[1], STDERR_FILENO);
-		close(fd[1]);
-		execv(argv[0], argv);
-		_exit(127);
-	}
+	/* ChaOS: close-on-exec, or a program started on another thread meanwhile
+	 * holds the pipe open and this waits for that one's end; and posix_spawn,
+	 * which doesn't copy the launcher's page tables: a fork of it stopped the
+	 * drawing thread too, each time an open menu asked (radio.h) */
+	if (pipe2(fd, O_CLOEXEC) < 0) return -1;
+	if (posix_spawn_file_actions_init(&fa) != 0) { close(fd[0]); close(fd[1]); return -1; }
+	posix_spawn_file_actions_adddup2(&fa, fd[1], STDOUT_FILENO);
+	posix_spawn_file_actions_adddup2(&fa, fd[1], STDERR_FILENO);
+	i = posix_spawn(&pid, argv[0], &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
 	close(fd[1]);
+	if (i != 0) { close(fd[0]); return -1; }
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 
 	for (;;) {
@@ -311,14 +319,23 @@ static int run(char *const argv[], char *out, size_t cap, int timeout_s)
 
 		clock_gettime(CLOCK_MONOTONIC, &now);
 		elapsed = now.tv_sec - t0.tv_sec;
-		if (elapsed >= timeout_s) {
+		if (!reaped && elapsed >= timeout_s) {
 			/* SIGKILL rather than SIGTERM: a bluetoothctl waiting on a
 			 * controller has already shown it is not minded to leave. */
 			kill(pid, SIGKILL);
 			killed = true;
 			break;
 		}
-		if (poll(&pfd, 1, 200) <= 0) continue;
+		if (!reaped && g_quit && *g_quit) { kill(pid, SIGKILL); killed = true; break; }
+		if (poll(&pfd, 1, reaped ? 0 : g_quit ? 50 : 200) <= 0) {
+			/* ended, and nothing left to read: a copy of the pipe held
+			 * by some other child is not worth waiting for. Looked at
+			 * once more after it is known to have ended: what it wrote
+			 * just before was lost otherwise (the separate review) */
+			if (reaped) break;
+			if (waitpid(pid, &status, WNOHANG) == pid) reaped = true;
+			continue;
+		}
 
 		dst  = (out && used + 1 < cap) ? out + used : scratch;
 		room = (out && used + 1 < cap) ? cap - used - 1 : sizeof scratch;
@@ -328,7 +345,7 @@ static int run(char *const argv[], char *out, size_t cap, int timeout_s)
 	}
 	if (out && cap) out[used] = '\0';
 	close(fd[0]);
-	if (waitpid(pid, &status, 0) < 0) return -1;
+	if (!reaped && waitpid(pid, &status, 0) < 0) return -1;
 	if (killed) return -2;
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }

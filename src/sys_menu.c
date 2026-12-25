@@ -18,7 +18,7 @@ void sys_menu_auto_off_label(int seconds, char *out, size_t n)
 /* Three rows say the same thing when the radio is down, and they say it in
  * the value column rather than by vanishing: a row that disappears when it
  * cannot be used teaches nobody why. */
-#define NEEDS_WIFI(on) ((on) ? NULL : "needs Wi-Fi")
+#define NEEDS_WIFI(u, on) ((on) ? NULL : (u)->wifi_asking ? "checking" : "needs Wi-Fi")
 
 int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 {
@@ -65,8 +65,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			            r == PM_DISCSETS;
 			bool net  = r == PM_WIFI || r == PM_BT;
 			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_NIGHT ||
-			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_BATTWARN ||
-			            r == PM_UPDDOT ||
+			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_NOTICES ||
 			            r == PM_SLEEP || r == PM_STICKS || r == PM_BTNTEST || r == PM_SCRTEST;
 			int page = look ? 1 : roms ? 2 : net ? 3 : sys ? 4 : shelf ? 5 : 0;
 			/* Shelves first: it opens from Appearance, which is still open */
@@ -102,13 +101,15 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 	return n;
 }
 
-int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out)
+int sys_menu_muse_rows(bool books, bool no_wifi, bool slider, sm_muse_row *out)
 {
 	int n = 0;
 
 	out[n++] = SMM_COUNT;
 	out[n++] = SMM_SORT;
 	out[n++] = SMM_LOCK;
+	if (slider) out[n++] = SMM_SLIDER;
+	if (books) out[n++] = SMM_TEXT;      /* the read-along page's words */
 	if (!books && !no_wifi) out[n++] = SMM_ART;
 	out[n++] = SMM_RESCAN;
 	return n;
@@ -134,7 +135,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		}
 		if (u->muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int k, n = sys_menu_muse_rows(u->muse_books, u->no_wifi, ids);
+			int k, n = sys_menu_muse_rows(u->muse_books, u->no_wifi, u->slider, ids);
 
 			for (k = 0; k < n; k++)
 				switch (ids[k]) {
@@ -153,8 +154,18 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					                     u->muse_playing,
 					                     .hint = "Screen off while it plays, the buttons locked" };
 					break;
+				case SMM_SLIDER:
+					out[k] = (menu_row){ "Slider", u->slider_mode ? u->slider_mode : "Mute",
+					                     true, .cycles = true,
+					                     .hint = "The mute switch: mute, or lock L1/R1 (no mute)" };
+					break;
+				case SMM_TEXT:
+					out[k] = (menu_row){ "Reading Size", u->text_size ? u->text_size : "Medium",
+					                     true, .cycles = true,
+					                     .hint = "The read-along page's words" };
+					break;
 				case SMM_ART:
-					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(net), net,
+					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(u, net), net,
 					                     .hint = "Download covers for your albums" };
 					break;
 				case SMM_RESCAN:
@@ -202,7 +213,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		/* Just this system. Needs the network like its counterpart in the
 		 * TortOS menu, and says so rather than opening a screen that can only
 		 * report the same thing. */
-		full[SM_BOXART]  = (menu_row){ "Box Art",       NEEDS_WIFI(net), net, true };
+		full[SM_BOXART]  = (menu_row){ "Box Art",       NEEDS_WIFI(u, net), net, true };
 		/* Live now that there is something behind it. It rescans the whole
 		 * card rather than this one folder - the work is three directory reads
 		 * and the shared parts (hiding a system that emptied, rebuilding
@@ -261,7 +272,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	if (net && u->ssid && u->ssid[0])
 		snprintf(b->b, sizeof b->b, "%s", u->ssid);
 	else
-		snprintf(b->b, sizeof b->b, "%s",
+		snprintf(b->b, sizeof b->b, "%s", u->wifi_asking ? "checking" :
 		         u->wifi == WIFI_CONNECTING ? "connecting" :
 		         u->wifi == WIFI_IDLE       ? "not connected" : "off");
 	full[PM_WIFI]         = (menu_row){ "Wi-Fi",     b->b,      true  };
@@ -271,17 +282,16 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SYSPAGE] = (menu_row){ "System Settings", NULL, true };
 	full[PM_SHOWCLOCK] = (menu_row){ "Show Clock", u->show_clock ? u->show_clock : "On", true };
 	full[PM_SHOWBATT]  = (menu_row){ "Show Battery", u->show_batt ? u->show_batt : "Icon", true };
-	/* ChaOS: its own page (battwarn_screen in main.c), so its row says
+	/* ChaOS: its own page (notices_screen in main.c), so its row says
 	 * nothing of what is on it */
-	full[PM_BATTWARN]  = (menu_row){ "Battery Warnings", NULL, true };
-	full[PM_UPDDOT] = (menu_row){ "Update Available Dot",
-	                              u->update_dot ? u->update_dot : "On", true };
-	full[PM_SHOWCLOCK].toggle = full[PM_UPDDOT].toggle = true;
+	full[PM_NOTICES]   = (menu_row){ "Notifications", NULL, true, .opens = true };
+	full[PM_SHOWCLOCK].toggle = true;
 	full[PM_SHOWBATT].cycles = true;
 	/* ChaOS: "off" when it is, rather than "not connected", which read as
 	 * on and looking (2026-11-27) */
 	full[PM_BT]           = (menu_row){ "Bluetooth",
-	                                   u->bt_off ? (u->bt_starting ? "starting" : "off")
+	                                   u->bt_asking ? "checking"
+	                                   : u->bt_off ? (u->bt_starting ? "starting" : "off")
 	                                   : u->bt_name ? u->bt_name : "not connected",
 	                                   true  };
 	/* Where the system's sound goes - not Diatom's, which is why the label says
@@ -316,7 +326,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * Wire, and the cable is always there to try. */
 	full[PM_XFER]         = u->cable_xfer
 	                      ? (menu_row){ XFER_NAME_CABLE, NULL, true }
-	                      : (menu_row){ XFER_NAME_WIFI, NEEDS_WIFI(net), net };
+	                      : (menu_row){ XFER_NAME_WIFI, NEEDS_WIFI(u, net), net };
 	full[PM_STATS]        = (menu_row){ "Play Time",  NULL,      true  };
 	/* On every device: the Brick takes its time from Wi-Fi, but the time zone
 	 * is chosen here on both. */
@@ -355,7 +365,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * powers off, and resume-into-game brings you back where you were, which
 	 * is what sleep would have been for. */
 	sys_menu_auto_off_label(u->auto_off, b->c, sizeof b->c);
-	full[PM_SCRAPE]       = (menu_row){ "Box Art",   NEEDS_WIFI(net), net };
+	full[PM_SCRAPE]       = (menu_row){ "Box Art",   NEEDS_WIFI(u, net), net };
 	full[PM_ACHIEVEMENTS] = (menu_row){ "RetroAchievements",
 	                                   u->ra_in ? u->ra_name : "sign in",
 	                                   true };
@@ -376,7 +386,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	/* ChaOS: a newer ChaOS, fetched and installed over Wi-Fi (src/update.h).
 	 * Live without Wi-Fi too: a download already on the card installs
 	 * without it, and the screen says what it needs. */
-	full[PM_PORTS]        = (menu_row){ "Get PortMaster", NEEDS_WIFI(net), net };
+	full[PM_PORTS]        = (menu_row){ "Get PortMaster", NEEDS_WIFI(u, net), net };
 	full[PM_ROMMGMT]      = (menu_row){ "ROM Management", NULL, true };
 	full[PM_ROMM]         = (menu_row){ "RomM", u->romm ? u->romm : "sign in", true };
 	full[PM_HOMEBREW]     = (menu_row){ "Get Homebrew", NULL, true };
@@ -403,8 +413,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SYSPAGE].hint      = "Sound, clock, battery and Auto Off";
 	full[PM_SHOWCLOCK].hint    = "The time at the top of the menus";
 	full[PM_SHOWBATT].hint     = "The battery at the top of the menus";
-	full[PM_BATTWARN].hint     = "When the low battery dot shows, and in games";
-	full[PM_UPDDOT].hint       = "A dot on Updates when a new ChaOS is out";
+	full[PM_NOTICES].hint      = "Hides a message on the shelf, not its work";
 	full[PM_SLEEP].hint        = "Power off after this long with no buttons pressed";
 	full[PM_STICKS].hint       = "Their middles, their ends, which way is up";
 	full[PM_BTNTEST].hint      = "Every button and stick, shown and logged";

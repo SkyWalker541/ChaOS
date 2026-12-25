@@ -90,13 +90,17 @@ install -m 755 "$ROOT/dist/brick/muse" "$C/TortOS/muse"
 # its boot script, which loads the Pro's device tree on a Pro; that tree; and
 # the button driver, which reads the Pro's L3, R3 and sticks; and the Pro's
 # own kernel, ImagePro.lz4, TortOS's with the Pro's panel added, which only a
-# Pro boots. TortOS's kernel, its brick.dtb and every other module stay as they
-# are: a Brick boots what it did. The boot partition is FAT, written with mtools; the boot loader goes
+# Pro boots. And the Brick's tree, brick.dtb: TortOS's with the codec's DAC
+# compressor off (source/sun50iw10p1-trimui-brick-chaos.dts, PLASTRON_REV p6),
+# which the Pro's includes. And both kernels with what ports need (patch 0061,
+# p8): Image.lz4 is ChaOS's build of TortOS's, whose own stays beside it as
+# ImageSafe.lz4, the kernel boot.scr falls back to. Every other module stays
+# as it is. The boot partition is FAT, written with mtools; the boot loader goes
 # 128 KiB into the card, ahead of the partitions.
 # Only where PLASTRON_REV says this release carries them (from 2.6.0)
 if [ -f "$ROOT/PLASTRON_REV" ]; then
 	P=$ROOT/dist/brick/plastron
-	for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko ImagePro.lz4 ImageProSafe.lz4; do
+	for f in boot.scr brick.dtb brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4; do
 		[ -f "$P/$f" ] || { echo "no $f in dist/brick/plastron" >&2; exit 1; }
 	done
 	[ -f "$W/root/usr/lib/brick/brick-pad.ko" ] || { echo "no brick-pad.ko in the root: check plastron" >&2; exit 1; }
@@ -114,9 +118,22 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	BOOT_AT=$(($1 * 512))
 	[ "$BOOT_AT" -gt 0 ] || { echo "no boot partition in $IN" >&2; exit 1; }
 	mdir -i "$W/card.img@@$BOOT_AT" ::/brick.dtb > /dev/null || { echo "no brick.dtb on the boot partition" >&2; exit 1; }
-	# ImageProSafe.lz4: the Pro's kernel before, which boot.scr boots after two
-	# starts that never reached the shelf (the fallback kernel)
-	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brickpro.dtb" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
+	# ChaOS's brick.dtb is TortOS 2.3.0's with one change (p6): a TortOS
+	# whose tree is another would have it replaced by a 2.3.0 one without a
+	# word (the separate review, 2026-12-18), so this one is checked first
+	mcopy -o -i "$W/card.img@@$BOOT_AT" ::/brick.dtb "$W/tortos-brick.dtb"
+	[ "$(sha256sum < "$W/tortos-brick.dtb" | cut -d' ' -f1)" = 4b9a1f30c4643d2649c7a7faf46709703590fd4cce60385a4a87683869ac25fc ] ||
+		{ echo "TortOS's brick.dtb isn't 2.3.0's: build ChaOS's from its tree (dist/brick/plastron/source)" >&2; exit 1; }
+	# The fallback kernels, which boot.scr boots after two starts that never
+	# reached the shelf: ImageProSafe.lz4, the Pro's kernel before, and
+	# ImageSafe.lz4, TortOS's own, taken from its image here and checked, as
+	# ChaOS's Image.lz4 is that one's source with patch 0061
+	mcopy -o -i "$W/card.img@@$BOOT_AT" ::/Image.lz4 "$W/ImageSafe.lz4"
+	[ "$(sha256sum < "$W/ImageSafe.lz4" | cut -d' ' -f1)" = f9e990fea97cd4af77e29d135446a52c63f66e087ecc31d2bca209639e14fd1d ] ||
+		{ echo "TortOS's kernel isn't 2.3.0's: build ChaOS's from its source (dist/brick/plastron/README.md)" >&2; exit 1; }
+	# brick.dtb: the Brick's tree, TortOS's but for the codec's DAC
+	# compressor, off (source/sun50iw10p1-trimui-brick-chaos.dts)
+	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brick.dtb" "$P/brickpro.dtb" "$P/Image.lz4" "$W/ImageSafe.lz4" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
 	# usbrole, which inittab respawns from TortOS 2.3.0 on, only where the
@@ -163,7 +180,36 @@ for f in $(tar -tJf "$ROOT/dist/brick/portlibs.tar.xz" | grep '^usr/lib/lib'); d
 	[ ! -e "$W/root/$f" ] || { echo "the root has $f already: check the port libraries" >&2; exit 1; }
 done
 [ ! -e "$W/root/usr/lib/chaos-ports" ] || { echo "the root has /usr/lib/chaos-ports already" >&2; exit 1; }
+# and the rest of what ports count on: X11's, cairo, OpenSSL 1.1, PulseAudio's,
+# FFmpeg 4 and more, a font, stat and rsync (tools/build-portset.sh). Checked against
+# this very root: none of them there already, none missing one of its own
+python3 "$ROOT/tools/portset-check.py" "$ROOT/dist/brick/portset.tar.xz" "$ROOT/dist/brick/portlibs.tar.xz" "$W/root" "$ROOT/tools/fixtures/ports-ask-for.txt" ||
+	{ echo "the port libraries don't fit this root" >&2; exit 1; }
+for f in usr/bin/stat usr/bin/rsync usr/share/fonts etc/fonts; do
+	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already: check the port libraries" >&2; exit 1; }
+done
 tar -xJf "$ROOT/dist/brick/portlibs.tar.xz" -C "$W/root" --no-same-owner
+tar -xJf "$ROOT/dist/brick/portset.tar.xz" -C "$W/root" --no-same-owner etc usr
+# and for the ports whose program is 32-bit alone: their C library, SDL and
+# the rest, where only a 32-bit program looks, and the helpers that draw and
+# play for them (tools/build-armhf.sh)
+python3 "$ROOT/tools/armhf-check.py" "$ROOT/dist/brick/armhf.tar.xz" "$ROOT/dist/brick/portset/PACKAGES32.txt" "$ROOT/tools/fixtures/ports-ask-for-32.txt" || exit 1
+for f in lib/ld-linux-armhf.so.3 usr/lib/arm-linux-gnueabihf usr/share/alsa32; do
+	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already: check the 32-bit libraries" >&2; exit 1; }
+done
+tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$W/root" --no-same-owner lib usr
+# Names in any language (src/names.c): Noto's fonts, and FreeType, HarfBuzz and
+# FriBidi, which the launcher opens by name when a name needs them
+[ ! -e "$W/root/usr/share/chaos/fonts" ] || { echo "the root has a usr/share/chaos/fonts already" >&2; exit 1; }
+mkdir -p "$W/root/usr/share/chaos/fonts"
+install -m 644 "$ROOT"/res/fonts/names/* "$W/root/usr/share/chaos/fonts/"
+for f in $(grep -o '"Noto[A-Za-z0-9-]*\.tt[fc]"' "$ROOT/src/names.c" | tr -d '"' | sort -u) \
+         $(grep -o '\bN("[A-Za-z0-9]*"' "$ROOT/src/names.c" | sed 's/N("\(.*\)"/NotoSans\1-Regular.ttf/'); do
+	[ -s "$W/root/usr/share/chaos/fonts/$f" ] || { echo "src/names.c asks for $f, which isn't there" >&2; exit 1; }
+done
+for l in libfreetype.so.6 libharfbuzz.so.0 libfribidi.so.0; do
+	[ -e "$W/root/usr/lib/$l" ] || { echo "no $l in the root: names in other languages need it" >&2; exit 1; }
+done
 [ ! -e "$W/root/roms" ] || { echo "the root has a /roms already: check ports" >&2; exit 1; }
 ln -s /mnt/SDCARD/Roms "$W/root/roms"
 # OpenGL ES 1 by the name ports built elsewhere ask for (libGLESv1_CM);
@@ -187,7 +233,7 @@ install -D -m 755 "$ROOT/dist/brick/libchaos-alsafix.so" "$C/TortOS/ports/lib/li
 # while it runs (tools/alsafollow/chaos-follow.c), named by sound.sh
 install -m 755 "$ROOT/dist/brick/libasound_module_pcm_chaosfollow.so" "$C/TortOS/ports/lib/libasound_module_pcm_chaosfollow.so"
 mkdir -p "$C/TortOS/ports/bin"
-install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/res/ports/bin/mount" "$C/TortOS/ports/bin/"
+install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/res/ports/bin/mount" "$ROOT/res/ports/bin/ln" "$ROOT/res/ports/bin/tee" "$ROOT/res/ports/bin/tar" "$C/TortOS/ports/bin/"
 # unsquashfs, for runtimes the kernel can't mount (res/ports/bin/mount,
 # tools/build-unsquashfs.sh)
 install -m 755 "$ROOT/dist/brick/unsquashfs" "$C/TortOS/ports/bin/unsquashfs"
@@ -233,6 +279,9 @@ install -m 644 "$ROOT/config/systems.cfg" "$C/TortOS/systems.cfg"
 # licenses (res/fonts/PIXEL-FONTS.md); mk/payload.sh does the same
 install -m 644 "$ROOT/res/fonts/pixel.ttf" "$ROOT/res/fonts/pixel-head.ttf" "$C/TortOS/"
 install -m 644 "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$C/Licenses/"
+# ChaOS: the menu face's fallback (Jost, OFL), for letters Josefin Sans lacks
+install -m 644 "$ROOT/res/fonts/menu-more.ttf" "$C/TortOS/"
+install -m 644 "$ROOT/res/fonts/OFL-jost.txt" "$ROOT/res/fonts/OFL-noto.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
 for set in classic fancy; do
 	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS; do
@@ -275,11 +324,18 @@ for p in "ogg COPYING" "vorbis COPYING" "flac COPYING.Xiph" "flac COPYING.GPL" "
 	set -- $p
 	tar -xJOf "$ROOT/dist/brick/portlibs-source.tar.xz" "portlibs-source/$1/$2" > "$C/Licenses/ports/$1-${2%.txt}.txt"
 done
+# and the rest's (dist/brick/portset): each package's own copyright file, the
+# licenses those name, and where every source is
+tar -xJf "$ROOT/dist/brick/portset.tar.xz" -C "$C/Licenses/ports" --no-same-owner --strip-components=1 Licenses
+mkdir -p "$C/Licenses/ports/32-bit"
+tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$C/Licenses/ports/32-bit" --no-same-owner --strip-components=1 --exclude=Licenses/common-licenses Licenses
+grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | awk '{print $3}' > "$C/Licenses/ports/sources.txt"
 # GCEM, inside FluidSynth
 tar -xJOf "$ROOT/dist/brick/portlibs-source.tar.xz" "portlibs-source/fluidsynth/gcem/LICENSE" > "$C/Licenses/ports/fluidsynth-gcem-LICENSE.txt"
 # PortMaster's Python (tools/build-python.sh): CPython's license
 install -m 644 "$ROOT/res/ports/python/LICENSE.Python.txt" "$C/Licenses/ports/python-LICENSE.txt"
-chmod 644 "$C/Licenses/ports/"*
+find "$C/Licenses/ports" -type f -exec chmod 644 {} +
+find "$C/Licenses/ports" -type d -exec chmod 755 {} +
 rm -rf "$C/TortOS/overlays"
 cp -R "$ROOT/res/overlays" "$C/TortOS/overlays"
 find "$C/TortOS/overlays" -type d -exec chmod 755 {} +

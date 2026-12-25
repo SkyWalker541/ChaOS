@@ -5,11 +5,12 @@
 #
 #     $ESUDO mount "$controlfolder/libs/godot_4.3.squashfs" "$godot_dir"
 #
-# The Brick's kernel can't: it has no loop devices and no zlib squashfs. So a
+# ChaOS's kernel from PLASTRON_REV p8 on does that, with loop devices and
+# squashfs's gzip, and so does this: nothing unpacked, no room taken twice.
+# On a kernel before it (the fallback kernel), or if the mount is refused, a
 # squashfs is unpacked instead - once, next to it, into libs/.chaos/<name>,
 # and kept until the image changes - and that folder is bind-mounted where the
-# port asked. Anything else is the real mount. PortMaster does the same on
-# muOS (muos/mount), unpacking every time.
+# port asked. Anything else is the real mount.
 #
 # The card is exFAT, which has no symlinks: a link in the image becomes a copy
 # of what it points to.
@@ -35,6 +36,27 @@ log() { echo "chaos mount: $*" >&2; }
 
 name=$(basename "$src" .squashfs)
 cache=$(dirname "$src")/.chaos/$name
+loops=${CHAOS_LOOP_CONTROL:-/dev/loop-control}
+if [ -e "$loops" ]; then
+	# preparing, on a kernel that mounts: only the room an unpacked copy
+	# from before takes, given back
+	if [ -n "$prepare" ]; then
+		# - unless this one is there because the mount was refused
+		# The stamp last: it is what says there is something to take off,
+		# so one cut short is finished the next time
+		[ -e "$cache/.chaos-refused" ] || {
+			for f in "$cache"/* "$cache"/.[!.]*; do
+				[ "$f" = "$cache/.chaos-stamp" ] || rm -rf "$f"
+			done
+			rm -rf "$cache" "$cache.new"
+		}
+		exit 0
+	fi
+	mkdir -p "$dst"
+	"$real" -t squashfs -o loop,ro "$src" "$dst" && exit 0
+	log "$name wouldn't mount as it is; unpacking it"
+	refused=1
+fi
 # Which image it was unpacked from, and how (v2: past exFAT's limits): its size and time. BusyBox has no stat
 # on the Brick, so wc and date; a stamp that came out empty never matches.
 stamp="v2 $(wc -c < "$src" | tr -d ' ') $(date -r "$src" +%s 2>/dev/null)"
@@ -70,5 +92,6 @@ if [ ! -d "$cache" ] || [ -z "$have" ] || [ "$have" != "$stamp" ]; then
 	mv "$tmp" "$cache" || exit 1
 fi
 [ -n "$prepare" ] && exit 0
+[ -n "$refused" ] && : > "$cache/.chaos-refused"
 mkdir -p "$dst"
 exec "$real" -o bind "$cache" "$dst"

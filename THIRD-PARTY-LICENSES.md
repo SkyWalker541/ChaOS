@@ -38,7 +38,7 @@ one it was rebuilt from identically.
 | `fceumm_libretro.so` | NES | GPL-2.0-or-later | https://github.com/libretro/libretro-fceumm at 236ccdf |
 | `mednafen_pce_fast_libretro.so` | TurboGrafx-16 and CD | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-pce-fast-libretro at bebe2b1 (the binary names no commit; rebuilt from it byte for byte, see `mk/fetch-vendor.sh`) |
 | `mednafen_ngp_libretro.so` | Neo Geo Pocket and Color | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-ngp-libretro at a50d5ac |
-| `pcsx_rearmed_libretro.so` | PlayStation | GPL-2.0 | https://github.com/libretro/pcsx_rearmed at 7b0e8f8, unchanged; ChaOS's own build (`tools/build-pcsx.sh`), not the buildbot's, its source in the sources archive |
+| `pcsx_rearmed_libretro.so` | PlayStation | GPL-2.0 | https://github.com/libretro/pcsx_rearmed at 7b0e8f8, with ChaOS's patches (`tools/pcsx`); ChaOS's own build (`tools/build-pcsx.sh`), not the buildbot's, its source in the sources archive |
 | `mgba_libretro.so` | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba at e31759b, with mGBA's own fix 543a197 from https://github.com/mgba-emu/mgba, built by `mk/build-mgba-bridge.sh` |
 | `snes9x2010_libretro.so` | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 at 7db129b |
 | `genesis_plus_gx_libretro.so` | Genesis, Master System, Game Gear | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX at b7e79b3 |
@@ -52,13 +52,26 @@ restriction.
 
 ---
 
+## Closed parts of the system
+
+The image carries the PowerVR graphics driver's libraries and firmware
+(**Imagination Technologies**) and the XR829 Wi-Fi and Bluetooth firmware
+(**XRadio Technology**), unchanged, as TortOS's system does. They are
+proprietary, their makers' own, with no source and no license of ChaOS's; the
+files are named in CREDITS.md.
+
+---
+
 ## Runtime libraries
 
 None are on the card. TortOS links against libraries plastron's system
 carries: SDL2, SDL2_image and SDL2_ttf (with FreeType, libpng and
 libjpeg-turbo beneath them), SQLite, libcurl with OpenSSL (RetroAchievements
 and box art), FFmpeg (Muse plays music and audiobooks through it), ALSA and
-glibc. Their versions and licenses are in plastron's package list,
+glibc. ChaOS: and, for names in every script, HarfBuzz (MIT) and FriBidi
+(LGPL-2.1-or-later), opened as they are needed from the libraries ChaOS adds to
+the system for ports (CREDITS.md). The others' versions and licenses are in
+plastron's package list,
 `Licenses/plastron-packages.md` on the card.
 
 ---
@@ -69,6 +82,13 @@ glibc. Their versions and licenses are in plastron's package list,
   and thin italic for the wordmark), by Santiago Orozco, SIL Open Font License
   1.1; full text in `res/fonts/OFL.txt`. TortOS's UI face, the in-game menu's,
   and the one the boot animation and the system cards are lettered in.
+- `res/fonts/menu-more.ttf` - **Jost** (regular), by Owen Earl (indestructible
+  type), SIL Open Font License 1.1; full text in `res/fonts/OFL-jost.txt`.
+  ChaOS: drawn only for a line Josefin Sans can't, such as Cyrillic.
+- `res/fonts/names/` - **Noto Sans** (Google; for Japanese, Chinese and Korean,
+  Adobe) and **Noto Serif Tibetan**, 40 files, unchanged, SIL Open Font License
+  1.1; full text in `res/fonts/OFL-noto.txt`. ChaOS: names in scripts the
+  menu's own fonts don't have. In the system's `/usr/share/chaos/fonts`.
 - `res/ssl/cacert.pem`, shipped as `TortOS/cacert.pem` - **Mozilla's root
   certificate list**, as the curl project publishes it
   (https://curl.se/ca/cacert.pem), Mozilla Public License 2.0. It lets TortOS

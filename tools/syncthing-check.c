@@ -62,6 +62,75 @@ static void pure(void)
 	CK(sth_folder_json(1, "/mnt/SDCARD", ids, 2, js, 40) < 0, "too small a buffer says so");
 	sth_short_id("PQVYOOZ-D4QN3KW", sh, sizeof sh);
 	CK(!strcmp(sh, "PQVYOOZ"), "short ID");
+	/* what a power off waits for */
+	CK(sth_parse_has_all("{\"completion\":100,\"needBytes\":0,\"needDeletes\":0,\"needItems\":0}"), "a device with everything");
+	CK(!sth_parse_has_all("{\"completion\":89.4,\"needBytes\":2,\"needDeletes\":0,\"needItems\":1}"), "one that needs a save");
+	CK(!sth_parse_has_all("{\"completion\":95,\"needBytes\":0,\"needDeletes\":1,\"needItems\":0}"), "or has one to delete");
+	CK(sth_parse_has_all("{\"completion\":0,\"needItems\":1,\"needDeletes\":0,\"remoteState\":\"notSharing\"}"), "one that never took the folder isn't waited for");
+	CK(!sth_parse_has_all("{\"needItems\":1,\"needDeletes\":0,\"remoteState\":\"valid\"}"), "one that has it is");
+	CK(!sth_parse_has_all("{\"needItems\":1,\"needDeletes\":0,\"remoteState\":\"unknown\"}"), "one still connecting is");
+	CK(!sth_parse_has_all("") && !sth_parse_has_all("<html>"), "no answer is not everything");
+	{
+		static const char *SEEN = "{\"AAA\":{\"lastSeen\":\"2026-12-24T08:29:50-08:00\",\"lastConnectionDurationS\":0},"
+		                          "\"BBB\":{\"lastSeen\":\"2026-12-24T16:29:50.25Z\"},\"CCC\":{\"lastSeen\":\"1970-01-01T01:00:00+01:00\"}}";
+		const long long t = 1798129790;   /* 2026-12-24T16:29:50Z */
+
+		CK(sth_parse_seen(SEEN, "AAA", t + 10, 30) && !sth_parse_seen(SEEN, "AAA", t + 40, 30), "seen in its own time zone");
+		CK(sth_parse_seen(SEEN, "BBB", t + 10, 30), "or in UTC, with parts of a second");
+		CK(!sth_parse_seen(SEEN, "CCC", t, 30) && !sth_parse_seen(SEEN, "DDD", t, 30), "never seen, or not there");
+	}
+	/* what the shelf's notice says (sth_judge_step), a round every 2 s */
+	{
+		static const char *EV = "[{\"id\":4,\"type\":\"StateChanged\",\"data\":{\"folder\":\"chaos-roms\",\"from\":\"idle\",\"to\":\"scanning\"}},"
+		                        "{\"id\":7,\"type\":\"StateChanged\",\"data\":{\"folder\":\"music\",\"to\":\"scanning\"}}]";
+		sth_judge j;
+		sth_doing g;
+		bool scan[STH_FOLDERS] = { true, false, false };
+		const long long MB = 1 << 20;
+		int i, was;
+
+		CK(sth_parse_states(EV, 2, scan) == 7 && scan[0] && scan[1] && !scan[2], "events: %d %d %d", scan[0], scan[1], scan[2]);
+		CK(sth_parse_states("[{\"id\":8,\"data\":{\"folder\":\"chaos-roms\",\"to\":\"idle\"}}]", 7, scan) == 8 && !scan[1], "and over");
+		CK(sth_parse_states("", 8, scan) == 8 && sth_parse_states("[]", 8, scan) == 8, "no events");
+		memset(&j, 0, sizeof j);
+		g = sth_judge_step(&j, 1000, 0, 0, false);
+		CK(!g.syncing && !g.checking, "nothing going on");
+		g = sth_judge_step(&j, 3000, 100 * MB, 1 * MB, false);
+		CK(!g.syncing, "not at once: a small save would flash it");
+		for (i = 1, was = 0; i <= 9; i++) {
+			g = sth_judge_step(&j, 3000 + i * 2000, (100 - i * 10) * MB, i * 10 * MB, false);
+			CK(g.syncing == (i > 1) && (!g.syncing || (g.percent >= was && g.percent <= 99)), "going: %d %d%%", i, g.percent);
+			was = g.percent;
+		}
+		CK(was >= 89, "nearly there says %d%%", was);
+		g = sth_judge_step(&j, 23000, 0, 101 * MB, false);
+		CK(!g.syncing, "over");
+		/* one big file: its need stands still, its bytes don't */
+		memset(&j, 0, sizeof j);
+		sth_judge_step(&j, 1000, 0, 0, false);
+		for (i = 1; i <= 30; i++) g = sth_judge_step(&j, 1000 + i * 2000, 300 * MB, i * 5 * MB, false);
+		CK(g.syncing && g.percent >= 45 && g.percent <= 55, "one big file half way: %d %d%%", g.syncing, g.percent);
+		/* a device that will never have it all: not syncing for ever */
+		for (; i <= 45; i++) g = sth_judge_step(&j, 1000 + i * 2000, 300 * MB, 150 * MB, false);
+		CK(!g.syncing, "stuck isn't syncing");
+		memset(&j, 0, sizeof j);
+		for (i = 0; i < 60; i++) { g = sth_judge_step(&j, 1000 + i * 2000, 500 * MB, i * 200, false); CK(!g.syncing, "nor from the start"); }
+		/* more found on the way: never past what is so */
+		memset(&j, 0, sizeof j);
+		sth_judge_step(&j, 1000, 0, 0, false);
+		sth_judge_step(&j, 3000, 10 * MB, 1 * MB, false);
+		sth_judge_step(&j, 7000, 1 * MB, 9 * MB, false);
+		g = sth_judge_step(&j, 9000, 100 * MB, 10 * MB, false);
+		CK(g.syncing && g.percent <= 10, "more to send: %d%%", g.percent);
+		/* looking through a folder */
+		memset(&j, 0, sizeof j);
+		g = sth_judge_step(&j, 1000, 0, 0, true);
+		CK(!g.checking, "a short look says nothing");
+		g = sth_judge_step(&j, 5000, 0, 0, true);
+		CK(g.checking && !g.syncing, "a long one does");
+		g = sth_judge_step(&j, 7000, 0, 0, false);
+		CK(!g.checking, "and is over");
+	}
 	CK(strlen(STH_SHA256) == 64, "the pinned checksum is a SHA-256");
 }
 
@@ -81,6 +150,55 @@ static bool poll_info(sth_info *in, int secs)
 		usleep(300000);
 	}
 	return false;
+}
+
+/* power_off's wait (main.c, saves_away): how it ended, and in how long */
+static sth_sent away(int secs, double *took)
+{
+	struct timespec a, b;
+	sth_sent r = STH_SENT_WAIT;
+
+	clock_gettime(CLOCK_MONOTONIC, &a);
+	sth_sent_begin();
+	do {
+		r = sth_sent_step();
+		usleep(16000);
+		clock_gettime(CLOCK_MONOTONIC, &b);
+		*took = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) / 1e9;
+	} while (r == STH_SENT_WAIT && *took < secs);
+	sth_sent_end();
+	return r;
+}
+
+/* The shelf's passes for `secs`: how often it said it was syncing, the
+ * percents it went through, and the longest any pass took */
+static void watch(int secs, const char *what, int *syncing, int *checking, int *first, int *last, bool *back)
+{
+	struct timespec a, b;
+	time_t end = time(NULL) + secs;
+	double worst = 0;
+	sth_doing d = { 0 };
+
+	*syncing = *checking = 0; *first = *last = -1; *back = false;
+	while (time(NULL) < end) {
+		double ms;
+
+		clock_gettime(CLOCK_MONOTONIC, &a);
+		sth_watch(&d);
+		clock_gettime(CLOCK_MONOTONIC, &b);
+		ms = (double)(b.tv_sec - a.tv_sec) * 1e3 + (double)(b.tv_nsec - a.tv_nsec) / 1e6;
+		if (ms > worst) worst = ms;
+		if (d.checking) (*checking)++;
+		if (d.syncing) {
+			if (*first < 0) *first = d.percent;
+			if (d.percent < *last) *back = true;
+			*last = d.percent;
+			(*syncing)++;
+		} else if (*syncing && !d.checking && *last > 80) break;
+		usleep(16000);
+	}
+	printf("  live: %s: said syncing in %d passes (%d%% to %d%%), checking in %d; longest pass %.2f ms\n", what, *syncing, *first, *last, *checking, worst);
+	CK(worst < 30, "a pass took %.1f ms", worst);
 }
 
 static void live(const char *bin)
@@ -151,6 +269,73 @@ static void live(const char *bin)
 		end = time(NULL) + 60;
 		while (sh(cmd) != 0 && time(NULL) < end) usleep(300000);
 		CK(sh(cmd) == 0, "and it arrives once it goes on");
+		/* the shelf's notice, at 4 MB a second: out, then in */
+		{
+			int sy, ch, f1, l1;
+			bool back;
+
+			watch(12, "nothing going on", &sy, &ch, &f1, &l1, &back);
+			CK(!sy, "says syncing with nothing to sync");
+			snprintf(cmd, sizeof cmd, "curl -s -H 'Authorization: Bearer kb' -X PATCH -d '{\"maxRecvKbps\":4000,\"maxSendKbps\":4000,\"limitBandwidthInLan\":true}' http://127.0.0.1:18385/rest/config/options;"
+			         "for i in 1 2 3 4 5 6; do head -c 10000000 /dev/urandom > %s/Saves/n$i.srm; done", card);
+			sh(cmd);
+			watch(75, "60 MB going out", &sy, &ch, &f1, &l1, &back);
+			CK(sy > 100 && f1 < l1 && l1 > 60 && !back, "going out: %d%% to %d%%%s", f1, l1, back ? ", and back" : "");
+			snprintf(cmd, sizeof cmd, "head -c 60000000 /dev/urandom > %s/Bsaves/in.srm; curl -s -H 'Authorization: Bearer kb' -X POST http://127.0.0.1:18385/rest/db/scan?folder=chaos-saves", base);
+			sh(cmd);
+			watch(75, "one 60 MB file coming in", &sy, &ch, &f1, &l1, &back);
+			CK(sy > 100 && f1 < l1 && l1 > 60 && !back, "coming in: %d%% to %d%%%s", f1, l1, back ? ", and back" : "");
+			watch(10, "after it", &sy, &ch, &f1, &l1, &back);
+			CK(!sy, "still says syncing");
+			/* a big folder looked through, one nobody shares */
+			snprintf(cmd, sizeof cmd, "mkdir -p %s/Bios; truncate -s 8G %s/Bios/big.bin", card, card);
+			sh(cmd);
+			sth_folder_set(2, true);
+			watch(25, "8 GB looked through", &sy, &ch, &f1, &l1, &back);
+			CK(ch > 20 && !sy, "a long look isn't said");
+			/* hundreds of looks while nobody asked (hours in Muse): the
+			 * next long one is said all the same */
+			snprintf(cmd, sizeof cmd, "K=$(cat %s/syncthing/apikey); rm -f %s/Bios/big.bin; for i in $(seq 1 180); do curl -s -H \"Authorization: Bearer $K\" -X POST http://127.0.0.1:%d/rest/db/scan; done; truncate -s 9G %s/Bios/big2.bin;"
+			         "(curl -s -H \"Authorization: Bearer $K\" -X POST 'http://127.0.0.1:%d/rest/db/scan?folder=chaos-bios' >/dev/null 2>&1 &)", ud, card, STH_GUI_PORT, card, STH_GUI_PORT);
+			sh(cmd);
+			watch(30, "9 GB, after 180 scans unheard", &sy, &ch, &f1, &l1, &back);
+			CK(ch > 20, "deaf after many events");
+			snprintf(cmd, sizeof cmd, "rm -f %s/Bios/big2.bin", card);
+			sh(cmd);
+			sth_folder_set(2, false);
+			snprintf(cmd, sizeof cmd, "rm -f %s/Bios/big.bin %s/Saves/n?.srm %s/Saves/in.srm; curl -s -H 'Authorization: Bearer kb' -X PATCH -d '{\"maxRecvKbps\":0,\"maxSendKbps\":0}' http://127.0.0.1:18385/rest/config/options", card, card, card);
+			sh(cmd);
+			sleep(15);
+		}
+		/* a save written in a game, the power off straight after it: there
+		 * before the power goes (it went out at the next start, until
+		 * 2.9.3-test) */
+		{
+			double took;
+			sth_sent r;
+
+			sth_hold(true);
+			snprintf(cmd, sizeof cmd, "echo at-the-end > %s/Saves/game.srm; head -c 40000000 /dev/urandom > %s/Saves/big.srm", card, card);
+			sh(cmd);
+			sth_hold(false);
+			r = away(15, &took);
+			snprintf(cmd, sizeof cmd, "grep -q at-the-end %s && cmp -s %s/Saves/big.srm %s/Bsaves/big.srm", p, card, base);
+			CK(r == STH_SENT_ALL && sh(cmd) == 0, "power off right after a game: the saves are there (%d, %.1f s)", (int)r, took);
+			printf("  live: 40 MB and a save, sent before the power goes: %.1f s\n", took);
+			r = away(15, &took);
+			CK(r == STH_SENT_ALL && took < 3, "nothing to send: no wait (%d, %.1f s)", (int)r, took);
+			printf("  live: with nothing to send: %.1f s\n", took);
+			/* the other device off: not waited for */
+			snprintf(cmd, sizeof cmd, "pkill -f '[h]ome=%s/B'; sleep 40", base);
+			sh(cmd);
+			r = away(15, &took);
+			CK(r == STH_SENT_NOBODY && took < 3, "nobody on: no wait (%d, %.1f s)", (int)r, took);
+			printf("  live: with nobody on: %.1f s\n", took);
+			snprintf(cmd, sizeof cmd, "(STGUIAPIKEY=kb '%s' serve --home=%s/B --no-browser --no-restart --no-upgrade --gui-address=127.0.0.1:18385 >/dev/null 2>&1 &)", bin, base);
+			sh(cmd);
+			end = time(NULL) + 90;
+			do { poll_info(&in, 5); } while (!(in.ndev && in.dev[0].connected) && time(NULL) < end);
+		}
 		poll_info(&in, 5);
 		CK(in.ndev == 1 && in.dev[0].connected && in.folder[0].on, "connected, Saves on: %d %d %d",
 		   in.ndev, in.ndev ? in.dev[0].connected : 0, in.folder[0].on);

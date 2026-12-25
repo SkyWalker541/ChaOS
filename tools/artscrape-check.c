@@ -133,6 +133,16 @@ static void check_loose(void)
 	      "Ys II - Ancient Ys Vanished - Final Chapter (Japan)", true);
 	/* & as libretro files it, and spelled out. */
 	LOOSE("Sonic & Knuckles (W)", "Sonic _ Knuckles (World)", true);
+	/* ChaOS: a German umlaut written without its dots, either way round
+	 * (Einhaender (USA).chd had no cover, 2026-12-19) */
+	LOOSE("Einhaender (USA)", "Einh\xC3\xA4nder (USA)", true);
+	LOOSE("Einhaender (USA)", "Einhander (USA)", true);
+	LOOSE("Moerderische Entscheidung (Germany)", "M\xC3\xB6rderische Entscheidung (Germany)", true);
+	LOOSE("Aerobiz (USA)", "Arobiz (USA)", false);
+	/* the letter before each fold is the name's own, not one already
+	 * folded over (the separate review: "Aerobiz" after a fold lost its e) */
+	LOOSE("Einhaender Aerobiz (USA)", "Einh\xC3\xA4nder Arobiz (USA)", false);
+	LOOSE("Einhaender Aerobiz (USA)", "Einh\xC3\xA4nder Aerobiz (USA)", true);
 	LOOSE("Sonic and Knuckles (W)", "Sonic _ Knuckles (World)", true);
 	/* Accents folded rather than dropped. */
 	LOOSE("Pok\xc3\xa9mon Pinball (U)", "Pokemon Pinball (USA)", true);

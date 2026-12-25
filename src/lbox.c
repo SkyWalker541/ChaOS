@@ -3,9 +3,11 @@
 #include "lbox.h"
 #include "net.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 
 #define LBOX_HOST "https://gamesdb.launchbox-app.com"
@@ -257,9 +259,118 @@ const char *lbox_platform(const char *tag)
 	return NULL;
 }
 
+const char *lbox_short(const char *platform)
+{
+	static const struct { const char *name, *s; } map[] = {
+		{ "Nintendo Entertainment System", "NES" }, { "Super Nintendo Entertainment System", "SNES" },
+		{ "Nintendo Famicom Disk System", "Famicom Disk" }, { "Nintendo Game Boy", "GB" },
+		{ "Nintendo Game Boy Color", "GBC" }, { "Nintendo Game Boy Advance", "GBA" },
+		{ "Nintendo 64", "N64" }, { "Nintendo 64DD", "64DD" }, { "Nintendo DS", "DS" },
+		{ "Nintendo 3DS", "3DS" }, { "Nintendo GameCube", "GameCube" },
+		{ "Sega Genesis", "Genesis" }, { "Sega Master System", "Master System" },
+		{ "Sega Mega Drive", "Mega Drive" }, { "Sega CD", "Sega CD" }, { "Sega 32X", "32X" },
+		{ "Sega CD 32X", "Sega CD 32X" },
+		{ "NEC TurboGrafx-16", "TG-16" }, { "NEC TurboGrafx-CD", "TG-CD" },
+		{ "PC Engine SuperGrafx", "SuperGrafx" },
+		{ "SNK Neo Geo Pocket", "NGP" }, { "SNK Neo Geo Pocket Color", "NGPC" },
+		{ "SNK Neo Geo AES", "Neo Geo" }, { "SNK Neo Geo MVS", "Neo Geo MVS" },
+		{ "Sony Playstation", "PS1" }, { "Sony Playstation 2", "PS2" }, { "Sony Playstation 3", "PS3" },
+		{ "Sony Playstation 4", "PS4" }, { "Sony Playstation 5", "PS5" },
+		{ "Sony Playstation Vita", "PS Vita" }, { "Sony PSP", "PSP" }, { "Sony PSP Minis", "PSP Minis" },
+		{ "Microsoft Xbox Series X/S", "Xbox Series" }, { "Commodore 64", "C64" },
+		{ "3DO Interactive Multiplayer", "3DO" }, { "Sinclair ZX Spectrum", "ZX Spectrum" },
+		{ "Web Browser", "Web" }, { NULL, NULL }
+	};
+	static const char *const makers[] = {
+		"Nintendo ", "Sega ", "Sony ", "NEC ", "SNK ", "Microsoft ", "Commodore ", "Philips ", "Bandai ",
+		"Sharp ", "Apple ", NULL
+	};
+	static char kept[64][LBOX_SHORT];   /* more than any list shows */
+	static unsigned at;
+	char *o;
+	size_t n;
+	int i;
+
+	if (!platform) return "";
+	for (i = 0; map[i].name; i++) if (!strcasecmp(platform, map[i].name)) return map[i].s;
+	for (i = 0; makers[i]; i++)
+		if (!strncasecmp(platform, makers[i], strlen(makers[i]))) { platform += strlen(makers[i]); break; }
+	o = kept[at++ % (sizeof kept / sizeof kept[0])];
+	n = strlen(platform);
+	if (n >= LBOX_SHORT) {
+		n = LBOX_SHORT - 1;
+		while (n && ((unsigned char)platform[n] & 0xC0) == 0x80) n--;   /* a whole character */
+		while (n && platform[n - 1] == ' ') n--;
+	}
+	memcpy(o, platform, n);
+	o[n] = '\0';
+	return o;
+}
+
+/* "Legend of Zelda, The - X" as "The Legend of Zelda - X" */
+static void the_first(const char *in, char *out, size_t on)
+{
+	const char *sub = strstr(in, " - "), *c;
+	size_t main_n = sub ? (size_t)(sub - in) : strlen(in);
+
+	c = main_n > 5 ? in + main_n - 5 : NULL;
+	if (c && !strncasecmp(c, ", The", 5))
+		snprintf(out, on, "The %.*s%s", (int)(c - in), in, in + main_n);
+	else
+		snprintf(out, on, "%s", in);
+}
+
+int lbox_words(const char *typed, char out[LBOX_TRIES][LBOX_STR])
+{
+	char t[LBOX_STR], *sub;
+	int n = 0;
+
+	snprintf(out[n++], LBOX_STR, "%s", typed);
+	the_first(typed, t, sizeof t);
+	if ((sub = strstr(t, " - "))) {
+		snprintf(out[n++], LBOX_STR, "%.*s: %s", (int)(sub - t), t, sub + 3);
+		if (sub > t) snprintf(out[n++], LBOX_STR, "%.*s", (int)(sub - t), t);
+	} else if (strcmp(t, typed)) {
+		snprintf(out[n++], LBOX_STR, "%s", t);
+	}
+	return n;
+}
+
+bool lbox_same_title(const char *a, const char *b)
+{
+	char x[LBOX_STR], y[LBOX_STR];
+	const unsigned char *p, *q;
+
+	the_first(a, x, sizeof x);
+	the_first(b, y, sizeof y);
+	p = (const unsigned char *)x;
+	q = (const unsigned char *)y;
+	for (;;) {
+		while (*p && *p < 0x80 && !isalnum(*p)) p++;
+		while (*q && *q < 0x80 && !isalnum(*q)) q++;
+		if (!*p || !*q) return *p == *q;
+		if (tolower(*p) != tolower(*q)) return false;
+		p++; q++;
+	}
+}
+
 /* ---- fetching ---------------------------------------------------------------- */
 
-static char *fetch(const char *url)
+/* A search is up to three questions, and nothing on screen answers a button
+ * while one is out: twenty seconds is the most for them all, where one alone
+ * could take fifteen (the separate review, 2026-12-24) */
+#define LBOX_ONE_S 15
+#define LBOX_ALL_S 20
+
+static long secs(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (long)t.tv_sec;
+}
+
+static char *fetch(const char *url, int secs_most)
 {
 	char *buf = malloc(LBOX_PAGE);
 	net_req r = { 0 };
@@ -268,7 +379,7 @@ static char *fetch(const char *url)
 
 	if (!buf) return NULL;
 	r.url = url;
-	r.timeout_s = 15;
+	r.timeout_s = secs_most;
 	r.accept = "text/html";
 	n = net_request(&r, buf, LBOX_PAGE, &http);
 	if (n <= 0 || http < 200 || http >= 300) {
@@ -279,27 +390,64 @@ static char *fetch(const char *url)
 	return buf;
 }
 
-int lbox_search(const char *words, const char *tag, lbox_game *out, int max)
+#define LBOX_FOUND 200
+
+/* One page of results after those in `all` already, none twice; -1 when the
+ * site can't be reached. */
+static int ask(const char *words, lbox_game *all, int have, int secs_most)
 {
 	char enc[512], url[1200];
 	char *html;
-	lbox_game *all;
-	const char *plat = lbox_platform(tag);
-	int n, i, k = 0;
+	lbox_game *page;
+	int n, i, k, was = have;
 
 	net_urlencode(words, enc, sizeof enc);
 	snprintf(url, sizeof url, LBOX_HOST "/games/results/%s?searchText=%s", enc, enc);
-	if (!(html = fetch(url))) return -1;
-	if (!(all = calloc(200, sizeof *all))) { free(html); return -1; }
-	n = lbox_parse_results(html, all, 200);
+	if (!(html = fetch(url, secs_most))) return -1;
+	if (!(page = calloc(LBOX_FOUND, sizeof *page))) { free(html); return -1; }
+	n = lbox_parse_results(html, page, LBOX_FOUND);
 	free(html);
-	/* this console's games first, in the site's order, then the rest */
-	for (i = 0; i < n && k < max; i++)
-		if (plat && !strcasecmp(all[i].platform, plat)) out[k++] = all[i];
-	for (i = 0; i < n && k < max; i++)
-		if (!plat || strcasecmp(all[i].platform, plat)) out[k++] = all[i];
-	free(all);
+	for (i = 0; i < n && have < LBOX_FOUND; i++) {
+		for (k = 0; k < was && all[k].id != page[i].id; k++) { }
+		if (k == was) all[have++] = page[i];
+	}
+	free(page);
 	fprintf(stderr, "launchbox: \"%s\": %d game(s)\n", words, n);
+	return have;
+}
+
+int lbox_search(const char *words, const char *tag, lbox_game *out, int max)
+{
+	char tries[LBOX_TRIES][LBOX_STR];
+	lbox_game *all;
+	const char *plat = lbox_platform(tag);
+	int n = 0, i, k = 0, t, nt = lbox_words(words, tries), pass;
+	const long t0 = secs();
+
+	if (!(all = calloc(LBOX_FOUND, sizeof *all))) return -1;
+	for (t = 0; t < nt; t++) {
+		long left = LBOX_ALL_S - (secs() - t0);
+		int got;
+
+		if (t && left < 2) break;
+		if (t == 2 && n) break;                 /* the title alone: a last resort */
+		if ((got = ask(tries[t], all, n, left < LBOX_ONE_S ? (int)left : LBOX_ONE_S)) < 0) {
+			if (n) break;                   /* what the first words found stands */
+			free(all);
+			return -1;
+		}
+		n = got;
+	}
+	/* this console's games first, in the site's order, then the rest; and in
+	 * each, those of the very title first, which a second asking put last */
+	for (pass = 0; pass < 4; pass++)
+		for (i = 0; i < n && k < max; i++) {
+			const bool here = plat && !strcasecmp(all[i].platform, plat);
+			const bool same = lbox_same_title(all[i].title, words);
+
+			if (here == (pass < 2) && same == !(pass & 1)) out[k++] = all[i];
+		}
+	free(all);
 	return k;
 }
 
@@ -310,7 +458,7 @@ int lbox_images(int id, const char *tag, lbox_image *out, int max)
 
 	(void)tag;
 	snprintf(url, sizeof url, LBOX_HOST "/games/images/%d", id);
-	if (!(html = fetch(url))) return -1;
+	if (!(html = fetch(url, LBOX_ONE_S))) return -1;
 	n = lbox_parse_images(html, out, max, NULL);
 	free(html);
 	fprintf(stderr, "launchbox: game %d: %d picture(s) for a cover\n", id, n);

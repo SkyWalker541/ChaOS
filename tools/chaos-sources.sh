@@ -25,6 +25,21 @@ git -C "$ROOT" archive --format=tar.gz --prefix=ChaOS/ HEAD > "$S/ChaOS-source.t
 cp "$ROOT/dist/brick/ChaOS-diatom-source.tar.gz" "$S/"
 cp "$ROOT/dist/brick/bash-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/portlibs-source.tar.xz" "$S/"
+# the rest of the port libraries' (dist/brick/portset/SOURCES.txt), as each
+# project and Ubuntu publish them, checked: about 390 MB, so fetched here, once
+# per release, and not kept in the repository. PORTSET_SRC: where they are
+# already, or are to be kept.
+P=${PORTSET_SRC:-$W/portset-src}
+mkdir -p "$P" "$S/portset"
+grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | while read -r sum size url; do
+	f=$P/${url##*/}
+	if ! echo "$sum  $f" | sha256sum -c - > /dev/null 2>&1; then
+		curl -fsSL --retry 4 --retry-delay 3 -o "$f" "$url"
+		echo "$sum  $f" | sha256sum -c - > /dev/null || { echo "$url isn't the source it should be" >&2; exit 1; }
+	fi
+	ln -s "$(cd "$P" && pwd)/${url##*/}" "$S/portset/${url##*/}"
+done || exit 1
+cp "$ROOT/dist/brick/portset/PACKAGES.txt" "$ROOT/dist/brick/portset/PACKAGES32.txt" "$ROOT/dist/brick/portset/SOURCES.txt" "$S/portset/"
 cp "$ROOT/dist/brick/unsquashfs-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" "$S/"
 cat > "$S/README.txt" <<EOF
@@ -61,17 +76,32 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
       libmodplug (public domain), FluidSynth (LGPL-2.1), SDL2_mixer, SDL2_net,
       SDL2_gfx and SDL2 with its patches (zlib).
 
+  portset/
+      The rest of the libraries ChaOS adds to the root's /usr/lib for ports,
+      and stat and rsync: Ubuntu's own packages, unchanged, but for FFmpeg
+      4.4.2 (LGPL-2.1-or-later) and ICU 63's data (Unicode's license), which
+      tools/build-portset.sh builds. And the 32-bit ones for ports whose
+      program is 32-bit alone (PACKAGES32.txt; alsa-lib is built from its
+      source here by tools/build-armhf.sh, and SDL2 and SDL2_mixer from
+      portlibs-source's). ChaOS's own pieces that load inside a game (tools/gl32,
+      tools/snd32, chaos-alsafix, chaos-follow) are GPL-3.0-or-later with an
+      additional permission under its section 7, at the head of each file, to
+      be loaded by any program.
+      PACKAGES.txt says which packages, and
+      SOURCES.txt where each source here came from. Every license is in the
+      image's Licenses/ports.
+
   unsquashfs-source.tar.xz
       squashfs-tools 4.6.1's unsquashfs (GPL-2.0-or-later), with zlib, XZ
       Utils' liblzma (0BSD), Zstandard and LZ4 (BSD-2-Clause), static, in
-      ChaOS/ports/bin: ports' runtimes are unpacked with it, as the Brick's
-      kernel can't mount them (tools/build-unsquashfs.sh builds it).
+      ChaOS/ports/bin: ports' runtimes are unpacked with it where they can't
+      be mounted: on the fallback kernel (tools/build-unsquashfs.sh builds it).
       tools/build-portlibs.sh builds them.
 
   pcsx_rearmed-source.tar.xz
       PCSX-ReARMed, the PlayStation core (pcsx_rearmed_libretro.so), at
-      libretro/pcsx_rearmed 7b0e8f8f, unchanged (tools/build-pcsx.sh builds
-      it). GPL-2.0. https://github.com/libretro/pcsx_rearmed
+      libretro/pcsx_rearmed 7b0e8f8f, with ChaOS's patches (tools/pcsx;
+      tools/build-pcsx.sh builds it). GPL-2.0. https://github.com/libretro/pcsx_rearmed
 
 The licenses are in the image's Licenses/ folder and in each archive.
 EOF

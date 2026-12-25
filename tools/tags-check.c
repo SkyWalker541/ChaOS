@@ -283,6 +283,7 @@ static void mp3s(void)
 		id3_file("cover.mp3", 3, &fr, 500, 0);
 		CHECK(read_back("cover.mp3", &t), "a tag with a picture reads");
 		SAME(album, "The Hydrogen Sonata (Culture book 10)", "after a 200 KB picture");
+		CHECK(t.picture, "ID3's APIC: a picture of its own");
 		free(fr.b);
 		free(pic.b);
 	}
@@ -426,6 +427,231 @@ static void damaged(void)
 	}
 }
 
+/* ---- ChaOS: Muse Classic's fields ------------------------------------ */
+
+static void le32b(buf *x, unsigned long v)
+{
+	unsigned char b[4] = { (unsigned char)v, (unsigned char)(v >> 8), (unsigned char)(v >> 16),
+	                       (unsigned char)(v >> 24) };
+	put(x, b, 4);
+}
+
+/* A Vorbis comment list: vendor, count, "KEY=value"s */
+static void vc_list(buf *x, const char *const *kv, int n)
+{
+	int i;
+
+	le32b(x, 5);
+	put(x, "ChaOS", 5);
+	le32b(x, (unsigned long)n);
+	for (i = 0; i < n; i++) {
+		le32b(x, (unsigned long)strlen(kv[i]));
+		put(x, kv[i], strlen(kv[i]));
+	}
+}
+
+static void classic_fields(void)
+{
+	file_tags t;
+	buf fr = { 0 };
+	static const char *const kv[] = { "TITLE=Song", "ARTIST=Band", "ALBUM=Record",
+	                                  "ALBUMARTIST=Various", "TRACKNUMBER=7/10", "DISCNUMBER=2",
+	                                  "GENRE=Jazz", "COMPOSER=Someone", "DATE=1999-03-01" };
+
+	printf("tags: Muse Classic's numbers, genre, composer and year\n");
+	/* ID3v2.3 */
+	text(&fr, 3, "TIT2", "Song");
+	text(&fr, 3, "TRCK", "3/12");
+	text(&fr, 3, "TPOS", "2/2");
+	text(&fr, 3, "TCON", "(17)");
+	text(&fr, 3, "TCOM", "A Composer");
+	text(&fr, 3, "TYER", "1987");
+	id3_file("c23.mp3", 3, &fr, 100, 0);
+	CHECK(read_back("c23.mp3", &t), "ID3v2.3 read");
+	CHECK(t.track == 3 && t.disc == 2, "ID3v2.3: track %d disc %d, wanted 3 and 2", t.track, t.disc);
+	SAME(genre, "Rock", "ID3v2.3's (17)");
+	SAME(composer, "A Composer", "ID3v2.3");
+	SAME(year, "1987", "ID3v2.3");
+	SAME(title, "Song", "ID3v2.3, the title as before");
+	free(fr.b); fr = (buf){ 0 };
+	/* ID3v2.4: TDRC a date, a genre in words */
+	text(&fr, 4, "TRCK", "11");
+	text(&fr, 4, "TCON", "Shoegaze");
+	text(&fr, 4, "TDRC", "2003-06-01");
+	id3_file("c24.mp3", 4, &fr, 100, 0);
+	CHECK(read_back("c24.mp3", &t), "ID3v2.4 read");
+	CHECK(t.track == 11 && t.disc == 0, "ID3v2.4: track %d disc %d", t.track, t.disc);
+	SAME(genre, "Shoegaze", "ID3v2.4");
+	SAME(year, "2003", "ID3v2.4's TDRC");
+	CHECK(!t.picture, "ID3 without APIC: no picture");
+	free(fr.b); fr = (buf){ 0 };
+	/* FLAC: fLaC, a STREAMINFO block, then the comments, last */
+	{
+		buf x = { 0 }, vc = { 0 };
+		unsigned char si[4] = { 0, 0, 0, 34 }, vh[4];
+
+		put(&x, "fLaC", 4);
+		put(&x, si, 4);
+		zeros(&x, 34);
+		vc_list(&vc, kv, 9);
+		vh[0] = 0x80 | 4;
+		vh[1] = (unsigned char)(vc.n >> 16); vh[2] = (unsigned char)(vc.n >> 8); vh[3] = (unsigned char)vc.n;
+		put(&x, vh, 4);
+		put(&x, vc.b, vc.n);
+		zeros(&x, 200);
+		raw_file("c.flac", x.b, x.n);
+		CHECK(read_back("c.flac", &t), "FLAC read");
+		SAME(title, "Song", "FLAC");
+		SAME(album_artist, "Various", "FLAC");
+		CHECK(t.track == 7 && t.disc == 2, "FLAC: track %d disc %d, wanted 7 and 2", t.track, t.disc);
+		SAME(genre, "Jazz", "FLAC");
+		SAME(composer, "Someone", "FLAC");
+		SAME(year, "1999", "FLAC's DATE");
+		CHECK(!t.picture, "FLAC without a PICTURE block: no picture");
+		free(x.b); free(vc.b);
+	}
+	/* ChaOS: a FLAC's picture in a PICTURE block after its comments (the
+	 * separate review, 2026-12-19: Album Art covered a Single's own) */
+	{
+		buf x = { 0 }, vc = { 0 };
+		unsigned char si[4] = { 0, 0, 0, 34 }, vh[4], ph[4] = { 0x80 | 6, 0, 0x10, 0 };
+
+		put(&x, "fLaC", 4);
+		put(&x, si, 4);
+		zeros(&x, 34);
+		vc_list(&vc, kv, 9);
+		vh[0] = 4;
+		vh[1] = (unsigned char)(vc.n >> 16); vh[2] = (unsigned char)(vc.n >> 8); vh[3] = (unsigned char)vc.n;
+		put(&x, vh, 4);
+		put(&x, vc.b, vc.n);
+		put(&x, ph, 4);
+		zeros(&x, 0x1000);
+		zeros(&x, 200);
+		raw_file("cp.flac", x.b, x.n);
+		CHECK(read_back("cp.flac", &t), "FLAC with a picture read");
+		SAME(title, "Song", "FLAC with a picture after its comments");
+		CHECK(t.picture, "FLAC's PICTURE block after the comments: a picture of its own");
+		free(x.b); free(vc.b);
+	}
+	/* and an Ogg's, in its comments, bigger than what is read */
+	{
+		buf x = { 0 }, pk = { 0 };
+		unsigned char ph[27] = { 'O', 'g', 'g', 'S' }, seg;
+
+		ph[26] = 1;
+		put(&x, ph, 27);
+		put(&x, "\x1e", 1);
+		zeros(&x, 30);
+		put(&pk, "\x03vorbis", 7);
+		le32b(&pk, 5);
+		put(&pk, "ChaOS", 5);
+		le32b(&pk, 2);
+		le32b(&pk, 10);
+		put(&pk, "TITLE=Song", 10);
+		le32b(&pk, 300000);
+		put(&pk, "METADATA_BLOCK_PICTURE=AAAAAwAAAAppbWFnZS9qcGVn", 47);
+		seg = (unsigned char)pk.n;
+		put(&x, ph, 27);
+		x.b[x.n - 1] = 1;
+		put(&x, &seg, 1);
+		put(&x, pk.b, pk.n);
+		raw_file("cp.ogg", x.b, x.n);
+		CHECK(read_back("cp.ogg", &t), "Ogg with a picture read");
+		SAME(title, "Song", "Ogg with a picture");
+		CHECK(t.picture, "Ogg's METADATA_BLOCK_PICTURE: a picture of its own");
+		free(x.b); free(pk.b);
+	}
+	/* Ogg Vorbis and Opus: an identification page, then the comments in
+	 * the second, across two pages for the Opus one */
+	{
+		int opus;
+
+		for (opus = 0; opus <= 1; opus++) {
+			buf x = { 0 }, pk = { 0 };
+			unsigned char ph[27] = { 'O', 'g', 'g', 'S' };
+			size_t half;
+
+			ph[26] = 1;
+			put(&x, ph, 27);
+			put(&x, "\x1e", 1);
+			zeros(&x, 30);
+			if (opus) put(&pk, "OpusTags", 8); else put(&pk, "\x03vorbis", 7);
+			vc_list(&pk, kv, 9);
+			half = opus ? pk.n / 2 : pk.n;
+			{
+				unsigned char seg = (unsigned char)(half > 255 ? 255 : half);
+
+				put(&x, ph, 27);
+				x.b[x.n - 1] = 1;
+				put(&x, &seg, 1);
+				put(&x, pk.b, seg);
+				if (seg < pk.n) {
+					unsigned char rest = (unsigned char)(pk.n - seg > 255 ? 255 : pk.n - seg);
+
+					put(&x, ph, 27);
+					x.b[x.n - 1] = 1;
+					put(&x, &rest, 1);
+					put(&x, pk.b + seg, rest);
+				}
+			}
+			raw_file(opus ? "c.opus" : "c.ogg", x.b, x.n);
+			CHECK(read_back(opus ? "c.opus" : "c.ogg", &t), "%s read", opus ? "Opus" : "Ogg Vorbis");
+			SAME(artist, "Band", opus ? "Opus" : "Ogg Vorbis");
+			CHECK(t.track == 7, "%s: track %d, wanted 7", opus ? "Opus" : "Ogg Vorbis", t.track);
+			SAME(composer, "Someone", opus ? "Opus, across two pages" : "Ogg Vorbis");
+			CHECK(!t.picture, "%s without one: no picture", opus ? "Opus" : "Ogg Vorbis");
+			free(x.b); free(pk.b);
+		}
+	}
+	/* MP4: trkn and disk as numbers, ©gen and ©wrt as text */
+	{
+		char path[512];
+		buf ftyp = { 0 }, ilst = { 0 }, meta = { 0 }, udta = { 0 }, moovb = { 0 }, moov = { 0 }, x = { 0 },
+		    hdlr = { 0 };
+		const char *types[] = { "trkn", "disk" };
+		int nums[] = { 5, 3 }, i;
+		FILE *f;
+
+		put(&ftyp, "M4A \0\0\0\0M4A mp42isom", 20);
+		for (i = 0; i < 2; i++) {
+			buf data = { 0 }, item = { 0 };
+			unsigned char v[8] = { 0, 0, 0, (unsigned char)nums[i], 0, 9, 0, 0 };
+
+			put_be32(&data, 0);
+			put_be32(&data, 0);
+			put(&data, v, 8);
+			atom(&item, "data", &data);
+			atom(&ilst, types[i], &item);
+			free(data.b); free(item.b);
+		}
+		ilst_item(&ilst, "covr", "\xff\xd8\xff\xe0 a picture");
+		ilst_item(&ilst, "\251gen", "Folk");
+		ilst_item(&ilst, "\251wrt", "Writer");
+		ilst_item(&ilst, "\251day", "2011-01-01");
+		put_be32(&meta, 0);
+		zeros(&hdlr, 24);
+		atom(&meta, "hdlr", &hdlr);
+		atom(&meta, "ilst", &ilst);
+		atom(&udta, "meta", &meta);
+		atom(&moovb, "udta", &udta);
+		atom(&moov, "moov", &moovb);
+		atom(&x, "ftyp", &ftyp);
+		put(&x, moov.b, moov.n);
+		snprintf(path, sizeof path, "%s/c.m4a", root);
+		f = fopen(path, "wb");
+		fwrite(x.b, 1, x.n, f);
+		fclose(f);
+		CHECK(read_back("c.m4a", &t), "M4A read");
+		CHECK(t.track == 5 && t.disc == 3, "M4A: track %d disc %d, wanted 5 and 3", t.track, t.disc);
+		SAME(genre, "Folk", "M4A");
+		SAME(composer, "Writer", "M4A");
+		SAME(year, "2011", "M4A");
+		CHECK(t.picture, "M4A's covr: a picture of its own");
+		free(ftyp.b); free(ilst.b); free(meta.b); free(udta.b); free(moovb.b); free(moov.b);
+		free(x.b); free(hdlr.b);
+	}
+}
+
 int main(void)
 {
 	char cmd[300];
@@ -437,6 +663,7 @@ int main(void)
 	mp3s();
 	mp4s();
 	damaged();
+	classic_fields();
 
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
 	if (system(cmd) != 0) { }

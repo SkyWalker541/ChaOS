@@ -55,6 +55,38 @@ int main(void)
 	for (m = CPU_POWERSAVE; m < CPU_MODES; m++)
 		CHECK(cpumode_with_look(m, true) == m, "a mode the player chose was overridden");
 
+	/* The floor while a frozen port or a paused game rests (2026-12-18):
+	 * until then the raised floor stayed, and the CPU idled at 1.6 to
+	 * 1.8 GHz for as long as the port was left frozen or the menu open */
+	{
+		long f = -1;
+
+		CHECK(cpumode_rest_floor(1608000, 408000, 2000000, &f) && f == 408000,
+		      "a port's Auto floor didn't rest at the Brick's own");
+		CHECK(cpumode_rest_floor(1800000, 408000, 1800000, &f) && f == 408000,
+		      "a Performance floor didn't rest");
+		CHECK(cpumode_rest_floor(1800000, 1200000, 1800000, &f) && f == 1200000,
+		      "the floor it had before wasn't the one it rested at");
+		/* a floor before over the top now: nothing to lower to under it */
+		CHECK(!cpumode_rest_floor(1800000, 1900000, 1800000, &f), "a rest at or over the top");
+		CHECK(!cpumode_rest_floor(408000, 408000, 2000000, &f), "nothing raised, yet a rest");
+		CHECK(!cpumode_rest_floor(1608000, 0, 2000000, &f), "no floor known, yet a rest");
+		/* every plan that raises a floor rests at the device's own */
+		for (m = CPU_POWERSAVE; m < CPU_MODES; m++) {
+			int port;
+
+			for (port = 0; port < 2; port++) {
+				if (!cpumode_plan(m, port, 408000, 2000000, 2000000, &lo, &top)) continue;
+				f = -1;
+				if (lo > 408000)
+					CHECK(cpumode_rest_floor(lo, 408000, top, &f) && f == 408000 && f <= top,
+					      "a plan's raised floor didn't rest at the device's own");
+				else
+					CHECK(!cpumode_rest_floor(lo, 408000, top, &f), "a rest with nothing raised");
+			}
+		}
+	}
+
 	if (fails) return 1;
 	printf("ok: Performance's modes set what they say\n");
 	return 0;

@@ -229,7 +229,7 @@ static bool has_label(const menu_row *rows, int n, const char *label);
  * (Audio Output, Audio Channels, Night Mode, Date & Time, Show Clock, Show
  * Battery, Update Available Dot, Auto Off) */
 #define NET_ROWS 2
-#define SYS_ROWS 11   /* ChaOS: with Button Test and Screen Test, on every device */
+#define SYS_ROWS 10   /* ChaOS: with Button Test, Screen Test and Notifications (Update Available Dot and Battery Warnings are on its page), on every device */
 /* less Calibrate Sticks, on System Settings for a Brick Pro alone */
 #define TOP_ROWS (PM_ROWS - PAGE_ROWS - ROM_ROWS - NET_ROWS - SYS_ROWS - SHELF_ROWS - 1)
 /* (the page's description line is drawn by menu_draw, not a row) */
@@ -709,6 +709,7 @@ static void system_menu(void)
 		m.wifi = WIFI_CONNECTED;     /* the case above left the radio down */
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
+		/* ChaOS: no Style row (2026-12-19): Classic is the one look */
 		ck(mn == 5, "five rows with only music");
 		ck(!strcmp(mrows[0].label, "Albums") && !strcmp(val(&mrows[0]), "7"),
 		   "how many albums");
@@ -748,13 +749,17 @@ static void system_menu(void)
 		m.muse_books = true;
 		m.game_count = 2;
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		ck(mn == 4, "four rows on Lore's card");
+		/* and Reading Size, the read-along page's words, Lore's alone; no
+		 * Style (2026-12-19) */
+		ck(mn == 5, "five rows on Lore's card");
 		ck(!strcmp(mrows[0].label, "Books") && !strcmp(val(&mrows[0]), "2"),
 		   "how many books");
 		ck(!strcmp(mrows[1].label, "Sort By") && !strcmp(val(&mrows[1]), "Author"),
 		   "by author when nothing says otherwise");
 		ck(!strcmp(mrows[2].label, "Lock Screen") &&
-		   !strcmp(mrows[3].label, "Rescan Folder"), "then Lock Screen and Rescan Folder");
+		   !strcmp(mrows[3].label, "Reading Size") && !strcmp(val(&mrows[3]), "Medium") &&
+		   !strcmp(mrows[4].label, "Rescan Folder"),
+		   "then Lock Screen, Reading Size (Medium) and Rescan Folder");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Album Art") != 0,
 			   "no Album Art on books: MusicBrainz knows records");
@@ -763,11 +768,49 @@ static void system_menu(void)
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, false, ids) == 4 && ids[1] == SMM_SORT &&
-			   ids[2] == SMM_LOCK,
-			   "books: the count, Sort By, Lock Screen and Rescan Folder");
-			ck(sys_menu_muse_rows(false, false, ids) == SM_MUSE_ROWS,
-			   "music: every row, Album Art included");
+			ck(sys_menu_muse_rows(true, false, false, ids) == 5 && ids[1] == SMM_SORT &&
+			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_RESCAN,
+			   "books: the count, Sort By, Lock Screen, Reading Size and Rescan Folder");
+			ck(sys_menu_muse_rows(true, false, true, ids) <= SM_MUSE_ROWS,
+			   "books with the slider: no more rows than SM_MUSE_ROWS");
+			ck(sys_menu_muse_rows(false, false, true, ids) == SM_MUSE_ROWS,
+			   "music with the slider: every row, Album Art included");
+			ck(sys_menu_muse_rows(false, false, false, ids) == SM_MUSE_ROWS - 1,
+			   "music with no slider: every row but Slider");
+		}
+		/* ChaOS: the Slider row (2026-12-18), on a device with the switch:
+		 * after Lock Screen, every row after it by its own id, in each of
+		 * the four menus it can be in (music or books, the network or none) */
+		{
+			int books, nw;
+
+			m.slider = true;
+			m.slider_mode = "Lock L1/R1";
+			for (books = 0; books <= 1; books++)
+				for (nw = 0; nw <= 1; nw++) {
+					sm_muse_row ids[SM_MUSE_ROWS];
+					int nn, j;
+
+					m.muse_books = books;
+					m.no_wifi = nw;
+					mn = sys_menu_build(&m, mrows, &mb, &mhead);
+					nn = sys_menu_muse_rows(books, nw, true, ids);
+					ck(mn == nn, "the build and the ids agree on how many rows");
+					for (j = 0; j < nn && j < mn; j++)
+						ck(mrows[j].id == MENU_ID(ids[j]), "each row is what its id says");
+					ck(nn > 3 && ids[3] == SMM_SLIDER && !strcmp(mrows[3].label, "Slider") &&
+					   !strcmp(val(&mrows[3]), "Lock L1/R1") && mrows[3].live && mrows[3].cycles,
+					   "Slider after Lock Screen, saying what it does, live");
+					ck(!strcmp(mrows[mn - 1].label, "Rescan Folder") && ids[nn - 1] == SMM_RESCAN,
+					   "and Rescan Folder still last, by its id");
+				}
+			m.slider = false;
+			m.slider_mode = NULL;
+			m.no_wifi = false;
+			m.muse_books = true;
+			mn = sys_menu_build(&m, mrows, &mb, &mhead);
+			for (k = 0; k < mn; k++)
+				ck(strcmp(mrows[k].label, "Slider") != 0, "no Slider row on a device without the switch");
 		}
 	}
 }
@@ -1062,7 +1105,7 @@ static void radio_less(void)
 		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_WIFI ||
 		    pm[i] == PM_BT || pm[i] == PM_AUDIO || pm[i] == PM_CHANNELS ||
 		    pm[i] == PM_NIGHT || pm[i] == PM_CLOCK || pm[i] == PM_SHOWCLOCK ||
-		    pm[i] == PM_SHOWBATT || pm[i] == PM_BATTWARN || pm[i] == PM_UPDDOT || pm[i] == PM_SLEEP) ok = false;
+		    pm[i] == PM_SHOWBATT || pm[i] == PM_NOTICES || pm[i] == PM_SLEEP) ok = false;
 	/* The top level, in the enum's order, with the Appearance rows on their page
 	 * and Appearance in their place */
 	ck(k == TOP_ROWS && ok, "every TortOS row, in the enum's order");
@@ -1106,7 +1149,7 @@ static void radio_less(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(has_label(rows, n, "Audio Output") && has_label(rows, n, "Date & Time") &&
 	   has_label(rows, n, "Show Clock") && has_label(rows, n, "Show Battery") &&
-	   has_label(rows, n, "Update Available Dot") && has_label(rows, n, "Battery Warnings") &&
+	   has_label(rows, n, "Notifications") && !has_label(rows, n, "Update Available Dot") && !has_label(rows, n, "Battery Warnings") &&
 	   !strcmp(heading, "System Settings"),
 	   "System Settings holds the sound, the clock and the status line");
 	u.sys_page = false;
@@ -1145,7 +1188,7 @@ static void radio_less(void)
 	ck(sm[n - 1] == SM_RESCAN && !strcmp(rows[n - 1].label, "Rescan Folder"),
 	   "Rescan Folder moves up into its place");
 
-	k = sys_menu_muse_rows(false, true, mu);
+	k = sys_menu_muse_rows(false, true, false, mu);
 	for (i = 0, ok = true; i < k; i++) if (mu[i] == SMM_ART) ok = false;
 	ck(ok, "Muse loses Album Art too");
 }
@@ -1735,8 +1778,8 @@ static void look_rows(void)
 	for (i = 0, ok = true; i < n; i++) if (ps[i] == LP_DOT_SIZE) ok = false;
 	ck(ok, "no LCD Dot rows: it is gone");
 	st.any_size = true;
-	ck(look_group_rows(&st, LS_PT, LG_PIXELS, ps) == 0,
-	   "Aspect or Stretch: no Pixel Effect rows, as it is drawn only at Integer");
+	ck(look_group_rows(&st, LS_PT, LG_PIXELS, ps) == 4,
+	   "Aspect or Stretch: the same Pixel Effect rows, as it is drawn there too (2026-12-19)");
 	st.any_size = false;
 	st.v[LP_PIXEL_EFFECT] = 0;
 	ck(look_group_rows(&st, LS_PT, LG_PIXELS, ps) == 1, "Off: only the effect itself");
@@ -1831,39 +1874,36 @@ static void look_rows(void)
 	}
 	ck(ok && n == 2, "Diatom gets style = lcd3x and lcd3x's two, none of PT's");
 
-	/* The bug (the maintainer, 2026-12-10): at Aspect or Stretch the Style
-	 * read PT and Diatom was sent PT, which draws its grid only at a
-	 * whole-number scale, so the shader read on and showed next to nothing.
-	 * Now lcd3x is drawn there and named, and PT comes back at Integer. */
-	printf("PT only at Integer: lcd3x at Aspect and Stretch:\n");
+	/* PT at every Display Mode (the maintainer, 2026-12-19): Diatom 0.9.32
+	 * draws its Grid and LCD Dot at any scale, so PT is drawn and named at
+	 * Aspect and Stretch as at Integer, and Diatom is sent PT. (2026-12-10
+	 * to 12-19, lcd3x stood in for it there.) */
+	printf("PT at Integer, Aspect and Stretch:\n");
 	{
 		static const look_console GBS[] = { LOOK_GB, LOOK_GBC, LOOK_GBA };
-		int g;
+		int g, k;
 
-		for (g = 0, ok = true; g < 3; g++) {
-			bool sty = false, pt = false;
+		for (g = 0, ok = true; g < 3; g++)
+			for (k = 0; k < 2; k++) {
+				bool sty = false, pt = false;
 
-			look_recommended(GBS[g], &st);
-			if (look_active_shader(GBS[g], &st) != LS_PT) ok = false;      /* Integer: PT */
-			st.any_size = true;
-			if (look_active_shader(GBS[g], &st) != LS_LCD ||
-			    strcmp(look_style_name(GBS[g], &st), "lcd3x")) ok = false;
-			if (look_write_cfg("/tmp/menu-check-look.cfg", GBS[g], &st) &&
-			    (f = fopen("/tmp/menu-check-look.cfg", "r"))) {
-				char line[128];
-				while (fgets(line, sizeof line, f)) {
-					if (!strcmp(line, "style = lcd3x\n")) sty = true;
-					if (!strncmp(line, "PT_", 3)) pt = true;
+				look_recommended(GBS[g], &st);
+				st.any_size = k;
+				if (look_active_shader(GBS[g], &st) != LS_PT ||
+				    strcmp(look_style_name(GBS[g], &st), "PT SkyWalker541")) ok = false;
+				if (!look_param_shown(&st, LP_PIXEL_EFFECT)) ok = false;   /* Pixel Effect offered */
+				if (look_write_cfg("/tmp/menu-check-look.cfg", GBS[g], &st) &&
+				    (f = fopen("/tmp/menu-check-look.cfg", "r"))) {
+					char line[128];
+					while (fgets(line, sizeof line, f)) {
+						if (!strcmp(line, "style = pt\n")) sty = true;
+						if (!strncmp(line, "PT_PIXEL_EFFECT", 15)) pt = true;
+					}
+					fclose(f);
 				}
-				fclose(f);
+				if (!sty || !pt) ok = false;
 			}
-			if (!sty || pt) ok = false;
-			if ((int)(st.v[LP_PT_STYLE] + 0.5f) != 0) ok = false;           /* PT still chosen */
-			st.any_size = false;
-			if (look_active_shader(GBS[g], &st) != LS_PT ||
-			    strcmp(look_style_name(GBS[g], &st), "PT SkyWalker541")) ok = false;
-		}
-		ck(ok, "Game Boy, Color and Advance: lcd3x drawn and named away from Integer, PT kept for it");
+		ck(ok, "Game Boy, Color and Advance: PT drawn, named and sent, its Pixel Effect offered, at every scale");
 		look_recommended(LOOK_MD, &st);
 		st.any_size = true;
 		ck(look_active_shader(LOOK_MD, &st) == LS_CRT, "a CRT console is drawn as chosen at any size");

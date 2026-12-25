@@ -89,6 +89,24 @@ static void del_left(kb_state *k)
 #define KEY_H      60
 #define KEY_GAP     6
 
+/* ChaOS: the colours, the dark set as it always was, or Muse Classic's
+ * light one (kb_light) for naming a playlist in Classic */
+typedef struct { SDL_Color chip, chip_ink, chip_dim, field, ink, key, key_sel, key_ink, key_sel_ink,
+                 dim, bg, edge; } kb_look;
+static const kb_look KB_DARK = {
+	{ 52, 56, 70, 255 }, UI_TEXT_SOFT, UI_TEXT_DIM, { 16, 18, 26, 255 }, UI_TEXT,
+	{ 32, 35, 46, 255 }, { 62, 68, 86, 255 }, UI_TEXT_SOFT, UI_TEXT, UI_TEXT_DIM, { 0 }, { 0 } };
+static const kb_look KB_LIGHT = {
+	{ 0xD4, 0xD4, 0xCF, 255 }, { 0x1C, 0x1C, 0x1E, 255 }, { 0x6A, 0x6A, 0x68, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x1C, 0x1C, 0x1E, 255 },
+	{ 0xE2, 0xE2, 0xDE, 255 }, { 0x9C, 0x9E, 0xA4, 255 }, { 0x1C, 0x1C, 0x1E, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x6A, 0x6A, 0x68, 255 },
+	{ 0xF4, 0xF4, 0xF1, 255 }, { 0xBE, 0xBE, 0xB8, 255 } };
+static bool kb_is_light;
+static const kb_look *look(void) { return kb_is_light ? &KB_LIGHT : &KB_DARK; }
+
+void kb_light(bool on) { kb_is_light = on; }
+
 static void draw_hint(SDL_Renderer *r, int x, int y, const char *btn,
                       const char *label)
 {
@@ -108,9 +126,9 @@ static void draw_hint(SDL_Renderer *r, int x, int y, const char *btn,
 	int padv = 3;
 	SDL_Rect chip = { x, y - padv, bw + 14, fh + padv * 2 };
 
-	ui_round_rect(r, &chip, 6, (SDL_Color){ 52, 56, 70, 255 });
-	ui_text(r, fm, btn, x + 7, y + ink, -1, UI_TEXT_SOFT);
-	ui_text(r, fm, label, x + chip.w + 6, y + ink, -1, UI_TEXT_DIM);
+	ui_round_rect(r, &chip, 6, look()->chip);
+	ui_text(r, fm, btn, x + 7, y + ink, -1, look()->chip_ink);
+	ui_text(r, fm, label, x + chip.w + 6, y + ink, -1, look()->chip_dim);
 }
 
 static int hint_width(const char *btn, const char *label)
@@ -130,11 +148,22 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 	int i, c, fieldy;
 	char shown[sizeof k->buf];
 
-	ui_glow(r, &panel, accent, 60, 1.5f);
-	ui_panel(r, &panel, 20, accent);
+	const kb_look *L = look();
+
+	if (kb_is_light) {
+		/* a plain white-grey card with a grey edge, no glow */
+		SDL_Rect edge = { panel.x - 2, panel.y - 2, panel.w + 4, panel.h + 4 };
+
+		ui_round_rect(r, &edge, 22, L->edge);
+		ui_round_rect(r, &panel, 20, L->bg);
+		accent = 0x1C1C1E;             /* the caret, in the ink */
+	} else {
+		ui_glow(r, &panel, accent, 60, 1.5f);
+		ui_panel(r, &panel, 20, accent);
+	}
 
 	ui_text(r, ui_font(UI_F_LABEL), title, panel.x + PANEL_W / 2,
-	        panel.y + 22, 0, UI_TEXT_SOFT);
+	        panel.y + 22, 0, kb_is_light ? L->ink : UI_TEXT_SOFT);
 
 	/* The field. Always in clear - see the note in keyboard.h.
 	 *
@@ -156,7 +185,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		SDL_Rect clip = { f.x + 6, f.y, f.w - 12, f.h };
 		int caret, pre, shift = 0;
 
-		ui_round_rect(r, &f, 8, (SDL_Color){ 16, 18, 26, 255 });
+		ui_round_rect(r, &f, 8, L->field);
 
 		/* Width of everything left of the cursor, which is both where the
 		 * caret goes and what the scroll is computed from. A WPA key runs to
@@ -170,7 +199,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		memcpy(shown, k->buf, (size_t)k->len);
 		shown[k->len] = '\0';
 		SDL_RenderSetClipRect(r, &clip);
-		ui_text(r, fk, shown, f.x + 12 - shift, f.y + fpad, -1, UI_TEXT);
+		ui_text(r, fk, shown, f.x + 12 - shift, f.y + fpad, -1, L->ink);
 		SDL_RenderSetClipRect(r, NULL);
 
 		/* Caret at the measured pixel width rather than a fixed advance,
@@ -192,10 +221,9 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 			SDL_Rect q = { gx + c * (KEY_W + KEY_GAP), gy + i * (KEY_H + KEY_GAP),
 			               KEY_W, KEY_H };
 			bool sel = (k->row == i && k->col == c);
-			ui_round_rect(r, &q, 8, sel ? (SDL_Color){ 62, 68, 86, 255 }
-			                           : (SDL_Color){ 32, 35, 46, 255 });
+			ui_round_rect(r, &q, 8, sel ? L->key_sel : L->key);
 			ui_text(r, fk, lbl, q.x + KEY_W / 2, q.y + 12, 0,
-			        sel ? UI_TEXT : UI_TEXT_SOFT);
+			        sel ? L->key_sel_ink : L->key_ink);
 		}
 	}
 
@@ -204,10 +232,9 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		SDL_Rect q = { gx, gy + KB_ROWS * (KEY_H + KEY_GAP),
 		               KB_COLS * KEY_W + (KB_COLS - 1) * KEY_GAP, KEY_H - 12 };
 		bool sel = (k->row == ROW_SPACE);
-		ui_round_rect(r, &q, 8, sel ? (SDL_Color){ 62, 68, 86, 255 }
-		                           : (SDL_Color){ 32, 35, 46, 255 });
+		ui_round_rect(r, &q, 8, sel ? L->key_sel : L->key);
 		ui_text(r, ui_font(UI_F_META), "space", q.x + q.w / 2, q.y + 8, 0,
-		        sel ? UI_TEXT : UI_TEXT_DIM);
+		        sel ? L->key_sel_ink : L->dim);
 	}
 
 	/* The hint bar. Every verb has a button; showing the glyph is what

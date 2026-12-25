@@ -90,4 +90,8 @@ bool texload_take(int *sys, int *idx, SDL_Surface **surf, bool *generated);
  * press. This lets the loop notice there is something to install. */
 bool texload_ready(void);
 
+/* ChaOS: an ARGB8888 surface no more than `max` a side, averaged down: itself,
+ * or a smaller one in its place (it is then freed). Any thread. */
+SDL_Surface *texload_fit(SDL_Surface *s, int max);
+
 #endif

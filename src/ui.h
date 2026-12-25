@@ -84,6 +84,9 @@ bool ui_pixel(void);
 /* The face to draw s in with f: f, or the theme's stand-in when f lacks a
  * letter of it (ui.c) */
 TTF_Font *ui_font_for(TTF_Font *f, const char *s);
+/* ChaOS: the menu face's fallback for `f`'s role (Jost), opened as needed;
+ * `f` when there is none (Pixel Burst, another font, no file) */
+TTF_Font *ui_font_fallback(TTF_Font *f);
 /* The font file for text that opens its own size (a heading-like one if
  * `head`): the theme's pixel fonts while it's on, else the menu font. */
 const char *ui_font_path(bool head);
@@ -91,6 +94,8 @@ const char *ui_font_path(bool head);
  * than any role's: a page of it is read at arm's length for an hour. Opened
  * the first time it is asked for. NULL if it cannot be. */
 TTF_Font *ui_font_reading(void);
+/* ChaOS: the reading font's size in points; the font reopens at it when next asked */
+void ui_reading_pt(int pt);
 /* Baseline-to-baseline distance for a role, the unit menu rows are laid out in. */
 int ui_font_line(ui_font_role role);
 
@@ -116,6 +121,15 @@ static inline SDL_Color ui_fade(SDL_Color c, float k)
 	return c;
 }
 int ui_text_width(TTF_Font *f, const char *s);
+
+/* ChaOS: a line of text for a caller with a surface of its own to put it on,
+ * in any language (src/names.c), its top *dy below where the font's own line
+ * would start; and its width. `alone`: without the theme's stand-in for the
+ * font, for text whose lines must all look alike whatever is in each: a book's
+ * (ui_book_alone says when), a made-up card's. */
+SDL_Surface *ui_line(TTF_Font *f, const char *s, SDL_Color col, bool alone, int *dy);
+int ui_line_width(TTF_Font *f, const char *s, bool alone);
+bool ui_book_alone(TTF_Font *f, const char *text);
 
 /* ui_text with every digit the same width, the way tabular figures are: for a
  * number that changes while it is on screen, so a clock ticking from 1:19 to
@@ -173,6 +187,11 @@ void ui_fit_text(TTF_Font *f, const char *src, char *dst, size_t dstn,
  * Costs nothing this launcher was not already paying. Every screen redraws
  * every frame, and ui_text caches the rendered texture per (font, string,
  * color) - so sliding it is a moving destination rect, not a re-render. */
+/* ChaOS: how long until the soonest line drawn by ui_text_marquee since the
+ * last ask would move, in ms: 0 while one slides, (unsigned)-1 for none.
+ * Asking starts the count again. For a screen drawn only on a change
+ * (Muse's tracks). */
+unsigned ui_marquee_wait(void);
 void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
                      int x, int y, int w, unsigned phase, SDL_Color col);
 

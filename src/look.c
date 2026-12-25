@@ -128,9 +128,9 @@ look_shader look_active_shader(look_console c, const look_settings *s)
 {
 	look_shader sh = look_shader_of(c);
 	if (sh == LS_PT && (int)floorf(s->v[LP_PT_STYLE] + 0.5f) == 1) return LS_LCD;
-	/* PT is drawn only at a whole-number scale (look.h, any_size): lcd3x,
-	 * which draws at any size, in its place. The choice of PT is kept. */
-	if (sh == LS_PT && s->any_size) return LS_LCD;
+	/* ChaOS: PT at every Display Mode (2026-12-19, Diatom 0.9.32 draws its
+	 * Grid and LCD Dot at any scale); lcd3x stood in for it at Aspect and
+	 * Stretch until then */
 	return sh;
 }
 
@@ -408,10 +408,6 @@ bool look_param_shown(const look_settings *s, look_param p)
 	bool light = choice(s, LP_GLARE_AND_SHEEN) != 0;
 
 	if (other_style(s, p)) return false;
-	/* PT's Pixel Effect, only where it is drawn (look.h, any_size) */
-	if (s->any_size && (p == LP_PIXEL_EFFECT || p == LP_GAP_COLOR ||
-	                    p == LP_GRID_WIDTH || p == LP_GRID_OPACITY))
-		return false;
 	switch (p) {
 	case LP_WHITE_LEVEL:        return choice(s, LP_GAME_SYSTEM) == 0;
 	case LP_BACKING_STRENGTH:   return choice(s, LP_BACKING_COLOR) != 0;

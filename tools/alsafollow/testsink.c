@@ -136,7 +136,6 @@ static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel
 	char g[300], fr[300], n[32];
 	struct timespec t;
 
-	(void)areas; (void)offset;
 	path(s, "gone", g, sizeof g);
 	if (exists(g)) return -ENODEV;
 	/* a device's buffer: a write waits for room while it is full, as a
@@ -148,6 +147,16 @@ static snd_pcm_sframes_t cb_transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel
 		t.tv_sec = 0;
 		t.tv_nsec = 1000000;
 		while (io->appl_ptr + size > played(s) + io->buffer_size) nanosleep(&t, NULL);
+	}
+	if (getenv("SINK_KEEP")) {
+		/* the samples too (<id>.raw), for a check that looks at them */
+		FILE *f;
+
+		path(s, "raw", fr, sizeof fr);
+		if ((f = fopen(fr, "ab"))) {
+			fwrite((const char *)areas[0].addr + (areas[0].first + areas[0].step * offset) / 8, areas[0].step / 8, size, f);
+			fclose(f);
+		}
 	}
 	s->total += (long)size;
 	s->ptr += size;

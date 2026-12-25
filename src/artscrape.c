@@ -481,6 +481,18 @@ enum { P_SYSTEM, P_SS, P_SS_WAIT, P_TRY, P_TRY_WAIT, P_INDEX, P_INDEX_WAIT,
 #ifndef SS_BUSY_WAIT
 #define SS_BUSY_WAIT  2
 #endif
+/* ChaOS: a download that failed for a reason that passes (no answer, a server
+ * busy or broken) is asked again after 2, 5 and 10 seconds, as Album Art's
+ * are (src/museart.c). One failed catalog used to leave every game of its
+ * shelf still without a cover "missing" for that run (2026-12-23). The check
+ * waits none. */
+#define ART_RETRIES 3
+#ifndef ART_WAITS_MS
+#define ART_WAITS_MS { 2000, 5000, 10000 }
+#endif
+static int  g_tries;            /* how often this download has been asked again */
+static long g_until;            /* not before this, 0 for now */
+static bool g_offline;          /* one got no answer to the last: the next ones don't wait */
 static int  g_phase;
 static char g_pending[ARTPATH_MAX];       /* the image being fetched */
 
@@ -568,6 +580,35 @@ static const char *answer(void)
 		         net_async_http(), net_async_ms());
 	return buf;
 }
+
+/* Whether to ask again for what just failed, and if so, when. A cover or a
+ * catalog that isn't there (404) is an answer, and GitHub's limit on how much
+ * one address may ask (403) lasts up to an hour: neither is waited for. Once
+ * one download has had no answer to its last try, those after it are asked
+ * once each until something does answer, or a card of twelve shelves with
+ * the Wi-Fi gone would wait on every one. */
+static bool art_again(void)
+{
+	static const long wait[ART_RETRIES] = ART_WAITS_MS;
+	const int http = net_async_http();
+	/* cut off on the way: the server's 200 had come, and curl still gave up
+	 * (18, 28, 56...; 22 is a refusal by its status). A catalog of 5 MB is
+	 * where Wi-Fi gives out (the separate review, 2026-12-24). */
+	const bool cut = net_async_exit() > 0 && net_async_exit() != 22;
+
+	if (!cut && http && http != 408 && http != 429 && http < 500) { g_offline = false; g_tries = 0; return false; }
+	if (g_tries >= ART_RETRIES || g_offline) {
+		g_offline = http == 0;
+		g_tries = 0;
+		g_st.net_failed = true;
+		return false;
+	}
+	g_until = now_ms() + wait[g_tries++];
+	say("art: asked again in %ld s\n", wait[g_tries - 1] / 1000);
+	return true;
+}
+
+static void art_answered(void) { g_tries = 0; g_offline = false; }
 
 /* ---- reading the library ------------------------------------------------ */
 
@@ -915,6 +956,28 @@ void art_norm_loose(const char *in, char *out, size_t outn)
 		flat[o++] = isalnum(c) ? (char)tolower(c) : ' ';
 	}
 	flat[o] = '\0';
+	/* ChaOS: German's umlauts as a card writes them without the dots,
+	 * "ae", "oe", "ue", read as the vowel alone, as the accent folding
+	 * above reads "ä": Einhaender (USA).chd is Einhänder, which a catalog
+	 * may spell either way or Einhander (reported 2026-12-19). Both sides go
+	 * through this, so a name that only looks like one still matches itself. */
+	{
+		size_t r, k = 0;
+		char prev = ' ';     /* the letter before, as it was: flat[r - 1] may be written over */
+
+		for (r = 0; flat[r]; r++) {
+			char c = flat[r];
+
+			flat[k++] = c;
+			if (isalpha((unsigned char)prev) && flat[r + 1] == 'e' && (c == 'a' || c == 'o' || c == 'u')) {
+				prev = 'e';
+				r++;
+				continue;
+			}
+			prev = c;
+		}
+		flat[k] = '\0';
+	}
 
 	/* "and" anywhere, "the" first or last. */
 	for (tok = strtok_r(flat, " ", &save); tok && nv < 64; tok = strtok_r(NULL, " ", &save))
@@ -1325,6 +1388,9 @@ void art_begin(const systems_cfg *sys, const char *roms_dir, const char *only)
 	g_nleft = g_rem = 0;
 	g_ss_stop = g_ss_retried = false;
 	g_ss_until = 0;
+	g_tries = 0;
+	g_until = 0;
+	g_offline = false;
 	g_ss_note[0] = '\0';
 	g_run_t0 = now_ms();
 	g_sys_on = false;
@@ -1483,6 +1549,10 @@ int art_step(void)
 	struct stat st;
 
 	if (!g_running) return -1;
+	if (g_until) {                    /* before a download is asked again */
+		if (now_ms() < g_until) return 1;
+		g_until = 0;
+	}
 	if (g_si >= g_nsys) {
 		say("art: finished in %ld s: %d found, %d missing, %d had one\n",
 		    (now_ms() - g_run_t0 + 500) / 1000, g_st.found, g_st.missing,
@@ -1665,7 +1735,7 @@ int art_step(void)
 
 	/* ---- pass two: the catalog, for what pass one could not name ------ */
 	case P_INDEX:
-		snprintf(g_st.now, sizeof g_st.now, "%s catalog",
+		snprintf(g_st.now, sizeof g_st.now, g_tries ? "%s catalog, again" : "%s catalog",
 		         g_sys[g_si].folder);
 		if (!start_index(remote_nth(g_sys[g_si].folder, g_rem)))
 			return next_system("could not start curl");
@@ -1681,10 +1751,19 @@ int art_step(void)
 		/* Distinguished on purpose: a network or TLS failure is not "these
 		 * games have no art", and reporting it as one is how a certificate
 		 * change gets mistaken for a library full of missing games. */
-		if (r < 0) { g_st.missing += g_nretry; return next_system("index fetch failed"); }
-		if (!parse_index()) {
+		if (r < 0) {
+			const bool limit = net_async_http() == 403;
+
+			if (art_again()) { g_phase = P_INDEX; return 1; }
+			g_st.net_failed = true;
 			g_st.missing += g_nretry;
-			return next_system("index unreadable or empty");
+			return next_system(limit ? "GitHub is busy, try in an hour" : "no cover list, try again");
+		}
+		art_answered();
+		if (!parse_index()) {
+			g_st.net_failed = true;
+			g_st.missing += g_nretry;
+			return next_system("cover list unreadable");
 		}
 		g_qi = 0;
 		g_phase = P_FUZZY;
@@ -1751,10 +1830,11 @@ int art_step(void)
 		if (r == 0) return 1;
 		say("art: %s from libretro as \"%s\": %s, %s\n", g_roms[g_retry[g_qi]],
 		    g_asked, r > 0 ? "found" : "not there", answer());
-		if (r > 0) { art_shrink(g_pending); g_st.found++; }
-		else       g_left[g_nleft++] = g_retry[g_qi];
-		g_qi++;
 		g_phase = P_FUZZY;
+		if (r > 0) { art_answered(); art_shrink(g_pending); g_st.found++; }
+		else if (art_again()) return 1;   /* the same game: g_qi stays */
+		else g_left[g_nleft++] = g_retry[g_qi];
+		g_qi++;
 		return 1;
 	}
 
@@ -1775,7 +1855,8 @@ int art_step(void)
 
 		if (r == 0) return 1;
 		say("art: %s checksum list: %s\n", g_sys[g_si].folder, answer());
-		if (r > 0) load_dat();
+		if (r > 0) { art_answered(); load_dat(); }
+		else if (art_again()) { g_phase = P_DAT; return 1; }
 		g_phase = P_CRC;
 		return 1;
 	}
@@ -1825,10 +1906,11 @@ int art_step(void)
 		if (r == 0) return 1;
 		say("art: %s from libretro as \"%s\": %s, %s\n", g_roms[g_retry[g_qi]],
 		    g_asked, r > 0 ? "found" : "not there", answer());
-		if (r > 0) { art_shrink(g_pending); g_st.found++; }
-		else       g_left[g_nleft++] = g_retry[g_qi];
-		g_qi++;
 		g_phase = P_CRC;
+		if (r > 0) { art_answered(); art_shrink(g_pending); g_st.found++; }
+		else if (art_again()) return 1;
+		else g_left[g_nleft++] = g_retry[g_qi];
+		g_qi++;
 		return 1;
 	}
 	}

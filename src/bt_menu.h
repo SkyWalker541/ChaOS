@@ -22,6 +22,7 @@ typedef struct {
 	int       top;         /* first device shown, for a list that scrolls */
 	bt_state  state;
 	bool      scanning;
+	bool      asking;      /* ChaOS: the state isn't in yet: "checking", no presses */
 	char      note[96];    /* what just happened; empty for the key legend */
 	char      vals[BT_MAX][32];
 } bt_ui;

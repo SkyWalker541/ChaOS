@@ -50,6 +50,19 @@ int main(void)
 	CHECK(!fbhold_fill(fb, 0, LINE, src, PITCH, W, H), "no pages was taken");
 	CHECK(!fbhold_fill(NULL, PAGES, LINE, src, PITCH, W, H), "no framebuffer was taken");
 
+	/* the page a port is showing: 1024 x 768, three pages at 0x7e000000 */
+	{
+		const uint64_t at = 0x7e000000u, line = 4096, page = 768 * line, all = 3 * page;
+
+		CHECK(fbhold_shown(at, 0, at, all, line, 768) == 0, "the first page");
+		CHECK(fbhold_shown(at, 768ll << 32, at, all, line, 768) == (long long)page, "the second, by the crop");
+		CHECK(fbhold_shown(at, 1536ll << 32, at, all, line, 768) == (long long)(2 * page), "the third");
+		CHECK(fbhold_shown(at + page, 0, at, all, line, 768) == (long long)page, "the second, by the address");
+		CHECK(fbhold_shown(at, 1537ll << 32, at, all, line, 768) == -1, "one past the end was read");
+		CHECK(fbhold_shown(at - 4096, 0, at, all, line, 768) == -1, "another buffer was read");
+		CHECK(fbhold_shown(at + 12, 0, at, all, line, 768) == -1, "the middle of a line was taken for a page");
+	}
+
 	free(fb);
 	if (fails) return 1;
 	printf("ok: power off's logo goes into every page, opaque\n");

@@ -25,6 +25,14 @@
 int shots_dir(const char *card, const char *folder, const char *rom,
               char *out, size_t n);
 
+/* ChaOS: MENU + X anywhere else, and where each goes (the maintainer,
+ * 2026-12-24): Screenshots/ChaOS/<place>, a few places, so they can be found:
+ * the shelves, every menu and setting, Muse, Lore, and Get Homebrew. Ports
+ * and PICO-8 are games, by shots_dir. */
+typedef enum { SHOTS_HOME, SHOTS_MENUS, SHOTS_MUSE, SHOTS_LORE, SHOTS_HOMEBREW, SHOTS_PLACES } shots_place;
+const char *shots_place_name(shots_place p);
+int shots_place_dir(const char *card, shots_place p, char *out, size_t n);
+
 /* The game's screenshots' file names, newest first. Returns how many (at most
  * max); 0 for none or no folder. */
 int shots_list(const char *dir, char (*names)[SHOTS_NAME], int max);

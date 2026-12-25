@@ -120,8 +120,8 @@ int main(void)
 	n = gc_look_options("PS", 1, kv, GC_MAX);
 	CK(n == GC_MAX, "a full list was overrun");
 
-	/* ChaOS: leaving PT mid-game - Display Mode off Integer, or the shader
-	 * turned off - puts every core option it set back as a fresh launch
+	/* ChaOS: leaving PT mid-game - the shader turned off (or, before Diatom
+	 * 0.9.32, Display Mode off Integer) - puts every core option it set back as a fresh launch
 	 * has it. The launcher sends the console's shipped options and then
 	 * gc_options(-1); what neither says must be at mGBA's own default, as
 	 * at launch. Diatom also sets mgba_gb_colors_preset=0 for PT's Game Boy

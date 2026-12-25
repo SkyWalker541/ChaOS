@@ -64,6 +64,10 @@ static const char *INDEX_OTHER =
 static const char *g_index = NULL;   /* the catalog; INDEX_OTHER when NULL */
 static const char *g_serve_link;     /* this is served as a link's text, or NULL */
 static const char *g_link_text;      /* and that text */
+static const char *g_break;          /* requests with this in their URL fail... */
+static int  g_break_n, g_break_http; /* this many times, with this answer */
+static int  g_http = 200;
+static int  g_exit;                 /* curl's: 18 for one cut off with its 200 in */
 static char g_pend_url[2048], g_pend_path[2048];
 static bool g_pending;
 static char g_urls[4096];            /* every URL asked for, one per line */
@@ -120,6 +124,14 @@ int net_async_poll(void)
 
 	if (!g_pending) return -1;
 	g_pending = false;
+	g_http = 200;
+	g_exit = 0;
+	if (g_break && g_break_n > 0 && strstr(g_pend_url, g_break)) {
+		g_break_n--;
+		g_http = g_break_http;
+		g_exit = g_http == 200 ? 18 : g_http ? 22 : 7;
+		return -1;
+	}
 
 	if ((n && g_pend_url[n - 1] == '/') || strstr(g_pend_url, "/git/trees/")) {
 		/* The catalog: by default other games only, so a fuzzy pass finds
@@ -134,7 +146,7 @@ int net_async_poll(void)
 		body = "NEW";
 		image = true;
 	}
-	if (!body) return -1;
+	if (!body) { g_http = 404; return -1; }
 
 	snprintf(part, sizeof part, "%s.part", g_pend_path);
 	if (!(image ? write_cover(part, body) : write_file(part, body))) return -1;
@@ -142,9 +154,9 @@ int net_async_poll(void)
 }
 
 void net_async_abort(void) { g_pending = false; }
-int  net_async_http(void)  { return 200; }
+int  net_async_http(void)  { return g_http; }
 int  net_async_ms(void)    { return 0; }
-int  net_async_exit(void)  { return 0; }
+int  net_async_exit(void)  { return g_exit; }
 
 /* ---- ScreenScraper, stubbed the same way ---------------------------------
  *
@@ -647,6 +659,72 @@ int main(void)
 		CHECK(g_nreq <= 6, "%d requests for one game", g_nreq);
 		g_serve_link = NULL;
 		g_link_text = NULL;
+	}
+
+	/* ---- a download that fails and would have come --------------------
+	 *
+	 * One catalog that didn't arrive left every game of its shelf not found
+	 * by its own name "missing" for the run (found 2026-12-23): asked again,
+	 * three times, when the reason is one that passes. */
+	{
+		char p[512];
+		int k;
+		static const char *const what[] = { "/git/trees/", "Other%20Game%20%28USA%29.png", ".dat" };
+		static const char *const said[] = { "the catalog", "a cover the catalog names", "the checksum list" };
+
+		g_index = "<a href=\"Other%20Game%20%28USA%29.png\">x</a>\n";
+		g_serve_image = "Other%20Game%20%28USA%29.png";
+		g_serve_dat = "clrmamepro (\n\tname \"Nintendo - Game Boy\"\n)\n";
+		g_exts = "gb";
+		set_cover("OLD");
+		snprintf(p, sizeof p, "%s/Other Game.png", g_media);
+		for (k = 0; k < 3; k++) {
+			int asked = 0;
+			const char *u;
+
+			printf("  %s, failing twice, is asked for again:\n", said[k]);
+			remove(p);
+			if (k == 2) g_serve_image = NULL;    /* so the checksums are reached */
+			g_break = what[k]; g_break_n = 2;
+			/* cut off with its 200 in, a server out of sorts, and no
+			 * answer at all */
+			g_break_http = k == 0 ? 200 : k == 1 ? 503 : 0;
+			CHECK(run(NULL, &st) == 0, "the run did not finish");
+			for (u = g_urls; (u = strstr(u, what[k])); u++) asked++;
+			CHECK(asked >= 3, "asked %d time(s):\n%s", asked, g_urls);
+			if (k < 2) CHECK(!strcmp(cover_of("Other Game"), "NEW"), "the cover reads \"%s\"", cover_of("Other Game"));
+			CHECK(!st.net_failed, "said to have failed, though it came");
+		}
+		g_serve_image = "Other%20Game%20%28USA%29.png";
+
+		printf("  one that never comes is given up on, and said:\n");
+		remove(p);
+		g_break = "/git/trees/"; g_break_n = 99; g_break_http = 0;
+		CHECK(run(NULL, &st) == 0, "the run did not finish");
+		CHECK(99 - g_break_n == 4, "asked %d times, wanted 4", 99 - g_break_n);
+		CHECK(st.net_failed && strstr(st.problem, "try again"), "not said: \"%s\"", st.problem);
+
+		printf("  GitHub's hourly limit is not waited on, and is said:\n");
+		g_break_n = 99; g_break_http = 403;
+		CHECK(run(NULL, &st) == 0, "the run did not finish");
+		CHECK(99 - g_break_n == 1, "asked %d times, wanted 1", 99 - g_break_n);
+		CHECK(st.net_failed && strstr(st.problem, "GitHub"), "not said: \"%s\"", st.problem);
+
+		printf("  a cover that isn't there is not asked for again:\n");
+		g_break = NULL; g_serve_image = NULL; g_serve_dat = NULL;
+		CHECK(run(NULL, &st) == 0, "the run did not finish");
+		CHECK(!st.net_failed, "a 404 was taken for a failed download");
+		{
+			int asked = 0;
+			const char *u;
+
+			for (u = g_urls; (u = strstr(u, "Other%20Game%20%28USA%29.png")); u++) asked++;
+			/* once a pass, by name and loosely, in each of the two
+			 * collections: as many as before there were retries */
+			CHECK(asked == 4, "a 404 asked for %d times:\n%s", asked, g_urls);
+		}
+		g_index = NULL;
+		g_exts = "gb,zip";
 	}
 
 	{

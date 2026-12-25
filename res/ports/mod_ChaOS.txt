@@ -21,7 +21,40 @@ export DISPLAY_HEIGHT=768
 export ASPECT_X=4
 export ASPECT_Y=3
 export DISPLAY_ORIENTATION=0
-export ANALOG_STICKS=0
+
+# What it is, as a player knows it (the maintainer, 2026-12-24). PortMaster
+# reads the version from the system ChaOS is built with (2026.02.3), a Brick's
+# name from its device tree, which says only sun50iw10, and a Brick Pro's chip
+# as an a133: both are the A133 Plus. The device tree itself stays as it is.
+[ -n "$CHAOS_VERSION" ] && export CFW_VERSION="$CHAOS_VERSION"
+case "$DEVICE_NAME" in sun50iw10*) export DEVICE_NAME="TrimUI Brick" ;; esac
+case "$DEVICE_CPU" in a133|sun50iw10*) export DEVICE_CPU=a133plus ;; esac
+
+# Two sticks on a Brick Pro (CHAOS_STICKS, from run.sh's ChaOS), none on a
+# Brick: said outright, as spruce does. This said 0 on both until 2.9.2-test:
+# a port on a Pro that asks how many there are (about 50 do) set itself up for
+# none, and PortMaster's probe trusts no pad it takes for virtual, so its app
+# left out the ports that want sticks.
+if [ -n "$CHAOS_STICKS" ]; then ANALOG_STICKS=2; else ANALOG_STICKS=0; fi
+export ANALOG_STICKS
+# Whether this system runs 32-bit ports, from the system itself. PortMaster's
+# probe looks once and keeps what it found in PortMaster's folder, so on a
+# card updated from a ChaOS without them its app went on refusing ports that
+# run: "incompatible with your device", then "failed to install", its art
+# never fetched (AM2R, Need for Speed II SE; 2026-12-24).
+if [ -e "${CHAOS_ARMHF_LD:-/lib/ld-linux-armhf.so.3}" ]; then DEVICE_HAS_ARMHF=Y; else DEVICE_HAS_ARMHF=N; fi
+export DEVICE_HAS_ARMHF
+if [ -n "$DEVICE_CAPABILITIES" ]; then
+  _caps=" "
+  for _c in $DEVICE_CAPABILITIES; do
+    case "$_c" in analog_[0-9]|armhf) ;; *) _caps="$_caps$_c " ;; esac
+  done
+  _caps="${_caps}analog_0"
+  [ "$ANALOG_STICKS" = 2 ] && _caps="$_caps analog_1 analog_2"
+  [ "$DEVICE_HAS_ARMHF" = Y ] && _caps="$_caps armhf"
+  export DEVICE_CAPABILITIES="${_caps# }"
+  unset _caps _c
+fi
 
 # Godot 2, and 3 and later
 GODOT2_OPTS="-r ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT} -f"
@@ -32,9 +65,7 @@ GODOT_OPTS="--resolution ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT} -f"
 # bottom face button (B on the Brick) is SDL's a, the right one (A) its b.
 # CHAOS_PAD is set by run.sh, the same lines SDL_GAMECONTROLLERCONFIG has.
 get_controls() {
-  # Two sticks on a Brick Pro (CHAOS_STICKS, from run.sh's ChaOS), none on a
-  # Brick
-  if [ -n "$CHAOS_STICKS" ]; then ANALOGSTICKS="2"; else ANALOGSTICKS="0"; fi
+  ANALOGSTICKS="$ANALOG_STICKS"
   LOWRES="N"
   DEVICE="19000000427269636b2047616d657000"
   param_device="brick"

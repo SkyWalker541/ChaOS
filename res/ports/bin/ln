@@ -1,0 +1,44 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ChaOS: `ln` for ports. An old port's script links its save folder into the
+# home folder:
+#
+#     rm -rf ~/.config/am2r
+#     ln -sfv $GAMEDIR/conf/am2r/ ~/.config/
+#
+# The card is exFAT, which has no links: the game saved into a plain folder
+# there, and the script deleted it at the next start. Where the real ln can't,
+# what it was to link is bound there instead, as PortMaster's own
+# bind_directories does, and let go as the port ends (run.sh, chaos_unbind).
+# Only in the home folder; anywhere else it fails as it always did.
+real=${CHAOS_REAL_LN:-/bin/ln}
+mnt=${CHAOS_REAL_MOUNT:-/bin/mount}
+out=$("$real" "$@" 2>&1)
+st=$?
+[ $st = 0 ] && { [ -n "$out" ] && echo "$out"; exit 0; }
+sym= src= dst= n=0
+for a in "$@"; do
+	case $a in
+	-*s*) sym=1 ;;
+	-*) ;;
+	*) n=$((n + 1)); [ $n = 1 ] && src=$a; dst=$a ;;
+	esac
+done
+fail() { echo "$out" >&2; exit $st; }
+[ -n "$sym" ] && [ $n = 2 ] && [ -n "$CHAOS_BINDS" ] && [ -n "$HOME" ] && [ -e "$src" ] || fail
+# into a folder that is there: under its own name, as ln does
+if [ -d "$dst" ]; then dst=${dst%/}/$(basename "$src"); fi
+dst=${dst%/}
+case $dst in *..*) fail ;; "$HOME"/?*) ;; *) fail ;; esac
+if [ -d "$src" ]; then
+	mkdir -p "$dst" || fail
+else
+	[ -e "$dst" ] || : > "$dst" || fail
+fi
+# noted first: one bound and not noted would be there at the next start, for
+# the script to delete what is in it
+echo "$dst" >> "$CHAOS_BINDS" || fail
+# rbind: a script that links the whole game folder (VVVVVV) has its saves,
+# bound in it from Saves/Ports, with it
+"$mnt" -o rbind "$src" "$dst" || fail
+echo "ChaOS: ${dst#"$HOME"/} is the port's own $(basename "$src")"

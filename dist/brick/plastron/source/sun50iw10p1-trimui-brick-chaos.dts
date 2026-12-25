@@ -1,0 +1,28 @@
+/*
+ * ChaOS: the TrimUI Brick's device tree, plastron's (2af44bf, TortOS 2.3.0's,
+ * buildroot/board/brick/dts/sun50iw10p1-trimui-brick.dts) with one change:
+ * the codec's DAC compressor off.
+ *
+ * dacdrc_cfg = <0x02> (DAP_SPK_EN) had the codec driver
+ * (sound/soc/sunxi/sun50iw10-codec.c) turn on the DAC's dynamic range
+ * control - its gain limits, noise detector, expander and limiter
+ * (DAC_DAP_CTL 0xF0, bits 31 and 29) - every time the speaker's path powered
+ * up. ChaOS keeps that path powered whenever it isn't muted or at level 0,
+ * headphones in too, so everything played through the codec, games, ports,
+ * Muse and Lore, on the speaker and on wired headphones, was evened out: in
+ * Super Mario Bros. some coins louder than others, a quiet passage lifted and
+ * a loud one held down (a player, 2026-12-18, the same on NextUI; a USB-C DAC
+ * or a Bluetooth headset, which don't go through the codec, had none of it).
+ * Turned off here rather than by writing the register at boot: the driver
+ * sets it again whenever the path powers up, at every mute, level 0 and new
+ * stream.
+ *
+ * Built with dtc 1.7.0: dtc -I dts -O dtb -o brick.dtb this file, with
+ * plastron's tree beside it. Without this change it builds TortOS 2.3.0's
+ * brick.dtb byte for byte. The Brick Pro's tree includes this one.
+ */
+/include/ "sun50iw10p1-trimui-brick.dts"
+
+&{/soc@03000000/codec@0x05096000} {
+	dacdrc_cfg = <0x00>;
+};

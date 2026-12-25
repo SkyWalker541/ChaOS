@@ -98,6 +98,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **Volume rocker** | volume, everywhere, including in game |
 | **F1 or F2** (alone) | Home: out of every menu, back to the shelves. Inside a system, back to the systems row. Not in a game, where they rewind and fast forward, nor in Muse or Lore, where both held lock the screen |
 | **MENU+volume up/down** | brighter / dimmer, everywhere, including in game |
+| **MENU+X** | a screenshot, everywhere, including in games and ports (below) |
 | **MENU** (on the systems row) | the main menu - settings that are about the firmware |
 | **MENU** (inside a system) | that system's menu, below |
 | **MENU** (in `Cubic`) | always the main menu; B is the system's |
@@ -110,6 +111,21 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **SELECT** | Muse, the music player, from anywhere but a running game - the in-game menu included. Again to close it |
 | **START** | Lore, the audiobook player, the same way. Inside either, the other button switches to the other |
 | **POWER** | powers off. In a game, the game is saved first |
+
+**Screenshots** are PNGs in `Screenshots` on the card, in ChaOS Transfer too:
+
+| Taken in | Folder |
+|---|---|
+| a game, or its in-game menu | `<console>/<game>` |
+| a port | `Ports/<port>` |
+| PICO-8 | `PICO-8/<cart>` (`name.p8`), or `PICO-8/Splore` |
+| the shelves | `ChaOS/Home` |
+| a menu or a setting | `ChaOS/Menus` |
+| Muse or Lore | `ChaOS/Muse`, `ChaOS/Lore` |
+| Get Homebrew | `ChaOS/Get Homebrew` |
+
+A port has the whole screen, so nothing can be written over it: the screen
+blinks once instead. The port sees the X too.
 
 **On the Pixel 2:**
 
@@ -163,8 +179,9 @@ than any one console:
 | **Date & Time** (System Settings) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
 | **Show Clock** (System Settings) | `On` or `Off` - the time at the top of every menu |
 | **Show Battery** (System Settings) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
-| **Battery Warnings** (System Settings) | when the low battery dot shows (5% to 30%, 10% to start) and when it starts to blink (Auto, which goes by the battery itself, or a percentage under the first), and whether each shows over your games too. At 2% ChaOS saves your game and turns off, whatever these say |
-| **Update Available Dot** (System Settings) | `On` or `Off` - a dot beside **Updates** while a newer ChaOS is waiting |
+| **Notifications** (System Settings) | the small messages at the top of the shelf, each `On` or `Off`: **Syncthing Syncing**, **Games from RomM**, **Update Available**, **Update Downloading** and **Favorites**. Off hides the message only: the sync or the download goes on. **B** on the main row hides the one that is up until it is done (not with a card layout that shows consoles and games at once, where **B** is the games' menu). If a game from RomM doesn't come, that is always said |
+| **Battery Warnings** (System Settings > Notifications) | when the low battery dot shows (5% to 30%, 10% to start) and when it starts to blink (Auto, which goes by the battery itself, or a percentage under the first), and whether each shows over your games too. At 2% ChaOS saves your game and turns off, whatever these say |
+| **Update Available Dot** (System Settings > Notifications) | `On` or `Off` - a dot beside **Updates** while a newer ChaOS is waiting |
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
@@ -481,13 +498,86 @@ its own at the end of the shelf, Lore's before Muse's. A card is there when the
 card has music, or books, and its Show switch (Appearance > Shelves) is on.
 Muse's card opens Muse the same as SELECT does, and Lore's opens Lore the same
 as START does: Now Playing when something of its kind is playing or paused,
-and otherwise a shelf of covers, the way a console's opens onto its games - in
-all three layouts, with the other axis jumping from one initial to the next. A
-on an album opens its tracks. MENU, anywhere in either, has the count, Sort By,
-Lock Screen, Album Art (in Muse, below), and Rescan Folder for music or books
-copied on while the Brick was running.
+and otherwise its menus.
 
-**Sort By** puts the shelf in order by artist, the way the folders are, or by
+**Muse** is menus, as a music player's were, with the cover of whatever is
+highlighted beside them, and along the top the time, what is playing, and the
+battery: **Now Playing** (while something is loaded), **Cover Flow**,
+**Artists** and their albums, **Albums**, **Songs**, every song on the card,
+**Genres** and **Composers** (once Muse has read the songs' tags, a few seconds
+the first time and then kept), **Playlists**, **Shuffle Songs**, **Sleep
+Timer** and **Settings**. A opens a list or plays; B goes back a list, and out
+of Muse from the top. An album plays in its tags' disc and track order when
+every song has a number, and by file name otherwise. A song chosen in Songs
+plays on through the whole card, album after album, each with its own cover,
+in the play order Muse is in, and Shuffle Songs shuffles all of it; after a
+power-off it comes back as the whole card, paused on that song. A song in
+Singles shows its own artist, album and picture, from its tags and its file,
+or the picture Album Art found for it.
+
+**Cover Flow** is the albums' covers side by side, as on the iPod: Left and
+Right move along them, Up and Down jump by initial, and the album's name and
+artist are under the middle one. A turns the cover over to its songs: Up and
+Down choose, A plays, and B turns it back. A playlist's cover turns over the
+same way; a book in Lore plays from where it was left. L1 and R1 skip tracks,
+as everywhere in Muse.
+
+**Change Artwork** is on X, for an album, a song or a book: **Find Artwork
+Online** looks it up by its name and artist, **Search by Name** lets you type
+the words (both need Wi-Fi: music from MusicBrainz and the Cover Art Archive,
+books from Open Library), and **Pictures on the Card** offers the JPEGs and
+PNGs in the album's own folder and the ones above it (up to 16 megapixels). Look through what is
+found with Left and Right; A uses the one in the middle. **Original Artwork**
+goes back to the picture in the music's own files. Album Art leaves a cover
+you chose alone.
+
+**Now Playing**: the cover, where in the queue (or the chapter, in a book),
+the song, its artist and album (a book's title and the part playing), and the
+time gone and left. Y steps the play order (a book's speed), Left/Right seek,
+L1/R1 go to the previous and next track (or chapter) when you let go, and X
+adds the song to a playlist or changes its artwork (in a book with its text, X shows the words).
+
+**Settings** (MENU opens it too, anywhere in Muse or Lore): **Play Order** (In
+Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
+Screen**, **Slider** where the switch is, **Album Art** and **Rescan Folder**;
+Lore's has **Reading Size** in place of Album Art. A, Left and Right change a
+row. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
+for the albums with none (or a small one), and for Singles by each song's
+artist and album tags, showing what it is looking up, how far it has got and
+what it found; it needs Wi-Fi, and B stops it.
+
+**Playlists.** X on a song (in Songs, an album's tracks, a genre, a composer
+or Now Playing), on an album, an artist, a genre or a composer asks what to
+add: the song, or its album or artist. Then choose a playlist, or **New
+Playlist...** and name it on the keyboard (START when done). A song already in
+a playlist isn't added twice, and adding an artist or a genre adds the songs
+it has now. Playlists are listed under **Playlists** and as covers after the
+albums in Cover Flow; A plays one from the song chosen, and it comes back as
+that playlist after a power-off. X on a song in a playlist offers **Remove
+from Playlist**; X on a playlist offers **Rename** and **Delete**, which asks
+first and leaves the songs on the card. They are M3U files in
+**Music/Playlists**, so other players and a computer can read them, and Muse
+reads ones you copy there too (a song not on the card is passed over). An
+edit keeps the rest of a file as it was.
+
+**Sleep Timer** pauses the music or the book after 15, 30, 45, 60 or 90
+minutes: A on it steps through them and back to Off, and the row counts the
+minutes left. When it runs out the music or book pauses and, a few seconds
+later, the Brick turns off with its place kept, as an iPod went to sleep,
+whatever Auto Off is set to; a button pressed in those seconds keeps it on,
+paused. The timer is off again after a power-off. Run out while a port or a
+game held the music, the music stays paused when it ends and the Brick
+stays on.
+
+**Lore** is the same: **Now Playing** while a book is loaded, **Chapters**
+(the chapters of the file playing when it has them, else the book's files,
+when there is more than one), **Cover Flow**, **Books**, **Authors** and their
+books, the Sleep Timer and Settings. A on a book plays it from where it was
+left; A on a chapter goes to its start. A read-along book's page is drawn in
+the same light style, and **Reading Size** makes its words Small, Medium or
+Large.
+
+**Sort By** puts Albums and Cover Flow in order by artist, the way the folders are, or by
 album title, two of the same title going in their artists' order. The jump
 goes by the initial of whichever it is: an artist's, or an album's.
 
@@ -542,9 +632,10 @@ other: its name, author and cover come from the EPUB, it plays where it sits
 without being unpacked, and it keeps its place. On its Now Playing, **X** opens
 the text of the chapter being read, with the words being spoken bright and the
 rest dim, turning the page as the reading goes on, at any speed. There, L1 and
-R1 move by sentence, and past a chapter's first or last one into the chapter or
-file before or after; Left and Right seek; A pauses; B, or X again, goes back
-to Now Playing. A part of the book with no text, such as a spoken introduction,
+R1 move by sentence (held, they seek), and past a chapter's first or last one into the chapter or
+file before or after; Left and Right seek; A pauses; Up and Down turn the page by hand while the
+book reads on, and Y, or five seconds without a turn, goes back to where the
+voice is; B, or X again, goes back to Now Playing. A part of the book with no text, such as a spoken introduction,
 says "No text for this part". An EPUB with no narration is left off the shelf,
 and so is one whose audio is compressed inside it. It is tested with a book
 made by [Storyteller](https://storyteller-platform.dev/) at its default
@@ -569,12 +660,14 @@ for the screen scrolls there instead.
 second anywhere in Muse or Lore while something is playing - the two front
 function keys, which some other firmwares call L3 and R3 - or pick Lock Screen
 in its menu. The screen goes dark, which on a book playing measured about 6 hours of
-listening becoming 10, and every button is ignored except the volume keys,
-power, and a Bluetooth headset's play, pause and skip. Hold F1+F2 again to
+listening becoming 10, and every button is ignored except the volume keys
+and a Bluetooth headset's play, pause and skip; power is locked too, so a
+press in a pocket can't turn the Brick off. Held for three seconds, power
+still turns it off, with the place saved. Hold F1+F2 again to
 unlock. On the Pixel 2, which has no F1 or F2, it is FUNCTION with both volume
-keys, held for a second, to lock and to unlock. Power still turns the Brick
-off, with the music's place or a book's saved, and if the music stays paused
-past Auto Off the Brick turns itself off the same way.
+keys, held for a second, to lock and to unlock. If the music stays paused
+past Auto Off, the Brick turns itself off, with the music's place or a
+book's saved.
 
 With something playing or paused, SELECT - or START, for a book - goes
 straight to **Now Playing**: the cover, the track, where in it you are, and
@@ -591,12 +684,19 @@ opens the shelf instead.
 | | |
 |---|---|
 | **A** | pause, or play |
-| **L1/R1** | previous / next track, or chapter in a book that has them. More than three seconds in, L1 starts the track or chapter over |
+| **L1/R1** | previous / next track, or chapter in a book that has them, when you let go. More than three seconds in, L1 starts the track or chapter over. Holding them does nothing more: Left/Right seek |
 | **Left/Right** | back or ahead ten seconds; held, a minute a step after a second and five minutes after three |
 | **Y** | the play mode for music; the speed for a book, 1x to 2x and 0.75x, kept for each book |
 | **B** | the album's tracks |
 | **MENU** | Muse's menu, or Lore's |
 | **SELECT/START** | its own button closes it - SELECT in Muse, START in Lore - and the other switches to the other |
+
+**Slider**, in MENU on Muse's or Lore's shelf (a Brick, not yet the Pro or
+the Pixel 2), is what the mute switch does: **Mute**, as it always has, or
+**Lock L1/R1**. Set to lock, the switch mutes nothing anywhere, and while it
+is down L1 and R1 don't skip in Muse and Lore, so a pocket can't
+move the music on; Now Playing says "L1/R1: locked". Everything else works as
+before.
 
 **Y changes the play mode on Now Playing**, and only there: in order, then
 repeat all, then repeat one, then shuffle, and round again. Its mark sits
@@ -655,7 +755,8 @@ colour. `ChaOS Pixel Burst` (ChaOS) takes the logo's look to the whole of
 ChaOS: the consoles are their names on framed cards, and every menu, list and
 notice is drawn in pixel fonts (Galmuri11, and Tiny5 for headings, which
 between them have every accented, Greek and Cyrillic letter, and Japanese,
-Chinese and Korean) with cut
+Chinese and Korean; other languages' names are in Noto Sans, as in every
+theme) with cut
 corners, a cream bar on what you've picked that sheds a few orange and cyan
 pixels, block switches (orange off, cyan on), a block battery and dashed
 lines. It is drawn like Pixel Cards, so it has no Cubic.
@@ -920,12 +1021,28 @@ Boy Games and Multi-Disc Games. RomM, Get Homebrew and Syncthing need Wi-Fi.
 their shelves with RomM's covers, sync saves and save states for the games you
 got from it (a state either side changed goes to the other; when both did, the
 newer wins and the other is kept in `Saves/.romm-backup/States`), and
-fetch BIOS files. It runs only when you choose something.
+fetch BIOS files. A second sync with nothing new sends nothing.
+
+**Remote Install** (on unless you turn it off; RomM 5.4 or later): **Install on
+device** on RomM's page sends a game to the Brick. While the shelves are up and
+Wi-Fi is on, the Brick looks for one about once a minute (every five minutes
+once nobody has touched it for five), downloads it onto its shelf and tells RomM
+how it went. The download runs beside whatever you are doing, with how far it is
+at the top of the shelf (**B** there hides that, not the download), stops while a
+game or a port plays and goes on after it. Turning Remote Install off, or
+signing out, ends it.
 
 With saves of a game in more than one of RomM's slots, the newest comes down.
 A save deleted from the card stays deleted: RomM knows it was here, and sends it
 again only once it changes there. To get one back, download it from RomM's own
 page into `Saves/`, or look in `Saves/.romm-backup`.
+
+**A newer save starts the game.** A game goes on where you left it, unless its
+save came from another device since, through RomM, Syncthing or a copy onto the
+card, or you saved in the game and the power went before you left it: then it
+starts from that save, and says so. Where you had left it isn't
+lost: until you leave the game it is in the in-game menu under **Load**, as
+**Auto**, and a copy is kept in `Saves/.romm-backup/States`.
 
 ### Get Homebrew
 
@@ -1047,6 +1164,11 @@ Syncthing outright (SIGSTOP: no CPU at all) and it carries on when you're back
 on the shelf, picking up what changed. Syncthing writes into temporary files
 and renames them, so a stop never leaves half a file under a save's name. On
 the shelf it runs at low priority on two cores at most.
+
+**A save is sent as you leave the game**, a second or two after. Turn the Brick
+off straight from a game and it first finishes sending to the devices that are
+on, 15 seconds at most; **B** turns it off at once. With no other device on, it
+doesn't wait.
 
 The screen:
 

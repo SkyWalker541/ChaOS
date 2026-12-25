@@ -47,4 +47,20 @@ static inline int fbhold_fill(uint8_t *dst, int pages, size_t line,
 	return 1;
 }
 
+/* ChaOS: where in fb0 the page on show begins, for a port's screenshot. `addr`
+ * and `crop_y` (32.32 fixed point) are the display layer's; `start` and `len`
+ * fb0's memory. A flip leaves the address and moves the crop down (the
+ * kernel's sunxi_fb_pan_display, which the GPU's flips go through too): by the
+ * address alone it was always the first page (the separate review,
+ * 2026-12-24). -1 when that isn't a whole page of it. */
+static inline long long fbhold_shown(uint64_t addr, long long crop_y, uint64_t start, uint64_t len,
+                                     size_t line, unsigned h)
+{
+	uint64_t off;
+
+	if (!line || !h || addr < start || crop_y < 0) return -1;
+	off = addr - start + (uint64_t)(crop_y >> 32) * line;
+	return off % line || off + (uint64_t)h * line > len ? -1 : (long long)off;
+}
+
 #endif

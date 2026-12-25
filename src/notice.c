@@ -37,11 +37,12 @@ static void draw_text(uint8_t *out, int ow, int oh, TTF_Font *f,
                       const char *s, int x, int y, SDL_Color col)
 {
 	SDL_Surface *t;
-	int sx, sy;
+	int sx, sy, up;
 
 	if (!f || !s || !*s) return;
-	t = TTF_RenderUTF8_Blended(ui_font_for(f, s), s, col);
+	t = ui_line(f, s, col, false, &up);
 	if (!t) return;
+	y += up;
 
 	/* Blended gives ARGB8888 with per-pixel alpha - the antialiasing is IN
 	 * the alpha, so ignoring it would give the text hard jagged edges over

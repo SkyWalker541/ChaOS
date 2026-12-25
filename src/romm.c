@@ -556,9 +556,10 @@ int romm_platforms(const romm_conn *c, romm_platform *out, int max, char *why, s
 	n = call(c, NULL, "/api/platforms", NULL, buf, ROMM_REPLY, &http, 30);
 	if (n < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return -1; }
 	root = js_root(buf, (size_t)n);
-	while (js_next(root, &it, &e) && k < max) {
-		romm_platform *p = &out[k];
+	while (js_next(root, &it, &e)) {
+		romm_platform one, *p = &one;
 		char custom[96];
+		int j;
 
 		memset(p, 0, sizeof *p);
 		p->id = (int)jint(e, "id");
@@ -570,7 +571,17 @@ int romm_platforms(const romm_conn *c, romm_platform *out, int max, char *why, s
 		p->roms = (int)jint(e, "rom_count");
 		p->firmware = (int)jint(e, "firmware_count");
 		p->tag = romm_tag_for(p->slug, p->fs_slug);
-		if (p->id) k++;
+		if (!p->id) continue;
+		if (k < max) { out[k++] = one; continue; }
+		/* full: one of ChaOS's consoles takes the place of the last that
+		 * isn't. RomM knows over 400, by name, and a big collection's
+		 * first 64 had none of ChaOS's: no games at all (RomM 5.5.2 with
+		 * 108, until 2.9.3-test) */
+		if (!p->tag) continue;
+		for (j = max - 1; j >= 0 && out[j].tag; j--) { }
+		if (j < 0) break;
+		memmove(&out[j], &out[j + 1], (size_t)(max - 1 - j) * sizeof *out);
+		out[max - 1] = one;
 	}
 	free(buf);
 	return k;
@@ -663,6 +674,27 @@ int romm_rom_files(const romm_conn *c, int rom_id, romm_file *out, int max, char
 		}
 	free(buf);
 	return k;
+}
+
+bool romm_rom_get(const romm_conn *c, int rom_id, romm_rom *out, char *slug, size_t sn,
+                  char *fs_slug, size_t fn, int *http, char *why, size_t wn)
+{
+	char path[64], *buf = malloc(ROMM_PLAN_REPLY);
+	long n;
+	jsv root;
+
+	*http = 0;
+	if (!buf) { say(why, wn, "Not enough memory"); return false; }
+	snprintf(path, sizeof path, "/api/roms/%d", rom_id);
+	n = call(c, NULL, path, NULL, buf, ROMM_PLAN_REPLY, http, 30);
+	if (n < 0 || *http < 200 || *http >= 300) { http_why(*http, why, wn); free(buf); return false; }
+	root = js_root(buf, (size_t)n);
+	parse_rom(root, out);
+	if (slug) jstr(root, "platform_slug", slug, sn);
+	if (fs_slug) jstr(root, "platform_fs_slug", fs_slug, fn);
+	free(buf);
+	if (out->id != rom_id) { say(why, wn, "RomM's answer made no sense"); return false; }
+	return true;
 }
 
 int romm_roms(const romm_conn *c, int platform_id, int offset, int limit, romm_rom *out,
@@ -809,15 +841,39 @@ void romm_rom_url(const romm_conn *c, const romm_rom *r, char *out, size_t n)
 	}
 }
 
+/* An address as a server gives it, for curl: what an address can't have in it
+ * as it is (a space, a letter beyond ASCII) escaped, and what is escaped
+ * already left. RomM ends every cover's with when the game last changed,
+ * "?ts=2026-12-24 07:29:19", a space in it, which a browser escapes by itself
+ * and curl refuses whole ("URL rejected"): no cover ever came from a real
+ * RomM until 2.9.3-test, and no game got its box art from one. */
+static void url_escaped(const char *in, char *out, size_t n)
+{
+	size_t k = 0;
+
+	for (; *in; in++) {
+		unsigned char ch = (unsigned char)*in;
+		bool bad = ch <= ' ' || ch >= 127 || strchr("\"<>\\^`{|}", ch) != NULL;
+
+		if (k + (bad ? 3 : 1) >= n) { k = 0; break; }   /* never a part of one */
+		if (bad) k += (size_t)snprintf(out + k, n - k, "%%%02X", ch);
+		else out[k++] = (char)ch;
+	}
+	out[k] = '\0';
+}
+
 void romm_cover_url(const romm_conn *c, const romm_rom *r, char *out, size_t n)
 {
+	char u[ROMM_STR * 2 + 8];
+
 	if (!r->cover[0]) { out[0] = '\0'; return; }
 	if (!strncmp(r->cover, "http://", 7) || !strncmp(r->cover, "https://", 8))
-		snprintf(out, n, "%s", r->cover);
+		snprintf(u, sizeof u, "%s", r->cover);
 	else if (!strncmp(r->cover, "//", 2))
-		snprintf(out, n, "https:%s", r->cover);
+		snprintf(u, sizeof u, "https:%s", r->cover);
 	else
-		snprintf(out, n, "%s%s%s", c->url, r->cover[0] == '/' ? "" : "/", r->cover);
+		snprintf(u, sizeof u, "%s%s%s", c->url, r->cover[0] == '/' ? "" : "/", r->cover);
+	url_escaped(u, out, n);
 }
 
 void romm_firmware_url(const romm_conn *c, const romm_firmware *f, char *out, size_t n)
@@ -965,6 +1021,141 @@ static bool whole(const char *b, size_t n, char open)
 		else if ((b[i] == ']' || b[i] == '}') && --depth == 0) return i == n - 1;
 	}
 	return false;
+}
+
+/* The number of every game RomM shows this player, sorted; NULL when it
+ * couldn't be had whole */
+static int by_number(const void *a, const void *b)
+{
+	int x = *(const int *)a, y = *(const int *)b;
+
+	return (x > y) - (x < y);
+}
+
+static int *rom_numbers(const romm_conn *c, int *count)
+{
+	char *buf = malloc(ROMM_PLAN_REPLY);
+	int http = 0, *ids = NULL, n = 0, cap = 0;
+	jsv root, it = { 0 }, e;
+	long got;
+
+	*count = 0;
+	if (!buf) return NULL;
+	got = call(c, NULL, "/api/roms/identifiers", NULL, buf, ROMM_PLAN_REPLY, &http, 60);
+	if (got < 0 || http < 200 || http >= 300 || !whole(buf, (size_t)got, '[')) { free(buf); return NULL; }
+	root = js_root(buf, (size_t)got);
+	while (js_next(root, &it, &e)) {
+		if (n == cap) {
+			void *m = realloc(ids, (size_t)(cap = cap ? cap * 2 : 1024) * sizeof *ids);
+
+			if (!m) { free(ids); free(buf); return NULL; }
+			ids = m;
+		}
+		ids[n++] = (int)js_int(e);
+	}
+	free(buf);
+	/* none at all: a library being read again, not one to go by */
+	if (!n) { free(ids); return NULL; }
+	qsort(ids, (size_t)n, sizeof *ids, by_number);
+	*count = n;
+	return ids;
+}
+
+/* Whether game `id` is on RomM still, and is the one here: `name` is one of its
+ * names (the game's, or any of its files', since one of several can be
+ * downloaded alone) with the same ending (NES's Tetris isn't Game Boy's), or a
+ * file of its holds the same bytes as `path` (renamed on RomM since). 1 and 0;
+ * -1 it has no such game; -2 no answer; -3 this one alone RomM fails to give
+ * (500); -4 signed out. */
+#define SAME_MOST (64l << 20)      /* not a disc's hundreds of MB */
+static bool same_end(const char *a, const char *b)
+{
+	const char *x = strrchr(a, '.'), *y = strrchr(b, '.');
+
+	return x && y ? !strcasecmp(x, y) : x == y;
+}
+
+static int is_it(const romm_conn *c, int id, const char *name, const char *path, romm_md5_fn md5)
+{
+	char at[64], mine[40] = "", theirs[40], *buf = malloc(ROMM_PLAN_REPLY);
+	int http = 0, r = 0;
+	long n;
+	jsv root, files, it = { 0 }, f;
+	struct stat st;
+	romm_rom g;
+
+	if (!buf) return -2;
+	snprintf(at, sizeof at, "/api/roms/%d", id);
+	n = call(c, NULL, at, NULL, buf, ROMM_PLAN_REPLY, &http, 30);
+	if (http == 404) { free(buf); return -1; }
+	if (http == 500) { free(buf); return -3; }
+	if (http == 401 || http == 403) { free(buf); return -4; }
+	if (n < 0 || http < 200 || http >= 300 || !whole(buf, (size_t)n, '{')) { free(buf); return -2; }
+	root = js_root(buf, (size_t)n);
+	parse_rom(root, &g);
+	r = romm_match_file(&g, 1, name) == 0 && same_end(g.file_name, name);
+	if (!r && js_member(root, "files", &files)) {
+		if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > SAME_MOST || !md5(path, mine)) mine[0] = '\0';
+		while (!r && js_next(files, &it, &f)) {
+			jstr(f, "file_name", g.file_name, sizeof g.file_name);
+			jstr(f, "md5_hash", theirs, sizeof theirs);
+			r = (romm_match_file(&g, 1, name) == 0 && same_end(g.file_name, name)) || (mine[0] && !strcasecmp(mine, theirs));
+		}
+	}
+	free(buf);
+	return r;
+}
+
+int romm_map_check(const romm_conn *c, const char *dir, const char *roms, romm_md5_fn md5,
+                   romm_check_fn step, void *ctx)
+{
+	char p[512], t[520], of[512], had[80], line[1200], top[ROMM_STR], path[1400];
+	int n, *ids, dropped = 0, done = 0, lines = 0;
+	bool other;
+	FILE *f, *o;
+
+	if (!c->device_id[0]) return -1;
+	snprintf(p, sizeof p, "%s/games.tsv", dir);
+	snprintf(t, sizeof t, "%s.new", p);
+	snprintf(of, sizeof of, "%s/games-of", dir);
+	/* never held against any (a card from before this) is as another's: the
+	 * library may have been set up again before the update */
+	read_line(of, had, sizeof had);
+	other = strcmp(had, c->device_id) != 0;
+	if (!(f = fopen(p, "r"))) return write_line(of, c->device_id, 0644) ? 0 : -1;
+	while (fgets(line, sizeof line, f)) lines++;
+	rewind(f);
+	if (!(ids = rom_numbers(c, &n))) { fclose(f); return other && lines ? -3 : -1; }
+	if (!(o = fopen(t, "w"))) { free(ids); fclose(f); return other ? -3 : -1; }
+	while (fgets(line, sizeof line, f)) {
+		int id = atoi(line), is = 1;
+		char *folder = strchr(line, '\t'), *file = folder ? strchr(folder + 1, '\t') : NULL;
+		const bool listed = bsearch(&id, ids, (size_t)n, sizeof *ids, by_number) != NULL;
+
+		/* one not in the list is asked for before it goes: a game the player
+		 * hides on RomM leaves the list and is there all the same */
+		if (file && (!listed || other)) {
+			if (step && !step(ctx, done, lines)) { dropped = -2; break; }
+			snprintf(top, sizeof top, "%.*s", (int)strcspn(file + 1, "/\r\n"), file + 1);
+			snprintf(path, sizeof path, "%s/%.*s/%.*s", roms, (int)(file - folder - 1), folder + 1,
+			         (int)strcspn(file + 1, "\r\n"), file + 1);
+			is = is_it(c, id, top, path, md5);
+			if (is == -4 && other) { dropped = -4; break; }
+			if (is == -2 || is == -4) { dropped = other ? -3 : -1; break; }
+			/* one broken there: it alone waits, not every game's saves */
+			if (is == -3 && !other) is = 1;
+			if (is == 0 && !other) is = 1;             /* only renamed there */
+		}
+		done++;
+		if (is == 1) fputs(line, o); else dropped++;
+	}
+	free(ids);
+	fclose(f);
+	if (fclose(o) != 0 && dropped >= 0) dropped = other ? -3 : -1;
+	if (dropped < 0 || rename(t, p) != 0) { unlink(t); return dropped < 0 ? dropped : other ? -3 : -1; }
+	if (other) write_line(of, c->device_id, 0644);
+	if (dropped) fprintf(stderr, "romm: %d of %d games here looked for again by name: RomM's number isn't theirs\n", dropped, lines);
+	return dropped;
 }
 
 int romm_negotiate(const romm_conn *c, const romm_local_save *s, int n, int *session,
@@ -1141,9 +1332,33 @@ bool romm_sync_complete(const romm_conn *c, int session, int done, int failed)
  * plan is for saves only, so ChaOS plans states itself (main.c's Sync Saves)
  * from these three: the list, up (new or over one), and down. */
 
+#define RAW "/api/raw/assets/"
+
+/* One of them; false for one with no number or a name that can't be a file's */
+static bool parse_state(jsv e, romm_state *st)
+{
+	char when[48], slot[64];
+
+	memset(st, 0, sizeof *st);
+	st->id = (int)jint(e, "id");
+	st->rom_id = (int)jint(e, "rom_id");
+	jstr(e, "file_name", st->file_name, sizeof st->file_name);
+	jstr(e, "updated_at", when, sizeof when);
+	st->updated = iso_time(when);
+	jstr(e, "download_path", st->raw, sizeof st->raw);
+	if (strncmp(st->raw, RAW, strlen(RAW))) st->raw[0] = '\0';
+	st->size = jint(e, "file_size_bytes");
+	jstr(e, "slot", slot, sizeof slot);
+	st->slot = slot[0] != '\0';
+	st->ours = !strcmp(slot, ROMM_SLOT);
+	/* the name becomes a file beside the game's states: a plain one
+	 * only, never a folder or a way out of it */
+	return st->id && romm_name_ok(st->file_name);
+}
+
 static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state *out, int max, char *why, size_t wn)
 {
-	char path[64], *buf = reply_buf(), when[48], slot[64];
+	char path[64], *buf = reply_buf();
 	int http = 0, k = 0;
 	long got;
 	jsv root, it = { 0 }, e;
@@ -1155,23 +1370,35 @@ static int list_of(const romm_conn *c, const char *kind, int rom_id, romm_state 
 	if (!whole(buf, (size_t)got, '[')) { say(why, wn, "RomM's answer was cut short"); free(buf); return -1; }
 	root = js_root(buf, (size_t)got);
 	while (js_next(root, &it, &e)) {
-		romm_state *st = &out[k];
-
 		/* the rest unseen would be taken for not there, and written over */
 		if (k == max) { say(why, wn, "Too many on RomM to compare"); k = -1; break; }
+		if (parse_state(e, &out[k])) k++;
+	}
+	free(buf);
+	return k;
+}
 
-		memset(st, 0, sizeof *st);
-		st->id = (int)jint(e, "id");
-		jstr(e, "file_name", st->file_name, sizeof st->file_name);
-		jstr(e, "updated_at", when, sizeof when);
-		st->updated = iso_time(when);
-		st->size = jint(e, "file_size_bytes");
-		jstr(e, "slot", slot, sizeof slot);
-		st->slot = slot[0] != '\0';
-		st->ours = !strcmp(slot, ROMM_SLOT);
-		/* the name becomes a file beside the game's states: a plain one
-		 * only, never a folder or a way out of it */
-		if (st->id && romm_name_ok(st->file_name)) k++;
+int romm_states_all(const romm_conn *c, romm_state **out, char *why, size_t wn)
+{
+	char *buf = malloc(ROMM_PLAN_REPLY);
+	int http = 0, k = 0, cap = 0;
+	long got;
+	jsv root, it = { 0 }, e;
+
+	*out = NULL;
+	if (!buf) { say(why, wn, "Not enough memory"); return -1; }
+	got = call(c, NULL, "/api/states", NULL, buf, ROMM_PLAN_REPLY, &http, 60);
+	if (got < 0 || http < 200 || http >= 300) { http_why(http, why, wn); free(buf); return -1; }
+	if (!whole(buf, (size_t)got, '[')) { say(why, wn, "RomM's answer was cut short"); free(buf); return -1; }
+	root = js_root(buf, (size_t)got);
+	while (js_next(root, &it, &e)) {
+		if (k == cap) {
+			void *m = realloc(*out, (size_t)(cap = cap ? cap * 2 : 256) * sizeof **out);
+
+			if (!m) { say(why, wn, "Not enough memory"); free(*out); *out = NULL; free(buf); return -1; }
+			*out = m;
+		}
+		if (parse_state(e, &(*out)[k])) k++;
 	}
 	free(buf);
 	return k;
@@ -1244,14 +1471,52 @@ bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path,
 	return true;
 }
 
-bool romm_state_download(const romm_conn *c, int id, const char *path, char *why, size_t wn)
+/* Where a state is had, from the server's root. 4.9's is its file's own path,
+ * as it is, then "?timestamp=": the path is escaped, its slashes kept. */
+static void state_path_of(const romm_state *st, char *out, size_t n)
 {
-	char url[400], part[600];
+	const char *s = st->raw, *end = NULL, *q;
+	size_t o = 0;
+
+	if (!s[0]) { snprintf(out, n, "/api/states/%d/content", st->id); return; }
+	for (q = s; (q = strstr(q, "?timestamp=")); q++) end = q;      /* the last: a name can hold one */
+	if (!end) end = s + strlen(s);
+	for (; s < end && o + 4 < n; s++) {
+		unsigned char ch = (unsigned char)*s;
+
+		if (isalnum(ch) || strchr("-._~/", ch)) out[o++] = (char)ch;
+		else o += (size_t)snprintf(out + o, n - o, "%%%02X", ch);
+	}
+	out[o] = '\0';
+}
+
+bool romm_state_gone(const romm_conn *c, const romm_state *st)
+{
+	char path[ROMM_STR * 9 + 32], url[ROMM_STR * 10 + 32], *buf = reply_buf();
+	net_req r;
+	int http = 0;
+
+	if (!buf) return false;
+	state_path_of(st, path, sizeof path);
+	snprintf(url, sizeof url, "%s%s", c->url, path);
+	memset(&r, 0, sizeof r);
+	r.url = url;
+	r.bearer = c->token;
+	r.timeout_s = 20;
+	net_request(&r, buf, ROMM_REPLY, &http);
+	free(buf);
+	return http == 404 || http == 410;
+}
+
+bool romm_state_download(const romm_conn *c, const romm_state *st, const char *path, char *why, size_t wn)
+{
+	char from[ROMM_STR * 9 + 32], url[ROMM_STR * 10 + 32], part[600];
 	net_req r;
 	pid_t pid;
-	int st = 0;
+	int rc = 0;
 
-	snprintf(url, sizeof url, "%s/api/states/%d/content", c->url, id);
+	state_path_of(st, from, sizeof from);
+	snprintf(url, sizeof url, "%s%s", c->url, from);
 	snprintf(part, sizeof part, "%s.part", path);
 	memset(&r, 0, sizeof r);
 	r.url = url;
@@ -1260,13 +1525,88 @@ bool romm_state_download(const romm_conn *c, int id, const char *path, char *why
 	unlink(part);
 	pid = net_request_spawn(&r, part);
 	if (pid <= 0) { say(why, wn, "Couldn't start the download"); return false; }
-	waitpid(pid, &st, 0);
+	waitpid(pid, &rc, 0);
 	net_spawn_done(pid);
-	if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+	if (!WIFEXITED(rc) || WEXITSTATUS(rc) != 0) {
 		unlink(part);
 		say(why, wn, "Couldn't download the state");
 		return false;
 	}
 	if (rename(part, path) != 0) { unlink(part); say(why, wn, "Couldn't write the state"); return false; }
 	return true;
+}
+
+/* ---- games sent from RomM's page ------------------------------------------- */
+
+void romm_install_say_url(const romm_conn *c, char *out, size_t n)
+{
+	char dev[200];
+
+	seg(dev, sizeof dev, c->device_id);
+	snprintf(out, n, "%s/api/devices/%s", c->url, dev);
+}
+
+void romm_install_say_json(bool on, char *out, size_t n)
+{
+	snprintf(out, n, "{\"capabilities\":{\"remote_install\":%s}}", on ? "true" : "false");
+}
+
+bool romm_install_said(const char *json, size_t n, bool on)
+{
+	jsv cap, v;
+
+	if (!whole(json, n, '{')) return false;
+	return js_member(js_root(json, n), "capabilities", &cap) && js_member(cap, "remote_install", &v) &&
+	       js_is_true(v) == on;
+}
+
+void romm_install_claim_url(const romm_conn *c, char *out, size_t n)
+{
+	size_t l;
+
+	romm_install_say_url(c, out, n);
+	l = strlen(out);
+	snprintf(out + l, n - l, "/installs/claim");
+}
+
+/* RomM's number for a request goes into an address: a uuid, or nothing */
+static bool plain_id(const char *s)
+{
+	if (!*s) return false;
+	for (; *s; s++) if (!isalnum((unsigned char)*s) && *s != '-') return false;
+	return true;
+}
+
+int romm_install_claimed(const char *json, size_t n, romm_install *out, int max)
+{
+	jsv it = { 0 }, e;
+	int k = 0;
+
+	if (!whole(json, n, '[')) return -1;
+	while (k < max && js_next(js_root(json, n), &it, &e)) {
+		char status[24];
+
+		memset(&out[k], 0, sizeof out[k]);
+		jstr(e, "id", out[k].id, sizeof out[k].id);
+		jstr(e, "status", status, sizeof status);
+		out[k].rom_id = (int)jint(e, "rom_id");
+		if (plain_id(out[k].id) && out[k].rom_id > 0 && !strcmp(status, "taken")) k++;
+	}
+	return k;
+}
+
+bool romm_install_report(const romm_conn *c, const char *id, const char *status, const char *reason)
+{
+	char path[400], dev[200], body[500], why[300], *buf = reply_buf();
+	int http = 0;
+
+	if (!buf) return false;
+	seg(dev, sizeof dev, c->device_id);
+	snprintf(path, sizeof path, "/api/devices/%s/installs/%s", dev, id);
+	jesc(why, sizeof why, reason ? reason : "");
+	snprintf(body, sizeof body, "{\"status\":\"%s\",\"reason\":%s}", status, reason && reason[0] ? why : "null");
+	call(c, "PUT", path, body, buf, ROMM_REPLY, &http, 20);
+	free(buf);
+	/* 404 and 409: called off there meanwhile, so there is nothing to answer */
+	return (http >= 200 && http < 300) || http == 404 || http == 409;
 }

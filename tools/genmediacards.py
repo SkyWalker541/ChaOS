@@ -15,6 +15,7 @@ have no media of their own, so they are Fancy Pants' cards, copied.
 
     python3 tools/genmediacards.py <folder of the maintainer's PNGs>
 
+Pictures on a plain background are cut out first, by tools/cutmedia.py.
 The folder holds one PNG per system, named by column 6 of systems.cfg
 (GB.png, GENESIS.png...); the full-size originals are kept outside the
 repository, as Fancy Pants' are. A system with no file there keeps the file
@@ -56,6 +57,8 @@ def frame(src):
     nw, nh = max(1, round(w * s)), max(1, round(h * s))
     # premultiplied, so no dark fringe comes in from transparent pixels
     im = im.convert("RGBa").resize((nw, nh), Image.LANCZOS).convert("RGBA")
+    # the resize leaves a faint alpha beside a hard edge: specks, not art
+    im.putalpha(im.getchannel("A").point(lambda a: 0 if a <= 8 else a))
     if nw > nh:
         return im
     canvas = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))

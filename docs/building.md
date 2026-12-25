@@ -33,6 +33,7 @@ exists because something once broke in a way nothing noticed:
 | `check-menus` | what each menu CONTAINS in a given state, with no renderer and no device |
 | `check-menu-hints` | every hint written in the source fits the widest panel, measured in the menu font and Pixel Burst's (`tools/menu-hints.py`, the launcher's `--fit-hints`) |
 | `check-audioout` | where sound goes given a cable, a headset and a setting - all eight combinations |
+| `check-shoulder` | L1 and R1 in Muse and Lore: a tap skips on release, a hold seeks and never skips (a held shoulder used to skip about eleven tracks a second) |
 | `check-idle` | the Auto Off clock, including the charger case and the counter wrapping |
 | `check-battlog` | the battery audit's boot line waits for the gauge's first percent, written once, with a give-up after 30 s |
 | `check-power` | plugged in, charging and running on the battery told apart from the kernel's own files; the low and empty points still watched with the cable in and not charging |
@@ -41,6 +42,8 @@ exists because something once broke in a way nothing noticed:
 | `check-ovlfit` | which overlays fit a console at which Display Mode and where (an offset window moves the picture into it), what each draws (a frame, a tint, or a grid, which is never offered with a shader on), and every overlay shipped measured with those rules |
 | `check-rommbak` | what RomM's sync replaces is kept first: long and Japanese names, a full card, a dropped connection, and every file call cut short or failed, the player's save whole after each |
 | `check-rommsync` | Sync Saves on the real launcher against the stand-in server, on a card with no backup folder yet above all (until 2.8.10-test every state's backup failed there, and the state was replaced) |
+| `check-pcsxcard` | the PlayStation core as it ships: resumed, a game has its own memory card and not a new one (every resume used to look like a card swap, which some games won't save after); a card changed since is still new, and an older core's states still load |
+| `check-resumepick` | a game starts from its save when that is newer than where it was left and came from another device, the resume kept first; from where it was left in every other case (dates moved, the power gone mid-game, nowhere to keep it), on the launcher with a stand-in Diatom |
 | `check-cheevos` | the achievement half: parsing and filtering |
 | `check-rahash` | the C and Python ROM hashers agree, over the whole library |
 | `check-raset` | the C and Python set converters agree (needs `RA_USER`/`RA_PASS`) |
@@ -54,11 +57,21 @@ exists because something once broke in a way nothing noticed:
 | `check-stats` | play time is recorded, and a LAUNCH still writes nothing |
 | `check-sort` | a shelf sorts the way it says it does, and the same shelf twice the same way |
 | `check-bt` | a device name from the air is only ever data; an address is validated |
+| `check-radio` | no screen waits for Wi-Fi or Bluetooth (`src/radio.h`): both made slow, no frame of a menu or the Wi-Fi screen waits, an answer from before a change is dropped, nothing is asked with no screen up, and closing ends what they were waiting for |
+| `check-notices` | the pill at the top of the shelf (`src/notices.h`): one at a time, what B hides and for how long, each switch its own, a failure always told |
 | `check-btloop` | Bluetooth's reconnect loop, TortOS's own in launch.sh, run with stand-ins: asleep on its pipe while Bluetooth is off, woken by the menu (bt_loop_wake), it dials a remembered headset and the sound follows; turned off, it withdraws the headset and sleeps again without spinning |
 | `check-datapart` | The games partition is called ChaOS: TortOS 2.3.0's datapart, changed as the image's is (tools/chaos-datapart.sh), run in each state a boot finds the card in, rootswitch's early mount included |
 | `check-testimage` | A test image's boot rule (tools/testimage-rule.sh), in a ChaOS release's own init.d/tortos (tools/fixtures/init.d-tortos), against a card in each state: a test image over a release, over another test image, over a card numbered far above it, the same one not copied twice, the real release over a test image, the same test image put back after its release, a release never over a higher one; in sh and busybox ash. Test images were once numbered past their release, and the card then refused the real draft |
 | `check-wifilock` | The boot's wifi_on (sd/brick/launch.sh) run twice at once against fake commands, in sh and busybox ash: one supplicant start, one DHCP client, and the locks it shares with src/wifi.c free afterwards with the client still running. The Wi-Fi screen opened during the boot's start could start either twice |
 | `check-portaudio` | ports' sound through the Brick's own ALSA, OpenAL Soft and SDL (arm64, under qemu-user) with the ALSA helper preloaded, and a port's default device is what its log says, and on a headset SDL plays in short periods; needs `gcc-aarch64-linux-gnu` and `qemu-user` |
+| `check-portset` | the libraries every port can count on (`dist/brick/portset`): none the Brick has already, none missing one of its own, every license there, and all that PortMaster's catalog and runtimes ask for |
+| `check-portenv` | what ports and PortMaster's app are told of the sticks: two on a Brick Pro, none on a Brick |
+| `check-portfit` | ports' SDL: a window smaller than the screen fills it in its own shape, one larger is made to fit, and a game's own OpenGL state is as it left it |
+| `check-portold` | old ports' scripts: they start (PortMaster's pad list is too long for them), and their saves are the port's own, in `Saves/Ports`, though the card holds no links |
+| `check-portsys` | which mounts a port left are taken off after it (loop devices' alone), whatever is in their names |
+| `check-portmount` | a port's runtime: mounted as it is on ChaOS's kernel, unpacked on one before it or where the mount is refused, and the unpacked copy kept only while it is needed |
+| `check-names` | names in every language (`src/names.c`): a sample of each language with every letter from a font, joined and ordered as its script asks (Arabic, Hebrew, Hindi, Thai), names cut to fit and lines ended at whole characters, any bytes at all taken, and the launcher as before with no fonts there. `build-native/names-check res/fonts out.png` draws them all to look at |
+| `check-armhf` | 32-bit ports: the library set (`dist/brick/armhf.tar.xz`) whole and all 32-bit; a program that draws every way a port may gets the same from this machine's OpenGL ES itself and through the bridge (`tools/gl32`); and a tone comes out whole, on time, and goes on after running dry (`tools/snd32`) |
 | `check-portfollow` | a port's sound follows the Bluetooth headset (the follow plugin, `tools/alsafollow/chaos-follow.c`): on the Brick's own ALSA with each way a port plays, to stand-in devices, a headset that drops mid-play sends the sound to the mixer and back when it returns, one on the mixer moves to a headset that connects unless Audio Output says not, through the configuration `res/ports/sound.sh` writes, and the plugin in `dist/brick` does the same; needs `gcc-aarch64-linux-gnu`, `qemu-user` and ALSA's headers |
 | `check-musec` | the launcher's side of Muse against a stand-in: a pause for a port or power-off waits for Muse's LETGO, and a track ending in that wait starts no next one until after the port |
 | `check-musedec` | Muse's decoder through FFmpeg 6.1.1 (the Brick's): a song plays at its own level, with no peak clipped, its length and position kept; needs FFmpeg's `-dev` packages |

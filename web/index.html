@@ -168,7 +168,7 @@
       <tr><td><kbd>F2</kbd></td><td>Fast forward: 2×, 3×, 4×, then normal</td></tr>
       <tr><td><kbd>F1</kbd> (hold)</td><td>Rewind, when it's on for the console</td></tr>
       <tr><td><kbd>MENU</kbd> + <kbd>SELECT</kbd></td><td>Save and quit, back to the shelf</td></tr>
-      <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot, on any screen</td></tr>
       <tr><td><kbd>X</kbd> <kbd>Y</kbd></td><td>Turbo A and turbo B, on consoles with two face buttons</td></tr>
       <tr><td><kbd>L2</kbd> <kbd>R2</kbd></td><td>Turbo L and turbo R, on Game Boy Advance</td></tr>
       <tr><td><kbd>Y</kbd> (hold, in the menu)</td><td>Hide the menu to see the game behind it</td></tr>
@@ -331,7 +331,7 @@
   <div class="cards3 tight">
     <div class="tip"><h4>Scanlines for speed</h4><p>Scanlines costs about a tenth of crt-lottes-fast. If a heavy SNES game slows down with the CRT, try it.</p></div>
     <div class="tip"><h4>Curvature costs</h4><p>The CRT starts flat. Curvature works, but takes about twice the CPU, so check the speed after turning it on.</p></div>
-    <div class="tip"><h4>PT wants Integer</h4><p>PT's grid follows the game's pixels, so PT is drawn in Display Mode <b>Integer</b> only. In Aspect or Stretch the Game Boys use lcd3x instead, and ChaOS says so; your PT settings are kept for Integer.</p></div>
+    <div class="tip"><h4>PT at every Display Mode</h4><p>PT's grid follows the game's pixels. In Aspect or Stretch PT is drawn as it is at <b>Integer</b>, at the largest whole scale that fits, and then scaled smoothly to the screen, so the grid lines, LCD Dot and drop shadow look as they do at Integer, a little softer.</p></div>
   </div>
   <div class="callout">
     <div class="callout-icon" aria-hidden="true">i</div>
@@ -388,7 +388,7 @@
     <div class="feature-text">
       <h3>Display Mode and overlays <span class="tag">ChaOS</span></h3>
       <ul>
-        <li><b>Display Mode</b> per console: <b>Integer</b> (whole-number scaling, every pixel the same size), <b>Aspect</b> (as large as the game's shape allows) or <b>Stretch</b> (the whole screen). TV consoles start in Aspect. Every shader works in all three but PT, which is Integer's: the Game Boys use lcd3x in the other two. Changed in a game, it changes as you press.</li>
+        <li><b>Display Mode</b> per console: <b>Integer</b> (whole-number scaling, every pixel the same size), <b>Aspect</b> (as large as the game's shape allows) or <b>Stretch</b> (the whole screen). TV consoles start in Aspect. Every shader works in all three; PT keeps Integer's look in the other two. Changed in a game, it changes as you press.</li>
         <li><b>Overlays</b>: frames drawn around the picture. Included for Game Boy, Game Boy Color and Game Boy Advance (by SkyWalker541 and KrutzOtrem), Game Gear and Neo Geo Pocket Color (by KrutzOtrem), and PICO-8 (by SkyWalker541).</li>
         <li><b>Grids, tints and shaders</b>: an overlay can lay a pattern over the game (an LCD grid: STN, PixelPop, LCD Grid, DMG Grid) or a plain colour. Every shader draws a pattern of its own, so a grid overlay and a shader never go together: with a shader on, grid overlays aren't in the Overlay list, and with one chosen, the Shader can't be turned on. The rows say so. Frames and colour tints go with any shader.</li>
         <li><b>Add your own</b>: every console has a folder in <code>Overlays/</code>. Use PNGs with a transparent window for the game (<b>1024×768</b>, or another size, which is scaled to fit). An overlay is offered at the Display Mode whose picture its window matches in size; one whose window isn't in the middle has the game moved into it. Your own grids and tints are told apart the same way. The <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a> has many more.</li>
@@ -531,6 +531,7 @@
         <li><b>Sign in</b>: set <b>Server</b> to its address, like <code>nas.local:8080</code>, then <b>Sign In</b>. On RomM 5 the Brick shows a short code to approve in RomM's web page; on RomM 4, make a pairing code in RomM (your profile, Client API Tokens) and type it in. Only a device token is kept, never a password.</li>
         <li><b>Games</b>: your library by console, with covers. <kbd>A</kbd> downloads a game onto its shelf with RomM's cover as its box art. A game in several files comes as a folder.</li>
         <li><b>Sync Saves</b>: RomM's own save sync for the games you got from it, and their save states too. A save the server replaces is backed up first to <code>Saves/.romm-backup</code>; a save of yours that goes up over RomM's keeps a copy of RomM's there too, and a newer one on RomM isn't written over. A state either side changed goes to the other, and when both did, the newer wins and the other is kept. It runs only when you choose it.</li>
+        <li><b>Remote Install</b>: with RomM 5.4 or later, <b>Install on device</b> on RomM's page sends a game straight to the Brick's shelf, while the shelves are up and never during a game.</li>
         <li><b>BIOS</b>: the firmware RomM keeps for ChaOS's consoles, into <code>Bios/</code>.</li>
       </ul>
     </div>
@@ -675,7 +676,7 @@
         <li><b>Read-along books</b>: an EPUB 3 with its narration inside (as <a href="https://storyteller-platform.dev/">Storyteller</a> makes them) plays in Lore like any book. On its Now Playing, <kbd>X</kbd> shows the words as they're read, the spoken words bright, turning the page as it goes; <kbd>L1</kbd>/<kbd>R1</kbd> move by sentence.</li>
         <li>MP3, M4A, M4B, MP4, AAC, FLAC, Ogg, Opus and WAV. Play modes: in order, repeat all, repeat one, shuffle.</li>
         <li><b>Album Art</b> in Muse's menu fetches covers from MusicBrainz for albums without one.</li>
-        <li><b>Lock Screen</b>: hold <kbd>F1</kbd>+<kbd>F2</kbd> to switch the screen off and lock the buttons while something plays: about 10 hours of listening instead of 6. Volume, power and headset buttons still work.</li>
+        <li><b>Lock Screen</b>: hold <kbd>F1</kbd>+<kbd>F2</kbd> to switch the screen off and lock the buttons while something plays: about 10 hours of listening instead of 6. Volume and headset buttons still work; power is locked too, so a pocket can't turn it off (hold it three seconds to turn the Brick off).</li>
         <li><b>Show Muse</b> and <b>Show Lore</b> (Appearance &gt; Shelves) put their cards on the row or take them off; the buttons open them either way.</li>
       </ul>
     </div>
@@ -756,7 +757,7 @@
         <li>Needs the charger or a quarter charge. If the power goes out, the Brick finishes on the next start.</li>
         <li>Or update over the cable with ChaOS Wire, or with ChaOS Installer on a computer.</li>
         <li><b>Logging</b> (About ChaOS): what goes into the log, by group (Online, Games, Muse, System), and the ones that cost something: Performance (each emulator's RAM, CPU and GPU, idle and in game, read only as a game starts and ends), Emulator Details (slows some games) and Button Presses, off unless you need them for a problem, and the kernel's log kept at power off, on. Errors and updates are always logged, and Download logs names each session's log by the date and time it began.</li>
-        <li><b>Update Channels</b> (About ChaOS): <b>Public Release</b> or <b>Pre-Release</b>. <b>Pre-Release has the newest updates first</b>. Both install on the Brick, Brick Hammer and Brick Pro. Once tested, its changes come to Public Release. Feel free to try it out. Its builds end in <code>-test</code>. On Public Release a Brick only ever hears of releases. Switching back never takes a Brick back; it waits for the next Public release that's newer than its build. <b>2.9.0 is one</b>: a Pre-Release Brick can switch to Public Release now and take it.</li>
+        <li><b>Update Channels</b> (About ChaOS): <b>Public Release</b> or <b>Pre-Release</b>. <b>Pre-Release has the newest updates first</b>. Both install on the Brick, Brick Hammer and Brick Pro. Once tested, its changes come to Public Release. Feel free to try it out. Its builds end in <code>-test</code>. On Public Release a Brick only ever hears of releases. Switching back never takes a Brick back; it waits for the next release.</li>
       </ul>
     </div>
     <figure class="device" data-screens='[["updates","Updates"]]'>
@@ -766,6 +767,7 @@
   </div>
   <div class="releases">
     <h3>Recent releases</h3>
+    <div class="rel"><span class="ver">2.9.3</span><p>It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart; your games, saves and settings stay. <b><a href="#muse">Muse and Lore</a></b> look and work like an iPod Classic: Cover Flow, playlists, songs grouped by their tags, a Sleep Timer, and <b>Change Artwork</b> on X. <b><a href="#ports">Ports</a></b>: about 150 libraries they count on are in the system, older ports start and keep their saves, and small windows fill the screen; 32-bit ports are experimental, and some will be slow or won't run. <b><a href="#romm">RomM</a></b>: covers show, big collections list every console, <b>Remote Install</b> sends a game from RomM's page (5.4 or later), and Sync does only what there is to do. <b>PT</b> draws at Aspect and Stretch too. Names show in every language. <kbd>MENU</kbd> + <kbd>X</kbd> takes a screenshot in menus, Muse, Lore and ports too. Physical Media has new cartridges and discs. Fixed: coins at different loudness and flattened crescendos; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save.</p></div>
     <div class="rel"><span class="ver">2.9.0</span><p><b>Pre-Release users: you can come back to Public Release now.</b> 2.9.0 has everything Pre-Release had and is newer than every Pre-Release so far: set <b>Update Channels</b> to <b>Public Release</b> in About ChaOS, then update. It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart, as 2.8.5 did; your games, saves and settings stay. <b><a href="#brickpro">Brick Pro</a>:</b> the speaker's hiss and squelch are gone from menus, PortMaster, loading and pauses, and there's less board noise under quiet sound on the speaker and wired headphones, at the same loudness. A safety net: if the device fails to start twice in a row, it starts with the previous system kernel. <b>Pixel Burst</b>'s text is in Galmuri11, with Japanese, Chinese and Korean.</p></div>
     <div class="rel"><span class="ver">2.8.13</span><p>A new UI Theme, <b>Physical Media</b>: each console's cartridge or disc, recreated by SkyWalker541, with no names under them. <b>Muse</b> is a cleaner first-generation iPod in Fancy Pants. <a href="#features">RetroAchievements</a> shows the game you're playing on your profile. On the <a href="#brickpro">Brick Pro</a>, PortMaster, ports and PICO-8 no longer squelch while they're quiet. Fixed: a multi-disc game's <b>Disc</b> row was gone from the second game after turning on; a Wi-Fi password with a quote and a # in it could stop Wi-Fi coming back after a restart, a network joined with a 64-digit key was forgotten, and a password too short or too long now says so.</p></div>
     <div class="rel"><span class="ver">2.8.12</span><p><b>PICO-8 on the <a href="#brickpro">Brick Pro</a>:</b> <b>Left Stick as D-Pad</b> in the PICO-8 shelf's MENU lets the left stick move PICO-8's d-pad, off to start, as each console's is. <b>Recently Played</b> has a new clock in Fancy Pants. Fixed: in List view, a shelf's MENU no longer leaves its highlight stuck between Games and Core.</p></div>
@@ -823,7 +825,7 @@
         <tr><td>Couldn't start the download</td><td>The download couldn't start.</td><td><b>Try Again</b>, or restart the Brick.</td></tr>
         <tr><td>The download stopped</td><td>The connection dropped partway.</td><td><b>Try Again</b> on a steadier connection.</td></tr>
         <tr><td>The download went missing</td><td>The partial download disappeared from the card.</td><td><b>Try Again</b>, and leave <code>.dev</code> alone while it downloads.</td></tr>
-        <tr><td>Checksum didn't match</td><td>The download arrived damaged and was deleted. Nothing changed.</td><td><b>Try Again</b>, or another network.</td></tr>
+        <tr><td>Checksum didn't match, or Damaged twice: try another card</td><td>The download was damaged on the card, twice: ChaOS had already fetched it again by itself. It was deleted, and nothing changed.</td><td><b>Try Again</b>. If it keeps happening, the card may be failing: copy its files to another one.</td></tr>
         <tr><td>The download wouldn't unpack</td><td>Usually a full or failing card. It was deleted.</td><td>Free up space and <b>Try Again</b>.</td></tr>
         <tr><td>Couldn't check the download</td><td>The check couldn't run.</td><td><b>Try Again</b>. If it keeps happening, send the logs.</td></tr>
         <tr><td>The download is gone</td><td>The finished download was removed before installing.</td><td>Download it again.</td></tr>
@@ -851,7 +853,7 @@
     <details><summary>Will an update or reinstall lose my saves?</summary>
       <p>No. Updates over Wi-Fi, ChaOS Wire and ChaOS Installer's <b>Update</b> all keep your games, music, saves, settings, ports and port saves. Only writing the image by hand erases the card.</p></details>
     <details><summary>A port won't start, or shows a black screen.</summary>
-      <p>Some ports aren't made for a device like the Brick: PortMaster lists what each needs. If ChaOS names a missing library, it may come in a later library pack. Otherwise send the port's log from <code>.userdata/brick/ports/logs/</code>.</p></details>
+      <p>Some ports aren't made for a device like the Brick: PortMaster lists what each needs. If ChaOS names a missing library, tell us on Discord. Otherwise send the port's log from <code>.userdata/brick/ports/logs/</code>.</p></details>
     <details><summary>Something went wrong. How do I send the logs?</summary>
       <p>Open <b>MENU &gt; ChaOS Transfer</b>, open its address in a browser, and click <b>Download logs</b>. Then post it in <b>#bugs</b> on the <a href="https://discord.gg/NkFrnEXt8K">ChaOS Control Discord</a>, with what you were doing and roughly when it happened.</p></details>
     <details><summary>I have an idea for a feature. Where do I suggest it?</summary>
@@ -906,7 +908,7 @@
     </div>
     <div class="credit">
       <h4>Libraries</h4>
-      <p>SDL2 and its mixer, net and gfx libraries, OpenAL Soft, FluidSynth, libsndfile, Xiph's Ogg, Vorbis, FLAC and Opus, GNU bash, squashfs-tools, and the port library pack's cairo, pixman, fontconfig, GMP, libtheora and libevdev, each under its own licence.</p>
+      <p>SDL2 and its mixer, net and gfx libraries, OpenAL Soft, FluidSynth, libsndfile, Xiph's Ogg, Vorbis, FLAC and Opus, FFmpeg, GNU bash, rsync, squashfs-tools, and about 150 more that ports count on, from Ubuntu's packages, each under its own licence. The <a href="https://github.com/spruceUI/spruceOS">spruce</a> team kindly let ChaOS use their set as its guide.</p>
     </div>
   </div>
 </section>

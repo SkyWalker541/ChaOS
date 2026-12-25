@@ -51,9 +51,33 @@ int lbox_parse_images(const char *html, lbox_image *out, int max, const char *pr
 /* LaunchBox's name for a console, from ChaOS's tag ("gba"), or NULL. */
 const char *lbox_platform(const char *tag);
 
-/* Fetching: blocking, a few seconds at most. -1 when the site can't be
+/* A LaunchBox console's name short enough to sit beside a game's title: "PS1",
+ * "SNES", "GBA". One not listed keeps its name without its maker's, cut to
+ * fit LBOX_SHORT. An unlisted one's answer holds until 64 more are asked for:
+ * a list is at most LB_GAMES (main.c). */
+#define LBOX_SHORT 16
+const char *lbox_short(const char *platform);
+
+/* The words to ask LaunchBox for, best first, at most LBOX_TRIES: as typed;
+ * then with a file name's stand-ins undone, "X, The - Y" as "The X: Y" (a
+ * colon can't be in a file name, so cards have " - " for it, and LaunchBox
+ * finds "RayCrisis: Series Termination" but not "RayCrisis - Series
+ * Termination": a tester, 2026-12-23); then the title before the " - "
+ * alone. How many there are. */
+#define LBOX_TRIES 3
+int lbox_words(const char *typed, char out[LBOX_TRIES][LBOX_STR]);
+
+/* Whether two titles are the same but for case, punctuation and where "The"
+ * is. */
+bool lbox_same_title(const char *a, const char *b);
+
+/* Fetching: blocking, a few seconds at most a page. -1 when the site can't be
  * reached, else how many were found. The search puts the console's own games
- * first when `tag` names one. */
+ * first when `tag` names one, and in each those of the very title typed. Both
+ * the words as typed and with the colon are always asked for, and what they
+ * find listed together, none twice: two games can differ by that alone (the
+ * maintainer, 2026-12-23). The title alone is asked for only when nothing at
+ * all was found. */
 int lbox_search(const char *words, const char *tag, lbox_game *out, int max);
 int lbox_images(int id, const char *tag, lbox_image *out, int max);
 

@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <net/if.h>
+#include <netinet/in.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -194,6 +195,7 @@ static char g_key[48], g_pass[24];
 static void ended(int status);
 static void probe(void);
 static void to_log(const char *name);
+static char *slurp(const char *path);
 
 void sth_init(const char *userdata, const char *card)
 {
@@ -574,13 +576,6 @@ void sth_stop(void)
 	fprintf(stderr, "syncthing: stopped\n");
 }
 
-void sth_hold(bool hold)
-{
-	if (g_pid <= 0 || hold == g_held) return;
-	if (kill(-g_pid, hold ? SIGSTOP : SIGCONT) == 0) g_held = hold;
-	fprintf(stderr, "syncthing: %s\n", hold ? "stopped for the game" : "going on");
-}
-
 /* ---- the REST API --------------------------------------------------------- */
 
 static void api_url(char *out, size_t n, const char *path)
@@ -609,6 +604,227 @@ static bool call(const char *method, const char *path, const char *json, char *o
 		return false;
 	}
 	return true;
+}
+
+/* One request left to run, its answer to a file */
+static pid_t ask(const char *method, const char *path, const char *file, int secs)
+{
+	char url[400];
+	net_req r = { 0 };
+
+	if (!sth_running() || g_held) return -1;
+	if (!g_key[0]) keep_secret("apikey", g_key, sizeof g_key, 32);
+	api_url(url, sizeof url, path);
+	unlink(file);
+	r.method = method;
+	r.url = url;
+	r.bearer = g_key;
+	r.timeout_s = secs;
+	return net_request_spawn(&r, file);
+}
+
+/* 0 still going, 1 answered well, -1 not */
+static int answered(pid_t *pid)
+{
+	int st = 0;
+	pid_t w;
+
+	if (*pid <= 0) return -1;
+	if ((w = waitpid(*pid, &st, WNOHANG)) == 0) return 0;
+	net_spawn_done(*pid);
+	*pid = -1;
+	return w > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 1 : -1;
+}
+
+#define SCAN_SAVES "/rest/db/scan?folder=chaos-saves"
+#define SCAN_FILE  "/tmp/chaos-sth-scan.json"
+static pid_t g_scan = -1;
+
+void sth_hold(bool hold)
+{
+	if (g_pid <= 0 || hold == g_held) return;
+	if (kill(-g_pid, hold ? SIGSTOP : SIGCONT) == 0) g_held = hold;
+	fprintf(stderr, "syncthing: %s\n", hold ? "stopped for the game" : "going on");
+	/* one asked for after the last game, whatever became of it */
+	if (g_scan > 0) {
+		if (answered(&g_scan) == 0) {
+			kill(g_scan, SIGKILL);
+			waitpid(g_scan, NULL, 0);
+			net_spawn_done(g_scan);
+			g_scan = -1;
+		}
+	}
+	/* a refusal is only the folder not being shared */
+	if (!hold) g_scan = ask("POST", SCAN_SAVES, SCAN_FILE, 20);
+}
+
+void sth_tick(void) { if (g_scan > 0) answered(&g_scan); }
+
+/* ---- power off, once the saves are away ------------------------------------ */
+
+bool sth_parse_has_all(const char *json)
+{
+	jsv r = root_of(json), v;
+	char how[32];
+
+	if (member_str(r, "remoteState", how, sizeof how) && (!strcmp(how, "notSharing") || !strcmp(how, "paused"))) return true;
+	if (!js_member(r, "needItems", &v) || js_int(v) != 0) return false;
+	if (js_member(r, "needDeletes", &v) && js_int(v) != 0) return false;
+	return true;
+}
+
+/* "2026-12-24T08:29:50-08:00", its own zone and all, as seconds */
+static long long stamp(const char *s)
+{
+	struct tm tm = { 0 };
+	int y, mo, d, h, mi, se, zh = 0, zm = 0, n = 0;
+	const char *z;
+
+	if (sscanf(s, "%d-%d-%dT%d:%d:%d%n", &y, &mo, &d, &h, &mi, &se, &n) != 6) return 0;
+	tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d;
+	tm.tm_hour = h; tm.tm_min = mi; tm.tm_sec = se;
+	z = s + n;
+	while (*z == '.' || (*z >= '0' && *z <= '9')) z++;       /* parts of a second */
+	if ((*z == '+' || *z == '-') && sscanf(z + 1, "%d:%d", &zh, &zm) == 2 && *z == '-') { zh = -zh; zm = -zm; }
+	return (long long)timegm(&tm) - zh * 3600LL - zm * 60LL;
+}
+
+bool sth_parse_seen(const char *json, const char *id, long long now, int secs)
+{
+	jsv d;
+	char when[64];
+	long long t;
+
+	if (!js_member(root_of(json), id, &d) || !member_str(d, "lastSeen", when, sizeof when)) return false;
+	t = stamp(when);
+	return t > 0 && now - t <= secs;
+}
+
+/* The steps: who the saves are shared with, a look at the folder, who is on,
+ * and what each of those still needs, asked again until nothing. */
+enum { ST_IDLE, ST_WHO, ST_SCAN, ST_CONNS, ST_SEEN, ST_NEED, ST_REST };
+static struct {
+	int st, ndev, at;
+	bool need;
+	char dev[STH_MAX_DEV][STH_ID_LEN];
+	bool on[STH_MAX_DEV];
+	pid_t pid;
+	long long t0, rest;
+} g_sent;
+#define SENT_FILE "/tmp/chaos-sth-sent.json"
+
+static long long mono_ms(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+static void sent_ask(int st, const char *method, const char *path, int secs)
+{
+	g_sent.st = st;
+	g_sent.pid = ask(method, path, SENT_FILE, secs);
+}
+
+static void sent_need(void)
+{
+	char p[200];
+
+	while (g_sent.at < g_sent.ndev && !g_sent.on[g_sent.at]) g_sent.at++;
+	if (g_sent.at >= g_sent.ndev) return;
+	snprintf(p, sizeof p, "/rest/db/completion?folder=chaos-saves&device=%s", g_sent.dev[g_sent.at]);
+	sent_ask(ST_NEED, NULL, p, 5);
+}
+
+void sth_sent_begin(void)
+{
+	memset(&g_sent, 0, sizeof g_sent);
+	g_sent.pid = -1;
+	g_sent.t0 = mono_ms();
+	if (sth_running() && !g_held) sent_ask(ST_WHO, NULL, "/rest/config/folders/chaos-saves", 5);
+}
+
+void sth_sent_end(void)
+{
+	if (g_sent.pid > 0) {
+		kill(g_sent.pid, SIGKILL);
+		waitpid(g_sent.pid, NULL, 0);
+		net_spawn_done(g_sent.pid);
+	}
+	g_sent.pid = -1;
+	g_sent.st = ST_IDLE;
+	unlink(SENT_FILE);
+}
+
+sth_sent sth_sent_step(void)
+{
+	char *b;
+	int i, r, n = 0;
+
+	if (g_sent.st == ST_IDLE) return STH_SENT_NOBODY;
+	if (g_sent.st == ST_REST) {
+		if (mono_ms() < g_sent.rest) return STH_SENT_WAIT;
+		sent_ask(ST_CONNS, NULL, "/rest/system/connections", 5);
+		return STH_SENT_WAIT;
+	}
+	if (!(r = answered(&g_sent.pid))) return STH_SENT_WAIT;
+	b = r > 0 ? slurp(SENT_FILE) : NULL;
+	/* the folder isn't shared, or Syncthing isn't answering: nothing to wait
+	 * for. A look at the folder refused is gone past: what it knows of goes. */
+	if (!b && g_sent.st != ST_SCAN) { g_sent.st = ST_IDLE; return STH_SENT_NOBODY; }
+	switch (g_sent.st) {
+	case ST_WHO: {
+		jsv arr, it = { 0 }, e;
+
+		if (js_member(root_of(b), "devices", &arr))
+			while (g_sent.ndev < STH_MAX_DEV && js_next(arr, &it, &e))
+				if (member_str(e, "deviceID", g_sent.dev[g_sent.ndev], STH_ID_LEN)) g_sent.ndev++;
+		sent_ask(ST_SCAN, "POST", SCAN_SAVES, 15);
+		break;
+	}
+	case ST_SCAN:
+		sent_ask(ST_CONNS, NULL, "/rest/system/connections", 5);
+		break;
+	case ST_CONNS: {
+		jsv all, d, c;
+
+		for (i = 0; i < g_sent.ndev; i++) {
+			g_sent.on[i] = js_member(root_of(b), "connections", &all) && js_member(all, g_sent.dev[i], &d) &&
+			               js_member(d, "connected", &c) && js_is_true(c);
+			n += g_sent.on[i];
+		}
+		g_sent.at = 0;
+		g_sent.need = false;
+		if (n) sent_need();
+		else sent_ask(ST_SEEN, NULL, "/rest/stats/device", 5);
+		break;
+	}
+	case ST_SEEN:
+		/* Nobody on. One that was a moment ago is on its way back: stopped
+		 * for a long game, Syncthing finds the connection gone as it goes
+		 * on, and makes it again in a second or two. */
+		for (i = 0; i < g_sent.ndev; i++) n += sth_parse_seen(b, g_sent.dev[i], (long long)time(NULL), 30);
+		if (!n || mono_ms() - g_sent.t0 > 8000) { g_sent.st = ST_IDLE; free(b); return STH_SENT_NOBODY; }
+		g_sent.st = ST_REST;
+		g_sent.rest = mono_ms() + 300;
+		break;
+	case ST_NEED:
+		if (!sth_parse_has_all(b)) g_sent.need = true;
+		g_sent.at++;
+		sent_need();
+		if (g_sent.at >= g_sent.ndev) {
+			free(b);
+			if (!g_sent.need) { g_sent.st = ST_IDLE; return STH_SENT_ALL; }
+			g_sent.st = ST_REST;
+			g_sent.rest = mono_ms() + 300;
+			return STH_SENT_WAIT;
+		}
+		break;
+	default: break;
+	}
+	free(b);
+	return STH_SENT_WAIT;
 }
 
 /* The poll: every request at once, each to its own file */
@@ -722,6 +938,268 @@ static void probe(void)
 	if (!(p = popen(cmd, "r"))) return;
 	while (fgets(line, sizeof line, p)) fprintf(stderr, "  probe| %s", line);
 	pclose(p);
+}
+
+/* ---- what it is doing, for the shelf's notice ------------------------------ */
+
+sth_doing sth_judge_step(sth_judge *j, long long now, long long need, long long moved, bool scanning)
+{
+	sth_doing d = { false, 0, false };
+	bool stir = j->seen && (need != j->need || moved - j->moved > 32768);
+
+	/* a Syncthing started anew counts from nothing again */
+	if (!j->seen || moved < j->moved) { j->base = moved; j->begun = false; }
+	j->seen = true;
+	if (need > 0) {
+		if (stir && !j->begun) {
+			j->begun = true;
+			j->start = now;
+			j->needmax = need > j->need ? need : j->need;
+			j->base = j->moved;
+			j->pct = 0;
+		}
+		if (stir) j->active = now;
+		if (j->begun && now - j->active >= STH_STILL_MS) j->begun = false;
+	} else {
+		j->begun = false;
+	}
+	j->need = need;
+	j->moved = moved;
+	if (j->begun) {
+		long long a, b;
+
+		/* more was found to send: what was done is a smaller part of it */
+		if (need > j->needmax) { j->needmax = need; j->pct = 0; }
+		a = (j->needmax - need) * 100 / j->needmax;
+		b = (moved - j->base) * 100 / j->needmax;     /* within one big file */
+		if (b > a) a = b;
+		if (a > 99) a = 99;
+		if (a > j->pct) j->pct = (int)a;
+		d.syncing = now - j->start >= STH_SHOW_MS;
+		d.percent = j->pct;
+	}
+	if (!scanning) j->scan = 0;
+	else if (!j->scan) j->scan = now ? now : 1;
+	d.checking = !d.syncing && j->scan && now - j->scan >= STH_SHOW_MS;
+	return d;
+}
+
+long sth_parse_states(const char *json, long since, bool scan[STH_FOLDERS])
+{
+	jsv it = { 0 }, e, d, v;
+	int i;
+
+	while (js_next(root_of(json), &it, &e)) {
+		char f[64], to[24];
+
+		if (js_member(e, "id", &v) && js_int(v) > since) since = js_int(v);
+		if (!js_member(e, "data", &d) || !member_str(d, "folder", f, sizeof f) ||
+		    !member_str(d, "to", to, sizeof to)) continue;
+		for (i = 0; i < STH_FOLDERS; i++)
+			if (!strcmp(f, STH_FOLDER[i].id)) scan[i] = !strcmp(to, "scanning");
+	}
+	return since;
+}
+
+/* One GET at a time over a socket that never blocks */
+enum { W_IDLE, W_EVENTS, W_STATE, W_CONNS, W_NEED };
+static struct {
+	int st, fd;
+	pid_t of;                    /* the Syncthing asked, by its pid */
+	long long next, sent;
+	char req[400], *buf;
+	size_t reqn, reqat, n;
+	long since;
+	bool scan[STH_FOLDERS];
+	char dev[STH_MAX_DEV][STH_ID_LEN];
+	bool met;                    /* what each folder was at when first asked */
+	int ndev, f, d;              /* whose need is asked: folder, device (-1 here) */
+	long long need, moved, asked_at;
+	sth_judge j;
+	sth_doing now;
+} g_w = { .fd = -1 };
+#define W_BUF 65536
+
+static void w_close(void) { if (g_w.fd >= 0) close(g_w.fd); g_w.fd = -1; }
+
+static bool w_ask(int st, const char *path)
+{
+	struct sockaddr_in sa;
+
+	w_close();
+	g_w.st = st;
+	g_w.n = g_w.reqat = 0;
+	g_w.sent = mono_ms();
+	if (!g_key[0]) keep_secret("apikey", g_key, sizeof g_key, 32);
+	g_w.reqn = (size_t)snprintf(g_w.req, sizeof g_w.req,
+	                            "GET %s HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %s\r\n\r\n", path, g_key);
+	if (g_w.reqn >= sizeof g_w.req) return false;
+	if (!g_w.buf && !(g_w.buf = malloc(W_BUF))) return false;
+	if ((g_w.fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)) < 0) return false;
+	memset(&sa, 0, sizeof sa);
+	sa.sin_family = AF_INET;
+	sa.sin_port = htons(STH_GUI_PORT);
+	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	return connect(g_w.fd, (struct sockaddr *)&sa, sizeof sa) == 0 || errno == EINPROGRESS;
+}
+
+/* 0 still going, 1 answered (*body, "" when it was refused), -1 not */
+static int w_step(const char **body)
+{
+	const char *b;
+
+	*body = "";
+	if (g_w.fd < 0 || mono_ms() - g_w.sent > 5000) return -1;
+	while (g_w.reqat < g_w.reqn) {
+		ssize_t k = send(g_w.fd, g_w.req + g_w.reqat, g_w.reqn - g_w.reqat, MSG_NOSIGNAL);
+
+		if (k < 0) return errno == EAGAIN || errno == ENOTCONN || errno == EINTR ? 0 : -1;
+		g_w.reqat += (size_t)k;
+	}
+	for (;;) {
+		ssize_t k;
+
+		if (g_w.n + 1 >= W_BUF) return -1;
+		k = recv(g_w.fd, g_w.buf + g_w.n, W_BUF - 1 - g_w.n, 0);
+		if (k < 0) return errno == EAGAIN || errno == EINTR ? 0 : -1;
+		if (k == 0) break;
+		g_w.n += (size_t)k;
+	}
+	g_w.buf[g_w.n] = '\0';
+	if (strncmp(g_w.buf, "HTTP/1.", 7) || !(b = strstr(g_w.buf, "\r\n\r\n"))) return -1;
+	if (!strncmp(g_w.buf + 8, " 200", 4)) *body = b + 4;
+	return 1;
+}
+
+/* The next folder's need, here and then on each device that is on; false when
+ * they have all been asked */
+static bool w_need(void)
+{
+	char p[256];
+
+	if (++g_w.d >= g_w.ndev) { g_w.d = -1; g_w.f++; }
+	if (g_w.f >= STH_FOLDERS) return false;
+	if (g_w.d < 0) snprintf(p, sizeof p, "/rest/db/completion?folder=%s", STH_FOLDER[g_w.f].id);
+	else snprintf(p, sizeof p, "/rest/db/completion?folder=%s&device=%s", STH_FOLDER[g_w.f].id, g_w.dev[g_w.d]);
+	return w_ask(W_NEED, p);
+}
+
+/* The next folder's state, once each */
+static bool w_state(void)
+{
+	char p[96];
+
+	if (++g_w.f >= STH_FOLDERS) return false;
+	snprintf(p, sizeof p, "/rest/db/status?folder=%s", STH_FOLDER[g_w.f].id);
+	return w_ask(W_STATE, p);
+}
+
+static bool w_judged(long long now, long long need, sth_doing *out)
+{
+	sth_doing d;
+	bool scanning = false, new;
+	int i;
+
+	for (i = 0; i < STH_FOLDERS; i++) scanning |= g_w.scan[i];
+	d = sth_judge_step(&g_w.j, now, need, g_w.moved, scanning);
+	new = d.syncing != g_w.now.syncing || d.percent != g_w.now.percent || d.checking != g_w.now.checking;
+	g_w.now = d;
+	w_close();
+	g_w.st = W_IDLE;
+	/* sooner while there is something to follow */
+	g_w.next = now + (need > 0 || scanning ? 2000 : 5000);
+	*out = d;
+	return new;
+}
+
+bool sth_watch(sth_doing *out)
+{
+	long long now = mono_ms();
+	const char *b;
+	jsv v, t, all, it = { 0 }, k, c;
+	int r;
+
+	*out = g_w.now;
+	if (g_pid <= 0 || g_held || g_w.of != g_pid) {
+		bool was = g_w.now.syncing || g_w.now.checking;
+
+		if (g_held && g_w.of == g_pid) return false;     /* goes on after the game */
+		w_close();
+		free(g_w.buf);
+		memset(&g_w, 0, sizeof g_w);
+		g_w.fd = -1;
+		g_w.of = g_pid;
+		g_w.next = now + 2000;                           /* its API takes a moment */
+		*out = g_w.now;
+		return was;
+	}
+	if (g_w.st == W_IDLE) {
+		char p[96];
+
+		if (now < g_w.next) return false;
+		g_w.next = now + 5000;
+		/* the newest hundred: after hours in Muse with nobody asking there
+		 * were more than the answer has room for, and every round after it
+		 * failed the same way (the separate review) */
+		snprintf(p, sizeof p, "/rest/events?events=StateChanged&since=%ld&timeout=0&limit=100", g_w.since);
+		if (!w_ask(W_EVENTS, p)) { w_close(); g_w.st = W_IDLE; }
+		return false;
+	}
+	if (!(r = w_step(&b))) return false;
+	if (r < 0) { w_close(); g_w.st = W_IDLE; g_w.next = now + 5000; return false; }
+	switch (g_w.st) {
+	case W_EVENTS:
+		g_w.since = sth_parse_states(b, g_w.since, g_w.scan);
+		/* events only tell of what comes after the first question: a scan
+		 * already going on, as at every start, is asked for once */
+		if (!g_w.met) { g_w.f = -1; if (w_state()) return false; }
+		if (!w_ask(W_CONNS, "/rest/system/connections")) { w_close(); g_w.st = W_IDLE; }
+		return false;
+	case W_STATE: {
+		char at[24];
+
+		if (member_str(root_of(b), "state", at, sizeof at)) g_w.scan[g_w.f] = !strcmp(at, "scanning");
+		if (w_state()) return false;
+		g_w.met = true;
+		if (!w_ask(W_CONNS, "/rest/system/connections")) { w_close(); g_w.st = W_IDLE; }
+		return false;
+	}
+	case W_CONNS: {
+		long long was = g_w.moved;
+
+		if (js_member(root_of(b), "total", &t)) {
+			g_w.moved = js_member(t, "inBytesTotal", &v) ? js_int(v) : 0;
+			g_w.moved += js_member(t, "outBytesTotal", &v) ? js_int(v) : 0;
+		}
+		g_w.ndev = 0;
+		if (js_member(root_of(b), "connections", &all))
+			while (g_w.ndev < STH_MAX_DEV && js_next_member(all, &it, &k, &v))
+				if (js_member(v, "connected", &c) && js_is_true(c) && k.e - k.b < STH_ID_LEN) {
+					memcpy(g_w.dev[g_w.ndev], k.b, (size_t)(k.e - k.b));
+					g_w.dev[g_w.ndev++][k.e - k.b] = '\0';
+				}
+		/* nobody on, or nothing moving and nothing left last time: no
+		 * need to have it count */
+		if (!g_w.ndev || (g_w.j.seen && !g_w.j.need && g_w.moved >= was && g_w.moved - was <= 32768))
+			return w_judged(now, 0, out);
+		g_w.need = 0;
+		g_w.f = 0;
+		g_w.d = -2;
+		break;
+	}
+	case W_NEED: {
+		char how[32] = "";
+		long long need = js_member(root_of(b), "needBytes", &v) ? js_int(v) : 0;
+
+		/* a device that has not taken the folder needs all of it for good */
+		if (g_w.d >= 0 && (!member_str(root_of(b), "remoteState", how, sizeof how) || strcmp(how, "valid"))) need = 0;
+		if (need > 0) g_w.need += need;
+		break;
+	}
+	default: break;
+	}
+	if (w_need()) return false;
+	return w_judged(now, g_w.need, out);
 }
 
 /* Every paired device's ID, this Brick's left out */

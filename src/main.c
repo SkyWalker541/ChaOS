@@ -45,13 +45,21 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "logpack.h"
 #include "logstamp.h"
 #include "cleanup.h"
+#include "portsys.h"
 #include "logcat.h"
 #include "rajson.h"
 #include "wifi.h"
+#include "radio.h"
+#include "notices.h"
 #include "audioout.h"
 #include "menu.h"
 #include "musec.h"
+#include "shoulder.h"
+#include "sleepoff.h"
+#include "tagindex.h"
+#include "playlist.h"
 #include "museart.h"
+#include "artfind.h"
 #include "muselib.h"
 #include "epub.h"
 #include "readpage.h"
@@ -77,9 +85,9 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "gamecore.h"
 #include "gbsort.h"
 #include "discset.h"
-#include "libpack.h"
 #include "romm.h"
 #include "rommbak.h"
+#include "resumepick.h"
 #include "cover.h"
 #include "pixname.h"
 
@@ -93,6 +101,8 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "theme.h"
 #include "chaos_mark.h"
 #include "ui.h"
+#include "uniline.h"
+#include "names.h"
 #include "wifi_menu.h"
 #include "update.h"
 #include "../tools/tortos-update/sha256.h"
@@ -121,6 +131,8 @@ static void os_cycle(const char *tag, int d, bool live);
 #endif
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <spawn.h>
+#include <stdarg.h>
 #include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -227,6 +239,14 @@ static bool pm_is_entry(const char *file)
 static void pm_get(app *a);   /* the ChaOS menu's Get PortMaster */
 static romm_conn *romm_get(void);   /* the ChaOS menu's RomM */
 static void romm_screen(app *a);
+static void rinst_drop(void);          /* and the games sent from its page */
+/* ChaOS: this process is the one fetching a game sent from RomM's page
+ * (rinst_worker): no screen, no settings, no input; it says how far it is on
+ * its standard output instead */
+static bool g_worker;
+static void rinst_hold(bool hold);     /* stopped while a game plays */
+static bool rinst_going(void);
+static void romm_covers_forget(void);
 /* ChaOS: ROM Management > Get Homebrew (itchdl.h) */
 static void hb_screen(app *a);
 /* ChaOS: ROM Management > Multi-Disc Games (discset.h) */
@@ -244,10 +264,46 @@ static void muse_shelf_set(app *a);
  * library rebuilt under it by Rescan Folder, so every album index it held is
  * stale and the shelf has to find itself again. */
 typedef enum { MUSE_BACK, MUSE_CLOSE, MUSE_REBUILT } muse_exit;
-static muse_exit muse_tracks(app *a, int album, bool now);
-/* Muse's shelf borrows the games shelf's cards and its letter jump, both of
- * which live down with the shelf code. */
-static void muse_shelf_screen(app *a, bool now, bool kind);
+static unsigned g_pl_gen;          /* ChaOS: playlists changed (set below) */
+/* ChaOS: Classic opened on this album's songs (muse_open_album), -1 none */
+static int  g_classic_album = -1;
+static char g_flow_name[256];      /* a playlist's card's name, for that */
+static void muse_classic_screen(app *a, bool now, bool books);   /* ChaOS: Muse and Lore Classic */
+static bool pl_x_now(app *a);   /* ChaOS: X on music's Now Playing: playlists */
+static muse_exit cl_settings(app *a, bool books);   /* ChaOS: Muse's and Lore's Settings */
+static void cl_wait(app *a, const char *heading, const char *msg);   /* ChaOS: Classic's "one moment" page */
+static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next);
+static const char *np_artist(const mu_now *mn);   /* ChaOS: a Single's own, from its tags */
+static const char *ti_title(int track);
+static const char *np_album(const mu_now *mn);
+static int cl_songs(const char **out);
+static void cl_album_order(int al, int *out);
+static int cl_tag_songs(bool genre, const char *want, const int **out);
+static int cl_seq_track(int k);
+static int plc_load(const char *name);   /* ChaOS: a playlist's songs on the card */
+static int plc_track(int i);
+/* ChaOS: Lore's Reading Size, the read-along page's words */
+static const struct { const char *name, *key; int pt; } TEXT_SIZES[] = {
+	{ "Small", "small", 32 }, { "Medium", "medium", 40 }, { "Large", "large", 48 },
+};
+#define TEXT_SIZE_KEY "lore.textsize"
+static int g_text_size = 1;
+static void text_size_load(void)
+{
+	char v[16];
+	int i;
+
+	db_get_str(db_dev(), TEXT_SIZE_KEY, v, sizeof v, "medium");
+	for (i = 0; i < 3; i++) if (!strcmp(v, TEXT_SIZES[i].key)) g_text_size = i;
+	ui_reading_pt(TEXT_SIZES[g_text_size].pt);
+}
+static void text_size_step(int d)
+{
+	g_text_size = (g_text_size + 3 + d) % 3;
+	db_set_str(db_dev(), TEXT_SIZE_KEY, TEXT_SIZES[g_text_size].key);
+	ui_reading_pt(TEXT_SIZES[g_text_size].pt);
+	fprintf(stderr, "lore: reading size %s\n", TEXT_SIZES[g_text_size].name);
+}
 static void muse_back_to(app *a, int screen, int sys, const char *tag);
 static int  muse_artist_of(int al);
 static int  shelf_letter_jump(sysview *v, int dir);
@@ -255,8 +311,13 @@ static int  shelf_letter_jump(sysview *v, int dir);
  * And sorting puts Muse's shelf in order by its own. */
 static bool is_muse(const system_cfg *s);
 static void muse_order_view(sysview *v);
+static int  muse_view_playlists(const sysview *v);   /* ChaOS: playlists' cards */
+static void muse_replaylist(sysview *v);
+static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are from */
 /* The pocket lock's gate and MENU's way in, defined with the lock itself. */
 static bool lock_allowed(void);
+static bool g_slider_lock;            /* ChaOS: the slider locks L1/R1 (slider_load) */
+static void slider_toggle(void);
 static void muse_ask_lock(void);
 /* Muse's menu opens it, and the menu is up here. */
 static void album_art_screen(app *a);
@@ -329,8 +390,6 @@ static bool overlay_fits(const app *a, int sys, int mode, const char *file);
 static void look_load_one(app *a, int i);
 static void look_size_sync(app *a, int i);
 typedef struct menu_style menu_style;
-static bool pt_falls_back(const app *a, int sys);
-static void pt_notice(app *a, int sys);
 static void grid_notice(app *a);
 
 static bool look_load_param(const char *key, const char *value, void *ctx)
@@ -343,9 +402,9 @@ static bool look_load_param(const char *key, const char *value, void *ctx)
 
 /* ChaOS: how a console's games fill the screen, by Diatom's names
  * (ChaOS-diatom src/scale.c). Integer first: whole-number steps, square
- * pixels, and the only one at which PT's Grid is drawn. Aspect fills what the
- * game's shape allows; Stretch fills the screen. Every shader draws at all
- * three. Kept per console as "chaos.display.<tag>": a new key, so a mode
+ * pixels. Aspect fills what the game's shape allows; Stretch fills the
+ * screen. Every shader draws at all three; PT at the other two is Integer's
+ * picture scaled (Diatom 0.9.32, cpu_shader.c). Kept per console as "chaos.display.<tag>": a new key, so a mode
  * TortOS kept under "display." is not picked up. */
 static const struct { const char *name, *label; } DMODES[] = {
 	{ "integer", "Integer" },
@@ -385,9 +444,9 @@ static void display_load_one(app *a, int i)
 }
 
 /* ChaOS: whether the console's Display Mode draws at a whole-number scale,
- * told to its look (look.h, any_size): PT SkyWalker541 is drawn only at
- * Integer, and a Game Boy console at Aspect or Stretch is drawn with lcd3x
- * (look_active_shader). Kept true wherever the mode is read or changed, and
+ * told to its look (look.h, any_size). Until 2026-12-19 PT was drawn only
+ * at Integer, and lcd3x stood in for it at Aspect and Stretch; Diatom 0.9.32
+ * draws PT's Grid and LCD Dot at any scale, so PT is drawn at all three. Kept true wherever the mode is read or changed, and
  * after the look is reset, so every row, the shader file Diatom is sent and
  * the core's colours (pt_system_of) say what is drawn. Before this the
  * Shader row read PT at Aspect and Stretch while PT drew no grid there (the
@@ -843,7 +902,6 @@ static bool overlay_none_at_all(const app *a, int sys)
 /* What the Shader row says under the menu when it can't be turned on */
 #define SHADER_BLOCKED_HINT "Not with a grid overlay: choose another first"
 /* ...and the Style row of a Game Boy console away from Integer */
-#define PT_AT_INTEGER_HINT "PT shows at Integer only: lcd3x here"
 
 /* The overlay as Diatom's SETBEZEL takes it: the screen's size, straight
  * alpha, as bytes B, G, R, A after an 8-byte DTOV header. Written to /tmp,
@@ -926,13 +984,14 @@ static char g_running_file[LIB_PATH];
 static int g_game_cpu = -2;
 static void port_cpu_begin(int mode, bool port);   /* with the ports */
 static void port_cpu_end(void);
+static void port_cpu_rest(bool on);
 
 static int pt_system_of(const app *a, int sys)
 {
 	const look_settings *l = &a->view[sys].look;
 	look_console c = look_console_of(a->sys.systems[sys].tag);
 
-	/* PT as drawn: not lcd3x, chosen or at Aspect or Stretch (look_size_sync) */
+	/* PT as drawn: not lcd3x chosen (PT is drawn at every Display Mode) */
 	if (c == LOOK_NONE || look_shader_of(c) != LS_PT || !l->on || look_active_shader(c, l) != LS_PT)
 		return -1;
 	return (int)(l->v[LP_GAME_SYSTEM] + 0.5f);
@@ -1315,6 +1374,9 @@ static char   g_muse_root[CFG_STR * 2];
 /* Bumped by every build of the library, so a Muse screen can tell that MENU's
  * Rescan Folder replaced it while its menu was open - see muse_menu. */
 static unsigned g_muse_gen;
+static unsigned g_singles_sig;   /* ChaOS: singles_sig when the library was built */
+static bool g_muse_regroup;      /* and a tag pass found it changed */
+static unsigned singles_sig(void);
 
 /* Either of Muse's cards: Lore's books and Muse's music are one player with
  * two shelves (Eric, 2026-11-12), so what is true of a shelf of albums is true
@@ -1472,8 +1534,17 @@ static bool book_tags(int al, file_tags *t)
 		return false;
 	}
 
-	if (b->read_along) read_along_tags(path, t);
-	else tags_read(path, t);
+	/* ChaOS: a book's names from MP3 and M4B tags only, as before Muse
+	 * Classic taught the reader FLAC, Ogg and Opus (the separate review:
+	 * those books would be named, and sorted, differently on a new card) */
+	{
+		const char *dot = strrchr(path, '.');
+		bool vorbis = dot && (!strcasecmp(dot, ".flac") || !strcasecmp(dot, ".ogg") ||
+		                      !strcasecmp(dot, ".oga") || !strcasecmp(dot, ".opus"));
+
+		if (b->read_along) read_along_tags(path, t);
+		else if (!vorbis) tags_read(path, t);
+	}
 	k = 0;
 	snprintf(kept, sizeof kept, "%lld", (long long)st.st_size);
 	tag_put(val, sizeof val, &k, kept);
@@ -1644,11 +1715,87 @@ static void place_keep(bool now)
 	}
 }
 
+/* ChaOS: THE SLEEP TIMER, the iPod's: music or a book pauses after the time
+ * chosen, Classic's root row picking Off, 15, 30, 45, 60 or 90 minutes. A
+ * pause, not a stop, so it plays on from there; a book's place is kept as at
+ * any pause. Checked where Muse is polled: one comparison, and nothing at
+ * all while it is off. Not kept across a power-off: a timer set last night
+ * is not one for today. */
+static const int SLEEP_MIN[] = { 0, 15, 30, 45, 60, 90 };
+#define SLEEP_N ((int)(sizeof SLEEP_MIN / sizeof SLEEP_MIN[0]))
+static Uint32 g_sleep_at;               /* 0: off */
+static int g_sleep_pick;
+/* ChaOS: the timer's power off after its pause (src/sleepoff.h), which
+ * idle_due does; never armed during a game, and called off when one starts */
+static sleepoff g_sleep_off;
+static bool g_game_ticking;     /* inside on_game_tick: a game is running */
+static bool g_game_tick;        /* muse_poll from on_game_tick (g_game_ticking is aout_apply's only) */
+static bool g_game_menu_up;     /* the in-game menu (and Muse over it) is up */
+static Uint32 g_sleep_fired;    /* when it powered off: idle_due says so again for 250 ms */
+static bool g_muse_locked_now;          /* in muse_locked: power is the pocket's */
+
+static int sleep_left_min(void)
+{
+	Uint32 now = plat_now_ms();
+
+	if (!g_sleep_at || (int)(g_sleep_at - now) <= 0) return 0;
+	return (int)((g_sleep_at - now + 59999) / 60000);
+}
+
+static void sleep_cycle(void)
+{
+	g_sleep_pick = (g_sleep_at ? g_sleep_pick + 1 : 1) % SLEEP_N;
+	g_sleep_at = SLEEP_MIN[g_sleep_pick] ? plat_now_ms() + (Uint32)SLEEP_MIN[g_sleep_pick] * 60000u : 0;
+	fprintf(stderr, "muse: sleep timer %d min\n", SLEEP_MIN[g_sleep_pick]);
+}
+
+static const char *sleep_label(void)
+{
+	static char s[40];
+	int left = sleep_left_min();
+
+	if (left) snprintf(s, sizeof s, "Sleep Timer: %d min", left);
+	else snprintf(s, sizeof s, "Sleep Timer: Off");
+	return s;
+}
+
+static void sleep_check(void)
+{
+	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return;
+	if (musec_playing()) {
+		musec_toggle();
+		if (g_game_tick || g_game_menu_up) {
+			fprintf(stderr, "muse: sleep timer paused it, in a game: left on\n");
+		} else {
+			sleepoff_arm(&g_sleep_off, plat_now_ms());
+			fprintf(stderr, "muse: sleep timer paused it; powering off in %d s\n", SLEEPOFF_MS / 1000);
+		}
+	} else if (musec_heard()) {
+		return;                       /* a resume on its way: next poll */
+	}
+	g_sleep_at = 0;
+	g_sleep_pick = 0;
+}
+
+/* For a port's or a game's return, which plays on the music it paused:
+ * true when the timer ran out meanwhile (nothing polls Muse while it
+ * runs), so the music stays paused and the timer is done */
+static bool sleep_ran_out(void)
+{
+	if (!g_sleep_at || (int)(g_sleep_at - plat_now_ms()) > 0) return false;
+	g_sleep_at = 0;
+	g_sleep_pick = 0;
+	/* someone was playing a port or a game: on, paused, as it is */
+	fprintf(stderr, "muse: sleep timer ran out meanwhile, left paused\n");
+	return true;
+}
+
 /* Muse, polled: what the daemon said, and a book's place kept. Everything that
  * polls Muse comes through here. */
 static void muse_poll(void)
 {
 	musec_poll();
+	sleep_check();
 	place_keep(false);
 }
 
@@ -1698,11 +1845,28 @@ static void book_cycle_speed(void)
 
 /* A new queue. Whatever book or music it replaces has its place written
  * first, since the queue is the only record of where that was. */
+/* ChaOS: what music's queue is, kept beside its place so a power-off brings
+ * the same one back: "songs" for Muse Classic's Songs and Shuffle Songs,
+ * every song on the card (the separate review: it came back as the one
+ * track's album, a single song on a card of one-song albums), or "" for an
+ * album's. Set by cl_play_songs around its muse_play. */
+#define MUSIC_QUEUE "muse.queue"
+/* "songs", "genre\t<name>" or "composer\t<name>" (the separate review: a
+ * genre's queue came back as one album), or NULL for an album's */
+static const char *g_queue_kind;
+
 static void muse_play(const char *const *paths, int n, int start, double at,
                       bool book, double speed, const char *artist, const char *album)
 {
 	place_keep(true);
 	g_bk.al = -1;
+	if (!book) {
+		char was[160];
+		const char *kind = g_queue_kind ? g_queue_kind : "";
+
+		db_get_str(db_dev(), MUSIC_QUEUE, was, sizeof was, "");
+		if (strcmp(was, kind)) db_set_str(db_dev(), MUSIC_QUEUE, kind);
+	}
 	musec_play(paths, n, start, at, book, speed, artist, album);
 }
 
@@ -2096,7 +2260,7 @@ static bool has_box_art(const char *folder, const char *name)
 
 /* Muse's half of the card machinery, defined with the rest of Muse. */
 static void muse_card_want(app *a, int s, int i);
-static bt_state bt_status_now(void);   /* ChaOS: with BT_STARTING */
+static bt_state bt_state_of(const radio_bt *r);   /* ChaOS: with BT_STARTING */
 static void cover_shape(SDL_Surface **s, bool whole);
 
 static SDL_Texture *game_get_tex(void *ctx, int i, int *w, int *h, float *cb)
@@ -2176,7 +2340,7 @@ static void faces_stale(void);
  * that arrived mid-turn stayed blank on its face until the turn ended. Staling
  * them costs a render of both faces on a frame where art arrived - a handful
  * per turn, not the render every frame the cache exists to avoid. */
-static void texload_drain(app *a)
+static bool texload_drain(app *a)
 {
 	SDL_Surface *surf;
 	int s, i;
@@ -2251,6 +2415,7 @@ static void texload_drain(app *a)
 		landed = true;
 	}
 	if (landed) faces_stale();
+	return landed;
 }
 
 static void evict_far(sysview *v, int keep)
@@ -3180,7 +3345,6 @@ static void aout_tell_diatom(const aout_state *s, const char *dev, bool force,
  * the Brick's level. One way only: a headset's own buttons move the headset
  * and not this level. A send that fails - no control yet, right after a
  * connect - waits two seconds before the next, because each is a mixer open. */
-static bool g_game_ticking;     /* inside on_game_tick: a game is running */
 
 static void bt_volume_follow(const char *out, bool fresh)
 {
@@ -3428,7 +3592,9 @@ static void on_game_tick(void)
 	 * here at ten a second, which is how pausing the music or the album
 	 * ending brings the game's sound back within a tenth of a second. Only a
 	 * change is sent. */
+	g_game_tick = true;
 	muse_poll();
+	g_game_tick = false;
 	plat_resident_quiet(musec_playing());
 	/* The low-battery disc over the game, which Diatom draws as this process
 	 * can draw nothing while a game runs, blinking when critical. Sent only
@@ -3640,6 +3806,62 @@ static bool shot_keep(const char *bmp)
 	else sync();
 	fprintf(stderr, "screenshot: %s %s\n", ok ? "kept" : "could not keep", path);
 	return ok;
+}
+
+/* ChaOS: MENU + X ANYWHERE ELSE (the maintainer, 2026-12-24): the launcher's
+ * own screens and ports, filed by where it was taken (shots.h). Over the
+ * in-game menu it is the game's, as Take Screenshot there is; Muse or Lore
+ * opened over a game is theirs. The PNG is written by a thread of its own:
+ * most of half a second on the Brick, which no screen should stop for. */
+static bool        g_shot_port;       /* a port or PICO-8 has the screen: g_shots_dir's */
+static bool        g_shot_home;       /* the shelves are what is being shown */
+static bool        g_shot_hb;         /* Get Homebrew is open */
+static SDL_Thread *g_shot_thread;
+static struct { SDL_Surface *s; char dir[LIB_PATH * 2]; } g_shot_job;
+static SDL_atomic_t g_shot_busy;
+
+static int shot_worker(void *arg)
+{
+	char path[LIB_PATH * 2 + 64], tmp[LIB_PATH * 2 + 80], *slash;
+	bool ok = false;
+
+	(void)arg;
+	if (shots_new_path(g_shot_job.dir, time(NULL), path, sizeof path) && (slash = strrchr(path, '/'))) {
+		/* under a name nothing lists until it is whole */
+		snprintf(tmp, sizeof tmp, "%.*s/.%s.new", (int)(slash - path), path, slash + 1);
+		ok = IMG_SavePNG(g_shot_job.s, tmp) == 0 && rename(tmp, path) == 0;
+		if (!ok) unlink(tmp);
+	}
+	SDL_FreeSurface(g_shot_job.s);
+	if (ok) sync();
+	fprintf(stderr, "screenshot: %s\n", ok ? "kept" : "could not keep it");
+	if (!g_shot_port) plat_osd_say(ok ? "Screenshot saved" : "Couldn't save the screenshot");
+	SDL_AtomicSet(&g_shot_busy, 0);
+	return 0;
+}
+
+/* the one being written finished: before the power goes */
+static void shot_finish(void)
+{
+	if (g_shot_thread) SDL_WaitThread(g_shot_thread, NULL);
+	g_shot_thread = NULL;
+}
+
+static bool shot_anywhere(SDL_Surface *s)
+{
+	shots_place at = g_muse_visit ? (g_muse_kind ? SHOTS_LORE : SHOTS_MUSE)
+	               : g_shot_hb ? SHOTS_HOMEBREW : g_shot_home ? SHOTS_HOME : SHOTS_MENUS;
+	bool game = g_shots_dir[0] && (g_shot_port || (g_game_menu_up && !g_muse_visit));
+
+	/* one at a time: a second press while it writes takes nothing */
+	if (SDL_AtomicGet(&g_shot_busy)) { SDL_FreeSurface(s); return false; }
+	shot_finish();
+	if (game) snprintf(g_shot_job.dir, sizeof g_shot_job.dir, "%s", g_shots_dir);
+	else if (!shots_place_dir(P_CARD, at, g_shot_job.dir, sizeof g_shot_job.dir)) { SDL_FreeSurface(s); return false; }
+	g_shot_job.s = s;
+	SDL_AtomicSet(&g_shot_busy, 1);
+	if (!(g_shot_thread = SDL_CreateThread(shot_worker, "chaos-shot", NULL))) (void)shot_worker(NULL);
+	return true;
 }
 
 /* MENU+X in a game: Diatom wrote the frame; filed here, and said over the
@@ -4309,8 +4531,41 @@ static bool idle_due(app *a)
 
 	if (battery_empty()) return true;
 	a->idle.seconds = a->auto_off;
-	for (b = 0; b < IN_COUNT; b++)
+	/* a game on its way from RomM is finished first, as an update is: its
+	 * download gives up by itself when nothing comes for three minutes */
+	if (rinst_going()) a->idle.since_ms = plat_now_ms();
+	for (b = 0; b < IN_COUNT; b++) {
+		/* locked, only what a hand means counts as someone there: the
+		 * volume keys and F1, F2 (the unlock); a pocket's presses on the
+		 * rest, power's included, kept putting Auto Off and the Sleep
+		 * Timer's power off off (the separate reviews) */
+		if (g_muse_locked_now && b != IN_VOLUP && b != IN_VOLDN && b != IN_F1 && b != IN_F2) continue;
+		/* F1 and F2 only together, the unlock: one alone is a pocket's
+		 * (the fourth review) */
+		if (g_muse_locked_now && (b == IN_F1 || b == IN_F2) && !(a->in.down[IN_F1] && a->in.down[IN_F2]))
+			continue;
 		if (a->in.pressed[b] || a->in.down[b]) break;
+	}
+	/* a second ask in the same pass (the Update screen asks twice) hears
+	 * the Sleep Timer's power off again, not nothing (the fourth review) */
+	if (g_sleep_fired && plat_now_ms() - g_sleep_fired < 250) return true;
+	g_sleep_fired = 0;
+	/* ChaOS: the Sleep Timer's power off, a few seconds after its pause */
+	switch (sleepoff_step(&g_sleep_off, plat_now_ms(), b < IN_COUNT, musec_playing(), musec_heard())) {
+	case SO_POWER_OFF:
+		fprintf(stderr, "muse: sleep timer: powering off\n");
+		g_sleep_fired = plat_now_ms();
+		if (!g_sleep_fired) g_sleep_fired = 1;
+		return true;
+	case SO_CALLED_OFF:
+		fprintf(stderr, "muse: sleep timer's power off called off: a button, or playing again\n");
+		break;
+	case SO_LATE:
+		fprintf(stderr, "muse: sleep timer's power off long past due: left on\n");
+		break;
+	default:
+		break;
+	}
 
 	/* Music playing HOLDS the clock the way the charger does, rather than
 	 * counting as input: an album is somebody using the device with nobody
@@ -5417,7 +5672,9 @@ static void render(app *a)
 	if (a->sys.count > 0 && a->tint != a->sys.systems[a->sys_cursor].accent)
 		redraw_now();
 	redraw_at(plat_osd_until());
+	g_shot_home = true;          /* MENU + X: a picture of the shelves */
 	plat_present();
+	g_shot_home = false;
 }
 
 /* Ease the background tint toward the focused system rather than snapping: the
@@ -5645,6 +5902,8 @@ static void boot_reached_after(unsigned int ms)
 	log_amp_stats();
 }
 
+static void saves_away(app *a);
+
 static void power_off(app *a)
 {
 	/* Once: a press handled by a menu and then by the screen under it
@@ -5654,6 +5913,9 @@ static void power_off(app *a)
 	if (going) { a->running = false; return; }
 	going = true;
 	fprintf(stderr, "power: turning off\n");
+	plat_shot_hook = NULL;       /* no more: the last frames are the logo's */
+	shot_finish();
+	saves_away(a);
 	clock_keep_note();
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
@@ -6547,6 +6809,14 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			mm->pl_y  += (mm->pl_my - mm->pl_y) * k;
 			mm->pl_h  += (mm->pl_mh - mm->pl_h) * k;
 		}
+		/* ChaOS: a frame more while the plate or the window's give is still
+		 * moving, for a screen drawn only on a change (Muse's tracks): it
+		 * stopped partway after a quick tap, until the next second (the
+		 * separate review, 2026-12-18). A loop that draws every pass is
+		 * unchanged by it. */
+		if (fabsf(mm->pl_y - (float)ty_sel) >= 0.5f || fabsf(mm->pl_h - tgt_h) >= 0.5f ||
+		    fabsf(mm->wcur) >= 0.5f || fabsf(mm->wmid) >= 0.5f)
+			redraw_at(plat_now_ms() + 16);
 
 		/* A soft white plate, not the system's color. The accent already
 		 * frames the panel; using it again for the cursor made the two
@@ -7039,31 +7309,25 @@ static void menu_draw(app *a, const char *heading, const menu_row *rows, int n,
 
 /* Build whichever menu the current screen calls for. Returns the row count, so
  * the input loop never needs to know which of the two it is driving. */
-/* One answer per two seconds, for every row that needs it.
- *
- * wifi_status forks wpa_cli, and this launcher is a 119 MB process - forking it
- * copies page tables and costs about thirty milliseconds, not the seven a small
- * process pays. menu_build runs every frame, and the TortOS menu asked three
- * times: once cached for the Wi-Fi row, then twice more, uncached, for Over The
- * Hare and Box Art. Measured on the device that was 12 fps with the menu open,
- * against a loop that delays 8 ms - two thirds of every frame spent forking.
- *
- * The cache existed and said why; the two rows below it defeated it. So the
- * cache moves out here where it covers all of them, and nothing calls
- * wifi_status directly from a per-frame path again. */
+/* Wi-Fi's state for every row that needs it: the last answer, never waited
+ * for (radio.h), and a new one asked for every two seconds. Nothing drawn
+ * calls wifi_status itself: it once cost the menu 12 fps, and later held it
+ * shut for as long as wpa_cli took. menu_wifi_known is false until the first
+ * answer: "checking", which is not "off". */
 static wifi_state menu_wifi(char *ssid, int cap)
 {
-	static unsigned   next;
-	static wifi_state st = WIFI_OFF;
-	static char       name[WIFI_SSID_MAX];
-	unsigned now = plat_now_ms();
+	radio_wifi r;
 
-	if (next == 0 || now >= next) {
-		st = wifi_status(name, sizeof name, NULL, 0);
-		next = now + 2000;
-	}
-	if (ssid && cap) snprintf(ssid, (size_t)cap, "%s", name);
-	return st;
+	radio_wifi_get(&r, RADIO_AGE_MS);
+	if (ssid && cap) snprintf(ssid, (size_t)cap, "%s", r.ssid);
+	return r.st;
+}
+
+static bool menu_wifi_known(void)
+{
+	radio_wifi r;
+
+	return radio_wifi_get(&r, RADIO_AGE_MS);
 }
 
 #ifndef TORTOS_VERSION
@@ -7141,6 +7405,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 	/* Asked once. The cache is why - see menu_wifi - and three rows used to
 	 * ask separately, which is how it got expensive in the first place. */
 	u.wifi  = menu_wifi(ss, sizeof ss);
+	u.wifi_asking = !menu_wifi_known();
 	u.ssid  = ss;
 	u.games = screen == SCREEN_GAMES;
 	u.no_wifi = !plat_has_wifi();
@@ -7158,6 +7423,8 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.muse       = is_muse(sc);
 		u.fav        = !u.muse && sc->core[0] == '\0' && sc->folder[0] == '\0';
 		u.game_count = a->view[sys].list.count;
+		/* ChaOS: Muse's playlists' cards are not albums */
+		if (is_muse(&a->sys.systems[sys])) u.game_count -= muse_view_playlists(&a->view[sys]);
 		/* ChaOS: PortMaster's and Splore's cards aren't games */
 		if (u.game_count > 0 && pm_is_entry(a->view[sys].list.items[0].file)) u.game_count--;
 		/* ChaOS: the shader row only for a console with a shader made for
@@ -7188,6 +7455,9 @@ static int menu_build(app *a, screen_id screen, int sys,
 		}
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
+		u.slider = u.muse && plat_has_slider();
+		u.slider_mode = g_slider_lock ? "Lock L1/R1" : "Mute";
+		u.text_size  = TEXT_SIZES[g_text_size].name;
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -7242,46 +7512,27 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.audio_dest   = aout_actual(&ao);
 		u.audio_channels = g_channels;
 
-		/* The connected headset's name.
-		 *
-		 * Cached for two seconds, the same way the Wi-Fi row is and for the
-		 * same reason: this is rebuilt every menu frame and the answer costs
-		 * a fork. The first version read /tmp/tortos_btsink to avoid that,
-		 * which is what made this row say "not connected" while the Bluetooth
-		 * screen said the opposite - launch.sh writes that file on a
-		 * twenty-second poll. One source for both now. */
+		/* The connected headset's name, the last answer (radio.h). One
+		 * source with the Bluetooth screen: read from /tmp/tortos_btsink it
+		 * once said "not connected" while that screen said the opposite. */
 		{
 			static char btname[BT_NAME_MAX];
-			static bool bt_off = true, bt_starting;
-			static unsigned next_bt;
-			unsigned now = plat_now_ms();
+			radio_bt r;
+			bt_state bs;
+			int i;
 
-			if (next_bt == 0 || now >= next_bt) {
-				bt_device bd[BT_MAX];
-				int nb = bt_bonded(bd, BT_MAX), i;
-
-				next_bt = now + 2000;
-				btname[0] = '\0';
-				/* off costs one access() (no hci0), on one bluetoothctl
-				 * every two seconds while this page is open, as before */
-				{
-					bt_state bs = bt_status_now();
-
-					bt_off = bs != BT_READY;
-					bt_starting = bs == BT_STARTING;
+			u.bt_asking = !radio_bt_get(&r, db_get_int(db_dev(), "bluetooth", 0) != 0,
+			                            false, RADIO_AGE_MS);
+			bs = bt_state_of(&r);
+			btname[0] = '\0';
+			for (i = 0; bs == BT_READY && i < r.n; i++)
+				if (r.dev[i].connected) {
+					snprintf(btname, sizeof btname, "%s", r.dev[i].name);
+					break;
 				}
-				if (nb > 0 && !bt_off) {
-					bt_mark_connected_now(bd, nb);
-					for (i = 0; i < nb; i++)
-						if (bd[i].connected) {
-							snprintf(btname, sizeof btname, "%s", bd[i].name);
-							break;
-						}
-				}
-			}
 			u.bt_name = btname[0] ? btname : NULL;
-			u.bt_off = bt_off;
-			u.bt_starting = bt_starting;
+			u.bt_off = bs != BT_READY;
+			u.bt_starting = bs == BT_STARTING;
 		}
 	}
 	return sys_menu_build(&u, out, b, heading);
@@ -7921,6 +8172,8 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 	int k = menu_id();                  /* a network's index, or the switch */
 	bool net_row = k >= 0 && k < w->n;
 
+	/* what the switch says isn't known yet: nothing to turn over */
+	if (w->asking) return MENU_STAY;
 	if (key == IN_Y && w->on) { wifi_begin_scan(w); return MENU_STAY; }
 
 	/* Forget a saved network. Only saved rows offer it - there is nothing to
@@ -7935,7 +8188,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 	 * place to say what it costs is the confirm. */
 	if (key == IN_X && w->on && net_row && w->nets[k].known) {
 		char cur[WIFI_SSID_MAX], msg[160];
-		bool joined = wifi_status(cur, sizeof cur, NULL, 0) == WIFI_CONNECTED
+		bool joined = menu_wifi(cur, sizeof cur) == WIFI_CONNECTED
 		              && !strcmp(cur, w->nets[k].ssid);
 
 		if (joined)
@@ -7950,6 +8203,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			         wifi_forget(w->nets[k].ssid) ? "Forgot %s"
 			                                      : "Could not forget %s",
 			         w->nets[k].ssid);
+			radio_wifi_changed();
 			wait_panel(a, "Wi-Fi", status);
 			SDL_Delay(1400);
 			if (w->on) wifi_begin_scan(w);
@@ -7969,6 +8223,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			 * "on" while it went down, and A pressed again then turned it
 			 * back on (the separate review, 2026-12-10) */
 			wait_panel(a, "Wi-Fi", "Turning Wi-Fi off...");
+			radio_scan_stop();
 			wifi_down();
 			wifi_pref_save(false);
 			w->on = false;
@@ -7977,9 +8232,11 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 			 * kept through failed reads, would put the networks back on the
 			 * screen of a radio that is off (the separate review) */
 			w->scanning = false;
+			radio_wifi_changed();
 		} else {
 			wait_panel(a, "Wi-Fi", "Turning Wi-Fi on...");
 			w->on = wifi_up();
+			radio_wifi_changed();
 			wifi_pref_save(w->on);
 			if (!w->on) {
 				wait_panel(a, "Wi-Fi", "Wi-Fi did not come up");
@@ -8025,7 +8282,11 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 		}
 
 		wait_panel(a, "Wi-Fi", "Connecting...");
+		/* no scan asked for in the middle of the join */
+		radio_scan_stop();
+		w->scanning = false;
 		ok = wifi_connect(w->nets[k].ssid, psk[0] ? psk : NULL);
+		radio_wifi_changed();
 		/* Wiped as soon as it has been handed over. It still exists in the
 		 * supplicant's config, which is the point, but there is no reason for
 		 * a copy to sit in the launcher's stack afterwards. */
@@ -8061,12 +8322,17 @@ static void wifi_screen(app *a)
 	/* Entering does not switch the radio on. It used to, which made the screen
 	 * impossible to leave in the off state: you opened it to turn wifi OFF and
 	 * the act of opening it turned wifi on. */
-	w.on = wifi_status(NULL, 0, NULL, 0) != WIFI_OFF;
-	if (w.on) wifi_begin_scan(&w);
+	/* ChaOS: what the switch says is asked now, not remembered, and given a
+	 * moment, which is nearly always enough: later than that the screen is up
+	 * and says "checking" until it comes (wifi_build) */
+	w.asking = true;
+	radio_wifi_changed();
+	radio_wifi_wait(150);
 
 	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT,
 	                           .fixed_w = menu_std_width(a) },
 	         wifi_build, wifi_key, &w);
+	radio_scan_stop();
 }
 
 
@@ -8861,7 +9127,7 @@ static bool self_up_act(const char *what, char *why, size_t wn)
 
 static void xfer_screen_over(app *a, bool over_cable)
 {
-	char       ssid[WIFI_SSID_MAX], ip[64];
+	char       ip[64];
 	char       addr[96], pinbuf[32], who[64], moved[64], head[192];
 	menu_row   rows[HARE_ROWS];
 	hare_stats st;
@@ -9045,16 +9311,24 @@ static void xfer_screen_over(app *a, bool over_cable)
 			cover_file(al, pic, sizeof pic);
 		}
 
-		/* Two seconds, because wifi_status forks wpa_cli and this loop runs
-		 * every frame. Same cache the About screen uses. Over a cable the
-		 * address never changes, so it is always shown, and the browser row
-		 * says whether anyone is on the other end. */
-		if (!addr[0] || now - next_check > 2000u) {
+		if (!cable && now - next_check > 2000u) {
 			next_check = now;
-			if (!cable) g_su_online = net_online();
-			if (cable ? plat_cable_link(ip, sizeof ip)
-			          : wifi_status(ssid, sizeof ssid, ip, sizeof ip) == WIFI_CONNECTED
-			            && ip[0]) {
+			g_su_online = net_online();
+		}
+		/* Over Wi-Fi the last answer (radio.h), so an address is shown the
+		 * moment there is one. Over a cable the address never changes, so it
+		 * is always shown, and the browser row says whether anyone is on the
+		 * other end; looked at every two seconds. */
+		if (!cable || !addr[0] || now - next_check > 2000u) {
+			if (cable) next_check = now;
+			radio_wifi w;
+			bool known = cable || radio_wifi_get(&w, RADIO_AGE_MS);
+
+			if (!cable) snprintf(ip, sizeof ip, "%s", w.ip);
+			if (!known) {
+				addr[0] = '\0';       /* the first answer is on its way */
+			} else if (cable ? plat_cable_link(ip, sizeof ip)
+			                 : w.st == WIFI_CONNECTED && ip[0]) {
 				/* Port 80 needs no colon, and the address is being copied by
 				 * hand off a three-inch screen - so it is only shown when it
 				 * is not the one everybody assumes. */
@@ -9305,11 +9579,12 @@ static int welcome_rows(menu_row *rows, int *kind)
 		kind[n] = WELCOME_HARE;
 		rows[n++] = st == WIFI_CONNECTED
 		          ? (menu_row){ XFER_NAME_WIFI, "Wi-Fi", true }
-		          : (menu_row){ XFER_NAME_WIFI, "needs Wi-Fi", false };
+		          : (menu_row){ XFER_NAME_WIFI, menu_wifi_known() ? "needs Wi-Fi" : "checking", false };
 		if (st != WIFI_CONNECTED) {
 			kind[n] = WELCOME_WIFI;
 			rows[n++] = (menu_row){ "Wi-Fi", st == WIFI_CONNECTING ? "connecting" :
-			                                 st == WIFI_IDLE ? "not connected" : "off", true };
+			                                 st == WIFI_IDLE ? "not connected" :
+			                                 menu_wifi_known() ? "off" : "checking", true };
 		}
 	}
 	/* The key only where there is something for it to open */
@@ -9645,6 +9920,7 @@ static void art_screen(app *a, const char *only, const char *one,
 			rows[0] = (menu_row){ "Box Art",
 			                      working ? "fetching"
 			                      : p.found ? (had ? "replaced" : "found")
+			                      : p.net_failed ? "no answer, try again"
 			                      : had ? "not found, kept the old one"
 			                            : "not found", false };
 			rows[1] = (menu_row){ working ? "B to stop" : "B to close",
@@ -9798,6 +10074,7 @@ static bool cover_save(app *a, const char *src, const char *folder, const char *
 		fprintf(stderr, "cover: couldn't write %s\n", dest);
 		return false;
 	}
+	if (g_worker) return true;      /* the shelf's own, once it is told */
 	art_shrink(dest);
 	free_all_textures(a);
 	fprintf(stderr, "cover: %s/%s from %s\n", folder, stem, src);
@@ -10034,6 +10311,39 @@ static void pick_say(app *a, const char *title, const char *say, unsigned accent
 	memset(&a->in, 0, sizeof a->in);
 }
 
+/* ChaOS: the saves sent to the devices that are on, before the power goes. It
+ * went at once until 2.9.3-test, and a save made just before was sent at the
+ * next start, by when another device had gone on without it. Said only when
+ * it takes a moment; any of A, B and power goes on, and 15 seconds is the
+ * most. Not for a restart, which goes on with it, nor on an empty battery. */
+static void saves_away(app *a)
+{
+	unsigned t0 = plat_now_ms();
+	sth_sent r = STH_SENT_WAIT;
+	power_state pw;
+	bool said = false;
+	int pct, mv;
+
+	if (!sth_running() || access(CHAOS_REBOOT_FLAG, F_OK) == 0) return;
+	if (plat_battery(&pct, &pw) && !power_charging(pw) &&
+	    battery_at_or_below(pct, g_bw_off > 0 ? g_bw_off : BATT_EMPTY_PCT,
+	                        g_bw_off > 0 ? 0 : plat_battery_empty_mv(), &mv)) return;
+	sth_sent_begin();
+	while (plat_now_ms() - t0 < 15000 && (r = sth_sent_step()) == STH_SENT_WAIT) {
+		if (plat_now_ms() - t0 > 400) {
+			if (!said) { plat_input_flush(); memset(&a->in, 0, sizeof a->in); said = true; }
+			plat_input_poll(&a->in);
+			if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_BACK] || a->in.pressed[IN_POWER]) break;
+			pick_frame(a, "Syncthing", NULL, 0, 0, NULL, 0, 0,
+			           "Sending your saves\nB: turn off now", MENU_ACCENT);
+		}
+		SDL_Delay(16);
+	}
+	sth_sent_end();
+	fprintf(stderr, "syncthing: at power off: %s, %u ms\n", r == STH_SENT_ALL ? "every device that is on has the saves" :
+	        r == STH_SENT_NOBODY ? "nobody to send to" : "not all sent", plat_now_ms() - t0);
+}
+
 static void itch_index_path(const char *folder, char *out, size_t n)
 {
 	char dir[LIB_PATH * 2];
@@ -10171,18 +10481,52 @@ static bool shot_cover_screen(app *a, const char *folder, const char *file,
  * box fronts, then 3D boxes, cartridges and title screens, in the picker. */
 #define LB_GAMES 20
 
-typedef struct { lbox_game g[LB_GAMES]; int n; int chose; } lb_ctx;
+typedef struct { lbox_game g[LB_GAMES]; int n; int chose; char foot[2][LBOX_STR + 64]; } lb_ctx;
+
+/* As wide as a panel goes, always: the footer changes with the cursor */
+static int lb_width(void) { return TORTOS_SCREEN_W - MENU_MARGIN * 2 - menu_pad() * 2; }
+
+/* The game the cursor is on, whole, in the footer's two lines: a row cuts a
+ * long title, and two versions of a game, or one game on two consoles, can
+ * be alike up to there (the maintainer, 2026-12-23: both must be seen to
+ * choose). The title and the console's full name, a line each; a title too
+ * long for one goes on in the second, the console's short name after it. */
+static void lb_foot(lb_ctx *c, const lbox_game *g)
+{
+	TTF_Font *f = ui_font(UI_F_MENU);
+	char first[LBOX_STR];
+	const char *sp = NULL, *s;
+
+	snprintf(c->foot[0], sizeof c->foot[0], "%s", g->title);
+	snprintf(c->foot[1], sizeof c->foot[1], "%s", g->platform[0] ? g->platform : " ");
+	if (ui_text_width(f, g->title) <= lb_width()) return;
+	for (s = strchr(g->title, ' '); s; s = strchr(s + 1, ' ')) {
+		snprintf(first, sizeof first, "%.*s", (int)(s - g->title), g->title);
+		if (ui_text_width(f, first) > lb_width()) break;
+		sp = s;
+	}
+	if (!sp) return;                  /* no space to break at: the line slides */
+	snprintf(c->foot[0], sizeof c->foot[0], "%.*s", (int)(sp - g->title), g->title);
+	snprintf(c->foot[1], sizeof c->foot[1], "%s%s%s", sp + 1, g->platform[0] ? " \xC2\xB7 " : "",
+	         lbox_short(g->platform));
+}
 
 static int lb_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	lb_ctx *c = ctx;
-	int i, n = 0;
+	int i, n = 0, at = menu_cursor_id();
 
-	*heading = "LaunchBox";
-	for (i = 0; i < c->n && n < max - 2; i++)
-		rows[n++] = (menu_row){ c->g[i].title, c->g[i].platform, true };
+	*heading = "Choose the Game";
+	for (i = 0; i < c->n && n < max - 3; i++)
+		/* the console by its short name: the row's longer half is the one
+		 * that slides, and LaunchBox's "Super Nintendo Entertainment System"
+		 * was longer than the title, which was cut and never moved (a
+		 * tester, 2026-12-23) */
+		rows[n++] = (menu_row){ c->g[i].title, lbox_short(c->g[i].platform), true, .id = MENU_ID(i) };
+	lb_foot(c, &c->g[at >= 0 && at < c->n ? at : 0]);
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("Choose the game, then its picture");
+	rows[n++] = MENU_NOTE(c->foot[0]);
+	rows[n++] = MENU_NOTE(c->foot[1]);
 	return n;
 }
 
@@ -10190,9 +10534,9 @@ static menu_result lb_key(app *a, void *ctx, in_button key, int sel)
 {
 	lb_ctx *c = ctx;
 
-	(void)a;
-	if (key != IN_ACCEPT || sel < 0 || sel >= c->n) return MENU_STAY;
-	c->chose = sel;
+	(void)a; (void)sel;
+	if (key != IN_ACCEPT || menu_id() < 0 || menu_id() >= c->n) return MENU_STAY;
+	c->chose = menu_id();
 	return MENU_DONE;
 }
 
@@ -10224,7 +10568,7 @@ static bool lbox_cover_screen(app *a, const char *folder, const char *tag, const
 	c.n = lbox_search(words, tag, c.g, LB_GAMES);
 	if (c.n < 0) { pick_say(a, title, "Couldn't reach LaunchBox", accent); return false; }
 	if (c.n == 0) { pick_say(a, title, "No games found on LaunchBox", accent); return false; }
-	menu_run(a, &(menu_style){ .accent = accent }, lb_build, lb_key, &c);
+	menu_run(a, &(menu_style){ .accent = accent, .fixed_w = lb_width() }, lb_build, lb_key, &c);
 	if (c.chose < 0) return false;
 
 	wait_panel(a, "LaunchBox", "Finding its pictures...");
@@ -10479,31 +10823,52 @@ static void bt_await_route(const char *mac)
 	}
 }
 
+/* After a press here changed something: the list as it is now, while the panel
+ * that says what was done is still up. Later than that, the screen says
+ * "checking" and takes no press until it comes, never a press on what was. */
+static void bt_screen_again(bt_ui *u, bool meant_on)
+{
+	radio_bt_changed(meant_on, true);
+	if (!radio_bt_wait(2000)) u->asking = true;
+}
+
 static void bt_screen(app *a)
 {
 	bt_ui u = { 0 };
 	menu_row rows[BT_VISIBLE + 4];
-	unsigned next_refresh = 0, scan_until = 0, note_until = 0;
-	bool done = false;
+	unsigned seen = 0, scan_until = 0, note_until = 0;
+	bool done = false, meant = db_get_int(db_dev(), "bluetooth", 0) != 0;
 
 	u.cursor = -1;                /* ChaOS: a device, -1 the switch (bt_menu.h) */
+	/* ChaOS: asked away from the screen (radio.h), and given a moment here;
+	 * later than that the screen is up and says "checking" until it comes */
+	u.asking = true;
+	radio_bt_changed(meant, true);
+	radio_bt_wait(150);
 	while (!done && !want_quit && a->running) {
 		unsigned now = plat_now_ms();
 		int nrows, i;
 
-		if (next_refresh == 0 || now >= next_refresh) {
+		radio_bt got;
+
+		/* fresh first: the answer read after it can only be as new or newer */
+		bool is_new = radio_bt_fresh();
+
+		if (radio_bt_get(&got, meant, true, RADIO_AGE_MS) && is_new && got.seq != seen) {
 			char was[BT_MAC_MAX] = "";
 
 			/* the list is read again and may come back in another order:
 			 * the cursor stays on the device it was on */
 			if (u.cursor >= 0 && u.cursor < u.n)
 				snprintf(was, sizeof was, "%s", u.dev[u.cursor].mac);
-			u.state = bt_status_now();
-			u.n = u.state == BT_READY ? bt_visible(u.dev, BT_MAX) : 0;
+			seen = got.seq;
+			u.asking = false;
+			u.state = bt_state_of(&got);
+			u.n = u.state == BT_READY ? got.n : 0;
+			memcpy(u.dev, got.dev, sizeof u.dev);
 			for (i = 0; i < u.n; i++)
 				bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
 			bt_menu_follow(&u, was, BT_VISIBLE);
-			next_refresh = now + 2000;
 		}
 		if (scan_until && now >= scan_until) scan_until = 0;
 		/* A message says what just happened; it is not the state of anything,
@@ -10536,7 +10901,7 @@ static void bt_screen(app *a)
 				bt_menu_move(&u, d, BT_VISIBLE);
 		}
 
-		if (a->in.pressed[IN_Y] && u.state == BT_READY) {
+		if (a->in.pressed[IN_Y] && !u.asking && u.state == BT_READY) {
 			/* TWENTY seconds, not ten. Classic inquiry runs in cycles of
 			 * about 10.24 s and a device answers probabilistically within
 			 * one, so a single cycle misses devices that are plainly there:
@@ -10549,12 +10914,11 @@ static void bt_screen(app *a)
 			 * filling. */
 			bt_scan(BT_SCAN_S);
 			scan_until = now + BT_SCAN_S * 1000;
-			next_refresh = now + 1500;
 			u.note[0] = '\0';
 			note_until = 0;
 		}
 
-		if (a->in.pressed[IN_ACCEPT]) {
+		if (a->in.pressed[IN_ACCEPT] && !u.asking) {
 			char err[64];
 
 			if (u.cursor < 0 && u.state == BT_STARTING) {
@@ -10609,7 +10973,8 @@ static void bt_screen(app *a)
 					db_write_boot_env();
 				}
 				note_until = now + 4000;
-				next_refresh = 0;
+				meant = db_get_int(db_dev(), "bluetooth", 0) != 0;
+				bt_screen_again(&u, meant);
 				/* ChaOS: presses made while it waited (up to 70 s) are not
 				 * acted on now (drop_waited_presses) */
 				if (drop_waited_presses(a)) { power_off(a); return; }
@@ -10663,12 +11028,12 @@ static void bt_screen(app *a)
 						}
 					}
 				}
-				next_refresh = 0;
+				bt_screen_again(&u, meant);
 				if (drop_waited_presses(a)) { power_off(a); return; }   /* ChaOS */
 			}
 		}
 
-		if (a->in.pressed[IN_X] && u.cursor >= 0 && u.cursor < u.n &&
+		if (a->in.pressed[IN_X] && !u.asking && u.cursor >= 0 && u.cursor < u.n &&
 		    u.dev[u.cursor].bonded) {
 			wait_panel(a, "Bluetooth", "Forgetting...");
 			if (bt_forget(u.dev[u.cursor].mac)) {
@@ -10677,7 +11042,7 @@ static void bt_screen(app *a)
 			} else {
 				snprintf(u.note, sizeof u.note, "It would not unpair"); note_until = now + 4000;
 			}
-			next_refresh = 0;
+			bt_screen_again(&u, meant);
 			if (drop_waited_presses(a)) { power_off(a); return; }   /* ChaOS */
 		}
 
@@ -11438,11 +11803,12 @@ static int upd_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)max;
 	if (now >= c->next_look) {
-		char ssid[WIFI_SSID_MAX], ip[64];
 		c->online = net_online();
-		c->wifi = wifi_status(ssid, sizeof ssid, ip, sizeof ip);
 		c->next_look = now + 2000;
 	}
+	/* not known yet isn't "off" (upd_offline's words) */
+	c->wifi = menu_wifi(NULL, 0);
+	if (!menu_wifi_known()) c->wifi = WIFI_IDLE;
 	upd_tick(c->online);
 	s = upd_get();
 	*heading = "Updates";
@@ -11825,14 +12191,10 @@ static void update_screen(app *a)
 
 /* The boot's check, once Wi-Fi is up, and what it found said once on the
  * shelf. Called every pass of the shelf's loop. */
-static char   g_upd_msg[96];
-static Uint32 g_upd_msg_until;
-
-/* ChaOS: a word on the shelf for a moment, in the update notice's pill */
-static void shelf_say(const char *msg, unsigned ms)
+/* ChaOS: a word on the shelf for a moment, in the pill (notices.h) */
+static void shelf_say(notice_kind k, const char *msg, unsigned ms)
 {
-	snprintf(g_upd_msg, sizeof g_upd_msg, "%s", msg);
-	g_upd_msg_until = plat_now_ms() + ms;
+	notices_say(k, msg, ms);
 	redraw_now();
 }
 
@@ -11962,10 +12324,49 @@ static void upd_poll(void)
 
 	if (now >= next) { online = net_online(); next = now + 5000; }
 	if (upd_tick(online)) redraw_now();
-	if (upd_announce(g_upd_msg, sizeof g_upd_msg)) {
-		g_upd_msg_until = now + 7000;
-		redraw_now();
+	{
+		char msg[96];
+
+		if (upd_announce(msg, sizeof msg)) shelf_say(NT_UPDATE_NEW, msg, 7000);
 	}
+}
+
+/* What goes on in the background, put into words for the pill, each pass of
+ * the shelf. Each of these only looks: nothing here waits. */
+static void rinst_words(char *out, size_t n);
+static void notices_follow(void)
+{
+	static sth_doing sync;
+	unsigned now = plat_now_ms();
+	char w[160];
+
+	w[0] = '\0';
+	if (upd_get() == UPD_DOWNLOADING || upd_get() == UPD_UNPACKING) {
+		const ota_info *o = upd_latest();
+
+		if (upd_get() == UPD_DOWNLOADING)
+			snprintf(w, sizeof w, "Downloading ChaOS %s \xC2\xB7 %d%%", o ? o->version : "", upd_percent());
+		else
+			snprintf(w, sizeof w, "Preparing ChaOS %s", o ? o->version : "");
+	}
+	notices_doing(NT_UPDATE_GET, w, now);
+	/* asked only for its notice: off, Syncthing is left alone */
+	if (notices_allowed(NT_SYNC)) sth_watch(&sync);
+	else memset(&sync, 0, sizeof sync);
+	w[0] = '\0';
+	if (sync.syncing) snprintf(w, sizeof w, "Syncthing: syncing \xC2\xB7 %d%%", sync.percent);
+	else if (sync.checking) snprintf(w, sizeof w, "Syncthing: checking files");
+	notices_doing(NT_SYNC, w, now);
+	rinst_words(w, sizeof w);
+	notices_doing(NT_ROMM, w, now);
+}
+
+/* B hides the pill on the main row, where it does nothing else. Not in a
+ * console's games, where it goes back, nor with a card layout that shows both
+ * at once, where it opens the games' menu. */
+static bool notice_b_hides(const app *a)
+{
+	return a->sys.count > 0 && a->screen == SCREEN_SYSTEMS && !CARD_DIRS[g_dir].both;
 }
 
 /* A pill across the top of the shelf while there is something to say */
@@ -11977,41 +12378,39 @@ static void draw_upd_notice(app *a)
 	SDL_Color edge = { (Uint8)(acc >> 16), (Uint8)(acc >> 8), (Uint8)acc, 255 };
 	int w, h;
 
-	const char *say = g_upd_msg;
-	char work[96];
+	unsigned until;
+	const char *say = notices_shown(now, &until);
+	char line[2][240];
+	const char *key = notice_b_hides(a) ? "   B: hide" : "", *nl;
+	int room = TORTOS_SCREEN_W - 2 * MENU_MARGIN - 48, n = 1, i;
 
-	/* ChaOS: an update going on in the background says how far, for as long
-	 * as it goes - after a game too, which held it (launch) */
-	if (upd_get() == UPD_DOWNLOADING || upd_get() == UPD_UNPACKING) {
-		const ota_info *o = upd_latest();
-
-		if (upd_get() == UPD_DOWNLOADING)
-			snprintf(work, sizeof work, "Downloading ChaOS %s \xC2\xB7 %d%%",
-			         o ? o->version : "", upd_percent());
-		else
-			snprintf(work, sizeof work, "Preparing ChaOS %s%.*s", o ? o->version : "",
-			         (int)(now / 500 % 4), "...");
-		say = work;
-		redraw_at(now + 500);
-	} else if (!g_upd_msg[0] || now >= g_upd_msg_until) {
-		return;
-	}
+	if (!say) return;
+	if (until) redraw_at(until);
+	/* Never wider than the screen, however long, and what B does always
+	 * whole. A failure is two lines, so its reason is never what is cut. */
+	nl = strchr(say, '\n');
 	{
-		/* ChaOS: never wider than the screen, however long the message */
-		static char said[160];
-		if (say == g_upd_msg) redraw_at(g_upd_msg_until);
-		ui_fit_text(f, say, said, sizeof said, TORTOS_SCREEN_W - 2 * MENU_MARGIN - 48);
-		say = said;
+		char first[200];
+
+		snprintf(first, sizeof first, "%.*s", nl ? (int)(nl - say) : (int)strlen(say), say);
+		ui_fit_text(f, first, line[0], sizeof line[0] - 16, room - ui_text_width(f, key));
+		snprintf(line[0] + strlen(line[0]), sizeof line[0] - strlen(line[0]), "%s", key);
+		if (nl) { ui_fit_text(f, nl + 1, line[1], sizeof line[1], room); n = 2; }
 	}
-	w = ui_text_width(f, say) + 48;
+	w = ui_text_width(f, line[0]);
+	if (n == 2 && ui_text_width(f, line[1]) > w) w = ui_text_width(f, line[1]);
+	w += 48;
 	h = ui_font_height(UI_F_META) + 20;
 	{
-		SDL_Rect outer = { (TORTOS_SCREEN_W - w) / 2 - 2, 22, w + 4, h + 4 };
-		SDL_Rect inner = { (TORTOS_SCREEN_W - w) / 2, 24, w, h };
+		int tall = h + (n - 1) * ui_font_line(UI_F_META);
+		SDL_Rect outer = { (TORTOS_SCREEN_W - w) / 2 - 2, 22, w + 4, tall + 4 };
+		SDL_Rect inner = { (TORTOS_SCREEN_W - w) / 2, 24, w, tall };
+
 		ui_round_rect(a->r, &outer, h / 2 + 2, edge);
 		ui_round_rect(a->r, &inner, h / 2, (SDL_Color){ 23, 21, 28, 255 });
 	}
-	ui_text(a->r, f, say, TORTOS_SCREEN_W / 2, 34, 0, UI_TEXT);
+	for (i = 0; i < n; i++)
+		ui_text(a->r, f, line[i], TORTOS_SCREEN_W / 2, 34 + i * ui_font_line(UI_F_META), 0, i ? UI_TEXT_DIM : UI_TEXT);
 }
 
 /* ChaOS: the whole image, for an update ChaOS's own over-the-air one can't
@@ -12025,6 +12424,7 @@ static void image_update_screen(app *a)
 	const char *device = plat_device_name();
 	up_phase phase = UP_IDLE;
 	bool asked = false, failed = false, done = false;
+	bool again = false;    /* the image is on its second download */
 	unsigned asked_at = 0;
 	long long hashed = 0;
 	int fd = -1;
@@ -12060,7 +12460,8 @@ static void image_update_screen(app *a)
 		/* ---- the work, a step a frame ---- */
 		if (phase == UP_CHECKING) {
 			if (!net) {
-				phase = UP_IDLE;
+				/* not before Wi-Fi's first answer is in */
+				if (menu_wifi_known()) phase = UP_IDLE;
 			} else if (!asked) {
 				/* One request at a time: box art may have the slot */
 				if (net_get_async(update_feed(), UP_FEED_TMP, 20)) asked = true;
@@ -12160,11 +12561,22 @@ static void image_update_screen(app *a)
 				fd = -1;
 				sha256_finish(&h, digest, hex);
 				if (got < 0 || hashed != g_up_rel.size || strcmp(hex, g_up_rel.sha256)) {
-					fprintf(stderr, "update: the download doesn't match: %lld bytes, %s\n",
-					        hashed, hex);
+					/* Whole, by curl's word, and yet not the release's: damaged
+					 * here, on the card or in memory, as nothing gets past
+					 * https changed. A second try is usually good (a tester,
+					 * 2026-12-23: "didn't match", then it worked), so it is
+					 * made for them, once. */
+					fprintf(stderr, "update: the download doesn't match%s: %lld of %lld bytes, %s\n",
+					        again ? " again" : "", hashed, g_up_rel.size, hex);
 					unlink(path);
-					snprintf(note, sizeof note, "The download didn't match");
 					phase = UP_IDLE;
+					if (!again && net_get_async(g_up_rel.url, path, 3600)) {
+						again = true;
+						phase = UP_DOWNLOADING;
+					} else {
+						snprintf(note, sizeof note, again ? "Damaged twice: try another card"
+						                                  : "The download didn't match");
+					}
 				} else {
 					fprintf(stderr, "update: %s matches both SHA-256s\n", g_up_rel.file);
 					phase = UP_IDLE;
@@ -12188,7 +12600,7 @@ static void image_update_screen(app *a)
 			} else {
 				snprintf(size, sizeof size, "%lld / %lld MB", (have + (1 << 19)) >> 20,
 				         (g_up_rel.size + (1 << 19)) >> 20);
-				rows[n++] = (menu_row){ "Downloading", size, false };
+				rows[n++] = (menu_row){ again ? "Downloading again" : "Downloading", size, false };
 				menu_bar_fill(g_up_rel.size > 0 ? (float)have / (float)g_up_rel.size : 0.0f);
 			}
 			rows[n++] = MENU_BAR;
@@ -12259,6 +12671,7 @@ static void image_update_screen(app *a)
 				up_path(path, sizeof path, "");
 				mkdir(path, 0755);
 				up_tidy(g_up_rel.file);
+				again = false;
 				if (net_get_async(g_up_rel.sums_url, UP_SUMS_TMP, 30)) phase = UP_SUMS;
 				else snprintf(note, sizeof note, "The download couldn't start");
 			}
@@ -12344,6 +12757,8 @@ static void update_after_start(app *a)
  * step a percentage, A too; the two switches flip. The blinking one never
  * sits at or above the low one: it is the last of the two. */
 static int g_bw_shot;   /* --battwarn: the page, one frame */
+static int g_np_shot;   /* --notifications N: the page, row N-1 picked */
+static const char *g_pill_shot;   /* --pill <words>: the shelf with it up */
 static int g_tz_shot;   /* --tzpick N / -N: the time zone lists, one frame */
 static int g_off_shot;  /* --offnote 1|2|3|4: shutting down, restarting, loading, didn't start */
 
@@ -12451,6 +12866,67 @@ static menu_result bw_key(app *a, void *ctx, in_button key, int sel)
 	if (g_bw_off > 0 && g_bw_off >= (g_bw_crit > 0 ? g_bw_crit : g_bw_low)) g_bw_off = 0;
 	bw_save();
 	return MENU_STAY;
+}
+
+static void battwarn_screen(app *a);
+
+/* ChaOS: System Settings > Notifications: each notice the shelf's pill has
+ * (notices.h), the dot on Updates, and Battery Warnings' own page. Off hides
+ * the words and nothing else. */
+enum { NP_DOT = NT_COUNT, NP_BATTERY };
+
+static void notices_load(void)
+{
+	int k;
+
+	for (k = 0; k < NT_COUNT; k++)
+		if (NOTICE[k].key) notices_allow((notice_kind)k, db_get_int(db_dev(), NOTICE[k].key, 1) != 0);
+}
+
+static int notices_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	static const notice_kind ORDER[] = { NT_SYNC, NT_ROMM, NT_UPDATE_NEW, NT_UPDATE_GET, NT_FAVORITES };
+	int n = 0, i;
+
+	(void)ctx; (void)max;
+	*heading = "Notifications";
+	for (i = 0; i < (int)(sizeof ORDER / sizeof *ORDER); i++) {
+		const notice_def *d = &NOTICE[ORDER[i]];
+
+		rows[n] = (menu_row){ d->label, notices_allowed(ORDER[i]) ? "On" : "Off", true, .id = MENU_ID(ORDER[i]) };
+		rows[n].toggle = true;
+		rows[n++].hint = d->hint;
+	}
+	rows[n] = (menu_row){ "Update Available Dot", g_update_dot ? "On" : "Off", true, .id = MENU_ID(NP_DOT) };
+	rows[n].toggle = true;
+	rows[n++].hint = "A dot on Updates when a new ChaOS is out";
+	rows[n] = (menu_row){ "Battery Warnings", NULL, true, .id = MENU_ID(NP_BATTERY) };
+	rows[n].opens = true;
+	rows[n++].hint = "When the low battery dot shows, and in games";
+	return n;
+}
+
+static menu_result notices_key(app *a, void *ctx, in_button key, int sel)
+{
+	int k = menu_id();
+
+	(void)ctx; (void)sel;
+	if (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT) return MENU_STAY;
+	if (k == NP_BATTERY) {
+		if (key == IN_ACCEPT) battwarn_screen(a);
+	} else if (k == NP_DOT) {
+		g_update_dot = !g_update_dot;
+		db_set_int(db_dev(), "update.dot", g_update_dot ? 1 : 0);
+	} else if (k >= 0 && k < NT_COUNT && NOTICE[k].key) {
+		notices_allow((notice_kind)k, !notices_allowed((notice_kind)k));
+		db_set_int(db_dev(), NOTICE[k].key, notices_allowed((notice_kind)k) ? 1 : 0);
+	}
+	return MENU_STAY;
+}
+
+static void notices_screen(app *a)
+{
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT, .fixed_w = 0 }, notices_build, notices_key, NULL);
 }
 
 static void battwarn_screen(app *a)
@@ -12617,7 +13093,6 @@ static void about_screen(app *a)
 {
 	char ver[48], addr[80], batt[32], up[48], base[48], store[64];
 	menu_row rows[9];
-	char ssid[WIFI_SSID_MAX], ip[64];
 	int pct = 0, sel = 6;   /* ChaOS: the two rows that open, by id below */
 	power_state pw = POWER_BATTERY;
 	unsigned secs;
@@ -12643,21 +13118,24 @@ static void about_screen(app *a)
 		static unsigned next_check;
 		unsigned now = plat_now_ms();
 
-		/* Same two-second cache as the menu row, and for the same reason:
-		 * this loop runs every frame and wifi_status forks wpa_cli. */
 		if (next_check == 0 || now >= next_check) {
-			wifi_state ws = wifi_status(ssid, sizeof ssid, ip, sizeof ip);
 			next_check = now + 2000;
-			if (ws == WIFI_CONNECTED && ip[0])
-				snprintf(addr, sizeof addr, "%s", ip);
-			else if (ws == WIFI_CONNECTED)
-				snprintf(addr, sizeof addr, "no address yet");
-			else
-				snprintf(addr, sizeof addr, "not connected");
 			if (plat_battery(&pct, &pw))
 				snprintf(batt, sizeof batt, "%d%%%s%s", pct, power_in(pw) ? " " : "", power_word(pw));
 			else
 				snprintf(batt, sizeof batt, "unknown");
+		}
+		{
+			radio_wifi w;
+
+			if (!radio_wifi_get(&w, RADIO_AGE_MS))
+				snprintf(addr, sizeof addr, "checking");
+			else if (w.st == WIFI_CONNECTED && w.ip[0])
+				snprintf(addr, sizeof addr, "%s", w.ip);
+			else if (w.st == WIFI_CONNECTED)
+				snprintf(addr, sizeof addr, "no address yet");
+			else
+				snprintf(addr, sizeof addr, "not connected");
 		}
 		/* ChaOS: since the device started (/proc/uptime), not since this
 		 * launcher did - it is restarted after a crash, and was counting
@@ -12855,7 +13333,7 @@ static int menu_shelf_width(app *a)
 		n = menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
 		if (muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), ids);
+			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), plat_has_slider(), ids);
 
 			for (k = 0; k < nn; k++)
 				if (ids[k] == SMM_SORT) srow = k;
@@ -13213,6 +13691,19 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 
 			if (id == SMM_SORT) {
 				sel = SM_SORT;
+				/* A steps it on too, as Muse's other cycling rows do
+				 * (the separate review: in Classic's Settings A did nothing) */
+				if (key == IN_ACCEPT) d = 1;
+			} else if (id == SMM_SLIDER) {
+				/* ChaOS: Mute or Lock L1/R1, either way round */
+				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) slider_toggle();
+				return MENU_STAY;
+			} else if (id == SMM_TEXT) {
+				/* ChaOS: Small, Medium, Large; the read screen lays its
+				 * chapter out again when the menu closes */
+				if (key == IN_ACCEPT || key == IN_RIGHT) text_size_step(+1);
+				else if (key == IN_LEFT) text_size_step(-1);
+				return MENU_STAY;
 			} else if (id == SMM_LOCK) {
 				/* Closes the menu; the screen underneath locks. */
 				if (key != IN_ACCEPT) return MENU_STAY;
@@ -13222,7 +13713,9 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (key != IN_ACCEPT) return MENU_STAY;
 				if (id == SMM_ART) { album_art_screen(a); return MENU_STAY; }
 				if (id != SMM_RESCAN) return MENU_STAY;
-				wait_panel(a, "Muse", "Scanning...");
+				/* Classic's page, not the old shelf behind a panel (the
+				 * maintainer, 2026-12-19: the old Muse showed through) */
+				cl_wait(a, g_muse_kind ? "Lore" : "Muse", "Looking for music and books...");
 				rescan_all(a);
 				return MENU_DONE;
 			}
@@ -13256,14 +13749,10 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		if (sel == SM_DISPLAY) {
 			sysview *v = &a->view[a->sys_cursor];
 			if (d || key == IN_ACCEPT) {
-				bool was_lcd = pt_falls_back(a, a->sys_cursor);
-
 				v->dmode = (v->dmode + (d ? d : 1) + DMODE_COUNT) % DMODE_COUNT;
 				look_size_sync(a, a->sys_cursor);
 				display_save(a, a->sys_cursor);
 				overlay_reload(a, a->sys_cursor);   /* that mode's */
-				if (pt_falls_back(a, a->sys_cursor) && !was_lcd)
-					pt_notice(a, a->sys_cursor);
 			}
 			return MENU_STAY;
 		}
@@ -13522,11 +14011,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		db_set_int(db_dev(), "status.clock", g_status_clock ? 1 : 0);
 		return MENU_STAY;
 	}
-	if (sel == PM_UPDDOT && (d || key == IN_ACCEPT)) {
-		g_update_dot = !g_update_dot;
-		db_set_int(db_dev(), "update.dot", g_update_dot ? 1 : 0);
-		return MENU_STAY;
-	}
 	if (sel == PM_SHOWBATT && (d || key == IN_ACCEPT)) {
 		g_status_batt = (g_status_batt + (d ? d : 1) + STATUS_BATT_COUNT) % STATUS_BATT_COUNT;
 		db_set_int(db_dev(), "status.battery", g_status_batt);
@@ -13546,7 +14030,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 
 	if (key != IN_ACCEPT) return MENU_STAY;
 	switch (sel) {
-	case PM_BATTWARN:     battwarn_screen(a); break;
+	case PM_NOTICES:      notices_screen(a); break;
 	case PM_WIFI:         wifi_screen(a); break;
 	case PM_XFER:         xfer_screen(a); break;
 	case PM_SCRAPE:       art_screen(a, NULL, NULL, NULL, NULL, MENU_ACCENT); break;
@@ -13566,7 +14050,11 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_PORTS:        pm_get(a); break;
 	case PM_ROMMGMT:      rom_page_screen(a); break;
 	case PM_ROMM:         romm_screen(a); break;
-	case PM_HOMEBREW:     hb_screen(a); break;
+	case PM_HOMEBREW:
+		g_shot_hb = true;
+		hb_screen(a);
+		g_shot_hb = false;
+		break;
 	case PM_SYNC:         sth_screen(a); break;
 	case PM_GBSORT:       gbs_screen(a); break;
 	case PM_DISCSETS:     ds_screen(a); break;
@@ -14186,17 +14674,21 @@ static int wrap_text(TTF_Font *f, const char *src, int w,
 			out[n++][0] = '\0';
 			if (n >= max) break;
 		}
-		for (i = 1; src[i - 1] && src[i - 1] != '\n' && src[i - 1] != '\r' &&
-		            src[i - 1] != '\t'; i++) {
-			if (i >= (int)sizeof buf) break;
-			memcpy(buf, src, (size_t)i);
-			buf[i] = '\0';
+		/* a whole character at a time: half of one measured as nothing, and a
+		 * long word was cut inside one */
+		for (i = 0; src[i] && src[i] != '\n' && src[i] != '\r' && src[i] != '\t'; ) {
+			int to = (int)ul_next(src, (size_t)i, strlen(src));
+
+			if (to >= (int)sizeof buf) break;
+			memcpy(buf, src, (size_t)to);
+			buf[to] = '\0';
 			if (ui_text_width(f, buf) > w) break;
+			i = to;
 			if (src[i] == ' ' || src[i] == '\n' || src[i] == '\r' ||
-			    src[i] == '\t' || src[i] == '\0') take = i;
+			    src[i] == '\t' || src[i] == '\0' || ul_break(src, (size_t)i)) take = i;
 		}
 		if (!take) {                    /* one word longer than the panel */
-			take = i > 1 ? i - 1 : 1;
+			take = i > 0 ? i : (int)ul_next(src, 0, strlen(src));
 			if (take >= (int)sizeof buf) take = sizeof buf - 1;
 		}
 		memcpy(out[n], src, (size_t)take);
@@ -14431,7 +14923,7 @@ static bool cover_file(int al, char *out, size_t n)
 	 * never a song's: its songs have nothing to do with one another, and the
 	 * first one's picture became the album's (2026-10-05). So it is looked
 	 * for each time and Muse is never asked. */
-	if (g_muse.albums[al].singles) {
+	if (g_muse.albums[al].singles && !g_muse.albums[al].tagged) {
 		snprintf(out, n, "%s.jpg", base);
 		if (file_nonempty(out)) return true;
 		snprintf(out, n, "%s.png", base);
@@ -14460,7 +14952,8 @@ static bool cover_file(int al, char *out, size_t n)
 		if (ml_folder_image(g_muse_root, &g_muse, al, out, n)) c->st = COV_FOLDER;
 		return c->st == COV_FOLDER;
 	}
-	if (musec_cover_ask(g_muse.tracks[g_muse.albums[al].first].path, base)) {
+	if (musec_cover_ask(g_muse.tracks[g_muse.albums[al].first +
+	                                  (g_muse.albums[al].tagged ? g_muse.albums[al].cover : 0)].path, base)) {
 		c->st = COV_ASKED;
 		c->asked_ms = now;
 	}
@@ -14493,6 +14986,45 @@ static void cover_recheck(int al)
  * by album number, so an answer that lands after a rescan finds the album it
  * was about or none at all. True when anything landed, so a shelf that only
  * draws when something changes knows it has. */
+/* ChaOS: A SINGLES TRACK'S OWN COVER, on Now Playing. Singles is one album of
+ * songs that have nothing to do with one another, so its album cover is its
+ * own picture and never a song's (cover_file); played through, every song
+ * wore it (a player on Discord, 2026-12-18). Now Playing shows the song's own
+ * picture instead when it carries one: written beside the songs the first
+ * time, Music/Singles/.media/<the file's name>.jpg or .png, as an album's
+ * is, by Muse, and Singles' own when it carries none. One song at a time,
+ * the one playing. */
+enum { TRK_UNKNOWN, TRK_ASKED, TRK_FILE, TRK_NONE };
+static struct { char track[LIB_PATH]; char base[LIB_PATH * 2]; int st; unsigned asked_ms; } g_trk;
+/* ChaOS: the Singles picture being taken out ahead (cl_extract_step) */
+static unsigned g_ex_landed;
+static struct { char base[LIB_PATH * 2]; unsigned asked, wait; int at, fails, refused; unsigned gen; bool done; } g_ex;
+
+static bool track_cover_file(const char *track, char *out, size_t n)
+{
+	const char *f = strrchr(track, '/');
+
+	if (strcmp(track, g_trk.track)) {
+		snprintf(g_trk.track, sizeof g_trk.track, "%s", track);
+		g_trk.st = TRK_UNKNOWN;
+		f = f ? f + 1 : track;
+		/* the whole name, extension too: Hit.mp3 and Hit.flac are two */
+		snprintf(g_trk.base, sizeof g_trk.base, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f);
+	}
+	if (g_trk.st == TRK_NONE) return false;
+	snprintf(out, n, "%s.jpg", g_trk.base);
+	if (file_nonempty(out)) { g_trk.st = TRK_FILE; return true; }
+	snprintf(out, n, "%s.png", g_trk.base);
+	if (file_nonempty(out)) { g_trk.st = TRK_FILE; return true; }
+	if (g_trk.st == TRK_ASKED && plat_now_ms() - g_trk.asked_ms < 5000) return false;
+	/* asked, or not askable now: either way not again for 5 s, so a
+	 * daemon not there is not two stats and an ask every frame */
+	(void)musec_cover_ask(track, g_trk.base);
+	g_trk.st = TRK_ASKED;
+	g_trk.asked_ms = plat_now_ms();
+	return false;
+}
+
 static bool cover_answers(void)
 {
 	char base[LIB_PATH * 2], file[LIB_PATH * 2 + 8], b[LIB_PATH * 2];
@@ -14503,6 +15035,11 @@ static bool cover_answers(void)
 	while (musec_cover_take(base, sizeof base, file, sizeof file)) {
 		landed = true;
 		fl = strlen(file);
+		/* ChaOS: one taken out ahead (cl_extract_step): the next */
+		if (g_ex.base[0] && !strcmp(base, g_ex.base)) { g_ex.base[0] = '\0'; g_ex_landed++; }
+		/* ChaOS: the Singles song's own, asked by track_cover_file */
+		if (g_trk.st == TRK_ASKED && !strcmp(base, g_trk.base))
+			g_trk.st = fl > 0 ? TRK_FILE : TRK_NONE;     /* and a tagged album's, below */
 		for (i = 0; g_cov && i < g_muse.nalbums; i++) {
 			char pic[LIB_PATH * 2 + 8];
 
@@ -14510,8 +15047,10 @@ static bool cover_answers(void)
 			if (strcmp(b, base)) continue;
 			/* Nothing in the files: a picture in the album's folder, which
 			 * is where a book's cover usually is, before the card. */
+			/* not a tagged album's: its folder is Singles', and a picture
+			 * there is no album's (the review) */
 			g_cov[i].st = fl > 0 ? (fl > 4 && !strcmp(file + fl - 4, ".png") ? COV_PNG : COV_JPG)
-			            : ml_folder_image(g_muse_root, &g_muse, i, pic, sizeof pic)
+			            : !g_muse.albums[i].tagged && ml_folder_image(g_muse_root, &g_muse, i, pic, sizeof pic)
 			            ? COV_FOLDER : COV_NONE;
 			break;
 		}
@@ -14572,6 +15111,34 @@ static SDL_Texture *load_cover(SDL_Renderer *r, const char *path, bool whole)
 	return t;
 }
 
+/* ChaOS: the same, no bigger than `max` a side (the Classic panel's covers,
+ * eight kept: a 3000 px one full size was 36 MB, the review) */
+static SDL_Surface *cover_decode(const char *path, int max, bool whole)
+{
+	SDL_Surface *raw = IMG_Load(path), *s;
+
+	if (!raw) return NULL;
+	s = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
+	SDL_FreeSurface(raw);
+	if (!s) return NULL;
+	cover_shape(&s, whole);
+	return texload_fit(s, max);
+}
+
+static SDL_Texture *cover_texture(SDL_Renderer *r, SDL_Surface *s)
+{
+	SDL_Texture *t = s ? SDL_CreateTextureFromSurface(r, s) : NULL;
+
+	SDL_FreeSurface(s);
+	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+	return t;
+}
+
+static SDL_Texture *load_cover_max(SDL_Renderer *r, const char *path, int max, bool whole)
+{
+	return cover_texture(r, cover_decode(path, max, whole));
+}
+
 static void np_forget(void)
 {
 	if (g_np.tex) SDL_DestroyTexture(g_np.tex);
@@ -14609,6 +15176,45 @@ static void np_cover(app *a, int al)
 	g_np.done = g_np.tex != NULL;
 }
 
+/* ChaOS: Now Playing's cover for `track`: a Singles song's own picture when
+ * it carries one (track_cover_file), else its album's, as before. The cached
+ * texture keeps the album it was for, -2 for a song's own. */
+static void np_cover_track(app *a, const char *track)
+{
+	static char shown[LIB_PATH];
+	char path[LIB_PATH * 2 + 8];
+	int al = ml_album_of(&g_muse, track);
+
+	if (track && al >= 0 && g_muse.albums[al].singles) {
+		if (strcmp(shown, track) || g_np.album != -2) {
+			if (track_cover_file(track, path, sizeof path)) {
+				SDL_Texture *t = load_cover(a->r, path, false);
+
+				if (t) {
+					np_forget();
+					g_np.tex = t;
+					g_np.album = -2;
+					g_np.done = true;
+					snprintf(shown, sizeof shown, "%s", track);
+					return;
+				}
+				g_trk.st = TRK_NONE;          /* there, and not a picture */
+			}
+			if (g_trk.st == TRK_ASKED) {
+				/* Singles' own meanwhile, until the song's answer */
+				if (g_np.album == -2) np_forget();
+				np_cover(a, al);
+				return;
+			}
+		} else {
+			return;                           /* the song's own, on show */
+		}
+	}
+	shown[0] = '\0';
+	if (g_np.album == -2) np_forget();
+	np_cover(a, al);
+}
+
 /* Card `i` on Muse's shelf - game_get_tex's half for Muse. Its album's cover
  * when the card holds one, decoded on the worker like any box art; the
  * generated card when the music carries none; nothing yet while the daemon is
@@ -14621,6 +15227,12 @@ static void muse_card_want(app *a, int s, int i)
 
 	if (!v->album || i < 0 || i >= v->list.count) return;
 	al = v->album[i];
+	/* ChaOS: a playlist's card, made from its name, in Muse's colour */
+	if (al <= -2) {
+		v->tex[i] = ui_make_cover(a->r, v->list.items[i].title, MUSE_ACCENT, &v->tw[i], &v->th[i]);
+		v->cb[i] = 1.0f;
+		return;
+	}
 	if (al < 0 || al >= g_muse.nalbums) return;
 	if (cover_file(al, path, sizeof path)) {
 		if (texload_want(s, i, path, NULL)) return;
@@ -14678,14 +15290,6 @@ static const menu_style *g_muse_over;
 static void             *g_muse_over_ctx;
 static bool              g_muse_gone;    /* that rule ended what was underneath */
 
-static void muse_backdrop(app *a)
-{
-	draw_shelf(a);
-	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
-	SDL_RenderFillRect(a->r, NULL);
-}
-
 /* The power button or Auto Off, inside Muse. It closes Muse either way; what
  * else it does is up to whatever Muse is open over. */
 static void muse_power(app *a)
@@ -14712,6 +15316,81 @@ static double seek_step(const in_state *in, in_button b)
 
 	if (in->pressed[b] || held < 1000) return 10;
 	return held < 3000 ? 60 : 300;
+}
+
+/* ChaOS: L1 and R1 on Muse's and Lore's screens, a tap to skip and a hold to
+ * seek: src/shoulder.h */
+static shoulder_state g_sh[2];
+
+static shoulder_act shoulder(in_state *in, in_button b)
+{
+	return shoulder_step(&g_sh[b == IN_R1], in->pressed[b], in->down[b],
+	                     in->down_since[b], SDL_GetTicks());
+}
+
+/* ChaOS: THE SLIDER AS A LOCK (Muse's Slider row, the maintainer's call,
+ * 2026-12-18). Set to Lock L1/R1, the mute switch mutes nothing, anywhere,
+ * and while it is down L1 and R1 neither skip nor seek on Muse's and Lore's
+ * screens, so a pocket can't move the music on. Everything else works: A, B,
+ * the d-pad, SELECT and START, volume, the F1+F2 lock. Read once a frame
+ * with the input, as the switch always was; nothing more polls it. */
+#define SLIDER_KEY "muse.slider"
+
+static void slider_load(void)
+{
+	char v[16];
+
+	db_get_str(db_dev(), SLIDER_KEY, v, sizeof v, "mute");
+	g_slider_lock = plat_has_slider() && !strcmp(v, "lock");
+	plat_slider_lock(g_slider_lock);
+}
+
+static void slider_toggle(void)
+{
+	g_slider_lock = !g_slider_lock;
+	db_set_str(db_dev(), SLIDER_KEY, g_slider_lock ? "lock" : "mute");
+	plat_slider_lock(g_slider_lock);
+	fprintf(stderr, "muse: the slider %s\n", g_slider_lock ? "locks L1 and R1" : "mutes");
+}
+
+/* L1 and R1 locked now: set to lock, and the switch down */
+static bool shoulders_locked(void)
+{
+	return g_slider_lock && plat_slider_down();
+}
+
+/* A press that began while L1 and R1 were locked, or met the lock on its way,
+ * stays nothing until it is let go, so the switch going up under a finger is
+ * neither a skip nor a seek (the separate review) */
+static bool g_sh_held_locked[2];
+
+static shoulder_act shoulder_unlocked(in_state *in, in_button b)
+{
+	int k = b == IN_R1;
+	shoulder_act act = shoulder(in, b);
+
+	if (shoulders_locked() && (in->pressed[b] || in->down[b])) g_sh_held_locked[k] = true;
+	if (g_sh_held_locked[k]) {
+		if (!in->down[b]) g_sh_held_locked[k] = false;
+		return SHO_NONE;
+	}
+	return shoulders_locked() ? SHO_NONE : act;
+}
+
+/* The shoulders on Now Playing and an album's tracks: previous and next, on
+ * a press's release; nothing while the slider locks them. */
+static void shoulders_transport(in_state *in)
+{
+	shoulder_act l = shoulder_unlocked(in, IN_L1), r = shoulder_unlocked(in, IN_R1);
+
+	switch (l) {
+	case SHO_TAP:  musec_prev(); break;
+	default: break;
+	}
+	switch (r) {
+	case SHO_TAP:  musec_next(); break;
+	default: break;
+	}
 }
 
 static void mmss(char *out, size_t n, double sec)
@@ -14746,201 +15425,35 @@ static void chapter_label(int i, char *out, size_t n)
 	else            snprintf(out, n, "Chapter %d", i + 1);
 }
 
-/* One line of the words, sliding when it is wider than the column. */
-static void np_line(SDL_Renderer *r, TTF_Font *f, const char *s, int y,
-                    unsigned phase, SDL_Color col, unsigned *wait)
+/* ChaOS: a hint line with L1/R1 said to be locked, when the slider locks
+ * them: "L1/R1: track" becomes "L1/R1: locked" (Muse's Slider row) */
+static const char *hint_locked(const char *hint, char *buf, size_t n)
 {
-	unsigned w = ui_pingpong_wait(ui_text_width(f, s) - NP_TW, phase);
+	const char *at = strstr(hint, "L1/R1: "), *end;
 
-	ui_text_marquee(r, f, s, NP_TX, y, NP_TW, phase, col);
-	if (w < *wait) *wait = w;
+	if (!at || !shoulders_locked()) return hint;
+	end = at + 7;
+	while (*end && *end != ' ') end++;
+	snprintf(buf, n, "%.*sL1/R1: locked%s", (int)(at - hint), hint, end);
+	return buf;
 }
 
-/* Returns how long until the picture would change by itself, in ms - 0 while
- * a line is sliding - so the loop can leave the screen alone until then. */
-static unsigned np_draw(app *a, const mu_now *mn, const char *next)
-{
-	SDL_Renderer *r = a->r;
-	SDL_Rect cov = { NP_X, NP_Y, NP_SIDE, NP_SIDE };
-	TTF_Font *fs = ui_font(UI_F_META);
-	/* Muse's green for everything that is not the cover or the words - the
-	 * light, the bar, the mode's mark - the same green its shelf card and its
-	 * menus wear. It was the cover's own most vivid color once, which made one
-	 * mark two colors a screen apart; Eric's call, 2026-09-19. A book wears
-	 * Lore's parchment the same way (2026-11-13). */
-	unsigned rgb = musec_is_book() ? LORE_ACCENT : MUSE_ACCENT, wait = (unsigned)-1, phase;
-	SDL_Color acc = { (Uint8)(rgb >> 16), (Uint8)(rgb >> 8), (Uint8)rgb, 255 };
-	const char *state = mn->state == MU_PLAYING ? NULL
-	                  : mn->state == MU_PAUSED  ? "Paused" : "Stopped";
-	int book = musec_is_book() ? ml_album_of(&g_muse, musec_track(mn->index)) : -1;
-	double k = mn->len > 0 ? mn->at / mn->len : 0;
-	char t0[16], t1[16], line[200];
-	int y, bar, fill, left, right;
-
-	/* A book played to its end says so, rather than that it stopped. */
-	if (mn->state == MU_STOPPED && book >= 0 && g_book_done && g_book_done[book])
-		state = "Finished";
-
-	SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
-	SDL_RenderClear(r);
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	/* The shelf's wash along the foot, and the focused card's glow around
-	 * the cover. */
-	ui_glow(r, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 },
-	        rgb, 34, 1.7f);
-	ui_glow(r, &cov, rgb, 90, 1.7f);
-	if (g_np.tex) SDL_RenderCopy(r, g_np.tex, NULL, &cov);
-
-	/* Title, artist and album slide together when they are too long, on one
-	 * clock that starts over with each track. */
-	phase = mq_phase(MQ_NP, mn->index, (int)strlen(mn->title));
-	y = NP_Y + 36;
-	{
-		/* Where in the queue, and the mode it is playing in beside it. The
-		 * count is the order being HEARD, so shuffled it still runs 1 to n.
-		 *
-		 * The mark half again the text's height, centered on it: at the
-		 * text's own height the 1 in repeat one and shuffle's crossing were
-		 * too small to read at arm's length. Eric, 2026-09-19.
-		 *
-		 * Centered on the ink, not the em box: the box keeps a descender's
-		 * depth below the baseline that "1 of 12" never uses, so its middle
-		 * sat the mark 3.5px low on the device. Cap height from 'H', as the
-		 * Wi-Fi panel does. */
-		int th = ui_font_height(UI_F_META), gs = th * 3 / 2, gx = NP_TX;
-		/* No mark on a book: it plays in order, whatever the mode. */
-		int g = musec_is_book() ? -1 : MUSE_MODES[musec_mode()].glyph;
-		int asc = fs ? TTF_FontAscent(fs) : th, cap = asc;
-
-		if (fs) {
-			int mnx, mxx, mny, mxy, adv;
-
-			if (TTF_GlyphMetrics(fs, 'H', &mnx, &mxx, &mny, &mxy, &adv) == 0)
-				cap = mxy;
-		}
-		/* A book with chapters counts those instead of its one file. */
-		if (musec_is_book() && musec_chapters() > 1) {
-			snprintf(line, sizeof line, "Chapter %d of %d",
-			         musec_chapter_now() + 1, musec_chapters());
-			gx += ui_text(r, fs, line, NP_TX, y, -1, UI_TEXT_DIM) + 18;
-		} else if (mn->count > 1) {
-			snprintf(line, sizeof line, "%d of %d", mn->index + 1, mn->count);
-			/* Not tabular: it changes with the track, not every second,
-			 * and a 1 in a fixed-width cell read as "1 of  14". */
-			gx += ui_text(r, fs, line, NP_TX, y, -1, UI_TEXT_DIM) + 18;
-		}
-		if (g >= 0) ui_glyph_draw(r, (ui_glyph)g, gx + gs / 2, y + asc - cap / 2, gs, acc);
-		/* A book's speed where music's mode mark would be, and only when it
-		 * is not the ordinary one. */
-		if (musec_is_book() && fabs(musec_speed() - 1.0) > 0.01) {
-			snprintf(line, sizeof line, "%gx", musec_speed());
-			ui_text(r, fs, line, gx, y, -1, acc);
-		}
-	}
-	/* Room under it for the larger mark and for the title to stand clear of
-	 * the line above - which read as one block with it at 6px. */
-	y += ui_font_line(UI_F_META) + 24;
-	if (book >= 0 && book_names(book) && mn->index >= 0 && mn->index < g_muse.albums[book].n) {
-		/* A book (#103): its title, then where in it - a chapter with a
-		 * name of its own, or the file without the title in front ("01-03",
-		 * "disc 03"). No author: the cover beside it carries one, and so
-		 * does the card drawn when there is none. */
-		const ml_book_names *bn = book_names(book);
-		char chap[128], file[128];
-		const char *where = ml_drop_title(g_muse.tracks[g_muse.albums[book].first + mn->index].name,
-		                                  bn->title, file, sizeof file);
-
-		if (musec_chapters() > 1) {
-			chapter_label(musec_chapter_now() < 0 ? 0 : musec_chapter_now(), chap, sizeof chap);
-			if (strncmp(chap, "Chapter ", 8) != 0) where = chap;
-		}
-		np_line(r, ui_font(UI_F_TITLE), bn->title, y, phase, UI_TEXT, &wait);
-		y += ui_font_line(UI_F_TITLE) + 10;
-		np_line(r, ui_font(UI_F_MENU), where, y, phase, UI_TEXT_SOFT, &wait);
-	} else {
-		/* A chapter with a title of its own is what is playing; one that
-		 * is only a number leaves the book's title there. */
-		char chap[128];
-		const char *top = mn->title;
-
-		if (musec_is_book() && musec_chapters() > 1) {
-			chapter_label(musec_chapter_now() < 0 ? 0 : musec_chapter_now(), chap, sizeof chap);
-			if (strncmp(chap, "Chapter ", 8) != 0) top = chap;
-		}
-		np_line(r, ui_font(UI_F_TITLE), top, y, phase, UI_TEXT, &wait);
-		y += ui_font_line(UI_F_TITLE) + 10;
-		np_line(r, ui_font(UI_F_MENU), mn->artist, y, phase, UI_TEXT_SOFT, &wait);
-		y += ui_font_line(UI_F_MENU);
-		np_line(r, ui_font(UI_F_MENU), mn->album, y, phase, UI_TEXT_DIM, &wait);
-	}
-
-	/* Where in the track. What is left rather than the whole length on the
-	 * right, because the question is usually how long until the next one. */
-	bar = NP_Y + NP_SIDE - 132;
-	ui_round_rect(r, &(SDL_Rect){ NP_TX, bar, NP_TW, UI_BAR_H }, UI_BAR_H / 2,
-	              (SDL_Color){ 255, 255, 255, 34 });
-	fill = (int)(NP_TW * (k < 0 ? 0 : k > 1 ? 1 : k) + 0.5);
-	if (fill > 0)
-		ui_round_rect(r, &(SDL_Rect){ NP_TX, bar, fill, UI_BAR_H }, UI_BAR_H / 2,
-		              state ? ui_fade(acc, 0.45f) : acc);
-	/* Tabular, so the clock ticking does not move what sits beside it. */
-	mmss(t0, sizeof t0, mn->at);
-	left = NP_TX + ui_text_tabular(r, fs, t0, NP_TX, bar + 16, -1, UI_TEXT_SOFT);
-	right = NP_TX + NP_TW;
-	if (mn->len > 0) {
-		mmss(t1, sizeof t1, mn->len > mn->at ? mn->len - mn->at : 0);
-		snprintf(line, sizeof line, "-%s", t1);
-		right -= ui_text_tabular(r, fs, line, NP_TX + NP_TW, bar + 16, 1, UI_TEXT_SOFT);
-	}
-	/* Between the two times rather than on the column's middle, which a book's
-	 * hours pushed them into: "16:54:47Stopped". */
-	if (state) ui_text(r, fs, state, (left + right) / 2, bar + 16, 0, acc);
-
-	/* Slides like the words above it when it is too long, rather than being
-	 * cut short where it can't be read */
-	if (next && next[0]) {
-		snprintf(line, sizeof line, "Next: %s", next);
-		np_line(r, fs, line, NP_Y + NP_SIDE - ui_font_height(UI_F_META), phase,
-		        UI_TEXT_DIM, &wait);
-	}
-
-	/* A book with its text shows X, and has no room left to say that left
-	 * and right seek, which they still do: a fifth hint ran edge to edge. */
-	ui_text(r, fs, book >= 0 && g_muse.albums[book].read_along
-	        ? (musec_chapters() > 1
-	           ? (state ? "A: play    X: text    L1/R1: chapter    Y: speed"
-	                    : "A: pause    X: text    L1/R1: chapter    Y: speed")
-	           : (state ? "A: play    X: text    L1/R1: file    Y: speed"
-	                    : "A: pause    X: text    L1/R1: file    Y: speed"))
-	        : musec_is_book()
-	        ? (musec_chapters() > 1
-	           ? (state ? "A: play    L1/R1: chapter    Left/Right: seek    Y: speed"
-	                    : "A: pause    L1/R1: chapter    Left/Right: seek    Y: speed")
-	           : (state ? "A: play    L1/R1: file    Left/Right: seek    Y: speed"
-	                    : "A: pause    L1/R1: file    Left/Right: seek    Y: speed"))
-	        : (state ? "A: play    L1/R1: track    Left/Right: seek    Y: mode"
-	                 : "A: pause    L1/R1: track    Left/Right: seek    Y: mode"),
-	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, UI_TEXT_DIM);
-	{
-		unsigned dot = draw_low_battery_chrome(r);
-		if (dot < wait) wait = dot;
-	}
-	return wait;
-}
 
 /* ---- Muse: the pocket lock ------------------------------------------------
  *
  * #51, Eric's design, 2026-09-30. Held F1+F2 - the front function keys, L3/R3
  * in some other CFWs - for a second inside Muse while music plays, or MENU's
- * Lock Screen, puts the backlight out and ignores every button but volume,
- * power and the pair that unlocks. A headset's play, pause and skip still
- * work: musec_poll reads them, and it runs here as everywhere.
+ * Lock Screen, puts the backlight out and ignores every button but volume
+ * and the pair that unlocks. A headset's play, pause and skip still work:
+ * musec_poll reads them, and it runs here as everywhere.
  *
- * Power stays power, by Eric's call - powering off is far more common than
- * pocketing a game handheld for music - so a press in a pocket turns the Brick
- * off, cleanly, with a book's place saved, as it would with the screen on.
- * Nothing lights the screen short of unlocking: anything that did would light
- * it in the pocket. Measured before building: a book playing drew about 470
+ * Power is locked too (the maintainer, 2026-12-19: a press in a pocket
+ * turned the Brick off; it had stayed power by Eric's call, 2026-09-30):
+ * a press is passed over, and held three seconds, as in a port, it turns
+ * the Brick off cleanly. Auto Off still turns it off once the music has
+ * stayed stopped past it, and a press after unlocking is power as ever.
+ * Nothing lights the screen short of unlocking: anything that did would
+ * light it in the pocket. Measured before building: a book playing drew about 470
  * mA with the backlight on and 300 with it off. */
 
 /* A chord is armed once both keys have been let go, so the hold that unlocks
@@ -14996,11 +15509,17 @@ static bool muse_keys(app *a)
 	return false;
 }
 
-/* Locked, until F1+F2 again, power, or Auto Off. Nothing is drawn: the panel
- * is dark and a present would be work for nobody. */
+#define LOCK_POWER_HOLD_MS 3000
+/* Locked, until F1+F2 again or Auto Off; power is locked with the rest, a
+ * press passed over, held three seconds an off.
+ * Nothing is drawn: the panel is dark and a present would be work for
+ * nobody. */
 static void muse_locked(app *a)
 {
+	bool off = false;
+
 	fprintf(stderr, "muse: locked\n");
+	g_muse_locked_now = true;
 	plat_backlight(false);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -15008,20 +15527,29 @@ static void muse_locked(app *a)
 		muse_screen_poll();
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
-		/* Power, or Auto Off once the music has stopped long enough. The
-		 * light first, so the power-off animation is seen. */
-		if (a->in.pressed[IN_POWER] || idle_due(a)) {
-			plat_backlight(true);
-			muse_power(a);
+		/* A power press is passed over: locked, it is a pocket's. Off by
+		 * Auto Off, the Sleep Timer or power held, below */
+		if (a->in.pressed[IN_POWER]) fprintf(stderr, "muse: power pressed while locked, passed over\n");
+		/* held three seconds, as in a port: off, cleanly, the place kept,
+		 * for someone who doesn't know F1+F2 (the separate review: else
+		 * only the hardware's own hold, which saves nothing) */
+		if (a->in.down[IN_POWER] && a->in.down_since[IN_POWER] &&
+		    plat_now_ms() - a->in.down_since[IN_POWER] >= LOCK_POWER_HOLD_MS) {
+			fprintf(stderr, "muse: power held while locked: off\n");
+			off = true;
 			break;
 		}
+		if (idle_due(a)) { off = true; break; }
 		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
 		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
 		if (lock_chord(&a->in)) break;
 		SDL_Delay(30);
 	}
+	g_muse_locked_now = false;
 	plat_backlight(true);
-	fprintf(stderr, "muse: unlocked\n");
+	/* the light first, so the power-off animation is seen */
+	if (off) muse_power(a);
+	else fprintf(stderr, "muse: unlocked\n");
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -15036,21 +15564,9 @@ static void muse_locked(app *a)
  * and the shelf finds itself again the way it does after its own MENU. */
 static muse_exit muse_menu(app *a)
 {
-	unsigned gen = g_muse_gen;
-
-	tortos_menu_for(a, SCREEN_GAMES);
-	/* MENU inside it closed it, and only it: Muse is still up, and may itself
-	 * be over a menu SELECT opened it from, which has to stay open. */
-	g_menu_closing = false;
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-	/* Lock Screen closed the menu to lock from the screen underneath. */
-	if (g_lock_asked) {
-		g_lock_asked = false;
-		if (lock_allowed()) muse_locked(a);
-	}
-	if (want_quit || !a->running) return MUSE_CLOSE;
-	return g_muse_gen != gen ? MUSE_REBUILT : MUSE_BACK;
+	/* ChaOS: Settings in Classic's look, Muse's one look (2026-12-19): the
+	 * MENU's own rows, from every Muse and Lore screen (cl_settings) */
+	return cl_settings(a, g_muse_kind);
 }
 
 /* ---- Lore: a read-along book's words (#102) -------------------------------
@@ -15084,22 +15600,26 @@ static struct {
 	bool      *starts;            /* the pieces that open a sentence */
 	char       heading[128];
 	/* the page on screen, a line a texture, in white to be tinted */
-	struct { SDL_Texture *tex; int w, h, line; } row[RD_PAGE_LINES];
+	struct { SDL_Texture *tex; int w, h, line, dy; bool rtl; } row[RD_PAGE_LINES];
 	int        nrows, row_page;
+	bool       manual;            /* ChaOS: a page turned by hand */
+	/* ChaOS: no Jost in this chapter, for one with Cyrillic Jost lacks (any
+	 * but Russian's), settled once a chapter: every word is measured in the
+	 * face it is drawn in, so the read-along mark lines up, and no line
+	 * differs from the next */
+	bool       alone;
 } g_rd;
 
 static int rd_measure(void *ctx, const char *s, int n, bool heading)
 {
 	TTF_Font *f = heading ? ui_font(UI_F_LABEL) : ui_font_reading();
 	char buf[1024];
-	int w = 0;
 
 	(void)ctx;
 	if (n >= (int)sizeof buf) n = sizeof buf - 1;
 	memcpy(buf, s, (size_t)n);
 	buf[n] = '\0';
-	if (f) TTF_SizeUTF8(f, buf, &w, NULL);
-	return w;
+	return ui_line_width(f, buf, g_rd.alone);
 }
 
 static void rd_rows_free(void)
@@ -15213,6 +15733,7 @@ static bool rd_chapter(int c)
 		g_rd.npairs = 0;
 		return false;
 	}
+	g_rd.alone = g_rd.text.text && ui_book_alone(body, g_rd.text.text);
 	box.width = RD_W;
 	box.height = RD_BOT - RD_TOP;
 	box.line_h = TTF_FontLineSkip(body) * 5 / 4;
@@ -15354,13 +15875,18 @@ static void rd_rows(SDL_Renderer *r, int page)
 		if (n >= (int)sizeof buf) n = sizeof buf - 1;
 		memcpy(buf, g_rd.text.text + l->from, (size_t)n);
 		buf[n] = '\0';
-		s = TTF_RenderUTF8_Blended(l->heading ? ui_font(UI_F_LABEL) : ui_font_reading(), buf,
-		                           (SDL_Color){ 255, 255, 255, 255 });
+		{
+			TTF_Font *rf = l->heading ? ui_font(UI_F_LABEL) : ui_font_reading();
+
+			s = ui_line(rf, buf, (SDL_Color){ 255, 255, 255, 255 }, g_rd.alone,
+			            &g_rd.row[g_rd.nrows].dy);
+		}
 		if (!s) continue;
 		g_rd.row[g_rd.nrows].tex = SDL_CreateTextureFromSurface(r, s);
 		g_rd.row[g_rd.nrows].w = s->w;
 		g_rd.row[g_rd.nrows].h = s->h;
 		g_rd.row[g_rd.nrows].line = i;
+		g_rd.row[g_rd.nrows].rtl = names_rtl(buf);
 		SDL_FreeSurface(s);
 		if (g_rd.row[g_rd.nrows].tex) g_rd.nrows++;
 	}
@@ -15375,6 +15901,18 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 	SDL_RenderCopy(r, t, &src, &dst);
 }
 
+/* ChaOS: Muse and Lore Classic's colours: white and greys, a dark line for
+ * the words. Here, ahead of Classic, for the read screen's Classic look. */
+/* The colours: white and greys, a dark line for the words */
+#define CL_BG      (SDL_Color){ 0xF4, 0xF4, 0xF1, 255 }
+#define CL_BAR     (SDL_Color){ 0xE2, 0xE2, 0xDE, 255 }
+#define CL_RULE    (SDL_Color){ 0xBE, 0xBE, 0xB8, 255 }
+#define CL_INK     (SDL_Color){ 0x1C, 0x1C, 0x1E, 255 }
+#define CL_SOFT    (SDL_Color){ 0x6A, 0x6A, 0x68, 255 }
+#define CL_HI      (SDL_Color){ 0x9C, 0x9E, 0xA4, 255 }
+#define CL_HI_INK  (SDL_Color){ 0xFF, 0xFF, 0xFF, 255 }
+static int cl_top(SDL_Renderer *r, const char *heading);
+
 /* `cur` is the piece being read, -1 for none; `page` -1 when this part of the
  * book has no text. */
 static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, int page)
@@ -15385,16 +15923,31 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	bool paused = mn->state != MU_PLAYING;
 	int bar = TORTOS_SCREEN_H - 128, fill, i;
 	char t0[16], t1[20], line[400];
+	/* ChaOS: Lore Classic's read screen, when Style says Classic: the light
+	 * page and the line along the top with the chapter in it; the same
+	 * words, pages and timing */
+	bool cl = true;   /* ChaOS: Classic is Muse's and Lore's one look (2026-12-19) */
+	SDL_Color c_text = cl ? CL_INK : UI_TEXT, c_dim = cl ? (SDL_Color){ 0x7C, 0x7C, 0x78, 255 } : UI_TEXT_DIM;
+	SDL_Color c_soft = cl ? CL_SOFT : UI_TEXT_SOFT, c_head = cl ? CL_SOFT : acc;
+	SDL_Color c_head_lit = cl ? CL_INK : (SDL_Color){ 0xF0, 0xDC, 0xB8, 255 };
 
-	SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
-	SDL_RenderClear(r);
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	ui_glow(r, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 }, LORE_ACCENT, 34, 1.7f);
+	if (cl) {
+		SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+		SDL_RenderClear(r);
+		cl_top(r, page > 0 && g_rd.heading[0] ? g_rd.heading : title);
+		acc = CL_INK;
+	} else {
+		SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
+		SDL_RenderClear(r);
+		ui_glow(r, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 }, LORE_ACCENT, 34, 1.7f);
+	}
 
 	/* The book and the chapter, over every page but the one the chapter's
 	 * own heading opens. Cut short with dots when it is too long: it is a
-	 * label, and the words under it are what is being read. */
-	if (page != 0) {
+	 * label, and the words under it are what is being read. Classic has
+	 * them in its top line instead. */
+	if (page != 0 && !cl) {
 		size_t n;
 
 		if (page > 0 && g_rd.heading[0]) snprintf(line, sizeof line, "%s  -  %s", title, g_rd.heading);
@@ -15410,7 +15963,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 		TTF_Font *f = ui_font(UI_F_LABEL);
 
 		ui_text(r, f, "No text for this part", TORTOS_SCREEN_W / 2,
-		        (RD_TOP + RD_BOT) / 2 - TTF_FontHeight(f) / 2, 0, UI_TEXT_DIM);
+		        (RD_TOP + RD_BOT) / 2 - TTF_FontHeight(f) / 2, 0, c_dim);
 	} else {
 		const epub_mark *m = cur >= 0 ? &g_rd.text.marks[cur] : NULL;
 
@@ -15418,10 +15971,12 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 		for (i = 0; i < g_rd.nrows; i++) {
 			const rp_line *l = &g_rd.pages.lines[g_rd.row[i].line];
 			SDL_Texture *t = g_rd.row[i].tex;
-			int w = g_rd.row[i].w, h = g_rd.row[i].h, y = RD_TOP + l->y, x0 = 0, x1 = 0;
+			int w = g_rd.row[i].w, h = g_rd.row[i].h, y = RD_TOP + l->y + g_rd.row[i].dy, x0 = 0, x1 = 0;
+			/* a line read from the right starts at the right edge */
+			int lx = g_rd.row[i].rtl ? RD_X + RD_W - w : RD_X;
 			/* a heading wears Lore's parchment, lighter while it is read */
-			SDL_Color dim = l->heading ? acc : UI_TEXT_DIM;
-			SDL_Color lit = l->heading ? (SDL_Color){ 0xF0, 0xDC, 0xB8, 255 } : UI_TEXT;
+			SDL_Color dim = l->heading ? c_head : c_dim;
+			SDL_Color lit = l->heading ? c_head_lit : c_text;
 
 			if (m && m->from >= 0 && m->from < l->to && m->to > l->from) {
 				int from = m->from > l->from ? m->from : l->from;
@@ -15431,29 +15986,37 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 				x1 = to < l->to ? rd_measure(NULL, g_rd.text.text + l->from, to - l->from, l->heading) : w;
 				if (x0 > w) x0 = w;
 				if (x1 > w) x1 = w;
+				if (g_rd.row[i].rtl) { int was = x0; x0 = w - x1; x1 = w - was; }
 			}
-			rd_strip(r, t, RD_X, y, 0, x0, h, dim);
-			rd_strip(r, t, RD_X, y, x0, x1, h, lit);
-			rd_strip(r, t, RD_X, y, x1, w, h, dim);
+			rd_strip(r, t, lx, y, 0, x0, h, dim);
+			rd_strip(r, t, lx, y, x0, x1, h, lit);
+			rd_strip(r, t, lx, y, x1, w, h, dim);
 		}
 	}
 
 	/* Where in the file, as on Now Playing */
 	fill = mn->len > 0 ? (int)(RD_W * (mn->at / mn->len)) : 0;
 	if (fill > RD_W) fill = RD_W;
-	ui_round_rect(r, &(SDL_Rect){ RD_X, bar, RD_W, UI_BAR_H }, UI_BAR_H / 2, (SDL_Color){ 255, 255, 255, 34 });
+	ui_round_rect(r, &(SDL_Rect){ RD_X, bar, RD_W, UI_BAR_H }, UI_BAR_H / 2,
+	              cl ? CL_RULE : (SDL_Color){ 255, 255, 255, 34 });
 	if (fill > 0)
 		ui_round_rect(r, &(SDL_Rect){ RD_X, bar, fill, UI_BAR_H }, UI_BAR_H / 2,
-		              paused ? ui_fade(acc, 0.45f) : acc);
+		              cl ? (paused ? CL_SOFT : CL_INK) : paused ? ui_fade(acc, 0.45f) : acc);
 	mmss(t0, sizeof t0, mn->at);
-	t1[0] = '-';
-	mmss(t1 + 1, sizeof t1 - 1, mn->len - mn->at);
-	ui_text(r, fs, t0, RD_X, bar + 16, -1, UI_TEXT_SOFT);
-	ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, UI_TEXT_SOFT);
-	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0, acc);
-	ui_text(r, fs, paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
-	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back",
-	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, UI_TEXT_DIM);
+	ui_text(r, fs, t0, RD_X, bar + 16, -1, c_soft);
+	/* ChaOS: what is left only when the length is known, as on Now
+	 * Playing: it read "-0:00" before the daemon had said */
+	if (mn->len > 0) {
+		t1[0] = '-';
+		mmss(t1 + 1, sizeof t1 - 1, mn->len > mn->at ? mn->len - mn->at : 0);
+		ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, c_soft);
+	}
+	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0,
+	                    cl ? CL_SOFT : acc);
+	ui_text(r, fs, g_rd.manual ? "Up/Down: page    Y: back to the voice    B: back"
+	        : hint_locked(paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
+	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back", line, sizeof line),
+	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, cl ? CL_SOFT : UI_TEXT_DIM);
 	return draw_low_battery_chrome(r);
 }
 
@@ -15463,7 +16026,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
  * Rescan Folder replaced the library, as on Now Playing. */
 static muse_exit lore_read_screen(app *a)
 {
-	struct { mu_state st; int sec, len, index, chapter, cur, page; } shown, drawn;
+	struct { mu_state st; int sec, len, index, chapter, cur, page, locked, manual; } shown, drawn;
 	/* The daemon says where it is once a second, to a tenth, and a word can
 	 * be a quarter of one: between two reports the place is carried forward
 	 * on the clock, at the book's speed. */
@@ -15473,6 +16036,13 @@ static muse_exit lore_read_screen(app *a)
 	int al = ml_album_of(&g_muse, musec_track(musec_now()->index)), cur = -1;
 	const ml_book_names *bn = book_names(al);
 	muse_exit how = MUSE_BACK;
+	/* ChaOS: a page turned to by hand (Up and Down), -1 while the page
+	 * follows the voice, and when it was turned: following comes back
+	 * RD_FOLLOW_MS after the last turn, or at once on Y (the iPod work,
+	 * phase 5; the lyrics viewer's snap-back, an idea from ipod-things) */
+	int man_page = -1, man_chapter = -1;
+	Uint32 man_ms = 0;
+#define RD_FOLLOW_MS 5000
 
 	if (!rd_open(al)) return MUSE_BACK;
 	memset(&drawn, 0xff, sizeof drawn);
@@ -15496,8 +16066,13 @@ static muse_exit lore_read_screen(app *a)
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_X]) break;
 		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_MENU]) {
+			int ts = g_text_size;
+
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
+			/* ChaOS: Reading Size changed in it: the chapter laid out again
+			 * at the new size, from the piece being read */
+			if (g_text_size != ts) { rd_chapter_free(); man_page = -1; }
 			memset(&drawn, 0xff, sizeof drawn);  /* the menu drew over it */
 			continue;
 		}
@@ -15547,17 +16122,47 @@ static muse_exit lore_read_screen(app *a)
 		}
 		/* By sentence, in a part that has its words; by file, as on Now
 		 * Playing, in one that has none */
-		b = in_repeat(&a->in, IN_R1) ? +1 : in_repeat(&a->in, IN_L1) ? -1 : 0;
-		if (b) {
-			int dir = b;
+		/* ChaOS: a press moves by sentence, on its release (shoulder);
+		 * Left and Right seek */
+		for (b = 0; b < 2; b++) {
+			in_button k = b ? IN_R1 : IN_L1;
+			int dir = b ? +1 : -1;
 
-			if (c >= 0 && g_rd.chapter == c) rd_step(audio, at, dir);
-			else if (dir > 0)                musec_next();
-			else                             musec_prev();
-			base_at = said_at = -1;              /* where it lands is a new place */
+			switch (shoulder_unlocked(&a->in, k)) {   /* the slider */
+			case SHO_TAP:
+				if (c >= 0 && g_rd.chapter == c) rd_step(audio, at, dir);
+				else if (dir > 0)                musec_next();
+				else                             musec_prev();
+				base_at = said_at = -1;      /* where it lands is a new place */
+				break;
+			default:
+				break;
+			}
 		}
 		if (c >= 0 && g_rd.chapter == c) cur = rd_piece_at(audio, at, cur, &page);
 		else                             cur = -1;
+
+		/* ChaOS: Up and Down turn the page by hand, the book reading on;
+		 * Y, or five seconds without a turn, back to where the voice is */
+		if (page >= 0 && g_rd.pages.npages > 0) {
+			int up = in_repeat(&a->in, IN_UP), dn = in_repeat(&a->in, IN_DOWN);
+
+			if (man_page >= 0 && man_chapter != g_rd.chapter) man_page = -1;
+			if (up || dn) {
+				if (man_page < 0) man_page = page;
+				man_page += dn ? 1 : -1;
+				if (man_page < 0) man_page = 0;
+				if (man_page > g_rd.pages.npages - 1) man_page = g_rd.pages.npages - 1;
+				man_chapter = g_rd.chapter;
+				man_ms = now;
+			}
+			if (a->in.pressed[IN_Y]) man_page = -1;
+			if (man_page >= 0 && now - man_ms >= RD_FOLLOW_MS) man_page = -1;
+			if (man_page >= 0) page = man_page;
+		} else {
+			man_page = -1;
+		}
+		g_rd.manual = man_page >= 0;
 
 		memset(&shown, 0, sizeof shown);
 		shown.st = mn->state;
@@ -15567,6 +16172,8 @@ static muse_exit lore_read_screen(app *a)
 		shown.chapter = page < 0 ? -1 : g_rd.chapter;
 		shown.cur = cur;
 		shown.page = page;
+		shown.locked = shoulders_locked();
+		shown.manual = man_page >= 0;
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
 
@@ -15580,11 +16187,14 @@ static muse_exit lore_read_screen(app *a)
 			drawn = shown;
 			due = now + (wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
+			/* the moment following comes back */
+			if (man_page >= 0 && (int)(man_ms + RD_FOLLOW_MS - due) < 0) due = man_ms + RD_FOLLOW_MS;
 			SDL_Delay(8);
 		} else {
 			SDL_Delay(16);
 		}
 	}
+#undef RD_FOLLOW_MS
 
 	rd_close();
 	plat_input_flush();
@@ -15595,11 +16205,23 @@ static muse_exit lore_read_screen(app *a)
 /* MUSE_CLOSE for SELECT and the power button, which leave Muse altogether;
  * MUSE_BACK for B, which is the album's tracks underneath; MUSE_REBUILT when
  * MENU's Rescan Folder replaced the library. MENU otherwise comes back here. */
+/* ChaOS: the screen the playlist keyboard is drawn over (pl_backdrop), and
+ * Now Playing as that screen */
+static struct { void (*fn)(app *a, void *ctx); void *ctx; } g_plu;
+typedef struct { const mu_now *mn; const char *next; } np_under_ctx;
+
+static void np_under(app *a, void *ctx)
+{
+	np_under_ctx *c = ctx;
+
+	(void)np_draw_classic(a, c->mn, c->next);
+}
+
 static muse_exit muse_now_screen(app *a)
 {
 	struct {
 		mu_state st;
-		int at, len, index, count, mode, chapter, speed;
+		int at, len, index, count, mode, chapter, speed, locked;
 		char title[128], artist[128], album[128];
 		SDL_Texture *tex;
 	} shown, drawn;
@@ -15638,13 +16260,25 @@ static muse_exit muse_now_screen(app *a)
 		 * which made one button mean two things a screen apart; it is left
 		 * free in Muse for something that needs it. Eric's call, 2026-09-19. */
 		if (a->in.pressed[IN_ACCEPT])       musec_toggle();
-		/* What X was left free for: a book that has its text shows it (#102) */
+		/* What X was left free for: a book that has its text shows it (#102);
+		 * ChaOS: on music, the song to a playlist */
 		if (a->in.pressed[IN_X]) {
 			int al = ml_album_of(&g_muse, musec_track(mn->index));
 
 			if (musec_is_book() && al >= 0 && g_muse.albums[al].read_along) {
 				how = lore_read_screen(a);
 				if (how != MUSE_BACK) break;
+				memset(&drawn, 0, sizeof drawn);
+				continue;
+			}
+			if (!musec_is_book()) {
+				np_under_ctx uc = { mn, next };
+
+				g_plu.fn = np_under;
+				g_plu.ctx = &uc;
+				(void)pl_x_now(a);
+				g_plu.fn = NULL;
+				if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
 				memset(&drawn, 0, sizeof drawn);
 				continue;
 			}
@@ -15655,8 +16289,7 @@ static muse_exit muse_now_screen(app *a)
 			if (musec_is_book()) book_cycle_speed();
 			else                 muse_cycle_mode();
 		}
-		if (in_repeat(&a->in, IN_L1))       musec_prev();
-		if (in_repeat(&a->in, IN_R1))       musec_next();
+		shoulders_transport(&a->in);
 		if (in_repeat(&a->in, IN_LEFT))     musec_seek_by(-seek_step(&a->in, IN_LEFT));
 		if (in_repeat(&a->in, IN_RIGHT))    musec_seek_by(+seek_step(&a->in, IN_RIGHT));
 		if (muse_keys(a)) {
@@ -15668,7 +16301,7 @@ static muse_exit muse_now_screen(app *a)
 
 		/* The queue's track, not musec_path: that goes blank when an album
 		 * ends, and the screen should still show the album that just did. */
-		np_cover(a, ml_album_of(&g_muse, musec_track(mn->index)));
+		np_cover_track(a, musec_track(mn->index));
 		/* What the mode will actually play next. Repeat one says so with
 		 * its mark, and "Next:" naming the same song reads as a mistake. */
 		/* In a book with chapters, the next chapter, until the last. */
@@ -15714,12 +16347,15 @@ static muse_exit muse_now_screen(app *a)
 		shown.mode = musec_is_book() ? -1 : (int)musec_mode();
 		shown.chapter = musec_chapter_now();
 		shown.speed = (int)(musec_speed() * 100 + 0.5);
+		shown.locked = shoulders_locked();      /* the hint says so */
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
 		now = plat_now_ms();
 
 		if (touched || memcmp(&shown, &drawn, sizeof shown) || (int)(now - due) >= 0) {
-			unsigned wait = np_draw(a, mn, next);
+			/* ChaOS: Muse Classic's own, for music; a book's as before */
+			/* ChaOS: Classic's, music's and a book's alike */
+			unsigned wait = np_draw_classic(a, mn, next);
 			Uint32 osd;
 
 			/* Asked after the draw, which is what retires a line whose
@@ -15766,7 +16402,7 @@ static int muse_playing_album(int *row)
  *
  * THIS USED TO BE THE WHOLE OF MUSE: artists, then their albums, then tracks,
  * with Now Playing as a row at the top, because the covers it browsed by had
- * no shelf of their own yet. They have one now - see muse_shelf_screen - and
+ * no shelf of their own yet. They have one now - see cl_flow_screen - and
  * SELECT lands there, so the two levels above this one had nothing left to
  * do. Eric's, 2026-09-20: the rest of the launcher is pictures, and a list
  * was the wrong front door for the one screen that is all covers.
@@ -15782,144 +16418,6 @@ static int muse_playing_album(int *row)
  * from there lands on the album it is playing. Returns how it was left, so
  * the shelf can close too when SELECT closed Muse - it used to be told
  * nothing, and SELECT from Now Playing landed on the shelf instead. */
-static muse_exit muse_tracks(app *a, int album, bool now)
-{
-	int sel = 0, done = 0, art, i;
-	muse_exit how = MUSE_BACK;
-	menu_row *rows;
-	char (*vals)[24];
-	char (*shown)[128];          /* a book's files, without its title in front */
-	char heading[300];
-	const ml_album *al;
-	const ml_book_names *bn;
-
-	if (album < 0 || album >= g_muse.nalbums || g_muse.nartists == 0) return MUSE_BACK;
-	al = &g_muse.albums[album];
-	art = muse_artist_of(album);
-	bn = book_names(album);
-	rows = calloc((size_t)al->n + 4, sizeof *rows);
-	vals = calloc((size_t)al->n + 4, sizeof *vals);
-	shown = calloc((size_t)al->n + 1, sizeof *shown);
-	if (!rows || !vals || !shown) { free(rows); free(vals); free(shown); return MUSE_BACK; }
-
-	/* On the track that is playing, when it is one of these. */
-	if (muse_playing_album(&i) == album) sel = i;
-
-	if (now) {
-		how = muse_now_screen(a);
-		if (how != MUSE_BACK) done = 1;
-		else if (muse_playing_album(&i) == album) sel = i;
-	}
-
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-
-	while (!done && !want_quit && a->running) {
-		const mu_now *mn;
-		bool loaded, open_now = false;
-		int n = 0, items;
-		const char *playing;
-
-		muse_screen_poll();
-		cover_answers();
-		mn = musec_now();
-		loaded = mn->state == MU_PLAYING || mn->state == MU_PAUSED;
-		playing = musec_path();
-		plat_input_poll(&a->in);
-
-		snprintf(heading, sizeof heading, "%s\n%s", al->name,
-		         g_muse.artists[art].name);
-		/* A book: its title, then its author, or its title alone (#103) */
-		if (bn && bn->author[0]) snprintf(heading, sizeof heading, "%s\n%s", bn->title, bn->author);
-		else if (bn) snprintf(heading, sizeof heading, "%s", bn->title);
-		for (i = 0; i < al->n; i++, n++) {
-			const ml_track *t = &g_muse.tracks[al->first + i];
-			/* Every row a value, if only an empty one: a list with a value
-			 * anywhere is laid out in two columns, left-aligned, and one
-			 * without is centered. Without this the list sat centered until
-			 * one of its tracks played and then jumped left, every name
-			 * moving the moment A was pressed. Eric, 2026-09-19. */
-			const char *v = "";
-
-			if (playing[0] && !strcmp(playing, t->path))
-				v = mn->state == MU_PAUSED ? "paused" : "playing";
-			rows[n] = (menu_row){ t->name, v, true };
-			/* Under a heading that names the book, "The Hobbit 01-03" is
-			 * "01-03" */
-			if (bn) rows[n].label = ml_drop_title(t->name, bn->title, shown[i], sizeof shown[i]);
-		}
-		items = n;
-		if (sel >= items) sel = items ? items - 1 : 0;
-
-		if (items > 0) {
-			if (in_repeat(&a->in, IN_UP))   sel = (sel + items - 1) % items;
-			if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % items;
-		}
-		if (in_repeat(&a->in, IN_LEFT))     musec_seek_by(-seek_step(&a->in, IN_LEFT));
-		if (in_repeat(&a->in, IN_RIGHT))    musec_seek_by(+seek_step(&a->in, IN_RIGHT));
-		if (in_repeat(&a->in, IN_L1))       musec_prev();
-		if (in_repeat(&a->in, IN_R1))       musec_next();
-		if (muse_keys(a)) {
-			muse_locked(a);
-			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
-			continue;
-		}
-
-		if (a->in.pressed[IN_ACCEPT] && items > 0) {
-			/* The track already playing is not started over: A on it is the
-			 * way to its Now Playing, the same as the row. */
-			if (!loaded || strcmp(playing, g_muse.tracks[al->first + sel].path)) {
-				const char **paths = calloc((size_t)al->n, sizeof *paths);
-
-				if (paths) {
-					for (i = 0; i < al->n; i++)
-						paths[i] = g_muse.tracks[al->first + i].path;
-					/* A book's file from its start: choosing one is choosing
-					 * where to listen from, and the place moves with it. */
-					muse_play(paths, al->n, sel, 0, al->book,
-					          al->book ? book_speed(album) : 1.0,
-					          g_muse.artists[art].name, al->name);
-					free(paths);
-				}
-			}
-			open_now = true;
-		}
-		if (a->in.pressed[IN_BACK]) done = 1;
-		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
-		/* After a rescan `al` is gone with the old library: not one more
-		 * frame from it. */
-		if (a->in.pressed[IN_MENU]) {
-			how = muse_menu(a);
-			if (how != MUSE_BACK) break;
-			continue;
-		}
-
-		/* Back from Now Playing onto the track it had reached, which may be
-		 * several past the one chosen. */
-		if (open_now) {
-			how = muse_now_screen(a);
-			if (how != MUSE_BACK) break;
-			if (muse_playing_album(&i) == album) sel = i;
-			continue;
-		}
-
-		muse_backdrop(a);
-		menu_draw(a, heading, rows, n, sel, menu_std_width(a),
-		          al->book ? LORE_ACCENT : MUSE_ACCENT);   /* a book's files in Lore's */
-		plat_draw_osd(a->r);
-		plat_present();
-		SDL_Delay(8);
-	}
-
-	free(rows);
-	free(vals);
-	free(shown);
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-	return how;
-}
-
 /* ChaOS: back where Muse or Lore was opened from: the shelf with that tag
  * (each shelf's is its own), or the row when it is gone, rather than by its
  * old index, which a card put on or taken off in their menu moved */
@@ -15961,6 +16459,7 @@ static void muse_restore(bool books)
 	const char *track = val;
 	double at = 0, speed = 1.0;
 	int al, i, start = -1;
+	char qk[160] = "";                  /* muse.queue: how the queue was made */
 
 	if (mn->state == MU_PLAYING) return;
 	if (mn->state == MU_PAUSED && musec_is_book() == books) return;
@@ -15979,12 +16478,80 @@ static void muse_restore(bool books)
 		start = book_place(al, &at);
 		speed = book_speed(al);
 	} else {
+		char *q = qk;
+		bool gen = false, com = false;
+
 		for (i = 0; i < b->n; i++)
 			if (!strcmp(g_muse.tracks[b->first + i].path, track)) start = i;
 		at = atof(val);
+		/* ChaOS: a queue of every song, or a genre's or a composer's,
+		 * brought back as that (MUSIC_QUEUE) */
+		db_get_str(db_dev(), MUSIC_QUEUE, qk, sizeof qk, "");
+		gen = !strncmp(q, "genre\t", 6);
+		com = !strncmp(q, "composer\t", 9);
+		/* a playlist's, as its file says now, songs gone passed over */
+		if (!strncmp(q, "playlist\t", 9) && start >= 0) {
+			int np = plc_load(q + 9), k = -1;
+
+			if (np > 0 && (paths = calloc((size_t)np, sizeof *paths))) {
+				for (i = 0; i < np; i++) {
+					paths[i] = g_muse.tracks[plc_track(i)].path;
+					if (k < 0 && !strcmp(paths[i], track)) k = i;
+				}
+				if (mn->state == MU_PAUSED) { place_keep(true); g_bk.al = -1; }
+				fprintf(stderr, "muse: back to a playlist, song %d at %.1f\n", k + 1, at);
+				if (k >= 0) musec_cue(paths, np, k, at, false, 1.0, "", "");
+				free(paths);
+				if (k >= 0) return;
+			}
+		}
+		if ((gen || com) && start >= 0) {
+			const int *ts;
+			int nt = cl_tag_songs(gen, q + (gen ? 6 : 9), &ts), k = -1;
+
+			if (nt > 0 && (paths = calloc((size_t)nt, sizeof *paths))) {
+				for (i = 0; i < nt; i++) {
+					paths[i] = g_muse.tracks[cl_seq_track(ts[i])].path;
+					if (k < 0 && !strcmp(paths[i], track)) k = i;
+				}
+				if (mn->state == MU_PAUSED) { place_keep(true); g_bk.al = -1; }
+				fprintf(stderr, "muse: back to a %s, song %d at %.1f\n", gen ? "genre" : "composer", k + 1, at);
+				if (k >= 0) musec_cue(paths, nt, k, at, false, 1.0, "", "");
+				free(paths);
+				if (k >= 0) return;
+			}
+		}
+		if (!strcmp(q, "songs") && start >= 0) {
+			int ns = cl_songs(NULL), k = -1;
+
+			if (ns > 0 && (paths = calloc((size_t)ns, sizeof *paths))) {
+				cl_songs(paths);
+				for (i = 0; i < ns && k < 0; i++) if (!strcmp(paths[i], track)) k = i;
+				if (mn->state == MU_PAUSED) { place_keep(true); g_bk.al = -1; }
+				fprintf(stderr, "muse: back to every song, song %d at %.1f\n", k + 1, at);
+				if (k >= 0) musec_cue(paths, ns, k, at, false, 1.0, "", "");
+				free(paths);
+				if (k >= 0) return;
+			}
+		}
 	}
 	if (start < 0 || !(paths = calloc((size_t)b->n, sizeof *paths))) return;
 	for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
+	/* ChaOS: an album Classic played, in the order it played it, which the
+	 * tags may give (cl_album_order); the shelf's plays by file name, and
+	 * comes back so (both separate reviews) */
+	if (!books && !strcmp(qk, "tracks")) {
+		int *ord = malloc((size_t)b->n * sizeof *ord);
+
+		if (ord) {
+			cl_album_order(al, ord);
+			for (i = 0; i < b->n; i++) {
+				paths[i] = g_muse.tracks[ord[i]].path;
+				if (!strcmp(paths[i], track)) start = i;
+			}
+			free(ord);
+		}
+	}
 	if (mn->state == MU_PAUSED) {
 		place_keep(true);
 		g_bk.al = -1;
@@ -16021,7 +16588,9 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 
 		g_muse_switch = -1;
 		muse_restore(k);
-		muse_shelf_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED, k);
+		/* ChaOS: Classic, the iPod's menus, Muse's and Lore's one look (the
+		 * maintainer, 2026-12-19: the shelf look gone; Cover Flow is in it) */
+		muse_classic_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED, k);
 	}
 	g_muse_switch = -1;
 	g_muse_visit = false;
@@ -16052,37 +16621,18 @@ static void muse_open_card(app *a, int sys)
 	muse_open_kind(a, NULL, NULL, a->view[sys].books);
 }
 
-/* A on a book: where it was left, straight onto Now Playing with its files
- * underneath. The beginning for a book never started or finished; nothing new
- * for the book already playing or paused, which A only opens. */
-static muse_exit muse_book(app *a, int al)
+/* ChaOS: A on an album's card on the shelves' Muse row: Classic, open on
+ * that album's songs, or a book played from where it was left
+ * (g_classic_album, taken by muse_classic_screen) */
+static void muse_open_album(app *a, const sysview *v, int k)
 {
-	const mu_now *mn = musec_now();
-	bool loaded = mn->state == MU_PLAYING || mn->state == MU_PAUSED;
-
-	if (!loaded || muse_playing_album(NULL) != al) {
-		const ml_album *b = &g_muse.albums[al];
-		const char **paths = calloc((size_t)b->n, sizeof *paths);
-		double at;
-		int i, start = book_place(al, &at);
-
-		if (!paths) return MUSE_BACK;
-		for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
-		fprintf(stderr, "muse: %s from file %d at %.1f\n", b->name, start + 1, at);
-		muse_play(paths, b->n, start, at, true, book_speed(al),
-		          g_muse.artists[muse_artist_of(al)].name, b->name);
-		free(paths);
-	}
-	return muse_tracks(a, al, true);
-}
-
-/* A on card `k` of Muse's shelf: its album's tracks, over the shelf, or a
- * book where it was left. */
-static muse_exit muse_album(app *a, const sysview *v, int k)
-{
-	if (!v->album || k < 0 || k >= v->list.count) return MUSE_BACK;
-	if (g_muse.albums[v->album[k]].book) return muse_book(a, v->album[k]);
-	return muse_tracks(a, v->album[k], false);
+	if (!v->album || k < 0 || k >= v->list.count || v->album[k] == -1) return;
+	g_classic_album = v->album[k];
+	/* ChaOS: a playlist's card, by its name (the separate review: A on
+	 * one here did nothing) */
+	if (v->album[k] <= -2) snprintf(g_flow_name, sizeof g_flow_name, "%s", v->list.items[k].title);
+	muse_open_kind(a, NULL, NULL, v->books);
+	g_classic_album = -1;
 }
 
 /* Muse's shelf of `books` or music again after its menu, whose Rescan Folder
@@ -16112,60 +16662,2908 @@ static int muse_card_of(const sysview *v, int album)
 	return -1;
 }
 
-/* MUSE'S SHELF, OPENED ON TOP OF WHATEVER WAS ON SCREEN. Eric's, 2026-09-20.
+/* ---- ChaOS: Muse Classic --------------------------------------------------
  *
- * SELECT used to open a list of artists, because this shelf belongs to the
- * main loop - it is the games shelf, drawn for Muse's own view - and SELECT
- * can be pressed inside a menu, on Play Time, or in the in-game menu over a
- * paused game, none of which the main loop is driving. A list could draw over
- * any of those and the shelf could not, so the front door to a screen made
- * entirely of covers was text. The rest of the launcher is pictures.
+ * THE iPod's MENUS, the maintainer's (2026-12-18, the iPod brief and its
+ * plan, phase 3 and 4). Muse's front door when Style (Muse's MENU) is
+ * Classic, which it is unless set to Shelf: a list on the left, the cover of
+ * what is highlighted on the right, a line along the top with where you are,
+ * the time, what plays and the battery. ChaOS's own drawing in the iPod's
+ * spirit: its own font and marks, no Apple artwork, icons, fonts or logos.
  *
- * So the shelf is driven from here as well: the same view, the same cards, the
- * same movement, and draw_shelf doing the drawing - the one loop in this file
- * that borrows another screen's. What it does NOT borrow is update_games'
- * input, because B has to come back here rather than walk out to the systems
- * row, and MENU has to survive a Rescan rebuilding every view underneath it.
+ * Now Playing, Cover Flow (the shelf that was the front door), Artists,
+ * Albums, Songs and Shuffle Songs. Songs and Shuffle Songs play the whole
+ * library, across albums: a card of single-track albums plays on from one
+ * to the next, each with its own cover (a player on Discord, 2026-12-18),
+ * where an album's tracks stopped at the album's end. Settings are MENU, as
+ * everywhere in Muse.
  *
- * The screen and the cursor are put back on the way out, so whatever opened
- * Muse is still there when it closes. */
-static void muse_shelf_screen(app *a, bool now, bool kind)
-{
-	int prev_screen = a->screen, prev_sys = a->sys_cursor;
-	/* ChaOS: the shelf it came from by what it is, not where it was: Show
-	 * Lore or Show Muse turned in Muse's menu moves the cards after it, and
-	 * the old index then named another shelf, or none (found in review) */
-	char prev_tag[sizeof a->sys.systems[0].tag] = "";
-	bool vert = CARD_DIRS[g_dir].vertical;
-	in_button back = vert ? IN_DOWN : IN_LEFT, fwd = vert ? IN_UP : IN_RIGHT;
-	in_button jup = vert ? IN_LEFT : IN_UP, jdn = vert ? IN_RIGHT : IN_DOWN;
-	sysview *v;
-	int muse, playing;
-	bool done = false, books, here;
+ * Built on what is there: the library (g_muse), the queue (musec), Now
+ * Playing, the covers through Muse's shelf view and its loader thread (the
+ * view's cursor follows the highlighted album, so Cover Flow opens on it and
+ * the covers kept are the ones near it). Drawn only when something changes.
+ * The buttons are Muse's: A opens or plays, B goes back a level and out at
+ * the top, Up and Down move, L1 and R1 skip and seek (src/shoulder.h), Left
+ * and Right seek, MENU is Muse's menu, SELECT closes, F1+F2 lock. */
 
-	/* The card of the kind asked for: books for Lore, music for Muse. */
-	playing = muse_playing_album(NULL);
-	books = kind;
+/* The levels, and the root's rows by what they are (never by position:
+ * Now Playing is there only while something is loaded) */
+typedef enum { CL_ROOT, CL_ARTISTS, CL_ARTIST, CL_ALBUMS, CL_SONGS, CL_TRACKS,
+               CL_GENRES, CL_GENRE, CL_COMPOSERS, CL_COMPOSER,
+               CL_BOOKS, CL_AUTHORS, CL_AUTHOR, CL_CHAPTERS, CL_PLAYLISTS, CL_PLAYLIST } cl_level;
+typedef enum { CR_NOW, CR_FLOW, CR_ARTISTS, CR_ALBUMS, CR_SONGS, CR_GENRES, CR_COMPOSERS,
+               CR_SHUFFLE, CR_BOOKS, CR_AUTHORS, CR_SLEEP, CR_CHAPTERS, CR_PLAYLISTS,
+               CR_SETTINGS } cl_root;
+/* ChaOS: the names in Lore Classic's Chapters, kept while the list is shown */
+#define CL_MAX_CHAPTERS 400
+static char (*g_cl_chap)[96];
+/* ChaOS: which Classic is on screen, Lore's books or Muse's music */
+static bool g_cl_books;
+
+typedef struct {
+	const char *label;   /* NULL for a song: cl_title(id), looked up as drawn */
+	int  id;          /* the root's cl_root; else an artist, album or track */
+	int  album;       /* whose cover the panel shows, -1 for none */
+	bool more;        /* opens a list (the mark at its end) */
+} cl_row;
+
+typedef struct { cl_level lv; int arg, sel, first; } cl_place;
+
+#define CL_DEPTH  4
+#define CL_TOP    64                        /* the line along the top */
+#define CL_ROW_H  58
+#define CL_LIST_W 552                       /* the list's pane */
+#define CL_ROWS   ((TORTOS_SCREEN_H - CL_TOP) / CL_ROW_H)
+
+/* The colours: with the read screen's, above (CL_BG and the rest) */
+
+/* ChaOS: THE TAG INDEX (src/tagindex.h), read a few milliseconds a pass
+ * while Muse Classic is on screen and nowhere else, so no game ever waits on
+ * it: each song's size and time looked at, and its tags read when they are
+ * new. Once through, it is written and Genres and Composers come up. A rescan
+ * starts it over, keeping what it knows. */
+static ti_index g_ti;
+static bool     g_ti_loaded, g_ti_ready;
+static int      g_ti_pos;
+static unsigned g_ti_gen = (unsigned)-1;
+/* the genres and composers on the card, sorted, built when it is through:
+ * a row's id is its place in these, which change only then */
+static char   **g_ti_genres, **g_ti_composers;
+static int      g_ti_ngenres, g_ti_ncomposers;
+
+static void ti_file(char *out, size_t n) { snprintf(out, n, "%s/muse-tags.tsv", P_USERDATA); }
+
+static int ti_cmp(const void *a, const void *b)
+{
+	return strcasecmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* each track's album, for ti_distinct; filled by it */
+static int *ti_album_of;
+
+/* The distinct values of one field among the music's songs */
+static void ti_distinct(bool genre, char ***out, int *n)
+{
+	int i, k = 0, cap = 0, al;
+	char **v = NULL;
+
+	free(ti_album_of);
+	if (!(ti_album_of = malloc((size_t)(g_muse.ntracks > 0 ? g_muse.ntracks : 1) * sizeof *ti_album_of))) return;
+	for (i = 0; i < g_muse.ntracks; i++) ti_album_of[i] = -1;
+	for (al = 0; al < g_muse.nalbums; al++)
+		for (i = 0; i < g_muse.albums[al].n; i++) ti_album_of[g_muse.albums[al].first + i] = al;
+
+	for (i = 0; i < *n; i++) free((*out)[i]);
+	free(*out);
+	*out = NULL;
+	*n = 0;
+	/* by album, so no lookup of each song's album (the separate review:
+	 * that was songs times albums, a freeze on a big card) */
+	for (i = 0; i < g_muse.ntracks; i++) {
+		int al = ti_album_of[i];
+		ti_entry *e;
+		const char *f;
+
+		if (al < 0 || g_muse.albums[al].book || !(e = ti_find(&g_ti, g_muse.tracks[i].path))) continue;
+		f = genre ? e->genre : e->composer;
+		if (!f[0]) continue;
+		if (k == cap) {
+			char **more = realloc(v, (size_t)(cap = cap ? cap * 2 : 32) * sizeof *more);
+
+			if (!more) break;
+			v = more;
+		}
+		if (!(v[k] = strdup(f))) break;
+		k++;
+	}
+	if (k) qsort(v, (size_t)k, sizeof *v, ti_cmp);
+	/* one of each, the first spelling kept */
+	{
+		int j = 0;
+
+		for (i = 0; i < k; i++) {
+			if (j && !strcasecmp(v[j - 1], v[i])) { free(v[i]); continue; }
+			v[j++] = v[i];
+		}
+		k = j;
+	}
+	*out = v;
+	*n = k;
+}
+
+/* Passes finished: Classic's song order (cl_order) is built again after each */
+static unsigned g_ti_done;
+
+/* The index as it was written, read once; what is in it orders the songs
+ * at once, a pass through the card bringing it up to date */
+static bool ti_loaded(void)
+{
+	char file[CFG_STR * 2];
+
+	static bool tried;
+
+	/* once: a load that failed is not read again on every lookup */
+	if (!g_ti_loaded && !tried) {
+		tried = true;
+		ti_file(file, sizeof file);
+		g_ti_loaded = ti_load(&g_ti, file);
+	}
+	return g_ti_loaded;
+}
+
+/* One step, at most `budget_ms`; true when the lists just changed */
+static bool ti_step(unsigned budget_ms)
+{
+	char file[CFG_STR * 2], full[LIB_PATH * 2];
+	unsigned t0 = plat_now_ms();
+	int read = 0;
+
+	if (!ti_loaded()) return false;
+	if (g_ti_gen != g_muse_gen) {        /* a new library: through it again */
+		g_ti_gen = g_muse_gen;
+		g_ti_pos = 0;
+		g_ti_ready = false;
+	}
+	if (g_ti_ready) return false;
+	while (g_ti_pos < g_muse.ntracks && plat_now_ms() - t0 < budget_ms) {
+		const char *path = g_muse.tracks[g_ti_pos].path;
+		struct stat st;
+
+		g_ti_pos++;
+		if (strncmp(path, "Music/", 6)) continue;          /* books are Lore's */
+		snprintf(full, sizeof full, "%s/%s", g_muse_root, path);
+		if (stat(full, &st) != 0) continue;
+		if (ti_stale(&g_ti, path, (long long)st.st_size, (long long)st.st_mtime)) {
+			file_tags t;
+			bool ok = strstr(path, ".epub/") == NULL && tags_read(full, &t);
+
+			ti_put(&g_ti, path, (long long)st.st_size, (long long)st.st_mtime, ok ? &t : NULL);
+			read++;
+		}
+	}
+	if (g_ti_pos < g_muse.ntracks) return false;
+	g_ti_ready = true;
+	if (g_ti.dirty) {
+		ti_file(file, sizeof file);
+		if (!ti_save(&g_ti, file, true)) fprintf(stderr, "muse: the tag index could not be written\n");
+	}
+	ti_distinct(true, &g_ti_genres, &g_ti_ngenres);
+	ti_distinct(false, &g_ti_composers, &g_ti_ncomposers);
+	g_ti_done++;
+	fprintf(stderr, "muse: tags of %d songs, %d genres, %d composers\n", g_ti.n, g_ti_ngenres,
+	        g_ti_ncomposers);
+	(void)read;
+	return true;
+}
+
+/* A song's title from its tags, or its name from its file */
+static const char *ti_title(int track)
+{
+	ti_entry *e = ti_loaded() ? ti_find(&g_ti, g_muse.tracks[track].path) : NULL;
+
+	return e && e->title[0] ? e->title : g_muse.tracks[track].name;
+}
+
+/* Album `al`'s tracks in the order to play them: by disc and track number
+ * when every one of them has a number, else by file name, as before.
+ * `out` holds al's n track indices. */
+static int ti_track_cmp(const void *a, const void *b)
+{
+	const ti_entry *x = ti_find(&g_ti, g_muse.tracks[*(const int *)a].path);
+	const ti_entry *y = ti_find(&g_ti, g_muse.tracks[*(const int *)b].path);
+
+	int dx = x->disc ? x->disc : 1, dy = y->disc ? y->disc : 1;
+
+	/* disc 0 is disc 1, and then the tracks decide: a 0 against a 1
+	 * returned "equal" here, which qsort may not be told (the review) */
+	if (dx != dy) return dx - dy;
+	if (x->track != y->track) return x->track - y->track;
+	return *(const int *)a - *(const int *)b;
+}
+
+static void cl_album_order(int al, int *out)
+{
+	const ml_album *b = &g_muse.albums[al];
+	bool all = ti_loaded();
+	int i;
+
+	for (i = 0; i < b->n; i++) {
+		ti_entry *e = all ? ti_find(&g_ti, g_muse.tracks[b->first + i].path) : NULL;
+
+		out[i] = b->first + i;
+		if (!e || e->track <= 0) all = false;
+	}
+	if (all && b->n > 1) qsort(out, (size_t)b->n, sizeof *out, ti_track_cmp);
+}
+
+/* Whether track `t` has genre (or composer) `v` */
+static bool ti_has(int t, bool genre, const char *v)
+{
+	ti_entry *e = ti_find(&g_ti, g_muse.tracks[t].path);
+
+	return e && !strcasecmp(genre ? e->genre : e->composer, v);
+}
+
+/* The first album of artist `ar`, for its cover */
+static int cl_artist_album(int ar)
+{
+	return g_muse.artists[ar].n > 0 ? g_muse.artists[ar].first : -1;
+}
+
+/* Every music track, in the library's order: artist, album, file. Books are
+ * Lore's. `out` NULL counts them. */
+/* ChaOS: CLASSIC'S SONG ORDER, worked out once for each library and each
+ * pass of the tag index, not on every pass of the screen (the separate
+ * review: Songs sorted and looked up 5000 songs twice a frame). Every music
+ * song, album by album, each album in cl_album_order; with each its album
+ * and its title. Songs, an album's tracks, the queue of every song and its
+ * return after a power-off all read this one order. */
+static struct {
+	unsigned gen, done;
+	bool built;
+	int n;
+	int *seq, *alb;        /* the order; each one's album */
+	int *at;               /* album -> where its songs start in seq, -1 a book */
+} g_clo;
+
+static void cl_order(void)
+{
+	int al, i, k = 0;
+
+	if (g_clo.built && g_clo.gen == g_muse_gen && g_clo.done == g_ti_done) return;
+	free(g_clo.seq); free(g_clo.alb); free(g_clo.at);
+	memset(&g_clo, 0, sizeof g_clo);
+	g_clo.gen = g_muse_gen;
+	g_clo.done = g_ti_done;
+	g_clo.built = true;
+	g_clo.seq = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_clo.seq);
+	g_clo.alb = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_clo.alb);
+	g_clo.at = malloc((size_t)(g_muse.nalbums + 1) * sizeof *g_clo.at);
+	if (!g_clo.seq || !g_clo.alb || !g_clo.at) {
+		free(g_clo.seq); free(g_clo.alb); free(g_clo.at);
+		g_clo.seq = g_clo.alb = g_clo.at = NULL;
+		g_clo.built = false;           /* tried again next time */
+		return;
+	}
+	for (al = 0; al < g_muse.nalbums; al++) {
+		const ml_album *b = &g_muse.albums[al];
+
+		g_clo.at[al] = -1;
+		if (b->book) continue;
+		g_clo.at[al] = k;
+		cl_album_order(al, g_clo.seq + k);
+		for (i = 0; i < b->n; i++) g_clo.alb[k + i] = al;
+		k += b->n;
+	}
+	g_clo.n = k;
+}
+
+/* A track's title, looked up as it is drawn: not kept, as a tag pass
+ * replaces an entry's strings while it reads (a lookup, no sort) */
+static const char *cl_title(int t)
+{
+	return ti_title(t);
+}
+
+/* the track at place `k` of Classic's order */
+static int cl_seq_track(int k)
+{
+	return g_clo.seq[k];
+}
+
+static int cl_songs(const char **out)
+{
+	int i;
+
+	cl_order();
+	if (out)
+		for (i = 0; i < g_clo.n; i++) out[i] = g_muse.tracks[g_clo.seq[i]].path;
+	return g_clo.n;
+}
+
+/* A genre's or a composer's songs, in Classic's order, as places in
+ * g_clo.seq; worked out again only when the list asked for or the order
+ * changes */
+static struct { bool genre, built; char want[128]; unsigned gen, done; int n, *t; } g_clt;
+
+static int cl_tag_songs(bool genre, const char *want, const int **out)
+{
+	int i;
+
+	cl_order();
+	if (!g_clt.built || g_clt.genre != genre || strcmp(g_clt.want, want) ||
+	    g_clt.gen != g_clo.gen || g_clt.done != g_clo.done) {
+		free(g_clt.t);
+		g_clt.t = malloc((size_t)(g_clo.n + 1) * sizeof *g_clt.t);
+		g_clt.n = 0;
+		g_clt.built = g_clt.t != NULL;
+		g_clt.genre = genre;
+		snprintf(g_clt.want, sizeof g_clt.want, "%s", want);
+		g_clt.gen = g_clo.gen;
+		g_clt.done = g_clo.done;
+		for (i = 0; g_clt.t && i < g_clo.n; i++)
+			if (ti_has(g_clo.seq[i], genre, want)) g_clt.t[g_clt.n++] = i;
+	}
+	*out = g_clt.t;
+	return g_clt.t ? g_clt.n : 0;
+}
+
+/* The rows of a level; `rows` holds as many as it can, the count is all of
+ * them. The list of like items indexes the array its build used (the row
+ * rule): a row's id is its artist, album or track, never its place. */
+/* ChaOS: PLAYLISTS (the maintainer, 2026-12-19): M3U files in
+ * Music/Playlists (src/playlist.c), made and added to with X on a song, an
+ * album, an artist, a genre or a composer, in Classic, on the shelf and on
+ * Now Playing; played from Classic's Playlists and the shelf's.
+ *
+ * A song is found from its path by a sorted list of every track's path,
+ * made once a library (g_tm); and its album from the same. */
+static struct { unsigned gen; bool built; int *by_path, *alb; } g_tm;
+
+static int tm_cmp(const void *x, const void *y)
+{
+	return strcmp(g_muse.tracks[*(const int *)x].path, g_muse.tracks[*(const int *)y].path);
+}
+
+static void tm_build(void)
+{
+	int al, i;
+
+	if (g_tm.built && g_tm.gen == g_muse_gen) return;
+	free(g_tm.by_path);
+	free(g_tm.alb);
+	g_tm.by_path = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_tm.by_path);
+	g_tm.alb = malloc((size_t)(g_muse.ntracks + 1) * sizeof *g_tm.alb);
+	g_tm.built = g_tm.by_path && g_tm.alb;
+	g_tm.gen = g_muse_gen;
+	if (!g_tm.built) return;
+	for (i = 0; i < g_muse.ntracks; i++) { g_tm.by_path[i] = i; g_tm.alb[i] = -1; }
+	qsort(g_tm.by_path, (size_t)g_muse.ntracks, sizeof *g_tm.by_path, tm_cmp);
+	for (al = 0; al < g_muse.nalbums; al++)
+		for (i = 0; i < g_muse.albums[al].n; i++) g_tm.alb[g_muse.albums[al].first + i] = al;
+}
+
+/* the track at that path, -1 for none (a song gone from the card) */
+static int track_at(const char *path)
+{
+	int lo = 0, hi;
+
+	tm_build();
+	if (!g_tm.built || !path) return -1;   /* no path: a screenshot's, with nothing queued */
+	hi = g_muse.ntracks - 1;
+	while (lo <= hi) {
+		int mid = (lo + hi) / 2, c = strcmp(path, g_muse.tracks[g_tm.by_path[mid]].path);
+
+		if (!c) return g_tm.by_path[mid];
+		if (c < 0) hi = mid - 1; else lo = mid + 1;
+	}
+	return -1;
+}
+
+static int track_album(int t)
+{
+	tm_build();
+	return g_tm.built && t >= 0 && t < g_muse.ntracks ? g_tm.alb[t] : -1;
+}
+
+/* ChaOS: A SINGLE'S OWN NAMES. Singles is a folder, not a record, so the
+ * folder's names said "Singles" for artist and album on every song in it
+ * (the maintainer's card, 2026-12-19, 338 songs tagged Westlife, Blue...).
+ * Its tags' artist and album are shown instead, when the index has them. */
+static const ti_entry *np_tags(const mu_now *mn)
+{
+	int t, al;
+
+	if (musec_is_book() || mn->count <= 0 || !ti_loaded()) return NULL;
+	if ((t = track_at(musec_track(mn->index))) < 0 || (al = track_album(t)) < 0) return NULL;
+	if (!g_muse.albums[al].singles) return NULL;
+	return ti_find(&g_ti, g_muse.tracks[t].path);
+}
+
+static const char *np_artist(const mu_now *mn)
+{
+	const ti_entry *e = np_tags(mn);
+
+	return e && e->artist[0] ? e->artist : e && e->album_artist[0] ? e->album_artist : mn->artist;
+}
+
+static const char *np_album(const mu_now *mn)
+{
+	const ti_entry *e = np_tags(mn);
+
+	return e && e->album[0] ? e->album : mn->album;
+}
+
+/* The playlists' names, read again after an edit here (g_pl_gen) and each
+ * time their list is opened, not every pass */
+static unsigned g_pl_gen = 1;
+static struct { unsigned gen; int n; char (*names)[PL_NAME]; } g_pls;
+
+static void pls_refresh(void)
+{
+	if (g_pls.gen == g_pl_gen) return;
+	if (!g_pls.names && !(g_pls.names = calloc(PL_MAX, sizeof *g_pls.names))) return;
+	g_pls.n = pl_list(g_muse_root, g_pls.names, PL_MAX);
+	g_pls.gen = g_pl_gen;
+}
+
+/* One playlist's songs that are on the card: tracks, and each one's line
+ * in the file (for Remove); a song gone from the card is left in the file
+ * and not listed */
+static struct { unsigned gen, mgen; char name[PL_NAME]; int n, *t, *line; } g_plc;
+
+static int plc_load(const char *name)
+{
+	char **songs = NULL;
+	int ns, i;
+
+	if (g_plc.gen == g_pl_gen && g_plc.mgen == g_muse_gen && !strcmp(g_plc.name, name)) return g_plc.n;
+	free(g_plc.t);
+	free(g_plc.line);
+	memset(&g_plc, 0, sizeof g_plc);
+	snprintf(g_plc.name, sizeof g_plc.name, "%s", name);
+	g_plc.gen = g_pl_gen;
+	g_plc.mgen = g_muse_gen;
+	ns = pl_read(g_muse_root, name, &songs);
+	if (ns <= 0) { pl_free(songs, ns > 0 ? ns : 0); return 0; }
+	g_plc.t = malloc((size_t)ns * sizeof *g_plc.t);
+	g_plc.line = malloc((size_t)ns * sizeof *g_plc.line);
+	for (i = 0; g_plc.t && g_plc.line && i < ns; i++) {
+		int t = track_at(songs[i]), al = track_album(t);
+
+		if (t < 0 || al < 0 || g_muse.albums[al].book) continue;
+		g_plc.t[g_plc.n] = t;
+		g_plc.line[g_plc.n++] = i;
+	}
+	pl_free(songs, ns);
+	return g_plc.n;
+}
+
+static void pl_changed(void) { g_pl_gen++; }
+static int plc_track(int i) { return g_plc.t[i]; }
+
+/* the playlist open in Classic, by its name: the list of names moves when
+ * one is made or renamed, so a place in it would point at another */
+static char g_cl_open[PL_NAME];
+
+static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
+{
+	int n = 0, i, al;
+
+#define CL_ADD(...) do { if (n < max) rows[n] = (cl_row){ __VA_ARGS__ }; n++; } while (0)
+	switch (p->lv) {
+	case CL_ROOT: {
+		const mu_now *mn = musec_now();
+		int playing = muse_playing_album(NULL);
+
+		/* this Classic's kind only: a book's in Lore, music's in Muse */
+		if ((mn->state == MU_PLAYING || mn->state == MU_PAUSED) && musec_is_book() == g_cl_books)
+			CL_ADD("Now Playing", CR_NOW, playing, true);
+		if (g_cl_books) {
+			/* only with something to choose: chapters in its file, or files */
+			if ((mn->state == MU_PLAYING || mn->state == MU_PAUSED) && musec_is_book() && playing >= 0 &&
+			    (musec_chapters() > 1 || g_muse.albums[playing].n > 1))
+				CL_ADD("Chapters", CR_CHAPTERS, playing, true);
+			CL_ADD("Cover Flow", CR_FLOW, v->album && v->list.count && v->album[v->cursor] >= 0 ? v->album[v->cursor] : -1, true);
+			CL_ADD("Books", CR_BOOKS, -1, true);
+			CL_ADD("Authors", CR_AUTHORS, -1, true);
+			CL_ADD(sleep_label(), CR_SLEEP, -1, false);
+			CL_ADD("Settings", CR_SETTINGS, -1, true);
+			break;
+		}
+		CL_ADD("Cover Flow", CR_FLOW, v->album && v->list.count && v->album[v->cursor] >= 0 ? v->album[v->cursor] : -1, true);
+		CL_ADD("Artists", CR_ARTISTS, -1, true);
+		CL_ADD("Albums", CR_ALBUMS, -1, true);
+		CL_ADD("Songs", CR_SONGS, -1, true);
+		/* from the tags, once they have been read through (ti_step) */
+		if (g_ti_ready && g_ti_ngenres) CL_ADD("Genres", CR_GENRES, -1, true);
+		if (g_ti_ready && g_ti_ncomposers) CL_ADD("Composers", CR_COMPOSERS, -1, true);
+		CL_ADD("Playlists", CR_PLAYLISTS, -1, true);
+		CL_ADD("Shuffle Songs", CR_SHUFFLE, -1, false);
+		CL_ADD(sleep_label(), CR_SLEEP, -1, false);
+		CL_ADD("Settings", CR_SETTINGS, -1, true);
+		break;
+	}
+	case CL_ARTISTS:
+		for (i = 0; i < g_muse.nartists; i++)
+			if (!g_muse.artists[i].book) CL_ADD(g_muse.artists[i].name, i, cl_artist_album(i), true);
+		break;
+	case CL_ARTIST:
+		for (i = 0; i < g_muse.artists[p->arg].n; i++) {
+			al = g_muse.artists[p->arg].first + i;
+			CL_ADD(g_muse.albums[al].name, al, al, true);
+		}
+		break;
+	case CL_ALBUMS:
+		/* the shelf's order, which Sort By sets */
+		for (i = 0; v->album && i < v->list.count; i++)
+			if (v->album[i] >= 0)       /* a playlist's card is in Playlists */
+				CL_ADD(g_muse.albums[v->album[i]].name, v->album[i], v->album[i], true);
+		break;
+	case CL_SONGS:
+		/* cl_songs' order, which a song's place in it is played by */
+		cl_order();
+		/* a song's label NULL: its title looked up only when it is drawn */
+		for (i = 0; i < g_clo.n; i++) CL_ADD(NULL, g_clo.seq[i], g_clo.alb[i], false);
+		break;
+	case CL_TRACKS:
+		cl_order();
+		if (!g_clo.at || g_clo.at[p->arg] < 0) break;
+		for (i = 0; i < g_muse.albums[p->arg].n; i++) {
+			int t = g_clo.seq[g_clo.at[p->arg] + i];
+
+			CL_ADD(NULL, t, p->arg, false);
+		}
+		break;
+	case CL_BOOKS:
+		/* the shelf's order, which Sort By sets; a book's name as its card has it */
+		for (i = 0; v->album && i < v->list.count; i++) {
+			const ml_book_names *bn = book_names(v->album[i]);
+
+			CL_ADD(bn && bn->title[0] ? bn->title : g_muse.albums[v->album[i]].name,
+			       v->album[i], v->album[i], false);
+		}
+		break;
+	case CL_AUTHORS:
+		for (i = 0; i < g_muse.nartists; i++)
+			if (g_muse.artists[i].book) CL_ADD(g_muse.artists[i].name, i, cl_artist_album(i), true);
+		break;
+	case CL_AUTHOR:
+		for (i = 0; i < g_muse.artists[p->arg].n; i++) {
+			const ml_book_names *bn;
+
+			al = g_muse.artists[p->arg].first + i;
+			bn = book_names(al);
+			CL_ADD(bn && bn->title[0] ? bn->title : g_muse.albums[al].name, al, al, false);
+		}
+		break;
+	case CL_CHAPTERS: {
+		/* the playing book's: its file's chapters when it has them, else
+		 * its files; nothing once something else is playing */
+		int pl = muse_playing_album(NULL), nch = musec_chapters();
+
+		if (!musec_is_book() || pl < 0 || !g_muse.albums[pl].book) break;
+		if (nch > 1) {
+			if (!g_cl_chap && !(g_cl_chap = calloc(CL_MAX_CHAPTERS, sizeof *g_cl_chap))) break;
+			for (i = 0; i < nch && i < CL_MAX_CHAPTERS; i++) {
+				chapter_label(i, g_cl_chap[i], sizeof g_cl_chap[i]);
+				CL_ADD(g_cl_chap[i], i, pl, false);
+			}
+		} else {
+			for (i = 0; i < g_muse.albums[pl].n; i++)
+				CL_ADD(g_muse.tracks[g_muse.albums[pl].first + i].name, -1 - i, pl, false);
+		}
+		break;
+	}
+	case CL_PLAYLISTS:
+		pls_refresh();
+		for (i = 0; i < g_pls.n; i++) CL_ADD(g_pls.names[i], i, -1, true);
+		/* none yet: how to make one, a row that does nothing */
+		if (!g_pls.n) CL_ADD("None yet: X adds", -1, -1, false);
+		break;
+	case CL_PLAYLIST:
+		plc_load(g_cl_open);
+		for (i = 0; i < g_plc.n; i++) CL_ADD(NULL, g_plc.t[i], track_album(g_plc.t[i]), false);
+		break;
+	case CL_GENRES:
+		for (i = 0; i < g_ti_ngenres; i++) CL_ADD(g_ti_genres[i], i, -1, true);
+		break;
+	case CL_COMPOSERS:
+		for (i = 0; i < g_ti_ncomposers; i++) CL_ADD(g_ti_composers[i], i, -1, true);
+		break;
+	case CL_GENRE:
+	case CL_COMPOSER: {
+		bool g = p->lv == CL_GENRE;
+		const char *want = g ? (p->arg < g_ti_ngenres ? g_ti_genres[p->arg] : "")
+		                     : (p->arg < g_ti_ncomposers ? g_ti_composers[p->arg] : "");
+
+		const int *ts;
+		int nt = cl_tag_songs(g, want, &ts);
+
+		for (i = 0; i < nt; i++)
+			CL_ADD(NULL, g_clo.seq[ts[i]], g_clo.alb[ts[i]], false);
+		break;
+	}
+	}
+#undef CL_ADD
+	return n;
+}
+
+static const char *cl_heading(const cl_place *p)
+{
+	switch (p->lv) {
+	case CL_ROOT:    return g_cl_books ? "Lore" : "Muse";
+	case CL_BOOKS:   return "Books";
+	case CL_AUTHORS: return "Authors";
+	case CL_CHAPTERS: return "Chapters";
+	case CL_PLAYLISTS: return "Playlists";
+	case CL_PLAYLIST:  return g_cl_open;
+	case CL_AUTHOR:  return g_muse.artists[p->arg].name;
+	case CL_ARTISTS: return "Artists";
+	case CL_ARTIST:  return g_muse.artists[p->arg].name;
+	case CL_ALBUMS:  return "Albums";
+	case CL_SONGS:   return "Songs";
+	case CL_TRACKS:  return g_muse.albums[p->arg].name;
+	case CL_GENRES:  return "Genres";
+	case CL_COMPOSERS: return "Composers";
+	case CL_GENRE:   return p->arg < g_ti_ngenres ? g_ti_genres[p->arg] : "";
+	case CL_COMPOSER: return p->arg < g_ti_ncomposers ? g_ti_composers[p->arg] : "";
+	}
+	return "";
+}
+
+/* A play mark: a small triangle, drawn, not a font's */
+static void cl_play_mark(SDL_Renderer *r, int x, int y, int h, bool paused, SDL_Color c)
+{
+	if (paused) {
+		SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+		SDL_RenderFillRect(r, &(SDL_Rect){ x, y, h / 3, h });
+		SDL_RenderFillRect(r, &(SDL_Rect){ x + h / 2, y, h / 3, h });
+		return;
+	}
+	{
+		SDL_Vertex v[3] = {
+			{ { (float)x, (float)y }, c, { 0, 0 } },
+			{ { (float)x, (float)(y + h) }, c, { 0, 0 } },
+			{ { (float)(x + h * 0.85f), (float)y + h / 2.0f }, c, { 0, 0 } },
+		};
+
+		SDL_RenderGeometry(r, NULL, v, 3, NULL, 0);
+	}
+}
+
+/* The line along the top: where you are in the middle, the time on the
+ * left, what plays, the shoulders' lock and the battery on the right.
+ * Returns the minute it shows, for the redraw. */
+static int cl_top(SDL_Renderer *r, const char *heading)
+{
+	TTF_Font *fm = ui_font(UI_F_META), *fl = ui_font(UI_F_LABEL);
+	const mu_now *mn = musec_now();
+	time_t t = time(NULL);
+	struct tm *tm = localtime(&t);
+	char clk[16] = "", pct[16] = "";
+	int x = TORTOS_SCREEN_W - 24, h = ui_font_height(UI_F_META), y, p;
+	bool chg;
+
+	SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, TORTOS_SCREEN_W, CL_TOP });
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ 0, CL_TOP - 2, TORTOS_SCREEN_W, 2 });
+	y = (CL_TOP - h) / 2;
+	/* the shelf's clock, as its settings have it (Show Clock, 12h/24h) */
+	if (tm && g_status_clock) {
+		clock_hhmm(t, g_status_clock24, clk, sizeof clk);
+		ui_text(r, fm, clk, 24, y, -1, CL_INK);
+	}
+	{
+		char head[160];
+
+		ui_fit_text(fl, heading, head, sizeof head, TORTOS_SCREEN_W - 2 * 260);
+		ui_text(r, fl, head, TORTOS_SCREEN_W / 2, (CL_TOP - ui_font_height(UI_F_LABEL)) / 2, 0, CL_INK);
+	}
+	/* cached, read every 5 s at most: the gauge is files, not free */
+	if (battery_state(&p, &chg) && p >= 0) {
+		snprintf(pct, sizeof pct, "%d%%", p);
+		x -= ui_text(r, fm, pct, x, y, 1, CL_INK) + 14;
+	}
+	if (shoulders_locked()) {
+		x -= ui_text(r, fm, "L1/R1 locked", x, y, 1, CL_SOFT) + 14;
+	}
+	if (mn->state == MU_PLAYING || mn->state == MU_PAUSED)
+		cl_play_mark(r, x - h * 2 / 3, y + h / 6, h * 2 / 3, mn->state == MU_PAUSED, CL_INK);
+	return tm ? tm->tm_min : -1;
+}
+
+/* ChaOS: a Classic page saying what it is doing, drawn once, for work that
+ * holds the screen a moment (Rescan Folder) */
+static void cl_wait(app *a, const char *heading, const char *msg)
+{
+	SDL_Renderer *r = a->r;
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderClear(r);
+	cl_top(r, heading);
+	ui_text(r, ui_font(UI_F_MENU), msg, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - 20, 0, CL_SOFT);
+	(void)draw_low_battery_chrome(r);
+	plat_draw_osd(r);
+	plat_present();
+}
+
+/* The panel's cover: the album's card on Muse's shelf, from its loader */
+static SDL_Texture *cl_cover(app *a, sysview *v, int album, int *w, int *h)
+{
+	int k = album >= 0 ? muse_card_of(v, album) : -1;
+
+	if (k < 0) return NULL;
+	if (v->cursor != k) {
+		v->cursor = k;
+		cf_reset(&v->cf, k);
+		/* the covers kept are the ones near it, as the shelf keeps them:
+		 * without this every cover scrolled past stayed decoded, 3.5 MB a
+		 * 1000px one (the separate review) */
+		evict_far(v, TEX_KEEP_NEAR);
+	}
+	return game_get_tex(a, k, w, h, NULL);
+}
+
+/* ChaOS: A SINGLES SONG'S OWN PICTURE IN THE PANEL, as Now Playing shows it
+ * (np_cover_track), at once wherever the highlight lands (the maintainer,
+ * 2026-12-19: covers came slowly). The last CL_SC of them kept as textures,
+ * by the song's path (a rescan renumbers the songs); the neighbours of the
+ * highlight decoded ahead, one a pass while nothing is pressed
+ * (cl_song_prefetch); and each song's picture taken out of its file ahead,
+ * by Muse, a song at a time while Classic is open and never in a game
+ * (cl_extract_step). A song the tag index says has none shows its album's
+ * at once. Until a picture is there, Singles' own. */
+#define CL_SC 8
+#define CL_SC_SIDE 400       /* the panel draws them about 392 px */
+static struct { SDL_Texture *tex; char track[LIB_PATH]; int w, h; unsigned used; bool none; } g_sc[CL_SC];
+static unsigned g_sc_clock;
+static struct { char track[LIB_PATH]; } g_cls;   /* the one highlighted, for cl_draw */
+
+static void cl_song_forget(void)
+{
+	int i;
+
+	for (i = 0; i < CL_SC; i++) {
+		if (g_sc[i].tex) SDL_DestroyTexture(g_sc[i].tex);
+		memset(&g_sc[i], 0, sizeof g_sc[i]);
+	}
+	g_cls.track[0] = '\0';
+}
+
+/* the song's picture's file, if Muse has written it: no asking */
+static bool song_pic_file(const char *track, char *out, size_t n)
+{
+	const char *f = strrchr(track, '/');
+	char base[LIB_PATH * 2];
+
+	snprintf(base, sizeof base, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f ? f + 1 : track);
+	snprintf(out, n, "%s.jpg", base);
+	if (file_nonempty(out)) return true;
+	snprintf(out, n, "%s.png", base);
+	return file_nonempty(out);
+}
+
+/* whether the tag index says the file has a picture of its own; true when
+ * it doesn't know */
+static bool song_has_pic(const char *track)
+{
+	const ti_entry *e = ti_loaded() ? ti_find(&g_ti, track) : NULL;
+
+	return !e || e->picture;
+}
+
+static int sc_find(const char *tp)
+{
+	int i;
+
+	for (i = 0; i < CL_SC; i++) if (g_sc[i].track[0] && !strcmp(g_sc[i].track, tp)) return i;
+	return -1;
+}
+
+/* decoded into the cache: its slot, or -1 when there is no file yet */
+static int sc_load(app *a, const char *tp)
+{
+	char path[LIB_PATH * 2 + 8];
+	int i, k = 0;
+
+	if ((i = sc_find(tp)) >= 0) { g_sc[i].used = ++g_sc_clock; return i; }
+	/* the file first: Album Art writes one for a song with no picture of
+	 * its own (the review) */
+	if (!song_pic_file(tp, path, sizeof path)) {
+		if (song_has_pic(tp)) return -1;     /* not taken out yet */
+		path[0] = '\0';
+	}
+	for (i = 0; i < CL_SC; i++) {
+		if (!g_sc[i].track[0]) { k = i; break; }
+		if (g_sc[i].used < g_sc[k].used) k = i;
+	}
+	if (g_sc[k].tex) SDL_DestroyTexture(g_sc[k].tex);
+	memset(&g_sc[k], 0, sizeof g_sc[k]);
+	snprintf(g_sc[k].track, sizeof g_sc[k].track, "%s", tp);
+	g_sc[k].used = ++g_sc_clock;
+	if (!path[0] || !(g_sc[k].tex = load_cover_max(a->r, path, CL_SC_SIDE, false))) g_sc[k].none = true;
+	else SDL_QueryTexture(g_sc[k].tex, NULL, NULL, &g_sc[k].w, &g_sc[k].h);
+	return k;
+}
+
+static SDL_Texture *cl_song_cover(app *a, int track, int *w, int *h, unsigned *wait)
+{
+	char path[LIB_PATH * 2 + 8];
+	const char *tp = g_muse.tracks[track].path;
+	int k;
+
+	(void)wait;
+	snprintf(g_cls.track, sizeof g_cls.track, "%s", tp);
+	if ((k = sc_load(a, tp)) >= 0) {
+		if (g_sc[k].none) return NULL;
+		*w = g_sc[k].w;
+		*h = g_sc[k].h;
+		return g_sc[k].tex;
+	}
+	/* not taken out yet: Muse asked, this one first; cover_answers redraws */
+	if (track_cover_file(tp, path, sizeof path) && (k = sc_load(a, tp)) >= 0 && !g_sc[k].none) {
+		*w = g_sc[k].w;
+		*h = g_sc[k].h;
+		return g_sc[k].tex;
+	}
+	return NULL;
+}
+
+/* The rows either side of the highlight, decoded ahead, one a call: true
+ * when one was (the caller then asks again a pass later) */
+static bool cl_song_prefetch(app *a, const cl_place *p, const cl_row *rows, int n)
+{
+	static const int near[] = { 1, -1, 2, -2, 3 };
+	bool song = p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER ||
+	            p->lv == CL_PLAYLIST;
+	static struct { int lv, arg, sel, n; unsigned gen, ex; } idle;   /* nothing left to do here */
+	size_t i;
+
+	if (!song || n <= 0) return false;
+	/* once nothing was left near this highlight, nothing is asked again
+	 * until it moves or a picture comes out (idle stays idle) */
+	if (idle.lv == (int)p->lv && idle.arg == p->arg && idle.sel == p->sel && idle.n == n &&
+	    idle.gen == g_muse_gen && idle.ex == g_ex_landed)
+		return false;
+	for (i = 0; i < sizeof near / sizeof near[0]; i++) {
+		int k = p->sel + near[i];
+		const char *tp;
+
+		if (k < 0 || k >= n || rows[k].album < 0 || !g_muse.albums[rows[k].album].singles ||
+		    g_muse.albums[rows[k].album].tagged) continue;
+		if (rows[k].id < 0 || rows[k].id >= g_muse.ntracks) continue;
+		tp = g_muse.tracks[rows[k].id].path;
+		if (sc_find(tp) >= 0) continue;
+		{
+			char path[LIB_PATH * 2 + 8];
+
+			if (!song_pic_file(tp, path, sizeof path) && song_has_pic(tp)) continue;   /* not out yet */
+		}
+		sc_load(a, tp);
+		return true;
+	}
+	idle.lv = (int)p->lv; idle.arg = p->arg; idle.sel = p->sel; idle.n = n;
+	idle.gen = g_muse_gen; idle.ex = g_ex_landed;
+	return false;
+}
+
+/* Singles' songs' pictures taken out of their files ahead, by Muse, a song
+ * at a time: the next once it has answered, or after three seconds */
+
+static void cl_extract_step(void)
+{
+	int tries;
+
+	if (g_ex.gen != g_muse_gen) { memset(&g_ex, 0, sizeof g_ex); g_ex.gen = g_muse_gen; }
+	if (g_ex.done || !ti_loaded()) return;
+	if (g_ex.base[0] && plat_now_ms() - g_ex.asked < 3000) return;
+	if (g_ex.wait && plat_now_ms() - g_ex.wait < 2000) return;
+	g_ex.wait = 0;
+	g_ex.base[0] = '\0';
+	for (tries = 0; tries < 64 && g_ex.at < g_muse.ntracks; tries++, g_ex.at++) {
+		const char *tp = g_muse.tracks[g_ex.at].path, *f;
+		char path[LIB_PATH * 2 + 8];
+		int al = track_album(g_ex.at);
+
+		if (al < 0 || !g_muse.albums[al].singles) continue;
+		/* a tagged album's cover is its first song's: that one alone */
+		if (g_muse.albums[al].tagged && g_ex.at != g_muse.albums[al].first + g_muse.albums[al].cover) continue;
+		if (!song_has_pic(tp) || song_pic_file(tp, path, sizeof path)) continue;
+		f = strrchr(tp, '/');
+		snprintf(g_ex.base, sizeof g_ex.base, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f ? f + 1 : tp);
+		/* asked, the next song after its answer; not asked (Muse still
+		 * starting), this one again in a while (the review) */
+		if (musec_cover_ask(tp, g_ex.base)) { g_ex.asked = plat_now_ms(); g_ex.at++; g_ex.fails = 0; }
+		else {
+			g_ex.base[0] = '\0';
+			g_ex.wait = plat_now_ms();
+			/* three refusals: a name Muse can't be asked about, or no Muse;
+			 * on past it, and after ten in all, done for this library
+			 * (the review: one stalled it for good) */
+			if (++g_ex.fails >= 3) { g_ex.at++; g_ex.fails = 0; g_ex.refused++; }
+			if (g_ex.refused >= 10) g_ex.done = true;
+		}
+		return;
+	}
+	if (g_ex.at >= g_muse.ntracks) {
+		g_ex.done = true;
+		fprintf(stderr, "muse: Singles' pictures all taken out\n");
+	}
+}
+
+/* ChaOS: whose cover the panel shows: the row's own, or for a row that is no
+ * album's (Artists, Songs, Settings, a genre) one that goes with it - a
+ * genre's or a composer's first song's, else what is playing, else the album
+ * last looked at. Half the page was empty there (the maintainer, 2026-12-24:
+ * anything in Muse and Lore that doesn't match). -1 only with no albums. */
+static int cl_panel_album(const sysview *v, const cl_place *p, const cl_row *hr)
+{
+	int al = hr->album, nt;
+	const int *ts;
+
+	if (al >= 0) return al;
+	if ((p->lv == CL_GENRES || p->lv == CL_COMPOSERS) && hr->id >= 0 && hr->label &&
+	    (nt = cl_tag_songs(p->lv == CL_GENRES, hr->label, &ts)) > 0 && g_clo.alb[ts[0]] >= 0)
+		return g_clo.alb[ts[0]];
+	al = muse_playing_album(NULL);
+	if (al >= 0 && g_muse.albums[al].book == g_cl_books) return al;
+	if (!v->album || v->list.count <= 0) return -1;
+	al = v->album[v->cursor];
+	return al >= 0 ? al : v->album[0];
+}
+
+static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *rows, int n,
+                        SDL_Texture **art)
+{
+	SDL_Renderer *r = a->r;
+	TTF_Font *f = ui_font(UI_F_MENU);
+	int i, y, th = ui_font_height(UI_F_MENU), w = 0, h = 0;
+	SDL_Texture *tex = NULL;
+	unsigned wait = (unsigned)-1;
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderClear(r);
+	cl_top(r, cl_heading(p));
+
+	/* the list */
+	for (i = p->first, y = CL_TOP; i < n && i < p->first + CL_ROWS; i++, y += CL_ROW_H) {
+		bool hi = i == p->sel;
+		SDL_Color ink = hi ? CL_HI_INK : CL_INK;
+		int room = CL_LIST_W - 48 - (rows[i].more ? 36 : 0), ty = y + (CL_ROW_H - th) / 2;
+
+		if (hi) {
+			SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
+			SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, CL_LIST_W, CL_ROW_H });
+		}
+		if (hi) {
+			ui_text_marquee(r, f, rows[i].label ? rows[i].label : cl_title(rows[i].id), 24, ty, room,
+			                mq_phase(MQ_MENU, p->lv, i), ink);
+		} else {
+			char fit[256];
+
+			ui_fit_text(f, rows[i].label ? rows[i].label : cl_title(rows[i].id), fit, sizeof fit, room);
+			ui_text(r, f, fit, 24, ty, -1, ink);
+		}
+		if (rows[i].more)
+			ui_text(r, f, ">", CL_LIST_W - 24, ty, 1, hi ? CL_HI_INK : CL_SOFT);
+	}
+	if (n == 0)
+		ui_text(r, f, "Nothing here", CL_LIST_W / 2, CL_TOP + CL_ROW_H, 0, CL_SOFT);
+	/* the rule between the panes */
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ CL_LIST_W, CL_TOP, 2, TORTOS_SCREEN_H - CL_TOP });
+
+	/* the cover of what is highlighted */
+	if (n > 0 && p->sel < n) {
+		const cl_row *hr = &rows[p->sel];
+		bool song = p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER ||
+		            p->lv == CL_PLAYLIST;
+
+		/* a song's own picture for Singles' own songs; a tagged album's
+		 * show its cover, one picture taken out for the album rather than
+		 * one a song (the review: a big library's every picture copied) */
+		if (song && hr->album >= 0 && g_muse.albums[hr->album].singles && !g_muse.albums[hr->album].tagged)
+			tex = cl_song_cover(a, hr->id, &w, &h, &wait);
+		else
+			g_cls.track[0] = '\0';
+		if (!tex) tex = cl_cover(a, v, cl_panel_album(v, p, hr), &w, &h);
+	}
+	if (tex && w > 0 && h > 0) {
+		int room = TORTOS_SCREEN_W - CL_LIST_W - 2 - 2 * 40, side = room;
+		int ch = TORTOS_SCREEN_H - CL_TOP - 2 * 40;
+		SDL_Rect q;
+
+		if (side > ch) side = ch;
+		/* whole, however tall: a book's or an odd one's */
+		q.w = w >= h ? side : side * w / h;
+		q.h = w >= h ? side * h / w : side;
+		q.x = CL_LIST_W + 2 + (TORTOS_SCREEN_W - CL_LIST_W - 2 - q.w) / 2;
+		q.y = CL_TOP + (TORTOS_SCREEN_H - CL_TOP - q.h) / 2;
+		SDL_RenderCopy(r, tex, NULL, &q);
+		/* a book's is tall on a clear square: a line round the square stood
+		 * off from it (the maintainer, 2026-12-24: what doesn't match) */
+		if (!g_cl_books) {
+			SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+			SDL_RenderDrawRect(r, &q);
+		}
+	}
+	*art = tex;
+	wait = ui_marquee_wait();
+	{
+		unsigned dot = draw_low_battery_chrome(r);
+
+		if (dot < wait) wait = dot;
+	}
+	return wait;
+}
+
+/* Play the whole library from track `start` (its index in cl_songs), in
+ * order or shuffled; then Now Playing. Choosing one song turns shuffle off,
+ * as the iPod's did; Shuffle Songs turns it on. */
+static muse_exit cl_play_songs(app *a, int start, bool shuffle)
+{
+	int n = cl_songs(NULL);
+	const char **paths;
+	muse_exit how;
+
+	if (n <= 0 || !(paths = calloc((size_t)n, sizeof *paths))) return MUSE_BACK;
+	cl_songs(paths);
+	/* Shuffle Songs is shuffle, kept as Y on Now Playing keeps it; a song
+	 * chosen plays in whatever mode Muse is in, as an album's track does
+	 * (the separate review: turning shuffle off there lost an album
+	 * player's setting) */
+	if (shuffle) {
+		start = (int)(plat_now_ms() % (unsigned)n);
+		if (musec_mode() != MUQ_SHUFFLE) {
+			musec_set_mode(MUQ_SHUFFLE);
+			db_set_str(db_dev(), "muse.mode", MUSE_MODES[MUQ_SHUFFLE].key);
+		}
+	}
+	/* no one artist or album: each track's own names (musec, show_track) */
+	g_queue_kind = "songs";
+	muse_play(paths, n, start < 0 || start >= n ? 0 : start, 0, false, 1.0, "", "");
+	g_queue_kind = NULL;
+	free(paths);
+	how = muse_now_screen(a);
+	return how;
+}
+
+/* A on a book: where it was left, straight onto its Now Playing, as on its
+ * shelf did, with this list under it rather than its files */
+static muse_exit cl_play_book(app *a, int al)
+{
+	const mu_now *mn = musec_now();
+	bool loaded = mn->state == MU_PLAYING || mn->state == MU_PAUSED;
+
+	if (!loaded || muse_playing_album(NULL) != al) {
+		const ml_album *b = &g_muse.albums[al];
+		const char **paths = calloc((size_t)b->n, sizeof *paths);
+		double at;
+		int i, start = book_place(al, &at);
+
+		if (!paths) return MUSE_BACK;
+		for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
+		fprintf(stderr, "muse: %s from file %d at %.1f\n", b->name, start + 1, at);
+		muse_play(paths, b->n, start, at, true, book_speed(al),
+		          g_muse.artists[muse_artist_of(al)].name, b->name);
+		free(paths);
+	}
+	return muse_now_screen(a);
+}
+
+/* A on a row of Chapters: that chapter of the file playing (id >= 0), or
+ * file -1-id of the book from its start; then its Now Playing */
+static muse_exit cl_play_chapter(app *a, int id, int al)
+{
+	if (id >= 0) {
+		(void)musec_chapter_go(id);
+	} else if (al >= 0 && al < g_muse.nalbums && -1 - id < g_muse.albums[al].n) {
+		const ml_album *b = &g_muse.albums[al];
+		const char **paths = calloc((size_t)b->n, sizeof *paths);
+		int i;
+
+		if (!paths) return MUSE_BACK;
+		for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
+		muse_play(paths, b->n, -1 - id, 0, true, book_speed(al),
+		          g_muse.artists[muse_artist_of(al)].name, b->name);
+		free(paths);
+	}
+	return muse_now_screen(a);
+}
+
+/* A song in a genre's or a composer's list: that list, from it, across
+ * albums as Songs plays */
+static muse_exit cl_play_rows(app *a, const cl_row *rows, int n, int start, const char *kind)
+{
+	const char **paths = calloc((size_t)(n > 0 ? n : 1), sizeof *paths);
+	int i;
+
+	if (!paths || n <= 0) { free(paths); return MUSE_BACK; }
+	for (i = 0; i < n; i++) paths[i] = g_muse.tracks[rows[i].id].path;
+	g_queue_kind = kind;
+	muse_play(paths, n, start, 0, false, 1.0, "", "");
+	g_queue_kind = NULL;
+	free(paths);
+	return muse_now_screen(a);
+}
+
+/* A on a track of album `al`: the album from there, as its tracks list does,
+ * or only Now Playing for the one already playing */
+static muse_exit cl_play_album(app *a, int al, int track)
+{
+	const char *playing = musec_path();
+	const mu_now *mn = musec_now();
+	bool loaded = mn->state == MU_PLAYING || mn->state == MU_PAUSED;
+	const ml_album *b = &g_muse.albums[al];
+	int sel = 0, i;
+
+	if (!loaded || strcmp(playing, g_muse.tracks[track].path)) {
+		const char **paths = calloc((size_t)b->n, sizeof *paths);
+		int *ord = malloc((size_t)b->n * sizeof *ord);
+
+		if (!paths || !ord) { free(paths); free(ord); return MUSE_BACK; }
+		/* in its tracks' order, which the tags may give (cl_album_order) */
+		cl_album_order(al, ord);
+		for (i = 0; i < b->n; i++) {
+			paths[i] = g_muse.tracks[ord[i]].path;
+			if (ord[i] == track) sel = i;
+		}
+		free(ord);
+		g_queue_kind = "tracks";       /* in cl_album_order, brought back so */
+		muse_play(paths, b->n, sel, 0, false, 1.0,
+		          g_muse.artists[muse_artist_of(al)].name, b->name);
+		g_queue_kind = NULL;
+		free(paths);
+	}
+	return muse_now_screen(a);
+}
+
+/* ChaOS: MUSE CLASSIC'S NOW PLAYING, the iPod's in ChaOS's own drawing: the
+ * line along the top, the cover on the left, where in the queue, the song,
+ * its artist and album, the bar with the time gone and left, what plays
+ * next, and the buttons. The same data and the same redraw as np_draw;
+ * only the look is Classic's. */
+#define NPC_SIDE 420
+#define NPC_X    48
+#define NPC_Y    (CL_TOP + 52)
+#define NPC_TX   (NPC_X + NPC_SIDE + 44)
+#define NPC_TW   (TORTOS_SCREEN_W - NPC_TX - 40)
+
+static void npc_line(SDL_Renderer *r, TTF_Font *f, const char *s, int y, unsigned phase,
+                     SDL_Color col, unsigned *wait)
+{
+	unsigned w = ui_pingpong_wait(ui_text_width(f, s) - NPC_TW, phase);
+
+	ui_text_marquee(r, f, s, NPC_TX, y, NPC_TW, phase, col);
+	if (w < *wait) *wait = w;
+}
+
+static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
+{
+	SDL_Renderer *r = a->r;
+	TTF_Font *fs = ui_font(UI_F_META);
+	SDL_Rect cov = { NPC_X, NPC_Y, NPC_SIDE, NPC_SIDE };
+	const char *state = mn->state == MU_PLAYING ? NULL : mn->state == MU_PAUSED ? "Paused" : "Stopped";
+	double k = mn->len > 0 ? mn->at / mn->len : 0;
+	unsigned wait = (unsigned)-1, phase;
+	char line[200], t0[16], t1[20];
+	/* ChaOS: a book too, since Classic is the one look (2026-12-19): no
+	 * mode mark (it plays in order), its speed instead, its chapters */
+	int bk = musec_is_book() ? ml_album_of(&g_muse, musec_track(mn->index)) : -1;
+	bool book = musec_is_book();
+	int y, bar, fill, g = book ? -1 : MUSE_MODES[musec_mode()].glyph, th = ui_font_height(UI_F_META);
+
+	/* a book played to its end says so, rather than that it stopped */
+	if (mn->state == MU_STOPPED && bk >= 0 && g_book_done && g_book_done[bk]) state = "Finished";
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderClear(r);
+	cl_top(r, "Now Playing");
+	if (g_np.tex) SDL_RenderCopy(r, g_np.tex, NULL, &cov);
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderDrawRect(r, &cov);
+
+	phase = mq_phase(MQ_NP, mn->index, (int)strlen(mn->title));
+	y = NPC_Y + 8;
+	{
+		int x = NPC_TX;
+
+		line[0] = '\0';
+		if (book && musec_chapters() > 1)
+			snprintf(line, sizeof line, "Chapter %d of %d", musec_chapter_now() + 1, musec_chapters());
+		else if (mn->count > 1)
+			snprintf(line, sizeof line, "%d of %d", mn->index + 1, mn->count);
+		if (line[0]) x = NPC_TX + ui_text(r, fs, line, NPC_TX, y, -1, CL_SOFT) + 16;
+		if (g >= 0) ui_glyph_draw(r, (ui_glyph)g, x + th * 3 / 4, y + th / 2, th * 3 / 2, CL_INK);
+		/* a book's speed where music's mode mark would be, when not 1x */
+		if (book && fabs(musec_speed() - 1.0) > 0.01) {
+			snprintf(line, sizeof line, "%gx", musec_speed());
+			ui_text(r, fs, line, x, y, -1, CL_INK);
+		}
+	}
+	y += ui_font_line(UI_F_META) + 30;
+	if (bk >= 0 && book_names(bk) && mn->index >= 0 && mn->index < g_muse.albums[bk].n) {
+		/* a book (#103): its title, then where in it, a chapter with a
+		 * name of its own or the file without the title in front */
+		const ml_book_names *bn = book_names(bk);
+		char chap[128], file[128];
+		const char *where = ml_drop_title(g_muse.tracks[g_muse.albums[bk].first + mn->index].name,
+		                                  bn->title, file, sizeof file);
+
+		if (musec_chapters() > 1) {
+			chapter_label(musec_chapter_now() < 0 ? 0 : musec_chapter_now(), chap, sizeof chap);
+			if (strncmp(chap, "Chapter ", 8) != 0) where = chap;
+		}
+		npc_line(r, ui_font(UI_F_TITLE), bn->title, y, phase, CL_INK, &wait);
+		y += ui_font_line(UI_F_TITLE) + 12;
+		npc_line(r, ui_font(UI_F_MENU), where, y, phase, CL_SOFT, &wait);
+		if (bn->author[0]) {
+			y += ui_font_line(UI_F_MENU) + 4;
+			npc_line(r, ui_font(UI_F_MENU), bn->author, y, phase, CL_SOFT, &wait);
+		}
+	} else {
+		char chap[128];
+		const char *top = mn->title;
+
+		if (book && musec_chapters() > 1) {
+			chapter_label(musec_chapter_now() < 0 ? 0 : musec_chapter_now(), chap, sizeof chap);
+			if (strncmp(chap, "Chapter ", 8) != 0) top = chap;
+		}
+		npc_line(r, ui_font(UI_F_TITLE), top, y, phase, CL_INK, &wait);
+		y += ui_font_line(UI_F_TITLE) + 12;
+		npc_line(r, ui_font(UI_F_MENU), np_artist(mn), y, phase, CL_SOFT, &wait);
+		y += ui_font_line(UI_F_MENU) + 4;
+		npc_line(r, ui_font(UI_F_MENU), np_album(mn), y, phase, CL_SOFT, &wait);
+	}
+
+	/* where in the song: a bar, the time gone, and left */
+	bar = NPC_Y + NPC_SIDE - 120;
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ NPC_TX, bar, NPC_TW, 14 });
+	fill = (int)(NPC_TW * (k < 0 ? 0 : k > 1 ? 1 : k) + 0.5);
+	if (fill > 0) {
+		SDL_Color c = state ? CL_SOFT : CL_INK;
+
+		SDL_SetRenderDrawColor(r, c.r, c.g, c.b, 255);
+		SDL_RenderFillRect(r, &(SDL_Rect){ NPC_TX, bar, fill, 14 });
+	}
+	mmss(t0, sizeof t0, mn->at);
+	ui_text_tabular(r, fs, t0, NPC_TX, bar + 26, -1, CL_INK);
+	if (mn->len > 0) {
+		t1[0] = '-';
+		mmss(t1 + 1, sizeof t1 - 1, mn->len > mn->at ? mn->len - mn->at : 0);
+		ui_text_tabular(r, fs, t1, NPC_TX + NPC_TW, bar + 26, 1, CL_INK);
+	}
+	if (state) ui_text(r, fs, state, NPC_TX + NPC_TW / 2, bar + 26, 0, CL_SOFT);
+	if (next && next[0]) {
+		snprintf(line, sizeof line, "Next: %s", next);
+		npc_line(r, fs, line, NPC_Y + NPC_SIDE - th, phase, CL_SOFT, &wait);
+	}
+	ui_text(r, fs, hint_locked(
+	        bk >= 0 && g_muse.albums[bk].read_along
+	        ? (musec_chapters() > 1 ? (state ? "A: play    X: text    L1/R1: chapter    Y: speed"
+	                                         : "A: pause    X: text    L1/R1: chapter    Y: speed")
+	                                : (state ? "A: play    X: text    L1/R1: file    Y: speed"
+	                                         : "A: pause    X: text    L1/R1: file    Y: speed"))
+	        : book
+	        ? (musec_chapters() > 1 ? (state ? "A: play    L1/R1: chapter    Left/Right: seek    Y: speed"
+	                                         : "A: pause    L1/R1: chapter    Left/Right: seek    Y: speed")
+	                                : (state ? "A: play    L1/R1: file    Left/Right: seek    Y: speed"
+	                                         : "A: pause    L1/R1: file    Left/Right: seek    Y: speed"))
+	        : (state ? "A: play    X: options    L1/R1: track    Y: mode"
+	                 : "A: pause    X: options    L1/R1: track    Y: mode"),
+	        line, sizeof line),
+	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
+	{
+		unsigned dot = draw_low_battery_chrome(r);
+
+		if (dot < wait) wait = dot;
+	}
+	return wait;
+}
+
+/* ChaOS: X, PLAYLISTS' FRONT DOOR. What X was pressed on (pl_target), what it
+ * can do with it (a Classic list, its rows by id: pl_menu_run), which
+ * playlist (or a new one, named on the keyboard, light), and a line saying
+ * what was done. The keyboard has the screen it was pressed on behind it,
+ * dimmed, through g_plu. */
+typedef enum { PT_SONG, PT_ALBUM, PT_ARTIST, PT_GENRE, PT_COMPOSER, PT_PLAYLIST } pt_kind;
+typedef struct {
+	pt_kind kind;
+	int     track, album, artist;     /* -1 where none */
+	char    name[128];                /* a genre's, a composer's or a playlist's */
+	int     line;                     /* a song in a playlist: its line, else -1 */
+} pl_target;
+
+typedef enum { PA_SONG, PA_ALBUM, PA_ARTIST, PA_GENRE, PA_COMPOSER, PA_REMOVE, PA_RENAME,
+               PA_DELETE, PA_ART } pl_action;
+
+/* ChaOS: Change Artwork, for an album or a book, or for one song of Singles
+ * (track; else -1) */
+static void art_change(app *a, int album, int track);
+
+
+static void pl_backdrop(app *a, void *ctx)
+{
+	(void)ctx;
+	if (g_plu.fn) g_plu.fn(a, g_plu.ctx);
+	else {
+		SDL_SetRenderDrawColor(a->r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
+		SDL_RenderClear(a->r);
+	}
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+	SDL_RenderFillRect(a->r, NULL);
+}
+
+static void pl_kb_backdrop(void *ctx) { pl_backdrop((app *)ctx, NULL); }
+
+/* the small menus: rows given, the one pressed handed back by its id */
+typedef struct { const char *heading; menu_row rows[PL_MAX + 4]; int n, picked, start; } pl_menu;
+
+/* -1 for B or MENU. Drawn as Classic's own list, full width, light, as
+ * every Muse screen is now (the separate review: a dark panel over Classic's
+ * light screens), and scrolled, so every playlist can be chosen however
+ * many there are (menu_run kept 48 rows: playlists past the 47th couldn't
+ * be added to). Rows are given back by their id, never by place; rows
+ * without one are lines to read, passed over. */
+static int pl_menu_run(app *a, pl_menu *m)
+{
+	TTF_Font *f = ui_font(UI_F_MENU);
+	int th = ui_font_height(UI_F_MENU), sel = m->start, first = 0, i, live = 0, picked = -1;
+	struct { int sel, first; } shown, drawn = { -1, -1 };
+	Uint32 due = 0;
+
+	for (i = 0; i < m->n; i++) live += m->rows[i].live && m->rows[i].id > 0;
+	if (sel < 0 || sel >= m->n) sel = 0;
+	for (i = 0; live && i < m->n && !(m->rows[sel].live && m->rows[sel].id > 0); i++) sel = (sel + 1) % m->n;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (a->running) {
+		bool touched = false;
+		int b;
+
+		muse_screen_poll();
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested || want_quit) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
+		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
+		if (live) {
+			if (in_repeat(&a->in, IN_UP))
+				do sel = (sel + m->n - 1) % m->n; while (!(m->rows[sel].live && m->rows[sel].id > 0));
+			if (in_repeat(&a->in, IN_DOWN))
+				do sel = (sel + 1) % m->n; while (!(m->rows[sel].live && m->rows[sel].id > 0));
+			if (a->in.pressed[IN_ACCEPT]) { picked = m->rows[sel].id - 1; break; }
+		}
+		/* the highlight kept in view, and the lines above the first row
+		 * that can be chosen with it when they fit */
+		if (sel < first) first = sel;
+		if (sel >= first + CL_ROWS) first = sel - CL_ROWS + 1;
+		if (first > 0 && sel < CL_ROWS) first = 0;
+		shown.sel = sel;
+		shown.first = first;
+		for (b = 0; b < IN_COUNT && !touched; b++) touched = a->in.pressed[b];
+		if (touched || memcmp(&shown, &drawn, sizeof shown) || (int)(plat_now_ms() - due) >= 0) {
+			SDL_Renderer *r = a->r;
+			unsigned wait;
+			int y;
+
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+			SDL_RenderClear(r);
+			cl_top(r, m->heading ? m->heading : "");
+			for (i = first, y = CL_TOP; i < m->n && i < first + CL_ROWS; i++, y += CL_ROW_H) {
+				const menu_row *row = &m->rows[i];
+				bool can = row->live && row->id > 0, hi = can && i == sel;
+				SDL_Color ink = hi ? CL_HI_INK : can ? CL_INK : CL_SOFT;
+				int room = TORTOS_SCREEN_W - 48, ty = y + (CL_ROW_H - th) / 2;
+
+				if (hi) {
+					SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
+					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, TORTOS_SCREEN_W, CL_ROW_H });
+					ui_text_marquee(r, f, row->label, 24, ty, room, mq_phase(MQ_MENU, -7, i), ink);
+				} else {
+					char fit[256];
+
+					ui_fit_text(f, row->label, fit, sizeof fit, room);
+					ui_text(r, f, fit, can ? 24 : TORTOS_SCREEN_W / 2, ty, can ? -1 : 0, ink);
+				}
+			}
+			wait = ui_marquee_wait();
+			{
+				unsigned dot = draw_low_battery_chrome(r);
+
+				if (dot < wait) wait = dot;
+			}
+			plat_draw_osd(r);
+			plat_present();
+			drawn = shown;
+			due = plat_now_ms() + (wait < 1000 ? wait : 1000);
+			SDL_Delay(8);
+		} else {
+			SDL_Delay(16);
+		}
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return a->running ? picked : -1;
+}
+
+/* a few lines and OK */
+static void pl_say(app *a, const char *heading, const char *msg)
+{
+	pl_menu m;
+
+	memset(&m, 0, sizeof m);
+	m.heading = heading;
+	m.rows[m.n++] = (menu_row){ msg, NULL, false };
+	m.rows[m.n++] = (menu_row){ "OK", NULL, true, .id = MENU_ID(0) };
+	(void)pl_menu_run(a, &m);
+}
+
+/* a question, on Cancel to start as confirm_panel is: a press that
+ * goes straight through deletes nothing */
+static bool pl_ask(app *a, const char *heading, const char *line1, const char *line2, const char *yes)
+{
+	pl_menu m;
+
+	memset(&m, 0, sizeof m);
+	m.heading = heading;
+	m.rows[m.n++] = (menu_row){ line1, NULL, false };
+	if (line2) m.rows[m.n++] = (menu_row){ line2, NULL, false };
+	m.rows[m.n++] = (menu_row){ yes, NULL, true, .id = MENU_ID(1) };
+	m.start = m.n;
+	m.rows[m.n++] = (menu_row){ "Cancel", NULL, true, .id = MENU_ID(0) };
+	return pl_menu_run(a, &m) == 1;
+}
+
+/* The keyboard, in the look Style says, for a name: false for cancel */
+static bool pl_name_entry(app *a, const char *title, char *name, int cap)
+{
+	char typed[PL_NAME];
+	kb_result kr;
+
+	snprintf(typed, sizeof typed, "%s", name);
+	kb_light(true);   /* Classic's, Muse's one look */
+	kr = kb_prompt(a->r, &a->in, title, typed, (int)sizeof typed, MUSE_ACCENT,
+	               pl_kb_backdrop, idle_due_ctx, a);
+	kb_light(false);
+	if (kr == KB_POWER) { power_off(a); return false; }
+	if (kr != KB_ACCEPT) return false;
+	if (!pl_clean_name(typed, name, cap)) {
+		pl_say(a, title, "That name has nothing a card can keep");
+		return false;
+	}
+	return true;
+}
+
+/* The songs an action adds, as paths from the card's root, in the order
+ * Classic plays them; NULL-free array, freed by the caller */
+static int pl_songs_of(const pl_target *t, pl_action act, char ***out)
+{
+	char **v;
+	int n = 0, i, al, cap = 0;
+
+	*out = NULL;
+	switch (act) {
+	case PA_SONG:   cap = 1; break;
+	case PA_ALBUM:  cap = t->album >= 0 ? g_muse.albums[t->album].n : 0; break;
+	case PA_ARTIST:
+		for (i = 0; t->artist >= 0 && i < g_muse.artists[t->artist].n; i++)
+			cap += g_muse.albums[g_muse.artists[t->artist].first + i].n;
+		break;
+	case PA_GENRE: case PA_COMPOSER: {
+		const int *ts;
+
+		cap = cl_tag_songs(act == PA_GENRE, t->name, &ts);
+		break;
+	}
+	default: return 0;
+	}
+	if (cap <= 0 || !(v = calloc((size_t)cap, sizeof *v))) return 0;
+	switch (act) {
+	case PA_SONG:
+		if (t->track >= 0) v[n++] = g_muse.tracks[t->track].path;
+		break;
+	case PA_ALBUM: case PA_ARTIST: {
+		int from = act == PA_ALBUM ? t->album : g_muse.artists[t->artist].first;
+		int na = act == PA_ALBUM ? 1 : g_muse.artists[t->artist].n;
+
+		for (al = from; al < from + na; al++) {
+			int *ord = malloc((size_t)g_muse.albums[al].n * sizeof *ord);
+
+			if (g_muse.albums[al].book || !ord) { free(ord); continue; }
+			cl_album_order(al, ord);
+			for (i = 0; i < g_muse.albums[al].n && n < cap; i++) v[n++] = g_muse.tracks[ord[i]].path;
+			free(ord);
+		}
+		break;
+	}
+	case PA_GENRE: case PA_COMPOSER: {
+		const int *ts;
+		int nt = cl_tag_songs(act == PA_GENRE, t->name, &ts);
+
+		for (i = 0; i < nt && n < cap; i++) v[n++] = g_muse.tracks[cl_seq_track(ts[i])].path;
+		break;
+	}
+	default: break;
+	}
+	*out = v;
+	return n;
+}
+
+/* Which playlist: an existing one, or New Playlist named on the keyboard */
+static bool pl_choose(app *a, const char *heading, char *name, int cap)
+{
+	pl_menu *m = calloc(1, sizeof *m);
+	int i, k;
+
+	if (!m) return false;
+	g_pl_gen++;                 /* read the folder afresh */
+	pls_refresh();
+	m->heading = heading;
+	m->rows[m->n++] = (menu_row){ "New Playlist...", NULL, true, .id = MENU_ID(0) };
+	for (i = 0; i < g_pls.n; i++)
+		m->rows[m->n++] = (menu_row){ g_pls.names[i], NULL, true, .id = MENU_ID(1 + i) };
+	k = pl_menu_run(a, m);
+	free(m);
+	if (k < 0) return false;
+	if (k > 0) {
+		snprintf(name, (size_t)cap, "%s", g_pls.names[k - 1]);
+		return true;
+	}
+	name[0] = '\0';
+	if (!pl_name_entry(a, "Name the New Playlist", name, cap)) return false;
+	/* a name the card has already, letters' case apart (FAT keeps one):
+	 * that playlist, said, under its own name (the separate review) */
+	for (i = 0; i < g_pls.n; i++)
+		if (!strcasecmp(g_pls.names[i], name)) {
+			char q[200];
+
+			snprintf(q, sizeof q, "%s is a playlist already", g_pls.names[i]);
+			if (!pl_ask(a, "New Playlist", q, NULL, "Add to It")) return false;
+			snprintf(name, (size_t)cap, "%s", g_pls.names[i]);
+			break;
+		}
+	return true;
+}
+
+static void pl_do_add(app *a, const pl_target *t, pl_action act)
+{
+	static const char *what[] = { "Song", "Album", "Artist", "Genre", "Composer" };
+	char name[PL_NAME], heading[64], msg[200], **songs = NULL;
+	int n, added;
+
+	snprintf(heading, sizeof heading, "Add %s to", what[act]);
+	if (!pl_choose(a, heading, name, sizeof name)) return;
+	n = pl_songs_of(t, act, &songs);
+	if (n <= 0) { free(songs); pl_say(a, name, "No songs to add"); return; }
+	added = pl_add(g_muse_root, name, songs, n);
+	free(songs);
+	pl_changed();
+	if (added < 0) snprintf(msg, sizeof msg, "Couldn't write the playlist to the card");
+	else if (!added) snprintf(msg, sizeof msg, n == 1 ? "Already in it" : "All already in it");
+	else snprintf(msg, sizeof msg, added == 1 ? "Added 1 song" : "Added %d songs", added);
+	fprintf(stderr, "muse: playlist: %d of %d songs added\n", added, n);
+	pl_say(a, name, msg);
+}
+
+/* X: the menu of what can be done with what X was pressed on, then that */
+static void pl_x(app *a, const pl_target *t)
+{
+	pl_menu m;
+	char head[140];
+	int k;
+
+	memset(&m, 0, sizeof m);
+	switch (t->kind) {
+	case PT_SONG: {
+		bool single = t->album >= 0 && g_muse.albums[t->album].singles && !g_muse.albums[t->album].tagged;
+
+		snprintf(head, sizeof head, "%s", ti_title(t->track));
+		if (t->line >= 0) m.rows[m.n++] = (menu_row){ "Remove from Playlist", NULL, true, .id = MENU_ID(PA_REMOVE) };
+		m.rows[m.n++] = (menu_row){ "Add Song to a Playlist", NULL, true, .id = MENU_ID(PA_SONG) };
+		/* a Single's album and artist are every Single: not offered */
+		if (t->album >= 0 && !single)
+			m.rows[m.n++] = (menu_row){ "Add Its Album", NULL, true, .id = MENU_ID(PA_ALBUM) };
+		if (t->artist >= 0 && !single)
+			m.rows[m.n++] = (menu_row){ "Add Its Artist", NULL, true, .id = MENU_ID(PA_ARTIST) };
+		if (t->album >= 0)
+			m.rows[m.n++] = (menu_row){ single ? "Change Artwork" : "Change Album Artwork", NULL, true, .id = MENU_ID(PA_ART) };
+		break;
+	}
+	case PT_ALBUM:
+		snprintf(head, sizeof head, "%s", g_muse.albums[t->album].name);
+		m.rows[m.n++] = (menu_row){ "Add Album to a Playlist", NULL, true, .id = MENU_ID(PA_ALBUM) };
+		m.rows[m.n++] = (menu_row){ "Change Artwork", NULL, true, .id = MENU_ID(PA_ART) };
+		break;
+	case PT_ARTIST:
+		snprintf(head, sizeof head, "%s", g_muse.artists[t->artist].name);
+		m.rows[m.n++] = (menu_row){ "Add Artist to a Playlist", NULL, true, .id = MENU_ID(PA_ARTIST) };
+		break;
+	case PT_GENRE:
+		snprintf(head, sizeof head, "%s", t->name);
+		m.rows[m.n++] = (menu_row){ "Add Genre to a Playlist", NULL, true, .id = MENU_ID(PA_GENRE) };
+		break;
+	case PT_COMPOSER:
+		snprintf(head, sizeof head, "%s", t->name);
+		m.rows[m.n++] = (menu_row){ "Add Composer to a Playlist", NULL, true, .id = MENU_ID(PA_COMPOSER) };
+		break;
+	case PT_PLAYLIST:
+		snprintf(head, sizeof head, "%s", t->name);
+		m.rows[m.n++] = (menu_row){ "Rename Playlist", NULL, true, .id = MENU_ID(PA_RENAME) };
+		m.rows[m.n++] = (menu_row){ "Delete Playlist", NULL, true, .id = MENU_ID(PA_DELETE) };
+		break;
+	}
+	m.heading = head;
+	if ((k = pl_menu_run(a, &m)) < 0) return;
+	switch ((pl_action)k) {
+	case PA_REMOVE: {
+		char pl[PL_NAME];
+
+		snprintf(pl, sizeof pl, "%s", g_plc.name);
+		if (!pl_remove(g_muse_root, pl, t->line)) pl_say(a, pl, "Couldn't write the playlist to the card");
+		pl_changed();
+		break;
+	}
+	case PA_RENAME: {
+		char to[PL_NAME];
+
+		snprintf(to, sizeof to, "%.*s", PL_NAME - 1, t->name);
+		if (!pl_name_entry(a, "Rename the Playlist", to, sizeof to)) break;
+		if (strcmp(to, t->name) && !pl_rename(g_muse_root, t->name, to)) {
+			pl_say(a, t->name, pl_exists(g_muse_root, to) ? "A playlist has that name already"
+			                                               : "Couldn't rename it on the card");
+		} else {
+			/* the queue kept to come back to follows the new name (the
+			 * separate review: it came back as the album instead) */
+			char was[160], now[160];
+
+			snprintf(now, sizeof now, "playlist\t%s", t->name);
+			db_get_str(db_dev(), MUSIC_QUEUE, was, sizeof was, "");
+			if (!strcmp(was, now)) {
+				snprintf(now, sizeof now, "playlist\t%s", to);
+				db_set_str(db_dev(), MUSIC_QUEUE, now);
+			}
+		}
+		pl_changed();
+		break;
+	}
+	case PA_DELETE: {
+		char q[200];
+
+		snprintf(q, sizeof q, "Delete %s?", t->name);
+		if (!pl_ask(a, "Delete Playlist", q, "Its songs stay on the card", "Delete")) break;
+		if (!pl_delete(g_muse_root, t->name)) pl_say(a, t->name, "Couldn't delete it on the card");
+		pl_changed();
+		break;
+	}
+	case PA_ART: {
+		/* a song of Singles has a picture of its own; any other its album's */
+		bool single = t->kind == PT_SONG && g_muse.albums[t->album].singles && !g_muse.albums[t->album].tagged;
+
+		art_change(a, t->album, single ? t->track : -1);
+		break;
+	}
+	default:
+		pl_do_add(a, t, (pl_action)k);
+		break;
+	}
+}
+
+/* a song as a target: its album and artist from the library */
+static pl_target pl_song(int track, int line)
+{
+	pl_target t = { PT_SONG, track, track_album(track), -1, "", line };
+
+	if (t.album >= 0) t.artist = muse_artist_of(t.album);
+	return t;
+}
+
+/* X on music's Now Playing: the song playing. False when it isn't one
+ * (a book, or nothing), so X does what it did. */
+static bool pl_x_now(app *a)
+{
+	const mu_now *mn = musec_now();
+	int t;
+	pl_target pt;
+
+	/* stopped too: the song is still the one shown */
+	if (musec_is_book() || mn->count <= 0) return false;
+	if ((t = track_at(musec_track(mn->index))) < 0) return false;
+	pt = pl_song(t, -1);
+	pl_x(a, &pt);
+	return true;
+}
+
+/* A playlist played from its list, kept as that through a power-off */
+static muse_exit cl_play_playlist(app *a, const cl_row *rows, int n, int start, const char *name)
+{
+	char kind[PL_NAME + 16];
+
+	snprintf(kind, sizeof kind, "playlist\t%s", name);
+	return cl_play_rows(a, rows, n, start, kind);
+}
+
+/* ---- ChaOS: COVER FLOW, IN CLASSIC -----------------------------------------
+ *
+ * The covers side by side on Classic's light page, as on an iPod: the middle
+ * one square on, its album and artist under it; A turns it over to its songs,
+ * and B turns it back. Until 2.9.3-test it was the launcher's own shelf, dark
+ * in a light Muse, and A left it for a list (the maintainer, 2026-12-24).
+ *
+ * The covers are the shelf view's still, through its loader and its tween
+ * (v->cf), so nothing is decoded twice. L1 and R1 skip tracks here as on every
+ * other Classic screen. A book plays from where it was left: its back would be
+ * a list of files. Drawn only when something changes. */
+#define FL_PANEL_W 640
+#define FL_ROWS    8
+#define FL_HEAD    84
+#define FL_PANEL   (SDL_Rect){ (TORTOS_SCREEN_W - FL_PANEL_W) / 2, CL_TOP + 40, FL_PANEL_W, FL_HEAD + FL_ROWS * CL_ROW_H }
+#define FL_TURN_MS 320
+#define FL_WARM    5          /* covers asked for ahead, either side */
+
+typedef struct {
+	sysview *v;
+	bool     back;            /* turned over */
+	cl_place at;              /* the back's list: the album's or playlist's songs */
+	cl_row  *rows;
+	int      n, cap;
+} fl_state;
+
+/* The tile for a cover still coming, so the row has no holes */
+static SDL_Texture *cl_blank_tile(SDL_Renderer *r)
+{
+	static SDL_Texture *t;
+	SDL_Surface *s;
+
+	if (t) return t;
+	if (!(s = SDL_CreateRGBSurfaceWithFormat(0, 64, 64, 32, SDL_PIXELFORMAT_ARGB8888))) return NULL;
+	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255));
+	SDL_FillRect(s, &(SDL_Rect){ 1, 1, 62, 62 }, SDL_MapRGBA(s->format, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255));
+	t = SDL_CreateTextureFromSurface(r, s);
+	SDL_FreeSurface(s);
+	return t;
+}
+
+typedef struct { app *a; int hide; } fl_tex_ctx;
+
+static SDL_Texture *fl_tex(void *ctx, int i, int *w, int *h, float *cb)
+{
+	fl_tex_ctx *c = ctx;
+	SDL_Texture *t;
+
+	if (i == c->hide) return NULL;           /* turned over: its back is drawn */
+	if ((t = game_get_tex(c->a, i, w, h, cb))) return t;
+	*w = *h = 64;
+	if (cb) *cb = 1.0f;
+	return cl_blank_tile(c->a->r);
+}
+
+/* What card `k` is, in two lines */
+static void fl_names(const sysview *v, int k, char *name, size_t nn, char *who, size_t wn)
+{
+	int al = v->album ? v->album[k] : -1;
+
+	who[0] = '\0';
+	snprintf(name, nn, "%s", v->list.items[k].title);
+	if (al <= -2) {
+		snprintf(who, wn, "Playlist");
+	} else if (al >= 0 && al < g_muse.nalbums) {
+		const ml_book_names *bn = g_muse.albums[al].book ? book_names(al) : NULL;
+
+		snprintf(name, nn, "%s", bn && bn->title[0] ? bn->title : g_muse.albums[al].name);
+		/* Singles is its own artist: said once */
+		snprintf(who, wn, "%s", bn ? bn->author : g_muse.artists[muse_artist_of(al)].name);
+		if (!strcmp(who, name)) who[0] = '\0';
+	}
+}
+
+/* The page's two lines under a row of covers, the first sliding when it is
+ * long. */
+static void fl_caption(SDL_Renderer *r, const char *name, const char *who, unsigned phase)
+{
+	TTF_Font *f = ui_font(UI_F_LABEL), *fs = ui_font(UI_F_META);
+	int room = TORTOS_SCREEN_W - 160, y = TORTOS_SCREEN_H - 148;
+	char fit[200];
+
+	if (ui_text_width(f, name) <= room) ui_text(r, f, name, TORTOS_SCREEN_W / 2, y, 0, CL_INK);
+	else ui_text_marquee(r, f, name, 80, y, room, phase, CL_INK);
+	ui_fit_text(fs, who, fit, sizeof fit, room);
+	ui_text(r, fs, fit, TORTOS_SCREEN_W / 2, y + ui_font_line(UI_F_LABEL), 0, CL_SOFT);
+}
+
+/* The back of the cover: its name over its songs, at `p` */
+static void fl_panel(app *a, const fl_state *f, const SDL_Rect *p)
+{
+	SDL_Renderer *r = a->r;
+	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
+	int i, y = p->y + FL_HEAD, th = ui_font_height(UI_F_MENU), lh = ui_font_line(UI_F_META);
+	char name[256], who[160], fit[256];
+	const mu_now *mn = musec_now();
+	bool on = mn->state == MU_PLAYING || mn->state == MU_PAUSED;
+	const char *playing = on ? musec_path() : NULL;
+
+	fl_names(f->v, f->v->cursor, name, sizeof name, who, sizeof who);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderFillRect(r, p);
+	SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ p->x, p->y, p->w, FL_HEAD });
+	/* the name, and the artist under it when there is one */
+	ui_fit_text(fs, name, fit, sizeof fit, p->w - 48);
+	ui_text(r, fs, fit, p->x + 24, p->y + (FL_HEAD - (who[0] ? 2 : 1) * lh) / 2, -1, CL_INK);
+	ui_fit_text(fs, who, fit, sizeof fit, p->w - 48);
+	ui_text(r, fs, fit, p->x + 24, p->y + (FL_HEAD - 2 * lh) / 2 + lh, -1, CL_SOFT);
+	for (i = f->at.first; i < f->n && i < f->at.first + FL_ROWS; i++, y += CL_ROW_H) {
+		const char *label = f->rows[i].label ? f->rows[i].label : cl_title(f->rows[i].id);
+		bool hi = i == f->at.sel;
+		SDL_Color ink = hi ? CL_HI_INK : CL_INK;
+		int ty = y + (CL_ROW_H - th) / 2, room = p->w - 48 - 32;
+
+		if (hi) {
+			SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
+			SDL_RenderFillRect(r, &(SDL_Rect){ p->x, y, p->w, CL_ROW_H });
+			ui_text_marquee(r, fm, label, p->x + 24, ty, room, mq_phase(MQ_MENU, 90, i), ink);
+		} else {
+			ui_fit_text(fm, label, fit, sizeof fit, room);
+			ui_text(r, fm, fit, p->x + 24, ty, -1, ink);
+		}
+		/* the one playing, marked as the top bar marks it */
+		if (playing && f->rows[i].id >= 0 && f->rows[i].id < g_muse.ntracks &&
+		    !strcmp(playing, g_muse.tracks[f->rows[i].id].path))
+			cl_play_mark(r, p->x + p->w - 40, y + CL_ROW_H / 2 - 9, 18, mn->state == MU_PAUSED,
+			             hi ? CL_HI_INK : CL_SOFT);
+	}
+	if (!f->n) ui_text(r, fm, "Nothing here", p->x + p->w / 2, y + (CL_ROW_H - th) / 2, 0, CL_SOFT);
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ p->x, p->y + FL_HEAD - 1, p->w, 1 });
+	SDL_RenderDrawRect(r, p);
+}
+
+/* The page. `turn` is how far the middle cover is round, 0 its front and 1 its
+ * back; `face` the back drawn once, for the way between. Returns when it next
+ * has something to move, for the redraw. */
+static unsigned fl_draw(app *a, fl_state *f, float turn, SDL_Texture *face)
+{
+	SDL_Renderer *r = a->r;
+	sysview *v = f->v;
+	int n = v->list.count, land;
+	fl_tex_ctx tc = { a, turn > 0 ? v->cursor : -1 };
+	unsigned wait;
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderClear(r);
+	cl_top(r, "Cover Flow");
+	v->cf.anim_ms = 0.0f;                    /* the row's pace, whatever the shelf's is */
+	v->cf.ease = CF_EASE_OUT_CUBIC;
+	v->cf.chase = false;
+	v->cf.glide = (float)CF_WARM_CARDS;
+	(void)cf_draw(&v->cf, r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, n, fl_tex, &tc, &CF_LAYOUT_CLASSIC);
+	if ((land = cf_landing(&v->cf, n)) >= 0) prime_toward(a, a->sys_cursor, land);
+	if (!cf_cutting(&v->cf)) evict_far(v, TEX_KEEP_NEAR);
+	if (turn >= 1.0f) {
+		SDL_Rect p = FL_PANEL;
+
+		fl_panel(a, f, &p);
+	} else if (turn > 0) {
+		SDL_Rect from, to = FL_PANEL, at;
+		float ang = turn * (float)M_PI;
+		int w, h;
+		SDL_Texture *t = turn < 0.5f ? game_get_tex(a, v->cursor, &w, &h, NULL) : face;
+
+		cf_focus_rect(&CF_LAYOUT_CLASSIC, TORTOS_SCREEN_W, TORTOS_SCREEN_H, &from);
+		/* it grows into its back as it comes round */
+		at.w = from.w + (int)((to.w - from.w) * turn);
+		at.h = from.h + (int)((to.h - from.h) * turn);
+		at.x = from.x + (int)((to.x - from.x) * turn);
+		at.y = from.y + (int)((to.y - from.y) * turn);
+		if (turn < 0.5f && !t) t = cl_blank_tile(r);
+		if (t) cf_draw_turned(r, t, &at, turn < 0.5f ? ang : ang - (float)M_PI);
+	} else {
+		char name[256], who[160];
+
+		fl_names(v, v->cursor, name, sizeof name, who, sizeof who);
+		fl_caption(r, name, who, mq_phase(MQ_MENU, 91, v->cursor));
+	}
+	wait = ui_marquee_wait();
+	{
+		unsigned dot = draw_low_battery_chrome(r);
+
+		if (dot < wait) wait = dot;
+	}
+	return wait;
+}
+
+/* The cover turned over, or back. Its back is drawn once to a texture and
+ * turned as a picture; with no texture to be had it is simply there. */
+static void fl_turn(app *a, fl_state *f, bool over)
+{
+	SDL_Rect p = { 0, 0, FL_PANEL.w, FL_PANEL.h };
+	SDL_Texture *face = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, p.w, p.h);
+	Uint32 t0;
+
+	if (!face) return;
+	if (SDL_SetRenderTarget(a->r, face) != 0) { SDL_DestroyTexture(face); return; }
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	fl_panel(a, f, &p);
+	SDL_RenderFlush(a->r);
+	plat_draw_to_screen();
+	for (t0 = plat_now_ms(); a->running && !want_quit;) {
+		float u = (float)(plat_now_ms() - t0) / FL_TURN_MS;
+
+		if (u >= 1.0f) break;
+		u = u * u * (3.0f - 2.0f * u);
+		(void)fl_draw(a, f, over ? 0.001f + u * 0.998f : 0.999f - u * 0.998f, face);
+		plat_draw_osd(a->r);
+		plat_present();
+		SDL_Delay(4);
+	}
+	SDL_DestroyTexture(face);
+}
+
+/* The songs on the back, as Classic's own list builds them */
+static bool fl_rows(fl_state *f)
+{
+	int n = cl_build(f->v, &f->at, NULL, 0);
+
+	if (n > f->cap) {
+		cl_row *more = realloc(f->rows, (size_t)n * sizeof *more);
+
+		if (!more) return false;
+		f->rows = more;
+		f->cap = n;
+	}
+	f->n = cl_build(f->v, &f->at, f->rows, f->cap);
+	if (f->at.sel >= f->n) f->at.sel = f->n ? f->n - 1 : 0;
+	if (f->at.sel < f->at.first) f->at.first = f->at.sel;
+	if (f->at.sel >= f->at.first + FL_ROWS) f->at.first = f->at.sel - FL_ROWS + 1;
+	return true;
+}
+
+static void fl_under(app *a, void *ctx)
+{
+	fl_state *f = ctx;
+
+	(void)fl_draw(a, f, f->back ? 1.0f : 0.0f, NULL);
+}
+
+static muse_exit cl_flow_screen(app *a, bool books)
+{
+	fl_state f = { 0 };
+	muse_exit how = MUSE_BACK;
+	unsigned gen = g_muse_gen;
+	int playing = muse_playing_album(NULL), warm = 0, warmed = -1;
+	int minute = -1;
+	Uint32 due = 0;
+	bool dirty = true;
+
+	if (!(f.v = muse_shelf_refind(a, books))) return MUSE_CLOSE;
+	/* on the album that is playing, where the music is */
+	if (playing >= 0 && g_muse.albums[playing].book == books) {
+		int k = muse_card_of(f.v, playing);
+
+		if (k >= 0) { f.v->cursor = k; cf_reset(&f.v->cf, k); }
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!want_quit && a->running) {
+		sysview *v = f.v;
+		int n = v->list.count, dir = 0, b;
+		bool touched = false;
+		Uint32 now;
+
+		muse_screen_poll();
+		if (cover_answers()) dirty = true;
+		if (texload_drain(a)) dirty = true;      /* a cover for its tile */
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
+		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
+		/* the playlists' cards again after a change in X's menus; a card
+		 * turned over is turned back, as the one under it may have gone */
+		if (!books && g_pl_shelf != g_pl_gen) {
+			muse_replaylist(v);
+			n = v->list.count;
+			if (f.back && f.at.lv == CL_PLAYLIST) f.back = false;
+			dirty = true;
+		}
+		if (n <= 0) break;
+		if (v->cursor >= n) { v->cursor = n - 1; cf_reset(&v->cf, v->cursor); }
+		shoulders_transport(&a->in);
+		if (muse_keys(a)) {
+			muse_locked(a);
+			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+			dirty = true;
+			continue;
+		}
+		if (a->in.pressed[IN_MENU]) {
+			how = muse_menu(a);
+			if (how == MUSE_CLOSE || g_muse_gone || !a->running) { how = MUSE_CLOSE; break; }
+			if (how == MUSE_REBUILT || g_muse_gen != gen) { how = MUSE_REBUILT; break; }
+			/* Sort By moves the cards: found again, the front showing */
+			if (!(f.v = muse_shelf_refind(a, books))) { how = MUSE_CLOSE; break; }
+			f.back = false;
+			dirty = true;
+			continue;
+		}
+
+		if (f.back) {
+			if (!fl_rows(&f)) { f.back = false; continue; }
+			if (f.n > 0) {
+				if (in_repeat(&a->in, IN_UP))   f.at.sel = (f.at.sel + f.n - 1) % f.n;
+				if (in_repeat(&a->in, IN_DOWN)) f.at.sel = (f.at.sel + 1) % f.n;
+				(void)fl_rows(&f);               /* the window follows */
+			}
+			if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
+			if (in_repeat(&a->in, IN_RIGHT)) musec_seek_by(+seek_step(&a->in, IN_RIGHT));
+			if (a->in.pressed[IN_BACK]) {
+				fl_turn(a, &f, false);
+				f.back = false;
+				dirty = true;
+				continue;
+			}
+			if (a->in.pressed[IN_ACCEPT] && f.n > 0) {
+				int id = f.rows[f.at.sel].id;
+
+				how = f.at.lv == CL_TRACKS ? cl_play_album(a, f.at.arg, id)
+				                           : cl_play_playlist(a, f.rows, f.n, f.at.sel, g_cl_open);
+				if (how != MUSE_BACK || g_muse_gone || !a->running) break;
+				if (g_muse_gen != gen) { how = MUSE_REBUILT; break; }
+				if (!(f.v = muse_shelf_refind(a, books))) { how = MUSE_CLOSE; break; }
+				dirty = true;
+				continue;
+			}
+			if (a->in.pressed[IN_X] && f.n > 0) {
+				pl_target t = pl_song(f.rows[f.at.sel].id,
+				                      f.at.lv == CL_PLAYLIST && f.at.sel < g_plc.n ? g_plc.line[f.at.sel] : -1);
+
+				g_plu.fn = fl_under;
+				g_plu.ctx = &f;
+				pl_x(a, &t);
+				g_plu.fn = NULL;
+				if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+				dirty = true;
+				continue;
+			}
+		} else {
+			if (in_repeat(&a->in, IN_LEFT))  { v->cursor = (v->cursor - 1 + n) % n; dir = -1; }
+			if (in_repeat(&a->in, IN_RIGHT)) { v->cursor = (v->cursor + 1) % n; dir = +1; }
+			if (in_repeat(&a->in, IN_DOWN))  v->cursor = shelf_letter_jump(v, +1);
+			if (in_repeat(&a->in, IN_UP))    v->cursor = shelf_letter_jump(v, -1);
+			cf_set_cursor_dir(&v->cf, v->cursor, n, dir);
+			if (a->in.pressed[IN_BACK]) { how = MUSE_BACK; break; }
+			if (a->in.pressed[IN_X] && v->album) {
+				int al = v->album[v->cursor];
+
+				g_plu.fn = fl_under;
+				g_plu.ctx = &f;
+				if (books) {
+					if (al >= 0) art_change(a, al, -1);
+				} else if (al >= 0) {
+					pl_target t = { PT_ALBUM, -1, al, -1, "", -1 };
+
+					pl_x(a, &t);
+				} else if (al <= -2) {
+					pl_target t = { PT_PLAYLIST, -1, -1, -1, "", -1 };
+
+					snprintf(t.name, sizeof t.name, "%.*s", PL_NAME - 1, v->list.items[v->cursor].title);
+					pl_x(a, &t);
+				}
+				g_plu.fn = NULL;
+				if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+				dirty = true;
+				continue;
+			}
+			if (a->in.pressed[IN_ACCEPT] && v->album && v->album[v->cursor] != -1) {
+				int al = v->album[v->cursor];
+
+				if (al >= 0 && g_muse.albums[al].book) {
+					how = cl_play_book(a, al);
+					if (how != MUSE_BACK || g_muse_gone || !a->running) break;
+					if (g_muse_gen != gen) { how = MUSE_REBUILT; break; }
+					if (!(f.v = muse_shelf_refind(a, books))) { how = MUSE_CLOSE; break; }
+					dirty = true;
+					continue;
+				}
+				if (al <= -2) snprintf(g_cl_open, sizeof g_cl_open, "%.*s", PL_NAME - 1, v->list.items[v->cursor].title);
+				f.at = al >= 0 ? (cl_place){ CL_TRACKS, al, 0, 0 } : (cl_place){ CL_PLAYLIST, 0, 0, 0 };
+				if (!fl_rows(&f)) continue;
+				/* a move still going is finished first: the cover that turns
+				 * is the one in the middle */
+				cf_reset(&v->cf, v->cursor);
+				/* opened on the song playing, when it is one of these */
+				if (playing >= 0) {
+					const char *path = musec_path();
+					int i;
+
+					for (i = 0; path && i < f.n; i++)
+						if (f.rows[i].id >= 0 && f.rows[i].id < g_muse.ntracks &&
+						    !strcmp(path, g_muse.tracks[f.rows[i].id].path)) { f.at.sel = i; break; }
+					(void)fl_rows(&f);
+				}
+				fl_turn(a, &f, true);
+				f.back = true;
+				dirty = true;
+				continue;
+			}
+		}
+
+		/* the covers a little further along, asked for one a pass while the
+		 * row is still: a step then never meets a tile */
+		if (warmed != v->cursor) { warmed = v->cursor; warm = 1; }
+		if (!v->cf.active && warm <= 2 * FL_WARM && warm / 2 + 1 < n) {
+			int w, h, k = (warm + 1) / 2 * (warm % 2 ? 1 : -1);
+
+			(void)game_get_tex(a, ((v->cursor + k) % n + n) % n, &w, &h, NULL);
+			warm++;
+		}
+
+		now = plat_now_ms();
+		for (b = 0; b < IN_COUNT && !touched; b++) touched = a->in.pressed[b] || a->in.down[b];
+		{
+			time_t t = time(NULL);
+			struct tm *tm = localtime(&t);
+
+			if (tm && tm->tm_min != minute) { minute = tm->tm_min; dirty = true; }
+		}
+		playing = muse_playing_album(NULL);
+		if (dirty || touched || v->cf.active || texload_ready() || (int)(now - due) >= 0) {
+			unsigned wait = fl_draw(a, &f, f.back ? 1.0f : 0.0f, NULL);
+			Uint32 osd;
+
+			plat_draw_osd(a->r);
+			osd = plat_osd_until();
+			plat_present();
+			dirty = false;
+			due = now + (wait < 1000 ? wait : 1000);
+			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
+			SDL_Delay(4);
+		} else {
+			SDL_Delay(16);
+		}
+	}
+	free(f.rows);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return how;
+}
+
+/* ---- ChaOS: CHANGE ARTWORK ---------------------------------------------------
+ *
+ * X on an album, a song or a book: another cover for it, as a game's box art
+ * is replaced, in Classic's look. Found online (src/artfind.h), searched by
+ * name, or a picture already on the card; what is found is looked through as
+ * Cover Flow is, and A takes the one in the middle. Original Artwork goes back
+ * to the picture in the music's own files. What is chosen is kept where the
+ * cover always was, so everything that shows it shows the new one, and Album
+ * Art leaves it alone (its "museart." memory). */
+#define ART_TMP   "/tmp/chaos-artwork"
+#define ART_SIDE  480
+#define ART_BIG   1200        /* a picture larger than this is made smaller */
+
+static void muse_album_dir(int al, char *out, size_t n);
+static void single_cover_base(int t, char *out, size_t n);
+static void album_card_forget(app *a, int al);
+
+typedef struct {
+	artfind_item it;
+	char path[LIB_PATH * 2];
+	int  state;               /* 0 not asked, 1 coming, 2 here */
+	SDL_Texture *tex;
+} art_cand;
+
+static void art_page(app *a, const char *heading, const char *line, const char *hint)
+{
+	SDL_Renderer *r = a->r;
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderClear(r);
+	cl_top(r, heading);
+	ui_text(r, ui_font(UI_F_MENU), line, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - 20, 0, CL_INK);
+	ui_text(r, ui_font(UI_F_META), hint, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
+	(void)draw_low_battery_chrome(r);
+	plat_draw_osd(r);
+	plat_present();
+}
+
+/* One pass of a screen that waits: false when the player, power or the
+ * launcher's end stops it */
+static bool art_pass(app *a)
+{
+	muse_screen_poll();
+	plat_input_poll(&a->in);
+	if (a->in.quit_requested || want_quit) { a->running = false; return false; }
+	if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); return false; }
+	if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
+	if (in_repeat(&a->in, IN_VOLDN))    plat_volume_nudge(-1);
+	if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+	if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+	return !a->in.pressed[IN_BACK];
+}
+
+/* A search asked and read: how many it found, -1 for no answer, -2 stopped.
+ * MusicBrainz takes a request a second, and says 503 when it is busy: asked
+ * once more then. */
+static int art_search(app *a, bool book, const char *heading, const char *words, artfind_item *out, int max)
+{
+	static Uint32 last;
+	char url[ARTFIND_MAX * 256];
+	int tries, n = -1;
+
+	if (!artfind_url(book, words, url, sizeof url)) return 0;
+	for (tries = 0; tries < 2 && n < 0; tries++) {
+		Uint32 drawn = 0, from = plat_now_ms() + (tries ? 3000 : 0);
+		bool asked = false;
+		int got = 0;
+
+		while (!got) {
+			Uint32 now = plat_now_ms();
+
+			if (!art_pass(a)) { if (asked) net_async_abort(); return -2; }
+			if (!drawn || now - drawn > 500) { art_page(a, heading, "Searching...", "B: stop"); drawn = now; }
+			if (!asked) {
+				if ((int)(now - from) >= 0 && (!last || now - last >= 1100)) {
+					last = now;
+					if (!net_get_async(url, ART_TMP ".json", 30)) return -1;
+					asked = true;
+				}
+			} else {
+				got = net_async_poll();
+			}
+			SDL_Delay(10);
+		}
+		if (got > 0) {
+			FILE *f = fopen(ART_TMP ".json", "rb");
+			char *body = NULL;
+			long len = 0;
+
+			n = 0;
+			if (f && fseek(f, 0, SEEK_END) == 0 && (len = ftell(f)) > 0 && len < 4 * 1024 * 1024 &&
+			    fseek(f, 0, SEEK_SET) == 0 && (body = malloc((size_t)len)) &&
+			    fread(body, 1, (size_t)len, f) == (size_t)len)
+				n = artfind_parse(book, body, (size_t)len, out, max);
+			free(body);
+			if (f) fclose(f);
+		} else {
+			fprintf(stderr, "artwork: search failed: http %d, curl %d\n", net_async_http(), net_async_exit());
+			if (net_async_http() != 503) tries = 2;
+		}
+		unlink(ART_TMP ".json");
+	}
+	return n;
+}
+
+/* One picture decoded off the screen's thread: a photograph takes the Brick a
+ * second or more, and the row still moves meanwhile */
+static struct { SDL_Thread *t; char path[LIB_PATH * 2]; bool whole; SDL_Surface *s; SDL_atomic_t done; } g_ad;
+
+static int art_decoder(void *arg)
+{
+	(void)arg;
+	g_ad.s = cover_decode(g_ad.path, ART_SIDE, g_ad.whole);
+	SDL_AtomicSet(&g_ad.done, 1);
+	return 0;
+}
+
+static SDL_Surface *art_decoded(void)
+{
+	SDL_Surface *s;
+
+	if (g_ad.t) SDL_WaitThread(g_ad.t, NULL);
+	g_ad.t = NULL;
+	s = g_ad.s;
+	g_ad.s = NULL;
+	return s;
+}
+
+static SDL_Texture *art_tex(void *ctx, int i, int *w, int *h, float *cb)
+{
+	art_cand *c = ((art_cand **)ctx)[0];
+	SDL_Texture *t = c[i].tex;
+
+	if (cb) *cb = 1.0f;
+	*w = *h = 64;
+	if (!t) return ((SDL_Texture **)ctx)[1];
+	SDL_QueryTexture(t, NULL, NULL, w, h);
+	return t;
+}
+
+/* The pictures looked through: the one chosen, or -1. One is fetched at a
+ * time, the one in the middle first and then those nearest it; one that isn't
+ * there (a record nobody has given a cover) drops out of the row. `none` says
+ * why it ended with nothing left. */
+static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool whole, const char **none)
+{
+	coverflow cf = { 0 };
+	int n = *count, sel = 0, coming = -1, reading = -1, chosen = -1, failed = 0, i;
+	bool dirty = true;
+	Uint32 due = 0;
+
+	*none = NULL;
+	cf_reset(&cf, 0);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (n > 0) {
+		int gone = -1, k, b;
+		bool touched = false;
+		Uint32 now;
+
+		if (!art_pass(a)) break;
+		if (coming >= 0) {
+			int got = net_async_poll();
+
+			if (got) {
+				c[coming].state = 2;
+				if (got < 0) {
+					gone = coming;
+					if (net_async_http() != 404) failed++;
+				}
+				coming = -1;
+			}
+		}
+		if (gone < 0 && reading >= 0 && SDL_AtomicGet(&g_ad.done)) {
+			c[reading].tex = cover_texture(a->r, art_decoded());
+			if (!c[reading].tex) gone = reading;     /* not a picture */
+			reading = -1;
+			dirty = true;
+		}
+		/* nearest first: one fetched and one decoded at a time */
+		for (k = 0; k < 2 * CF_WARM_CARDS && gone < 0; k++) {
+			i = sel + (k + 1) / 2 * (k % 2 ? 1 : -1);
+			if (n < 2 && k) break;
+			i = (i % n + n) % n;
+			if (c[i].state == 2 && !c[i].tex && reading < 0) {
+				snprintf(g_ad.path, sizeof g_ad.path, "%s", c[i].path);
+				g_ad.whole = whole;
+				SDL_AtomicSet(&g_ad.done, 0);
+				reading = i;
+				if (!(g_ad.t = SDL_CreateThread(art_decoder, "chaos-artwork", NULL))) (void)art_decoder(NULL);
+			}
+			if (c[i].state == 0 && coming < 0) {
+				if (net_get_async(c[i].it.url, c[i].path, 40)) { c[i].state = 1; coming = i; }
+				else { gone = i; failed++; }
+			}
+		}
+		if (gone >= 0) {
+			if (c[gone].it.url[0]) unlink(c[gone].path);
+			memmove(&c[gone], &c[gone + 1], (size_t)(n - gone - 1) * sizeof *c);
+			n--;
+			if (coming > gone) coming--;
+			if (reading > gone) reading--;
+			if (sel > gone || (sel == n && sel > 0)) sel--;
+			cf_reset(&cf, sel);
+			dirty = true;
+			continue;
+		}
+		{
+			int dir = 0;
+
+			if (in_repeat(&a->in, IN_LEFT))  { sel = (sel + n - 1) % n; dir = -1; }
+			if (in_repeat(&a->in, IN_RIGHT)) { sel = (sel + 1) % n; dir = +1; }
+			cf_set_cursor_dir(&cf, sel, n, dir);
+		}
+		if (a->in.pressed[IN_ACCEPT] && c[sel].tex) { chosen = sel; break; }
+
+		now = plat_now_ms();
+		for (b = 0; b < IN_COUNT && !touched; b++) touched = a->in.pressed[b] || a->in.down[b];
+		if (dirty || touched || cf.active || (int)(now - due) >= 0) {
+			SDL_Renderer *r = a->r;
+			void *ctx[2] = { c, cl_blank_tile(r) };
+			char foot[64];
+			unsigned wait;
+
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+			SDL_RenderClear(r);
+			cl_top(r, heading);
+			(void)cf_draw(&cf, r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, n, art_tex, ctx, &CF_LAYOUT_CLASSIC);
+			fl_caption(r, c[sel].it.title, c[sel].tex ? c[sel].it.by : "Loading...", mq_phase(MQ_MENU, 92, sel));
+			snprintf(foot, sizeof foot, "%d of %d    A: use    B: back", sel + 1, n);
+			ui_text(r, ui_font(UI_F_META), foot, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 52, 0, CL_SOFT);
+			wait = ui_marquee_wait();
+			(void)draw_low_battery_chrome(r);
+			plat_draw_osd(r);
+			plat_present();
+			dirty = false;
+			due = now + (wait < 1000 ? wait : 1000);
+			SDL_Delay(4);
+		} else {
+			SDL_Delay(12);
+		}
+	}
+	if (coming >= 0) net_async_abort();
+	if (reading >= 0) SDL_FreeSurface(art_decoded());
+	if (!n) *none = failed ? "Couldn't reach the covers" : "No covers found";
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	*count = n;
+	return chosen;
+}
+
+/* The pictures beside the music: in the album's folder, its artist's, and the
+ * top one, by name. How many; `c` NULL only counts. */
+static int art_on_card(int al, art_cand *c, int max)
+{
+	char dir[LIB_PATH], *slash;
+	int n = 0;
+
+	muse_album_dir(al, dir, sizeof dir);
+	while (dir[0] && n < max) {
+		char full[LIB_PATH * 2];
+		struct dirent *e;
+		DIR *d;
+
+		snprintf(full, sizeof full, "%s/%s", g_muse_root, dir);
+		if ((d = opendir(full))) {
+			while (n < max && (e = readdir(d))) {
+				const char *dot = strrchr(e->d_name, '.');
+				char p[LIB_PATH * 2];
+				int pw, ph;
+
+				if (e->d_name[0] == '.' || !dot || (strcasecmp(dot, ".jpg") && strcasecmp(dot, ".jpeg") &&
+				    strcasecmp(dot, ".png"))) continue;
+				if (!fits(snprintf(p, sizeof p, "%s/%s", full, e->d_name), sizeof p) || !file_nonempty(p)) continue;
+				/* a picture of more than 16 megapixels is 64 MB and up
+				 * while it is read, on a Brick with a few hundred spare */
+				if (!museart_image_size(p, &pw, &ph) || (long)pw * ph > 16000000L) continue;
+				if (c) {
+					memset(&c[n], 0, sizeof c[n]);
+					snprintf(c[n].path, sizeof c[n].path, "%s", p);
+					snprintf(c[n].it.title, sizeof c[n].it.title, "%.150s", e->d_name);
+					artfind_whole(c[n].it.title);
+					snprintf(c[n].it.by, sizeof c[n].it.by, "%.150s", (slash = strrchr(dir, '/')) ? slash + 1 : dir);
+					artfind_whole(c[n].it.by);
+					c[n].state = 2;
+				}
+				n++;
+			}
+			closedir(d);
+		}
+		if (!(slash = strrchr(dir, '/'))) break;
+		*slash = '\0';
+	}
+	return n;
+}
+
+/* A picture too large for a cover made smaller, into a file of its own:
+ * `path` is then that file's. A phone's photograph decoded whole is 48 MB,
+ * and Cover Flow keeps seventeen covers. */
+static bool art_fit(char *path, size_t n)
+{
+	SDL_Surface *s, *d;
+	int w = 0, h = 0;
+	float k;
+	bool ok;
+
+	if (museart_image_size(path, &w, &h) && w <= ART_BIG && h <= ART_BIG) return true;
+	if (!(s = IMG_Load(path))) return false;
+	k = (float)(ART_BIG - 200) / (s->w > s->h ? s->w : s->h);
+	if (k > 1) k = 1;
+	{
+		SDL_Surface *c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0);
+
+		SDL_FreeSurface(s);
+		if (!(s = c)) return false;
+	}
+	d = SDL_CreateRGBSurfaceWithFormat(0, (int)(s->w * k + .5f), (int)(s->h * k + .5f), 32, SDL_PIXELFORMAT_ARGB8888);
+	ok = d && SDL_SoftStretchLinear(s, NULL, d, NULL) == 0 && IMG_SavePNG(d, ART_TMP ".png") == 0;
+	SDL_FreeSurface(s);
+	SDL_FreeSurface(d);
+	if (ok) snprintf(path, n, "%s", ART_TMP ".png");
+	return ok;
+}
+
+/* Where the cover of what is being changed is kept. A tagged album is songs
+ * of Singles, each with a picture of its own that Now Playing shows: all of
+ * them. How many; `k` is which. */
+static int art_bases(int al, int track, int k, char *out, size_t n)
+{
+	if (track >= 0) { single_cover_base(track, out, n); return 1; }
+	if (g_muse.albums[al].tagged) {
+		single_cover_base(g_muse.albums[al].first + k, out, n);
+		return g_muse.albums[al].n;
+	}
+	ml_cover_base(g_muse_root, &g_muse, al, out, n);
+	return 1;
+}
+
+/* The cover changed on the card: every place that shows it looks again */
+static void art_landed(app *a, int al, int st)
+{
+	char dir[LIB_PATH], key[LIB_PATH + 16];
+
+	if (g_cov) g_cov[al].st = (unsigned char)st;
+	if (!g_muse.albums[al].singles) {
+		muse_album_dir(al, dir, sizeof dir);
+		snprintf(key, sizeof key, "museart.%s", dir);
+		/* chosen by hand: Album Art doesn't look for a crisper one */
+		if (st == COV_UNKNOWN) (void)db_del(db_lib(), key);
+		else db_set_str(db_lib(), key, "chosen");
+	}
+	album_card_forget(a, al);
+	np_forget();
+	cl_song_forget();
+	g_trk.track[0] = '\0';
+	g_ex_landed++;                        /* the neighbours' too (cl_song_prefetch) */
+	if (st == COV_UNKNOWN) memset(&g_ex, 0, sizeof g_ex);   /* Singles' taken out of their files again */
+}
+
+static bool art_use(app *a, int al, int track, char *path, size_t n)
+{
+	char base[LIB_PATH * 2], kind = '\0';
+	int i, many = 1;
+	bool ok = true;
+
+	if (!art_fit(path, n)) return false;
+	/* every song of a tagged album tried: what did change is shown changed */
+	for (i = 0; i < many; i++) {
+		char k;
+
+		many = art_bases(al, track, i, base, sizeof base);
+		if ((k = artfind_put(base, path))) kind = k; else ok = false;
+	}
+	/* the kind only matters for an album with one file; a tagged one's card
+	 * is its first pictured song's, looked for again */
+	if (kind) art_landed(a, al, !ok || many > 1 ? COV_UNKNOWN : kind == 'p' ? COV_PNG : COV_JPG);
+	if (!ok) return false;
+	fprintf(stderr, "artwork: a cover chosen for %s\n", track >= 0 ? "a song" : g_muse.albums[al].book ? "a book" : "an album");
+	return true;
+}
+
+/* The names to look for: what it is called and who by, then with less of it */
+static int art_words(int al, int track, char out[3][256])
+{
+	char name[121] = "", who[121] = "", plain[121];
+	const ti_entry *e = track >= 0 && ti_loaded() ? ti_find(&g_ti, g_muse.tracks[track].path) : NULL;
+	int n = 0;
+
+	if (track >= 0) {
+		snprintf(name, sizeof name, "%.120s", e && e->album[0] ? e->album : ti_title(track));
+		if (e) snprintf(who, sizeof who, "%.120s", e->artist[0] ? e->artist : e->album_artist);
+	} else {
+		const ml_book_names *bn = g_muse.albums[al].book ? book_names(al) : NULL;
+
+		snprintf(name, sizeof name, "%.120s", bn && bn->title[0] ? bn->title : g_muse.albums[al].name);
+		snprintf(who, sizeof who, "%.120s", bn && bn->author[0] ? bn->author : g_muse.artists[muse_artist_of(al)].name);
+		if (!strcasecmp(who, name)) who[0] = '\0';
+	}
+	artfind_whole(name);
+	artfind_whole(who);
+	snprintf(out[n++], 256, "%.120s%s%.120s", name, who[0] ? " " : "", who);
+	if (!artfind_plain(name, plain, sizeof plain)) snprintf(plain, sizeof plain, "%s", name);
+	else snprintf(out[n++], 256, "%.120s%s%.120s", plain, who[0] ? " " : "", who);
+	if (who[0]) snprintf(out[n++], 256, "%.200s", plain);
+	return n;
+}
+
+enum { AR_FIND, AR_NAME, AR_CARD, AR_ORIGINAL };
+
+/* Looked for, looked through, and one used. False to stay in the menu. */
+static bool art_from(app *a, int al, int track, int from, const char *heading)
+{
+	bool book = g_muse.albums[al].book;
+	art_cand *c;
+	const char *none = NULL;
+	char words[3][256], path[LIB_PATH * 2];
+	int n = 0, i, nw, k;
+	bool done = false;
+
+	if (from != AR_CARD && !net_online()) { pl_say(a, heading, "Needs Wi-Fi"); return false; }
+	if (!(c = calloc(ARTFIND_MAX, sizeof *c))) return false;
+	nw = art_words(al, track, words);
+	if (from == AR_CARD) {
+		n = art_on_card(al, c, ARTFIND_MAX);
+	} else {
+		artfind_item *it = calloc(ARTFIND_MAX, sizeof *it);
+
+		if (!it) { free(c); return false; }
+		if (from == AR_NAME) {
+			char typed[96];
+			kb_result kr;
+
+			/* a name longer than the box begins with what it is called */
+			snprintf(typed, sizeof typed, "%.90s", words[0]);
+			artfind_whole(typed);
+			kb_light(true);
+			kr = kb_prompt(a->r, &a->in, book ? "Search for a Book" : "Search for an Album", typed,
+			               (int)sizeof typed, book ? LORE_ACCENT : MUSE_ACCENT, pl_kb_backdrop, idle_due_ctx, a);
+			kb_light(false);
+			if (kr == KB_POWER) muse_power(a);
+			if (kr != KB_ACCEPT || !typed[0]) { free(it); free(c); return false; }
+			snprintf(words[0], sizeof words[0], "%s", typed);
+			nw = 1;
+		}
+		sync_abandon();                /* the one request slot, as Album Art takes it */
+		for (i = 0; i < nw && n == 0; i++) n = art_search(a, book, heading, words[i], it, ARTFIND_MAX);
+		for (i = 0; i < n; i++) {
+			c[i].it = it[i];
+			snprintf(c[i].path, sizeof c[i].path, ART_TMP "-%d", i);
+		}
+		free(it);
+	}
+	if (n == -1) none = "Couldn't reach the search";
+	else if (n == 0) none = "Nothing found";
+	if (n > 0) {
+		k = art_pick(a, heading, c, &n, book, &none);
+		if (k >= 0) {
+			snprintf(path, sizeof path, "%s", c[k].path);
+			art_page(a, heading, "Saving...", "");
+			done = art_use(a, al, track, path, sizeof path);
+			if (!done) none = "Couldn't write it to the card";
+		}
+		for (i = 0; i < ARTFIND_MAX; i++) if (i < n && c[i].tex) SDL_DestroyTexture(c[i].tex);
+	}
+	for (i = 0; i < ARTFIND_MAX; i++) {
+		snprintf(path, sizeof path, ART_TMP "-%d", i);
+		unlink(path);
+	}
+	unlink(ART_TMP ".png");
+	free(c);
+	if (none && a->running && !g_muse_gone) pl_say(a, heading, none);
+	return done;
+}
+
+static void art_change(app *a, int al, int track)
+{
+	char head[160], base[LIB_PATH * 2];
+	const ml_book_names *bn;
+	bool done = false;
+	int at = 0;
+
+	if (al < 0 || al >= g_muse.nalbums) return;
+	bn = g_muse.albums[al].book ? book_names(al) : NULL;
+	snprintf(head, sizeof head, "%s", track >= 0 ? ti_title(track) : bn && bn->title[0] ? bn->title : g_muse.albums[al].name);
+	while (!done && a->running && !g_muse_gone && !want_quit) {
+		pl_menu *m = calloc(1, sizeof *m);
+		char own[LIB_PATH * 2 + 8];
+		bool have;
+		int k, i, many = 1;
+
+		if (!m) return;
+		(void)art_bases(al, track, 0, base, sizeof base);
+		snprintf(own, sizeof own, "%s.jpg", base);
+		if (!(have = file_nonempty(own))) {
+			snprintf(own, sizeof own, "%s.png", base);
+			have = file_nonempty(own);
+		}
+		m->heading = head;
+		m->start = at;
+		m->rows[m->n++] = (menu_row){ "Find Artwork Online", NULL, true, .id = MENU_ID(AR_FIND) };
+		m->rows[m->n++] = (menu_row){ "Search by Name", NULL, true, .id = MENU_ID(AR_NAME) };
+		if (art_on_card(al, NULL, 1))
+			m->rows[m->n++] = (menu_row){ "Pictures on the Card", NULL, true, .id = MENU_ID(AR_CARD) };
+		if (have)
+			m->rows[m->n++] = (menu_row){ "Original Artwork", NULL, true, .id = MENU_ID(AR_ORIGINAL) };
+		k = pl_menu_run(a, m);
+		for (i = 0; i < m->n; i++) if (m->rows[i].id == MENU_ID(k)) at = i;
+		free(m);
+		if (k < 0) return;
+		if (k != AR_ORIGINAL) { done = art_from(a, al, track, k, head); continue; }
+		/* asked first: it may be a picture put there by hand */
+		if (!pl_ask(a, "Original Artwork", "Use the picture in its own files?",
+		            "The cover it has now is deleted", "Use the Original")) continue;
+		done = true;
+		for (i = 0; i < many; i++) {
+			many = art_bases(al, track, i, base, sizeof base);
+			if (!artfind_clear(base)) done = false;
+		}
+		singles_cover();              /* Singles' own is ChaOS's, put back */
+		art_landed(a, al, COV_UNKNOWN);
+		if (!done) { pl_say(a, head, "Couldn't change it on the card"); return; }
+		fprintf(stderr, "artwork: back to the files' own\n");
+	}
+}
+
+/* ChaOS: SETTINGS, AS AN iPOD HAS THEM (the maintainer, 2026-12-19), in
+ * Classic's look: Muse's or Lore's MENU rows, the very ones (menu_build,
+ * pressed through sysmenu_key by their id), so there is one set of settings
+ * and not two; music's play order first, which Y on Now Playing also steps.
+ * A, Left and Right change a row; Album Art opens its page, which shows it
+ * working; Lock Screen locks; Rescan Folder scans. MENU opens this too. */
+#define CS_ORDER_ID 1000          /* the play order: not a MENU row */
+static const char *const CS_ORDER[MUQ_MODES] = {
+	[MUQ_IN_ORDER] = "In Order", [MUQ_REPEAT_ALL] = "Repeat All",
+	[MUQ_REPEAT_ONE] = "Repeat One", [MUQ_SHUFFLE] = "Shuffle",
+};
+
+static muse_exit cl_settings(app *a, bool books)
+{
+	menu_row rows[MENU_MAX_ROWS + 2];
+	menu_bufs bufs;
+	const char *heading = NULL;
+	int screen = a->screen, sys = a->sys_cursor, card = muse_card(a, books), sel = 0, n, i;
+	unsigned gen = g_muse_gen;
+	muse_exit how = MUSE_BACK;
+	struct { int sel, n; char sig[160]; } shown, drawn = { -1, -1, "" };
+	Uint32 due = 0;
+
+	if (card < 0) return MUSE_BACK;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	for (;;) {
+		menu_row mrows[MENU_MAX_ROWS];
+		bool touched = false;
+		int b, k = 0, live;
+
+		/* the MENU's rows, as that menu builds them for this card */
+		a->screen = SCREEN_GAMES;
+		a->sys_cursor = card;
+		n = menu_build(a, SCREEN_GAMES, card, mrows, &bufs, &heading);
+		a->screen = screen;
+		a->sys_cursor = sys;
+		if (!books)
+			rows[k++] = (menu_row){ "Play Order", CS_ORDER[musec_mode()], true, .cycles = true,
+			                        .id = CS_ORDER_ID + 1 };
+		for (i = 0; i < n && k < (int)(sizeof rows / sizeof rows[0]); i++) rows[k++] = mrows[i];
+		n = k;
+		if (sel >= n) sel = n - 1;
+		if (sel < 0) sel = 0;
+		if (!rows[sel].live)
+			for (i = 0; i < n && !rows[sel].live; i++) sel = (sel + 1) % n;
+
+		muse_screen_poll();
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested || want_quit) { a->running = false; how = MUSE_CLOSE; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
+		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
+		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
+		for (live = 0, i = 0; i < n; i++) live += rows[i].live;
+		if (live) {
+			if (in_repeat(&a->in, IN_UP))   do sel = (sel + n - 1) % n; while (!rows[sel].live);
+			if (in_repeat(&a->in, IN_DOWN)) do sel = (sel + 1) % n; while (!rows[sel].live);
+		}
+		{
+			in_button key = a->in.pressed[IN_ACCEPT] ? IN_ACCEPT : in_repeat(&a->in, IN_LEFT) ? IN_LEFT
+			              : in_repeat(&a->in, IN_RIGHT) ? IN_RIGHT : IN_NONE;
+
+			if (key != IN_NONE && rows[sel].live) {
+				if (rows[sel].id == CS_ORDER_ID + 1) {
+					muse_cycle_mode();
+				} else {
+					menu_result r;
+
+					a->screen = SCREEN_GAMES;
+					a->sys_cursor = card;
+					g_menu_id = rows[sel].id - 1;
+					r = sysmenu_key(a, NULL, key, sel);
+					g_menu_id = -1;
+					a->screen = screen;
+					a->sys_cursor = sys;
+					if (!a->running) { how = MUSE_CLOSE; break; }
+					if (g_lock_asked) {           /* Lock Screen */
+						g_lock_asked = false;
+						if (lock_allowed()) muse_locked(a);
+						if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+					}
+					if (g_muse_gen != gen) { how = MUSE_REBUILT; break; }   /* a rescan */
+					if (r == MENU_DONE) break;
+				}
+				plat_input_flush();
+				drawn.sel = -1;
+			}
+		}
+		/* drawn when what it shows changes, and once a second */
+		memset(&shown, 0, sizeof shown);
+		shown.sel = sel;
+		shown.n = n;
+		for (i = 0; i < n; i++) {
+			size_t at = strlen(shown.sig);
+
+			snprintf(shown.sig + at, sizeof shown.sig - at, "%s;", rows[i].value ? rows[i].value : "");
+		}
+		for (b = 0; b < IN_COUNT && !touched; b++) touched = a->in.pressed[b];
+		if (touched || memcmp(&shown, &drawn, sizeof shown) || (int)(plat_now_ms() - due) >= 0) {
+			SDL_Renderer *r = a->r;
+			TTF_Font *f = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
+			int y = CL_TOP, th = ui_font_height(UI_F_MENU);
+
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+			SDL_RenderClear(r);
+			cl_top(r, "Settings");
+			for (i = 0; i < n; i++, y += CL_ROW_H) {
+				bool hi = i == sel && rows[i].live;
+				SDL_Color ink = hi ? CL_HI_INK : rows[i].live ? CL_INK : CL_SOFT;
+
+				if (hi) {
+					SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
+					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, TORTOS_SCREEN_W, CL_ROW_H });
+				}
+				ui_text(r, f, rows[i].label, 24, y + (CL_ROW_H - th) / 2, -1, ink);
+				if (rows[i].value && rows[i].value[0])
+					ui_text(r, f, rows[i].value, TORTOS_SCREEN_W - 24, y + (CL_ROW_H - th) / 2, 1, hi ? CL_HI_INK : CL_SOFT);
+				else if (rows[i].opens)
+					ui_text(r, f, ">", TORTOS_SCREEN_W - 24, y + (CL_ROW_H - th) / 2, 1, ink);
+			}
+			if (rows[sel].hint)
+				ui_text(r, fs, rows[sel].hint, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
+			(void)draw_low_battery_chrome(r);
+			plat_draw_osd(r);
+			plat_present();
+			drawn = shown;
+			due = plat_now_ms() + 1000;
+			SDL_Delay(8);
+		} else {
+			SDL_Delay(16);
+		}
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return how;
+}
+
+/* Classic's list, drawn behind X's menus */
+typedef struct { sysview *v; cl_place *p; cl_row *rows; int n; SDL_Texture *art; } cl_under_ctx;
+
+static void cl_under(app *a, void *ctx)
+{
+	cl_under_ctx *c = ctx;
+
+	(void)cl_draw(a, c->v, c->p, c->rows, c->n, &c->art);
+}
+
+static void muse_classic_screen(app *a, bool now, bool books)
+{
+	int prev_screen = a->screen, prev_sys = a->sys_cursor, muse, depth = 0, n, i;
+	char prev_tag[sizeof a->sys.systems[0].tag] = "";
+	cl_place stack[CL_DEPTH + 1];
+	cl_row *rows = NULL;
+	int cap = 0;
+	sysview *v;
+	bool done = false;
+	struct { cl_level lv; int arg, sel, first, n, minute, locked, pct, playing, sleep; mu_state st;
+	         SDL_Texture *art; } shown, drawn;
+	int root_id = -1;                   /* the root's row, by its cl_root */
+	/* a song list's highlighted song, kept by what it is across a change
+	 * of order (a tag pass finishing reorders it: the separate review) */
+	struct { cl_level lv; int arg, id; unsigned done; } song_sel = { CL_ROOT, -1, -1, 0 };
+	Uint32 due = 0;
+
 	muse = muse_card(a, books);
 	if (muse < 0 || a->view[muse].list.count <= 0) return;
 	g_muse_kind = books;
+	g_cl_books = books;
 	if (prev_sys >= 0 && prev_sys < a->sys.count)
 		snprintf(prev_tag, sizeof prev_tag, "%s", a->sys.systems[prev_sys].tag);
-
 	a->sys_cursor = muse;
-	enter_system(a);                      /* the screen, the coverflow, the window */
+	enter_system(a);
 	v = &a->view[muse];
+	memset(&drawn, 0xff, sizeof drawn);
+	stack[0] = (cl_place){ CL_ROOT, 0, 0, 0 };
 
-	/* On the album that is playing when it is on this card, so SELECT lands
-	 * where the music is. */
-	here = playing >= 0 && g_muse.albums[playing].book == books;
-	if (here) {
-		int k = muse_card_of(v, playing);
+	/* ChaOS: opened on an album from the shelves' Muse row: its songs, or a
+	 * book played; else something loaded: Now Playing first, the menu
+	 * under it, as SELECT has always opened Muse */
+	if (g_classic_album >= 0 && g_classic_album < g_muse.nalbums) {
+		int al = g_classic_album;
 
-		if (k >= 0) { v->cursor = k; cf_reset(&v->cf, k); }
-	}
-	if (now && here) {
-		muse_exit how = muse_tracks(a, playing, true);
+		g_classic_album = -1;
+		if (g_muse.albums[al].book) {
+			muse_exit how = cl_play_book(a, al);
+
+			if (how == MUSE_CLOSE || g_muse_gone) done = true;
+		} else {
+			stack[1] = (cl_place){ CL_TRACKS, al, 0, 0 };
+			depth = 1;
+		}
+	} else if (g_classic_album <= -2 && !books) {
+		/* a playlist's card on the shelves' Muse row: its songs, if it is
+		 * still on the card */
+		g_classic_album = -1;
+		if (pl_exists(g_muse_root, g_flow_name)) {
+			snprintf(g_cl_open, sizeof g_cl_open, "%.*s", PL_NAME - 1, g_flow_name);
+			stack[1] = (cl_place){ CL_PLAYLIST, 0, 0, 0 };
+			depth = 1;
+		}
+	} else if (now && musec_is_book() == books) {
+		muse_exit how = muse_now_screen(a);
 
 		if (how == MUSE_CLOSE || g_muse_gone) done = true;
 		else if (how == MUSE_REBUILT) {
@@ -16174,64 +19572,309 @@ static void muse_shelf_screen(app *a, bool now, bool kind)
 			if (nv) v = nv; else done = true;
 		}
 	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
 
 	while (!done && !want_quit && a->running) {
-		int n = v->list.count, dir = 0;
+		cl_place *p = &stack[depth];
+		SDL_Texture *art = NULL;
+		bool touched = false;
+		int b;
+		Uint32 nowms;
 
 		muse_screen_poll();
-		cover_answers();
+		if (cover_answers()) memset(&drawn, 0xff, sizeof drawn);
+		texload_drain(a);
+		/* the tags, a few milliseconds a pass while Muse's is on screen */
+		if (!books && ti_step(6)) {
+			memset(&drawn, 0xff, sizeof drawn);
+			if (singles_sig() != g_singles_sig) g_muse_regroup = true;
+		}
+		/* ChaOS: Singles' songs grouped again, the pass having found new
+		 * tags: the library built again, at the top, as Rescan Folder does */
+		if (!books && g_muse_regroup && depth == 0 && !g_game_menu_up && !g_muse_over) {
+			sysview *nv;
+
+			g_muse_regroup = false;
+			fprintf(stderr, "muse: Singles' tags changed: their albums again\n");
+			cl_wait(a, "Muse", "Sorting songs by their tags...");
+			rescan_all(a);
+			if (!(nv = muse_shelf_refind(a, books))) break;
+			v = nv;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
-		/* B and the kind's own button both leave, which is the rule
-		 * everywhere in Muse: one button in, the same button out, and B for
-		 * the level below. The other kind's button switches to it. */
-		if (a->in.pressed[IN_BACK] || muse_kind_button(a)) break;
+		if (muse_kind_button(a)) break;
+
+		n = cl_build(v, p, NULL, 0);
+		if (n > cap) {
+			cl_row *more = realloc(rows, (size_t)n * sizeof *more);
+
+			if (!more) break;
+			rows = more;
+			cap = n;
+		}
+		cl_build(v, p, rows, cap);
+		/* at the top, the row it was on by what it is: Now Playing comes
+		 * and goes with the music, and every row after it would move */
+		if (p->lv == CL_ROOT && root_id >= 0)
+			for (i = 0; i < n; i++)
+				if (rows[i].id == root_id) { p->sel = i; break; }
+		if ((p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER) &&
+		    song_sel.lv == p->lv && song_sel.arg == p->arg && song_sel.done != g_ti_done) {
+			for (i = 0; i < n; i++)
+				if (rows[i].id == song_sel.id) {
+					p->sel = i;
+					if (p->sel < p->first || p->sel >= p->first + CL_ROWS)
+						p->first = p->sel >= CL_ROWS / 2 ? p->sel - CL_ROWS / 2 : 0;
+					break;
+				}
+		}
+		if (p->sel >= n) p->sel = n ? n - 1 : 0;
 
 		if (n > 0) {
-			if (in_repeat(&a->in, back)) { v->cursor = (v->cursor - 1 + n) % n; dir = -1; }
-			if (in_repeat(&a->in, fwd))  { v->cursor = (v->cursor + 1) % n; dir = +1; }
-			if (in_repeat(&a->in, jdn))  v->cursor = shelf_letter_jump(v, +1);
-			if (in_repeat(&a->in, jup))  v->cursor = shelf_letter_jump(v, -1);
-			if (in_repeat(&a->in, IN_L1)) v->cursor = ((v->cursor - CF_WINDOW) % n + n) % n;
-			if (in_repeat(&a->in, IN_R1)) v->cursor = (v->cursor + CF_WINDOW) % n;
-			cf_set_cursor_dir(&v->cf, v->cursor, n, dir);
+			if (in_repeat(&a->in, IN_UP))   p->sel = (p->sel + n - 1) % n;
+			if (in_repeat(&a->in, IN_DOWN)) p->sel = (p->sel + 1) % n;
 		}
+		if (p->lv == CL_ROOT && n > 0) root_id = rows[p->sel].id;
+		song_sel.lv = p->lv;
+		song_sel.arg = p->arg;
+		song_sel.id = n > 0 ? rows[p->sel].id : -1;
+		song_sel.done = g_ti_done;
+		if (p->sel < p->first) p->first = p->sel;
+		if (p->sel >= p->first + CL_ROWS) p->first = p->sel - CL_ROWS + 1;
+		if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
+		if (in_repeat(&a->in, IN_RIGHT)) musec_seek_by(+seek_step(&a->in, IN_RIGHT));
+		shoulders_transport(&a->in);
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) break;
+			memset(&drawn, 0xff, sizeof drawn);
 			continue;
 		}
+		if (a->in.pressed[IN_MENU]) {
+			/* ChaOS: MENU is Settings, in Classic's look */
+			muse_exit how = muse_menu(a);
+			sysview *nv;
 
-		if (a->in.pressed[IN_ACCEPT]) {
-			/* SELECT from the tracks or Now Playing closes all of Muse, and
-			 * a rescan from their MENU leaves this shelf to be found again. */
-			muse_exit how = muse_album(a, v, v->cursor);
+			if (how == MUSE_CLOSE || g_muse_gone || !a->running) break;
+			if (!(nv = muse_shelf_refind(a, books))) break;
+			v = nv;
+			/* a rescan or Sort By: the lists are new, back to the top */
+			if (how == MUSE_REBUILT) depth = 0;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
+		if (a->in.pressed[IN_BACK]) {
+			if (depth == 0) break;
+			depth--;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
+		/* ChaOS: X on a book: its artwork */
+		if (a->in.pressed[IN_X] && n > 0 && books && (p->lv == CL_BOOKS || p->lv == CL_AUTHOR)) {
+			cl_under_ctx uc = { v, p, rows, n, NULL };
 
+			g_plu.fn = cl_under;
+			g_plu.ctx = &uc;
+			art_change(a, rows[p->sel].id, -1);
+			g_plu.fn = NULL;
+			if (!a->running || g_muse_gone) break;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
+		/* ChaOS: X, playlists: what it was pressed on, by what the row is */
+		if (a->in.pressed[IN_X] && n > 0 && !books) {
+			const cl_row *row = &rows[p->sel];
+			pl_target t = { PT_SONG, -1, -1, -1, "", -1 };
+			bool ok = true, now_song = false;
+
+			switch (p->lv) {
+			case CL_SONGS: case CL_TRACKS: case CL_GENRE: case CL_COMPOSER:
+				t = pl_song(row->id, -1); break;
+			case CL_PLAYLIST:
+				t = pl_song(row->id, p->sel < g_plc.n ? g_plc.line[p->sel] : -1); break;
+			case CL_ALBUMS: case CL_ARTIST:
+				t.kind = PT_ALBUM; t.album = row->id; break;
+			case CL_ARTISTS:
+				t.kind = PT_ARTIST; t.artist = row->id; break;
+			case CL_GENRES:
+				t.kind = PT_GENRE;
+				ok = row->id >= 0 && row->id < g_ti_ngenres;
+				if (ok) snprintf(t.name, sizeof t.name, "%s", g_ti_genres[row->id]);
+				break;
+			case CL_COMPOSERS:
+				t.kind = PT_COMPOSER;
+				ok = row->id >= 0 && row->id < g_ti_ncomposers;
+				if (ok) snprintf(t.name, sizeof t.name, "%s", g_ti_composers[row->id]);
+				break;
+			case CL_PLAYLISTS:
+				t.kind = PT_PLAYLIST;
+				ok = row->id >= 0 && row->id < g_pls.n;
+				if (ok) snprintf(t.name, sizeof t.name, "%s", g_pls.names[row->id]);
+				break;
+			case CL_ROOT:
+				ok = false;
+				now_song = row->id == CR_NOW;
+				break;
+			default: ok = false; break;
+			}
+			if (ok || now_song) {
+				cl_under_ctx uc = { v, p, rows, n, NULL };
+
+				g_plu.fn = cl_under;
+				g_plu.ctx = &uc;
+				if (ok) pl_x(a, &t);
+				else (void)pl_x_now(a);
+				g_plu.fn = NULL;
+				if (!a->running || g_muse_gone) break;
+				/* the open playlist renamed or deleted: back to the list */
+				if (p->lv == CL_PLAYLIST && !pl_exists(g_muse_root, g_cl_open) && depth > 0) depth--;
+				memset(&drawn, 0xff, sizeof drawn);
+				continue;
+			}
+		}
+		if (a->in.pressed[IN_ACCEPT] && n > 0) {
+			const cl_row *row = &rows[p->sel];
+			muse_exit how = MUSE_BACK;
+			cl_level to = CL_ROOT;
+			int arg = 0;
+
+			switch (p->lv) {
+			case CL_ROOT:
+				switch ((cl_root)row->id) {
+				case CR_NOW:     how = muse_now_screen(a); break;
+				case CR_FLOW: {
+					sysview *nv;
+
+					how = cl_flow_screen(a, books);
+					if (how == MUSE_CLOSE || g_muse_gone || !a->running) { how = MUSE_CLOSE; break; }
+					/* Settings there can have built the view again */
+					if (!(nv = muse_shelf_refind(a, books))) { how = MUSE_CLOSE; break; }
+					v = nv;
+					break;
+				}
+				case CR_ARTISTS: to = CL_ARTISTS; break;
+				case CR_ALBUMS:  to = CL_ALBUMS; break;
+				case CR_SONGS:   to = CL_SONGS; break;
+				case CR_GENRES:  to = CL_GENRES; break;
+				case CR_COMPOSERS: to = CL_COMPOSERS; break;
+				case CR_SHUFFLE: how = cl_play_songs(a, -1, true); break;
+				case CR_BOOKS:   to = CL_BOOKS; break;
+				case CR_AUTHORS: to = CL_AUTHORS; break;
+				case CR_SLEEP:   sleep_cycle(); break;
+				case CR_CHAPTERS: to = CL_CHAPTERS; break;
+				case CR_PLAYLISTS: pl_changed(); to = CL_PLAYLISTS; break;
+				case CR_SETTINGS: how = cl_settings(a, books); break;
+				default: break;
+				}
+				break;
+			case CL_ARTISTS: to = CL_ARTIST; arg = row->id; break;
+			case CL_ARTIST:
+			case CL_ALBUMS:  to = CL_TRACKS; arg = row->id; break;
+			case CL_SONGS: {
+				/* its place among every song: the list is cl_songs' order */
+				how = cl_play_songs(a, p->sel, false);
+				break;
+			}
+			case CL_TRACKS:  how = cl_play_album(a, p->arg, row->id); break;
+			case CL_BOOKS:
+			case CL_AUTHOR:  how = cl_play_book(a, row->id); break;
+			case CL_AUTHORS: to = CL_AUTHOR; arg = row->id; break;
+			case CL_CHAPTERS: how = cl_play_chapter(a, row->id, row->album); break;
+			case CL_PLAYLISTS:
+				if (row->id >= 0 && row->id < g_pls.n) {
+					snprintf(g_cl_open, sizeof g_cl_open, "%s", g_pls.names[row->id]);
+					to = CL_PLAYLIST;
+				}
+				break;
+			case CL_PLAYLIST: how = cl_play_playlist(a, rows, n, p->sel, g_cl_open); break;
+			case CL_GENRES:  to = CL_GENRE; arg = row->id; break;
+			case CL_COMPOSERS: to = CL_COMPOSER; arg = row->id; break;
+			case CL_GENRE:
+			case CL_COMPOSER: {
+				bool g = p->lv == CL_GENRE;
+				char kind[160];
+
+				snprintf(kind, sizeof kind, "%s\t%s", g ? "genre" : "composer",
+				         g ? (p->arg < g_ti_ngenres ? g_ti_genres[p->arg] : "")
+				           : (p->arg < g_ti_ncomposers ? g_ti_composers[p->arg] : ""));
+				how = cl_play_rows(a, rows, n, p->sel, kind);
+				break;
+			}
+			}
 			if (how == MUSE_CLOSE || g_muse_gone) break;
 			if (how == MUSE_REBUILT) {
 				sysview *nv = muse_shelf_refind(a, books);
 
 				if (!nv) break;
 				v = nv;
+				depth = 0;
+			} else if (to != CL_ROOT && depth < CL_DEPTH) {
+				stack[++depth] = (cl_place){ to, arg, 0, 0 };
 			}
-		} else if (a->in.pressed[IN_MENU]) {
-			/* Muse's own menu. Sort By reorders this shelf and Rescan
-			 * Folder rebuilds it, so it is found again either way. */
-			sysview *nv;
-
-			if (muse_menu(a) == MUSE_CLOSE) break;
-			if (!(nv = muse_shelf_refind(a, books))) break;
-			v = nv;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
 		}
 
-		tick_tint(a);
-		draw_shelf(a);
-		plat_draw_osd(a->r);
-		plat_present();
-		SDL_Delay(8);
+		/* Drawn when what it shows changes, on input, when a cover lands,
+		 * when a sliding name moves, and at least once a second */
+		nowms = plat_now_ms();
+		for (b = 0; b < IN_COUNT && !touched; b++)
+			touched = a->in.pressed[b] || a->in.down[b];
+		memset(&shown, 0, sizeof shown);
+		shown.lv = p->lv; shown.arg = p->arg; shown.sel = p->sel; shown.first = p->first;
+		shown.n = n;
+		{
+			time_t t = time(NULL);
+			struct tm *tm = localtime(&t);
+			bool chg;
+			int pc = -1;
+
+			shown.minute = tm ? tm->tm_min : -1;
+			if (battery_state(&pc, &chg)) shown.pct = pc;
+		}
+		shown.locked = shoulders_locked();
+		shown.st = musec_now()->state;
+		/* the panel's cover as it is now, so one landing is drawn at once */
+		shown.art = NULL;
+		if (n > 0 && p->sel < n) {
+			int al = cl_panel_album(v, p, &rows[p->sel]), k = al >= 0 ? muse_card_of(v, al) : -1;
+
+			if (k >= 0) shown.art = v->tex[k];
+		}
+		shown.playing = muse_playing_album(NULL);
+		shown.sleep = sleep_left_min();
+		if (touched || memcmp(&shown, &drawn, sizeof shown) || texload_ready() ||
+		    (int)(nowms - due) >= 0) {
+			unsigned wait;
+			Uint32 osd;
+
+			ui_marquee_wait();
+			wait = cl_draw(a, v, p, rows, n, &art);
+			plat_draw_osd(a->r);
+			osd = plat_osd_until();
+			plat_present();
+			drawn = shown;
+			due = nowms + (wait < 1000 ? wait : 1000);
+			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
+			SDL_Delay(8);
+		} else if (!touched && !books && (cl_song_prefetch(a, p, rows, n), true)) {
+			/* ChaOS: idle: the neighbours' covers decoded ahead, and the
+			 * Singles' pictures taken out ahead (Classic only, never in a
+			 * game), each a step a pass */
+			cl_extract_step();
+			SDL_Delay(16);
+		} else {
+			SDL_Delay(16);
+		}
 	}
 
+	free(rows);
+	cl_song_forget();
 	evict_far(v, TEX_KEEP_FAR);
 	muse_back_to(a, prev_screen, prev_sys, prev_tag);
 	plat_input_flush();
@@ -16266,6 +19909,94 @@ static void muse_album_dir(int al, char *out, size_t n)
  * rule, 2026-09-19. A cover the service gave is remembered, because its own
  * can be small too - La Strada's is 360px - and asking again would only fetch
  * the same one; an album it could not find is asked about on every run. */
+/* ChaOS: SINGLES' COVERS, looked up by each song's own tags. Singles is no
+ * record, so Album Art passed it over, and a Single whose file carries no
+ * picture had the Singles card for ever (the maintainer's card, 2026-12-19:
+ * 333 of 338). Its songs are grouped by their tags' artist and album, one
+ * search a group; the cover goes to the first song's own place
+ * (Music/Singles/.media/<file>.jpg, where Now Playing looks) and is copied to
+ * the rest when it lands (singles_art_landed). A song with a picture of its
+ * own, or no artist and album in its tags, isn't asked about. */
+typedef struct { char artist[128], album[128]; int n, cap, *t; } sg_group;
+static sg_group *g_sg;
+static int g_nsg;
+
+static void sg_free(void)
+{
+	int i;
+
+	for (i = 0; i < g_nsg; i++) free(g_sg[i].t);
+	free(g_sg);
+	g_sg = NULL;
+	g_nsg = 0;
+}
+
+/* the place a Single's own cover goes, without its extension */
+static void single_cover_base(int t, char *out, size_t n)
+{
+	const char *f = strrchr(g_muse.tracks[t].path, '/');
+
+	snprintf(out, n, "%s/Music/" ML_SINGLES "/.media/%s", g_muse_root, f ? f + 1 : g_muse.tracks[t].path);
+}
+
+static int singles_groups(void)
+{
+	int al, i, k;
+
+	sg_free();
+	if (!ti_loaded()) return 0;
+	for (al = 0; al < g_muse.nalbums; al++) {
+		if (!g_muse.albums[al].singles) continue;
+		for (i = 0; i < g_muse.albums[al].n; i++) {
+			int t = g_muse.albums[al].first + i;
+			char base[LIB_PATH * 2], p[LIB_PATH * 2 + 8];
+			const ti_entry *e = ti_find(&g_ti, g_muse.tracks[t].path);
+			const char *ar;
+
+			/* a Single carrying a picture of its own shows that one, and is
+			 * never given its group's (the separate review: one never
+			 * played had none written out yet, and was given a web cover
+			 * that hid its own for good) */
+			if (!e || !e->album[0] || e->picture) continue;
+			/* the album artist first, as the library groups them (ml_split_singles) */
+			ar = e->album_artist[0] ? e->album_artist : e->artist;
+			if (!ar[0]) continue;
+			single_cover_base(t, base, sizeof base);
+			snprintf(p, sizeof p, "%s.jpg", base);
+			if (file_nonempty(p)) continue;
+			snprintf(p, sizeof p, "%s.png", base);
+			if (file_nonempty(p)) continue;
+			for (k = 0; k < g_nsg; k++)
+				if (!strcasecmp(g_sg[k].artist, ar) && !strcasecmp(g_sg[k].album, e->album)) break;
+			if (k == g_nsg) {
+				sg_group *more = realloc(g_sg, (size_t)(g_nsg + 1) * sizeof *g_sg);
+
+				if (!more) return g_nsg;
+				g_sg = more;
+				memset(&g_sg[k], 0, sizeof g_sg[k]);
+				snprintf(g_sg[k].artist, sizeof g_sg[k].artist, "%s", ar);
+				snprintf(g_sg[k].album, sizeof g_sg[k].album, "%s", e->album);
+				g_nsg++;
+			}
+			if (g_sg[k].n == g_sg[k].cap) {
+				int *more = realloc(g_sg[k].t, (size_t)(g_sg[k].cap ? g_sg[k].cap * 2 : 4) * sizeof *more);
+
+				if (!more) continue;
+				g_sg[k].t = more;
+				g_sg[k].cap = g_sg[k].cap ? g_sg[k].cap * 2 : 4;
+			}
+			g_sg[k].t[g_sg[k].n++] = t;
+		}
+	}
+	return g_nsg;
+}
+
+/* how many jobs museart_jobs may make: the albums and Singles' groups */
+static int museart_jobs_max(void)
+{
+	return g_muse.nalbums + g_muse.ntracks + 1;
+}
+
 static int museart_jobs(museart_job *jobs, int max)
 {
 	int crisp = (int)(TORTOS_SCREEN_H * CF_LAYOUT_ALBUMS.size + 0.5f);
@@ -16299,23 +20030,62 @@ static int museart_jobs(museart_job *jobs, int max)
 		j->id = i;
 		n++;
 	}
+	/* ChaOS: then Singles' groups, ids from g_muse.nalbums on */
+	singles_groups();
+	for (i = 0; i < g_nsg && n < max; i++) {
+		museart_job *j = &jobs[n++];
+
+		snprintf(j->artist, sizeof j->artist, "%s", g_sg[i].artist);
+		snprintf(j->album, sizeof j->album, "%s", g_sg[i].album);
+		single_cover_base(g_sg[i].t[0], j->base, sizeof j->base);
+		/* the record's songs aren't all here: a usual album's count, so
+		 * the album is chosen over the single it may share a name with */
+		j->tracks = 12;
+		j->id = g_muse.nalbums + i;
+	}
 	return n;
 }
 
-/* A cover arrived for album `al`: remember where it came from, and drop the old
- * one from the shelf and from Now Playing so both draw the new one. The whole
- * worker queue is disowned, not just this card, because a decode of the OLD
- * file may already be in flight and would otherwise land on top. */
-static void album_art_landed(app *a, int al, const char *rg)
+/* ChaOS: a Single's group's cover landed on its first song: copied to the
+ * rest, each through a .new renamed over it; Now Playing and Classic's panel
+ * look again */
+static void singles_art_landed(int g)
 {
-	char dir[LIB_PATH], key[LIB_PATH + 16];
+	char src[LIB_PATH * 2 + 8], dst[LIB_PATH * 2 + 8], tmp[LIB_PATH * 2 + 16], base[LIB_PATH * 2];
+	int i;
+
+	if (g < 0 || g >= g_nsg) return;
+	single_cover_base(g_sg[g].t[0], base, sizeof base);
+	snprintf(src, sizeof src, "%s.jpg", base);
+	for (i = 1; i < g_sg[g].n; i++) {
+		FILE *in, *out;
+		char buf[16384];
+		size_t k;
+		bool ok = true;
+
+		single_cover_base(g_sg[g].t[i], base, sizeof base);
+		snprintf(dst, sizeof dst, "%s.jpg", base);
+		snprintf(tmp, sizeof tmp, "%s.new", dst);
+		if (!(in = fopen(src, "rb"))) break;
+		if (!(out = fopen(tmp, "wb"))) { fclose(in); continue; }
+		while ((k = fread(buf, 1, sizeof buf, in)) > 0) if (fwrite(buf, 1, k, out) != k) ok = false;
+		ok = !ferror(in) && ok;
+		fclose(in);
+		ok = !fflush(out) && ok;
+		ok = !fclose(out) && ok;
+		if (!ok || rename(tmp, dst)) remove(tmp);
+	}
+	fprintf(stderr, "album art: a Singles cover for %d song%s\n", g_sg[g].n, g_sg[g].n == 1 ? "" : "s");
+	g_trk.track[0] = '\0';        /* Now Playing asks again, and finds it */
+	np_forget();
+	cl_song_forget();
+}
+
+/* Album `al`'s card on every shelf, drawn from its cover again */
+static void album_card_forget(app *a, int al)
+{
 	int s;
 
-	if (al < 0 || al >= g_muse.nalbums) return;
-	muse_album_dir(al, dir, sizeof dir);
-	snprintf(key, sizeof key, "museart.%s", dir);
-	db_set_str(db_lib(), key, rg[0] ? rg : "fetched");
-	if (g_cov) g_cov[al].st = COV_JPG;
 	for (s = 0; s < a->sys.count; s++) {
 		sysview *v = &a->view[s];
 		int k;
@@ -16329,6 +20099,33 @@ static void album_art_landed(app *a, int al, const char *rg)
 	}
 	texload_bump();
 	faces_stale();
+}
+
+/* A cover arrived for album `al`: remember where it came from, and drop the old
+ * one from the shelf and from Now Playing so both draw the new one. The whole
+ * worker queue is disowned, not just this card, because a decode of the OLD
+ * file may already be in flight and would otherwise land on top. */
+static void album_art_landed(app *a, int al, const char *rg)
+{
+	char dir[LIB_PATH], key[LIB_PATH + 16];
+
+	if (al >= g_muse.nalbums) {                  /* ChaOS: a Singles group's */
+		int g = al - g_muse.nalbums, t = g >= 0 && g < g_nsg && g_sg[g].n ? g_sg[g].t[0] : -1;
+
+		singles_art_landed(g);
+		/* and the tagged album it is: its card drawn again with it (the
+		 * review: it kept its made-up card until the next boot) */
+		al = t >= 0 ? track_album(t) : -1;
+		if (al < 0 || !g_muse.albums[al].tagged) return;
+		if (g_cov) g_cov[al].st = COV_UNKNOWN;
+	} else {
+		if (al < 0) return;
+		muse_album_dir(al, dir, sizeof dir);
+		snprintf(key, sizeof key, "museart.%s", dir);
+		db_set_str(db_lib(), key, rg[0] ? rg : "fetched");
+		if (g_cov) g_cov[al].st = COV_JPG;
+	}
+	album_card_forget(a, al);
 	if (g_np.album == al) np_forget();
 }
 
@@ -16453,15 +20250,17 @@ static void album_art_screen(app *a)
 	museart_job *jobs;
 	museart_status st;
 	menu_row rows[3];
-	char head[300], fit[200], where[64], counts[96];
+	char fit[200], where[64], counts[96];
 	bool working, done = false;
+	unsigned next_frame = 0;
 	int n;
 
 	if (!net_online()) {
-		menu_row row = { "No network", NULL, false };
-
-		draw_shelf(a);
-		menu_draw(a, "Album Art", &row, 1, -1, 0, MUSE_ACCENT);
+		/* ChaOS: Classic's look, Muse's one look */
+		SDL_SetRenderDrawColor(a->r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+		SDL_RenderClear(a->r);
+		cl_top(a->r, "Album Art");
+		ui_text(a->r, ui_font(UI_F_MENU), "Needs Wi-Fi", TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - 30, 0, CL_INK);
 		plat_draw_osd(a->r);
 		plat_present();
 		SDL_Delay(1600);
@@ -16469,9 +20268,9 @@ static void album_art_screen(app *a)
 		memset(&a->in, 0, sizeof a->in);
 		return;
 	}
-	jobs = calloc((size_t)(g_muse.nalbums > 0 ? g_muse.nalbums : 1), sizeof *jobs);
+	jobs = calloc((size_t)museart_jobs_max(), sizeof *jobs);
 	if (!jobs) return;
-	n = museart_jobs(jobs, g_muse.nalbums);
+	n = museart_jobs(jobs, museart_jobs_max());
 	/* The one async slot, which an account answer from a game just quit may
 	 * still be holding - the same reason Box Art gives it up first. */
 	sync_abandon();
@@ -16497,7 +20296,6 @@ static void album_art_screen(app *a)
 		            : st.problem[0] ? st.problem
 		            : n == 0 ? "Every album has a crisp cover" : "Done",
 		            fit, sizeof fit, TORTOS_SCREEN_W * 3 / 4);
-		snprintf(head, sizeof head, "Album Art\n%s", fit);
 		snprintf(where, sizeof where, "%d of %d", st.done, st.n);
 		if (st.failed)
 			snprintf(counts, sizeof counts, "%d found, %d not found, %d failed",
@@ -16505,7 +20303,7 @@ static void album_art_screen(app *a)
 		else
 			snprintf(counts, sizeof counts, "%d found, %d not found",
 			         st.found, st.missing);
-		rows[0] = (menu_row){ "Albums", where,  false };
+		rows[0] = (menu_row){ "Albums and Singles", where,  false };
 		rows[1] = (menu_row){ "Covers", counts, false };
 		rows[2] = (menu_row){ working ? "B to stop" : "B to close", NULL, false };
 
@@ -16526,15 +20324,45 @@ static void album_art_screen(app *a)
 		 * doing what it was asked, and powering off halfway loses the rest. */
 		if (working) a->idle.since_ms = plat_now_ms();
 
-		tick_tint(a);
-		draw_shelf(a);
-		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
-		SDL_RenderFillRect(a->r, NULL);
-		menu_draw(a, head, rows, 3, -1, menu_std_width(a), MUSE_ACCENT);
-		plat_draw_osd(a->r);
-		plat_present();
-		SDL_Delay(8);
+		/* ChaOS: Classic's light page, Muse's one look (2026-12-19): what is
+		 * being looked up, how far, what came of it, and a bar, so it can be
+		 * seen working. A frame every 100 ms, and the lookups stepped
+		 * every 10 ms between (the separate review: stepped only with a
+		 * frame, each answer waited up to 100 ms more) */
+		if ((int)(plat_now_ms() - next_frame) < 0) {
+			SDL_Delay(10);
+		} else {
+			SDL_Renderer *r = a->r;
+			TTF_Font *f = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
+			int bx = 60, bw = TORTOS_SCREEN_W - 120, by = 340, i;
+
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+			SDL_RenderClear(r);
+			cl_top(r, "Album Art");
+			ui_text(r, fs, working ? "Looking up" : "Finished", TORTOS_SCREEN_W / 2, 120, 0, CL_SOFT);
+			ui_text(r, f, fit, TORTOS_SCREEN_W / 2, 160, 0, CL_INK);
+			SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+			SDL_RenderFillRect(r, &(SDL_Rect){ bx, by, bw, 18 });
+			if (st.n > 0) {
+				SDL_SetRenderDrawColor(r, CL_INK.r, CL_INK.g, CL_INK.b, 255);
+				SDL_RenderFillRect(r, &(SDL_Rect){ bx, by, (int)((long)bw * st.done / st.n), 18 });
+			}
+			for (i = 0; i < 3; i++) {
+				int y = by + 50 + i * 54;
+
+				if (i < 2) {
+					ui_text(r, f, rows[i].label, bx, y, -1, CL_INK);
+					ui_text(r, f, rows[i].value, bx + bw, y, 1, CL_SOFT);
+				} else {
+					ui_text(r, fs, rows[i].label, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
+				}
+			}
+			plat_draw_osd(r);
+			plat_present();
+			next_frame = plat_now_ms() + 100;
+			SDL_Delay(10);
+		}
 	}
 	museart_cancel();
 	plat_input_flush();
@@ -16983,6 +20811,10 @@ static void gm_apply_shader(gm_ctx *c)
 			port_cpu_end();
 			g_game_cpu = m;
 			port_cpu_begin(m, false);
+			/* still in its menu (only game_menu calls this): a floor
+			 * raised here, as Auto's heavy look raises 1800, rests until
+			 * RESUME too; the separate review, 2026-12-18 */
+			port_cpu_rest(true);
 		}
 	}
 	if (plat_resident_sync_shaded(2000)) gm_load_bg(c);
@@ -16994,42 +20826,12 @@ static void gm_apply_shader(gm_ctx *c)
  * over, as the shader's cost moves with the size. */
 static void gm_apply_overlay(gm_ctx *c);
 
-/* ChaOS: PT chosen for a Game Boy console, but its Display Mode isn't
- * Integer, so lcd3x is drawn (look_size_sync) */
-static bool pt_falls_back(const app *a, int sys)
-{
-	const look_settings *l = &a->view[sys].look;
-	look_console lc = look_console_of(a->sys.systems[sys].tag);
-
-	return lc != LOOK_NONE && look_shader_of(lc) == LS_PT && l->on && l->any_size &&
-	       (int)(l->v[LP_PT_STYLE] + 0.5f) == 0;
-}
-
-/* ChaOS: the notices for the two pairs that can't go together (the
- * maintainer, 2026-12-10: "obvious and easy to understand") */
-static void pt_notice_text(const app *a, int sys, char *msg, size_t n)
-{
-	snprintf(msg, n,
-	         "PT draws only at Integer scale.\n"
-	         "At %s, the shader is lcd3x.\n"
-	         "Your PT settings are kept, and PT\n"
-	         "comes back at Integer.",
-	         DMODES[a->view[sys].dmode].label);
-}
-#define PT_NOTICE_HEAD   "Shader: lcd3x Here"
 #define GRID_NOTICE_HEAD "Shader Not Available"
 #define GRID_NOTICE_TEXT "A grid overlay is in use, and every\n" \
                          "shader draws a pattern of its own.\n"  \
                          "Choose a frame or None in Overlay\n"   \
                          "to turn the shader on."
 
-static void pt_notice(app *a, int sys)
-{
-	char msg[256];
-
-	pt_notice_text(a, sys, msg, sizeof msg);
-	notice_run(a, PT_NOTICE_HEAD, msg);
-}
 
 static void grid_notice(app *a)
 {
@@ -17046,9 +20848,10 @@ static void notice_shot(app *a, int sys, bool grid)
 	int n;
 
 	memset(&c, 0, sizeof c);
-	if (grid) snprintf(msg, sizeof msg, "%s", GRID_NOTICE_TEXT);
-	else      pt_notice_text(a, sys, msg, sizeof msg);
-	notice_fill(&c, grid ? GRID_NOTICE_HEAD : PT_NOTICE_HEAD, msg);
+	(void)sys;
+	(void)grid;   /* ChaOS: the grid's notice; PT's went with lcd3x's stand-in */
+	snprintf(msg, sizeof msg, "%s", GRID_NOTICE_TEXT);
+	notice_fill(&c, GRID_NOTICE_HEAD, msg);
 	n = notice_build(&c, rows, 8, &heading);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
@@ -17061,8 +20864,6 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	app *a = c->a;
 	int o = gm_owner(a);
 	sysview *v = &a->view[o];
-	bool was_lcd = pt_falls_back(a, o);
-
 	v->dmode = (v->dmode + d + DMODE_COUNT) % DMODE_COUNT;
 	look_size_sync(a, o);
 	display_save(a, o);
@@ -17072,7 +20873,6 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	gm_apply_overlay(c);
 	if (look_console_of(a->sys.systems[o].tag) != LOOK_NONE && v->look.on) gm_apply_shader(c);
 	else gm_load_bg(c);
-	if (pt_falls_back(a, o) && !was_lcd) pt_notice(a, o);
 }
 
 /* And the overlay: to Diatom for when the game goes on, and to the backdrop. */
@@ -17876,7 +21676,8 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 	int n = 0, g;
 
 	(void)max;
-	/* PT only at Integer, where it is drawn (look_size_sync) */
+	/* the look as the Display Mode leaves it (look_size_sync); PT is drawn
+	 * at every mode since Diatom 0.9.32 */
 	look_size_sync(c->a, c->sys);
 	/* a Game Boy console drawn with lcd3x has lcd3x's page */
 	sh = look_active_shader(lc, ls);
@@ -17891,16 +21692,7 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		if (ls->on) {
 			/* A CRT console chooses between two, and so does a Game Boy
 			 * console; the others have one. */
-			if (own == LS_PT && ls->any_size) {
-				/* PT is drawn only at Integer: here lcd3x is, and the
-				 * row says so rather than offering PT (look_size_sync).
-				 * The choice is kept, and PT comes back at Integer.
-				 * Live, so A on it can say why (pt_notice); it
-				 * neither cycles nor toggles. */
-				c->ids[n] = SH_NAME;
-				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true,
-				                        .hint = PT_AT_INTEGER_HINT };
-			} else if (own == LS_CRT || own == LS_PT) {
+			if (own == LS_CRT || own == LS_PT) {
 				c->ids[n] = SH_NONE + 1 + (int)(own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE);
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true, .cycles = true,
 				                        .hint = look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
@@ -17937,9 +21729,6 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 				static const look_param SUMMARY[LG_COUNT] = {
 					LP_BACKING_COLOR, LP_PIXEL_EFFECT, LP_SHADOW_OPACITY, LP_GLARE_AND_SHEEN
 				};
-				/* Pixels holds the Pixel Effect alone, which is drawn
-				 * only at Integer */
-				if (g == LG_PIXELS && ls->any_size) continue;
 				c->ids[n] = SH_GROUP + g;
 				look_format(ls, SUMMARY[g], c->vals[n], sizeof c->vals[n]);
 				rows[n] = (menu_row){ look_group_label((look_group)g), c->vals[n], true, true,
@@ -18048,12 +21837,8 @@ static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
 		ls->on = !ls->on;
 		shader_changed(c);
 		if (c->refused) grid_notice(a);
-		else if (pt_falls_back(a, c->sys)) pt_notice(a, c->sys);
 		/* power with a notice up, in a game: the game is stopping, so this
 		 * page goes, and the in-game menu after it (gm_key) */
-		if (plat_run_power_pressed()) return MENU_DONE;
-	} else if (id == SH_NAME && key == IN_ACCEPT && pt_falls_back(a, c->sys)) {
-		pt_notice(a, c->sys);
 		if (plat_run_power_pressed()) return MENU_DONE;
 	} else if (id == SH_SYSTEM && (d || key == IN_ACCEPT)) {
 		if (look_step(ls, LP_GAME_SYSTEM, d ? d : 1, 1)) shader_changed(c);
@@ -18166,6 +21951,7 @@ static void game_menu(app *a)
 	gm_ctx c = { 0 };
 
 	c.a = a;
+	port_cpu_rest(true);   /* ChaOS: paused, its raised floor rests */
 	c.shots = gm_count_shots();
 	{
 		sysview *sv = &a->view[a->sys_cursor];
@@ -18230,9 +22016,12 @@ static void game_menu(app *a)
 	 * MENU_LEFT_BACK too, so it is Continue from there as well. */
 	g_menu_closing = false;
 	c.st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
+	g_game_menu_up = true;      /* the Sleep Timer pauses here, never powers off */
+	sleepoff_cancel(&g_sleep_off);
 	if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
 	g_menu_closing = false;
+	g_game_menu_up = false;
 
 	if (c.bg) SDL_DestroyTexture(c.bg);
 	if (c.ov) SDL_DestroyTexture(c.ov);
@@ -18278,6 +22067,7 @@ static void game_menu(app *a)
 		 * does, leaves Diatom nothing to guess. The mute goes first, or the
 		 * level would turn the sound back on with the switch still down. */
 		plat_resident_line("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
+		port_cpu_rest(false);   /* ChaOS: its floor back before it runs */
 		plat_resident_line("RESUME");
 		{
 			int vol = plat_volume_get();
@@ -18341,6 +22131,7 @@ static void launch_game(app *a);
  * design: music plays on through a game. */
 static void launch(app *a)
 {
+	sleepoff_cancel(&g_sleep_off);   /* a game or port: someone is there */
 	upd_hold(true);
 	art_shrink_hold(true);
 	launch_game(a);
@@ -18400,34 +22191,7 @@ static bool ports_setup_screen(app *a, const char *title, unsigned accent)
  * standalone emulator path does, and the idle resident emulator is ended and
  * started again after. */
 static bool pm_launch_runtimes(app *a, const char *script, const char *title, unsigned accent);
-static int pm_libs(app *a, const char *port_dir, const char *script, const char *title,
-                   unsigned accent, char *left, size_t ln);
 static bool port_game_dir(const char *script, char *out, size_t n);
-
-/* A port's libraries looked at before it starts (pm_libs), until once
- * nothing was missing: then a mark in .userdata/ports/checked says so and
- * it isn't looked at again, unless a run stops on a library */
-static void port_checked_path(const char *romfile, char *out, size_t n)
-{
-	snprintf(out, n, "%s/ports/checked/%s", P_USERDATA, romfile);
-}
-
-static void port_libs_before(app *a, const char *script, const char *romfile,
-                             const char *title, unsigned accent)
-{
-	char dir[LIB_PATH * 2], mark[LIB_PATH * 2], left[LIBPACK_NAME];
-
-	port_checked_path(romfile, mark, sizeof mark);
-	if (access(mark, F_OK) == 0 || !port_game_dir(script, dir, sizeof dir)) return;
-	if (pm_libs(a, dir, script, title, accent, left, sizeof left) == 0) {
-		char d[LIB_PATH];
-		FILE *f;
-
-		snprintf(d, sizeof d, "%s/ports/checked", P_USERDATA);
-		mkdir(d, 0755);
-		if ((f = fopen(mark, "w"))) fclose(f);
-	}
-}
 
 /* ---- ChaOS: power during a port -------------------------------------------
  *
@@ -18672,7 +22436,9 @@ static bool port_game_dir(const char *script, char *out, size_t n)
  * and by run.sh as the port ends, in case the launcher is the one that died.
  * One line: governor, floor and top in kHz. */
 #define PORT_CPU_SAVED "/tmp/chaos-port-cpu"
-static struct { bool set; char gov[32]; long min, max; } g_port_cpu;
+/* lo: the floor the plan raised it to; rest: that floor set aside while the
+ * game or port rests (port_cpu_rest); port: whose it is, for the log */
+static struct { bool set, rest, port; char gov[32]; long min, max, lo; } g_port_cpu;
 
 static bool cpu_read(const char *name, char *out, size_t n)
 {
@@ -18729,6 +22495,9 @@ static void port_cpu_begin(int mode, bool port)
 		if (fclose(f) != 0) { unlink(PORT_CPU_SAVED); return; }
 	}
 	g_port_cpu.set = true;
+	g_port_cpu.rest = false;
+	g_port_cpu.port = port;
+	g_port_cpu.lo = lo;
 	/* the floor down first when the top is coming down, the top up first
 	 * when the floor is going up: never a floor above the top */
 	snprintf(b, sizeof b, "%ld", lo);
@@ -18769,6 +22538,30 @@ static void port_cpu_end(void)
 	        g_port_cpu.min / 1000, g_port_cpu.max / 1000);
 }
 
+/* ChaOS: the raised floor set aside while the game or port rests (true): a
+ * port frozen by the power button, a game paused in its menu; and back as it
+ * goes on (false). cpumode_rest_floor has why. Only the floor moves: the
+ * top, the governor and the saved line stay, so an end or a crash puts
+ * everything back as before. Nothing when nothing was raised. */
+static void port_cpu_rest(bool on)
+{
+	char b[32];
+	long floor, top = g_port_cpu.max;
+
+	if (!g_port_cpu.set || g_port_cpu.rest == on) return;
+	if (cpu_read(PORT_CPU_DIR "scaling_max_freq", b, sizeof b)) top = atol(b);
+	if (!cpumode_rest_floor(g_port_cpu.lo, g_port_cpu.min, top, &floor)) return;
+	snprintf(b, sizeof b, "%ld", on ? floor : g_port_cpu.lo);
+	if (!cpu_write(PORT_CPU_DIR "scaling_min_freq", b)) {
+		fprintf(stderr, "cpu: the floor couldn't be set to %s kHz; left as it was\n", b);
+		return;
+	}
+	g_port_cpu.rest = on;
+	fprintf(stderr, on ? "cpu: floor %ld MHz while the %s rests\n"
+	                   : "cpu: floor %ld MHz again, the %s goes on\n",
+	        (on ? floor : g_port_cpu.lo) / 1000, g_port_cpu.port ? "port" : "game");
+}
+
 /* ChaOS: a port's save folders, bound from Saves/Ports while it ran
  * (res/ports/run.sh), let go after it however it ended: run.sh does as it
  * exits, but not when it was killed outright. One mount point a line. */
@@ -18781,7 +22574,9 @@ static void port_saves_unbind(void)
 	if (!f) return;
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\n")] = '\0';
-		if (!strncmp(line, "/roms/ports/", 12) && !strstr(line, ".."))
+		/* and what an old port's script linked in the home folder
+		 * (res/ports/bin/ln) */
+		if ((!strncmp(line, "/roms/ports/", 12) || strstr(line, "/ports/home/")) && !strstr(line, ".."))
 			umount2(line, MNT_DETACH);
 	}
 	fclose(f);
@@ -18833,23 +22628,21 @@ static void perf_port(const char *title)
  * case, stays one access() every two seconds on the screens that ask. And
  * only the script, not a daemon that doesn't answer: that stays "off",
  * where A starts the stack again. */
-static bt_state bt_status_now(void)
+static bt_state bt_state_of(const radio_bt *r)
 {
 	/* A start longer than the script's own tries (bt_up allows 70 s) is
 	 * stuck, not starting: "off" again then, so A can start it, where the
 	 * row would say "starting" until a reboot (found in review) */
 	static unsigned since;
-	bt_state s = bt_status();
 	unsigned now = plat_now_ms();
 
-	if (s == BT_STOPPED && db_get_int(db_dev(), "bluetooth", 0) &&
-	    bt_start_running("/proc")) {
+	if (r->starting) {
 		if (!since) since = now ? now : 1;
 		if (now - since < 90000) return BT_STARTING;
 		return BT_STOPPED;
 	}
 	since = 0;
-	return s;
+	return r->st;
 }
 
 /* ChaOS: the headset a port's sound goes to, for the volume keys while it
@@ -18994,9 +22787,6 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		/* A runtime it needs and hasn't got - a port put on the card some
 		 * other way - fetched first */
 		if (!pm_launch_runtimes(a, script, title, s->accent) || !a->running) return;
-		/* and any library it needs that the Brick hasn't, from ChaOS's pack */
-		port_libs_before(a, script, romfile, title, s->accent);
-		if (!a->running) return;
 	}
 
 	remember_place(a);
@@ -19047,15 +22837,28 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 
 	fprintf(stderr, "port %s: starting\n", romfile);
 	sth_hold(true);
+	rinst_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_cpu_begin(cpu_mode_for(s->tag, romfile), true);
 	port_sink_begin();
+	/* what the system does for it while it runs (portsys.h), and first
+	 * anything a launcher that died left of the last one's */
+	portsys_unmount_loops();
+	portsys_swap_on();
+	plat_port_opaque(true);
+	g_shot_port = shots_dir(P_CARD, s->folder, romfile, g_shots_dir, sizeof g_shots_dir);
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
+	shot_finish();
+	g_shot_port = false;
+	plat_port_opaque(false);
 	port_sink_end();
 	port_cpu_end();
 	plat_port_sticks(false);
 	port_saves_unbind();
+	portsys_unmount_loops();
+	portsys_swap_off();
 	sth_hold(false);
+	rinst_hold(false);
 	fprintf(stderr, "port %s exited %d (%s)\n", romfile, rc,
 	        port_how(how));
 	perf_port(title);   /* ChaOS: Logging > Performance */
@@ -19102,7 +22905,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	prime_sys_window(a);
 	prime_window(a, a->sys_cursor);
 	respawn_resident(a);
-	if (music) musec_toggle();
+	if (music && !sleep_ran_out()) musec_toggle();
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -19126,20 +22929,10 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 			}
 		}
 		if (missing[0]) {
-			char msg[200], mark[LIB_PATH * 2], dir[LIB_PATH * 2], left[LIBPACK_NAME] = "";
-			int still = -1;
+			char msg[200];
 
 			fprintf(stderr, "port %s: needs %s, which the Brick hasn't got\n", romfile, missing);
-			/* looked at again, now and next time: the pack may have it */
-			port_checked_path(romfile, mark, sizeof mark);
-			unlink(mark);
-			if (port_game_dir(script, dir, sizeof dir))
-				still = pm_libs(a, dir, script, title, s->accent, left, sizeof left);
-			if (still == 0)
-				snprintf(msg, sizeof msg, "Got what it was missing:\nstart it again");
-			else
-				snprintf(msg, sizeof msg, "This port needs %s,\nwhich ChaOS doesn't have yet",
-				         left[0] ? left : missing);
+			snprintf(msg, sizeof msg, "This port needs %s,\nwhich ChaOS doesn't have yet", missing);
 			pick_say(a, title, msg, s->accent);
 		}
 	}
@@ -19255,12 +23048,17 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	 * carts aren't on the shelf */
 	if (!splore) stats_begin(s->tag, file, plat_now_ms());
 	sth_hold(true);
+	rinst_hold(true);
 	gbs_cancel();   /* and the Game Boy look, tried again later */
 	port_sink_begin();
+	g_shot_port = shots_dir(P_CARD, s->folder, splore ? "Splore" : file, g_shots_dir, sizeof g_shots_dir);
 	rc = plat_run_port(argv, envkv, NULL, &how, port_power_prompt, a);
+	shot_finish();
+	g_shot_port = false;
 	port_sink_end();
 	plat_port_sticks(false);
 	sth_hold(false);
+	rinst_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
 	        port_how(how));
 	perf_port(title);   /* ChaOS: Logging > Performance */
@@ -19278,7 +23076,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	prime_sys_window(a);
 	prime_window(a, a->sys_cursor);
 	respawn_resident(a);
-	if (music) musec_toggle();
+	if (music && !sleep_ran_out()) musec_toggle();
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -19302,17 +23100,18 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 
 static void rescan_all(app *a);    /* with scan_all, below */
 
-
-static void pm_dir(char *out, size_t n) { snprintf(out, n, "%s/ports", P_USERDATA); }
-
 /* A child, waited on with the screen up: `what` over a progress line from
  * `file` growing toward `total` bytes (either may be absent). B gives up,
  * which kills it. Its exit status, or -1 for given up or killed. */
+static int worker_wait(pid_t pid, const char *what, const char *file, long total, bool spawned);
+
 static int pm_wait(app *a, pid_t pid, const char *title, const char *what,
                    const char *file, long total, unsigned accent, bool spawned)
 {
 	char now[160];
 	int st = 0, rc = -1;
+
+	if (g_worker) return worker_wait(pid, what, file, total, spawned);
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -19328,6 +23127,16 @@ static int pm_wait(app *a, pid_t pid, const char *title, const char *what,
 			waitpid(pid, NULL, 0);
 			if (a->in.quit_requested) a->running = false;
 			else if (a->in.pressed[IN_POWER]) power_off(a);
+			rc = -1;
+			break;
+		}
+		/* nobody may be watching: a game sent from RomM's page. An empty
+		 * battery ends it cleanly, as on the shelf, not by a cut mid-write */
+		if (battery_empty()) {
+			kill(pid, SIGTERM);
+			kill(-pid, SIGTERM);
+			waitpid(pid, NULL, 0);
+			power_off(a);
 			rc = -1;
 			break;
 		}
@@ -19360,7 +23169,7 @@ static bool pm_fetch(app *a, const char *title, const char *what, const char *ur
                      const char *path, long size, const char *md5, unsigned accent,
                      char *why, size_t wn)
 {
-	char part[LIB_PATH + 8];
+	char part[LIB_PATH * 2 + 8];
 	pid_t pid;
 	int rc;
 
@@ -19406,7 +23215,7 @@ static int pm_run(app *a, const char *title, const char *what, unsigned accent,
 	if (pid == 0) {
 		int devnull = open("/dev/null", O_RDWR);
 
-		setpgid(0, 0);
+		if (!g_worker) setpgid(0, 0);   /* the worker's stay in its group */
 		if (devnull >= 0) { dup2(devnull, 0); dup2(devnull, 1); close(devnull); }
 		if (path_prefix) {
 			char path[LIB_PATH * 2];
@@ -19418,7 +23227,7 @@ static int pm_run(app *a, const char *title, const char *what, unsigned accent,
 		execv(argv[0], (char *const *)argv);
 		_exit(127);
 	}
-	setpgid(pid, pid);
+	if (!g_worker) setpgid(pid, pid);
 	return pm_wait(a, pid, title, what, NULL, 0, accent, false);
 }
 
@@ -19460,146 +23269,6 @@ static void pm_runtime_name(const char *file, char *out, size_t n)
 		}
 	}
 	snprintf(out, n, "%.*s", (int)strcspn(file, "."), file);
-}
-
-/* ---- libraries a port needs that the Brick hasn't got --------------------- */
-
-static void pm_lib_dir(char *out, size_t n) { snprintf(out, n, "%s/ports/lib", P_USERDATA); }
-
-/* ChaOS's pack's list (libpack.h), fetched when there is none or it's a day
- * old, quietly: a port that needs nothing from it never waits on it. Its
- * text, or NULL. */
-static char *pm_libpack_list(app *a, unsigned accent, size_t *len)
-{
-	char path[LIB_PATH], dir[LIB_PATH], why[96];
-	struct stat st;
-	FILE *f;
-	char *buf = NULL;
-
-	pm_dir(dir, sizeof dir);
-	mkdir(dir, 0755);
-	if (!fits(snprintf(path, sizeof path, "%s/libpack.json", dir), sizeof path)) return NULL;
-	if ((stat(path, &st) != 0 || time(NULL) - st.st_mtime > 86400) && net_online())
-		pm_fetch(a, "Ports", "Getting ChaOS's list of libraries", LIBPACK_LIST, path, 0, NULL,
-		         accent, why, sizeof why);
-	if (stat(path, &st) != 0 || st.st_size <= 0 || st.st_size > (1 << 20)) return NULL;
-	if (!(f = fopen(path, "rb"))) return NULL;
-	buf = malloc((size_t)st.st_size + 1);
-	if (buf && fread(buf, 1, (size_t)st.st_size, f) != (size_t)st.st_size) { free(buf); buf = NULL; }
-	fclose(f);
-	if (buf) { buf[st.st_size] = '\0'; *len = (size_t)st.st_size; }
-	return buf;
-}
-
-/* What `port_dir`'s programs need and nothing has, fetched from ChaOS's
- * pack into .userdata/ports/lib (run.sh puts it on their library path),
- * with what each fetched library needs in turn. Returns how many are still
- * missing after, naming the first in `left`. */
-/* The runtimes a port's script mounts, as ChaOS unpacked them
- * (PortMaster/libs/.chaos/<name>, res/ports/bin/mount): each one the script
- * names. Up to `max`, after `at` already in `out`; returns the new count. */
-#define PM_RT_ROOTS 6
-static int pm_script_runtimes(const char *script, char out[][LIB_PATH * 2], int at, int max)
-{
-	char base[LIB_PATH], *text;
-	FILE *f;
-	long len;
-	DIR *d;
-	struct dirent *e;
-
-	if (!script || !(f = fopen(script, "rb"))) return at;
-	fseek(f, 0, SEEK_END);
-	len = ftell(f);
-	rewind(f);
-	if (len <= 0 || len > 256 * 1024 || !(text = malloc((size_t)len + 1))) { fclose(f); return at; }
-	len = (long)fread(text, 1, (size_t)len, f);
-	fclose(f);
-	text[len] = '\0';
-	snprintf(base, sizeof base, "%s/Ports/PortMaster/libs/.chaos", P_ROMS);
-	if ((d = opendir(base))) {
-		while ((e = readdir(d)) && at < max) {
-			char stamp[LIB_PATH * 2 + 16];
-
-			if (e->d_name[0] == '.' || strlen(e->d_name) < 4 || !strstr(text, e->d_name)) continue;
-			snprintf(stamp, sizeof stamp, "%s/%s/.chaos-stamp", base, e->d_name);
-			if (access(stamp, F_OK) != 0) continue;   /* half unpacked: not yet */
-			snprintf(out[at++], LIB_PATH * 2, "%s/%s", base, e->d_name);
-		}
-		closedir(d);
-	}
-	free(text);
-	return at;
-}
-
-static int pm_libs(app *a, const char *port_dir, const char *script, const char *title,
-                   unsigned accent, char *left, size_t ln)
-{
-	char lib[LIB_PATH], want[24][LIBPACK_NAME], file[LIBPACK_NAME], md5[40];
-	char rdir[1 + PM_RT_ROOTS][LIB_PATH * 2];
-	const char *have[6], *roots[2 + PM_RT_ROOTS];
-	char shipped[LIB_PATH];
-	char *list = NULL;
-	size_t len = 0;
-	int n, i, still = 0, nr;
-
-	left[0] = '\0';
-	pm_lib_dir(lib, sizeof lib);
-	/* and what ChaOS ships beside run.sh for ports (libudev-zero) */
-	snprintf(shipped, sizeof shipped, "%s/ports/lib", P_ROOT);
-	have[0] = "/lib"; have[1] = "/usr/lib"; have[2] = "/usr/lib/chaos-ports"; have[3] = lib;
-	have[4] = shipped;
-	have[5] = NULL;
-	/* the port's own folder, and the runtimes its script mounts */
-	snprintf(rdir[0], sizeof rdir[0], "%s", port_dir);
-	nr = pm_script_runtimes(script, rdir, 1, 1 + PM_RT_ROOTS);
-	for (i = 0; i < nr; i++) roots[i] = rdir[i];
-	roots[nr] = NULL;
-	n = libpack_missing_in(roots, have, want, 24);
-	if (n == 0) return 0;
-	fprintf(stderr, "ports: %s needs %d librar%s the Brick hasn't got, %s first\n", port_dir, n,
-	        n == 1 ? "y" : "ies", want[0]);
-	mkdir(lib, 0755);
-	list = pm_libpack_list(a, accent, &len);
-	for (i = 0; i < n; i++) {
-		char url[300], path[LIB_PATH * 2], what[128], why[160] = "";
-		long size;
-
-		if (!list || !libpack_find(list, len, want[i], file, sizeof file, md5, sizeof md5, &size)) {
-			if (!still++) cut_ok(snprintf(left, ln, "%s", want[i]));   /* shown only */
-			fprintf(stderr, "ports: %s isn't in ChaOS's pack\n", want[i]);
-			continue;
-		}
-		snprintf(url, sizeof url, "%s%s", LIBPACK_BASE, file);
-		cut_ok(snprintf(what, sizeof what, "Getting %s, which it needs", want[i]));
-		if (!fits(snprintf(path, sizeof path, "%s/%s", lib, want[i]), sizeof path) ||
-		    !pm_fetch(a, title, what, url, path, size, md5, accent, why, sizeof why)) {
-			if (!still++) cut_ok(snprintf(left, ln, "%s", want[i]));
-			if (!strcmp(why, "Stopped")) break;
-			continue;
-		}
-		fprintf(stderr, "ports: %s fetched\n", want[i]);
-		/* and what that one needs, onto the end of the list */
-		{
-			char more[32][LIBPACK_NAME], so[LIBPACK_NAME];
-			int nm = 0, k, j;
-
-			libpack_elf(path, more, 32, &nm, so, sizeof so);
-			for (k = 0; k < nm && n < 24; k++) {
-				char p2[LIB_PATH * 2];
-				bool had = false;
-				const char *const *d;
-
-				for (j = 0; j < n && !had; j++) had = !strcmp(want[j], more[k]);
-				for (d = have; *d && !had; d++) {
-					if (!fits(snprintf(p2, sizeof p2, "%s/%s", *d, more[k]), sizeof p2)) continue;
-					had = access(p2, F_OK) == 0;
-				}
-				if (!had && fits(snprintf(want[n], LIBPACK_NAME, "%s", more[k]), LIBPACK_NAME)) n++;
-			}
-		}
-	}
-	free(list);
-	return still;
 }
 
 /* Its screenshot as its box art on the Ports shelf */
@@ -19897,13 +23566,14 @@ static bool pm_launch_runtimes(app *a, const char *script, const char *title, un
 	/* a cut path would run some other script: no shim then, as when it's missing */
 	if (!fits(snprintf(shim, sizeof shim, "%s/mount", bin), sizeof shim)) shim[0] = '\0';
 	for (i = 0; i < n; i++) {
-		char path[LIB_PATH * 2], stamp[LIB_PATH * 2], what[128];
+		char path[LIB_PATH * 2], stamp[LIB_PATH * 2], refused[LIB_PATH * 2], what[128];
 		size_t l = strlen(rt[i]);
 		struct stat st;
 
 		pm_runtime_name(rt[i], nice, sizeof nice);
 		snprintf(path, sizeof path, "%s/%s", libs, rt[i]);
 		snprintf(stamp, sizeof stamp, "%s/.chaos/%.*s/.chaos-stamp", libs, (int)(l - 9), rt[i]);
+		snprintf(refused, sizeof refused, "%s/.chaos/%.*s/.chaos-refused", libs, (int)(l - 9), rt[i]);
 		if (stat(path, &st) != 0 || st.st_size == 0) {
 			char url[400], md5[40];
 			long size;
@@ -19923,8 +23593,21 @@ static bool pm_launch_runtimes(app *a, const char *script, const char *title, un
 				return false;
 			}
 		} else if (access(stamp, R_OK) == 0) {
-			continue;   /* here and unpacked: the mount shim checks it's current */
+			/* here and unpacked: the mount shim checks it's current. On a
+			 * kernel that mounts it, the unpacked copy (hundreds of MB,
+			 * some) is only taking room: taken off, once, unless it is
+			 * there because the mount was refused */
+			if (!portsys_can_mount() || access(refused, F_OK) == 0) continue;
+			if (access(shim, R_OK) == 0) {
+				const char *argv[] = { "/bin/sh", shim, "--chaos-prepare", path, NULL };
+
+				snprintf(what, sizeof what, "Freeing room %s no longer needs\nThis happens once", nice);
+				if (pm_run(a, title, what, accent, argv, bin) != 0)
+					fprintf(stderr, "port %s: the unpacked %s is still there\n", title, rt[i]);
+			}
+			continue;
 		}
+		if (portsys_can_mount()) continue;   /* mounted as it is */
 		if (access(shim, R_OK) == 0) {
 			const char *argv[] = { "/bin/sh", shim, "--chaos-prepare", path, NULL };
 
@@ -20011,7 +23694,7 @@ static const char *const STK_SAY[] = {
 
 static int g_sticks_shot = -1;   /* --sticks STEP: one frame of a step */
 static bool shot_gmstick;         /* --gmstick: the in-game menu with the Brick Pro's row */
-static const char *shot_shnotice;  /* --shader-notice pt|grid: the shader's notices (pt_notice, grid_notice) */
+static const char *shot_shnotice;  /* --shader-notice grid: the grid's notice (grid_notice) */
 
 static void stk_draw(app *a, int step, const plat_stick_cal *cal, const int raw[4], float hold)
 {
@@ -20533,6 +24216,7 @@ typedef struct {
 	unsigned last_poll;
 	unsigned since;          /* when it was first seen running, not answering */
 	char     ip[48];
+	bool     ip_known;       /* Wi-Fi has answered: none is "no Wi-Fi" */
 	char     vals[STH_FOLDERS + 2 * STH_MAX_DEV + 4][48];
 	char     labels[2 * STH_MAX_DEV][STH_NAME_LEN + 24];
 	char     hints[4][160];
@@ -20543,12 +24227,10 @@ typedef struct {
 
 static void sth_refresh_ip(sth_ctx *c)
 {
-	char ip[48] = "";
+	radio_wifi w;
 
-	if (wifi_status(NULL, 0, ip, sizeof ip) == WIFI_CONNECTED && ip[0])
-		snprintf(c->ip, sizeof c->ip, "%s", ip);
-	else
-		c->ip[0] = '\0';
+	c->ip_known = radio_wifi_get(&w, RADIO_AGE_MS);
+	snprintf(c->ip, sizeof c->ip, "%.47s", w.st == WIFI_CONNECTED ? w.ip : "");
 }
 
 static int sth_build(void *ctx, menu_row *rows, int max, const char **heading)
@@ -20562,7 +24244,8 @@ static int sth_build(void *ctx, menu_row *rows, int max, const char **heading)
 	/* Its answers, every two seconds while the screen is up */
 	if (run && !g_sth_shot) {
 		if (sth_poll_step(&c->in)) { if (c->in.ok) c->have = true; c->last_poll = now; }
-		else if (now - c->last_poll > 2000 && sth_poll_begin()) { c->last_poll = now; sth_refresh_ip(c); }
+		else if (now - c->last_poll > 2000 && sth_poll_begin()) c->last_poll = now;
+		sth_refresh_ip(c);
 	}
 
 #define ROW(w, r) do { if (n < max) { c->what[n] = (w); rows[n++] = (r); } } while (0)
@@ -20610,7 +24293,7 @@ static int sth_build(void *ctx, menu_row *rows, int max, const char **heading)
 		}
 		return n;
 	}
-	snprintf(c->vals[v], sizeof c->vals[v], "%s", c->ip[0] ? c->ip : "no Wi-Fi");
+	snprintf(c->vals[v], sizeof c->vals[v], "%s", c->ip[0] ? c->ip : c->ip_known || g_sth_shot ? "no Wi-Fi" : "checking");
 	if (c->ip[0]) cut_ok(snprintf(c->vals[v], sizeof c->vals[v], "%s:%d", c->ip, STH_GUI_PORT));
 	ROW(1, ((menu_row){ "Web Page", c->vals[v++], true }));
 	rows[n - 1].opens = true;
@@ -21463,6 +25146,8 @@ static void gbs_screen(app *a)
 static romm_conn g_romm;
 static bool      g_romm_loaded;
 
+/* On a network, or in a check, whose stand-in server is on this machine */
+static bool romm_online(void) { return g_pm_shot || net_online(); }
 static void romm_dir(char *out, size_t n) { snprintf(out, n, "%s/romm", P_USERDATA); }
 
 static romm_conn *romm_get(void)
@@ -21509,6 +25194,7 @@ static bool romm_folder_for(const char *tag, char *out, size_t n)
 /* A blocking call behind "Talking to RomM" */
 static void romm_busy(app *a, const char *what)
 {
+	if (g_worker) return;
 	pick_frame(a, "RomM", NULL, 0, 0, NULL, 0, 0, what, MENU_ACCENT);
 }
 
@@ -21523,6 +25209,9 @@ static void romm_device_name(char *out, size_t n)
 
 /* ---- signing in ------------------------------------------------------------ */
 
+static void rinst_soon(void);
+static void rinst_forget(void);
+
 static void romm_signed_in(app *a)
 {
 	char why[160], name[96];
@@ -21533,8 +25222,27 @@ static void romm_signed_in(app *a)
 	if (!romm_register(&g_romm, name, why, sizeof why))
 		fprintf(stderr, "romm: no device for save sync: %s\n", why);
 	romm_keep();
+	romm_covers_forget();
+	rinst_drop();           /* nothing asked of another server is this one's */
+	rinst_forget();
+	rinst_soon();
 	/* which server and whose account stay out of the log */
 	fprintf(stderr, "romm: signed in\n");
+}
+
+/* The covers kept are named by the game's number on RomM: another server's, or
+ * a library set up again, gives the number to another game */
+static void romm_covers_forget(void)
+{
+	char d[LIB_PATH], p[LIB_PATH * 2];
+	struct dirent *e;
+	DIR *dir;
+
+	snprintf(d, sizeof d, "%s/romm/covers", P_USERDATA);
+	if (!(dir = opendir(d))) return;
+	while ((e = readdir(dir)))
+		if (e->d_name[0] != '.' && fits(snprintf(p, sizeof p, "%s/%s", d, e->d_name), sizeof p)) unlink(p);
+	closedir(dir);
 }
 
 /* RomM 5: a code on the screen, approved in RomM's web page */
@@ -21600,7 +25308,18 @@ static bool romm_pair_screen(app *a)
 
 /* ---- downloads -------------------------------------------------------------- */
 
+/* Whether an address is on the server signed in to: the token goes nowhere
+ * else (a cover may be on another site) */
+static bool romm_own(const char *url)
+{
+	size_t n = strlen(g_romm.url);
+
+	return n && !strncmp(url, g_romm.url, n) && url[n] == '/';
+}
+
 /* A RomM download with the panel up: pm_fetch's way, with the token */
+static bool worker_fetch(const char *what, const char *url, const char *path, long size, char *why, size_t wn);
+static const char *worker_dir(void);
 static bool romm_fetch(app *a, const char *title, const char *what, const char *url,
                        const char *path, long size, char *why, size_t wn)
 {
@@ -21609,12 +25328,14 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 	pid_t pid;
 	int rc;
 
+	if (g_worker) return worker_fetch(what, url, path, size, why, wn);
 	snprintf(part, sizeof part, "%s.part", path);
 	unlink(part);
 	memset(&r, 0, sizeof r);
 	r.url = url;
-	r.bearer = g_romm.token;
+	r.bearer = romm_own(url) ? g_romm.token : NULL;
 	r.timeout_s = 3600;
+	r.stall_s = 180;     /* a Wi-Fi that hangs doesn't hold the screen an hour */
 	pid = net_request_spawn(&r, part);
 	if (pid <= 0) { snprintf(why, wn, "Couldn't start the download"); return false; }
 	rc = pm_wait(a, pid, title, what, part, size, MENU_ACCENT, true);
@@ -21656,47 +25377,64 @@ static bool romm_first_of(const char *dir, const char *const *exts, char *out, s
 }
 
 /* A game onto its shelf: the file, or a multi-file game's zip unpacked to a
- * folder of its own; its cover as its box art; and noted as RomM's */
-static bool romm_download_game(app *a, const romm_rom *g, const char *folder, const char *cover)
+ * folder of its own; its cover as its box art; and noted as RomM's. False with
+ * `why`, "Stopped" when the player did. */
+static bool rinst_has(int rom_id);
+static void worker_done(const romm_rom *g, const char *folder, const char *file, const char *stem);
+static bool romm_download_game(app *a, const romm_rom *g, const char *folder, const char *cover,
+                               char *why, size_t wn)
 {
-	char url[1200], dir[LIB_PATH], dest[LIB_PATH * 2], why[160], file[LIB_PATH * 2], rdir[LIB_PATH];
+	char url[1200], dir[LIB_PATH], dest[LIB_PATH * 2], file[LIB_PATH * 2], rdir[LIB_PATH];
 	char stem[LIB_NAME];
 
-	if (!net_online()) { pick_say(a, g->name, "Connect to Wi-Fi first", MENU_ACCENT); return false; }
+	if (!romm_online()) { snprintf(why, wn, "Connect to Wi-Fi first"); return false; }
 	/* RomM's name for it becomes the path: only a plain one is written */
 	if (!romm_name_ok(g->multi ? g->fs_name : g->file_name)) {
-		pick_say(a, g->name, "RomM's file name can't be used", MENU_ACCENT);
+		snprintf(why, wn, "RomM's file name can't be used");
 		return false;
 	}
-	sync_abandon();
+	if (!g_worker && rinst_has(g->id)) {
+		snprintf(why, wn, "It's already on its way from RomM");
+		return false;
+	}
+	if (!g_worker) sync_abandon();
 	snprintf(dir, sizeof dir, "%s/%s", P_ROMS, folder);
 	mkdir(dir, 0755);
 	romm_rom_url(&g_romm, g, url, sizeof url);
 	if (!g->multi) {
 		snprintf(dest, sizeof dest, "%s/%s", dir, g->file_name);
-		if (!romm_fetch(a, g->name, "Downloading", url, dest, g->size, why, sizeof why)) {
-			if (strcmp(why, "Stopped")) pick_say(a, g->name, why, MENU_ACCENT);
-			return false;
-		}
+		if (!romm_fetch(a, g->name, "Downloading", url, dest, g->size, why, wn)) return false;
 		snprintf(file, sizeof file, "%s", g->file_name);
 		snprintf(stem, sizeof stem, "%s", g->file_name);
 		if (strrchr(stem, '.')) *strrchr(stem, '.') = '\0';
 	} else {
 		char zip[LIB_PATH * 2], to[LIB_PATH * 2], disc[LIB_NAME];
 
-		snprintf(zip, sizeof zip, "%s/.romm-%d.zip", dir, g->id);
-		if (!romm_fetch(a, g->name, "Downloading", url, zip, g->size, why, sizeof why)) {
-			if (strcmp(why, "Stopped")) pick_say(a, g->name, why, MENU_ACCENT);
-			return false;
-		}
+		/* the worker's apart from the shelves (worker_fetch) */
+		snprintf(zip, sizeof zip, "%s/.romm-%d.zip", g_worker ? worker_dir() : dir, g->id);
+		if (!romm_fetch(a, g->name, "Downloading", url, zip, g->size, why, wn)) return false;
 		snprintf(to, sizeof to, "%s/%s", dir, g->fs_name);
-		mkdir(to, 0755);
+		/* Unpacked beside its place and put there whole: cut short in it, the
+		 * folder alone looked like the game. One there already (downloaded
+		 * again) is unpacked over, as what else is in it is the player's. */
 		{
-			const char *argv[] = { pm_unzip_bin(), "-oq", zip, "-d", to, NULL };
-			int rc = pm_run(a, g->name, "Unpacking", MENU_ACCENT, argv, NULL);
+			char fresh[LIB_PATH * 2];
+			const bool there = access(to, F_OK) == 0;
+			const char *rm[] = { "/bin/rm", "-rf", fresh, NULL };
+			const char *argv[] = { pm_unzip_bin(), "-oq", zip, "-d", there ? to : fresh, NULL };
+			int rc;
 
+			snprintf(fresh, sizeof fresh, "%s/.romm-%d.new", g_worker ? worker_dir() : dir, g->id);
+			if (access(fresh, F_OK) == 0) pm_run(a, g->name, "Unpacking", MENU_ACCENT, rm, NULL);
+			mkdir(there ? to : fresh, 0755);
+			rc = pm_run(a, g->name, "Unpacking", MENU_ACCENT, argv, NULL);
 			unlink(zip);
-			if (rc != 0) { pick_say(a, g->name, "Couldn't unpack it", MENU_ACCENT); return false; }
+			if (rc == 0 && !there && rename(fresh, to) != 0) rc = 1;
+			if (rc != 0) {
+				if (!there) pm_run(a, g->name, "Clearing up", MENU_ACCENT, rm, NULL);
+				snprintf(why, wn, rc < 0 || !a->running ? "Stopped" : "Couldn't unpack it");
+				return false;
+			}
 		}
 		if (!romm_first_of(to, romm_firsts, disc, sizeof disc)) disc[0] = '\0';
 		snprintf(file, sizeof file, "%s%s%s", g->fs_name, disc[0] ? "/" : "", disc);
@@ -21710,6 +25448,9 @@ static bool romm_download_game(app *a, const romm_rom *g, const char *folder, co
 		mkdir(media, 0755);
 		cover_save(a, cover, folder, stem);
 	}
+	/* the launcher notes it and reads the shelf again: one process writes
+	 * RomM's list, and only it has a shelf */
+	if (g_worker) { worker_done(g, folder, file, stem); return true; }
 	romm_dir(rdir, sizeof rdir);
 	romm_map_add(rdir, g->id, folder, file);
 	sync();
@@ -21753,6 +25494,24 @@ static void romm_pic_miss(romm_pic *pp)
 static void romm_cover_path(int id, char *out, size_t n)
 {
 	snprintf(out, n, "%s/romm/covers/%d.img", P_USERDATA, id);
+}
+
+/* `one` (g, or the one of its files chosen) onto its shelf, its cover with it.
+ * The cover is here once the list has shown it; not when A came first, and
+ * the game went on its shelf without box art (until 2.9.3-test). */
+static bool romm_get_game(app *a, const romm_rom *g, const romm_rom *one, const char *folder, char *why, size_t wn)
+{
+	char cover[LIB_PATH], url[1200], dir[LIB_PATH];
+
+	romm_cover_path(g->id, cover, sizeof cover);
+	romm_cover_url(&g_romm, g, url, sizeof url);
+	if (url[0] && access(cover, R_OK) != 0 && romm_online()) {
+		snprintf(dir, sizeof dir, "%s/romm/covers", P_USERDATA);
+		mkdir(dir, 0755);
+		if (!romm_fetch(a, g->name, "Getting its cover", url, cover, 0, why, wn) && !strcmp(why, "Stopped"))
+			return false;
+	}
+	return romm_download_game(a, one, folder, cover, why, wn);
 }
 
 static void romm_pic_step(app *a, romm_pic *pp, const romm_rom *list)
@@ -21799,17 +25558,15 @@ static void romm_pic_step(app *a, romm_pic *pp, const romm_rom *list)
 	    (!pp->tries || (int)(plat_now_ms() - pp->retry_at) >= 0)) {
 		char dir[LIB_PATH], part[LIB_PATH + 8];
 		net_req r;
-		bool own;
 
 		romm_cover_url(&g_romm, &list[pp->want], url, sizeof url);
 		if (!url[0]) { pp->failed = true; return; }
 		snprintf(dir, sizeof dir, "%s/romm/covers", P_USERDATA);
 		mkdir(dir, 0755);
 		snprintf(part, sizeof part, "%s.part", path);
-		own = !strncmp(url, g_romm.url, strlen(g_romm.url));
 		memset(&r, 0, sizeof r);
 		r.url = url;
-		r.bearer = own ? g_romm.token : NULL;   /* never to anyone else's server */
+		r.bearer = romm_own(url) ? g_romm.token : NULL;
 		r.timeout_s = 20;
 		pp->pid = net_request_spawn(&r, part);
 		pp->fetching = pp->want;
@@ -22013,6 +25770,18 @@ static bool romm_list_step(void *ctx, int have, int total)
 	return !lp->stopped;
 }
 
+/* romm_map_check's: the same, B stopping it */
+static bool romm_check_step(void *ctx, int done, int of)
+{
+	app *a = ctx;
+	char now[96];
+
+	snprintf(now, sizeof now, "Checking your games\n%d of %d", done, of);
+	romm_busy(a, now);
+	plat_input_poll(&a->in);
+	return !menu_leaving(a);
+}
+
 static void romm_games_screen(app *a, const romm_platform *p, const char *folder)
 {
 	SDL_Rect panel = PM_PANEL;
@@ -22070,7 +25839,6 @@ static void romm_games_screen(app *a, const romm_platform *p, const char *folder
 				held = 0;
 			}
 			if (a->in.pressed[IN_ACCEPT]) {
-				char cover[LIB_PATH];
 				bool go = true;
 
 				if (l.have[sel][0])
@@ -22081,9 +25849,11 @@ static void romm_games_screen(app *a, const romm_platform *p, const char *folder
 
 					/* a game of several files: which, asked (Grout does too) */
 					go = romm_choose_file(a, &l.g[sel], &one);
-					romm_cover_path(l.g[sel].id, cover, sizeof cover);
-					if (go && romm_download_game(a, &one, folder, cover) && !strcmp(one.file_name, l.g[sel].file_name))
-						l.have[sel][0] = 1;
+					if (go && romm_get_game(a, &l.g[sel], &one, folder, why, sizeof why)) {
+						if (!strcmp(one.file_name, l.g[sel].file_name)) l.have[sel][0] = 1;
+					} else if (go && strcmp(why, "Stopped")) {
+						pick_say(a, one.name, why, MENU_ACCENT);
+					}
 				}
 				plat_input_flush();
 				memset(&a->in, 0, sizeof a->in);
@@ -22119,7 +25889,7 @@ static int romm_sys_build(void *ctx, menu_row *rows, int max, const char **headi
 	*heading = "RomM Games";
 	for (i = 0; i < c->n && n < max - 2; i++)
 		rows[n++] = (menu_row){ c->p[i].name, c->counts[i], c->p[i].roms > 0, true };
-	if (c->n == 0) rows[n++] = MENU_NOTE("None of RomM's systems are ChaOS's");
+	if (c->n == 0) rows[n++] = MENU_NOTE("RomM has no games for ChaOS's consoles");
 	return n;
 }
 
@@ -22145,7 +25915,9 @@ static void romm_systems_screen(app *a)
 	n = romm_platforms(&g_romm, all, 64, why, sizeof why);
 	if (n < 0) { pick_say(a, "RomM", why, MENU_ACCENT); free(c); return; }
 	for (i = 0; i < n; i++) {
-		if (!all[i].tag || !romm_folder_for(all[i].tag, c->folder[c->n], CFG_STR)) continue;
+		/* RomM lists a folder with no games in it too, and many libraries are
+		 * laid out with every console's: only those with something to show */
+		if (!all[i].tag || all[i].roms <= 0 || !romm_folder_for(all[i].tag, c->folder[c->n], CFG_STR)) continue;
 		c->p[c->n] = all[i];
 		snprintf(c->counts[c->n], 16, "%d", all[i].roms);
 		c->n++;
@@ -22221,7 +25993,11 @@ static const char *romm_stem_of(const romm_scan *sc, int rom_id)
  * wins and the other is kept first, in Saves/.romm-backup/States (rommbak.h). A state
  * only here goes up; one only on the server comes down, unless this card had
  * it and the player deleted it since. */
-typedef struct { int rom_id, id; time_t srv, loc; char name[ROMM_STR]; } rstate_seen;
+/* `md5`: what the state here held then, "" in a record from before 2.9.3-test.
+ * Its date alone said whether it had changed, so dates moved (a card copied to
+ * another, a clock put right) sent every state again, the same bytes, new to
+ * every other device. */
+typedef struct { int rom_id, id; time_t srv, loc; char md5[36], name[ROMM_STR]; } rstate_seen;
 
 /* `what`: states-sync, or saves-sync for the saves this card has sent */
 static int rstate_load(const char *rdir, const char *what, rstate_seen **out)
@@ -22238,8 +26014,10 @@ static int rstate_load(const char *rdir, const char *what, rstate_seen **out)
 		long long s1, l1;
 		char *tab;
 
-		if (sscanf(line, "%d %d %lld %lld", &r.rom_id, &r.id, &s1, &l1) != 4) continue;
+		r.md5[0] = '\0';
 		if (!(tab = strchr(line, '\t'))) continue;
+		*tab = '\0';                          /* the md5 before it, if any */
+		if (sscanf(line, "%d %d %lld %lld %35s", &r.rom_id, &r.id, &s1, &l1, r.md5) < 4) continue;
 		snprintf(r.name, sizeof r.name, "%s", tab + 1);
 		r.name[strcspn(r.name, "\r\n")] = '\0';
 		r.srv = (time_t)s1; r.loc = (time_t)l1;
@@ -22265,8 +26043,8 @@ static void rstate_save(const char *rdir, const char *what, const rstate_seen *r
 	if (!(f = fopen(t, "w"))) return;
 	for (i = 0; i < n; i++)
 		if (r[i].rom_id)
-			fprintf(f, "%d %d %lld %lld\t%s\n", r[i].rom_id, r[i].id,
-			        (long long)r[i].srv, (long long)r[i].loc, r[i].name);
+			fprintf(f, "%d %d %lld %lld%s%s\t%s\n", r[i].rom_id, r[i].id,
+			        (long long)r[i].srv, (long long)r[i].loc, r[i].md5[0] ? " " : "", r[i].md5, r[i].name);
 	if (fclose(f) == 0) rename(t, p); else unlink(t);
 }
 
@@ -22286,11 +26064,11 @@ static bool romm_get_save(void *id, const char *to)
 	return romm_save_download(&g_romm, *(int *)id, to, why, sizeof why);
 }
 
-static bool romm_get_state(void *id, const char *to)
+static bool romm_get_state(void *state, const char *to)
 {
 	char why[160];
 
-	return romm_state_download(&g_romm, *(int *)id, to, why, sizeof why);
+	return romm_state_download(&g_romm, (const romm_state *)state, to, why, sizeof why);
 }
 
 /* Whether it went, saying why not in the log */
@@ -22578,40 +26356,114 @@ static bool romm_state_here(const char *base, const char *theirs, char *out, siz
 	return fits(snprintf(out, n, "%s", theirs), n);
 }
 
+/* Whether the state here isn't the one last agreed on. Dated otherwise, its
+ * content says; the same, the new date is what it goes by from then on. */
+static bool rstate_moved(rstate_seen *was, const char *path, time_t mtime)
+{
+	char md5[40];
+
+	if (was->loc == mtime && was->md5[0]) return false;
+	if (!ra_md5_file(path, md5)) return was->loc != mtime;
+	if (!was->md5[0]) {                        /* an older record: from now on */
+		if (was->loc != mtime) return true;
+		snprintf(was->md5, sizeof was->md5, "%.35s", md5);
+		return false;
+	}
+	if (strcmp(was->md5, md5)) return true;
+	was->loc = mtime;
+	return false;
+}
+
+/* What came from the server is dated as the server has it, not the moment it
+ * came: a game's save and its resume state, come one after the other, are
+ * then told apart by which was made later (resumepick.h). Even seconds, all
+ * that a card's dates keep. */
+static void romm_dated(const char *path, time_t srv)
+{
+	struct timespec t[2] = { { .tv_sec = srv - srv % 2 }, { .tv_sec = srv - srv % 2 } };
+
+	if (srv > 0 && srv <= time(NULL) + 300 && utimensat(AT_FDCWD, path, t, 0) != 0) {}
+}
+
+/* The states of `base` in `dir`: <file>.<slot>.state */
+static int romm_states_here(const char *dir, const char *base, char (*local)[ROMM_STR], int max)
+{
+	size_t bl = strlen(base);
+	struct dirent *e;
+	DIR *d = opendir(dir);
+	int nl = 0;
+
+	if (!d) return 0;
+	while ((e = readdir(d)) && nl < max) {
+		size_t L = strlen(e->d_name);
+
+		if (L > bl + 7 && !strncmp(e->d_name, base, bl) &&
+		    e->d_name[bl] == '.' && !strcmp(e->d_name + L - 6, ".state"))
+			snprintf(local[nl++], ROMM_STR, "%s", e->d_name);
+	}
+	closedir(d);
+	return nl;
+}
+
+/* Whether a game's states have nothing to send or fetch, by RomM's one list of
+ * every state: most games, at most syncs. Until 2.9.3-test each was asked
+ * about on its own, with "Syncing <game>'s states" on screen for every one, and
+ * a second sync, which moved nothing, looked like the first (a user). */
+static bool romm_states_settled(int rom_id, const char *base, const char *dir, char (*local)[ROMM_STR], int nl,
+                                romm_state *srv, int ns, rstate_seen *seen, int nseen)
+{
+	char path[LIB_PATH * 3], name[ROMM_STR];
+	rstate_seen *was;
+	romm_state *sv;
+	struct stat st;
+	int i, j;
+
+	for (i = 0; i < nl; i++) {
+		if (!fits(snprintf(path, sizeof path, "%s/%s", dir, local[i]), sizeof path)) continue;
+		if (stat(path, &st) != 0 || st.st_size <= 0) return false;
+		if (!(sv = romm_state_for(srv, ns, local[i])) || !(was = rstate_find(seen, nseen, rom_id, local[i]))) return false;
+		if (was->srv != sv->updated || was->id != sv->id || rstate_moved(was, path, st.st_mtime)) return false;
+	}
+	for (i = 0; i < ns; i++) {
+		if (!romm_state_here(base, srv[i].file_name, name, sizeof name)) continue;
+		for (j = 0; j < nl && strcmp(local[j], name); j++) { }
+		if (j == nl && !rstate_find(seen, nseen, rom_id, name)) return false;
+	}
+	return true;
+}
+
 static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
                              int *up, int *down, int *failed, bool *full)
 {
 	char bdir[LIB_PATH + 32];
 	rstate_seen *seen = NULL;
-	romm_state *srv, *now;
-	int nseen = rstate_load(rdir, "states-sync", &seen), g;
+	romm_state *srv, *now, *all = NULL;
+	int nseen = rstate_load(rdir, "states-sync", &seen), g, nall;
 	char why[160], msg[200];
 
 	snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
 	srv = calloc(ROMM_MOST, sizeof *srv);
 	now = calloc(ROMM_MOST, sizeof *now);
-	if (!srv || !now) { free(srv); free(now); free(seen); (*failed)++; return; }
+	romm_busy(a, "Checking your save states");
+	/* no list, no sync of them: asked game by game it would fail as well */
+	nall = romm_states_all(&g_romm, &all, why, sizeof why);
+	if (!srv || !now || nall < 0) { free(srv); free(now); free(all); free(seen); (*failed)++; return; }
 
 	for (g = 0; g < sc->ng; g++) {
 		char dir[LIB_PATH * 2], local[64][ROMM_STR];
 		int ns, nl = 0, i, j;
-		size_t bl = strlen(sc->games[g].base);
-		DIR *d;
-		struct dirent *e;
 
 		if (!sc->games[g].folder[0]) continue;
 		snprintf(dir, sizeof dir, "%s/%s", states_root(), sc->games[g].folder);
 		/* this game's own: <file>.<slot>.state, its pictures stay here */
-		if ((d = opendir(dir))) {
-			while ((e = readdir(d)) && nl < 64) {
-				size_t L = strlen(e->d_name);
-
-				if (L > bl + 7 && !strncmp(e->d_name, sc->games[g].base, bl) &&
-				    e->d_name[bl] == '.' && !strcmp(e->d_name + L - 6, ".state"))
-					snprintf(local[nl++], ROMM_STR, "%s", e->d_name);
-			}
-			closedir(d);
-		}
+		nl = romm_states_here(dir, sc->games[g].base, local, 64);
+		for (i = ns = 0; i < nall && ns < ROMM_MOST; i++)
+			if (all[i].rom_id == sc->games[g].rom_id) srv[ns++] = all[i];
+		if (!nl && !ns) continue;
+		if (ns < ROMM_MOST && romm_states_settled(sc->games[g].rom_id, sc->games[g].base, dir, local, nl,
+		                                          srv, ns, seen, nseen)) continue;
+		/* something to do: as it is this moment, since a long sync's first
+		 * list is old by now and another device's newer one could be missed */
 		ns = romm_states(&g_romm, sc->games[g].rom_id, srv, ROMM_MOST, why, sizeof why);
 		if (ns < 0) { (*failed)++; continue; }
 		if (!nl && !ns) continue;
@@ -22645,7 +26497,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 			if (here && !sv) send = true;
 			else if (!here && sv) get = !was;    /* deleted here since: left */
 			else if (here && sv) {
-				lch = !was || was->loc != st.st_mtime;
+				lch = !was || rstate_moved(was, path, st.st_mtime);
 				sch = !was || was->srv != sv->updated || was->id != sv->id;
 				if (lch && !sch) send = true;
 				else if (sch && !lch) get = true;
@@ -22659,9 +26511,9 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 					 * before it goes, or it doesn't go */
 					rbk_result r = sv->size == 0 ? RBK_OK   /* empty: nothing to keep */
 					             : rbk_keep_server(bdir, path, name, ".server", sv->updated, sv->id, sv->size,
-					                               romm_get_state, &sv->id);
+					                               romm_get_state, sv);
 
-					if (r == RBK_NET && romm_content_gone(&g_romm, "states", sv->id)) r = RBK_OK;
+					if (r == RBK_NET && romm_state_gone(&g_romm, sv)) r = RBK_OK;
 					if (r == RBK_SAME) { ag = *sv; send = false; }
 					else if (!romm_kept(r, full)) { (*failed)++; continue; }
 				}
@@ -22673,11 +26525,18 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 					(*up)++;
 				}
 			} else if (get) {
+				struct stat bef = st;
+
 				mkdir(states_root(), 0755);
 				mkdir(dir, 0755);
 				if (!romm_kept(rbk_replace(bdir, path, name, "", time(NULL), sv->size,
-				                           romm_get_state, &sv->id), full)) { (*failed)++; continue; }
-				(*down)++;
+				                           romm_get_state, sv), full)) { (*failed)++; continue; }
+				/* the same one was here (a new card, its saves copied over):
+				 * nothing came, and it keeps its date */
+				if (!here || stat(path, &st) != 0 || st.st_mtime != bef.st_mtime || st.st_size != bef.st_size) {
+					(*down)++;
+					romm_dated(path, sv->updated);
+				}
 				/* what came is the one the plan saw. Asked for again here, a
 				 * newer one another device had just sent was noted as had,
 				 * never fetched, and written over the next time. */
@@ -22695,6 +26554,8 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 				add.rom_id = sc->games[g].rom_id;
 				if (!fits(snprintf(add.name, sizeof add.name, "%s", name), sizeof add.name)) continue;
 				add.loc = st.st_mtime;
+				if (ra_md5_file(path, add.md5) && stat(path, &st) == 0 && st.st_mtime != add.loc)
+					add.md5[0] = '\0';     /* written since: a change next time */
 				if (ag.id && ag.updated) { add.id = ag.id; add.srv = ag.updated; }
 				if (nn > 0 && (sv = romm_state_for(now, nn, name))) { add.id = sv->id; add.srv = sv->updated; }
 				if (!add.id) continue;
@@ -22712,6 +26573,7 @@ static void romm_sync_states(app *a, const romm_scan *sc, const char *rdir,
 	free(seen);
 	free(srv);
 	free(now);
+	free(all);
 }
 
 /* Games put on the card without RomM (copied from its folders, say), matched
@@ -22929,7 +26791,29 @@ static void romm_sync_screen(app *a)
 			return;
 		}
 	}
+	/* before the games are checked: they are held against this device's id */
+	if (!g_romm.device_id[0]) {
+		char name[96];
+
+		romm_device_name(name, sizeof name);
+		if (!romm_register(&g_romm, name, why, sizeof why)) {
+			pick_say(a, "Sync Saves", why, MENU_ACCENT);
+			return;
+		}
+		romm_keep();
+	}
 	romm_busy(a, "Matching your games");
+	switch (romm_map_check(&g_romm, rdir, P_ROMS, ra_md5_file, romm_check_step, a)) {
+	case -2: return;                       /* B: the sync stops with it */
+	case -3:
+		/* perhaps another server than before, and which game is which
+		 * can't be told: a save could go to another game */
+		pick_say(a, "Sync Saves", "RomM couldn't say which games\nthese are. Try again", MENU_ACCENT);
+		return;
+	case -4: pick_say(a, "Sync Saves", "The server said no: sign in again", MENU_ACCENT); return;
+	case -1: case 0: break;
+	default: romm_covers_forget(); break;
+	}
 	if ((matched = romm_match_card(a, rdir, &looked)) < 0) return;
 	romm_busy(a, "Looking at your saves");
 	romm_map_each(rdir, romm_scan_one, &sc);
@@ -22937,17 +26821,6 @@ static void romm_sync_screen(app *a)
 		pick_say(a, "Sync Saves", "No games here match RomM's:\ndownload some from RomM first", MENU_ACCENT);
 		free(sc.s); free(sc.games);
 		return;
-	}
-	if (!g_romm.device_id[0]) {
-		char name[96];
-
-		romm_device_name(name, sizeof name);
-		if (!romm_register(&g_romm, name, why, sizeof why)) {
-			pick_say(a, "Sync Saves", why, MENU_ACCENT);
-			free(sc.s); free(sc.games);
-			return;
-		}
-		romm_keep();
 	}
 	/* A device registered before 2.8.14-test, as push_pull: set to api once,
 	 * noted by its id (another sign-in is another device). Not taken now,
@@ -23015,7 +26888,8 @@ static void romm_sync_screen(app *a)
 			}
 		} else if (!strcmp(ops[i].action, "download") && ops[i].save_id) {
 			char bdir[LIB_PATH + 32], name[ROMM_STR];
-			struct stat st;
+			struct stat st, had;
+			bool was_here = stat(path, &had) == 0;
 			romm_down may;
 
 			cut_ok(snprintf(msg, sizeof msg, "Getting %s's save", stem));
@@ -23033,6 +26907,8 @@ static void romm_sync_screen(app *a)
 			snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup", P_CARD);
 			if (!romm_kept(rbk_replace(bdir, path, stem, ".srm", time(NULL), 0,
 			                           romm_get_save, &ops[i].save_id), &full)) { failed++; continue; }
+			if (!was_here || stat(path, &st) != 0 || st.st_mtime != had.st_mtime || st.st_size != had.st_size)
+				romm_dated(path, ops[i].updated);   /* not one that was the same already */
 			if (stat(path, &st) == 0) romm_took(&got, &ops[i], name, st.st_mtime);
 			/* noted before RomM is told: told, it won't plan it again */
 			rstate_save(rdir, "saves-got", got.r, got.n);
@@ -23073,6 +26949,718 @@ static void romm_sync_screen(app *a)
 	}
 	free(sc.s);
 	free(sc.games);
+}
+
+/* ---- games sent from RomM's page (2.9.3-test) -------------------------------
+ *
+ * RomM 5.4 has Install on device: a game picked on its page is queued for the
+ * Brick, which asks for its queue while the shelves are up, downloads what is
+ * there as Games does, and says how it went (romm.h). A minute between
+ * questions, so RomM shows the Brick online; five once nobody has touched it
+ * for five minutes. Nothing runs in a game, a port or a menu: only the shelf's
+ * loop comes here, and a question still out is dropped when a game starts
+ * (what RomM took for claimed comes again with the next). A RomM without it is
+ * asked once a start whether it has it, and nothing more. */
+#define RINST_EACH_MS   60000u
+#define RINST_IDLE_MS  300000u
+#define RINST_MAX 32
+#define RINST_FILE "/tmp/chaos-romm-installs.json"
+static struct {
+	pid_t pid;
+	bool saying;                 /* it is told whether games may come, not asked */
+	bool said_no;                /* RomM doesn't have it: until the next start */
+	unsigned next, touched;      /* when to ask, and the last button */
+	int n, at;
+	romm_install q[RINST_MAX];
+	char again[64];              /* one whose download the network broke, */
+	int tries;                   /* and how often */
+	char bad[64];                /* one that can't be done at all, till the next start */
+	int fails;                   /* questions in a row with no good answer */
+} g_rinst;
+
+static void rinst_soon(void) { g_rinst.said_no = false; g_rinst.fails = 0; g_rinst.next = 0; }
+static void rinst_forget(void) { g_rinst.n = g_rinst.at = 0; }
+static bool rinst_on(void) { return db_get_int(db_dev(), "romm_installs", 1) != 0; }
+
+static void rinst_path(const char *what, char *out, size_t n)
+{
+	char d[LIB_PATH];
+
+	romm_dir(d, sizeof d);
+	snprintf(out, n, "%s/%s", d, what);
+}
+
+/* What RomM was last told, "<device> on|off": told again when it isn't so */
+static void rinst_want(char *out, size_t n)
+{
+	snprintf(out, n, "%s %s", g_romm.device_id, rinst_on() ? "on" : "off");
+}
+
+static bool rinst_told(void)
+{
+	char p[LIB_PATH + 16], had[120] = "", want[120];
+	FILE *f;
+
+	rinst_path("installs", p, sizeof p);
+	rinst_want(want, sizeof want);
+	if ((f = fopen(p, "r"))) { if (!fgets(had, sizeof had, f)) had[0] = '\0'; fclose(f); }
+	had[strcspn(had, "\n")] = '\0';
+	return !strcmp(had, want);
+}
+
+static bool rinst_send(void)
+{
+	char url[600], body[80], out[LIB_PATH + 16];
+	net_req r;
+
+	memset(&r, 0, sizeof r);
+	g_rinst.saying = !rinst_told();
+	if (g_rinst.saying) {
+		romm_install_say_url(&g_romm, url, sizeof url);
+		romm_install_say_json(rinst_on(), body, sizeof body);
+		r.method = "PUT";
+	} else {
+		if (!rinst_on()) return false;
+		romm_install_claim_url(&g_romm, url, sizeof url);
+		snprintf(body, sizeof body, "{}");
+		r.method = "POST";
+	}
+	r.url = url;
+	r.json = body;
+	r.bearer = g_romm.token;
+	r.timeout_s = 15;
+	snprintf(out, sizeof out, RINST_FILE);
+	unlink(out);
+	g_rinst.pid = net_request_spawn(&r, out);
+	return g_rinst.pid > 0;
+}
+
+static void rinst_answer(int rc)
+{
+	char p[LIB_PATH + 16], want[120], *b = NULL;
+	long n = 0;
+	FILE *f;
+
+	snprintf(p, sizeof p, RINST_FILE);
+	if (rc == 0 && (f = fopen(p, "rb"))) {
+		if ((b = malloc(1 << 20))) n = (long)fread(b, 1, 1 << 20, f);
+		fclose(f);
+	}
+	unlink(p);
+	if (g_rinst.saying) {
+		if (b && romm_install_said(b, (size_t)n, rinst_on())) {
+			rinst_path("installs", p, sizeof p);
+			rinst_want(want, sizeof want);
+			if ((f = fopen(p, "w"))) { fprintf(f, "%s\n", want); fclose(f); }
+			fprintf(stderr, "romm: games sent from its page: %s\n", rinst_on() ? "on" : "off");
+			g_rinst.next = 0;             /* and the queue, at once */
+		} else if (b) {
+			g_rinst.said_no = true;       /* answered, without a word of it */
+			fprintf(stderr, "romm: this RomM doesn't send games to devices\n");
+		}
+	} else if (b) {
+		g_rinst.n = romm_install_claimed(b, (size_t)n, g_rinst.q, RINST_MAX);
+		if (g_rinst.n < 0) g_rinst.n = 0;
+		g_rinst.at = 0;
+	}
+	free(b);
+}
+
+/* Whether there is room for it, twice over when it comes as a zip to unpack */
+static bool rinst_room(const romm_rom *g)
+{
+	unsigned long long need = (unsigned long long)(g->size > 0 ? g->size : 0) * (g->multi ? 2 : 1) + (16ull << 20);
+	struct statvfs v;
+
+	return statvfs(P_CARD, &v) != 0 || (unsigned long long)v.f_bavail * v.f_frsize >= need;
+}
+
+/* On its shelf already, whole: a folder alone may be one an older version
+ * was cut short unpacking, so it must be known as RomM's or hold a disc */
+typedef struct { int id; const char *folder; bool found; } rinst_known;
+static bool rinst_known_one(int rom_id, const char *folder, const char *file, void *ctx)
+{
+	rinst_known *k = ctx;
+
+	(void)file;
+	if (rom_id == k->id && !strcmp(folder, k->folder)) k->found = true;
+	return !k->found;
+}
+
+static bool rinst_here(const char *rdir, const romm_rom *g, const char *folder)
+{
+	rinst_known k = { g->id, folder, false };
+	char p[LIB_PATH * 2], disc[LIB_NAME];
+
+	if (!romm_is_here(rdir, g, folder)) return false;
+	if (!g->multi) return true;
+	romm_map_each(rdir, rinst_known_one, &k);
+	snprintf(p, sizeof p, "%s/%s/%s", P_ROMS, folder, g->fs_name);
+	return k.found || romm_first_of(p, romm_firsts, disc, sizeof disc);
+}
+
+/* ---- the worker: another process of the launcher's own program, for one of
+ * them (chaos --romm-install). The download took the shelf over with a panel
+ * of its own until 2.9.3-test, which nobody at the Brick had asked for. It
+ * has no window, no settings open and a low priority, and the launcher can
+ * stop it for a game as it stops Syncthing. What it says, a line each:
+ *   C <pid>                the curl it has started
+ *   N <name>               the game's name
+ *   P <done> <total> <what>  how far
+ *   D <rom>\t<folder>\t<file>\t<stem>\t<name>   it is on the card
+ *   E <status>\t<why>\t<name>      how it ended; "net" and "again" are its own */
+static void worker_line(const char *fmt, ...)
+{
+	char b[LIB_PATH * 4];
+	va_list ap;
+	int n, i;
+
+	va_start(ap, fmt);
+	n = vsnprintf(b, sizeof b - 1, fmt, ap);
+	va_end(ap);
+	if (n < 0) return;
+	if (n > (int)sizeof b - 2) n = (int)sizeof b - 2;
+	/* a name is the server's: never two lines */
+	for (i = 0; i < n; i++) if (b[i] == '\n' || b[i] == '\r') b[i] = ' ';
+	b[n++] = '\n';
+	if (write(1, b, (size_t)n) != n) { kill(0, SIGKILL); _exit(3); }   /* the launcher has gone: this, and its curl */
+}
+
+/* Where it keeps what isn't whole yet: in RomM's own folder, not among the
+ * games, where Syncthing would have sent every half a download on to the
+ * player's other devices. The same card, so what is whole is only renamed. */
+static int g_worker_rom;
+static void rinst_part_dir(int rom, char *out, size_t n)
+{
+	char d[LIB_PATH];
+
+	romm_dir(d, sizeof d);
+	snprintf(out, n, "%s/incoming/%d", d, rom);
+}
+
+static const char *worker_dir(void)
+{
+	static char d[LIB_PATH + 32];
+
+	rinst_part_dir(g_worker_rom, d, sizeof d);
+	return d;
+}
+
+/* A file of the game's, on from where it was left when it is the game itself
+ * and its size is known: a game played meanwhile, or the Wi-Fi gone, needn't
+ * mean all of it again. Not a zip, which RomM makes as it sends it. */
+static bool worker_fetch(const char *what, const char *url, const char *path, long size, char *why, size_t wn)
+{
+	const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+	char part[LIB_PATH * 2 + 8];
+	bool whole = size > 0 && strncmp(base, ".romm-", 6) != 0, went_on = false;
+	struct stat st;
+	off_t had;
+	int go, rc = 1;
+
+	if (!fits(snprintf(part, sizeof part, "%s/%s.part", worker_dir(), base), sizeof part)) {
+		snprintf(why, wn, "Its name is too long");
+		return false;
+	}
+	for (go = 0; go < 2; go++) {
+		net_req r;
+		pid_t pid;
+
+		memset(&r, 0, sizeof r);
+		r.resume = whole && go == 0 && stat(part, &st) == 0 && st.st_size > 0 && st.st_size < size;
+		if (!r.resume) unlink(part);
+		went_on |= r.resume;
+		had = r.resume ? st.st_size : 0;
+		r.url = url;
+		r.bearer = romm_own(url) ? g_romm.token : NULL;
+		/* the time it is stopped for a game counts too: a day; a server
+		 * that sends nothing is given up on after three minutes */
+		r.timeout_s = 86400;
+		r.stall_s = 180;
+		pid = net_request_spawn(&r, part);
+		if (pid <= 0) { snprintf(why, wn, "Couldn't start the download"); return false; }
+		worker_line("C %d", (int)pid);
+		rc = worker_wait(pid, what, part, size, true);
+		/* a server that can't go on from there (curl has several words for
+		 * it): nothing more came, so from the start, once */
+		if (rc == 0 || !r.resume || (stat(part, &st) == 0 && st.st_size > had)) break;
+		unlink(part);
+	}
+	if (rc != 0) {
+		if (!whole) unlink(part);
+		snprintf(why, wn, "Couldn't download it");
+		return false;
+	}
+	/* pieces of it must make up the whole: checked by its size */
+	if (whole && (stat(part, &st) != 0 || st.st_size != size) && went_on) rc = 1;
+	if (rc != 0 || rename(part, path) != 0) { unlink(part); snprintf(why, wn, "Couldn't save it to the card"); return false; }
+	return true;
+}
+
+static void worker_done(const romm_rom *g, const char *folder, const char *file, const char *stem)
+{
+	sync();
+	worker_line("D %d\t%s\t%s\t%s\t%s", g->id, folder, file, stem, g->name);
+}
+
+static int worker_wait(pid_t pid, const char *what, const char *file, long total, bool spawned)
+{
+	int st = 0, rc = -1;
+	unsigned said = 0;
+
+	for (;;) {
+		pid_t r = waitpid(pid, &st, WNOHANG);
+
+		if (r == pid) { rc = WIFEXITED(st) ? WEXITSTATUS(st) : 1; break; }
+		if (r < 0 && errno != EINTR) break;
+		if (!said || plat_now_ms() - said >= 1000) {
+			struct stat fs;
+
+			said = plat_now_ms();
+			worker_line("P %lld %ld %s", file && stat(file, &fs) == 0 ? (long long)fs.st_size : 0ll,
+			            file ? total : 0L, what);
+		}
+		usleep(100 * 1000);
+	}
+	if (spawned) net_spawn_done(pid);
+	return rc;
+}
+
+/* What other games left there goes; this one's part stays, to go on from */
+static void worker_clear(int keep)
+{
+	char d[LIB_PATH + 16], mine[16];
+	struct dirent *e;
+	DIR *dd;
+
+	romm_dir(d, sizeof d);
+	strncat(d, "/incoming", sizeof d - strlen(d) - 1);
+	mkdir(d, 0755);
+	snprintf(mine, sizeof mine, "%d", keep);
+	if ((dd = opendir(d))) {
+		while ((e = readdir(dd))) {
+			char p[LIB_PATH * 2];
+			const char *rm[] = { "/bin/rm", "-rf", p, NULL };
+			pid_t pid;
+
+			if (e->d_name[0] == '.' || !strcmp(e->d_name, mine)) continue;
+			snprintf(p, sizeof p, "%s/%s", d, e->d_name);
+			if ((pid = fork()) == 0) { execv(rm[0], (char *const *)rm); _exit(127); }
+			if (pid > 0) waitpid(pid, NULL, 0);
+		}
+		closedir(dd);
+	}
+	if (keep >= 0) mkdir(worker_dir(), 0755);
+}
+
+/* argv: --romm-install <queue id> <rom id> <1 on the last try> */
+static int rinst_worker(const char *id, int rom_id, bool last)
+{
+	static app a;            /* only for the steps it shares with the screens */
+	char slug[64], fs[64], folder[CFG_STR], why[160] = "", ca[CFG_STR * 2];
+	const char *status = "failed", *tag;
+	bool again = false;
+	romm_rom g;
+	int http = 0;
+	char rdir[LIB_PATH];
+
+	/* the launcher's open files are not its own: the screen's and the
+	 * sound's, held by a stopped process while a port wants them, once froze
+	 * a Brick (plat_spawn_detached) */
+	{
+		int fd;
+
+		for (fd = 3; fd < 1024; fd++) close(fd);
+	}
+	g_worker = a.running = true;
+	g_worker_rom = rom_id;
+	paths_init();
+	signal(SIGPIPE, SIG_IGN);
+	if (setpriority(PRIO_PROCESS, 0, 15) != 0) {}
+	snprintf(ca, sizeof ca, "%s/cacert.pem", P_ROOT);
+	net_set_ca_path(ca);
+	romm_get();
+	if (!g_romm.token[0]) return 1;
+	memset(&g, 0, sizeof g);
+	romm_dir(rdir, sizeof rdir);
+	worker_clear(rom_id);
+	if (!romm_rom_get(&g_romm, rom_id, &g, slug, sizeof slug, fs, sizeof fs, &http, why, sizeof why)) {
+		if (!http) { worker_line("E net\t\t"); return 0; }   /* no network: another time */
+		again = http != 404;
+	} else if (!(tag = romm_tag_for(slug, fs)) || !romm_folder_for(tag, folder, sizeof folder)) {
+		snprintf(why, sizeof why, "ChaOS has no shelf for this console");
+	} else if (rinst_here(rdir, &g, folder)) {
+		status = "already_installed";
+		why[0] = '\0';
+	} else if (!rinst_room(&g)) {
+		snprintf(why, sizeof why, "Not enough room on the card");
+	} else {
+		worker_line("N %s", g.name);
+		if (romm_get_game(&a, &g, &g, folder, why, sizeof why)) { status = "done"; why[0] = '\0'; }
+		else again = true;
+	}
+	if (!again || last) worker_clear(-1);
+	/* it may only be the Wi-Fi: twice more, then said */
+	if (again && !last) { worker_line("E again\t%s\t%s", why, g.name); return 0; }
+	if (!romm_install_report(&g_romm, id, status, why)) { worker_line("E %s?\t%s\t%s", status, why, g.name); return 0; }
+	worker_line("E %s\t%s\t%s", status, why, g.name);
+	return 0;
+}
+
+/* ---- the launcher's side of it */
+static struct {
+	pid_t pid;
+	int fd;
+	bool held, was_held;         /* for a game; and at any time since it began */
+	int rom;
+	char in[LIB_PATH * 5];       /* what it said, up to a whole line */
+	size_t n;
+	char name[ROMM_STR], what[24], end[24], why[160];
+	pid_t curl;                  /* the one it runs, for what that leaves in /tmp */
+	long long done, total;
+	int got;                     /* games on the card and not on the shelf yet */
+	char last[ROMM_STR];
+} g_rwork = { .fd = -1 };
+
+static bool rinst_has(int rom_id) { return g_rwork.pid > 0 && g_rwork.rom == rom_id; }
+static bool rinst_listen(void);
+/* Heard here too: with a menu open the shelf's loop isn't running, and one
+ * that had finished meanwhile kept Auto Off from ever coming */
+static bool rinst_going(void) { return g_rwork.pid > 0 && !g_rwork.held && rinst_listen(); }
+
+/* A name for the pill, which cuts what is too wide: last in its line, so
+ * that is all it cuts */
+static void rinst_name(const char *name, int most, char *out, size_t n)
+{
+	size_t i = 0;
+	int k = 0;
+
+	while (name[i] && i + 5 < n) {
+		if (((unsigned char)name[i] & 0xC0) != 0x80 && ++k > most) break;
+		out[i] = name[i];
+		i++;
+	}
+	/* a letter cut in two goes whole */
+	if (name[i]) {
+		while (i > 0 && ((unsigned char)name[i] & 0xC0) == 0x80) i--;
+		memcpy(out + i, "\xE2\x80\xA6", 3);
+		i += 3;
+	}
+	out[i] = '\0';
+}
+
+static void rinst_words(char *out, size_t n)
+{
+	char name[ROMM_STR + 8];
+
+	out[0] = '\0';
+	if (g_rwork.pid <= 0 || !g_rwork.name[0]) return;
+	rinst_name(g_rwork.name, 20, name, sizeof name);   /* small: it is up for a while */
+	if (!strcmp(g_rwork.what, "Downloading") && g_rwork.total > 0) {
+		long long pc = g_rwork.done * 100 / g_rwork.total;
+
+		snprintf(out, n, "RomM %d%% \xC2\xB7 %.120s", (int)(pc > 99 ? 99 : pc), name);
+	} else {
+		snprintf(out, n, "RomM, %s \xC2\xB7 %.110s", !strcmp(g_rwork.what, "Unpacking") ? "unpacking" : "getting ready", name);
+	}
+}
+
+static bool rinst_start(const romm_install *q)
+{
+	char rom[16], self[LIB_PATH];
+	const char *argv[] = { self, "--romm-install", q->id, rom, "0", NULL };
+	posix_spawn_file_actions_t fa;
+	posix_spawnattr_t at;
+	int fd[2], rc;
+	ssize_t k = readlink("/proc/self/exe", self, sizeof self - 1);
+
+	if (k <= 0) return false;
+	self[k] = '\0';
+	snprintf(rom, sizeof rom, "%d", q->rom_id);
+	if (strcmp(g_rinst.again, q->id)) { snprintf(g_rinst.again, sizeof g_rinst.again, "%s", q->id); g_rinst.tries = 0; }
+	if (g_rinst.tries >= 2) argv[4] = "1";
+	if (pipe2(fd, O_CLOEXEC | O_NONBLOCK) < 0) return false;
+	/* its end waits, as a pipe's writer should; ours never does */
+	fcntl(fd[1], F_SETFL, fcntl(fd[1], F_GETFL) & ~O_NONBLOCK);
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, fd[1], 1);
+	posix_spawnattr_init(&at);
+	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP);   /* a group of its own */
+	posix_spawnattr_setpgroup(&at, 0);
+	rc = posix_spawn(&g_rwork.pid, self, &fa, &at, (char *const *)argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	posix_spawnattr_destroy(&at);
+	close(fd[1]);
+	if (rc != 0) { close(fd[0]); g_rwork.pid = 0; return false; }
+	g_rwork.fd = fd[0];
+	g_rwork.held = g_rwork.was_held = false;
+	g_rwork.rom = q->rom_id;
+	g_rwork.n = 0;
+	g_rwork.done = g_rwork.total = 0;
+	g_rwork.curl = 0;
+	g_rwork.name[0] = g_rwork.what[0] = g_rwork.end[0] = g_rwork.why[0] = '\0';
+	return true;
+}
+
+/* The next field of a line, ended where the tab was */
+static char *rinst_field(char **p)
+{
+	char *f = *p, *t = strchr(f, '\t');
+
+	if (t) { *t = '\0'; *p = t + 1; } else *p = f + strlen(f);
+	return f;
+}
+
+static void rinst_heard(char *l)
+{
+	char *p = l + 2;
+
+	if (!l[0] || l[1] != ' ') return;
+	switch (l[0]) {
+	case 'C': g_rwork.curl = (pid_t)atoi(p); break;
+	case 'N': snprintf(g_rwork.name, sizeof g_rwork.name, "%.*s", (int)sizeof g_rwork.name - 1, p); break;
+	case 'P': {
+		char what[24] = "";
+
+		if (sscanf(p, "%lld %lld %23[^\n]", &g_rwork.done, &g_rwork.total, what) == 3)
+			snprintf(g_rwork.what, sizeof g_rwork.what, "%s", what);
+		break;
+	}
+	case 'D': {
+		int id = atoi(rinst_field(&p));
+		char *folder = rinst_field(&p), *file = rinst_field(&p), *stem = rinst_field(&p), rdir[LIB_PATH],
+		     art[LIB_PATH * 3];
+
+		romm_dir(rdir, sizeof rdir);
+		romm_map_add(rdir, id, folder, file);
+		snprintf(art, sizeof art, "%s/%s/.media/%s.png", P_ROMS, folder, stem);
+		if (access(art, R_OK) == 0) art_shrink(art);
+		snprintf(g_rwork.last, sizeof g_rwork.last, "%s", rinst_field(&p));
+		g_rwork.got++;
+		break;
+	}
+	case 'E':
+		snprintf(g_rwork.end, sizeof g_rwork.end, "%s", rinst_field(&p));
+		snprintf(g_rwork.why, sizeof g_rwork.why, "%s", rinst_field(&p));
+		break;
+	default: break;
+	}
+}
+
+/* What it has said since the last pass; false once its end is closed */
+static bool rinst_listen(void)
+{
+	for (;;) {
+		char *nl;
+		size_t room = g_rwork.n < sizeof g_rwork.in - 1 ? sizeof g_rwork.in - 1 - g_rwork.n : 0;
+		ssize_t k;
+
+		if (!room) { g_rwork.n = 0; continue; }          /* no line is so long */
+		k = read(g_rwork.fd, g_rwork.in + g_rwork.n, room);
+		if (k < 0) return errno == EAGAIN || errno == EINTR;
+		if (k == 0) return false;
+		g_rwork.n += (size_t)k;
+		g_rwork.in[g_rwork.n] = '\0';
+		while ((nl = strchr(g_rwork.in, '\n'))) {
+			*nl++ = '\0';
+			rinst_heard(g_rwork.in);
+			g_rwork.n -= (size_t)(nl - g_rwork.in);
+			memmove(g_rwork.in, nl, g_rwork.n + 1);
+		}
+	}
+}
+
+/* It has ended: RomM's queue goes on, or waits, as it said */
+static void rinst_ended(void)
+{
+	const char *e = g_rwork.end, *name = g_rwork.name[0] ? g_rwork.name : "A game";
+
+	fprintf(stderr, "romm: a game sent from its page: %s%s%s\n", e[0] ? e : "ended", g_rwork.why[0] ? ": " : "", g_rwork.why);
+	if (!strcmp(e, "again") || !e[0]) {
+		/* stopped for a game, and the server had hung up meanwhile: that
+		 * is no try of its own, and it begins again now */
+		if (g_rwork.was_held) return;
+		g_rinst.tries++;
+		if (e[0] || g_rinst.tries < 3) { g_rinst.n = g_rinst.at = 0; return; }
+		snprintf(g_rwork.why, sizeof g_rwork.why, "Couldn't download it");
+	}
+	/* ended without a word three times: RomM can't be told by it, so it is
+	 * left for the next start rather than tried again every minute */
+	if (!e[0] && g_rinst.at < g_rinst.n) snprintf(g_rinst.bad, sizeof g_rinst.bad, "%s", g_rinst.q[g_rinst.at].id);
+	if (!strcmp(e, "net")) { g_rinst.n = g_rinst.at = 0; return; }
+	if (!strncmp(e, "failed", 6) || !e[0]) {
+		char m[400], it[ROMM_STR + 8];
+
+		rinst_name(name, 28, it, sizeof it);   /* 28 of any letters are 115 bytes at most */
+		snprintf(m, sizeof m, "Didn't come: %.116s\n%.90s", it, g_rwork.why);
+		shelf_say(NT_FAILED, m, 10000);
+	}
+	g_rinst.at++;
+	/* RomM wasn't told: the rest with the next question */
+	if (e[0] && e[strlen(e) - 1] == '?') g_rinst.n = g_rinst.at = 0;
+}
+
+static void rinst_kill(void)
+{
+	if (g_rwork.pid <= 0) return;
+	kill(-g_rwork.pid, SIGKILL);
+	waitpid(g_rwork.pid, NULL, 0);
+	/* it may have finished one as it was ended */
+	rinst_listen();
+	close(g_rwork.fd);
+	g_rwork.fd = -1;
+	g_rwork.pid = 0;
+	if (g_rwork.curl > 0) net_spawn_done(g_rwork.curl);   /* its config holds the token */
+	g_rwork.curl = 0;
+}
+
+/* A pass over the one being fetched; true while there is one */
+static bool rinst_work(void)
+{
+	int st = 0;
+	bool open;
+
+	if (g_rwork.pid <= 0) return false;
+	open = rinst_listen();
+	if (open || waitpid(g_rwork.pid, &st, WNOHANG) == 0) return true;
+	close(g_rwork.fd);
+	g_rwork.fd = -1;
+	g_rwork.pid = 0;
+	rinst_ended();
+	if (!g_rwork.end[0] && g_rwork.curl > 0) net_spawn_done(g_rwork.curl);
+	return false;
+}
+
+/* What came goes onto the shelves once nobody is in the middle of a move */
+static void rinst_shelve(app *a)
+{
+	char m[160], name[ROMM_STR + 8], on[LIB_PATH * 2] = "", tag[CFG_STR] = "";
+	int s = a->sys_cursor, i;
+
+	/* where the player was is where they stay: a scan begins every list
+	 * again, and the next A was for another game (the separate review) */
+	if (a->sys.count > 0) {
+		const sysview *v = &a->view[s];
+
+		snprintf(tag, sizeof tag, "%s", a->sys.systems[s].tag);
+		if (v->cursor >= 0 && v->cursor < v->list.count) snprintf(on, sizeof on, "%s", v->list.items[v->cursor].file);
+	}
+	rescan_all(a);
+	s = a->sys_cursor;
+	if (on[0] && a->sys.count > 0 && !strcmp(a->sys.systems[s].tag, tag))
+		for (i = 0; i < a->view[s].list.count; i++)
+			if (!strcmp(a->view[s].list.items[i].file, on)) {
+				a->view[s].cursor = i;
+				cf_reset(&a->view[s].cf, i);
+				break;
+			}
+	rinst_name(g_rwork.last, 28, name, sizeof name);
+	if (g_rwork.got == 1) snprintf(m, sizeof m, "From RomM: %.130s", name);
+	else snprintf(m, sizeof m, "%d games from RomM are on the shelves", g_rwork.got);
+	g_rwork.got = 0;
+	shelf_say(NT_ROMM, m, 5000);
+}
+
+/* Each pass of the shelf's loop */
+static void rinst_poll(app *a, bool touched)
+{
+	unsigned now = plat_now_ms();
+	int st = 0;
+
+	if (touched || !g_rinst.touched) g_rinst.touched = now ? now : 1;
+	if (g_rinst.pid > 0) {
+		pid_t w = waitpid(g_rinst.pid, &st, WNOHANG);
+
+		if (!w) return;
+		net_spawn_done(g_rinst.pid);
+		g_rinst.pid = 0;
+		st = w > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+		/* refused (turned off on the server, say) or gone: less and less
+		 * often, half an hour at most */
+		if (st == 0) g_rinst.fails = 0;
+		else if (g_rinst.fails < 5) g_rinst.fails++;
+		g_rinst.next = now + ((now - g_rinst.touched > RINST_IDLE_MS ? RINST_IDLE_MS : RINST_EACH_MS) << g_rinst.fails);
+		if (g_rinst.next - now > 1800000u) g_rinst.next = now + 1800000u;
+		rinst_answer(st);
+		return;
+	}
+	if (rinst_work()) return;
+	/* each as it comes, not after a whole queue of them; not in the middle
+	 * of a player's own move, and a little later still among the games */
+	if (g_rwork.got && now - g_rinst.touched >= (a->screen == SCREEN_SYSTEMS ? 2000u : 5000u)) rinst_shelve(a);
+	/* turned off or signed out meanwhile: none of them */
+	if (!rinst_on() || !g_romm.token[0]) rinst_forget();
+	while (g_rinst.at < g_rinst.n && !strcmp(g_rinst.q[g_rinst.at].id, g_rinst.bad)) g_rinst.at++;
+	if (g_rinst.n > 0) {
+		if (g_rinst.at < g_rinst.n && romm_online()) {
+			if (rinst_start(&g_rinst.q[g_rinst.at])) return;
+			fprintf(stderr, "romm: couldn't start fetching a game: %s\n", strerror(errno));
+		}
+		if (g_rinst.at < g_rinst.n || g_rinst.n < RINST_MAX) g_rinst.next = now + RINST_EACH_MS;
+		else g_rinst.next = 0;                 /* there may be more of them */
+		g_rinst.n = g_rinst.at = 0;
+	}
+	if (g_rwork.got) return;
+	if (g_rinst.said_no || (g_rinst.next && (int)(now - g_rinst.next) < 0)) return;
+	g_rinst.next = now + RINST_EACH_MS;
+	romm_get();
+	if (!g_romm.token[0] || !g_romm.device_id[0] || !romm_online()) return;
+	rinst_send();
+}
+
+/* A question on its way is dropped, a download stopped where it is, and goes
+ * on after the game: nothing of it runs while one plays */
+static void rinst_ask_drop(void);
+static void rinst_hold(bool hold)
+{
+	if (hold) rinst_ask_drop();
+	if (g_rwork.pid <= 0 || g_rwork.held == hold) return;
+	kill(-g_rwork.pid, hold ? SIGSTOP : SIGCONT);
+	g_rwork.held = hold;
+	if (hold) g_rwork.was_held = true;
+	fprintf(stderr, "romm: a game on its way %s\n", hold ? "stopped for this one" : "goes on");
+}
+
+/* It all ends: nothing of it is left running. Signed out, turned off or
+ * another server: rinst_none, for the rest of the queue as well. Dropped
+ * alone, the shelf began the same game again (the separate review) */
+static void rinst_none(void)
+{
+	char d[LIB_PATH + 16];
+	char *argv[] = { (char *)"/bin/rm", (char *)"-rf", d, NULL };
+
+	rinst_drop();
+	rinst_forget();
+	/* and what came of one, which nothing would go on from */
+	romm_dir(d, sizeof d - 16);
+	strncat(d, "/incoming", sizeof d - strlen(d) - 1);
+	if (access(d, F_OK) == 0) plat_spawn_detached(argv, NULL, "/");
+}
+
+/* Signed out: the row's, once confirmed */
+static void romm_sign_out(void)
+{
+	char d[LIB_PATH];
+
+	romm_dir(d, sizeof d);
+	romm_forget(&g_romm, d);
+	rinst_none();
+}
+
+static void rinst_drop(void)
+{
+	rinst_ask_drop();
+	rinst_kill();
+}
+
+static void rinst_ask_drop(void)
+{
+	if (g_rinst.pid <= 0) return;
+	kill(g_rinst.pid, SIGKILL);
+	waitpid(g_rinst.pid, NULL, 0);
+	net_spawn_done(g_rinst.pid);
+	g_rinst.pid = 0;
+	g_rinst.next = 0;
 }
 
 /* ---- BIOS --------------------------------------------------------------------- */
@@ -23117,7 +27705,7 @@ static void romm_bios_screen(app *a)
 
 /* ---- RomM's page ------------------------------------------------------------ */
 
-enum { RM_GAMES, RM_SYNC, RM_BIOS, RM_SERVER, RM_SIGNOUT };
+enum { RM_GAMES, RM_SYNC, RM_BIOS, RM_SERVER, RM_SIGNOUT, RM_INSTALLS };
 
 typedef struct {
 	char when[48], note[160];
@@ -23162,6 +27750,8 @@ static int romm_home_build(void *ctx, menu_row *rows, int max, const char **head
 		rows[n++].hint = "Saves and states of RomM's games, both ways";
 		rows[n] = (menu_row){ "BIOS", NULL, net, true, .id = MENU_ID(RM_BIOS) };
 		rows[n++].hint = "Get the BIOS files RomM has";
+		rows[n] = (menu_row){ "Remote Install", rinst_on() ? "On" : "Off", true, false, .id = MENU_ID(RM_INSTALLS) };
+		rows[n++].hint = "Get games sent from RomM's page";
 	}
 	rows[n] = (menu_row){ "Server", server, true, true, .id = MENU_ID(RM_SERVER) };
 	rows[n++].hint = "Your RomM's address, like nas.local:8080";
@@ -23244,6 +27834,11 @@ static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 	case RM_GAMES: romm_systems_screen(a); break;
 	case RM_SYNC:  romm_sync_screen(a); break;
 	case RM_BIOS:  romm_bios_screen(a); break;
+	case RM_INSTALLS:
+		db_set_int(db_dev(), "romm_installs", !rinst_on());
+		rinst_none();
+		rinst_soon();          /* RomM told so back on the shelves */
+		break;
 	case RM_SERVER: {
 		char typed[ROMM_STR];
 		kb_result kr;
@@ -23256,17 +27851,18 @@ static menu_result romm_home_key(app *a, void *ctx, in_button key, int sel)
 		kr = kb_prompt(a->r, &a->in, "RomM Server", typed, (int)sizeof typed, MENU_ACCENT,
 		               wifi_backdrop, idle_due_ctx, a);
 		if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
-		if (kr == KB_ACCEPT) romm_server_typed(a, typed);
+		if (kr == KB_ACCEPT) {
+			romm_conn was = g_romm;
+
+			romm_server_typed(a, typed);
+			if (strcmp(was.url, g_romm.url) || strcmp(was.token, g_romm.token)) rinst_none();
+		}
 		break;
 	}
 	case RM_SIGNOUT:
 		if (in) {
-			if (confirm_panel(a, "Sign Out", "Forget this sign-in?\nYour games and saves stay.", "Sign Out")) {
-				char d[LIB_PATH];
-
-				romm_dir(d, sizeof d);
-				romm_forget(&g_romm, d);
-			}
+			if (confirm_panel(a, "Sign Out", "Forget this sign-in?\nYour games and saves stay.", "Sign Out"))
+				romm_sign_out();
 		} else if (g_romm.url[0]) {
 			romm_pair_screen(a);
 		}
@@ -25572,6 +30168,80 @@ static void hb_screen(app *a)
 	menu_run(a, &st, hb_build, hb_menu_key, &c);
 }
 
+/* ChaOS: a game's own save on the card, as Diatom names it: Saves/<file, less
+ * its ending>.srm */
+static void game_srm_path(const char *file, char *out, size_t n)
+{
+	const char *base = strrchr(file, '/'), *dot;
+
+	base = base ? base + 1 : file;
+	dot = strrchr(base, '.');
+	snprintf(out, n, "%s/Saves/%.*s.srm", P_CARD, dot ? (int)(dot - base) : (int)strlen(base), base);
+}
+
+/* By the save's name, not the game's: two consoles' games of one name have one
+ * .srm, and one of them played isn't a save from elsewhere for the other */
+static void left_key(const char *file, char *out, size_t n)
+{
+	char srm[LIB_PATH * 2];
+
+	game_srm_path(file, srm, sizeof srm);
+	snprintf(out, n, "leftsave:%s", strrchr(srm, '/') + 1);
+}
+
+/* ChaOS: whether `file` starts from its save, a newer one than where it was
+ * left: brought from another device since (resumepick.h), or saved in the game
+ * before the power went, with no end to write a resume. The resume isn't lost:
+ * it is kept in the backups first, or it is used after all, and until the game
+ * is left it is still the in-game menu's Load > Auto. A game whose power went
+ * is no exception: one started from another device's save still has the older
+ * resume on the card, and going back to it there put that over the save and
+ * all played since (the separate review, 2026-12-24). */
+static bool start_from_save(const char *file, const char *state)
+{
+	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], noted[RSP_NOTE], bdir[LIB_PATH + 48];
+	char head[LIB_NAME + 8];
+	const char *base = strrchr(file, '/');
+	rbk_result r = RBK_CARD;
+
+	game_srm_path(file, srm, sizeof srm);
+	left_key(file, key, sizeof key);
+	db_get_str(db_lib(), key, noted, sizeof noted, "");
+	if (!rsp_save_newer(srm, state, noted)) return false;
+	snprintf(bdir, sizeof bdir, "%s/Saves", P_CARD);
+	if (rbk_ready(bdir)) {
+		snprintf(bdir, sizeof bdir, "%s/Saves/.romm-backup/States", P_CARD);
+		if (fits(snprintf(head, sizeof head, "%s.auto", base ? base + 1 : file), sizeof head))
+			r = rbk_keep(bdir, state, head, ".state");
+	}
+	if (r != RBK_OK) {
+		fprintf(stderr, "game: its save is newer than its resume, which couldn't be kept (%d): resumed\n", (int)r);
+		return false;
+	}
+	fprintf(stderr, "game: its save is newer than its resume: started from the save, the resume kept\n");
+	return true;
+}
+
+/* As a game ends: what its save holds, for the next start to go by. Not when
+ * its resume wasn't written with it (a full card): the one there is from an
+ * earlier time, and the save is the newer. Written only when it changed. */
+static void left_note(const char *file, const char *state, const struct stat *was)
+{
+	struct stat st;
+	char srm[LIB_PATH * 2], key[LIB_PATH + CFG_STR], had[RSP_NOTE], now[RSP_NOTE];
+
+	game_srm_path(file, srm, sizeof srm);
+	/* told by the file, not by the save's date: a save synced from a server
+	 * whose clock is ahead is the later-dated after any ordinary end */
+	/* exFAT makes an inode up at each look and keeps times to 2 s or 10 ms */
+	if (stat(state, &st) != 0 ||
+	    (st.st_size == was->st_size && labs((long)(st.st_mtime - was->st_mtime)) < 2)) return;
+	left_key(file, key, sizeof key);
+	rsp_note(srm, now);
+	db_get_str(db_lib(), key, had, sizeof had, "");
+	if (now[0] && strcmp(now, had)) db_set_str(db_lib(), key, now);
+}
+
 static void launch_game(app *a)
 {
 	/* ChaOS: the fallback kernel's 20 s and the amp gate's numbers, also
@@ -25596,7 +30266,8 @@ static void launch_game(app *a)
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
 	char *argv[20 + 2 * 32];
-	bool resident = false, want_menu;
+	bool resident = false, want_menu, from_save;
+	struct stat st_was;       /* its resume as it starts: was one written? */
 	unsigned waited;
 	int n = 0;
 
@@ -25739,6 +30410,8 @@ static void launch_game(app *a)
 		}
 	}
 
+	from_save = start_from_save(romfile, st);
+	if (stat(st, &st_was) != 0) memset(&st_was, 0, sizeof st_was);
 	remember_place(a);
 	/* Before the launch, not after: a device that loses power during the load
 	 * was still playing this game. */
@@ -25807,6 +30480,7 @@ static void launch_game(app *a)
 			cht_for_launch(a, o, v->list.items[v->cursor].file);
 		}
 		sth_hold(true);   /* ChaOS: Syncthing stopped while it plays */
+		rinst_hold(true); /* and nothing of RomM's */
 		gbs_cancel();     /* and the Game Boy look, tried again later */
 		/* ChaOS: what is starting, with what, and from where its saves and
 		 * its resume come, for the log */
@@ -25834,7 +30508,7 @@ static void launch_game(app *a)
 		/* ChaOS: Performance, before RUN, put back when the game ends */
 		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);
 		port_cpu_begin(g_game_cpu, false);
-		if (plat_resident_send(s->tag, core, rom, st, st, pv,
+		if (plat_resident_send(s->tag, core, rom, from_save ? "" : st, st, pv,
 		                       console, active[0] ? active : NULL)) {
 			int r;
 
@@ -25898,6 +30572,7 @@ static void launch_game(app *a)
 			 * after RUN, so its few looks at the card don't hold up the
 			 * game's start, and only for a game that is running */
 			st_begin(a, o, &v->list.items[v->cursor]);
+			if (from_save) st_note("Newer save found", "Load > Auto goes back", NULL, 5000);
 			/* No launch animation, and it is a display-safety rule, not a
 			 * taste call: Diatom presents through fbdev, this process
 			 * through GL, and the handoff spike's one invariant is that
@@ -25914,7 +30589,9 @@ static void launch_game(app *a)
 			st_end();
 			port_cpu_end();
 			sth_hold(false);
+			rinst_hold(false);
 			resident = (r == RES_EXIT);
+			if (resident) left_note(romfile, st, &st_was);
 
 			/* The Auto card's picture, written ONLY here - at the same moment
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
@@ -25997,6 +30674,8 @@ static void launch_game(app *a)
 		}
 	}
 	if (!resident && !rom_err[0]) {
+		/* a save written before the resident died is newer than the resume */
+		from_save = from_save || start_from_save(romfile, st);
 		/* One game per process, the old way: the fallback for a resident that
 		 * is missing or has died. Diatom standalone IS the one-shot mode -
 		 * same binary, no socket - so the fallback stopped being a different
@@ -26026,7 +30705,7 @@ static void launch_game(app *a)
 			argv[n++] = (char *)aout_channels_wire(
 				aout_channels_for(g_channels, aout_dest_of(&cs, "")));
 		}
-		argv[n++] = (char *)"--load-state";      argv[n++] = st;
+		if (!from_save) { argv[n++] = (char *)"--load-state"; argv[n++] = st; }
 		argv[n++] = (char *)"--state-on-exit";   argv[n++] = st;
 		/* The Auto card's own path here, not the scratch the resident mode
 		 * uses. Standalone has no in-game menu - the launcher is torn down -
@@ -26051,12 +30730,19 @@ static void launch_game(app *a)
 		}
 		argv[n] = NULL;
 		sth_hold(true);
+		rinst_hold(true);
 		gbs_cancel();   /* and the Game Boy look, tried again later */
 		g_game_cpu = cpu_mode_playing(a, o, romfile, -2);   /* ChaOS: Performance */
 		port_cpu_begin(g_game_cpu, false);
-		fprintf(stderr, "diatom exited %d\n", plat_run(argv, NULL, P_ROOT));
+		{
+			int rc = plat_run(argv, NULL, P_ROOT);
+
+			fprintf(stderr, "diatom exited %d\n", rc);
+			if (rc == 0) left_note(romfile, st, &st_was);
+		}
 		port_cpu_end();
 		sth_hold(false);
+		rinst_hold(false);
 
 		if (!plat_video_init() || !plat_input_init()) { a->running = false; return; }
 		a->r = plat_renderer();
@@ -26330,11 +31016,11 @@ static void update_both(app *a)
 	if (gdir) cf_set_cursor_dir(&v->cf, v->cursor, ng, gdir);
 
 	/* Muse's row: its cards are albums, and A opens one onto its tracks, as on
-	 * Muse's own shelf (muse_shelf_screen). X and Y are free - an album is not
+	 * Muse's own (cl_flow_screen). X and Y are free - an album is not
 	 * a favorite, and the play mode is set on Now Playing. SELECT and B from
 	 * the tracks come back to this row. */
 	if (is_muse(&a->sys.systems[a->sys_cursor])) {
-		if (a->in.pressed[IN_ACCEPT]) muse_album(a, v, v->cursor);
+		if (a->in.pressed[IN_ACCEPT]) muse_open_album(a, v, v->cursor);
 		return;
 	}
 
@@ -26691,7 +31377,7 @@ static void update_games(app *a)
 		fav_save();
 		/* ChaOS: say so - a dot on the card was all Y ever answered. Neither
 		 * before nor after is a full list refusing one more. */
-		shelf_say(now_fav ? "Added to Favorites"
+		shelf_say(NT_FAVORITES, now_fav ? "Added to Favorites"
 		          : was_fav ? "Removed from Favorites" : "Favorites is full", 1500);
 		/* The shelf follows immediately. Everything below this line may have
 		 * moved - the system indices, sys_cursor, and v itself - so nothing
@@ -27292,9 +31978,10 @@ static void refresh_virtual_shelves(app *a)
  * sort_all once the setting has been read, the way every shelf's is. */
 static void muse_fill_view(sysview *v)
 {
-	int n = g_muse.nalbums;
+	/* ChaOS: and a card for each playlist, after the albums (muse_order_view) */
+	int n = g_muse.nalbums + PL_MAX;
 
-	if (n <= 0) return;
+	if (g_muse.nalbums <= 0) return;
 	v->list.items = calloc((size_t)n, sizeof *v->list.items);
 	v->tex = calloc((size_t)n, sizeof *v->tex);
 	v->tw = calloc((size_t)n, sizeof *v->tw);
@@ -27342,8 +32029,76 @@ static void muse_order_view(sysview *v)
 			snprintf(e->name, sizeof e->name, "%s", bn->sort[0] ? bn->sort : bn->title);
 		}
 		muse_album_dir(al, e->file, sizeof e->file);
+		/* ChaOS: Singles' albums share a folder: told apart by their names,
+		 * so a re-sort keeps the album that was highlighted */
+		if (g_muse.albums[al].tagged) {
+			size_t at = strlen(e->file);
+
+			snprintf(e->file + at, sizeof e->file - at, "/@%s/%s",
+			         g_muse.artists[muse_artist_of(al)].name, g_muse.albums[al].name);
+		}
+	}
+	/* ChaOS: then a card for each playlist, music's shelf only, whatever
+	 * the order: album -2 - its place among g_pls's names. The albums' cards
+	 * before them don't move when one is made or deleted (muse_replaylist) */
+	if (!v->books) {
+		int i;
+
+		pls_refresh();
+		for (i = 0; i < g_pls.n && i < PL_MAX; i++) {
+			game_entry *e = &v->list.items[v->list.count];
+
+			v->album[v->list.count] = -2 - i;
+			snprintf(e->name, sizeof e->name, "Playlist");
+			snprintf(e->title, sizeof e->title, "%s", g_pls.names[i]);
+			cut_ok(snprintf(e->file, sizeof e->file, "playlist:%s", g_pls.names[i]));
+			v->list.count++;
+		}
+		/* music's own: Lore's view built marked Muse's cards current
+		 * (the separate review) */
+		g_pl_shelf = g_pl_gen;
 	}
 	v->jump_by_name = v->sort == ML_BY_ARTIST;
+}
+
+/* ChaOS: how many of the shelf's cards are playlists' (all at its end) */
+static int muse_view_playlists(const sysview *v)
+{
+	int k, n = 0;
+
+	for (k = 0; v->album && k < v->list.count; k++) if (v->album[k] <= -2) n++;
+	return n;
+}
+
+/* ChaOS: the playlists' cards made again after a change (g_pl_gen): their
+ * pictures dropped, the albums' kept where they are */
+static void muse_replaylist(sysview *v)
+{
+	int k, first = v->list.count - muse_view_playlists(v);
+
+	if (!v->album || v->books) return;
+	for (k = first; k < v->list.count; k++) {
+		if (v->tex && v->tex[k]) { SDL_DestroyTexture(v->tex[k]); v->tex[k] = NULL; }
+		if (v->cb) v->cb[k] = 0;
+	}
+	v->list.count = first;
+	{
+		int i;
+
+		pls_refresh();
+		for (i = 0; i < g_pls.n && i < PL_MAX; i++) {
+			game_entry *e = &v->list.items[v->list.count];
+
+			v->album[v->list.count] = -2 - i;
+			snprintf(e->name, sizeof e->name, "Playlist");
+			snprintf(e->title, sizeof e->title, "%s", g_pls.names[i]);
+			cut_ok(snprintf(e->file, sizeof e->file, "playlist:%s", g_pls.names[i]));
+			v->list.count++;
+		}
+	}
+	g_pl_shelf = g_pl_gen;
+	if (v->cursor >= v->list.count) v->cursor = v->list.count ? v->list.count - 1 : 0;
+	cf_reset(&v->cf, v->cursor);
 }
 
 /* A free name for `name` in `dir`: itself, or with " (2)", " (3)" ... before
@@ -27386,7 +32141,8 @@ static void muse_tidy_singles(void)
 	/* Listed first, moved after: renaming out of a folder being read is
 	 * allowed to show or skip entries. */
 	while ((e = readdir(d))) {
-		if (e->d_name[0] == '.' || !ml_is_audio(e->d_name)) continue;
+		/* ChaOS: macOS's ._ files, not a song named "...Baby One More Time" */
+		if ((e->d_name[0] == '.' && e->d_name[1] == '_') || !ml_is_audio(e->d_name)) continue;
 		if (snprintf(from, sizeof from, "%s/%s", music, e->d_name) >= (int)sizeof from ||
 		    stat(from, &st) != 0 || !S_ISREG(st.st_mode) ||
 		    strlen(e->d_name) >= sizeof loose[0])
@@ -27594,6 +32350,50 @@ static void muse_file_albums(void)
  *
  * Hidden when the folder is empty or missing, the same rule an empty system
  * and an empty Favorites shelf follow: a card should lead somewhere. */
+/* ChaOS: a Singles song's tags for ml_split_singles: its album artist,
+ * else its artist, and its album, from the tag index */
+static bool muse_song_tags(void *ctx, const char *path, ml_song_tags *out)
+{
+	const ti_entry *e = ti_find(&g_ti, path);
+
+	(void)ctx;
+	memset(out, 0, sizeof *out);
+	if (!e) return false;
+	snprintf(out->artist, sizeof out->artist, "%s", e->album_artist[0] ? e->album_artist : e->artist);
+	snprintf(out->album, sizeof out->album, "%s", e->album);
+	out->disc = e->disc;
+	out->track = e->track;
+	out->picture = e->picture;
+	return out->artist[0] && out->album[0];
+}
+
+/* What Singles' grouping is drawn from, as one number: when a pass through
+ * the tags changes it (new songs, or tags edited on a computer), the library
+ * is built again from Classic's top (g_muse_regroup) */
+static unsigned singles_sig(void)
+{
+	unsigned sig = 0;
+	int t;
+
+	if (!ti_loaded()) return 0;
+	for (t = 0; t < g_muse.ntracks; t++) {
+		const char *p = g_muse.tracks[t].path;
+		ml_song_tags st;
+		unsigned h = 2166136261u;
+		const char *q;
+
+		if (strncmp(p, "Music/" ML_SINGLES "/", sizeof "Music/" ML_SINGLES "/" - 1)) continue;
+		if (strchr(p + sizeof "Music/" ML_SINGLES "/" - 1, '/')) continue;   /* a folder in it: not Singles' */
+		if (!muse_song_tags(NULL, p, &st)) continue;
+		for (q = p; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u;
+		for (q = st.artist; *q; q++) h = (h ^ (unsigned char)tolower((unsigned char)*q)) * 16777619u;
+		for (q = st.album; *q; q++) h = (h ^ (unsigned char)tolower((unsigned char)*q)) * 16777619u;
+		h ^= (unsigned)(st.disc * 1000 + st.track);
+		sig += h * 2654435761u;               /* the songs in any order */
+	}
+	return sig;
+}
+
 static void build_muse_shelf(app *a)
 {
 	int i;
@@ -27616,6 +32416,11 @@ static void build_muse_shelf(app *a)
 		fprintf(stderr, "scan: %-16s no music or books in %s\n", "Muse", g_muse_root);
 		return;
 	}
+	/* ChaOS: Singles' songs into their albums and artists, by the tag
+	 * index (the iPod's way; the maintainer, 2026-12-19) */
+	if (ti_loaded() && !ml_split_singles(&g_muse, muse_song_tags, NULL))
+		fprintf(stderr, "muse: Singles by their tags: no memory, left as they are\n");
+	g_singles_sig = singles_sig();
 	g_cov = calloc((size_t)g_muse.nalbums, sizeof *g_cov);
 	g_book_done = calloc((size_t)g_muse.nalbums, sizeof *g_book_done);
 	if (!g_book_done) { ml_free(&g_muse); return; }
@@ -28017,6 +32822,7 @@ static int shot_dsask, shot_ds = -1;  /* ChaOS: --dsask N, --ds [row] */
 static int shot_gmenu = -1;           /* ChaOS: --gmenu ROW, the in-game menu */
 static int shot_cheats = -1;          /* ChaOS: --cheats ROW FILE.cht, the Cheats screen */
 static const char *shot_cheats_file;
+static int shot_lbox = -1;            /* ChaOS: --lbox ROW, LaunchBox's games found */
 static int shot_chtpick = -1;         /* ChaOS: --cheatpick ROW INDEX GAME, choosing cheats */
 static const char *shot_chtpick_index, *shot_chtpick_game;
 /* ChaOS: --pm home ROW | list SECTION ROW | detail ZIP: PortMaster's browser,
@@ -28210,7 +33016,8 @@ static void np_shot(app *a)
 		}
 	}
 	np_cover(a, shot_np);
-	np_draw(a, &mn, next);
+	/* as Now Playing draws it: Classic's for music when Style says so */
+	np_draw_classic(a, &mn, next);
 }
 
 /* For a shot: every cover not on the card is a cover the music does not
@@ -28392,6 +33199,63 @@ static void romm_shot(app *a)
 		romm_sync_screen(a);   /* the sync itself, for tools/rommsync-check.py */
 		return;
 	}
+	if (!strcmp(shot_romm, "installs")) {
+		/* what the shelf's loop does, until it is through: for
+		 * tools/rommsync-check.py */
+		unsigned t0 = plat_now_ms(), idle = 0;
+		const char *hold = getenv("CHAOS_RINST_HOLD"), *drop = getenv("CHAOS_RINST_DROP");
+
+		while (plat_now_ms() - t0 < 20000) {
+			bool busy = g_rinst.pid > 0 || g_rinst.n > 0 || g_rwork.pid > 0 || g_rwork.got;
+
+			rinst_poll(a, false);
+			/* $CHAOS_RINST_HOLD: a game played as soon as one has begun
+			 * to come: stopped, that many ms, then on */
+			if (hold && g_rwork.pid > 0 && g_rwork.done > 0) {
+				long long at;
+				unsigned until = plat_now_ms() + (unsigned)atoi(hold);
+
+				rinst_hold(true);
+				SDL_Delay(150);
+				rinst_listen();
+				at = g_rwork.done;
+				while (plat_now_ms() < until) { SDL_Delay(20); rinst_listen(); }
+				fprintf(stderr, "romm: held: %s, %s\n", g_rwork.done == at ? "nothing came" : "it went on", rinst_going() ? "going" : "stopped");
+				rinst_hold(false);
+				hold = NULL;
+			}
+			/* $CHAOS_RINST_DROP: Remote Install's own row pressed ("off"),
+			 * the shelf's loop going on; "out", signed out as its row does
+			 * once confirmed */
+			if (drop && g_rwork.pid > 0 && g_rwork.done > 0) {
+				if (!strcmp(drop, "off")) {
+					romm_home_ctx c;
+
+					memset(&c, 0, sizeof c);
+					g_menu_id = RM_INSTALLS;
+					romm_home_key(a, &c, IN_ACCEPT, 0);
+					g_menu_id = -1;
+				} else if (!strcmp(drop, "out")) {
+					romm_sign_out();
+				} else {
+					rinst_drop();          /* the launcher ending */
+					break;
+				}
+				drop = NULL;
+			}
+			{
+				char w[160];
+				static char last[160];
+
+				rinst_words(w, sizeof w);
+				if (w[0] && strcmp(w, last)) { snprintf(last, sizeof last, "%s", w); fprintf(stderr, "romm: pill: %s\n", w); }
+			}
+			if (busy) idle = 0;
+			else if (++idle > 20) break;
+			SDL_Delay(10);
+		}
+		return;
+	}
 	if (!strcmp(shot_romm, "server")) {
 		/* an address as typed ($CHAOS_ROMM_TYPED), for tools/rommurl-check.py */
 		const char *t = getenv("CHAOS_ROMM_TYPED");
@@ -28450,6 +33314,21 @@ static void romm_shot(app *a)
 		for (i = 0; i < c.n; i++)
 			snprintf(c.sizes[i], sizeof c.sizes[i], "%ld KB", (f[i].size + 1023) / 1024);
 		hb_shot_menu(a, romm_choose_build, &c, 0);
+	} else if (!strcmp(shot_romm, "get")) {
+		/* --romm get PLATFORM GAME: a platform's game by its RomM id, onto its
+		 * shelf as A does, its cover with it (tools/rommurl-check.py) */
+		romm_platform p[64];
+		romm_rom *g = NULL;
+		char why[160] = "", folder[CFG_STR];
+		int n = romm_platforms(&g_romm, p, 64, why, sizeof why), k = 0, i, j;
+
+		for (i = 0; i < n && p[i].id != shot_romm_a; i++) { }
+		if (n <= 0 || i == n || !p[i].tag) { fprintf(stderr, "romm: --romm get: %s\n", n < 0 ? why : "no such platform"); return; }
+		romm_roms_all(&g_romm, p[i].id, p[i].roms, &g, &k, NULL, NULL, why, sizeof why);
+		for (j = 0; j < k && g[j].id != shot_romm_b; j++) { }
+		if (j < k && romm_folder_for(p[i].tag, folder, sizeof folder))
+			fprintf(stderr, "romm: --romm get: %s\n", romm_get_game(a, &g[j], &g[j], folder, why, sizeof why) ? "here" : "not here");
+		free(g);
 	} else if (!strcmp(shot_romm, "match")) {
 		/* --romm match: Sync Saves' matching alone, for a check */
 		char rdir[LIB_PATH];
@@ -28623,10 +33502,11 @@ static int display_check(app *a)
 			display_load_one(a, i);
 		}
 	}
-	/* ChaOS: PT only at Integer (look_size_sync), as the launcher wires it,
-	 * not only as look.c decides it: each Game Boy console read at each
+	/* ChaOS: the look at each mode (look_size_sync), as the launcher wires
+	 * it, not only as look.c decides it: each Game Boy console read at each
 	 * mode tells its look, so the Style row, the file Diatom is sent and
-	 * mGBA's colours say lcd3x away from Integer and PT at it. A sync left
+	 * mGBA's colours say PT at every mode (lcd3x away from Integer until
+	 * Diatom 0.9.32). A sync left
 	 * out of display_load_one failed only here (the separate review,
 	 * 2026-12-10). */
 	for (i = 0; i < a->sys.count; i++) {
@@ -28653,19 +33533,20 @@ static int display_check(app *a)
 				printf("FAIL %s at %s: any_size %d\n", tag, DMODES[m].name, a->view[i].look.any_size);
 				bad++;
 			}
-			if ((pt_system_of(a, i) >= 0) != integer || pt_falls_back(a, i) == integer) {
-				printf("FAIL %s at %s: mGBA's colours or the notice not as drawn\n", tag, DMODES[m].name);
+			/* ChaOS: PT at every mode since Diatom 0.9.32 (2026-12-19) */
+			if (pt_system_of(a, i) < 0) {
+				printf("FAIL %s at %s: mGBA's colours not PT's, as drawn\n", tag, DMODES[m].name);
 				bad++;
 			}
 			look_files(a, i, &cfg, &dtov, &dx, &dy, &over);
 			if (cfg[0] && (f = fopen(cfg, "r"))) {
 				char line[128];
 				while (fgets(line, sizeof line, f))
-					if (!strcmp(line, integer ? "style = pt\n" : "style = lcd3x\n")) sty = true;
+					if (!strcmp(line, "style = pt\n")) sty = true;
 				fclose(f);
 			}
 			if (!sty) {
-				printf("FAIL %s at %s: Diatom isn't sent %s\n", tag, DMODES[m].name, integer ? "PT" : "lcd3x");
+				printf("FAIL %s at %s: Diatom isn't sent PT\n", tag, DMODES[m].name);
 				bad++;
 			}
 			if ((c = calloc(1, sizeof *c))) {
@@ -28675,12 +33556,12 @@ static int display_check(app *a)
 					if (rows[r].label && !strcmp(rows[r].label, "Style")) {
 						style_id = c->ids[r];
 						style_live = rows[r].live;
-						if (strcmp(rows[r].value, integer ? "PT SkyWalker541" : "lcd3x")) {
+						if (strcmp(rows[r].value, "PT SkyWalker541")) {
 							printf("FAIL %s at %s: Style reads %s\n", tag, DMODES[m].name, rows[r].value);
 							bad++;
 						}
 					}
-				if (!style_live || style_id != (integer ? SH_NONE + 1 + (int)LP_PT_STYLE : SH_NAME)) {
+				if (!style_live || style_id != SH_NONE + 1 + (int)LP_PT_STYLE) {
 					printf("FAIL %s at %s: the Style row's id %d, live %d\n", tag, DMODES[m].name,
 					       style_id, style_live);
 					bad++;
@@ -28783,6 +33664,47 @@ static int logging_check(app *a)
 	return bad;
 }
 
+/* Notifications: each row turns its own and nothing else, is kept, and is
+ * what the pill goes by; every notice with a switch has a row */
+static unsigned notices_state(void)
+{
+	unsigned v = g_update_dot ? 1u << NT_COUNT : 0;
+	int k;
+
+	for (k = 0; k < NT_COUNT; k++) if (notices_allowed((notice_kind)k)) v |= 1u << k;
+	return v;
+}
+
+static int notices_page_check(app *a)
+{
+	menu_row rows[24];
+	const char *heading;
+	unsigned was = notices_state();
+	int n = notices_build(NULL, rows, 24, &heading), i, k, bad = 0, seen = 0, want = 0;
+
+	for (k = 0; k < NT_COUNT; k++) want += NOTICE[k].key != NULL;
+	if (was != (1u << (NT_COUNT + 1)) - 1) { printf("FAIL notifications: not all on to begin with: %#x\n", was); bad = 1; }
+	for (i = 0; i < n; i++) {
+		int id = rows[i].id - 1;
+		unsigned now;
+
+		if (!rows[i].live || id == NP_BATTERY) continue;
+		seen++;
+		g_menu_id = id;
+		notices_key(a, NULL, IN_ACCEPT, i);
+		now = notices_state();
+		notices_load();                 /* as the next start finds it */
+		if (id < 0 || id > NP_DOT || (was ^ now) != 1u << id || notices_state() != now) {
+			printf("FAIL notifications: \"%s\" moved %#x\n", rows[i].label, was ^ now); bad = 1;
+		} else printf("ok notifications: %s\n", rows[i].label);
+		notices_key(a, NULL, IN_LEFT, i);
+		if (notices_state() != was) { printf("FAIL notifications: %s didn't go back\n", rows[i].label); bad = 1; }
+	}
+	if (seen != want + 1) { printf("FAIL notifications: %d switches, not %d\n", seen, want + 1); bad = 1; }
+	g_menu_id = -1;
+	return bad;
+}
+
 /* Home (F1 or F2 alone) leaves every menu, but not as half of the F1+F2
  * lock, and not where the keys are a game's or Muse's (g_home_off). Added
  * with Home in 2.7.9-test1: a stray F1 in the in-game menu would have closed
@@ -28865,6 +33787,130 @@ static int menu_ids_check(app *a)
 			}
 	g_dir = was_dir;
 	g_list_view = was_lv;
+	/* RomM's page, signed out and in: its rows between differ, and Remote
+	 * Install, there only signed in, turns itself and nothing beside it */
+	for (p = 0; p < 2; p++) {
+		menu_row rows[MENU_MAX_ROWS];
+		const char *heading = NULL;
+		romm_home_ctx c;
+		int nb, i, j, wrong = 0;
+		bool there = false;
+
+		memset(&c, 0, sizeof c);
+		romm_get();
+		snprintf(g_romm.url, sizeof g_romm.url, "http://nas.local");
+		snprintf(g_romm.token, sizeof g_romm.token, "%s", p ? "rmm_x" : "");
+		nb = romm_home_build(&c, rows, MENU_MAX_ROWS, &heading);
+		for (i = 0; i < nb; i++) {
+			if (!rows[i].id) wrong++;
+			for (j = 0; j < i; j++) if (rows[j].id == rows[i].id) wrong++;
+			if (strcmp(rows[i].label, "Remote Install")) continue;
+			there = true;
+			for (j = 0; j < 2; j++) {
+				romm_conn was = g_romm;
+				bool on = rinst_on();
+
+				g_menu_id = rows[i].id - 1;
+				romm_home_key(a, &c, IN_ACCEPT, i);
+				g_menu_id = -1;
+				if (rinst_on() == on || memcmp(&was, &g_romm, sizeof was)) wrong++;
+			}
+		}
+		if (there != (p == 1)) wrong++;
+		printf("%s RomM, signed %-3s %2d rows, each its own id; Remote Install turns itself alone\n",
+		       wrong ? "FAIL" : "ok  ", p ? "in" : "out", nb);
+		if (wrong) bad++;
+	}
+	return bad ? 1 : 0;
+}
+
+/* ChaOS --muse-menu-check: Muse's MENU and Lore's, every row pressed as the
+ * runner presses one (its id set, then the handler), with the slider there
+ * (TORTOS_SLIDER_GPIO standing in for the pin) or not: Slider moves the
+ * slider and nothing else, Style the style and nothing else, Sort By the
+ * order and nothing else, the count nothing at all; each row's value says
+ * what it now is. The row rule (CLAUDE.md): Slider and Style are rows shown
+ * only sometimes, and every row after them must still do its own thing. On
+ * a card with music and books (make check-muse-menu). */
+static bool g_muse_menu_check;
+
+static int muse_menu_check(app *a)
+{
+	int bad = 0, books;
+
+#define MMC(c, ...) do { bool ok_ = (c); printf("%s ", ok_ ? "ok  " : "FAIL"); printf(__VA_ARGS__); \
+	putchar('\n'); if (!ok_) bad++; } while (0)
+	for (books = 0; books <= 1; books++) {
+		int card = muse_card(a, books), n, i;
+		menu_row rows[MENU_MAX_ROWS];
+		menu_bufs bufs;
+		const char *heading;
+		bool has_slider = plat_has_slider();
+
+		MMC(card >= 0, "%s's card", books ? "Lore" : "Muse");
+		if (card < 0) continue;
+		a->sys_cursor = card;
+		a->screen = SCREEN_GAMES;
+		n = menu_build(a, SCREEN_GAMES, card, rows, &bufs, &heading);
+		{
+			bool sl = false, st = false;
+
+			for (i = 0; i < n; i++) {
+				if (rows[i].label && !strcmp(rows[i].label, "Slider")) sl = true;
+				if (rows[i].label && !strcmp(rows[i].label, "Style")) st = true;
+			}
+			MMC(sl == has_slider, "%s: Slider %s, the switch %s", books ? "Lore" : "Muse",
+			    sl ? "shown" : "not shown", has_slider ? "there" : "not there");
+			MMC(!st, "%s: no Style row (Classic is the one look)", books ? "Lore" : "Muse");
+		}
+		for (i = 0; i < n; i++) {
+			bool sl0 = g_slider_lock;
+			int so0 = a->view[card].sort, j, n2, rs0 = g_text_size;
+			const char *lab = rows[i].label;
+			menu_row after[MENU_MAX_ROWS];
+			in_button key;
+
+			if (!lab || !rows[i].live) continue;
+			/* the rows that open a screen or rescan are pressed by
+			 * check-menu-keys' rules elsewhere; here, only what changes a
+			 * setting, and that nothing else moves with it */
+			if (!strcmp(lab, "Lock Screen") || !strcmp(lab, "Album Art") ||
+			    !strcmp(lab, "Rescan Folder")) continue;
+			key = rows[i].cycles ? IN_RIGHT : IN_ACCEPT;
+			g_menu_id = rows[i].id - 1;
+			sysmenu_key(a, NULL, key, i);
+			g_menu_id = -1;
+			if (!strcmp(lab, "Slider"))
+				MMC(g_slider_lock != sl0 && a->view[card].sort == so0,
+				    "%s: Slider moved the slider, and only it", books ? "Lore" : "Muse");
+			else if (!strcmp(lab, "Sort By"))
+				MMC(a->view[card].sort != so0 && g_slider_lock == sl0 &&
+				    g_text_size == rs0,
+				    "%s: Sort By moved the order, and only it", books ? "Lore" : "Muse");
+			else if (!strcmp(lab, "Reading Size"))
+				MMC(books && g_text_size != rs0 && a->view[card].sort == so0 && g_slider_lock == sl0,
+				    "%s: Reading Size moved the size, and only it", books ? "Lore" : "Muse");
+			else
+				MMC(a->view[card].sort == so0 && g_slider_lock == sl0 &&
+				    g_text_size == rs0,
+				    "%s: %s moved nothing", books ? "Lore" : "Muse", lab);
+			/* and its value says what it is now */
+			card = muse_card(a, books);
+			a->sys_cursor = card;
+			n2 = menu_build(a, SCREEN_GAMES, card, after, &bufs, &heading);
+			for (j = 0; j < n2; j++) {
+				if (!after[j].label || strcmp(after[j].label, lab)) continue;
+				if (!strcmp(lab, "Slider"))
+					MMC(!strcmp(after[j].value, g_slider_lock ? "Lock L1/R1" : "Mute"),
+					    "Slider says %s", after[j].value);
+				if (!strcmp(lab, "Reading Size"))
+					MMC(!strcmp(after[j].value, TEXT_SIZES[g_text_size].name),
+					    "Reading Size says %s", after[j].value);
+			}
+			n = menu_build(a, SCREEN_GAMES, card, rows, &bufs, &heading);
+		}
+	}
+#undef MMC
 	return bad ? 1 : 0;
 }
 
@@ -29161,8 +34207,9 @@ static void take_shot(app *a)
 {
 	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
-	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a));
+	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
+	if (g_muse_menu_check) exit(muse_menu_check(a));
 	if (g_list_under_check) exit(list_under_check(a));
 	if (g_display_check) exit(display_check(a));
 	SDL_Surface *out = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W,
@@ -29310,6 +34357,17 @@ static void take_shot(app *a)
 		pick_frame(a, "Addams Family, The (Europe)", NULL, 0, 0, NULL, 0, 0,
 		           "Couldn't start it:\nits zip is packed a way ChaOS can't read yet (method 12)", MENU_ACCENT);
 	} else if (g_off_shot) draw_off_note(a, g_off_shot == 2);
+	if (g_pill_shot) { notices_say(NT_FAILED, g_pill_shot, 5000); draw_upd_notice(a); }
+	if (g_np_shot) {
+		menu_row rows[24];
+		const char *heading;
+		int n = notices_build(NULL, rows, 24, &heading);
+
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, heading, rows, n, g_np_shot - 1, 0, MENU_ACCENT);
+	}
 	if (g_bw_shot) {
 		menu_row rows[10];
 		const char *heading;
@@ -29376,6 +34434,31 @@ static void take_shot(app *a)
 		SDL_RenderFillRect(a->r, NULL);
 		menu_draw(a, "Cheats", rows, n, shot_cheats < n ? shot_cheats : 0, gm_width(a), MENU_ACCENT);
 		free(rows);
+	}
+	if (shot_lbox >= 0) {
+		static lb_ctx c = { .n = 9, .g = {
+			{ 1, "RayCrisis: Series Termination", "Sony Playstation" },
+			{ 2, "Castlevania: Symphony of the Night", "Sony Playstation" },
+			{ 3, "Super Mario World 2: Yoshi's Island", "Super Nintendo Entertainment System" },
+			{ 4, "EarthBound", "Super Nintendo Entertainment System" },
+			{ 5, "The Legend of Zelda: Oracle of Seasons", "Nintendo Game Boy Color" },
+			{ 6, "Teenage Mutant Ninja Turtles: The Hyperstone Heist", "Sega Genesis" },
+			{ 7, "Metal Slug: 2nd Mission", "SNK Neo Geo Pocket Color" },
+			{ 8, "Bonk's Adventure", "NEC TurboGrafx-16" },
+			{ 9, "Castlevania: Symphony of the Night (Demo)", "Sony Playstation" },
+		} };
+		menu_row rows[LB_GAMES + 3];
+		const char *h;
+		int k;
+
+		if (shot_lbox >= c.n) shot_lbox = 0;
+		g_menu_cursor_id = shot_lbox;
+		k = lb_build(&c, rows, LB_GAMES + 3, &h);
+
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, h, rows, k, shot_lbox, lb_width(), MENU_ACCENT);
 	}
 	if (shot_chtpick >= 0) {
 		cht_index x;
@@ -29585,8 +34668,7 @@ shot_done:
 		SDL_RenderFillRect(a->r, NULL);
 		menu_draw(a, head, rows, n, n - 1, 640, MENU_ACCENT);
 		if (shot_updates % 100 == UPD_AVAILABLE) {
-			snprintf(g_upd_msg, sizeof g_upd_msg, "ChaOS 1.1.0 is available: MENU > Updates");
-			g_upd_msg_until = plat_now_ms() + 5000;
+			notices_say(NT_UPDATE_NEW, "ChaOS 1.1.0 is available: MENU > Updates", 5000);
 			draw_upd_notice(a);
 		}
 	}
@@ -29767,6 +34849,7 @@ int main(int argc, char *argv[])
 			shot_cheats = atoi(argv[++i]);
 			shot_cheats_file = argv[++i];
 		}
+		else if (!strcmp(argv[i], "--lbox") && i + 1 < argc) shot_lbox = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--cheatpick") && i + 3 < argc) {
 			shot_chtpick = atoi(argv[++i]);
 			shot_chtpick_index = argv[++i];
@@ -29785,10 +34868,13 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--shelfnote") && i + 1 < argc) shot_shelfnote = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--menu-ids")) g_menu_ids = true;
 		else if (!strcmp(argv[i], "--shelf-switch-check")) g_shelf_switch_check = true;
+		else if (!strcmp(argv[i], "--muse-menu-check")) g_muse_menu_check = true;
 		else if (!strcmp(argv[i], "--list-under-check")) g_list_under_check = true;   /* check-list-under */
 		else if (!strcmp(argv[i], "--fit-hints") && i + 1 < argc) g_fit_hints = argv[++i];
 		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
 		else if (!strcmp(argv[i], "--battwarn") && i + 1 < argc) g_bw_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--notifications") && i + 1 < argc) g_np_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--pill") && i + 1 < argc) g_pill_shot = argv[++i];
 		else if (!strcmp(argv[i], "--logging") && i + 1 < argc) g_log_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--pm-gui-art")) g_pm_art_shot = true;   /* check-ports */
 		else if (!strcmp(argv[i], "--offnote") && i + 1 < argc) g_off_shot = atoi(argv[++i]);
@@ -30047,6 +35133,9 @@ int main(int argc, char *argv[])
 	/* ChaOS: the boot's wifi_on (launch.sh), before it starts the
 	 * supplicant: no SDL, no database, nothing else */
 	if (argc == 2 && !strcmp(argv[1], "--wifi-mend")) return wifi_mend() < 0;
+	/* ChaOS: a game sent from RomM's page, fetched beside the launcher */
+	if (argc == 5 && !strcmp(argv[1], "--romm-install"))
+		return rinst_worker(argv[2], atoi(argv[3]), argv[4][0] == '1');
 	if (argc > 2 && !strcmp(argv[1], "--set")) {
 		char dev[CFG_STR * 2], lib[CFG_STR * 2], env[CFG_STR * 2];
 		char key[CFG_STR];
@@ -30273,6 +35362,7 @@ int main(int argc, char *argv[])
 	t_boot0 = plat_now_ms();
 	paths_init();
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
+	portsys_recover();    /* and a port's swap */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
 	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
 	battery_log_boot();
@@ -30361,6 +35451,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_tick(on_game_tick);
 		plat_resident_on_battery_empty(battery_empty);
 		plat_port_battery_hook = port_battery;
+		plat_port_rest_hook = port_cpu_rest;
 		/* tools/battery-check.py: what the launcher makes of the battery */
 		if (g_battery_say) {
 			power_state pw = POWER_BATTERY;
@@ -30420,6 +35511,7 @@ int main(int argc, char *argv[])
 			 * muse_covers_settle. */
 			musec_init(shot_path ? "" : bin, music);
 			musec_on_before_heard(aout_before_muse);
+			if (!shot_path) plat_shot_hook = shot_anywhere;   /* MENU + X */
 		}
 		/* The play mode the player left it in. */
 		{
@@ -30432,6 +35524,10 @@ int main(int argc, char *argv[])
 				if (!strcmp(m, MUSE_MODES[k].key)) musec_set_mode((muq_mode)k);
 		}
 	}
+	/* ChaOS: what the slider does, Muse's Slider row: everywhere, music or
+	 * not, since a slider set to lock mutes nothing */
+	slider_load();
+	text_size_load();    /* ChaOS: Lore's Reading Size */
 	t_mark("muse+accounts");
 
 	/* Scan every system now, not when one is opened: it is three directory
@@ -30459,6 +35555,7 @@ int main(int argc, char *argv[])
 		g_status_clock24 = db_get_int(db_dev(), "status.clock24", 0) != 0;
 		g_status_batt    = db_get_int(db_dev(), "status.battery", STATUS_BATT_ICON);
 		g_update_dot     = db_get_int(db_dev(), "update.dot", 1) != 0;
+		notices_load();
 		bw_load();
 		log_load();   /* ChaOS: About ChaOS > Logging */
 		/* A test build put on a card as it is (its image, or ChaOS
@@ -30705,6 +35802,10 @@ int main(int argc, char *argv[])
 			a.resume_menu = false;
 		}
 	}
+	/* ChaOS: Wi-Fi and Bluetooth, asked off this thread. Before a game is
+	 * gone back into: its menus, and Muse over them, ask too (the separate
+	 * review). Asleep until a screen asks */
+	radio_start();
 	if (a.resume_menu && a.running) {
 		a.screen = SCREEN_GAMES;
 		launch(&a);
@@ -30826,6 +35927,10 @@ int main(int argc, char *argv[])
 		} else {
 			if (a.screen != SCREEN_SYSTEMS) g_seq_hist = ~0ull;
 			else if (seq_step(&a.in)) { seq_card(&a); continue; }
+			if (a.in.pressed[IN_BACK] && notice_b_hides(&a) && notices_hide(plat_now_ms())) {
+				a.in.pressed[IN_BACK] = false;
+				redraw_now();
+			}
 			if (a.in.pressed[IN_MENU]) { tortos_menu(&a); continue; }
 			/* Home on a console's games: back to the systems row, as B */
 			if (a.screen != SCREEN_SYSTEMS && home_pressed(&a)) a.in.pressed[IN_BACK] = true;
@@ -30844,6 +35949,17 @@ int main(int argc, char *argv[])
 			for (b = 0; b < IN_COUNT && !touched; b++)
 				touched = a.in.pressed[b] || a.in.down[b];
 			last_pass = now;
+			rinst_poll(&a, touched);   /* ChaOS: games sent from RomM */
+			notices_follow();
+			{
+				/* the pill's words changed: drawn */
+				static char up[160];
+				unsigned until;
+				const char *w = notices_shown(plat_now_ms(), &until);
+
+				if (strcmp(up, w ? w : "")) { snprintf(up, sizeof up, "%s", w ? w : ""); redraw_now(); }
+			}
+			sth_tick();
 
 			/* texload_ready because finished art is installed while drawing:
 			 * a loop that never drew would never find it. */
@@ -30886,6 +36002,8 @@ int main(int argc, char *argv[])
 	}
 
 done:
+	rinst_drop();
+	radio_stop();
 	sth_stop();   /* ChaOS: its database closed before the card goes */
 	free_all_textures(&a);
 	/* First, and before IMG_Quit: the worker is inside IMG_Load, and the
@@ -30893,6 +36011,8 @@ done:
 	 * same IMG_Quit - it is in IMG_Load and IMG_SavePNG. */
 	texload_stop();
 	art_shrink_stop();
+	plat_shot_hook = NULL;
+	shot_finish();                /* in IMG_SavePNG: a restart left half of one on the card */
 	/* Told, not waited for - see ra_flush_stop. */
 	ra_flush_stop();
 	for (int i = 0; i < a.sys.count; i++) {

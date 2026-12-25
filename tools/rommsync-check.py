@@ -7,7 +7,7 @@ on the server, is kept first, and what can't be kept isn't replaced.
 Broken until 2.8.10-test: Saves/.romm-backup/States was made without
 .romm-backup, so on a card no save had been replaced on yet every state's
 backup failed, and the state was replaced all the same."""
-import hashlib, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+import hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp(prefix='rommsync')
@@ -79,7 +79,7 @@ def stage(state=None, save=None, server=None, server_save='SERVER-SAVE', fail=No
         st = {60: {'rom_id': 2, 'file_name': '%s.gb.1.state' % name, 'content': server[0], 'updated_at': server[1]}}
     post('/__set', {'saves': {41: {'rom_id': 2, 'file_name': 'Tetris.srm', 'slot': 'autosave', 'content': server_save,
                                          'updated_at': save_when, **(save_more or {})}},
-                    'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race,
+                    'names': {'2': name + '.gb'}, 'states': st, 'fail': fail or {}, 'plan': DOWN if plan is None else plan, 'race': race,
                     'plus': plus})
 
 
@@ -480,6 +480,270 @@ def main():
               save_more={'file_name': name + '.srm'})
         out = sync()
         ck('sync sent 2, got 0, 0 failed' in out, '%s: its save and state go up: %s' % (name, out[out.find('romm: sync sent'):][:50]))
+
+    # A second sync asks for the one list and names no game (until 2.9.3-test
+    # each game was asked about, "Syncing Tetris's states" on screen for every
+    # one, and it looked as if all went again: a user, 2026-12-24)
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    sync()
+    asked = lambda: post('/__state', {})['asked']
+    ck(server_state().get(STATE) == 'MY-STATE', 'a state goes up')
+    post('/__set', {'plan': []})
+    out = sync()
+    ck('sync sent 0, got 0, 0 failed' in out and asked() == [None], 'synced again: one question, nothing sent: %r' % asked())
+    # its date moved (a card copied to another), the same bytes: nothing goes,
+    # then or after. Each went up again, new to every other device
+    for t in (now - 5000, now - 20000):
+        os.utime(st, (t, t))
+        post('/__set', {'plan': []})
+        out = sync()
+        ck('sync sent 0, got 0, 0 failed' in out and asked() == [None], 'its date moved: nothing sent: %r' % asked())
+    # new bytes under the very same date still go, on the next look at them:
+    # a date is all that is read when it hasn't moved, so with another date
+    put(st, 'PLAYED-ON', now - 100)
+    out = sync()
+    ck('sync sent 1' in out and server_state().get(STATE) == 'PLAYED-ON', 'played on: it goes')
+    # a record from before 2.9.3-test, with no md5: nothing sent for it
+    p = S + '/ud/romm/states-sync'
+    rec = read(p)
+    ck(len(rec.split('\t')[0].split()) == 5, 'the record says what the state held: %r' % rec)
+    put(p, ' '.join(rec.split('\t')[0].split()[:4]) + '\t' + rec.split('\t')[1])
+    out = sync()
+    ck('sync sent 0, got 0, 0 failed' in out and read(p) == rec, 'an older record is taken as it is: %r' % read(p))
+    # a new card, the state copied to it and nothing remembered: RomM's is the
+    # same one, so nothing came
+    os.unlink(p)
+    os.utime(st, (now - 90000, now - 90000))
+    out = sync()
+    ck('sync sent 0, got 0, 0 failed' in out and kept('/States') == [] and int(os.stat(st).st_mtime) == now - 90000,
+       'a new card with the same state: nothing sent or fetched: %s' % out[out.find('romm: sync sent'):][:50])
+
+    # what comes is dated as RomM has it, so a save and a resume state that
+    # come together are told apart by which was made later (resumepick.h)
+    t1, t2 = now - 7001, now - 3001
+    z = lambda t: time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(t))
+    stage(server=('SERVER-STATE', z(t1)), save_when=z(t2),
+          plan=[dict(DOWN[0], server_updated_at=z(t2))])
+    sync()
+    ck(int(os.stat(st).st_mtime) == t1 - t1 % 2 and int(os.stat(sv).st_mtime) == t2 - t2 % 2, 'both dated as on RomM: %d %d' % (
+        int(os.stat(st).st_mtime) - t1, int(os.stat(sv).st_mtime) - t2))
+    post('/__set', {'plan': []})
+    ck('sync sent 0, got 0, 0 failed' in sync(), 'and nothing goes back for it')
+
+    # RomM's library set up again: every game another number. The old ones
+    # were kept for good and every sync failed for every game
+    roms = S + '/roms'
+    tsv, up = S + '/ud/romm/games.tsv', [{'action': 'upload', 'rom_id': 2, 'save_id': None, 'file_name': 'Tetris.srm'}]
+    stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), plan=up)
+    put(tsv, '77\tGame Boy\tTetris.gb\n')
+    out = sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and ', 0 failed' in out and server_state().get(STATE) == 'MY-STATE',
+       'a number RomM no longer has: matched again by name: %r' % read(tsv))
+    # on a new server the old number can be another game's: never synced to it
+    stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '1\tGame Boy\tTetris.gb\n')
+    put(S + '/ud/romm/games-of', 'dev-of-the-old-server\n')
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n', "another game's number: matched again by name: %r" % read(tsv))
+    ck({v['rom_id'] for v in post('/__state', {})['states'].values()} == {2}, "and nothing went to that game")
+    # held against this server once: not asked game by game again
+    post('/__set', {'plan': []})
+    sync()
+    ck(post('/__state', {})['asked_rom'] == [], 'then not game by game again')
+    # what the separate review found (2026-12-24): good lines dropped
+    # - one file of a game of several, downloaded alone: its own name
+    stage(plan=[])
+    put(tsv, '3\tTurboGrafx-16\tYs.bin\n')
+    sync()
+    ck('3\tTurboGrafx-16\tYs.bin\n' in read(tsv), 'one of a game\'s files stays its: %r' % read(tsv))
+    # - one the player hides on RomM: out of the list, there all the same
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(S + '/ud/romm/games-of', 'dev-brick-1\n')
+    post('/__set', {'ids': [1, 3], 'plan': []})
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and server_state().get(STATE) == 'MY-STATE', 'a hidden game stays: %r' % read(tsv))
+    # - one renamed on RomM since, on a card from before this check: its bytes
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(roms + '/Game Boy/Tetris.gb', 'TETRIS-GB')
+    post('/__set', {'names': {'2': 'Called Something Else.gb'}, 'plan': []})
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and server_state().get(STATE) == 'MY-STATE', 'one renamed there stays: %r' % read(tsv))
+    # but neither its name nor its bytes, on such a card: another game's by
+    # now, for all that can be told, so never by that number. And not put back
+    # when the matching by name couldn't run (it was, and sent there for good)
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '1\tGame Boy\tTetris.gb\n1\tGame Boy\tZelda (USA).gb\n')
+    post('/__set', {'noplat': True, 'plan': []})
+    subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'sync'], cwd=ROOT, capture_output=True, env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
+    ck(read(tsv) == '1\tGame Boy\tZelda (USA).gb\n' and server_state() == {}, 'nothing by a number that is another game\'s: %r %r' % (read(tsv), server_state()))
+    post('/__set', {'plan': []})
+    sync()
+    ck('2\tGame Boy\tTetris.gb\n' in read(tsv) and [v['rom_id'] for v in post('/__state', {})['states'].values()] == [2],
+       'and matched once it can be: %r' % read(tsv))
+    # - another server, and it can't say which game a number is: nothing is
+    # sent, where Tetris's save went to the game that has its old number
+    stage(save=('MY-SAVE', now - 9000), state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '1\tGame Boy\tTetris.gb\n')
+    put(S + '/ud/romm/games-of', 'dev-of-the-old-server\n')
+    post('/__set', {'rom_fail': True, 'plan': [dict(up[0], rom_id=1)]})
+    was = len(post('/__state', {})['uploads'])
+    r = subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'sync'], cwd=ROOT, capture_output=True, text=True, errors='replace',
+                       env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
+    ck('romm: sync sent' not in r.stdout + r.stderr and len(post('/__state', {})['uploads']) == was and server_state() == {}
+       and read(tsv) == '1\tGame Boy\tTetris.gb\n', 'another server that can\'t say: no sync, nothing changed')
+
+    # - one game alone RomM fails to give (500): the others sync all the same.
+    # It stopped every game's, at each sync, on a card just updated
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '1\tGame Boy\tGone.gb\n2\tGame Boy\tTetris.gb\n')
+    post('/__set', {'rom_broken': [1], 'plan': []})
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and [v['rom_id'] for v in post('/__state', {})['states'].values()] == [2],
+       'one broken there holds up no other: %r' % read(tsv))
+    # - the same title for another console, by its file's ending
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    put(tsv, '2\tGame Boy\tTetris.gb\n')
+    post('/__set', {'names': {'2': 'Tetris.nes'}, 'plan': [], 'noplat': True})
+    put(roms + '/Game Boy/Tetris.gb', 'NOT-THOSE-BYTES')
+    subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'sync'], cwd=ROOT, capture_output=True, env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
+    ck(read(tsv) == '' and server_state() == {}, 'another console\'s of the same title is another game: %r' % read(tsv))
+    # - no device id yet (registering failed at sign-in): it is asked for
+    # before the numbers are checked, not after, which skipped the check
+    stage(state=('MY-STATE', now - 9000), plan=[])
+    dev = S + '/ud/romm/device'
+    had = read(dev)
+    ck(bool(had), 'the device id is where this check has it')
+    os.unlink(dev)
+    put(tsv, '1\tGame Boy\tTetris.gb\n')
+    post('/__set', {'plan': []})
+    sync()
+    ck(read(tsv) == '2\tGame Boy\tTetris.gb\n' and [v['rom_id'] for v in post('/__state', {})['states'].values()] == [2],
+       'no device id yet: checked all the same: %r' % read(tsv))
+    put(dev, had)
+
+    # no list of numbers, or none in it (a library being read again): as it was
+    for how in ({'noids': True}, {'ids': [0]}):
+        stage(state=('MY-STATE', now - 9000), plan=[])
+        put(tsv, '2\tGame Boy\tTetris.gb\n')
+        put(S + '/ud/romm/games-of', 'dev-brick-1\n')       # held against this server before
+        post('/__set', dict(how, plan=[]))
+        sync()
+        ck(read(tsv).endswith('2\tGame Boy\tTetris.gb\n'), 'the games stay with %r: %r' % (how, read(tsv)))
+
+    # RomM 4.9 has no address for a state by its number: 404, which was taken
+    # for one deleted there. None came down, and another device's was written
+    # over with nothing kept (seen on a real 4.9.2, 2026-12-24)
+    for name in ('Tetris', 'A & B #1 100% (USA) é'):
+        F = name + '.gb.1.state'
+        P49 = STATES + '/' + F
+        old = {60: {'rom_id': 2, 'file_name': F, 'content': 'THEIRS', 'updated_at': NEW}}
+        stage(state=('MINE', now - 9000), name=name, plan=[])
+        post('/__set', {'era': '4.9', 'plus': True, 'states': old, 'plan': []})
+        sync()
+        ck(read(P49) == 'THEIRS' and kept('/States') == ['MINE'], "4.9: a newer state comes down (%s): %r %r" % (name, read(P49), kept('/States')))
+        old[60]['updated_at'] = OLD
+        stage(state=('MINE', now), name=name, plan=[])
+        post('/__set', {'era': '4.9', 'plus': True, 'states': old, 'plan': []})
+        sync()
+        ck(server_state().get(F) == 'MINE' and kept('/States') == ['THEIRS'], "4.9: another's is kept before mine goes over it: %r" % kept('/States'))
+
+    # ---- Install on device (RomM 5.4), as the shelf's loop has it
+    roms = S + '/roms'
+    q = lambda *ids: [{'id': 'aaaa-%d' % i, 'rom_id': i} for i in ids]
+
+    def installs(**env):
+        r = subprocess.run(['sh', 'tools/shot.sh', S, T + '/x.png', '--romm', 'installs'], cwd=ROOT,
+                           env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0', **env), capture_output=True, text=True, errors='replace')
+        return r.stdout + r.stderr, post('/__state', {})
+
+    stage(plan=[])
+    os.unlink(roms + '/Game Boy/Tetris.gb')
+    post('/__set', {'installs_on': True, 'queue': q(2, 1, 3, 4, 999)})
+    put(roms + '/Game Boy/Zelda (USA).gb', 'HERE')
+    out, s = installs()
+    ck(s['caps'] == [{'remote_install': True}], 'RomM is told games may be sent: %r' % s['caps'])
+    ck(s['reports'] == [['aaaa-2', 'done', None], ['aaaa-1', 'already_installed', None], ['aaaa-3', 'done', None],
+                        ['aaaa-4', 'failed', 'ChaOS has no shelf for this console'],
+                        ['aaaa-999', 'failed', "The server doesn't have that"]], 'each answered: %r' % s['reports'])
+    ck(read(roms + '/Game Boy/Tetris.gb') == 'TETRIS-GB' and read(roms + '/Game Boy/Zelda (USA).gb') == 'HERE'
+       and read(roms + '/TurboGrafx-16/Ys I & II/Ys.bin') == 'BIN', 'the games are on their shelves, one there already left')
+    ck('3\tTurboGrafx-16\tYs I & II/Ys.cue' in read(tsv), "and known as RomM's, for their saves")
+    ck('dev-brick' not in out.replace(S, ''), "the device's number isn't in the log")
+    out, s = installs()
+    ck(len(s['caps']) == 1 and s['claims'] >= 2, 'told once, asked again: %r %r' % (s['caps'], s['claims']))
+    # a folder left by an unpacking cut short isn't the game
+    os.makedirs(roms + '/TurboGrafx-16/Ys I & II X')
+    shutil.rmtree(roms + '/TurboGrafx-16/Ys I & II')
+    os.makedirs(roms + '/TurboGrafx-16/Ys I & II')
+    put(tsv, '2\tGame Boy\tTetris.gb\n')
+    post('/__set', {'installs_on': True, 'queue': q(3)})
+    out, s = installs()
+    ck(s['reports'] == [['aaaa-3', 'done', None]] and read(roms + '/TurboGrafx-16/Ys I & II/Ys.bin') == 'BIN', 'an empty folder is filled: %r' % s['reports'])
+    ck([n for n in os.listdir(roms + '/TurboGrafx-16') if n.startswith('.romm-')] == [], 'and nothing left over')
+    # one that takes a while: beside the launcher, how far it is for the pill
+    slow = b''.join(bytes([i]) * 100000 for i in range(20))
+    raw = lambda n: open(roms + '/Game Boy/' + n, 'rb').read() if os.path.exists(roms + '/Game Boy/' + n) else None
+    left = lambda: [n for n in os.listdir(roms + '/Game Boy') if '.part' in n]
+    post('/__set', {'installs_on': True, 'queue': q(77)})
+    out, s = installs()
+    pc = [int(x) for x in re.findall(r'romm: pill: RomM (\d+)% . The Slow and Winding', out)]
+    ck(raw('Slow.gb') == slow and s['reports'] == [['aaaa-77', 'done', None]], 'a slow one comes whole: %r' % s['reports'])
+    ck(len(pc) >= 2 and pc == sorted(pc) and pc[-1] <= 99, 'and says how far: %r %r' % (pc, re.findall('pill: .*', out)))
+    # a game played meanwhile: stopped, not a byte, then on to the end
+    os.unlink(roms + '/Game Boy/Slow.gb')
+    post('/__set', {'installs_on': True, 'queue': q(77)})
+    out, s = installs(CHAOS_RINST_HOLD='2500')
+    ck('romm: held: nothing came, stopped' in out, 'stopped for a game: %r' % re.findall('held: .*', out))
+    ck(raw('Slow.gb') == slow and s['reports'] == [['aaaa-77', 'done', None]], 'and it comes whole after it: %r' % s['reports'])
+    # the server hung up while it was stopped: on from what it has, or, from
+    # one that can't do that, from the start; whole either way
+    inc = lambda: [os.path.join(r, f) for r, _, fs in os.walk(S + '/ud/romm/incoming') for f in fs]
+    for norange in (False, True):
+        os.unlink(roms + '/Game Boy/Slow.gb')
+        post('/__set', {'installs_on': True, 'queue': q(77), 'slow_cut': 1, 'slow_norange': norange})
+        out, s = installs(CHAOS_RINST_HOLD='1500')
+        ck(raw('Slow.gb') == slow and s['reports'] == [['aaaa-77', 'done', None]] and inc() == [], 'hung up on while stopped: %r %r' % (s['reports'], inc()))
+        ck(s['slow_from'][0] == 0 and (s['slow_from'][1:] == [0, 0] if norange else len(s['slow_from']) == 2 and s['slow_from'][1] >= 100000),
+           'goes on from where it was%s: %r' % (' only where it can' if norange else '', s['slow_from']))
+    # nothing of a half of one is among the games, where Syncthing would send
+    # it on; ended with the launcher, it is kept to go on from
+    os.unlink(roms + '/Game Boy/Slow.gb')
+    tmp = lambda: set(n for n in os.listdir('/tmp') if n.startswith('chaos-get-'))
+    had = tmp()
+    post('/__set', {'installs_on': True, 'queue': q(77)})
+    out, s = installs(CHAOS_RINST_DROP='end')
+    ck(raw('Slow.gb') is None and left() == [] and len(inc()) == 1 and s['reports'] == [], 'ended with the launcher: %r %r %r' % (left(), inc(), s['reports']))
+    ck(tmp() == had, "the sign-in isn't left in /tmp: %r" % (tmp() - had))
+    # turned off by its own row, or signed out, in the middle: ended, and the
+    # rest of the queue with it, though the shelf goes on
+    for how in ('off', 'out'):
+        post('/__set', {'installs_on': True, 'queue': q(77, 2), 'slow_from': []})
+        if os.path.exists(roms + '/Game Boy/Tetris.gb'):
+            os.unlink(roms + '/Game Boy/Tetris.gb')
+        out, s = installs(CHAOS_RINST_DROP=how)
+        time.sleep(0.3)
+        ck(raw('Slow.gb') is None and raw('Tetris.gb') is None and s['slow_asked'] <= 1 and s['reports'] == [] and inc() == [] and left() == [],
+           '%s in the middle: %r %r %r' % (how, s['slow_asked'], s['reports'], inc()))
+        ck(subprocess.run(['pgrep', '-f', '--', '--romm-install aaaa-77'], capture_output=True).returncode != 0, 'and nothing of it runs on')
+        if how == 'off':
+            subprocess.run(['python3', '-c', "import sqlite3,sys,glob\nfor p in glob.glob(sys.argv[1]+'/ud/**/*.db',recursive=True):\n c=sqlite3.connect(p); "
+                            "c.execute(\"insert or replace into settings values('romm_installs','1')\"); c.commit()", S], check=True)
+            os.unlink(S + '/ud/romm/installs')
+    stage(plan=[])
+    os.unlink(roms + '/Game Boy/Tetris.gb')
+    post('/__set', {'installs_on': True, 'queue': []})
+    installs()                # its settings made
+    # turned off on the Brick: RomM told, nothing asked for
+    subprocess.run(['python3', '-c', "import sqlite3,sys,glob\nfor p in glob.glob(sys.argv[1]+'/ud/**/*.db',recursive=True):\n c=sqlite3.connect(p); "
+                    "c.execute(\"insert or replace into settings values('romm_installs','0')\"); c.commit()", S], check=True)
+    post('/__set', {'installs_on': True, 'queue': q(2)})
+    out, s = installs()
+    ck(s['caps'] == [{'remote_install': False}] and s['claims'] == 0 and s['reports'] == [], 'off: said, and not asked: %r' % [s['caps'], s['claims']])
+    # an older RomM: asked once whether it has it, never for a queue
+    stage(plan=[])
+    post('/__set', {'installs_old': True, 'queue': q(2)})
+    out, s = installs()
+    ck(len(s['caps']) == 1 and s['claims'] == 0 and not os.path.exists(S + '/ud/romm/installs'), 'an older RomM: %r' % [s['caps'], s['claims']])
 
     # names so long that the date, or the download's own ending, won't fit
     for name in ('L' * 244, 'テ' * 81):

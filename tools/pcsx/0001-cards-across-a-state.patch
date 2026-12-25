@@ -1,0 +1,101 @@
+ChaOS: a save state remembers its memory cards, so a resume isn't a card swap
+
+diff --git a/libpcsxcore/misc.c b/libpcsxcore/misc.c
+index 1072f04a..d5c1ef09 100644
+--- a/libpcsxcore/misc.c
++++ b/libpcsxcore/misc.c
+@@ -810,6 +810,7 @@ int SaveState(const char *file) {
+ 	misc->CdromFrontendId = CdromFrontendId;
+ 	misc->save_counter = ++save_counter;
+ 	memset(misc->reserved, 0, sizeof(misc->reserved));
++	sioCardsNote(misc->reserved);	/* ChaOS */
+ 
+ 	psxCpu->Notify(R3000ACPU_NOTIFY_BEFORE_SAVE, NULL);
+ 
+@@ -982,6 +983,8 @@ int LoadState(const char *file) {
+ 	}
+ 
+ 	sioFreeze(f, 0);
++	if (misc->magic == MISC_MAGIC)
++		sioCardsSame(misc->reserved);	/* ChaOS */
+ 	cdrFreeze(f, 0);
+ 	psxHwFreeze(f, 0);
+ 	psxRcntFreeze(f, 0);
+diff --git a/libpcsxcore/sio.c b/libpcsxcore/sio.c
+index e25e729e..29329815 100644
+--- a/libpcsxcore/sio.c
++++ b/libpcsxcore/sio.c
+@@ -796,3 +796,57 @@ int sioFreeze(void *f, int Mode) {
+ 
+ 	return 0;
+ }
++
++/* ChaOS: the cards across a save state.
++ *
++ * A state doesn't hold the cards, so loading one marks both as new
++ * (sioFreeze above): they may have been written since, and a game must then
++ * read them again. A frontend that saves a state as the game closes and
++ * loads it as it starts gives back the very card the game had, though, and
++ * a game told at every start that its card was changed may refuse to save.
++ *
++ * So a state says which cards it was made with: a mark, a sum of each card,
++ * and each one's flag. At the load, a card with the same sum gets its flag
++ * back; any other stays new. A state without the mark (made before this, or
++ * by another build) leaves both new, as it always did. */
++#define CARDS_MARK 0x31444343 /* "CCD1" */
++
++static void card_sum(const char *card, u32 *out)
++{
++	uint64_t a = 0x243f6a8885a308d3ull, b = 0, w;
++	size_t i;
++
++	for (i = 0; i < MCD_SIZE; i += sizeof(w)) {
++		memcpy(&w, card + i, sizeof(w));
++		a = (a ^ w) * 0x9e3779b97f4a7c15ull;
++		a ^= a >> 32;
++		b += a;
++	}
++	b ^= a;
++	out[0] = (u32)b;
++	out[1] = (u32)(b >> 32);
++}
++
++void sioCardsNote(u32 *note)
++{
++	note[0] = CARDS_MARK;
++	note[1] = McdFlag[0];
++	note[2] = McdFlag[1];
++	note[3] = 0;
++	card_sum(Mcd1Data, &note[4]);
++	card_sum(Mcd2Data, &note[6]);
++}
++
++void sioCardsSame(const u32 *note)
++{
++	u32 sum[2];
++
++	if (note[0] != CARDS_MARK)
++		return;
++	card_sum(Mcd1Data, sum);
++	if (sum[0] == note[4] && sum[1] == note[5])
++		McdFlag[0] = (unsigned char)note[1];
++	card_sum(Mcd2Data, sum);
++	if (sum[0] == note[6] && sum[1] == note[7])
++		McdFlag[1] = (unsigned char)note[2];
++}
+diff --git a/libpcsxcore/sio.h b/libpcsxcore/sio.h
+index 8e03e5f2..69d216cf 100644
+--- a/libpcsxcore/sio.h
++++ b/libpcsxcore/sio.h
+@@ -49,6 +49,11 @@ void sioReset();
+ void sioInterrupt();
+ int sioFreeze(void *f, int Mode);
+ 
++/* ChaOS: what a save state keeps of the memory cards, see sio.c */
++#define SIO_CARDS_WORDS 8
++void sioCardsNote(u32 *note);
++void sioCardsSame(const u32 *note);
++
+ void LoadMcd(int mcd, char *str);
+ void LoadMcds(char *mcd1, char *mcd2);
+ void SaveMcd(char *mcd, char *data, uint32_t adr, int size);

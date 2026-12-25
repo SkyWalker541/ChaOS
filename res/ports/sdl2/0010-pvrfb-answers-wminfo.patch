@@ -1,0 +1,49 @@
+SDL2: the PowerVR driver answers SDL_GetWindowWMInfo
+
+It had no answer, so SDL refused with "that operation is not supported".
+Mina the Hollower's renderer asks before it draws, gave up on the refusal
+("gothic: SDL_GetWindowWMInfo failed", "no render context - skipping
+frame") and showed black (2.9.2-test, 2026-12-23). Other ports of the same
+maker ask the same way (bgfx's shim).
+
+ChaOS, for ports only (src/ports.h). After 0001 to 0009.
+
+--- a/src/video/pvrfb/SDL_pvrfbvideo.c
++++ b/src/video/pvrfb/SDL_pvrfbvideo.c
+@@ -17,6 +17,7 @@
+ #include <sys/ioctl.h>
+ #include <unistd.h>
+ 
++#include "SDL_syswm.h"
+ #include "../SDL_sysvideo.h"
+ #include "../../events/SDL_events_c.h"
+ #ifdef SDL_INPUT_LINUXEV
+@@ -237,6 +238,20 @@
+ }
+ SDL_EGL_MakeCurrent_impl(PVRFB)
+ 
++/* ChaOS: what kind of window this is, for a port that asks. There is no
++ * window system here, so there is nothing to hand over: the subsystem stays
++ * SDL_SYSWM_UNKNOWN, which SDL has already set. But it is answered, not
++ * refused: ports built for KMSDRM ask before they draw, take a refusal as "no
++ * window at all" and never make their GL context, where an answer that isn't
++ * Wayland or X11 has them make it through SDL, which works here. */
++static SDL_bool PVRFB_GetWindowWMInfo(_THIS, SDL_Window *window, SDL_SysWMinfo *info)
++{
++    (void)_this;
++    (void)window;
++    info->subsystem = SDL_SYSWM_UNKNOWN;
++    return SDL_TRUE;
++}
++
+ static void PVRFB_Destroy(SDL_VideoDevice *device)
+ {
+     SDL_free(device);
+@@ -258,6 +273,7 @@
+     device->CreateSDLWindow = PVRFB_CreateWindow;
+     device->DestroyWindow = PVRFB_DestroyWindow;
+     device->PumpEvents = PVRFB_PumpEvents;
++    device->GetWindowWMInfo = PVRFB_GetWindowWMInfo;
+     device->GL_LoadLibrary = PVRFB_GLES_LoadLibrary;
+     device->GL_GetProcAddress = SDL_EGL_GetProcAddress;
+     device->GL_UnloadLibrary = SDL_EGL_UnloadLibrary;

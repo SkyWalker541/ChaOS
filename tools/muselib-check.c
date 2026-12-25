@@ -122,6 +122,10 @@ static void names(void)
 	CHECK(ml_is_audio("01 Song.mp4") && ml_is_audio("01 Song.MP4"), "an mp4 plays");
 	CHECK(ml_is_audio("Book 3.m4b"), "an m4b plays");
 	CHECK(!ml_is_audio("01 Song.m4p"), "a locked m4p does not");
+	/* ChaOS: a song named with leading dots was never seen (2026-12-19) */
+	CHECK(ml_is_audio("...Baby One More Time.mp3"), "a song whose name starts with dots plays");
+	CHECK(!ml_is_audio("._01 Song.mp3"), "macOS's ._ copy of one does not");
+	CHECK(!ml_is_audio(".mp3"), "nor a bare extension");
 	CHECK(!ml_is_audio(".hidden.mp3"), "a hidden file does not");
 
 	/* The same as names on the card, for Tidy names */
@@ -909,6 +913,134 @@ static void read_along(void)
 	ml_free(&l);
 }
 
+/* ChaOS: Singles' songs as albums, by their tags (ml_split_singles). What
+ * broke: his card's 338 songs, all in Music/Singles, every one of them
+ * under "Singles" though their tags said Westlife, Blue, Britney Spears
+ * (the maintainer, 2026-12-19). */
+static const struct { const char *file, *artist, *album; int disc, track; } SPLIT_TAGS[] = {
+	{ "Music/Singles/Uptown Girl.mp3", "Westlife", "Coast to Coast", 1, 5 },
+	{ "Music/Singles/My Love.mp3", "Westlife", "Coast to Coast", 1, 1 },
+	{ "Music/Singles/Toxic.mp3", "Britney Spears", "In the Zone", 0, 4 },
+	{ "Music/Singles/Everytime.mp3", "britney spears", "In The Zone", 0, 2 },   /* case aside */
+	{ "Music/Singles/Song 2.mp3", "Blur", "Blur", 0, 2 },                       /* a folder artist too */
+	{ "Music/Singles/Intro.mp3", "Various", "Hits", 1, 1 },                     /* no picture */
+	{ "Music/Singles/Outro.mp3", "Various", "Hits", 0, 2 },                     /* disc 0 is disc 1 */
+};
+static bool split_tags(void *ctx, const char *path, ml_song_tags *out)
+{
+	size_t i;
+
+	(void)ctx;
+	memset(out, 0, sizeof *out);
+	for (i = 0; i < sizeof SPLIT_TAGS / sizeof SPLIT_TAGS[0]; i++)
+		if (!strcmp(path, SPLIT_TAGS[i].file)) {
+			snprintf(out->artist, sizeof out->artist, "%s", SPLIT_TAGS[i].artist);
+			snprintf(out->album, sizeof out->album, "%s", SPLIT_TAGS[i].album);
+			out->disc = SPLIT_TAGS[i].disc;
+			out->track = SPLIT_TAGS[i].track;
+			out->picture = strcmp(SPLIT_TAGS[i].file, "Music/Singles/Intro.mp3") != 0;
+			return true;
+		}
+	return false;
+}
+
+static void split(void)
+{
+	ml_lib l;
+	char c[512], base[1024];
+	int i, k, ntr, cz, sg, blur, art, total;
+	size_t j;
+
+	printf("Singles' songs as albums, by their tags\n");
+	dir("split");
+	dir("split/Music");
+	dir("split/Music/Blur");
+	dir("split/Music/Blur/Parklife");
+	touch("split/Music/Blur/Parklife/01 Girls And Boys.mp3");
+	dir("split/Music/Singles");
+	for (j = 0; j < sizeof SPLIT_TAGS / sizeof SPLIT_TAGS[0]; j++) {
+		char rel[300];
+
+		snprintf(rel, sizeof rel, "split/%s", SPLIT_TAGS[j].file);
+		touch(rel);
+	}
+	touch("split/Music/Singles/No Tags.mp3");
+	dir("split/Audiobooks");
+	dir("split/Audiobooks/Westlife");                  /* a book author named as an artist */
+	dir("split/Audiobooks/Westlife/Memoir");
+	touch("split/Audiobooks/Westlife/Memoir/01.mp3");
+	snprintf(c, sizeof c, "%s/split", root);
+	CHECK(ml_scan_card(c, &l), "the card scans");
+	ntr = l.ntracks;
+	CHECK(ml_split_singles(&l, split_tags, NULL), "split");
+	CHECK(l.ntracks == ntr, "every song still there: %d of %d", l.ntracks, ntr);
+	for (i = 0; getenv("SPLITDBG") && i < l.nalbums; i++) printf("  al %d %s tagged=%d singles=%d first=%d n=%d %s\n", i, l.albums[i].name, l.albums[i].tagged, l.albums[i].singles, l.albums[i].first, l.albums[i].n, l.tracks[l.albums[i].first].path);
+	cz = album_named(&l, "Coast to Coast");
+	sg = album_named(&l, "Singles");
+	blur = album_named(&l, "Blur");
+	CHECK(cz >= 0 && l.albums[cz].tagged && l.albums[cz].singles && !l.albums[cz].book && l.albums[cz].n == 2,
+	      "Coast to Coast, an album of two of Singles' songs");
+	CHECK(cz >= 0 && !strcmp(l.tracks[l.albums[cz].first].path, "Music/Singles/My Love.mp3"),
+	      "in track order: %s", cz >= 0 ? l.tracks[l.albums[cz].first].path : "");
+	k = album_named(&l, "In The Zone");   /* the first spelling, Everytime's, the first file */
+	CHECK(k >= 0 && l.albums[k].n == 2 && !strcmp(l.tracks[l.albums[k].first].path, "Music/Singles/Everytime.mp3"),
+	      "the same album whatever the case, in order");
+	CHECK(sg >= 0 && !l.albums[sg].tagged && l.albums[sg].n == 1 &&
+	      !strcmp(l.tracks[l.albums[sg].first].path, "Music/Singles/No Tags.mp3"),
+	      "a song with no tags stays in Singles");
+	/* Blur: the folder's Parklife, then the tagged Blur, one artist */
+	art = -1;
+	for (i = 0; i < l.nartists; i++) if (!strcmp(l.artists[i].name, "Blur")) art = i;
+	CHECK(art >= 0 && l.artists[art].n == 2 && blur >= 0 &&
+	      !strcmp(l.albums[l.artists[art].first].name, "Parklife") && l.artists[art].first + 1 == blur,
+	      "a folder artist and its tagged songs under one artist, the folder's album first");
+	/* artists in order, books after, every album under one artist */
+	for (i = 1; i < l.nartists; i++)
+		if (!l.artists[i].book && !l.artists[i - 1].book)
+			CHECK(strcasecmp(l.artists[i - 1].name, l.artists[i].name) < 0, "artists in order: %s, %s",
+			      l.artists[i - 1].name, l.artists[i].name);
+	CHECK(l.nartists > 0 && l.artists[l.nartists - 1].book && !strcmp(l.artists[l.nartists - 1].name, "Westlife"),
+	      "the book's author left as a book's");
+	total = 0;
+	for (i = 0; i < l.nartists; i++) {
+		CHECK(l.artists[i].first == total, "albums contiguous under artists");
+		total += l.artists[i].n;
+	}
+	CHECK(total == l.nalbums, "every album under one artist: %d of %d", total, l.nalbums);
+	total = 0;
+	for (i = 0; i < l.nalbums; i++) {
+		CHECK(l.albums[i].first == total, "tracks contiguous under albums");
+		total += l.albums[i].n;
+	}
+	CHECK(total == l.ntracks, "every song in one album");
+	/* which album a song is in: by the song, Singles' albums sharing a folder */
+	CHECK(ml_album_of(&l, "Music/Singles/Uptown Girl.mp3") == cz, "Uptown Girl is in Coast to Coast");
+	CHECK(ml_album_of(&l, "Music/Singles/No Tags.mp3") == sg, "No Tags in Singles");
+	CHECK(ml_album_of(&l, "Music/Singles/Gone.mp3") == -1, "a song not there in none");
+	CHECK(ml_album_of(&l, "Music/Blur/Parklife/01 Girls And Boys.mp3") == album_named(&l, "Parklife"),
+	      "a folder album's by its folder, as before");
+	ml_cover_base("/c", &l, cz, base, sizeof base);
+	CHECK(!strcmp(base, "/c/Music/Singles/.media/My Love.mp3"), "a tagged album's cover is its first song's: %s", base);
+	k = album_named(&l, "Hits");
+	CHECK(k >= 0 && l.albums[k].n == 2 && !strcmp(l.tracks[l.albums[k].first].path, "Music/Singles/Intro.mp3"),
+	      "disc 0 counted as disc 1: Intro (1/1) before Outro (0/2)");
+	ml_cover_base("/c", &l, k, base, sizeof base);
+	CHECK(!strcmp(base, "/c/Music/Singles/.media/Outro.mp3"),
+	      "a tagged album's cover is its first song with a picture: %s", base);
+	ml_cover_base("/c", &l, sg, base, sizeof base);
+	CHECK(!strcmp(base, "/c/Music/.media/Singles"), "Singles' is its own: %s", base);
+	/* nothing tagged: the library as it was */
+	{
+		ml_lib m;
+
+		ml_scan_card(c, &m);
+		k = m.nalbums;
+		CHECK(ml_split_singles(&m, NULL, NULL) && m.nalbums == k, "no tags: as it was");
+		ml_free(&m);
+	}
+	ml_free(&l);
+}
+
 int main(void)
 {
 	char cmd[300];
@@ -925,6 +1057,7 @@ int main(void)
 	card();
 	rename_follows();
 	read_along();
+	split();
 
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
 	if (system(cmd) != 0) { }

@@ -166,6 +166,8 @@ void plat_present_hold(void)
 
 /* ChaOS: no sticks on the Pixel 2 (platform.h) */
 const char *plat_port_sticks(bool on) { (void)on; return NULL; }
+void plat_port_opaque(bool on) { (void)on; }
+SDL_Surface *device_fb_frame(void) { return NULL; }   /* ChaOS: MENU + X is the Brick's */
 bool plat_panel_info(char *out, size_t n, double *hz) { (void)out; (void)n; (void)hz; return false; }
 
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, screen_tex); }
@@ -950,6 +952,9 @@ void plat_cable_slow_charge(bool on) { (void)on; }
 /* No mute switch on this device. */
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
+bool plat_has_slider(void) { return false; }
+void plat_slider_lock(bool on) { (void)on; }
+bool plat_slider_down(void) { return false; }
 
 void device_levels_forget(void) { jack_was = -1; }
 

@@ -480,7 +480,17 @@ static void checked(bool ok)
 	        o.system[0] ? o.system : "?", o.can_small ? "small or full" : "full");
 }
 
+static bool g_redone;      /* this download is the second, the first damaged */
+
+static bool download(bool small);
+
 bool upd_download(bool small)
+{
+	g_redone = false;
+	return download(small);
+}
+
+static bool download(bool small)
 {
 	char url[400];
 	struct statvfs vs;
@@ -585,6 +595,18 @@ static void unpacked(int code)
 		return;
 	}
 	unlink(g_dl);
+	/* Whole, by curl's word, and yet not the release's: damaged here, on the
+	 * card or in memory, as nothing gets past https changed. A second try is
+	 * usually good (a tester, 2026-12-23), so it is made for them, once. */
+	if (code == 3 && !g_redone) {
+		const bool repair = access(g_repair, F_OK) == 0;
+
+		g_redone = true;
+		fprintf(stderr, "update: the download was damaged: again\n");
+		g_state = repair ? UPD_CURRENT : UPD_AVAILABLE;
+		if (!download(g_latest.small) && !g_err[0]) fail("Couldn't start the download");
+		return;
+	}
 	/* Every message here is in the README's table (make check-update) */
 	if (code == 3) fail("Checksum didn't match");
 	else if (code == 4 || code == 5) fail("The download wouldn't unpack");

@@ -1,0 +1,48 @@
+# ChaOS: the 32-bit (armhf) libraries for ports that have no 64-bit program,
+# from Ubuntu 20.04, as PACKAGES.txt is for 64-bit ones: package, version,
+# sha256, where from, and what of it is taken into
+# /usr/lib/arm-linux-gnueabihf ("-": only to build with, or for its license).
+# tools/build-armhf.sh reads this. The C library is here too: a 32-bit
+# program can't use the Brick's.
+base-files  11ubuntu5.8  f3c1d9930fb45026894b9c2fd6603094ef3c76ef7ae24380f290318d8fd4d4aa  http://ports.ubuntu.com/ubuntu-ports/pool/main/b/base-files/base-files_11ubuntu5.8_armhf.deb  -
+gcc-10-base  10.5.0-1ubuntu1~20.04  130b1d73b28a38713c5e60170aa34e846e28a9a80e0fcdd4b730ac6751b02d61  http://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-10/gcc-10-base_10.5.0-1ubuntu1~20.04_armhf.deb  -
+libbsd0  0.10.0-1  2cf9e514a5d264ba557b6f69002bddb5cde81f1547f19624acac2f2cbb46aa0c  http://ports.ubuntu.com/ubuntu-ports/pool/main/libb/libbsd/libbsd0_0.10.0-1_armhf.deb  libbsd.so.0
+libbz2-1.0  1.0.8-2  92b7dcaa31964fca399cbc6458f1ece30a6cbbac83a868f4c4b3bba57c03f5f6  http://ports.ubuntu.com/ubuntu-ports/pool/main/b/bzip2/libbz2-1.0_1.0.8-2_armhf.deb  libbz2.so.1.0
+libc6  2.31-0ubuntu9.18  23dd0471138992beb7f819a5af50a7b35d42f2e9db4b5f193bdc90d690c53e49  http://ports.ubuntu.com/ubuntu-ports/pool/main/g/glibc/libc6_2.31-0ubuntu9.18_armhf.deb  ld-linux-armhf.so.3,libc.so.6,libdl.so.2,libm.so.6,libnsl.so.1,libnss_dns.so.2,libnss_files.so.2,libpthread.so.0,libresolv.so.2,librt.so.1,libutil.so.1
+libc6-dev  2.31-0ubuntu9.18  fedd4b12c29a45094dacedf727101b6674c3f89ed07656eb5baffc072e0f411c  http://ports.ubuntu.com/ubuntu-ports/pool/main/g/glibc/libc6-dev_2.31-0ubuntu9.18_armhf.deb  -
+libcrypt-dev  1:4.4.10-10ubuntu4  406d581efdcae681b981367b7209323be41b65bb7abeb86dbf3a663813735644  http://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxcrypt/libcrypt-dev_4.4.10-10ubuntu4_armhf.deb  -
+libcrypt1  1:4.4.10-10ubuntu4  dd2d0569b055e2aa04618d0770a378e6061ac6860a3eb4a73c2a0c856fd815ff  http://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxcrypt/libcrypt1_4.4.10-10ubuntu4_armhf.deb  libcrypt.so.1
+libdbus-1-3  1.12.16-2ubuntu2.3  2f624c99974a9c4335cfa73872798b428fdc7e2113826f95d34114c085e82c02  http://ports.ubuntu.com/ubuntu-ports/pool/main/d/dbus/libdbus-1-3_1.12.16-2ubuntu2.3_armhf.deb  libdbus-1.so.3
+libfreetype6  2.10.1-2ubuntu0.4  0993522d11d78bcc80daf67487b01924c3f3b0bebacc4e1c0dc9f44ca5c145c0  http://ports.ubuntu.com/ubuntu-ports/pool/main/f/freetype/libfreetype6_2.10.1-2ubuntu0.4_armhf.deb  libfreetype.so.6
+libgcc-s1  10.5.0-1ubuntu1~20.04  d9e90a3f9f0b46942e8e8d488525d44dd4f7050c59174efd9ae6aeceb14854a8  http://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-10/libgcc-s1_10.5.0-1ubuntu1~20.04_armhf.deb  libgcc_s.so.1
+libgcrypt20  1.8.5-5ubuntu1.1  ff806c84c67b9edd16d2071af6c755e49d9a00f90e8066a8e8f72ebfa10fbfd0  http://ports.ubuntu.com/ubuntu-ports/pool/main/libg/libgcrypt20/libgcrypt20_1.8.5-5ubuntu1.1_armhf.deb  libgcrypt.so.20
+libgomp1  10.5.0-1ubuntu1~20.04  0b0a05615ffb4e7442fe68e0f8adc28ec029b25bf9ad56d6480856306608e249  http://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-10/libgomp1_10.5.0-1ubuntu1~20.04_armhf.deb  libgomp.so.1
+libgpg-error0  1.37-1  b4617b87745de5fce9ad2a7aa2098f590ae40c432c70608f54b18772dda325df  http://ports.ubuntu.com/ubuntu-ports/pool/main/libg/libgpg-error/libgpg-error0_1.37-1_armhf.deb  libgpg-error.so.0
+libilmbase24  2.3.0-6build1  2f9c5e35d0ed24ceb27c5c30364e1c0ad545d51bb57e6fac168aad491fa650d4  http://ports.ubuntu.com/ubuntu-ports/pool/universe/i/ilmbase/libilmbase24_2.3.0-6build1_armhf.deb  libHalf.so.24,libIex-2_3.so.24,libIlmThread-2_3.so.24
+libjbig0  2.1-3.1ubuntu0.20.04.1  786d7ac7eeb83706a0befa429a8bb83b5c7809661a4eb4c89b85c76cae226e7a  http://ports.ubuntu.com/ubuntu-ports/pool/main/j/jbigkit/libjbig0_2.1-3.1ubuntu0.20.04.1_armhf.deb  libjbig.so.0
+libjpeg-turbo8  2.0.3-0ubuntu1.20.04.3  fbabeb2b2f4a5d6208fd56595a405743c1486b6dfcfe27e3deeab2974b2b5bcd  http://ports.ubuntu.com/ubuntu-ports/pool/main/libj/libjpeg-turbo/libjpeg-turbo8_2.0.3-0ubuntu1.20.04.3_armhf.deb  libjpeg.so.8
+libjxr0  1.1-6build1  8ffc9ee73caf28fb9f1081cf806f9f72bfff8ad47445f00fa703f7d970639aef  http://ports.ubuntu.com/ubuntu-ports/pool/universe/j/jxrlib/libjxr0_1.1-6build1_armhf.deb  libjpegxr.so.0,libjxrglue.so.0
+liblcms2-2  2.9-4  9d6a6d34ea37687673f0c9ac319543a9fde9b57e98073406a0f9e834ca3bd866  http://ports.ubuntu.com/ubuntu-ports/pool/main/l/lcms2/liblcms2-2_2.9-4_armhf.deb  liblcms2.so.2
+liblz4-1  1.9.2-2ubuntu0.20.04.1  e8d9c135f14e8378981abcb02a3159c698fad27621111cb875e66e13311b6dde  http://ports.ubuntu.com/ubuntu-ports/pool/main/l/lz4/liblz4-1_1.9.2-2ubuntu0.20.04.1_armhf.deb  liblz4.so.1
+liblzma5  5.2.4-1ubuntu1.1  2bb54d014a7b2ecc52a085232a382b6f169431c56d1cd9d09458d69c5af14b27  http://ports.ubuntu.com/ubuntu-ports/pool/main/x/xz-utils/liblzma5_5.2.4-1ubuntu1.1_armhf.deb  liblzma.so.5
+libmodplug1  1:0.8.9.0-2build1  943789948e15154326276db425eafa7cba567f09bf5ee2dfe06681be2b959797  http://ports.ubuntu.com/ubuntu-ports/pool/universe/libm/libmodplug/libmodplug1_0.8.9.0-2build1_armhf.deb  libmodplug.so.1
+libogg0  1.3.4-0ubuntu1  0fc607b83ae02ce21fd5197fafa455d88aaae36245035a15be531d4584b5bb37  http://ports.ubuntu.com/ubuntu-ports/pool/main/libo/libogg/libogg0_1.3.4-0ubuntu1_armhf.deb  libogg.so.0
+libopenal1  1:1.19.1-1  da7a1d066602190f9de68a1d09a3e936b915b37268a250c0ba53df7622e1fff2  http://ports.ubuntu.com/ubuntu-ports/pool/universe/o/openal-soft/libopenal1_1.19.1-1_armhf.deb  libopenal.so.1
+libopenexr24  2.3.0-6ubuntu0.5  71e278524ef1cdc5e1fa4055b07fc43c79d897051118107f3335e91c954ac52c  http://ports.ubuntu.com/ubuntu-ports/pool/universe/o/openexr/libopenexr24_2.3.0-6ubuntu0.5_armhf.deb  libIlmImf-2_3.so.24
+libopenjp2-7  2.3.1-1ubuntu4.20.04.4  6db857c06be11dcbcbd86a586f4e62bf1138920a5f8c59c9902d6c9d16826853  http://ports.ubuntu.com/ubuntu-ports/pool/main/o/openjpeg2/libopenjp2-7_2.3.1-1ubuntu4.20.04.4_armhf.deb  libopenjp2.so.7
+libpng16-16  1.6.37-2  b34727ce3e7f19285ee7b2c0e223136fad4c975064cbf48cd4199dc67990ba77  http://ports.ubuntu.com/ubuntu-ports/pool/main/libp/libpng1.6/libpng16-16_1.6.37-2_armhf.deb  libpng16.so.16
+libraw19  0.19.5-1ubuntu1.4  5e4c91c13f7a5262798d38e2cb295f2437d6f81d6c27d7c41d3a1777d08a35f0  http://ports.ubuntu.com/ubuntu-ports/pool/main/libr/libraw/libraw19_0.19.5-1ubuntu1.4_armhf.deb  libraw.so.19
+libsdl2-image-2.0-0  2.0.5+dfsg1-2  f154adba912d2ff317003fd25bc5318c8b90bf538af80050b00961fd617d2e21  http://ports.ubuntu.com/ubuntu-ports/pool/universe/libs/libsdl2-image/libsdl2-image-2.0-0_2.0.5+dfsg1-2_armhf.deb  libSDL2_image-2.0.so.0
+libsdl2-ttf-2.0-0  2.0.15+dfsg1-1  8c1166ca99ac508243ad649deef11f15b41ce2a9433ec9a9b00a536c97d4731d  http://ports.ubuntu.com/ubuntu-ports/pool/universe/libs/libsdl2-ttf/libsdl2-ttf-2.0-0_2.0.15+dfsg1-1_armhf.deb  libSDL2_ttf-2.0.so.0
+libsndio7.0  1.5.0-3  de5329a16fc8290a68f4e92bd18c6eb5cb2ad27158b85ad9a22e937baa9b861d  http://ports.ubuntu.com/ubuntu-ports/pool/universe/s/sndio/libsndio7.0_1.5.0-3_armhf.deb  libsndio.so.7.0
+libssl1.1  1.1.1f-1ubuntu2.24  e224db5480148446a5f53fd400d83e3780ee8e6f2be14cc1fb3595c1893df62c  http://ports.ubuntu.com/ubuntu-ports/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_armhf.deb  libcrypto.so.1.1,libssl.so.1.1
+libstdc++6  10.5.0-1ubuntu1~20.04  bc3a5f89f896bb9504f0f5eab34d0354769beb5569771e40e25f9b1018f0d872  http://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-10/libstdc++6_10.5.0-1ubuntu1~20.04_armhf.deb  libstdc++.so.6
+libsystemd0  245.4-4ubuntu3.24  de940346e27eab15a45c7f790b0d42a333fd9604396273f4e480299e90db02fe  http://ports.ubuntu.com/ubuntu-ports/pool/main/s/systemd/libsystemd0_245.4-4ubuntu3.24_armhf.deb  libsystemd.so.0
+libtiff5  4.1.0+git191117-2ubuntu0.20.04.14  7466c0b6e68d8c417e9ebbeeabb4a2b3f1e731625792f3134036b4a81119451f  http://ports.ubuntu.com/ubuntu-ports/pool/main/t/tiff/libtiff5_4.1.0+git191117-2ubuntu0.20.04.14_armhf.deb  libtiff.so.5
+libvorbis0a  1.3.6-2ubuntu1  eed99263067b24904cdb260a41dbdde2ade351b472123741ea68e6dd05d7e1b6  http://ports.ubuntu.com/ubuntu-ports/pool/main/libv/libvorbis/libvorbis0a_1.3.6-2ubuntu1_armhf.deb  libvorbis.so.0
+libvorbisfile3  1.3.6-2ubuntu1  bbb9b11bfa2ee34b9c11b249d4325ed5479d0616b70aba25a4daad118e622e7f  http://ports.ubuntu.com/ubuntu-ports/pool/main/libv/libvorbis/libvorbisfile3_1.3.6-2ubuntu1_armhf.deb  libvorbisfile.so.3
+libwebp6  0.6.1-2ubuntu0.20.04.3  3b3679409a5fd71df411ba90fe2639ab4a47de7d8bc2c80d44a5ba57db5af82d  http://ports.ubuntu.com/ubuntu-ports/pool/main/libw/libwebp/libwebp6_0.6.1-2ubuntu0.20.04.3_armhf.deb  libwebp.so.6
+libwebpmux3  0.6.1-2ubuntu0.20.04.3  b1893427f3e2901eb22d489f78827737d22fcc80d8a33513d7df5a52218f9c2e  http://ports.ubuntu.com/ubuntu-ports/pool/main/libw/libwebp/libwebpmux3_0.6.1-2ubuntu0.20.04.3_armhf.deb  libwebpmux.so.3
+libzstd1  1.4.4+dfsg-3ubuntu0.1  756d78d57278885801dcfac52ea79c125eb5f6627294a0cab95340409202acd9  http://ports.ubuntu.com/ubuntu-ports/pool/main/libz/libzstd/libzstd1_1.4.4+dfsg-3ubuntu0.1_armhf.deb  libzstd.so.1
+linux-libc-dev  5.4.0-216.236  4e1bc6f88fd69b60f6462c88e34cb6f1a5a4bdc4441881ee2ae1292b7e343060  http://ports.ubuntu.com/ubuntu-ports/pool/main/l/linux/linux-libc-dev_5.4.0-216.236_armhf.deb  -
+zlib1g  1:1.2.11.dfsg-2ubuntu1.5  2bc02edff3ef93ca72abeeac1d3f9ee27069c1909b2342e69c802ac78474b934  http://ports.ubuntu.com/ubuntu-ports/pool/main/z/zlib/zlib1g_1.2.11.dfsg-2ubuntu1.5_armhf.deb  libz.so.1

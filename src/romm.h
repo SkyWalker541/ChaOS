@@ -160,6 +160,11 @@ time_t romm_http_date(const char *s);
  * path on the card goes through this. */
 bool romm_name_ok(const char *s);
 
+/* One game by its number, with RomM's names for its console. False with
+ * *http 404 when RomM has none of that number. */
+bool romm_rom_get(const romm_conn *c, int rom_id, romm_rom *out, char *slug, size_t sn,
+                  char *fs_slug, size_t fn, int *http, char *why, size_t wn);
+
 /* A game's files that are the game (not its manual), in RomM's order */
 int  romm_rom_files(const romm_conn *c, int rom_id, romm_file *out, int max, char *why, size_t wn);
 int  romm_firmware_list(const romm_conn *c, int platform_id, romm_firmware *out, int max,
@@ -180,13 +185,35 @@ bool romm_map_add(const char *dir, int rom_id, const char *folder, const char *f
 int  romm_match_file(const romm_rom *g, int n, const char *file);
 /* The RomM id of a file on a shelf, 0 if it didn't come from RomM */
 int  romm_map_find(const char *dir, const char *folder, const char *file);
+/* games.tsv held against the server, before a sync goes by it (2.9.3-test):
+ * a library set up again on RomM numbers every game anew. The old numbers were
+ * kept for good, every sync failed for every game, and a number given to
+ * another game would have mixed the two games' saves.
+ *
+ * A line whose number RomM has no game for goes, to be matched again by name
+ * (romm_match_file). When the Brick isn't the device the lines were last held
+ * against (another server, or never held against any; kept in games-of), each
+ * number's game must also be the one here, by a name of its or by its bytes
+ * (`roms`, the shelves' folder). One that can't be told to be isn't synced
+ * until it is matched: a save is never sent on a guess.
+ *
+ * The lines taken out, 0 with none; -1 when it couldn't be told, nothing
+ * changed, and the server is as it was; -3 the same where the lines aren't
+ * known to be this server's: nothing may be synced by them; -4 the same, for
+ * being signed out; -2 when `step` stopped it. */
+typedef bool (*romm_check_fn)(void *ctx, int done, int of);
+typedef bool (*romm_md5_fn)(const char *path, char *out);
+int  romm_map_check(const romm_conn *c, const char *dir, const char *roms, romm_md5_fn md5,
+                    romm_check_fn step, void *ctx);
 typedef bool (*romm_map_fn)(int rom_id, const char *folder, const char *file, void *ctx);
 void romm_map_each(const char *dir, romm_map_fn fn, void *ctx);
 
 /* A save or a state, as the server lists it */
 typedef struct {
 	int    id;
+	int    rom_id;
 	char   file_name[ROMM_STR];  /* "Zelda.gba.1.state" */
+	char   raw[ROMM_STR * 3];    /* where RomM 4.9 hands a state out, "" on newer ones */
 	time_t updated;              /* the server's updated_at */
 	long   size;
 	bool   slot;                 /* a save in one of RomM's slots */
@@ -243,12 +270,15 @@ bool romm_sync_complete(const romm_conn *c, int session, int done, int failed);
 /* A game's states on the server, up to `max`; -1 on failure, an answer cut
  * short or more than `max` */
 int  romm_states(const romm_conn *c, int rom_id, romm_state *out, int max, char *why, size_t wn);
+/* Every state of the player's on the server in one answer, *out the caller's
+ * to free; their number, or -1 as above */
+int  romm_states_all(const romm_conn *c, romm_state **out, char *why, size_t wn);
 /* Up as a new state (id 0) or over the server's state `id` */
 /* `now`, if given: its id and time on the server from the answer itself, 0
  * where the server doesn't say */
 bool romm_state_upload(const romm_conn *c, int rom_id, int id, const char *path, romm_state *now,
                        char *why, size_t wn);
-/* A save's or state's content is gone from the server (404 or 410), asked
+/* A save's content is gone from the server (404 or 410), asked
  * after a download failed: there is nothing to keep */
 bool romm_content_gone(const romm_conn *c, const char *kind, int id);
 /* A game's saves on the server, up to `max`; -1 on failure, an answer cut
@@ -258,7 +288,36 @@ int  romm_saves(const romm_conn *c, int rom_id, romm_state *out, int max, char *
  * a hyphen, * ? " < > and + gone, no space at either end. Newer ones leave
  * the +, so a server's name is either this or the one sent. */
 void romm_clean_name(const char *name, char *out, size_t n);
-/* A state's content into `path`, through path.part */
-bool romm_state_download(const romm_conn *c, int id, const char *path, char *why, size_t wn);
+/* A state's content into `path`, through path.part. By its number from RomM
+ * 5.0 on; 4.9 has no such address and answers 404, which until 2.9.3-test was
+ * taken for a state deleted there: none ever came down, and one of another
+ * device's was written over with no copy kept. */
+bool romm_state_download(const romm_conn *c, const romm_state *st, const char *path, char *why, size_t wn);
+/* and it is gone from the server, as romm_content_gone */
+bool romm_state_gone(const romm_conn *c, const romm_state *st);
+
+/* ---- games sent from RomM's page (Install on device, RomM 5.4) ------------
+ *
+ * RomM offers it for a device that says it takes them, keeps what is sent in
+ * a queue, and counts a device that has asked in the last 90 s as online. The
+ * Brick asks (claims), downloads and says how each went; one claimed and not
+ * answered for comes again with the next claim. An older RomM takes what the
+ * Brick says of itself and drops it: its answer shows nothing, and it is
+ * never asked for a queue. */
+typedef struct {
+	char id[64];
+	int  rom_id;
+} romm_install;
+
+/* The requests' addresses and bodies, for the caller to send in its own time
+ * (net_request_spawn), and their answers read */
+void romm_install_say_url(const romm_conn *c, char *out, size_t n);        /* PUT */
+void romm_install_say_json(bool on, char *out, size_t n);
+bool romm_install_said(const char *json, size_t n, bool on);               /* RomM has it so */
+void romm_install_claim_url(const romm_conn *c, char *out, size_t n);      /* POST */
+/* what is claimed, oldest first; -1 when it isn't a whole answer */
+int  romm_install_claimed(const char *json, size_t n, romm_install *out, int max);
+/* `status`: "done", "already_installed" or "failed" with `reason` */
+bool romm_install_report(const romm_conn *c, const char *id, const char *status, const char *reason);
 
 #endif

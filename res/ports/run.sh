@@ -14,11 +14,22 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PM=/roms/ports/PortMaster
 
 # pkill and pgrep, which PortMaster's funcs.txt uses and BusyBox lacks
-export PATH="$HERE/bin:$PATH"
+# and GNU's find, grep, tar and sha256sum, for what BusyBox's can't do
+# (tools/build-portset.sh)
+export PATH="$HERE/bin:/usr/lib/chaos-ports/tools:$PATH"
 export HOME="$CHAOS_USERDATA/ports/home"
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CONFIG_HOME="$HOME/.config"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+# A PortMaster from before its new device probe (2026.06 and older) takes the
+# Brick for a Smart Pro, 1280x720 with two sticks, unless told by name. Only
+# then, and only a Brick: it knows no Brick Pro, and a newer one probes right
+_dev="$XDG_CONFIG_HOME/.DEVICE"
+if [ -z "$CHAOS_STICKS" ] && grep -q '^DEVICE_INFO_VERSION="0\.1\.' "$PM/device_info.txt" 2> /dev/null; then
+	echo trimui-brick > "$_dev"
+elif [ "$(cat "$_dev" 2> /dev/null)" = trimui-brick ]; then
+	rm -f "$_dev"
+fi
 
 # At most 8 MB of it written: a port that prints an error in a loop wrote
 # 231 MB to the card while it ran (Doukutsu-rs, ALSA errors after its sound
@@ -40,7 +51,10 @@ else
 fi
 # ChaOS's own version is in CHAOS; VERSION is the one the updater compares
 # and can lag (it said 2.7.8 on a 2.7.9-test5 card)
-echo "ChaOS $(cat "$HERE/../CHAOS" 2>/dev/null || cat "$HERE/../VERSION" 2>/dev/null): $PORT"
+# (for mod_ChaOS.txt, which tells PortMaster and ports)
+CHAOS_VERSION=$(cat "$HERE/../CHAOS" 2>/dev/null || cat "$HERE/../VERSION" 2>/dev/null)
+export CHAOS_VERSION
+echo "ChaOS $CHAOS_VERSION: $PORT"
 date
 
 # The Brick's pad for SDL, by position (see mod_ChaOS.txt): with SDL's
@@ -68,17 +82,38 @@ export SDL_GAMECONTROLLERCONFIG="$CHAOS_PAD"
 # port's buttons arrive, as keys on gptokeyb's virtual keyboard
 # (res/ports/sdl2, tools/build-portlibs.sh). Ahead of the system's; a port
 # that brings an SDL of its own puts that ahead of both.
-# and after it, the libraries fetched from ChaOS's pack for ports that need
-# what the Brick hasn't got (src/libpack.h), kept in .userdata
-export LD_LIBRARY_PATH="/usr/lib/chaos-ports:$CHAOS_USERDATA/ports/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-# and last, for a port that runs on Weston only, libudev-zero (lib/,
+# What else ports expect a system to have is in /usr/lib (dist/brick/portset),
+# found by any program whatever its script does to this path.
+export LD_LIBRARY_PATH="/usr/lib/chaos-ports${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# and a library the player put in .userdata's ports/lib, if there is one
+if [ -n "$(ls -A "$CHAOS_USERDATA/ports/lib" 2> /dev/null)" ]; then
+	export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$CHAOS_USERDATA/ports/lib"
+	echo "ChaOS: with the libraries in ports/lib too: $(ls "$CHAOS_USERDATA/ports/lib" | tr '\n' ' ')"
+fi
+# and last, for a port that runs on Weston, libudev-zero (lib/,
 # tools/build-libudev.sh), which Weston's libinput needs. Not for every port:
 # an SDL that finds a libudev uses it to find the pad and the keyboard
 # gptokeyb makes, and libudev-zero's guesses aren't the Brick's own scan, so
 # with it on every port's path ports lost their buttons (Undertale's title
 # screen, PortMaster's app) in 2.7.9-test3 (2026-11-26)
-if [ -f "$PORT" ] && grep -q weston "$PORT" 2> /dev/null; then
+# And for two that are linked with libudev, so can't start without one:
+# OpenLara (Tomb Raider) and Moonlight
+if [ -f "$PORT" ] && grep -Eq 'weston|/ports/(tombraider1|moonlightnew)' "$PORT" 2> /dev/null; then
 	export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$HERE/lib"
+fi
+# The text console most ports write "Loading..." to and clear (/dev/tty0, and
+# /dev/tty1): the Brick has none, so each line was an error in the port's log,
+# or, written with >, made a plain file in memory that a game copying its
+# output there filled for as long as it ran. Nowhere, then. Not for a Weston
+# port: libseat takes a tty0 there for a virtual terminal it can switch.
+if ! { [ -f "$PORT" ] && grep -q weston "$PORT" 2> /dev/null; }; then
+	for t in /dev/tty0 /dev/tty1; do
+		[ -c "$t" ] || ln -sfn null "$t" 2> /dev/null
+	done
+else
+	for t in /dev/tty0 /dev/tty1; do
+		[ -L "$t" ] || [ -f "$t" ] && rm -f "$t"
+	done
 fi
 # Weston's seat daemon (PortMaster's weston_pkg) ties its seat to a virtual
 # terminal unless told not to; the Brick has none (no /dev/tty0), so it never
@@ -86,11 +121,16 @@ fi
 # The Brainvore and Pixel Wheels stopped on "failed to create compositor
 # backend" (2026-11-26)
 export SEATD_VTBOUND=0
-# .NET (PortMaster's dotnet runtime) stops at once without ICU, which the
-# Brick hasn't got: GameMaker ports' patchers run UndertaleModCli on it, and
-# Lasagna Boy Classic's stopped on "Couldn't find a valid ICU package"
-# (2026-11-26). Without ICU it runs with invariant culture, as Microsoft says.
-export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+# .NET (PortMaster's dotnet runtime) stops at once without ICU ("Couldn't find
+# a valid ICU package", Lasagna Boy Classic's patcher, 2026-11-26). ICU 66 is
+# in the system now (dist/brick/portset), so games get real languages and
+# dates; without it, invariant culture, as Microsoft says.
+[ -e /usr/lib/libicuuc.so.66 ] || export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+# Cuphead's script sets the game up as 32-bit wherever there are 32-bit
+# libraries, and as 64-bit elsewhere. ChaOS has the libraries now, but its
+# 64-bit build is the one that draws on the Brick's driver directly, and what
+# players' cards have
+export CUPHEAD_ROUTE=64
 # A port's sound goes where a game's and Muse's do: the Bluetooth headset
 # when one is connected, else the shared mixer, ALSA's default
 # (/etc/asound.conf). sound.sh says how, and why ALSA_CONFIG_PATH alone never
@@ -132,6 +172,18 @@ for f in mod_ChaOS.txt libgl_ChaOS.txt; do
 		cp -f "$HERE/$f" "$PM/$f"
 	fi
 done
+# PortMaster's notes of the device (device_info_*.env), put right about 32-bit
+# ports: mod_ChaOS.txt says it to what is started here, but an app that has
+# just updated itself starts again by its notes, and one from before an update
+# of ChaOS would have it refuse ports that run (2026-12-24)
+if [ -e "${CHAOS_ARMHF_LD:-/lib/ld-linux-armhf.so.3}" ]; then
+	for f in "$PM"/device_info_chaos_*.env; do
+		grep -q '^DEVICE_HAS_ARMHF="N"' "$f" 2> /dev/null || continue
+		sed -e 's/^DEVICE_HAS_ARMHF="N"/DEVICE_HAS_ARMHF="Y"/' \
+			-e '/^DEVICE_CAPABILITIES=/{/ armhf/!s/"$/ armhf"/;}' "$f" > "$f.new" &&
+			mv -f "$f.new" "$f"
+	done
+fi
 
 # The input devices once the port is going, for the log: the pad, and the
 # keyboard gptokeyb makes of it. And whether its sound is playing, from the
@@ -197,6 +249,35 @@ chaos_python() {
 	[ -x "$py/bin/python3" ]
 }
 
+# What is bound while a port runs (its saves, below), one mount point a line.
+# Let go here too, before anything else: a port killed outright leaves them,
+# and PortMaster's app would be updating a file with another over it. -l when
+# a program left behind still holds one: an old port's script deletes the
+# folder it is about to link, and with the saves still bound there, the saves.
+card=${CHAOS_USERDATA%/.userdata/*}
+export CHAOS_BINDS=/tmp/chaos-port-binds
+# And all that is mounted in the home folder, whoever did it: PortMaster's own
+# bind_directories leaves its there after the port, and an old port's script
+# that deletes the same folder (five of the Build engine's share one) deleted
+# the other's saves through it.
+chaos_home_mounts() {
+	h=$(cd "$HOME" 2> /dev/null && pwd -P) || return 0
+	awk '{ print $2 }' /proc/mounts | sort -r | while IFS= read -r m; do
+		m=$(printf '%b' "$m")
+		case "$m" in "$h"/*) printf '%s\n' "$m" ;; esac
+	done
+}
+chaos_unbind() {
+	chaos_home_mounts | while IFS= read -r m; do
+		/bin/umount "$m" 2> /dev/null || /bin/umount -l "$m" 2> /dev/null
+	done
+	[ -f "$CHAOS_BINDS" ] || return 0
+	while IFS= read -r m; do
+		[ -n "$m" ] && { /bin/umount "$m" 2> /dev/null || /bin/umount -l "$m" 2> /dev/null; }
+	done < "$CHAOS_BINDS"
+	rm -f "$CHAOS_BINDS"
+}
+chaos_unbind
 if [ "$PORT" = --portmaster ]; then
 	# ChaOS: PortMaster's own app, on ChaOS's Python. Then PortMaster's own
 	# launcher, with ChaOS's hooks (chaos/launch_hooks.txt).
@@ -268,6 +349,25 @@ if [ -f /usr/lib/chaos-ports/libSDL2-2.0.so.0 ] &&
 		echo "ChaOS: its script puts /usr/lib first; ChaOS's SDL preloaded"
 	fi
 fi
+# Minecraft Java Edition (1.12.2), the whole picture: what it draws through
+# its off-screen buffer is lost on the Brick's graphics driver, so the title
+# screen was its bottom left corner and the rest black (the maintainer, a Brick
+# Pro, 2026-12-24). That setting of the game's off, its line alone changed; with
+# no file yet, one with it and the version that keeps the game from "updating" it.
+_mc=${CHAOS_MC_DIR:-/roms/ports/minecraftjava}/.minecraft
+if grep -q '/minecraftjava' "$PORT" 2> /dev/null && [ -d "${_mc%/.minecraft}" ] &&
+   ! grep -q '^fboEnable:false' "$_mc/options.txt" 2> /dev/null; then
+	mkdir -p "$_mc"
+	if [ ! -s "$_mc/options.txt" ]; then
+		printf 'version:1343\nfboEnable:false\n' > "$_mc/options.txt.new"
+	elif grep -q '^fboEnable:' "$_mc/options.txt"; then
+		sed 's/^fboEnable:[a-z]*/fboEnable:false/' "$_mc/options.txt" > "$_mc/options.txt.new"
+	else
+		{ cat "$_mc/options.txt"; printf '\nfboEnable:false\n'; } > "$_mc/options.txt.new"
+	fi && [ -s "$_mc/options.txt.new" ] && mv -f "$_mc/options.txt.new" "$_mc/options.txt" &&
+		echo "ChaOS: Minecraft's off-screen buffer turned off, for the whole picture"
+fi
+unset _mc
 # ChaOS's ALSA helper (tools/alsafix/chaos-alsafix.c): a port's sound brought
 # back after the power menu froze it, which a port playing through cpal
 # (Doukutsu-rs) didn't do on its own. It calls the port's own ALSA, and only
@@ -283,16 +383,6 @@ fi
 # under the bind, so nothing is lost); after, Saves' copy is the one, as
 # synced from another device. Unbound as this ends (chaos_unbind), and
 # again at the next start if this was cut off.
-card=${CHAOS_USERDATA%/.userdata/*}
-binds=/tmp/chaos-port-binds
-chaos_unbind() {
-	[ -f "$binds" ] || return 0
-	while IFS= read -r m; do
-		[ -n "$m" ] && /bin/umount "$m" 2> /dev/null
-	done < "$binds"
-	rm -f "$binds"
-}
-chaos_unbind
 gd=$(sed -n 's|^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}GAMEDIR=.*/ports/\([^/"'"'"' ]*\).*|\2|p' "$PORT" | head -1)
 if [ -n "$gd" ] && [ -n "$card" ] && [ -d "/roms/ports/$gd" ] && [ -d "$card/Saves" ]; then
 	for sub in saves save savedata savegames conf config cfg userdata user; do
@@ -304,11 +394,59 @@ if [ -n "$gd" ] && [ -n "$card" ] && [ -d "/roms/ports/$gd" ] && [ -d "$card/Sav
 				{ rm -rf "$dst.new"; echo "ChaOS: couldn't copy $sub to Saves"; continue; }
 			echo "ChaOS: $gd/$sub copied to Saves/Ports"
 		fi
-		/bin/mount -o bind "$dst" "$src" && echo "$src" >> "$binds" &&
+		/bin/mount -o bind "$dst" "$src" && echo "$src" >> "$CHAOS_BINDS" &&
 			echo "ChaOS: $gd/$sub kept in Saves/Ports"
 	done
 fi
 trap 'cpu_back; chaos_unbind; kill $snd_watch 2> /dev/null' EXIT
+# A port whose script doesn't read mod_ChaOS.txt (those from before 2024, and a
+# few since: Grand Theft Auto Vice City, Quake 3, Counter-Strike) is given
+# PortMaster's whole list of pads, 460 KB, in one variable: over the kernel's
+# limit, so nothing it started could run ("Argument list too long",
+# 2.9.3-test's first image, and every release before). The Brick's own lines
+# stand in that list's place while it runs.
+if [ -f "$PM/gamecontrollerdb.txt" ] && ! grep -q 'mod_\$' "$PORT" 2> /dev/null; then
+	printf '%s\n' "$CHAOS_PAD" > /tmp/chaos-pads.txt &&
+		echo "$PM/gamecontrollerdb.txt" >> "$CHAOS_BINDS" &&
+		/bin/mount -o bind /tmp/chaos-pads.txt "$PM/gamecontrollerdb.txt"
+fi
+# Half-Life from before 2024 kept its engine beside the game; today's keeps it
+# in libs.aarch64, and PortMaster's update leaves the old files, which the new
+# engine finds first and can't use ("Can't initialize any renderer"). Moved
+# aside, only where the new ones are there too.
+hl=/roms/ports/Half-Life
+if [ -f "$hl/libs.aarch64/libxash.so" ] && [ -f "$hl/libxash.so" ] && grep -q 'xash3d\.\$' "$PORT" 2> /dev/null; then
+	mkdir -p "$hl/old-files"
+	for f in filesystem_stdio libmenu libref_gl libref_gles2 libref_soft libxash; do
+		[ -f "$hl/libs.aarch64/$f.so" ] && [ -f "$hl/$f.so" ] && mv "$hl/$f.so" "$hl/old-files/"
+	done
+	echo "ChaOS: an older Half-Life's files moved to Half-Life/old-files"
+fi
+# An old port's script deletes its folder in the home folder and links the
+# port's own there, at every start. The card holds no links, so the game saved
+# into a plain folder that the next start deleted (AM2R, Undertale, Quake 3).
+# bin/ln binds it instead. What the last session left there is moved aside the
+# first time, not deleted: ports/home-kept.
+if [ -n "$(chaos_home_mounts)" ]; then
+	echo "ChaOS: something is still mounted in the ports' home folder, and this script may delete it: not started"
+	exit 1
+fi
+game=$(sed -n 's/^[[:space:]]*GAME="\{0,1\}\([A-Za-z0-9._-]*\)"\{0,1\}[[:space:]]*$/\1/p' "$PORT" 2> /dev/null | head -1)
+grep -oE 'rm -rf? +"?(~|\$HOME|\$\{HOME\})/[^";&|]+' "$PORT" 2> /dev/null | while IFS= read -r l; do
+	d=$(printf '%s' "$l" | sed 's|^rm -rf* *"*[^/]*/||; s|\\ | |g; s|[ /]*$||')
+	# Descent's: ~/.$GAME
+	[ -n "$game" ] && d=$(printf '%s' "$d" | sed "s|\${GAME}|$game|g; s|\$GAME|$game|g")
+	case "/$d/" in *'$'*|*'*'*|*/../*|*/./*|//) continue ;; esac
+	[ -d "$HOME/$d" ] && [ -n "$(ls -A "$HOME/$d" 2> /dev/null)" ] || continue
+	grep -qE 'ln +-[a-zA-Z]*s.*(~|HOME)' "$PORT" || continue
+	# the five newest of this one: where nothing can be linked it is still
+	# deleted, and so moved, at every start
+	ls -d "$CHAOS_USERDATA"/ports/home-kept/2*/"$d" 2> /dev/null | sort -r | tail -n +5 |
+		while IFS= read -r o; do rm -rf "$o"; done
+	k="$CHAOS_USERDATA/ports/home-kept/$(date +%Y%m%d-%H%M%S)/$d"
+	mkdir -p "$(dirname "$k")" && mv "$HOME/$d" "$k" &&
+		echo "ChaOS: what the last session left in $d kept in ports/home-kept"
+done
 cd "$(dirname "$PORT")" || exit 1
 /bin/bash "$PORT"
 st=$?
