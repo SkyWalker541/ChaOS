@@ -97,6 +97,25 @@ int main(void)
 	snprintf(p, sizeof p, "%s/card/Saves/States/PlayStation/Final Fantasy VII (USA) (Disc 1).chd.1.state", root);
 	put(p, "state");
 #undef R
+	/* the states releases before 2.9.3 put a folder too deep, where the
+	 * launcher never looked: up again, and one made since kept */
+	{
+		char d[200], cmd[4096];
+
+		snprintf(d, sizeof d, "%s/card/Saves/States", root);
+		snprintf(cmd, sizeof cmd, "cd '%s/PlayStation' && mkdir -p Deep Both && echo a > Deep/Deep.m3u.auto.state && echo b > Deep/Deep.m3u.auto.bmp"
+		         " && echo old > Both/Both.m3u.1.state && echo new > Both.m3u.1.state", d);
+		if (system(cmd) != 0) fails++;
+		CHECK(ds_states_flatten(d) == 2, "two of a combined game's");
+		snprintf(p, sizeof p, "%s/PlayStation/Deep.m3u.auto.state", d);
+		CHECK(!strcmp(slurp(p), "a\n"), "where the launcher looks");
+		snprintf(p, sizeof p, "%s/PlayStation/Deep", d);
+		CHECK(access(p, F_OK) != 0, "and the empty folder gone");
+		snprintf(p, sizeof p, "%s/PlayStation/Both.m3u.1.state", d);
+		CHECK(!strcmp(slurp(p), "new\n"), "a newer one isn't replaced");
+		snprintf(p, sizeof p, "%s/PlayStation/Both/Both.m3u.1.state", d);
+		CHECK(!strcmp(slurp(p), "old\n"), "nor the older thrown away");
+	}
 	{
 		char roms[1024];
 
@@ -131,7 +150,7 @@ int main(void)
 #undef R
 	snprintf(p, sizeof p, "%s/card/Saves/Final Fantasy VII (USA).srm", root);
 	CHECK(!strcmp(slurp(p), "save"), "the save, under the playlist's name");
-	snprintf(p, sizeof p, "%s/card/Saves/States/PlayStation/Final Fantasy VII (USA)/Final Fantasy VII (USA).m3u.1.state", root);
+	snprintf(p, sizeof p, "%s/card/Saves/States/PlayStation/Final Fantasy VII (USA).m3u.1.state", root);
 	CHECK(!strcmp(slurp(p), "state"), "disc 1's state, under the playlist's");
 	{
 		char roms[1024];

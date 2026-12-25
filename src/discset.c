@@ -392,15 +392,6 @@ static void mkdirs(const char *path)
 	mkdir(p, 0755);
 }
 
-/* "a/b/c.chd" into "a/b" and "c.chd" */
-static void split_path(const char *rel, char *dir, size_t dn, const char **name)
-{
-	const char *sl = strrchr(rel, '/');
-
-	if (sl) { snprintf(dir, dn, "%.*s", (int)(sl - rel), rel); *name = sl + 1; }
-	else { dir[0] = '\0'; *name = rel; }
-}
-
 /* Every file in `fdir` named `from` and then a dot, moved to `tdir` as `to`
  * and the same rest: one game's states, under the name it plays as now */
 static void move_renamed(const char *fdir, const char *from, const char *tdir, const char *to)
@@ -428,6 +419,54 @@ static void stem_of(const char *file, char *out, size_t n)
 	const char *sl = strrchr(file, '/'), *b = sl ? sl + 1 : file, *dot = strrchr(b, '.');
 
 	snprintf(out, n, "%.*s", dot ? (int)(dot - b) : (int)strlen(b), b);
+}
+
+void ds_move_states(const char *card, const ds_set *s)
+{
+	char dir[1200];
+	const char *w = strrchr(s->was, '/'), *n = strrchr(s->now, '/');
+
+	/* Saves/States/<console>/<file>.<slot>.state, the file with no folder
+	 * before it wherever the game is (main.c's slot_state_path). They went
+	 * into a folder of the game's, where nothing looks: a combined game had
+	 * lost its states (found 2026-12-24; states_flatten puts those back) */
+	if (fits(snprintf(dir, sizeof dir, "%s/Saves/States/%s", card, s->folder), sizeof dir))
+		move_renamed(dir, w ? w + 1 : s->was, dir, n ? n + 1 : s->now);
+}
+
+int ds_states_flatten(const char *states)
+{
+	DIR *d = opendir(states), *g, *m;
+	struct dirent *e, *k;
+	int moved = 0;
+
+	if (!d) return 0;
+	while ((e = readdir(d))) {
+		char con[1024];
+
+		if (e->d_name[0] == '.' || !fits(snprintf(con, sizeof con, "%s/%s", states, e->d_name), sizeof con) || !(g = opendir(con))) continue;
+		while ((k = readdir(g))) {
+			char sub[1300];
+			struct dirent *f;
+
+			if (k->d_name[0] == '.' || !is_dir_at(con, k->d_name) ||
+			    !fits(snprintf(sub, sizeof sub, "%s/%s", con, k->d_name), sizeof sub) || !(m = opendir(sub))) continue;
+			while ((f = readdir(m))) {
+				char from[1700], to[1700];
+
+				if (f->d_name[0] == '.' || is_dir_at(sub, f->d_name) ||
+				    !fits(snprintf(from, sizeof from, "%s/%s", sub, f->d_name), sizeof from) ||
+				    !fits(snprintf(to, sizeof to, "%s/%s", con, f->d_name), sizeof to)) continue;
+				/* one made since is the newer: it stays */
+				if (access(to, F_OK) != 0 && rename(from, to) == 0) moved++;
+			}
+			closedir(m);
+			rmdir(sub);     /* only when nothing is left in it */
+		}
+		closedir(g);
+	}
+	closedir(d);
+	return moved;
 }
 
 bool ds_apply(const char *roms, const char *shared, const char *card, const ds_set *s)
@@ -482,18 +521,8 @@ bool ds_apply(const char *roms, const char *shared, const char *card, const ds_s
 		if (strcmp(was, now) && access(f, F_OK) == 0 && access(t, F_OK) != 0) copy_one(f, t);
 	}
 	/* the first disc's states, under the playlist's name */
-	{
-		char wd[600], nd[600], fd[1200], td[1200];
-		const char *wn, *nn;
-
-		split_path(s->was, wd, sizeof wd, &wn);
-		split_path(s->now, nd, sizeof nd, &nn);
-		/* ChaOS 2.7.3: states live in Saves/States/<console>/ */
-		(void)shared;
-		snprintf(fd, sizeof fd, "%s/Saves/States/%s%s%s", card, s->folder, wd[0] ? "/" : "", wd);
-		snprintf(td, sizeof td, "%s/Saves/States/%s%s%s", card, s->folder, nd[0] ? "/" : "", nd);
-		move_renamed(fd, wn, td, nn);
-	}
+	(void)shared;
+	ds_move_states(card, s);
 	/* box art: a loose first disc's picture is the game's now */
 	if (s->loose) {
 		char was[256], media[1100];

@@ -35588,6 +35588,12 @@ int main(int argc, char *argv[])
 		if (g_status_batt < 0 || g_status_batt >= STATUS_BATT_COUNT) g_status_batt = STATUS_BATT_ICON;
 	}
 	states_move();          /* ChaOS 2.7.3: before anything can load a state */
+	if (!db_get_int(db_dev(), "states.flat", 0)) {
+		int up = ds_states_flatten(states_root());
+
+		if (up) fprintf(stderr, "states: %d of combined games put back where they are looked for\n", up);
+		db_set_int(db_dev(), "states.flat", 1);
+	}
 	order_systems(&a);      /* ChaOS: Shelf Order, before the scan */
 	scan_all(&a);
 	t_mark("library scan");
