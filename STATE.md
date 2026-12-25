@@ -31,7 +31,17 @@ if anyone lost a save), PortMaster, languages; new shaders after all six.
 **All six are done here and separately reviewed; test image 1 of 2.9.3-test
 is made (2026-12-24). Next: he tries it on a Brick. Then his word on testing.**
 
-**Now (2026-12-25, 09:00): Public 2.9.3 is published** (`main` 03a71a7) and on
+**Standing (the maintainer, 2026-12-25): all the credits go out in every
+release from now on**, Public and Pre-Release (CLAUDE.md, Before a release;
+`make check-credits`). The website, README and `CREDITS.md` on `main` have them
+(d779917); this branch has them for the next Pre-Release, and Public's next
+release has them from `main`. 2.9.5-test's card names Deadcast and Flycast
+already; 2.9.3's has no Dreamcast.
+
+**Both releases are out (2026-12-25): Public 2.9.3 at 08:50, Pre-Release
+2.9.5-test at 09:38.**
+
+**Before that (2026-12-25, 09:00): Public 2.9.3 is published** (`main` 03a71a7) and on
 the website. **Pre-Release 2.9.5-test** (`testing`, with all of test image 5)
 is his to publish once drafted; its build failed three times on check-armhf's
 real-time sound, which has more goes now (on `testing`; `main` needs it too). He didn't say how image 5 went on his Brick: ask, and look at a log.

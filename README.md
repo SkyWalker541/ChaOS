@@ -113,7 +113,7 @@ Prefer to do it by hand? Write `ChaOS-v<version>-brick.img.xz` from [Releases](h
 
 ## Credits and license
 
-ChaOS is a fork of **[TortOS](https://github.com/ericreinsmidt/TortOS) by Eric Reinsmidt**, on his [plastron](https://github.com/ericreinsmidt/plastron), with ChaOS's changes by SkyWalker541. Games run in [ChaOS-diatom](https://github.com/SkyWalker541/ChaOS-diatom), a fork of his [Diatom](https://github.com/ericreinsmidt/diatom). Ports come from [PortMaster](https://portmaster.games). Shaders, cores, overlays, art and libraries are by many others, all named in [CREDITS.md](CREDITS.md) and on the [website](https://skywalker541.github.io/ChaOS/#credits).
+ChaOS is a fork of **[TortOS](https://github.com/ericreinsmidt/TortOS) by Eric Reinsmidt**, on his [plastron](https://github.com/ericreinsmidt/plastron), with ChaOS's changes by SkyWalker541. Games run in [ChaOS-diatom](https://github.com/SkyWalker541/ChaOS-diatom), a fork of his [Diatom](https://github.com/ericreinsmidt/diatom). Ports come from [PortMaster](https://portmaster.games). Dreamcast, on Pre-Release, runs in **[Deadcast](https://github.com/tyrannotorus/emulator-dreamcast-deadcast) by tyrannotorus** (ChaOS's build of it, with changes), which is based on **[Flycast](https://github.com/flyinghead/flycast) by flyinghead**. Shaders, cores, overlays, art and libraries are by many others, all named in [CREDITS.md](CREDITS.md) and on the [website](https://skywalker541.github.io/ChaOS/#credits).
 
 ChaOS is made with AI-assisted programming: ChaOS's changes to TortOS, and its website, are written by SkyWalker541 working with Claude, Anthropic's AI. SkyWalker541 decides what ChaOS does, tests every release on a Brick, and approves each change before it ships.
 
