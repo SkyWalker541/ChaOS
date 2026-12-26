@@ -1043,7 +1043,11 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   (Separately, the port needs log4j 2.8.1 among the files copied from a PC.)
 - **Browsing LaunchBox's covers froze ChaOS, or some never loaded (the
   maintainer, seen on a port, 2026-12-26): fixed on this branch, in test image
-  5; not on a Brick, and not yet compared with his card's log.** Every system,
+  5; not on a Brick.** His card's log (2.9.5-test, two power offs from the
+  picker): the launcher still answered power, so it stalled, it didn't crash.
+  Reading those games' pictures is a second or so, not the 40 it lasted; both
+  have one 3000 to 4096 pixels long, the largest a texture may likely be, so
+  the GPU is the suspect, not proven. No texture is over 768 now. Every system,
   itch.io's covers too; ports worst, their art being the largest. The originals
   were read whole in the loop that reads the buttons, and written again whole
   as one was chosen; one too large for the GPU said "Loading..." for good; one
@@ -1052,6 +1056,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   LaunchBox's small picture stands in for one that can't be had.
   check-picload. Still so: Search LaunchBox itself reads no button while it
   asks (20 s at most, "Searching...").
+- **Find Automatically does nothing for a port (his card's log, 2026-12-26):**
+  libretro has no Ports table ("art: Ports: not in the table"), so the row
+  always ends "not found" at once. Not fixed: hide it for ports, or look in the
+  port's own folder.
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
   Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and
