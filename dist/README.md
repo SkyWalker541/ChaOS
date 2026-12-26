@@ -15,6 +15,7 @@ release it is built on (`TORTOS_BASE`), and this repository, when a version in
 | `ChaOS-diatom-THIRD-PARTY.md` | What ChaOS-diatom is built from, and their licenses |
 | `deadcast.tar.xz` | Deadcast, the Dreamcast emulator, and the licenses of what is in it, built from `deadcast-source.tar.xz` (`tools/build-deadcast.sh`) |
 | `gpu119.tar.xz` | The kernel module of the PowerVR driver with Vulkan, for Dreamcast games alone (`res/deadcast/gpu.sh`), built from `gpu119-source.tar.xz`. Its libraries and firmware are closed and not in this repository: `tools/gpu119-get.sh` fetches them as the image is made and `tools/gpu119-check.sh` checks them |
+| `gpu119-all.tar.xz` | For a trial image alone (`CHAOS_GPU119_ALL=1`, `tools/gpu119-all.sh`): the same driver's kernel module and its display half, `dc_sunxi.ko`, for the whole system. From `gpu119-source.tar.xz` with `tools/deadcast/gpu-km-dc-bridge-layout.patch` and `gpu-km-dc-bridge-destroy.patch` (ZyperOS's), built outside plastron's kernel tree for `PVR_SYSTEM=sunxi_a133` with Ubuntu's gcc 10.5, `strip --strip-debug` |
 
 The release carries:
 

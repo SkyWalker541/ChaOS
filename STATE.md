@@ -58,8 +58,8 @@ his Brick Pro, and no player's report on either release yet. In this order:
   page was showing ("the panel was on page N"; -1 is not known).
   **All of it separately reviewed.** Test image 1 had 1 to 3, image 2 Control
   Center; image 3 had 1 to 5; image 4 the flash fix; image 5 that and
-  the box art fix (Known bugs); **test image 6 those and Find Automatically for
-  ports, 2026-12-26: his results are next.**
+  the box art fix (Known bugs); image 6 those and Find Automatically for ports:
+  **"Everything works on it" (his, 2026-12-26, 08:19).**
   Nothing of 2.9.6 has been on a Brick but image 2's drawer; the log's newest
   entry says what to try first. (45a4bbc and e829dd5 lack the attribution
   trailer: add it as they are picked onto `testing`.)
@@ -1861,6 +1861,10 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   games, shaders, bezels and overlays don't use the GPU at all; the launcher,
   ports and PICO-8 (SDL's pvrfb, GLES, gl4es) do. 1.19's GLES and EGL libraries
   are needed too: tools/gpu119-get.sh fetches Vulkan's alone.
+  **Trial built: test image 7, on `wip/gpu119-all`** (asked for 2026-12-26,
+  08:18): image 6 with CHAOS_GPU119_ALL=1 (tools/gpu119-all.sh) and nothing
+  else changed. ZyperOS's two display bridge fixes are in it; without them the
+  launcher's exit hangs. Not on a Brick. Not for `wip/next-2.9.6`.
 
 - **Aspect's shape: BUILT on `wip/next-2.9.6` (approved by the maintainer,
   2026-12-25, 14:55).** A row,

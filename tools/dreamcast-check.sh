@@ -50,6 +50,11 @@ boot; gpu new; : > "$D/busy-pvrsrvkm"; gpu old; ck "$?" 1 "one that won't come o
 ck "$([ -e "$D/mark" ] && echo there)" there "and the mark stays, for the next launcher"
 rm "$D/busy-pvrsrvkm"; gpu old; ck "$?" 0 "which puts it right"
 
+# a system on that driver altogether (tools/gpu119-all.sh): never touched
+boot; : > "$D/new/all"; for w in new old recover; do gpu $w; ck "$? $(did)$(ls "$D"/mark* 2>/dev/null)" "0 " "one driver for the system: $w changes nothing"; done
+rm "$D/dri/renderD128"; gpu new; ck "$?" 1 "and one that found no GPU: said"
+rm "$D/new/all"
+
 # a launcher that died with a game running: the game still has the GPU open,
 # and the driver couldn't be changed back until it was ended (the review,
 # 2026-12-24)

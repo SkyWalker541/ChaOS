@@ -217,6 +217,11 @@ tar -xJf "$ROOT/dist/brick/deadcast.tar.xz" -C "$W/root" --no-same-owner usr
 tar -xJf "$ROOT/dist/brick/gpu119.tar.xz" -C "$W/root" --no-same-owner usr
 sh "$ROOT/tools/gpu119-get.sh" "$W/root" || { echo "the driver for Dreamcast couldn't be fetched" >&2; exit 1; }
 sh "$ROOT/tools/gpu119-check.sh" "$W/root" || { echo "the driver for Dreamcast doesn't fit this system" >&2; exit 1; }
+# A trial: that driver for the whole system (tools/gpu119-all.sh)
+if [ -n "${CHAOS_GPU119_ALL:-}" ]; then
+	[ -n "${CHAOS_TEST_IMAGE:-}" ] || { echo "CHAOS_GPU119_ALL is for a test image" >&2; exit 1; }
+	sh "$ROOT/tools/gpu119-all.sh" "$W/root" && sh "$ROOT/tools/gpu119-check.sh" "$W/root" || exit 1
+fi
 install -m 755 "$ROOT/res/deadcast/run.sh" "$ROOT/res/deadcast/gpu.sh" "$W/root/usr/lib/chaos-deadcast/"
 install -m 644 "$ROOT/res/deadcast/emu.cfg" "$W/root/usr/lib/chaos-deadcast/emu.cfg"
 mkdir -p "$W/root/usr/lib/chaos-deadcast/mappings"
