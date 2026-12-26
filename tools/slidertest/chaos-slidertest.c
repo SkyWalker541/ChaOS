@@ -2,7 +2,7 @@
 /* ChaOS Slider Test: does this device's slider switch read where ChaOS looks?
  *
  * A port, for the Brick Pro above all, whose switch nobody has tried
- * (plat_has_slider says none there): Control Center is to open on it. The
+ * (plat_has_slider says none there): Muse's and Lore's drawer opens on it. The
  * Brick's is the pin PH19, /sys/class/gpio/gpio243/value, 1 when down. Shown
  * large, with what an input device says of a switch (EV_SW) and, when the
  * kernel allows it, any other input pin that moved, so a switch on another
@@ -154,7 +154,7 @@ int main(int argc, char **argv)
 		text(r, big, now < 0 ? "?" : now ? "DOWN" : "UP", 210, now < 0 ? warn : hi);
 		snprintf(line, sizeof line, "Changed %d time%s", changes, changes == 1 ? "" : "s");
 		text(r, mid, line, 410, dim);
-		text(r, mid, changes >= 4 ? "It works: Control Center can use it" :
+		text(r, mid, changes >= 4 ? "It works: ChaOS can use it" :
 		     changes ? "Keep going..." : "If this never changes, the switch is somewhere else",
 		     470, changes >= 4 ? ok : dim);
 		text(r, small, sw, 540, dim);

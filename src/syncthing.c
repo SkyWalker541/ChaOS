@@ -658,12 +658,6 @@ void sth_hold(bool hold)
 	if (!hold) g_scan = ask("POST", SCAN_SAVES, SCAN_FILE, 20);
 }
 
-bool sth_sync_now(void)
-{
-	if (g_scan > 0 && answered(&g_scan) == 0) return true;   /* one is being looked through */
-	return (g_scan = ask("POST", "/rest/db/scan", SCAN_FILE, 120)) > 0;
-}
-
 void sth_tick(void) { if (g_scan > 0) answered(&g_scan); }
 
 /* ---- power off, once the saves are away ------------------------------------ */

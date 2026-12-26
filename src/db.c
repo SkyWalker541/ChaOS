@@ -261,8 +261,7 @@ bool db_set_str(db *d, const char *key, const char *val)
 		}
 		if (!same) {
 			static const char *const secret[] = { "pass", "token", "key", "secret", "user", "login",
-			                                      "mail", "url", "server", "host", "account",
-			                                      "headphones", NULL };   /* cc.headphones: a device's address */
+			                                      "mail", "url", "server", "host", "account", NULL };
 			bool hide = false;
 			int k;
 

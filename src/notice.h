@@ -30,6 +30,6 @@ bool notice_render_pic(const char *heading, const char *body, const char *bmp,
                        const char *path);
 
 /* ChaOS: the border's color, the menus' accent (0xRRGGBB). */
-void notice_set_accent(unsigned rgb);
+void notice_set_accent(unsigned rgb, int a);   /* and how much of it, 0 to 255 */
 
 #endif

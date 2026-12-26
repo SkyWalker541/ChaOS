@@ -65,30 +65,30 @@ card is the thing to wipe before it goes to anyone else.
 
 ## Controls and menus
 
-### Control Center (ChaOS)
+### The slider: Muse and Lore over a game (ChaOS)
 
-**Move the slider switch down and Control Center slides down from the top; move
-it up and it goes.** It opens on the shelves, in the menus and in Muse and
-Lore. In a game it pauses the game first, and the game goes on by itself when
-the slider goes up. Ports and PICO-8 don't have it, and a screen that is busy
-(an update, a download, the Wi-Fi and Bluetooth
-screens) comes first. **B** closes it too; move the slider up
-and down again to bring it back.
+**While you play, move the slider switch down and Muse or Lore slides down over it;
+move it up and the game goes on.** The game pauses behind it, blurred. Only the
+slider opens and closes the drawer, and where the slider is always says whether
+it is there:
 
-Up and Down choose the music, Brightness, Volume or the buttons, Left and Right
-move along them or change the level, and A presses.
+- in the in-game menu the slider does nothing; leave the menu with it down and
+  the drawer opens;
+- a game started with the slider down opens with the drawer over it;
+- turned off with the drawer open, the Brick comes back to it, the game still
+  paused behind. If the slider was moved up meanwhile, it comes back to the
+  in-game menu, as always.
 
-| | |
-|---|---|
-| **Wi-Fi**, **Bluetooth** | on or off. Turning on takes a few seconds, and you can close Control Center meanwhile |
-| **Headphones** | connects your Bluetooth headphones, or disconnects them |
-| **Airplane Mode** | Wi-Fi and Bluetooth off, both; off again, it brings back those that were on |
-| **Do Not Disturb** | hides the messages at the top of the shelves. A failure is still told |
-| **Mute** | the sound off and on, the same as Volume Up and Volume Down pressed together |
-| **Whisper Mode**, **Dark Mode** | as in the menus |
-| **Sync Now** | asks Syncthing to look for changed files now. Not in a game |
-| **ChaOS Transfer** | opens it, from the shelves |
-| **Lock Screen** | Muse's and Lore's: the screen goes dark and the buttons are locked. Hold **F1+F2** for a second to unlock. Auto Off still turns the Brick off, a game saved, and so does power held for three seconds |
+The drawer is for choosing what to play and playing it: Now Playing, Cover
+Flow, artists, albums, songs, genres, composers, playlists, books, authors and
+chapters, Shuffle Songs and the Sleep Timer, with the same buttons as in Muse
+and Lore. **SELECT** and **START** change between the two, **B** goes back, and
+**F1+F2** lock the screen while something plays. Settings, artwork, changing
+playlists and a read-along book's words are in the full-screen Muse and Lore,
+which SELECT and START open from the shelves and from the in-game menu.
+
+It is there in every game that music can play during. Dreamcast, ports and
+PICO-8 stop the music, so the slider does nothing in them.
 
 **Mute** is Volume Up and Volume Down pressed together, anywhere, games and
 ports included. Do it again, or press either one alone, and the sound is back.
@@ -137,7 +137,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **F2** / **F1** (in game) | fast forward: 2x, 3x, 4x, then back to normal / rewind, held, when it's on |
 | **MENU+SELECT** (in game) | save and quit, back to the shelf |
 | **MENU** (inside any menu) | closes the whole menu, however deep in it you are. B goes back one screen |
-| **SELECT** | Muse, the music player, from anywhere but a running game - the in-game menu included. Again to close it |
+| **SELECT** | Muse, the music player, from anywhere but a running game, the in-game menu included. Again to close it. In a game, the slider |
 | **START** | Lore, the audiobook player, the same way. Inside either, the other button switches to the other |
 | **POWER** | powers off. In a game, the game is saved first |
 
@@ -735,7 +735,7 @@ with the song that ended the last. The mode is kept across restarts.
 **While music plays, a running game is silent.** Only the game's own sound:
 the music, the volume keys and mute all carry on as before. Pause
 the music, or let the album end, and the game is heard again within a tenth of
-a second. SELECT or START in the in-game menu is how to switch between them mid-game.
+a second. The slider is the quick way to Muse and Lore mid-game, and SELECT or START in the in-game menu opens them in full.
 
 An album's tracks are a list over its shelf, the one playing or paused marked
 so. A on a track plays the album from there and opens Now Playing; on

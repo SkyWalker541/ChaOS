@@ -127,6 +127,9 @@ static void dclose(void)
 	dused = 0;
 }
 
+static unsigned d_told;
+unsigned plat_resident_told(void) { return d_told; }
+
 static bool dsend(const char *fmt, ...)
 {
 	char line[2048];
@@ -134,6 +137,7 @@ static bool dsend(const char *fmt, ...)
 	int n;
 
 	if (dsock < 0) return false;
+	d_told++;
 	va_start(ap, fmt);
 	n = vsnprintf(line, sizeof line - 1, fmt, ap);
 	va_end(ap);
@@ -1028,7 +1032,7 @@ static int diatom_wait(void)
 
 		if (dsock < 0) return RES_DEAD;
 		/* MUTE IS READ DURING A GAME TOO (ChaOS: its two keys, not the switch,
-		 * which is Control Center's), and this is the half
+		 * which is Muse's and Lore's drawer's), and this is the half
 		 * that matters: a player reaching for it is almost always reaching
 		 * for it because a game is loud. plat_input_poll is not called from
 		 * here, so without this it does nothing for as long as

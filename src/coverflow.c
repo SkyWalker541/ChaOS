@@ -157,6 +157,15 @@ const cf_layout CF_LAYOUT_CLASSIC = {
 	.side_alpha = 255, .strips = 16,
 };
 
+/* The same in the drawer over a game (904 x 350): more of its height is the
+ * covers', clear of the line above and the two below, with no reflection to
+ * run under those. */
+const cf_layout CF_LAYOUT_DRAWER = {
+	.size = 0.57f, .aspect = 1.00f, .step = 0.36f, .gap = 0.42f, .side_scale = 0.86f,
+	.center_y = 0.44f, .tilt = 1.05f, .reflect = 0.0f,
+	.side_alpha = 255, .strips = 16,
+};
+
 void cf_focus_rect(const cf_layout *lay, int screen_w, int screen_h, SDL_Rect *out)
 {
 	float ch = screen_h * lay->size;
@@ -581,6 +590,7 @@ static void draw_card(SDL_Renderer *r, SDL_Texture *tex, int tw, int th,
 		 * drops entirely - no reflection at all rather than a short one. */
 		if (f > cb) f = cb;
 	}
+	if (lay->reflect <= 0.0f) f = 0.0f;      /* a layout with none */
 	Uint8 ra = (Uint8)(alpha * 90 / 255);
 	SDL_Color body[4] = {
 		{ 255, 255, 255, alpha }, { 255, 255, 255, alpha },

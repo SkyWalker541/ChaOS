@@ -5,7 +5,7 @@
  * Brick; the rest of TortOS reaches it through platform.h and device.h. */
 #include "atomic.h"
 #include "audioout.h"
-#include "ccenter.h"
+#include "drawer.h"
 #include "db.h"
 #include "device.h"
 #include "fbhold.h"
@@ -930,6 +930,8 @@ static in_button map_key(SDL_Keycode k)
 	case SDLK_EQUALS: return IN_VOLUP;
 	case SDLK_F1: return IN_F1;
 	case SDLK_F2: return IN_F2;
+	case SDLK_F10: return IN_POWER;
+	case SDLK_TAB: return IN_SELECT;
 	/* ChaOS: the face and menu buttons too, so a host build can drive the
 	 * screens that need them (X's playlists, the keyboard's START) */
 	case SDLK_x: return IN_X;
@@ -992,7 +994,7 @@ void device_display_take(void) { }
  * while muted. Diatom has moved the level a step each way by then. True when
  * mute changed. Called ten times a second; it reads what is waiting, no more. */
 #ifdef __linux__
-static cc_mute_keys mk;
+static mute_keys mk;
 
 static bool key_held(int fd, int code)
 {
@@ -1033,15 +1035,15 @@ bool plat_mute_keys(void)
 	for (f = 0; f < 2; f++)
 		while (fds[f] >= 0 && (n = read(fds[f], ev, sizeof ev)) >= (ssize_t)sizeof ev[0])
 			for (i = 0; i < (int)(n / (ssize_t)sizeof ev[0]); i++) {
-				int k = ev[i].code == KEY_VOLUMEUP ? CC_KEY_UP : ev[i].code == KEY_VOLUMEDOWN ? CC_KEY_DOWN
-				      : ev[i].code == BTN_MODE ? CC_KEY_MENU : -1;
+				int k = ev[i].code == KEY_VOLUMEUP ? MUTEK_UP : ev[i].code == KEY_VOLUMEDOWN ? MUTEK_DOWN
+				      : ev[i].code == BTN_MODE ? MUTEK_MENU : -1;
 
 				if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) lost = true;
 				if (lost) continue;       /* what follows a gap can't be told */
 				if (ev[i].type != EV_KEY || k < 0 || ev[i].value == 2) continue;
-				switch (cc_mute_key(&mk, k, ev[i].value == 1, plat_muted())) {
-				case CC_MUTE_TURN: plat_mute_set(!plat_muted()); break;
-				case CC_MUTE_OFF:  plat_mute_set(false); break;
+				switch (mute_key(&mk, k, ev[i].value == 1, plat_muted())) {
+				case MUTEK_TURN: plat_mute_set(!plat_muted()); break;
+				case MUTEK_OFF:  plat_mute_set(false); break;
 				default: break;
 				}
 			}
@@ -1770,8 +1772,8 @@ bool plat_update_handoff(void)
  * physical control MEANS is the launcher's job; being quiet when asked is the
  * emulator's. */
 /* ChaOS: MUTE IS THE PLAYER'S, NOT THE SWITCH'S (the maintainer, 2026-12-25):
- * the switch opens Control Center (src/ccenter.h), and mute is Volume Up and
- * Down pressed together, or Control Center's button. Kept across a power off,
+ * the switch opens Muse's and Lore's drawer in a game (src/drawer.h), and mute
+ * is Volume Up and Down pressed together. Kept across a power off,
  * as the switch's position was ("volume.mute"). Everything below cuts and
  * brings back the sound just as it did for the switch. */
 static bool mute_want;

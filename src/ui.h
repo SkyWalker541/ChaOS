@@ -260,6 +260,17 @@ void ui_panel(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border);
  * the screen later: the border is see-through, and drawn the ordinary way it
  * would be faded twice, dark at its edge */
 void ui_panel_layer(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border);
+/* ChaOS: panels bordered in `mark` are drawn with this border instead, `edge_a`
+ * of it: Menu Color's Black and Transparent, whose marks inside a menu need a
+ * color of their own (theme.h). -1 for none. */
+void ui_panel_edge(int mark, unsigned edge, int edge_a);
+/* The glow round a panel, which those two have none of */
+void ui_panel_glow(SDL_Renderer *r, const SDL_Rect *q, unsigned border);
+
+/* ChaOS: ui_panel's border without its box, over a picture as large as the box:
+ * it rounds the picture's corners */
+void ui_panel_ring(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border);
+
 /* ChaOS: the border alone, round `in` (a picture), UI_PANEL_BORDER outside it */
 void ui_panel_frame(SDL_Renderer *r, const SDL_Rect *in, unsigned border);
 /* ChaOS: how solid the border is `out` pixels from the box it frames, `bw`

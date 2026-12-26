@@ -15,6 +15,7 @@
 #include "../src/game_menu.h"
 #include "../src/controls.h"
 #include "../src/look.h"
+#include "../src/theme.h"
 
 #include <stdio.h>
 #include <stdbool.h>
@@ -777,7 +778,7 @@ static void system_menu(void)
 			   "books: the count, Sort By, Lock Screen, Reading Size, Dark Mode and Rescan Folder");
 			ck(sys_menu_muse_rows(false, false, ids) == SM_MUSE_ROWS, "music: every row, Album Art included");
 		}
-		/* ChaOS: no Slider row (2026-12-25: its switch is Control Center's),
+		/* ChaOS: no Slider row (2026-12-25: its switch is the drawer's),
 		 * and in each of the four menus it can be, each row what its id says */
 		{
 			int books, nw;
@@ -2104,8 +2105,31 @@ static void heavy_looks(void)
 	ck(!look_heavy(LOOK_PS, NULL), "no settings is heavy");
 }
 
+/* ChaOS: Menu Color: what a card has stored finds its color wherever the list
+ * has it now, and every one can be told from the panel (22,24,32) it marks */
+static void menu_colors(void)
+{
+	static const char *const old[] = { "chaos", "cyan", "cream", "tortos", "lime", "gold", "red", "pink", "purple", "blue" };
+	int i, j;
+
+	printf("menu colors:\n");
+	for (i = 0; i < (int)(sizeof old / sizeof *old); i++)
+		ck(!strcmp(MENU_COLORS[menu_color_index(old[i])].id, old[i]), old[i]);
+	ck(menu_color_index("nothing") == 0 && menu_color_index("") == 0, "one not known is ChaOS Orange");
+	for (i = 0; i < MENU_COLOR_COUNT; i++) {
+		const menu_color *c = &MENU_COLORS[i];
+		int light = (int)((c->rgb >> 16) * 3 + (c->rgb >> 8 & 255) * 6 + (c->rgb & 255)) / 10;
+
+		ck(menu_color_index(c->id) == i, "each id once");
+		for (j = 0; j < i; j++) ck(strcmp(MENU_COLORS[j].name, c->name) && MENU_COLORS[j].rgb != c->rgb, "each its own");
+		ck(light > 90, c->name);
+	}
+	ck(menu_color_step(MENU_COLOR_COUNT - 1, 1) == 0 && menu_color_step(0, -1) == MENU_COLOR_COUNT - 1, "and round");
+}
+
 int main(void)
 {
+	menu_colors();
 	heavy_looks();
 	scan_settles_on_networks();
 	wifi_cursor_follows();

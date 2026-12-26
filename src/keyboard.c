@@ -168,7 +168,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		ui_round_rect(r, &panel, 20, L->bg);
 		accent = 0x1C1C1E;             /* the caret, in the ink */
 	} else {
-		ui_glow(r, &panel, accent, 60, 1.5f);
+		ui_panel_glow(r, &panel, accent);
 		ui_panel(r, &panel, 20, accent);
 	}
 

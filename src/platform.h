@@ -237,7 +237,7 @@ void plat_resident_on_rewind(void (*fn)(void));
  * takes. NULL to stop. */
 void plat_resident_on_tick(void (*fn)(void));
 /* ChaOS: asked as often: true pauses the game (PAUSED comes back as for MENU):
- * the slider, for Control Center */
+ * the slider, for Muse's and Lore's drawer */
 void plat_resident_on_ask_pause(bool (*fn)(void));
 /* ChaOS: the state chords - HOTKEY lines - and every answer to SAVE, LOAD and
  * UNDOLOAD (SAVED, LOADED, UNDONE, or their ERROR), each line whole; and the
@@ -252,6 +252,7 @@ int  plat_resident_proto(void);
 void plat_resident_on_battery_empty(bool (*fn)(void));
 /* Diatom only: one protocol line (RESUME, STOP, SAVE\tpath=...), newline added. */
 bool plat_resident_line(const char *fmt, ...);
+unsigned plat_resident_told(void);       /* ChaOS: how many lines it has been sent */
 /* Whether the game should be heard - Diatom's QUIET. Sent when it changes, and
  * before every RUN whether it changed or not, so it is safe to call as often
  * as the answer might have moved. */
@@ -429,7 +430,7 @@ bool plat_muted(void);
 void plat_mute_set(bool on);
 void plat_mute_keys_begin(void);  /* the keys as they are held now, nothing older */
 bool plat_mute_keys(void);      /* the two keys, while a game runs on Diatom */
-/* ChaOS: the slider switch, which opens Control Center: whether the device has
+/* ChaOS: the slider switch, which opens Muse's and Lore's drawer in a game: whether the device has
  * one, and whether it is down now, read from its pin. */
 bool plat_has_slider(void);
 bool plat_slider_down(void);

@@ -420,7 +420,7 @@ h3 .tag, h4 .tag { vertical-align: 0.3em; }
   font-size: 14px; color: var(--text); display: inline-flex; align-items: center; gap: 7px;
   padding: 6px 10px 4px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
 }
-.swatches span::before { content: ""; width: 12px; height: 12px; border-radius: 3px; background: var(--c); margin-top: -2px; }
+.swatches span::before { content: ""; width: 12px; height: 12px; border-radius: 3px; background: var(--c); box-shadow: 0 0 0 1px var(--line); margin-top: -2px; }
 
 /* pixels scattered behind section headings, as the logo's */
 .band > h2 { position: relative; display: inline-block; }

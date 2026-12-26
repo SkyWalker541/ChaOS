@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-ccenter
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -269,13 +269,13 @@ build-native/update-check: tools/update-check.c src/update.c src/update.h src/ne
 	      '-DNET_CHECK_CURL="/tmp/chaos-update-check-curl"' \
 	      -o $@ tools/update-check.c src/update.c src/net.c
 
-# Control Center: when the slider opens it, and where the d-pad goes
-# (tools/ccenter-check.c)
-check-ccenter: FORCE
+# Muse's and Lore's drawer: when the slider opens it, the blur, mute's keys
+# (tools/drawer-check.c)
+check-drawer: FORCE
 	@mkdir -p build-native
-	@$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -Isrc -o build-native/ccenter-check tools/ccenter-check.c src/ccenter.c
-	@./build-native/ccenter-check
-	@$(CC) -std=gnu11 -w -O1 -Isrc -D_GNU_SOURCE $(shell pkg-config --cflags sdl2) -o build-native/mutekeys-check tools/mutekeys-check.c src/ccenter.c $(shell pkg-config --libs sdl2) -lm -fno-pie -no-pie -Wl,--unresolved-symbols=ignore-all
+	@$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -Isrc -o build-native/drawer-check tools/drawer-check.c src/drawer.c
+	@./build-native/drawer-check
+	@$(CC) -std=gnu11 -w -O1 -Isrc -D_GNU_SOURCE $(shell pkg-config --cflags sdl2) -o build-native/mutekeys-check tools/mutekeys-check.c src/drawer.c $(shell pkg-config --libs sdl2) -lm -fno-pie -no-pie -Wl,--unresolved-symbols=ignore-all
 	@./build-native/mutekeys-check
 
 # usbrole, ChaOS's (tools/build-usbrole.sh): a USB headset's microphone isn't

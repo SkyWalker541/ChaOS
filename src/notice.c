@@ -66,7 +66,8 @@ static void draw_text(uint8_t *out, int ow, int oh, TTF_Font *f,
 
 /* ChaOS: the menus' accent, for the border; MENU > Menu Color */
 static unsigned g_accent = 0xFF7A2F;
-void notice_set_accent(unsigned rgb) { g_accent = rgb; }
+static double g_accent_k = 1.0;
+void notice_set_accent(unsigned rgb, int a) { g_accent = rgb; g_accent_k = a / 255.0; }
 
 /* How much of pixel x,y is inside a rounded rectangle x0,y0 w x h, radius rad:
  * 0..1, antialiased along the arc */
@@ -196,7 +197,7 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 				double cx = x + 0.5 < bw + r ? bw + r - x - 0.5 : x + 0.5 > x2 ? x + 0.5 - x2 : 0.0;
 				double cy = y + 0.5 < bw + r ? bw + r - y - 0.5 : y + 0.5 > y2 ? y + 0.5 - y2 : 0.0;
 
-				out = ui_border_at(sqrt(cx * cx + cy * cy) - r, bw);
+				out = ui_border_at(sqrt(cx * cx + cy * cy) - r, bw) * g_accent_k;
 				/* both at once, and straight alpha, as Diatom reads it: blend
 				 * onto nothing would leave the see-through part dark */
 				{

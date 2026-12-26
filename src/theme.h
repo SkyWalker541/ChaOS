@@ -11,23 +11,47 @@
 #ifndef CHAOS_THEME_H
 #define CHAOS_THEME_H
 
+#include <stdbool.h>
+
 typedef struct {
 	const char *id;      /* what is stored */
 	const char *name;    /* what the row says */
 	unsigned    rgb;     /* 0xRRGGBB */
+	/* A color that can't be both the border and the marks inside a menu (its
+	 * rule, its dots, the caret), which are drawn on a dark panel: `rgb` is
+	 * then the marks', and the border is this, `edge_a` of it (0 none). All
+	 * zero for the rest. Transparent is a menu with no border, the menu itself
+	 * as solid as ever (the maintainer, 2026-12-25). */
+	bool          own;
+	unsigned      edge;
+	unsigned char edge_a;
 } menu_color;
 
 static const menu_color MENU_COLORS[] = {
-	{ "chaos",  "ChaOS Orange", 0xFF7A2Fu },
-	{ "cyan",   "ChaOS Cyan",   0x39C5D6u },
-	{ "cream",  "Cream",        0xF4EAD5u },
-	{ "tortos", "TortOS Cyan",  0x3DD6FFu },
-	{ "lime",   "Lime",         0x9BE15Du },
-	{ "gold",   "Gold",         0xFFC23Du },
-	{ "red",    "Red",          0xFF4F5Au },
-	{ "pink",   "Pink",         0xFF6FB5u },
-	{ "purple", "Purple",       0xA98BFFu },
-	{ "blue",   "Blue",         0x5B8CFFu },
+	{ .id = "chaos",       .name = "ChaOS Orange", .rgb = 0xFF7A2Fu },
+	{ .id = "cyan",        .name = "ChaOS Cyan",   .rgb = 0x39C5D6u },
+	{ .id = "cream",       .name = "Cream",        .rgb = 0xF4EAD5u },
+	{ .id = "tortos",      .name = "TortOS Cyan",  .rgb = 0x3DD6FFu },
+	{ .id = "red",         .name = "Red",          .rgb = 0xFF4F5Au },
+	{ .id = "coral",       .name = "Coral",        .rgb = 0xFF8A73u },
+	{ .id = "copper",      .name = "Copper",       .rgb = 0xD08A5Au },
+	{ .id = "gold",        .name = "Gold",         .rgb = 0xFFC23Du },
+	{ .id = "yellow",      .name = "Yellow",       .rgb = 0xFFE94Au },
+	{ .id = "lime",        .name = "Lime",         .rgb = 0x9BE15Du },
+	{ .id = "green",       .name = "Green",        .rgb = 0x3CC46Au },
+	{ .id = "mint",        .name = "Mint",         .rgb = 0x8FF0C4u },
+	{ .id = "teal",        .name = "Teal",         .rgb = 0x1FA99Bu },
+	{ .id = "blue",        .name = "Blue",         .rgb = 0x5B8CFFu },
+	{ .id = "indigo",      .name = "Indigo",       .rgb = 0x6A5CFFu },
+	{ .id = "purple",      .name = "Purple",       .rgb = 0xA98BFFu },
+	{ .id = "magenta",     .name = "Magenta",      .rgb = 0xF04BE0u },
+	{ .id = "pink",        .name = "Pink",         .rgb = 0xFF6FB5u },
+	{ .id = "white",       .name = "White",        .rgb = 0xFFFFFFu },
+	{ .id = "silver",      .name = "Silver",       .rgb = 0xA9B0BDu },
+	{ .id = "black",       .name = "Black",        .rgb = 0x8A909Cu, .own = true, .edge = 0x000000u,
+	  .edge_a = 255 },
+	{ .id = "transparent", .name = "Transparent",  .rgb = 0xC4C9D4u, .own = true, .edge = 0x000000u,
+	  .edge_a = 0 },
 };
 #define MENU_COLOR_COUNT ((int)(sizeof MENU_COLORS / sizeof MENU_COLORS[0]))
 

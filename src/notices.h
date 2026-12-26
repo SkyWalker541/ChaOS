@@ -33,10 +33,6 @@ extern const notice_def NOTICE[NT_COUNT];
 
 void notices_allow(notice_kind k, bool on);     /* all are on to begin with */
 bool notices_allowed(notice_kind k);
-/* Do Not Disturb (Control Center): all of those with a switch, off for now,
- * their own switches as they were. What failed is still said. */
-void notices_set_quiet(bool on);
-bool notices_quiet(void);
 
 /* Something going on: its words now, again whenever they change; NULL when it
  * is over. Hidden with B it stays hidden until it has been over for

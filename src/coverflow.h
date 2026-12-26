@@ -105,6 +105,7 @@ extern const cf_layout CF_LAYOUT_ALBUMS_V;
 extern const cf_layout CF_LAYOUT_ALBUM_FACE;
 /* ChaOS: Muse's and Lore's Cover Flow, on Classic's light page */
 extern const cf_layout CF_LAYOUT_CLASSIC;
+extern const cf_layout CF_LAYOUT_DRAWER;    /* the same, in Muse's and Lore's drawer */
 
 /* ChaOS: `tex` in `at`, turned `ang` radians about its upright middle: a cover
  * turning over to its back. */

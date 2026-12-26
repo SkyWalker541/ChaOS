@@ -1225,10 +1225,29 @@ static void panel_corners_free(void)
 	memset(g_corner, 0, sizeof g_corner);
 }
 
+static struct { int mark; unsigned edge; int edge_a; } g_edge = { -1, 0, 255 };
+
+void ui_panel_edge(int mark, unsigned edge, int edge_a)
+{
+	if (g_edge.mark == mark && g_edge.edge == edge && g_edge.edge_a == edge_a) return;
+	g_edge.mark = mark;
+	g_edge.edge = edge;
+	g_edge.edge_a = edge_a;
+	panel_corners_free();     /* they are kept by the color asked for */
+}
+
+static bool edged(unsigned border) { return g_edge.mark >= 0 && border == (unsigned)g_edge.mark; }
+void ui_panel_glow(SDL_Renderer *r, const SDL_Rect *q, unsigned border)
+{
+	if (!edged(border)) ui_glow(r, q, border, 60, 1.5f);
+}
+
 /* The top left corner, `inner` + the border on a side */
 static SDL_Texture *panel_corner_tex(SDL_Renderer *r, int inner, unsigned border, bool box)
 {
 	const int bw = UI_PANEL_BORDER, n = inner + bw;
+	const double edge_k = edged(border) ? g_edge.edge_a / 255.0 : 1.0;
+	const unsigned edge = edged(border) ? g_edge.edge : border;
 	SDL_Surface *s;
 	SDL_Texture *t;
 	int i, x, y, at = 0;
@@ -1252,8 +1271,8 @@ static SDL_Texture *panel_corner_tex(SDL_Renderer *r, int inner, unsigned border
 			double dx = n - (x + 0.5), dy = n - (y + 0.5);
 			double out = sqrt(dx * dx + dy * dy) - inner;
 			double in = 0.5 - out;                      /* the box's share of this pixel */
-			double ba = out > bw ? 0.0 : ui_border_at(out, bw), a, k;
-			int cr = (int)(border >> 16) & 255, cg = (int)(border >> 8) & 255, cb = (int)border & 255;
+			double ba = out > bw ? 0.0 : ui_border_at(out, bw) * edge_k, a, k;
+			int cr = (int)(edge >> 16) & 255, cg = (int)(edge >> 8) & 255, cb = (int)edge & 255;
 
 			in = in < 0.0 ? 0.0 : in > 1.0 ? 1.0 : in;
 			if (box) {
@@ -1281,7 +1300,9 @@ static void panel_draw(SDL_Renderer *r, const SDL_Rect *q, int inner, unsigned b
                        bool box, SDL_BlendMode mode)
 {
 	const int bw = UI_PANEL_BORDER;
-	const Uint8 cr = (Uint8)(border >> 16), cg = (Uint8)(border >> 8), cb = (Uint8)border;
+	const unsigned edge = edged(border) ? g_edge.edge : border;
+	const double edge_k = edged(border) ? g_edge.edge_a : 255;
+	const Uint8 cr = (Uint8)(edge >> 16), cg = (Uint8)(edge >> 8), cb = (Uint8)edge;
 	SDL_Texture *t;
 	int n, i;
 
@@ -1293,7 +1314,7 @@ static void panel_draw(SDL_Renderer *r, const SDL_Rect *q, int inner, unsigned b
 
 	SDL_SetRenderDrawBlendMode(r, mode);
 	for (i = 0; i < bw; i++) {
-		Uint8 a = (Uint8)(ui_border_at(bw - i - 0.5, bw) * 255.0 + 0.5);
+		Uint8 a = (Uint8)(ui_border_at(bw - i - 0.5, bw) * edge_k + 0.5);
 
 		SDL_SetRenderDrawColor(r, cr, cg, cb, a);
 		SDL_RenderFillRect(r, &(SDL_Rect){ q->x + n, q->y + i, q->w - n * 2, 1 });
@@ -1346,6 +1367,11 @@ void ui_panel(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border)
 void ui_panel_layer(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border)
 {
 	panel_any(r, q, radius, border, SDL_BLENDMODE_NONE);
+}
+
+void ui_panel_ring(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border)
+{
+	panel_draw(r, q, radius - UI_PANEL_BORDER, border, false, SDL_BLENDMODE_BLEND);
 }
 
 void ui_panel_frame(SDL_Renderer *r, const SDL_Rect *in, unsigned border)
