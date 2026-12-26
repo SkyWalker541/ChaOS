@@ -58,8 +58,9 @@ his Brick Pro, and no player's report on either release yet. In this order:
   page was showing ("the panel was on page N"; -1 is not known).
   **All of it separately reviewed.** Test image 1 had 1 to 3, image 2 Control
   Center; image 3 had 1 to 5; image 4 the flash fix; image 5 that and
-  the box art fix (Known bugs); **test image 6 those and Find Automatically for
-  ports, 2026-12-26: his results are next.**
+  the box art fix (Known bugs); image 6 those and Find Automatically for ports:
+  **"Everything works on it" (his, 2026-12-26, 08:19).** Next: his word to draft
+  2.9.6-test. (Test image 7 is the GPU driver trial, on `wip/gpu119-all`.)
   Nothing of 2.9.6 has been on a Brick but image 2's drawer; the log's newest
   entry says what to try first. (45a4bbc and e829dd5 lack the attribution
   trailer: add it as they are picked onto `testing`.)
