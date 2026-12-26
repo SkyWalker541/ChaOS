@@ -51,7 +51,14 @@ ck "$([ -e "$D/mark" ] && echo there)" there "and the mark stays, for the next l
 rm "$D/busy-pvrsrvkm"; gpu old; ck "$?" 0 "which puts it right"
 
 # a system on that driver altogether (tools/gpu119-all.sh): never touched
-boot; : > "$D/new/all"; for w in new old recover; do gpu $w; ck "$? $(did)$(ls "$D"/mark* 2>/dev/null)" "0 " "one driver for the system: $w changes nothing"; done
+boot; : > "$D/new/all"; for w in recover old new; do gpu $w; ck "$? $(did)" "0 " "one driver for the system: $w changes nothing"; done
+ck "$([ -e "$D/mark" ] && echo there)" there "the mark while a game runs, for a launcher that dies"
+/bin/sleep 60 & P=$!
+mkdir -p "$D/proc/$P/fd" "$D/proc/1/fd"; ln -s /dev/dri/renderD128 "$D/proc/$P/fd/5"
+( while kill -0 $P 2>/dev/null; do /bin/sleep 0.05; done; rm -rf "$D/proc/$P" ) &
+gpu recover; ck "$? $(did)$(ls "$D"/mark* 2>/dev/null)" "0 " "and the next launcher clears it"
+wait $P 2>/dev/null; ck "$?" 143 "with the game that still had the GPU ended"
+wait; rm -rf "$D/proc/1"; gpu new; gpu old; ck "$(ls "$D"/mark* 2>/dev/null)" "" "a game that ends clears it too"
 rm "$D/dri/renderD128"; gpu new; ck "$?" 1 "and one that found no GPU: said"
 rm "$D/new/all"
 
