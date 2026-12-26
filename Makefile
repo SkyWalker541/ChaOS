@@ -275,6 +275,8 @@ check-ccenter: FORCE
 	@mkdir -p build-native
 	@$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -Isrc -o build-native/ccenter-check tools/ccenter-check.c src/ccenter.c
 	@./build-native/ccenter-check
+	@$(CC) -std=gnu11 -w -O1 -Isrc -D_GNU_SOURCE $(shell pkg-config --cflags sdl2) -o build-native/mutekeys-check tools/mutekeys-check.c src/ccenter.c $(shell pkg-config --libs sdl2) -lm -fno-pie -no-pie -Wl,--unresolved-symbols=ignore-all
+	@./build-native/mutekeys-check
 
 # usbrole, ChaOS's (tools/build-usbrole.sh): a USB headset's microphone isn't
 # played in its own earphones (tools/usbrole-check.c says what broke)

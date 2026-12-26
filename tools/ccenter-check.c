@@ -44,6 +44,19 @@ int main(void)
 	ck(cc_air_still(a, false, false) && !cc_air_still(a, true, false) && !cc_air_still(a, false, true),
 	   "a radio turned on ends Airplane Mode");
 	ck(cc_air_still(cc_air_begin(false, false), false, false), "with both off already, still on");
+	{
+		cc_mute_keys k = { 0 };
+
+		ck(cc_mute_key(&k, CC_KEY_UP, true, false) == CC_MUTE_NONE && cc_mute_key(&k, CC_KEY_DOWN, true, false) == CC_MUTE_TURN,
+		   "both volume keys: mute");
+		ck(!cc_mute_key(&k, CC_KEY_UP, false, true) && !cc_mute_key(&k, CC_KEY_DOWN, false, true), "letting go of them leaves it");
+		ck(!cc_mute_key(&k, CC_KEY_DOWN, true, true) && cc_mute_key(&k, CC_KEY_DOWN, false, true) == CC_MUTE_OFF, "one alone: the sound back");
+		ck(!cc_mute_key(&k, CC_KEY_DOWN, true, false) && !cc_mute_key(&k, CC_KEY_DOWN, false, false), "and nothing when it wasn't muted");
+		/* MENU and a volume key are brightness: that turned the sound on */
+		cc_mute_key(&k, CC_KEY_MENU, true, true);
+		ck(!cc_mute_key(&k, CC_KEY_UP, true, true) && !cc_mute_key(&k, CC_KEY_DOWN, true, true) &&
+		   !cc_mute_key(&k, CC_KEY_UP, false, true) && !cc_mute_key(&k, CC_KEY_DOWN, false, true), "with MENU, brightness: still muted");
+	}
 	if (fails) { printf("control center: %d failed\n", fails); return 1; }
 	printf("ok: Control Center opens and moves as it should\n");
 	return 0;

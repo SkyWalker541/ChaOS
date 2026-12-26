@@ -5,6 +5,7 @@
  * Brick; the rest of TortOS reaches it through platform.h and device.h. */
 #include "atomic.h"
 #include "audioout.h"
+#include "ccenter.h"
 #include "db.h"
 #include "device.h"
 #include "fbhold.h"
@@ -871,6 +872,7 @@ static void mute_chord(in_state *st, bool say)
 		plat_mute_set(false);
 		if (say) plat_osd_say("Mute off");
 	}
+	if (!up && !dn) before = -1;     /* never a level from an earlier press */
 }
 
 void device_child_poll(in_state *st)
@@ -990,25 +992,65 @@ void device_display_take(void) { }
  * while muted. Diatom has moved the level a step each way by then. True when
  * mute changed. Called ten times a second; it reads what is waiting, no more. */
 #ifdef __linux__
+static cc_mute_keys mk;
+
+static bool key_held(int fd, int code)
+{
+	unsigned long b[NLONGS(KEY_MAX)] = { 0 };
+
+	return fd >= 0 && ioctl(fd, EVIOCGKEY(sizeof b), b) >= 0 && BIT_IS_SET(b, code);
+}
+
+static void mute_keys_held(void)
+{
+	mk.up   = key_held(fd_pad, KEY_VOLUMEUP) || key_held(fd_keys, KEY_VOLUMEUP);
+	mk.dn   = key_held(fd_pad, KEY_VOLUMEDOWN) || key_held(fd_keys, KEY_VOLUMEDOWN);
+	mk.menu = key_held(fd_pad, BTN_MODE);
+	mk.alone = false;
+}
+
+/* As a game starts or goes on: a key let go of in the menu was read there, and
+ * one thought still held made the other alone the chord (the separate review) */
+void plat_mute_keys_begin(void)
+{
+	struct input_event ev[32];
+
+	while (fd_pad >= 0 && read(fd_pad, ev, sizeof ev) > 0) { }
+	while (fd_keys >= 0 && read(fd_keys, ev, sizeof ev) > 0) { }
+	mute_keys_held();
+}
+
+/* The volume keys come from the gamepad, whatever else says it has them
+ * (fd_pad, fd_keys): both are read, as the rest of this file does */
 bool plat_mute_keys(void)
 {
-	static bool up, dn, alone;
-	struct input_event ev;
-	bool was = plat_muted();
+	const int fds[2] = { fd_pad, fd_keys };
+	struct input_event ev[32];
+	bool was = plat_muted(), lost = false, both;
+	ssize_t n;
+	int f, i;
 
-	while (fd_keys >= 0 && read(fd_keys, &ev, sizeof ev) == (ssize_t)sizeof ev) {
-		bool *k = ev.code == KEY_VOLUMEUP ? &up : ev.code == KEY_VOLUMEDOWN ? &dn : NULL;
+	for (f = 0; f < 2; f++)
+		while (fds[f] >= 0 && (n = read(fds[f], ev, sizeof ev)) >= (ssize_t)sizeof ev[0])
+			for (i = 0; i < (int)(n / (ssize_t)sizeof ev[0]); i++) {
+				int k = ev[i].code == KEY_VOLUMEUP ? CC_KEY_UP : ev[i].code == KEY_VOLUMEDOWN ? CC_KEY_DOWN
+				      : ev[i].code == BTN_MODE ? CC_KEY_MENU : -1;
 
-		if (ev.type == EV_SYN && ev.code == SYN_DROPPED) { up = dn = alone = false; continue; }
-		if (ev.type != EV_KEY || !k || ev.value == 2) continue;
-		*k = ev.value == 1;
-		if (ev.value == 1) {
-			if (up && dn) { alone = false; plat_mute_set(!plat_muted()); }
-			else alone = plat_muted();
-		} else if (alone && !up && !dn) {
-			alone = false;
-			plat_mute_set(false);
-		}
+				if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) lost = true;
+				if (lost) continue;       /* what follows a gap can't be told */
+				if (ev[i].type != EV_KEY || k < 0 || ev[i].value == 2) continue;
+				switch (cc_mute_key(&mk, k, ev[i].value == 1, plat_muted())) {
+				case CC_MUTE_TURN: plat_mute_set(!plat_muted()); break;
+				case CC_MUTE_OFF:  plat_mute_set(false); break;
+				default: break;
+				}
+			}
+	if (lost) {
+		/* the queue ran over (the Pro's sticks fill it): as they are now,
+		 * and both down that weren't is the chord all the same */
+		both = mk.up && mk.dn;
+		mute_keys_held();
+		if (mk.up && mk.dn && !both && !mk.menu) plat_mute_set(!plat_muted());
 	}
 	return plat_muted() != was;
 }
@@ -2243,6 +2285,7 @@ void plat_mute_set(bool on) { mute_want = on; }
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return mute_want; }
 bool plat_has_slider(void) { return false; }
+void plat_mute_keys_begin(void) { }
 bool plat_mute_keys(void) { return false; }
 bool plat_slider_down(void) { return false; }
 bool plat_headphones_present(void) { return false; }

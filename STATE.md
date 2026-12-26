@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-24.*
+*Updated 2026-12-25.*
 
 ## On track
 
@@ -17,9 +17,9 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-25, 14:37): the next Pre-Release, in a new chat, from branch
-`wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits). The
-version, 2.9.6-test, is a suggestion: ask. 2.9.5-test "seems OK right now" on
+**Now (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
+`wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits).
+2.9.5-test "seems OK right now" on
 his Brick Pro, and no player's report on either release yet. In this order:
   1. **A wired USB-C headset's microphone is heard in it: fixed here**, not on
      a Brick (Known bugs, first).
@@ -34,21 +34,18 @@ his Brick Pro, and no player's report on either release yet. In this order:
      fixed in it: Crop Overscan changed over three seconds into a game left the
      picture stretched until the game ended. Known, as before: a SNES game that
      turns on 239 lines is drawn in 224's shape, at Aspect too.
-  4. **Control Center on the slider: his look is chosen (2026-12-25, 15:46):
-     Drawer**, the half-screen one of three (Tiles, List, Drawer): the cover
-     and the transport, two upright bars (brightness, volume), the clock and
-     battery, and one row of eleven round buttons, the chosen one's name and
-     state under it. Not built. **The Brick Pro's
-     slider works** (16:09, his word, ChaOS Slider Test on his): the same pin
-     as the Brick's, gpio243, so Control Center goes on every Brick, and
-     plat_has_slider's no for the Pro can go with it. Asked, not answered: what
-     the slider does in a game, a port and PICO-8 (suggested: a game pauses
-     with it over the picture; not in ports and PICO-8); Audio Output and Sleep
-     Timer in it or not.
-  **1 to 3 are separately reviewed** (two faults, both fixed with checks, the
-  fixes not reviewed again; none in the launcher) and in **test image 1 of
-  2.9.6-test**, sent (83259a0; all of GitHub's checks passed). His results are
-  next, then 4 is built.
+  4. **Control Center on the slider: built here** (src/ccenter.*, cc_run in
+     main.c), the look he chose, Drawer; not on a Brick. The Brick Pro's slider
+     works on the same pin (his test, 16:09). **His answers (16:14):** a game
+     pauses for it, the panel over the picture, and **goes on by itself when it
+     closes**; not in ports or PICO-8; Audio Output and Sleep Timer left out;
+     the version is 2.9.6-test. **(16:33):** Airplane Mode is Wi-Fi and
+     Bluetooth both off; the "sleep" button is Muse's and Lore's screen off, by
+     its name, **Lock Screen** (one code, lock_dark; there it works with nothing
+     playing too, and the button says "Hold F1+F2 to unlock"). Mute is Volume Up
+     and Down together ("volume.mute", kept over a power off).
+  **1 to 3 are separately reviewed** and were in **test image 1 of
+  2.9.6-test** (83259a0). **Test image 2 has 1 to 4**: his results are next.
 
 **Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;
@@ -1851,31 +1848,6 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   had been missed): not missed. The SNES draws only the 224 lines a TV showed,
   and Snes9x 2010 has no crop option. Trimming a game's blank strip at an edge
   would be ChaOS's own crop, in Diatom or the core. Asked him for a game.
-
-- **Control Center on the slider switch (the maintainer's idea, 2026-12-25,
-  being talked over; nothing decided or built).** For the next Pre-Release, on
-  every Brick: the switch down slides a panel about the main menu's size down
-  from the top, up slides it away. His question: at the first start, tell a
-  player whose switch is already down to move it. Known: the pin (gpio243, 1
-  is down) holds the position at any time, boot included; the Pro's switch is
-  unconfirmed (plat_has_slider says none). To settle: what becomes of Mute and
-  Muse's Lock L1/R1, which use the switch now; games, ports and PICO-8; what
-  is in it.
-  **Agreed so far (14:20):** the slider is Control Center only. Mute moves to
-  Volume Up and Down pressed together. The note at the first start when the
-  switch is down ("The slider now opens Control Center. Move it up to
-  begin..."). He asks to drop Lock L1/R1 altogether: it is ChaOS's own
-  (d7149db, 2026-12-18), TortOS has none; Lock Screen (F1+F2 held) is
-  TortOS's and stays.
-  **In it (14:24, he likes all of these):** Brightness, Volume, Mute, Wi-Fi,
-  Bluetooth, Airplane Mode, music controls, connect headphones, Syncthing's
-  Sync Now, sleep. Suggested then, his to pick: Night Mode, Audio Output,
-  Sleep Timer, ChaOS Transfer, Quiet Notifications.
-  **His picks (14:33):** ChaOS Transfer; Do Not Disturb (its name) for
-  notifications; Dark Mode for Muse and Lore, so `wip/dark-mode` is to be
-  finished; Night Mode renamed **Whisper Mode**, and in it too (keep the
-  stored key, volume.night, so the setting survives). Audio Output and Sleep
-  Timer: not answered.
 
 - **The menus' orange border as a gradient: built, in test image 1 of
   2.9.5-test (approved by the maintainer, 2026-12-24 19:12).** He chose

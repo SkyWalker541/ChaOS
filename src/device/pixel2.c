@@ -954,6 +954,7 @@ bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
 bool plat_has_slider(void) { return false; }
 void plat_mute_set(bool on) { (void)on; }
+void plat_mute_keys_begin(void) { }
 bool plat_mute_keys(void) { return false; }
 bool plat_slider_down(void) { return false; }
 

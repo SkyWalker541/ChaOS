@@ -427,6 +427,7 @@ void plat_audio_jack_poll(void);
 bool plat_mute_poll(bool own_volume);
 bool plat_muted(void);
 void plat_mute_set(bool on);
+void plat_mute_keys_begin(void);  /* the keys as they are held now, nothing older */
 bool plat_mute_keys(void);      /* the two keys, while a game runs on Diatom */
 /* ChaOS: the slider switch, which opens Control Center: whether the device has
  * one, and whether it is down now, read from its pin. */

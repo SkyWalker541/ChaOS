@@ -326,6 +326,9 @@ static bool g_cl_dark;                /* ChaOS: Muse's and Lore's Dark Mode (cl_
 static void cl_dark_toggle(void);
 static bool cc_poll(app *a);          /* ChaOS: Control Center, on the slider switch */
 static bool g_cc_asked;
+static bool g_cc_not_here;            /* a screen that is working the radios itself */
+static void cc_work_end(unsigned ms);
+#define CC_WORK_END_MS 20000
 static void cc_game(app *a);
 static void cc_game_tick(void);
 static bool sth_on(void);
@@ -3466,7 +3469,13 @@ static void bt_volume_follow(const char *out, bool fresh)
 				int  have = g_game_ticking && level >= 0 ? level : plat_volume_get();
 
 				want = (hv * plat_volume_max() + 63) / 127;
-				if (!echo && want != have) {
+				/* ChaOS: muted, its buttons bring the sound back, as the
+				 * Brick's do, at the level there was */
+				if (!echo && plat_muted()) {
+					/* only one that was sent 0: a headset says its own level as
+					 * it connects, and that isn't a press */
+					if (want > 0 && sent == 0 && !strcmp(who, sent_to)) { plat_mute_set(false); sent = -1; }
+				} else if (!echo && want != have) {
 					if (g_game_ticking)
 						plat_resident_line("SETLEVEL\tkind=volume\tindex=%d\tcount=%d",
 						                   want, plat_volume_max() + 1);
@@ -3485,6 +3494,8 @@ static void bt_volume_follow(const char *out, bool fresh)
 	if (level < 0) { level = plat_volume_get(); count = plat_volume_max() + 1; }
 	if (level < 0 || count < 2) return;
 	v = (level * 127 + (count - 1) / 2) / (count - 1);
+	/* ChaOS: muted, a headset is silent too: nothing this side cuts reaches it */
+	if (plat_muted()) v = 0;
 	/* And again for a different headset at the same level: with two connected
 	 * the sound can move between them, and a link handle is no help there - it
 	 * is reused. */
@@ -8462,9 +8473,13 @@ static void wifi_screen(app *a)
 	radio_wifi_changed();
 	radio_wifi_wait(150);
 
+	/* Control Center would work the same radio behind this screen's back: it
+	 * opens after it, as it does after the Bluetooth screen */
+	g_cc_not_here = true;
 	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT,
 	                           .fixed_w = menu_std_width(a) },
 	         wifi_build, wifi_key, &w);
+	g_cc_not_here = false;
 	radio_scan_stop();
 }
 
@@ -22461,6 +22476,7 @@ static struct {
 	SDL_Thread  *thread;
 	SDL_atomic_t done;
 	int   todo, failed;
+	_Atomic bool quit;               /* cc_work_end's: stop what it waits for */
 	bool  bt_stopped;                /* the stack wasn't running as it was asked */
 	char  mac[BT_MAC_MAX];
 } g_cw;
@@ -22470,6 +22486,8 @@ static int cc_work_run(void *arg)
 	char err[64];
 
 	(void)arg;
+	wifi_quit_flag(&g_cw.quit);
+	bt_quit_flag(&g_cw.quit);
 	if (g_cw.todo & CW_PHONES_OFF && !bt_disconnect(g_cw.mac)) g_cw.failed |= CW_PHONES_OFF;
 	/* as the Bluetooth screen does it (bt_screen), in its order */
 	if (g_cw.todo & CW_BT_OFF) { bt_sink_withdraw(); bt_power(false); bt_down(); }
@@ -22500,9 +22518,9 @@ static bool cc_work(int todo, const char *mac, bool bt_stopped)
 	g_cw.bt_stopped = bt_stopped;
 	snprintf(g_cw.mac, sizeof g_cw.mac, "%s", mac ? mac : "");
 	SDL_AtomicSet(&g_cw.done, 0);
+	if (!(g_cw.thread = SDL_CreateThread(cc_work_run, "control-center", NULL))) return false;
 	if (todo & CW_WIFI_OFF) wifi_pref_save(false);
 	if (todo & CW_BT_OFF) { db_set_int(db_dev(), "bluetooth", 0); db_write_boot_env(); }
-	if (!(g_cw.thread = SDL_CreateThread(cc_work_run, "control-center", NULL))) return false;
 	return true;
 }
 
@@ -22533,9 +22551,30 @@ static void cc_work_finish(app *a, const char *heading)
 	while (g_cw.thread && !cc_work_step()) SDL_Delay(30);
 }
 
+/* As this process ends: `ms` for it to finish, then it is told to stop, so no
+ * program of its is left on the card. One stopped halfway through turning a
+ * radio on leaves it on for the next start, as was asked. */
+static void cc_work_end(unsigned ms)
+{
+	unsigned t0 = plat_now_ms();
+	int todo = g_cw.todo;
+
+	if (!g_cw.thread) return;
+	while (!cc_work_step() && plat_now_ms() - t0 < ms && !want_quit) SDL_Delay(20);
+	if (!g_cw.thread) return;
+	g_cw.quit = true;
+	for (t0 = plat_now_ms(); !SDL_AtomicGet(&g_cw.done) && plat_now_ms() - t0 < 1500; ) SDL_Delay(20);
+	if (todo & CW_WIFI_ON) wifi_pref_save(true);
+	if (todo & CW_BT_ON) { db_set_int(db_dev(), "bluetooth", 1); db_write_boot_env(); }
+	fprintf(stderr, "control center: radios stopped (%d)\n", todo);
+	SDL_DetachThread(g_cw.thread);
+	g_cw.thread = NULL;
+}
+
 /* -- what it shows -- */
 
 typedef struct {
+	bool wifi_new, bt_new;           /* what is known is from since the last change */
 	bool have_wifi, wifi_on, have_bt, bt_on, bt_stopped, bt_starting;
 	char ssid[WIFI_SSID_MAX];
 	bool joined;
@@ -22562,6 +22601,8 @@ static void cc_look(cc_state *s)
 	radio_bt b;
 	int i;
 
+	s->wifi_new = radio_wifi_fresh();    /* before the answer: never newer than it */
+	s->bt_new = radio_bt_fresh();
 	s->have_wifi = radio_wifi_get(&w, RADIO_AGE_MS);
 	s->wifi_on = s->have_wifi && w.st != WIFI_OFF;
 	s->joined = s->have_wifi && w.st == WIFI_CONNECTED;
@@ -22589,8 +22630,10 @@ static void cc_look(cc_state *s)
 		}
 	}
 	s->air = db_get_int(db_dev(), CC_AIR_KEY, 0);
-	/* either one turned on somewhere else ends it */
-	if (s->air && !g_cw.thread && s->have_wifi && s->have_bt && !cc_air_still(s->air, s->wifi_on, s->bt_on)) {
+	/* Either one turned on somewhere else ends it. Only by answers from since
+	 * they went off: the one before said they were on, and ended it at once
+	 * with nothing left to bring back (the separate review). */
+	if (s->air && !g_cw.thread && s->wifi_new && s->bt_new && !cc_air_still(s->air, s->wifi_on, s->bt_on)) {
 		s->air = 0;
 		db_del(db_dev(), CC_AIR_KEY);
 	}
@@ -22613,24 +22656,25 @@ static void cc_button_is(const cc_state *s, int b, char *say, size_t n, bool *li
 	case CC_WIFI:
 		on = s->wifi_on;
 		if (busy & (CW_WIFI_ON | CW_WIFI_OFF)) { w = busy & CW_WIFI_ON ? "Turning on..." : "Turning off..."; can = false; on = busy & CW_WIFI_ON; }
-		else if (!s->have_wifi) { w = "Checking"; can = false; }
+		else if (!s->have_wifi || !s->wifi_new) { w = "Checking"; can = false; }
 		else w = s->joined && s->ssid[0] ? s->ssid : on ? "On" : "Off";
 		break;
 	case CC_BT:
 		on = s->bt_on;
 		if (busy & (CW_BT_ON | CW_BT_OFF)) { w = busy & CW_BT_ON ? "Turning on..." : "Turning off..."; can = false; on = busy & CW_BT_ON; }
 		else if (s->bt_starting) { w = "Starting"; can = false; }
-		else if (!s->have_bt) { w = "Checking"; can = false; }
+		else if (!s->have_bt || !s->bt_new) { w = "Checking"; can = false; }
 		else w = on ? "On" : "Off";
 		break;
 	case CC_PHONES:
 		on = s->phones;
 		if (busy & (CW_PHONES_ON | CW_PHONES_OFF)) { w = busy & CW_PHONES_ON ? "Connecting..." : "Disconnecting..."; can = false; }
 		else if (!s->bt_on) { w = "Needs Bluetooth"; can = false; }
+		else if (!s->bt_new) { w = "Checking"; can = false; }
 		else if (!s->phones_mac[0]) { w = "None paired"; can = false; }
 		else w = s->phones_name[0] ? s->phones_name : on ? "Connected" : "Connect";
 		break;
-	case CC_PLANE:   on = s->air != 0; w = on ? "On" : "Off"; can = s->have_wifi && s->have_bt && !s->bt_starting; break;
+	case CC_PLANE:   on = s->air != 0; w = on ? "On" : "Off"; can = s->wifi_new && s->bt_new && !s->bt_starting; break;
 	case CC_DND:     on = notices_quiet(); w = on ? "On" : "Off"; break;
 	case CC_MUTE:    on = plat_muted(); w = on ? "On" : "Off"; break;
 	case CC_WHISPER: on = plat_volume_night_get(); w = on ? "On" : "Off"; can = plat_volume_night_ok(); break;
@@ -22675,12 +22719,22 @@ static void cc_button_is(const cc_state *s, int b, char *say, size_t n, bool *li
 #define CC_LIT  ((SDL_Color){ 0xED, 0xED, 0xF2, 255 })
 #define CC_BOX  ((SDL_Color){ 0x14, 0x17, 0x1F, 255 })
 
+/* Made as they are first drawn and let go as the panel closes: a port, or a
+ * Dreamcast game's menu, ends the renderer they belong to */
+static SDL_Texture *g_cci[CCI_COUNT];
+
+static void cc_icons_drop(void)
+{
+	int i;
+
+	for (i = 0; i < CCI_COUNT; i++)
+		if (g_cci[i]) { SDL_DestroyTexture(g_cci[i]); g_cci[i] = NULL; }
+}
+
 static void cc_icon(SDL_Renderer *r, int i, int cx, int cy, int size, SDL_Color c)
 {
-	static SDL_Texture *t[CCI_COUNT];
-	static SDL_Renderer *made_for;    /* Dreamcast's menu has a renderer of its own */
+	SDL_Texture **t = g_cci;
 
-	if (made_for != r) { memset(t, 0, sizeof t); made_for = r; }
 	if (!t[i]) {
 		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, CCI_SIZE, CCI_SIZE, 32, SDL_PIXELFORMAT_ARGB8888);
 		int x, y;
@@ -22832,13 +22886,13 @@ static void cc_press(cc_state *s, bool *shut)
 
 			db_del(db_dev(), CC_AIR_KEY);
 			s->air = 0;
-			if (todo) cc_work(todo, NULL, s->bt_stopped);
+			if (todo && !cc_work(todo, NULL, s->bt_stopped)) cc_say(s, "Couldn't turn them on");
 		} else {
 			int todo = (s->wifi_on ? CW_WIFI_OFF : 0) | (s->bt_on ? CW_BT_OFF : 0);
 
+			if (todo && !cc_work(todo, NULL, false)) break;
 			s->air = cc_air_begin(s->wifi_on, s->bt_on);
 			db_set_int(db_dev(), CC_AIR_KEY, s->air);
-			if (todo) cc_work(todo, NULL, false);
 		}
 		break;
 	case CC_DND:
@@ -22873,6 +22927,9 @@ static bool cc_run(app *a, void (*under)(app *, void *), void *ctx, bool in_game
 	if (!s) return false;
 	s->in_game = in_game;
 	g_cc_up = true;
+	/* Dreamcast's launcher asks in place until these run, and waited for a
+	 * bluetoothctl before a thing was drawn; begun once, asleep otherwise */
+	if (g_dc_play) radio_start();
 	fprintf(stderr, "control center: open%s\n", in_game ? ", the game paused" : "");
 	if (!under) {
 		SDL_Surface *f = device_fb_frame();
@@ -22917,7 +22974,7 @@ static bool cc_run(app *a, void (*under)(app *, void *), void *ctx, bool in_game
 		if (!music && g_cc_focus.row == CC_ROW_MUSIC) g_cc_focus.row = CC_ROW_BUTTONS;
 
 		if (a->in.quit_requested || want_quit) break;
-		if (!going && (a->in.pressed[IN_POWER] || idle_due(a))) { power = true; break; }
+		if (a->in.pressed[IN_POWER] || (!going && idle_due(a))) { power = true; break; }
 		if (!going) {
 			int side = in_repeat(&a->in, IN_LEFT) ? -1 : in_repeat(&a->in, IN_RIGHT) ? 1 : 0;
 
@@ -23003,6 +23060,7 @@ static bool cc_run(app *a, void (*under)(app *, void *), void *ctx, bool in_game
 		plat_present();
 	}
 	if (pic) SDL_DestroyTexture(pic);
+	cc_icons_drop();
 	free(s);
 	db_set_int(db_dev(), CC_TOLD_KEY, 1);
 	g_cc_up = false;
@@ -23060,8 +23118,9 @@ static bool cc_poll(app *a)
 
 	muted = plat_muted();
 	(void)cc_work_step();
-	if (g_cc_up || !plat_has_slider() || !cc_slider_step(&g_cc, plat_slider_down(), true)) return said;
-	(void)cc_run(a, NULL, NULL, false);
+	if (g_cc_up || !plat_has_slider() || !cc_slider_step(&g_cc, plat_slider_down(), !g_cc_not_here)) return said;
+	/* over the in-game menu, or Muse from it, a game waits underneath */
+	(void)cc_run(a, NULL, NULL, g_game_menu_up || g_muse_over);
 	return true;
 }
 
@@ -23090,6 +23149,8 @@ static void cc_game(app *a)
 	bool power;
 
 	g_cc_asked = false;
+	/* power pressed as it was asked for: the game is already ending */
+	if (plat_run_power_pressed()) return;
 	c.a = a;
 	if (!g_dc_play) port_cpu_rest(true);
 	gm_load_bg(&c);
@@ -23378,6 +23439,7 @@ static int port_power_prompt(void *ctx)
 		if (in_repeat(&in, IN_UP)) sel = (sel + 2) % 3;
 		if (in_repeat(&in, IN_VOLUP)) plat_volume_nudge(+1);
 		if (in_repeat(&in, IN_VOLDN)) plat_volume_nudge(-1);
+		if (plat_mute_poll(true) && plat_port_volume_hook) plat_port_volume_hook();   /* its two keys here too */
 		if (in.pressed[IN_BACK]) { said = 0; break; }
 		/* Resume 0, Close Port 2, Power Off 1 */
 		if (in.pressed[IN_ACCEPT]) { said = sel == 0 ? 0 : sel == 1 ? 2 : 1; break; }
@@ -24155,6 +24217,7 @@ static void dc_launch(app *a, int o, const char *file, const char *title)
 		musec_pause_let_go(2500);   /* as a port's, above */
 	}
 	gbs_cancel();                    /* the Game Boy look, tried again later */
+	cc_work_finish(a, title);        /* a radio half on would stay so: it is only started at boot */
 	wait_panel(a, title, "Loading...");
 	remember_place(a);
 	place_keep(true);
@@ -24242,12 +24305,16 @@ static void dc_say(app *a, const char *title, const char *msg)
 static int      g_dc_pid;
 static unsigned g_dc_stop_at;      /* the menu stopped the game: when, or 0 */
 
+static bool     g_dc_keys_new;     /* the menu was up since the last tick */
+
 static void dc_tick(void)
 {
 	static in_state in;
 	static bool warned, shot;
 	bool up, dn;
 
+	/* the menu read whatever was let go of in it: nothing is held from before */
+	if (g_dc_keys_new) { memset(&in, 0, sizeof in); g_dc_keys_new = false; }
 	plat_child_input(&in);
 	up = in_repeat(&in, IN_VOLUP);
 	dn = in_repeat(&in, IN_VOLDN);
@@ -24304,6 +24371,8 @@ static void dc_menu(app *a, const char *title)
 		if (g_cc_asked) cc_game(a);
 		else game_menu(a);
 		plat_child_grab(false);
+		g_dc_keys_new = true;
+		if (plat_port_volume_hook) plat_port_volume_hook();   /* mute or the level changed there, for a headset */
 	} else {
 		fprintf(stderr, "dreamcast: the menu can't be drawn; the game goes on\n");
 		g_cc_asked = false;
@@ -32371,6 +32440,7 @@ static void launch_game(app *a)
 			 * engine when one side is fbdev. A warm launch is 26 to 44 ms from
 			 * RUN to RUNNING, so there is nothing to animate over anyway; the
 			 * shelf simply holds until the game's first frame replaces it. */
+			g_cc_asked = false;    /* asked as the last game ended, it was never answered */
 			for (;;) {
 				r = plat_resident_wait();
 				if (r == RES_PAUSED) { if (g_cc_asked) cc_game(a); else game_menu(a); continue; }
@@ -37467,6 +37537,8 @@ int main(int argc, char *argv[])
 		db_get_str(db_dev(), "cards", mc, sizeof mc, CARDS_DEFAULT);
 		g_cards = cards_index(mc);      /* a pixel theme's font */
 		rc = dc_run(&a);
+		cc_work_end(plat_run_power_pressed() ? 0 : CC_WORK_END_MS);
+		radio_stop();
 		db_shutdown();
 		return rc;
 	}
@@ -37929,6 +38001,7 @@ int main(int argc, char *argv[])
 
 done:
 	rinst_drop();
+	cc_work_end(access(TORTOS_POWEROFF_FLAG, F_OK) == 0 ? 0 : CC_WORK_END_MS);
 	radio_stop();
 	sth_stop();   /* ChaOS: its database closed before the card goes */
 	free_all_textures(&a);

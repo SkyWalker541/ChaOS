@@ -506,6 +506,10 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			if (r < 0) return -1;
 			usleep(50 * 1000);
 			device_child_poll(&in);
+			/* ChaOS: mute's two keys: the level is this side's here, a
+			 * headset's too. Without it mute did nothing in a port, and one
+			 * muted before stayed so (the separate review, 2026-12-25) */
+			if (plat_mute_poll(true) && plat_port_volume_hook) plat_port_volume_hook();
 			/* Before anything else, frozen with its screen off too: the
 			 * battery runs down all the same */
 			batt = plat_port_battery_hook ? plat_port_battery_hook() : PORT_BATT_OK;

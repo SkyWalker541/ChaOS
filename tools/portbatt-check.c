@@ -37,6 +37,12 @@ static bool on_shot(SDL_Surface *s) { SDL_FreeSurface(s); if (busy) return false
 void device_child_grab(bool on) { (void)on; }
 bool device_child_held(void) { return false; }
 void plat_backlight(bool on) { light = on; lit_off += !on; }
+/* ChaOS: mute's keys at polls `mute_at`: applied in the port, at this side's
+ * level, and passed to a headset. Only the wish was kept in the first build,
+ * so a port played on (the separate review, 2026-12-25) */
+static int mute_at, mute_own = -1, told;
+bool plat_mute_poll(bool own) { if (!mute_at || polls != mute_at) return false; mute_own = own; return true; }
+static void on_volume(void) { told++; }
 void plat_volume_nudge(int d) { (void)d; }
 void plat_brightness_nudge(int d) { (void)d; }
 
@@ -168,6 +174,13 @@ int main(void)
 	how = run("8", 0, 0, 0, 0, &end);
 	CHECK(how == PORT_ENDED && end == 'D' && shots == 1 && lit_off == 0, "one while the last is written: no blink (%d, %d)", shots, lit_off);
 	shot_at = 0; plat_shot_hook = NULL;
+
+	plat_port_volume_hook = on_volume;
+	mute_at = 3;
+	how = run("8", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && mute_own == 1 && told == 1,
+	      "mute in a port: applied, and told to a headset (own %d, told %d)", mute_own, told);
+	mute_at = 0; plat_port_volume_hook = NULL;
 
 	unlink(out);
 	if (!fails) printf("ok: a port is warned of a low battery once, and ended cleanly at empty; a game run outright too\n");

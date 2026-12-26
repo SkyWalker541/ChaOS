@@ -1021,6 +1021,7 @@ static int diatom_wait(void)
 	int autostop_s = getenv("TORTOS_AUTOSTOP_S") ? atoi(getenv("TORTOS_AUTOSTOP_S")) : 0;
 
 	device_power_pressed();          /* drain stale presses */
+	plat_mute_keys_begin();
 
 	for (;;) {
 		char *l;
@@ -1041,7 +1042,13 @@ static int diatom_wait(void)
 		 * below the mixer: measured 2026-09-16 by muting a tone played from a
 		 * second process while Diatom held the dmix slave. */
 		if (!d_other[0]) plat_mute_keys();   /* Dreamcast's tick reads them itself */
-		plat_mute_poll(false);
+		{
+			/* Dreamcast's level is the launcher's, not Deadcast's, which
+			 * knows no SETMUTE: this side puts the level back too */
+			bool own = d_other[0] != 0;
+
+			if (plat_mute_poll(own) && own && plat_port_volume_hook) plat_port_volume_hook();
+		}
 		while ((l = dline(d_other[0] ? 50 : 100))) {   /* its keys are the launcher's too */
 			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
 			/* The menu is the launcher's, and so are the levels while it is

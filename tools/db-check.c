@@ -18,6 +18,7 @@
  */
 #include "../src/db.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -448,6 +449,34 @@ static void a_dump_hides_credentials(void)
 	ck(strstr(buf, plain) != NULL, "and an ordinary setting is untouched");
 }
 
+/* And the log's line for a change: Control Center remembers the headphones to go
+ * back to by their Bluetooth address, which the first build of it logged. */
+static void a_change_hides_an_address(void)
+{
+	static const char *mac = "AA:BB:CC:11:22:33";
+	char path[256], buf[4096];
+	int was = dup(2), fd;
+	ssize_t got;
+
+	printf("what a changed setting puts in the log:\n");
+	scrub();
+	if (!db_init(DEV, LIB, NULL)) { ck(0, "could not open a database"); return; }
+	snprintf(path, sizeof path, "%s.log", DEV);
+	fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+	fflush(stderr);
+	dup2(fd, 2);
+	db_set_str(db_dev(), "cc.headphones", mac);
+	fflush(stderr);
+	dup2(was, 2);
+	close(was);
+	got = pread(fd, buf, sizeof buf - 1, 0);
+	buf[got > 0 ? got : 0] = '\0';
+	close(fd);
+	unlink(path);
+	ck(strstr(buf, "cc.headphones") != NULL, "the setting is named");
+	ck(strstr(buf, mac) == NULL, "and the headphones' address isn't there");
+}
+
 int main(void)
 {
 	scrub();
@@ -462,6 +491,7 @@ int main(void)
 	no_database_is_survivable();
 	every_default_is_readable();
 	a_dump_hides_credentials();
+	a_change_hides_an_address();
 	scrub();
 
 	if (fails) { printf("\n%d FAILED\n", fails); return 1; }

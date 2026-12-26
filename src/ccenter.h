@@ -54,4 +54,12 @@ int  cc_air_begin(bool wifi, bool bt);
 /* Whether it still is: either radio turned on elsewhere ends it */
 bool cc_air_still(int air, bool wifi, bool bt);
 
+/* Mute's keys while a game runs, which has them for the level: Volume Up and
+ * Down together turn mute over, and one alone, let go of, brings the sound
+ * back. With MENU held they are brightness and neither. */
+enum { CC_KEY_UP, CC_KEY_DOWN, CC_KEY_MENU };
+enum { CC_MUTE_NONE, CC_MUTE_TURN, CC_MUTE_OFF };
+typedef struct { bool up, dn, menu, alone; } cc_mute_keys;
+int cc_mute_key(cc_mute_keys *k, int key, bool down, bool muted);
+
 #endif

@@ -38,3 +38,20 @@ int cc_air_begin(bool wifi, bool bt)
 }
 
 bool cc_air_still(int air, bool wifi, bool bt) { return (air & CC_AIR_ON) && !wifi && !bt; }
+
+int cc_mute_key(cc_mute_keys *k, int key, bool down, bool muted)
+{
+	bool *at = key == CC_KEY_UP ? &k->up : &k->dn;
+
+	if (key == CC_KEY_MENU) { k->menu = down; return CC_MUTE_NONE; }
+	if (down && k->menu) { *at = k->alone = false; return CC_MUTE_NONE; }
+	*at = down;
+	if (down) {
+		if (k->up && k->dn) { k->alone = false; return CC_MUTE_TURN; }
+		k->alone = muted;
+	} else if (k->alone && !k->up && !k->dn) {
+		k->alone = false;
+		return CC_MUTE_OFF;
+	}
+	return CC_MUTE_NONE;
+}

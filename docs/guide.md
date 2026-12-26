@@ -71,7 +71,8 @@ card is the thing to wipe before it goes to anyone else.
 it up and it goes.** It opens on the shelves, in the menus and in Muse and
 Lore. In a game it pauses the game first, and the game goes on by itself when
 the slider goes up. Ports and PICO-8 don't have it, and a screen that is busy
-(an update, a download) finishes first. **B** closes it too; move the slider up
+(an update, a download, the Wi-Fi and Bluetooth
+screens) comes first. **B** closes it too; move the slider up
 and down again to bring it back.
 
 Up and Down choose the music, Brightness, Volume or the buttons, Left and Right
