@@ -64,9 +64,13 @@ void pm_key_at(int k, int *row, int *x, int *units, int *row_units);
 const char *pm_slot_name(int slot);             /* "A", "D-Pad Up" */
 const char *pm_group_name(int slot);            /* "D-Pad" */
 
-/* The file the port's script gives the mapper, read out of the script. False
- * when it can't be told, or could be more than one. `two`: gptokeyb2 */
-bool pm_list_path(const char *script, const char *ports, int sticks, char *out, size_t n, bool *two);
+/* The file the port's script gives the mapper, read out of the script.
+ * PL_UNKNOWN when it can't be told, or could be one of several; PL_MANY when
+ * the script starts the mapper with more than one, a launcher's and its
+ * game's (The Binding of Isaac's), which one set of keys can't serve: all of
+ * them would get it. `two`: gptokeyb2 */
+enum { PL_UNKNOWN, PL_ONE, PL_MANY };
+int  pm_list_path(const char *script, const char *ports, int sticks, char *out, size_t n, bool *two);
 /* What the list says, by the Brick's buttons. `path` NULL: not known */
 void pm_own_read(const char *path, bool two, bool nintendo, pm_own *o);
 
@@ -94,7 +98,7 @@ const char *pm_say_group(const pm_map *m, const pm_own *o, int group, char *buf,
 int  pm_write(const pm_map *m, bool nintendo, FILE *f);
 
 /* The screen's rows, by what they are */
-enum { PMR_FIX = PM_SLOTS, PMR_RESET, PMR_RULE, PMR_MAX = 20 };
-int  pm_rows(bool sticks, int *ids);
+enum { PMR_FIX = PM_SLOTS, PMR_RESET, PMR_RULE, PMR_MANY, PMR_MAX = 20 };
+int  pm_rows(bool sticks, bool keys, int *ids);   /* !keys: PL_MANY, Fix Double Buttons alone */
 
 #endif

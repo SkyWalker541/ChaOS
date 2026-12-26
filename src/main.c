@@ -11955,6 +11955,17 @@ static bool port_map_changed(const char *file)
 	return pm_changed(&m);
 }
 
+/* The port's own list, PL_ONE, or why not (pm_list_path) */
+static int port_map_list(const char *file, char *out, size_t n, bool *two)
+{
+	char script[LIB_PATH * 2], ports[LIB_PATH * 2];
+
+	*two = false;
+	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
+	if (!fits(snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file), sizeof script)) return PL_UNKNOWN;
+	return pm_list_path(script, ports, plat_sticks((int[4]){ 0 }) ? 2 : 0, out, n, two);
+}
+
 /* What the port starts with: its changes in a file for ports/bin/chaos-keys,
  * and the word that names it, for run.sh. NULL with none, or for a port that
  * starts no mapper now (an update of it can stop using one). */
@@ -11962,14 +11973,16 @@ static bool port_map_changed(const char *file)
 static const char *port_map_env(const char *file)
 {
 	pm_map m;
-	bool offer;
+	bool offer, two;
+	char list[LIB_PATH * 3];
 	FILE *f;
 	int n;
 
 	unlink(PORT_MAP_FILE);
 	port_keys_get(file, &offer);
 	port_map_load(file, &m);
-	if (!offer || !pm_changed(&m) || !(f = fopen(PORT_MAP_FILE, "w"))) return NULL;
+	if (!offer || !pm_changed(&m) || port_map_list(file, list, sizeof list, &two) == PL_MANY ||
+	    !(f = fopen(PORT_MAP_FILE, "w"))) return NULL;
 	n = pm_write(&m, pad_layout_for(file) == PAD_NINTENDO, f);
 	if (fclose(f) != 0 || !n) { unlink(PORT_MAP_FILE); return NULL; }
 	return "CHAOS_KEYS_MAP=" PORT_MAP_FILE;
@@ -11980,6 +11993,7 @@ typedef struct {
 	const char *file;
 	pm_map      map;
 	pm_own      own;
+	bool        many;                       /* PL_MANY: no keys to choose */
 	int         group;                      /* the four directions' screen: its first slot */
 	char        val[PMR_MAX][24], hint[PMR_MAX][96];
 } pmap_ctx;
@@ -12006,11 +12020,12 @@ static int pmap_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)max;
 	*heading = "Button Mapping";
-	n = pm_rows(plat_sticks((int[4]){ 0 }), ids);
+	n = pm_rows(plat_sticks((int[4]){ 0 }), !c->many, ids);
 	for (i = 0; i < n; i++) {
 		int id = ids[i];
 
 		if (id == PMR_RULE) { rows[i] = MENU_RULE; continue; }
+		if (id == PMR_MANY) { rows[i] = MENU_NOTE("Its keys change as it runs: not set here"); continue; }
 		if (id == PMR_FIX)
 			rows[i] = (menu_row){ PORTKEYS_TITLE, port_keys_get(c->file, NULL) ? "On" : "Off", true,
 			                      .hint = "For when one press does two things" };
@@ -12144,16 +12159,16 @@ static void port_map_screen(app *a, const char *file)
 {
 	pmap_ctx c;
 	menu_style st = { .fixed_w = menu_shelf_width(a), .follow_tint = true, .status = true };
-	char script[LIB_PATH * 2], ports[LIB_PATH * 2], list[LIB_PATH * 3];
-	bool two = false, found;
+	char list[LIB_PATH * 3];
+	bool two;
+	int found;
 
 	memset(&c, 0, sizeof c);
 	c.a = a;
 	c.file = file;
-	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
-	found = fits(snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file), sizeof script) &&
-	        pm_list_path(script, ports, plat_sticks((int[4]){ 0 }) ? 2 : 0, list, sizeof list, &two);
-	pm_own_read(found ? list : NULL, two, pad_layout_for(file) == PAD_NINTENDO, &c.own);
+	found = port_map_list(file, list, sizeof list, &two);
+	c.many = found == PL_MANY;
+	pm_own_read(found == PL_ONE ? list : NULL, two, pad_layout_for(file) == PAD_NINTENDO, &c.own);
 	port_map_load(file, &c.map);
 	menu_run(a, &st, pmap_build, pmap_key, &c);
 }

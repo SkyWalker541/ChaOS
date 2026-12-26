@@ -1079,7 +1079,8 @@ It takes effect when the port is next started, and Reset to Default undoes all
 of it. If a game has a controls screen of its own that can't tell two buttons
 apart, give each its own key here first, then set them up in the game. Nothing
 in PortMaster's folder or the port's is changed, so updating either keeps your
-buttons. A port that doesn't use the mapper doesn't show it.
+buttons. A port that doesn't use the mapper doesn't show it, and a few that
+change their keys as they run can't have them set here.
 
 **Fix Double Buttons**, in Button Mapping, is for a port where one press does
 two things, or where the volume buttons press buttons in the game. Some ports

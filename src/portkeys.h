@@ -16,6 +16,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A shell line without the comment at its end */
+static inline void portkeys_uncomment(char *s)
+{
+	char q = 0;
+	const char *was = s;
+
+	for (; *s; s++) {
+		if (q) { if (*s == q) q = 0; }
+		else if (*s == '"' || *s == '\'') q = *s;
+		else if (*s == '#' && s > was && (s[-1] == ' ' || s[-1] == '\t')) { *s = '\0'; return; }
+	}
+}
+
 /* What a port's script says: whether it starts the mapper, and whether it is
  * one of those found to need the fix, by its folder */
 static inline void portkeys_read(const char *script, bool *mapper, bool *known)
@@ -25,6 +38,7 @@ static inline void portkeys_read(const char *script, bool *mapper, bool *known)
 	char *line = NULL;
 	size_t room = 0;
 	size_t i;
+	bool mod = false;
 
 	*mapper = *known = false;
 	if (!f) return;
@@ -32,6 +46,10 @@ static inline void portkeys_read(const char *script, bool *mapper, bool *known)
 		const char *p = line + strspn(line, " \t");
 
 		if (*p == '#') continue;
+		portkeys_uncomment(line);
+		/* and takes ChaOS's word for how it is started (mod_ChaOS.txt):
+		 * a few never read it, so nothing here could reach them */
+		if (strstr(p, "mod_$")) mod = true;
 		/* with a list of keys (-c): a third of PortMaster's ports start it
 		 * without, only to quit by, and read the pad themselves; hidden from
 		 * those, no button is left (its catalog, 2026-12-26) */
@@ -49,6 +67,7 @@ static inline void portkeys_read(const char *script, bool *mapper, bool *known)
 	}
 	free(line);
 	fclose(f);
+	if (!mod) *mapper = false;
 	if (!*mapper) *known = false;
 }
 

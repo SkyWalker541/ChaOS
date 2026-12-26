@@ -79,10 +79,13 @@ static void ck(int cond, const char *what)
 static void portkeys_one(const char *text, bool mapper, bool known, const char *what)
 {
 	char p[] = "/tmp/chaos-portkeys-XXXXXX";
+	/* as every port's script does but a few (mod_ChaOS.txt) */
+	static const char mod[] = "[ -f \"${controlfolder}/mod_${CFW_NAME}.txt\" ] && source \"${controlfolder}/mod_${CFW_NAME}.txt\"\n";
 	int fd = mkstemp(p);
 	bool m, k;
 
-	if (fd < 0 || write(fd, text, strlen(text)) != (ssize_t)strlen(text)) { ck(0, "a script to read"); return; }
+	if (fd < 0 || (what[0] != '!' && write(fd, mod, sizeof mod - 1) < 0) ||
+	    write(fd, text, strlen(text)) != (ssize_t)strlen(text)) { ck(0, "a script to read"); return; }
 	close(fd);
 	portkeys_read(p, &m, &k);
 	unlink(p);
@@ -100,6 +103,9 @@ static void portkeys_ck(void)
 	portkeys_one("GAMEDIR=/$directory/ports/am2r\n\t$GPTOKEYB x -c y\n", true, false, "another port: offered, off");
 	portkeys_one("GAMEDIR=/$directory/ports/xash\n$GPTOKEYB \"xash3d\" &\n", false, false, "one that has it only to quit by: not offered");
 	portkeys_one("GAMEDIR=/$directory/ports/nfs2se\n# $GPTOKEYB x -c y\n", false, false, "no mapper started: nothing to fix");
+	portkeys_one("GAMEDIR=/$directory/ports/a\n$GPTOKEYB \"a#b\" & #-c a.gptk\n", false, false, "a -c in the comment at a line's end is none");
+	portkeys_one("GAMEDIR=/$directory/ports/a\n$GPTOKEYB \"a #b\" -c a.gptk &\n", true, false, "a # in quotes is no comment");
+	portkeys_one("GAMEDIR=/$directory/ports/nfs2se\n$GPTOKEYB x -c y\n", false, false, "!a script that never reads mod_ChaOS.txt can't be reached");
 	{
 		char big[2200];
 

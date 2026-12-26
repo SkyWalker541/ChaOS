@@ -19,7 +19,7 @@ for a; do from=$to; to=$a; done
 echo "$from" >> "$T/did"
 [ ! -e "$T/slow" ] || sleep 0.3
 [ ! -e "$T/no-loop" ] || case "$from" in *.img) exit 1 ;; esac
-case "$from" in /dev/*) [ ! -e "$T/badpart" ] ;; *) [ "$(od -An -tx1 -j1080 -N2 "$from" | tr -d ' ')" = 53ef ] ;; esac || exit 1
+case "$from" in /dev/*) [ ! -e "$T/badpart" ] && if [ -e "$T/once" ]; then rm "$T/once"; false; fi ;; *) [ "$(od -An -tx1 -j1080 -N2 "$from" | tr -d ' ')" = 53ef ] ;; esac || exit 1
 echo "$from $to ext4 rw 0 0" >> "$T/mounts"
 S
 chmod +x "$T/bin/mount"
@@ -33,6 +33,8 @@ for SH in sh "busybox sh"; do
 	part plastron-state; go; ck "$? $(cat "$T/did") $(ls "$T/ud")" "0 /dev/mmcblk0p3 " "$SH: a card with the partition uses it, and has no file"
 	part other; go; ck "$? $(cat "$T/did")" "0 $T/ud/bluetooth.img" "$SH: without, a file on the card"
 	ck "$(cat "$T/said")" "bluetooth: pairings in a file on the card (partitions: other )" "$SH: said, with the names there are"
+	# one slow start: the partition asked again before a file is made for good
+	rm "$T/ud/bluetooth.img"; part plastron-state; : > "$T/once"; go; ck "$? $(tail -n 1 "$T/did") $(ls "$T/ud")" "0 /dev/mmcblk0p3 " "$SH: a partition that comes a moment late is used"; part other; go
 	echo mark >> "$T/ud/bluetooth.img"; go; ck "$? $(tail -c 5 "$T/ud/bluetooth.img")" "0 mark" "$SH: and the same file at the next start"
 	# his card has the partition, unfound by name: were it found one day,
 	# the headsets paired in the file would be gone (2026-12-26)

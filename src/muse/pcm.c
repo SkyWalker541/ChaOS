@@ -173,7 +173,7 @@ bool pcm_write(const int16_t *frames, int n)
 			 * recover re-prepares the stream. Anything else is not. */
 			int r = snd_pcm_recover(g_pcm, (int)w, 1);
 
-			g_gaps++;
+			if (w == -EPIPE) g_gaps++;      /* not a headset switched off */
 			pcm_note("write: %s, recover %s", snd_strerror((int)w),
 			         r < 0 ? snd_strerror(r) : "ok");
 			if (r < 0) {

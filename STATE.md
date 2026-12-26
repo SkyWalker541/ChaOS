@@ -1902,15 +1902,25 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **The volume and brightness bar in ports and PICO-8** (his question,
+  2026-12-26, 13:26: "without it causing issues ... if it's a big deal, then we
+  should just leave it be"). Games have it, Diatom's own drawing. For the
+  others, a small picture on a display layer of its own, above fb0's, which
+  the screen's chip puts together with the port's: the port never knows. The
+  launcher sets that chip's layers already (plat_port_opaque). Needs a Brick
+  to prove. A full menu there would mean stopping the port: left out. Not
+  approved.
 - **Button Mapping for ports: BUILT on `wip/next-2.9.6`** (the maintainer,
   2026-12-26, 12:51: "Yes, build the key screen"; "make sure that none of the
   ports work will mess up portmaster ... and its own updates"). src/portmap.*,
   res/ports/bin/chaos-keys; the changed keys go into a copy of the port's list
-  in /tmp. Tried against both mappers' own readers (their source) on the 1,079
+  in /tmp. Tried against both mappers' own readers (their source) on 1,067
   lists in PortMaster's catalog that a script names plainly, 95% of the ports
   that have one. Not on a Brick. Ports that read the pad themselves (about a
   third) have no such list: they would want the pad's own mapping swapped. A
   Controls page from a port's notes (1,288 have a table) is left, not asked for.
+  Six ports start the mapper with two lists (Isaac's launcher and game): one
+  set of keys can't serve both, so only Fix Double Buttons is offered there.
 - **The drawer in Dreamcast: BUILT on `wip/next-2.9.6`** (the maintainer,
   2026-12-26, "can we finish adding the drawer on dreamcast?"). In the
   --dreamcast process, drawn by the CPU, so it is the same with either GPU

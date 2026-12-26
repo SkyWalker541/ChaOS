@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* ChaOS: Button Mapping for ports (portmap.h says what and why) */
 #include "portmap.h"
+#include "portkeys.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -280,7 +281,7 @@ static bool on_card(const char *p, const char *ports, char *out, size_t n)
 	return snprintf(out, n, "%s/%s", ports, q + 7) < (int)n;
 }
 
-bool pm_list_path(const char *script, const char *ports, int sticks, char *out, size_t n, bool *two)
+int pm_list_path(const char *script, const char *ports, int sticks, char *out, size_t n, bool *two)
 {
 	static sh_vars v;
 	static char ask[OPTS][512], dir[OPTS][512], opt[OPTS][512];
@@ -291,7 +292,7 @@ bool pm_list_path(const char *script, const char *ports, int sticks, char *out, 
 	FILE *f = fopen(script, "r");
 
 	*two = false;
-	if (!f) return false;
+	if (!f) return PL_UNKNOWN;
 	memset(&v, 0, sizeof v);
 	snprintf(num, sizeof num, "%d", sticks);
 	var_add(&v, "directory", 9, "roms");
@@ -305,6 +306,7 @@ bool pm_list_path(const char *script, const char *ports, int sticks, char *out, 
 		const char *p = line + strspn(line, " \t"), *e, *g;
 
 		if (*p == '#') continue;
+		portkeys_uncomment(line);
 		if (!strncmp(p, "export ", 7)) p += 7 + strspn(p + 7, " \t");
 		for (e = p; name_ch(*e); e++) ;
 		if (e > p && *e == '=') {
@@ -325,8 +327,8 @@ keys:
 	}
 	free(line);
 	fclose(f);
-	/* the two mappers are different about what a list leaves out */
-	if (one && *two) return false;
+	if (one && *two) return PL_MANY;
+	for (i = 1; i < asks; i++) if (strcmp(ask[i], ask[0])) return PL_MANY;
 	for (i = 0; i < asks; i++) {
 		opts = 0;
 		expand(&v, ask[i], "", 0, opt, &opts);
@@ -350,14 +352,14 @@ keys:
 					if (snprintf(full, sizeof full, "%s/%s", at[d], o) >= (int)sizeof full) continue;
 				}
 				if (!on_card(full, ports, card, sizeof card) || access(card, R_OK) != 0) continue;
-				if (found && strcmp(out, card)) return false;   /* one of two: not told */
-				if (strlen(card) >= n) return false;
+				if (found && strcmp(out, card)) return PL_UNKNOWN;   /* one of two: not told */
+				if (strlen(card) >= n) return PL_UNKNOWN;
 				snprintf(out, n, "%s", card);
 				found = true;
 			}
 		}
 	}
-	return found;
+	return found ? PL_ONE : PL_UNKNOWN;
 }
 
 static int slot_of(const char *name, bool two, bool nintendo)
@@ -594,8 +596,10 @@ void pm_set(pm_map *m, const pm_own *o, int s, int key)
 	if (PM_IS_DIR(s) && pm_now(m, o, s) == PK_MOUSE) {
 		/* one direction off the pointer takes it off all four */
 		g = PM_GROUP(s);
-		if (key == PK_OWN && o->key[s] == PK_MOUSE) return;
-		for (i = g; i < g + 4; i++) m->key[i] = PK_NOTHING;
+		for (i = g; i < g + 4; i++) m->key[i] = key == PK_OWN ? PK_OWN : PK_NOTHING;
+		/* Default for one is Default for all four: the others were left
+		 * with nothing (the separate review) */
+		if (key == PK_OWN) return;
 	} else if (PM_IS_DIR(s) && key == PK_OWN && o->key[s] == PK_MOUSE) {
 		/* and back to the port's own takes all four back */
 		g = PM_GROUP(s);
@@ -656,7 +660,7 @@ const char *pm_say_group(const pm_map *m, const pm_own *o, int g, char *buf, siz
 
 	for (i = 0; i < 4; i++) {
 		k[i] = pm_now(m, o, g + i);
-		if (k[i] == PK_UNKNOWN) { snprintf(buf, n, "Default"); return buf; }
+		if (k[i] == PK_UNKNOWN) { snprintf(buf, n, pm_set_of(m, g) == PS_OWN ? "Default" : "Changed"); return buf; }
 	}
 	s = set_match(k);
 	if (s == PS_MIXED) {
@@ -681,10 +685,16 @@ int pm_write(const pm_map *m, bool nintendo, FILE *f)
 	return n;
 }
 
-int pm_rows(bool sticks, int *ids)
+int pm_rows(bool sticks, bool keys, int *ids)
 {
 	int n = 0, i;
 
+	if (!keys) {
+		ids[n++] = PMR_FIX;
+		ids[n++] = PMR_RULE;
+		ids[n++] = PMR_MANY;
+		return n;
+	}
 	for (i = 0; i < PM_DPAD; i++) if (sticks || (i != PM_L3 && i != PM_R3)) ids[n++] = i;
 	ids[n++] = PM_DPAD;
 	if (sticks) { ids[n++] = PM_LSTICK; ids[n++] = PM_RSTICK; }

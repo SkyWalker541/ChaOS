@@ -76,7 +76,9 @@ static void found(void)
 		{ "GAMEDIR=/$directory/ports/g\nK=g.gptk\nK=g.gptk.2\n$GPTOKEYB x -c \"$K\" &\n", NULL, false },
 		{ "GAMEDIR=/$directory/ports/g\nK=$(ls)\n$GPTOKEYB x -c \"$K\" &\n", NULL, false },
 		{ "GAMEDIR=/$directory/ports/../../etc\n$GPTOKEYB x -c \"./passwd\" &\n", NULL, false },
-		{ "GAMEDIR=/$directory/ports/g\n$GPTOKEYB x &\n", NULL, false },
+		{ "GAMEDIR=/$directory/ports/g\n$GPTOKEYB x & #-c ./g.gptk\n", NULL, false },
+		/* a launcher's and its game's: one set of keys can't serve both */
+		{ "GAMEDIR=/$directory/ports/g\n$GPTOKEYB l -c ./l.gptk &\n$GPTOKEYB x -c ./g.gptk &\n", NULL, false },
 	};
 	char s[600], ports[600], out[900], want[900];
 	bool two;
@@ -89,7 +91,7 @@ static void found(void)
 	for (i = 0; i < sizeof T / sizeof T[0]; i++) {
 		put("s.sh", T[i].script);
 		snprintf(want, sizeof want, "%s/%s", ports, T[i].want ? T[i].want : "");
-		ck(pm_list_path(s, ports, 2, out, sizeof out, &two) == (T[i].want != NULL) &&
+		ck(pm_list_path(s, ports, 2, out, sizeof out, &two) == (T[i].want ? PL_ONE : i >= 7 ? PL_MANY : PL_UNKNOWN) &&
 		   (!T[i].want || (!strcmp(out, want) && two == T[i].two)), T[i].script);
 	}
 }
@@ -107,7 +109,7 @@ static void rows(void)
 	for (st = 0; st < 2; st++) {
 		bool seen[PM_SLOTS] = { false };
 
-		n = pm_rows(st, ids);
+		n = pm_rows(st, true, ids);
 		ck(n <= PMR_MAX, "no more rows than there is room for");
 		for (i = 0; i < n; i++) {
 			if (ids[i] >= PM_SLOTS) continue;
@@ -135,6 +137,13 @@ static void rows(void)
 		ck(seen[PM_L3] == st && seen[PM_LSTICK] == st && seen[PM_RSTICK] == st, "sticks only where there are any");
 		ck(ids[n - 1] == PMR_RESET && ids[n - 2] == PMR_FIX, "the other two last");
 	}
+	ck(pm_rows(1, false, ids) == 3 && ids[0] == PMR_FIX, "a port with two lists: Fix Double Buttons alone");
+	/* the player's own pointer, then Default for one: all four as they were
+	 * (the separate review: the other three were left with nothing) */
+	pm_from_spec("", &m);
+	pm_set_group(&m, PM_DPAD, PS_MOUSE);
+	pm_set(&m, &o, PM_DPAD, PK_OWN);
+	ck(!pm_changed(&m), "Default for one of the pointer's is Default for all");
 	/* every set, whole */
 	for (i = PM_DPAD; i < PM_SLOTS; i += 4) for (j = 0; j < PS_SETS; j++) {
 		pm_from_spec("A:q", &m);

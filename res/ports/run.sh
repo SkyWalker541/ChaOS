@@ -418,6 +418,7 @@ fi
 rm -f /tmp/chaos-keys.*.gptk
 if [ -n "$CHAOS_KEYS_MAP" ] && [ -s "$CHAOS_KEYS_MAP" ]; then
 	export CHAOS_KEYS_MAP CHAOS_KEYS_RUN="$HERE/bin/chaos-keys"
+	[ -x "$CHAOS_KEYS_RUN" ] || echo "ChaOS: Button Mapping can't be done: ports/bin/chaos-keys is missing"
 else
 	unset CHAOS_KEYS_MAP CHAOS_KEYS_RUN
 fi

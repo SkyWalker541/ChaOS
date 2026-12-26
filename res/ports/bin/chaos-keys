@@ -69,8 +69,11 @@ awk -v two="$two" '
 		}
 		print line
 	}
-	END { if (ours && !said) put() }
-' "$CHAOS_KEYS_MAP" "$list" "$list" > "$new" 2> /dev/null && [ -s "$new" ] || { rm -f "$new"; exec "$@"; }
+	# last, so a copy cut short (no room in /tmp) is known: the awk of
+	# BusyBox says nothing of a write that failed
+	END { if (ours && !said) put(); print two ? "# chaos-keys end" : "nokey = end" }
+' "$CHAOS_KEYS_MAP" "$list" "$list" > "$new" 2> /dev/null &&
+	case "$(tail -n 1 "$new")" in "# chaos-keys end"|"nokey = end") : ;; *) false ;; esac || { rm -f "$new"; exec "$@"; }
 echo "ChaOS: Button Mapping: $(grep -c . "$CHAOS_KEYS_MAP") of the port's keys changed, in a copy of its list"
 
 # the same words again, the list's name alone another

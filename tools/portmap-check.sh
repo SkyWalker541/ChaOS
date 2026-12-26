@@ -32,17 +32,34 @@ start() {
 		. "$T/mod"
 		if [ "$N" = 2 ]; then $GPTOKEYB2 "my game" -c "$L" textinput; else $GPTOKEYB "my game" -c "$L" textinput; fi')
 }
+# the Brick's shell and awk are BusyBox's: all of it again with those
+if [ -z "$AGAIN" ] && command -v busybox > /dev/null; then
+	mkdir "$T/bb"; for a in sh awk sed grep tail; do ln -s "$(command -v busybox)" "$T/bb/$a"; done
+	AGAIN=1 PATH="$T/bb:$PATH" sh "$0" | sed 's/$/ (BusyBox)/' > "$T/bbout"; cat "$T/bbout"; grep -q FAIL "$T/bbout" && bad=1
+fi
 was=$(sum)
 ck "$(start 1 ./old.gptk "" xbox | tr '\n' ',')" "gptokeyb,word -1,word my game,word -c,list ./old.gptk,word textinput," "nothing changed: the mapper just as PortMaster starts it"
 out=$(start 1 ./old.gptk "A:enter L1:none LU:w" xbox | grep -v '^ChaOS:' | sed "s#$T/chaos-keys\.[0-9]*\.gptk#COPY#" | tr '\n' ',')
 ck "$out" "gptokeyb,word -1,word my game,word -c,list COPY,word textinput," "changed: the same words, a copy of the list"
-ck "$(grep -v '^nokey' "$T/given" | tr '\n' ',')" "a = up,up = up,mouse_scale = 512,b = enter,b = repeat,l1 = clear,left_analog_up = w," "the Brick's A is the mapper's b, and the rest as they were"
+ck "$(grep -v '^nokey' "$T/given" | grep -v "end$" | tr '\n' ',')" "a = up,up = up,mouse_scale = 512,b = enter,b = repeat,l1 = clear,left_analog_up = w," "the Brick's A is the mapper's b, and the rest as they were"
 start 1 "$G/old.gptk" "A:enter" nintendo > /dev/null; ck "$(grep -c '^a = enter' "$T/given")$(grep -c '^b = down' "$T/given")" 11 "Nintendo: its a"
-start 1 ./old.gptk "DU:mouse DD:mouse DL:mouse DR:mouse" xbox > /dev/null; ck "$(tail -n 1 "$T/given")" "up = mouse_movement_up" "the pointer on the d-pad"
+start 1 ./old.gptk "DU:mouse DD:mouse DL:mouse DR:mouse" xbox > /dev/null; ck "$(tail -n 2 "$T/given" | head -n 1)" "up = mouse_movement_up" "the pointer on the d-pad"
 start 2 ./new.ini "B:; LU:up LD:down LL:left LR:right" xbox > /dev/null
-ck "$(tr '\n' ',' < "$T/given")" '[config],mouse_scale = 512,[controls],a = ";" repeat,left_analog_up = "up",left_analog_down = "down",left_analog_left = "left",left_analog_right = "right",[controls:hotkey],a = q,' "gptokeyb2: in its [controls], the others left"
+ck "$(tr '\n' ',' < "$T/given")" '[config],mouse_scale = 512,[controls],a = ";" repeat,left_analog_up = "up",left_analog_down = "down",left_analog_left = "left",left_analog_right = "right",[controls:hotkey],a = q,# chaos-keys end,' "gptokeyb2: in its [controls], the others left"
 ck "$(start 1 ./none.gptk "A:enter" xbox 2>/dev/null | grep '^list')" "list ./none.gptk" "a list that isn't there: started as before"
+# no room in /tmp for the copy: the port's own list, not half of one
+mkdir "$T/full"; if mount -t tmpfs -o size=4k none "$T/full" 2> /dev/null; then
+	cp "$G/old.gptk" "$T/long"; i=0; while [ $i -lt 600 ]; do echo "# a line to fill it"; i=$((i + 1)); done >> "$T/long"
+	"$ROOT/build-native/portmap-check" "A:enter" xbox > "$T/map"
+	ck "$(CHAOS_KEYS_TMP="$T/full" CHAOS_KEYS_MAP="$T/map" sh "$ROOT/res/ports/bin/chaos-keys" "$P/gptokeyb" -1 x -c "$T/long" | grep '^list')" "list $T/long" "no room for the copy: its own list"
+	umount "$T/full"
+fi
 ck "$(sum)" "$was" "nothing in PortMaster's folder or the port's changed"
+# every helper of a port's is put on the card: the image names them one by one,
+# and test image 12 was first built without this one (2026-12-26)
+for f in "$ROOT"/res/ports/bin/*; do
+	grep -q "res/ports/bin/${f##*/}\"" "$ROOT/tools/chaos-image.sh" || { echo "FAIL ports/bin/${f##*/} isn't in the image"; bad=1; }
+done
 # PortMaster's own app never takes them
 ck "$(grep -c 'gui ? NULL : port_map_env' "$ROOT/src/main.c")" 1 "never for PortMaster's own app"
 exit $bad

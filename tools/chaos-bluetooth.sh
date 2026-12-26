@@ -55,7 +55,19 @@ state_on_card() {
 CARD
 awk -v say="$SAY" -v f="$T/card.sh" '
 	/^# What Bluetooth keeps, on the card/ { while ((getline l < f) > 0) print l; put = 1 }
-	$0 == say { print "\tstate_on_card && return 0" }
+	$0 == say {
+		print "\t# ChaOS: once more, as a new file is for good, and one slow start"
+		print "\t# would have left the pairings there unread (the separate review)"
+		print "\tsleep 1; why=\"not found by name\""
+		print "\tfor p in /sys/class/block/mmcblk0p*; do"
+		print "\t\tgrep -q \"^PARTNAME=plastron-state$\" $p/uevent 2> /dev/null || continue"
+		print "\t\tmount -t ext4 -o noatime /dev/${p##*/} $STATE &&"
+		print "\t\t\tmkdir -p $STATE/bluetooth $STATE/bluealsa && return 0"
+		print "\t\twhy=\"found, not mounted\""
+		print "\tdone"
+		print "\techo \"bluetooth: plastron-state $why\" > ${CHAOS_KMSG:-/dev/kmsg}"
+		print "\tstate_on_card && return 0"
+	}
 	{ print }
 	/^\tgrep -q " \$STATE " \/proc\/mounts && return 0$/ {
 		print "\t# ChaOS: a card that has the file goes on with it"
