@@ -1059,8 +1059,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   gone past held up the one looked at, for 20 s; one that failed wasn't asked
   for again. Now src/picload.c reads them on a thread at the drawn size, and
   LaunchBox's small picture stands in for one that can't be had.
-  check-picload. Still so: Search LaunchBox itself reads no button while it
-  asks (20 s at most, "Searching...").
+  check-picload. Search LaunchBox itself read no button while it asked (20 s
+  at most): B, MENU and power stop it at once now, on this branch (his word,
+  2026-12-26: never lock a player into a wait like that).
 - **Muse's Rescan Folder over a paused game lost which game it was (the
   separate review, 2026-12-26; older than this branch): fixed on this branch,
   seen before and after here, not on a Brick.** SELECT in the in-game menu,
@@ -1081,8 +1082,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   fixed on this branch, in test image 6; not on a Brick.** libretro has nothing
   for ports. It uses the picture in the port's own folder now (his choice),
   with or without Wi-Fi, by its port.json or by its script's GAMEDIR; "none in
-  port" when there is none. check-pm-gui-art. **PICO-8 has the same dead row**
-  ("art: PICO-8: not in the table"): not fixed, his to say.
+  port" when there is none. check-pm-gui-art. PICO-8 had
+  the same dead row: the cart's own picture now (a .p8.png is one; a .p8's
+  label), on this branch. check-pico8.
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
   Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and
@@ -1878,21 +1880,27 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   that shows it; then changing it, kept in ChaOS's own copy and handed to
   gptokeyb as the port starts, never written into the port. How many ports have
   either file isn't counted: tools/ports-survey.py could, with its scan for
-  games that open the pad beside gptokeyb (run.sh's CHAOS_KEYS_ONLY; and a line
-  in the port's log when both happen: offered to him, not answered yet).
+  games that open the pad beside gptokeyb. No scan for now (his word,
+  2026-12-26: he finds them as a player would); the port's log says when a game
+  reads the pad beside gptokeyb (run.sh's chaos_pad_twice), on this branch.
 
 - **The drawer in Dreamcast: BUILT on `wip/next-2.9.6`** (the maintainer,
   2026-12-26, "can we finish adding the drawer on dreamcast?"). In the
   --dreamcast process, drawn by the CPU, so it is the same with either GPU
   driver. Music plays on into a Dreamcast game and back out; the game is quiet
   with it (Deadcast's SETQUIET, no sound device open, so a headset is Muse's).
-  Ports and PICO-8 stay without (his word). SELECT and START still don't open
-  Muse and Lore from Dreamcast's in-game menu. Needs a Brick: how smoothly it
+  Ports and PICO-8 stay without (his word). SELECT and START open Muse and
+  Lore in full from Dreamcast's in-game menu too (his word, 2026-12-26). Needs a Brick: how smoothly it
   slides, a Bluetooth headset, a game's speed with music on.
-- **1.19 GPU driver for all of ChaOS: a trial on `wip/gpu119-all`** (images 7
-  and 8, "Everything looks good!"). Not seen on it yet: Dreamcast twice in a
-  row, PICO-8, battery while idle. Whether it goes in 2.9.6 is his to say.
-
+- **1.19 GPU driver for all of ChaOS: his word, in every release from here**
+  (2026-12-26, 11:07). On `wip/next-2.9.6`, no longer a trial. It held the
+  GPU's power on for good; gpu-km-power.patch lets it go 0.1 s after the last
+  picture, as TortOS's 1.11 does. Not on a Brick. The log says how much of the
+  time it is off ("gpu: its power off"). If something draws wrong after a
+  rest: `echo idle:0 > /sys/kernel/debug/sunxi_gpu/write` keeps it on.
+  Not seen on it yet: Dreamcast twice in a row, PICO-8.
+  Now possible, not asked for: Dreamcast's menu and drawer drawn by the GPU
+  like every other, with the launcher staying up.
 - **Aspect's shape: BUILT on `wip/next-2.9.6` (approved by the maintainer,
   2026-12-25, 14:55).** A row,
   Aspect Shape, under Display Mode, for NES and SNES alone and only while it is

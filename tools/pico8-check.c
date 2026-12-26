@@ -106,6 +106,33 @@ int main(void)
 		lib_free(&l);
 	}
 
+	{	/* Find Automatically: a .p8's own label (2026-12-26: it asked
+		 * libretro, which has nothing for PICO-8) */
+		static uint32_t px[P8_LABEL * P8_LABEL];
+		FILE *f;
+		int x, y, rows;
+
+		for (rows = 128; rows >= 127; rows--) {
+			snprintf(p, sizeof p, "%s/l%d.p8", base, rows);
+			f = fopen(p, "w");
+			fputs("pico-8 cartridge\n__lua__\nprint('__label__ is not here')\n__label__\n", f);
+			for (y = 0; y < rows; y++) {
+				for (x = 0; x < 128; x++) fputc("0123456789abcdefghijklmnopqrstuv"[(x + y) % 32], f);
+				fputc('\n', f);
+			}
+			fputs("__gff__\n00\n", f);
+			fclose(f);
+			ck(p8_label(p, NULL) == (rows == 128), rows == 128 ? "a cart with a label has one" : "a label cut short is none");
+		}
+		snprintf(p, sizeof p, "%s/l128.p8", base);
+		ck(p8_label(p, px) && px[0] == 0xFF000000u && px[8] == 0xFFFF004Du && px[128 + 6] == 0xFFFFF1E8u &&
+		   px[31] == 0xFFFF9D81u, "its pixels in PICO-8's colors, the second sixteen too");
+		snprintf(p, sizeof p, "%s/n.p8", base); put(p, "pico-8 cartridge\n__lua__\n-- __label__\n");
+		ck(!p8_label(p, NULL), "a cart with none");
+		snprintf(p, sizeof p, "%s/none.p8", base);
+		ck(!p8_label(p, NULL), "no cart");
+	}
+
 	snprintf(p, sizeof p, "rm -rf '%s'", base);
 	if (system(p)) {}
 	if (fails) { printf("pico8: %d failures\n", fails); return 1; }

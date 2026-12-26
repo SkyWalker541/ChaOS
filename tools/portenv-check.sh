@@ -97,6 +97,31 @@ same2() { [ "$2" = "$3" ] || { echo "portenv: the pad, $1: got \"$2\""; fails=1;
 same2 "Fix Double Buttons on" "$(pad 1 " env A=1 $T/gptokeyb ")" "one sees it,two sees it,game 0x0000/0x0000,"
 same2 "without gptokeyb2" "$(pad 1 "")" "one sees it,game 0x0000/0x0000,"
 same2 "off" "$(pad "" " $T/gptokeyb ")" "one sees it,two sees it,game sees it,"
+# the log's line for a game that reads the pad beside gptokeyb's keys: this
+# port's own processes alone, by group, and only with gptokeyb at it too
+sed -n '/^chaos_pad_twice() {/,/^}/p' "$ROOT/res/ports/run.sh" > "$T/twice"
+[ -s "$T/twice" ] || { echo "portenv: run.sh's look at who has the pad isn't there"; fails=1; }
+mkdir -p "$T/p/bus/input"
+printf 'I: Bus=0019\nN: Name="axp2202-pek"\nH: Handlers=kbd event0 \n\nI: Bus=0019\nN: Name="Brick Gamepad"\nP: Phys=\nH: Handlers=kbd js0 event3 \n\nI: Bus=0003\nN: Name="Fake Keyboard"\nH: Handlers=sysrq kbd event31 \n' > "$T/p/bus/input/devices"
+proc() { # pid group name device
+	mkdir -p "$T/p/$1/fd"; echo "$3" > "$T/p/$1/comm"; echo "$1 ($3) S 1 $2 $2 0" > "$T/p/$1/stat"
+	ln -sf /dev/null "$T/p/$1/fd/0"; [ -z "$4" ] || { ln -sf "/dev/input/$4" "$T/p/$1/fd/5"; ln -sf "/dev/input/$4" "$T/p/$1/fd/6"; }
+}
+twice() {
+	for sh in "bash" "busybox sh"; do
+		command -v ${sh%% *} > /dev/null || continue
+		got=$(CHAOS_PROC="$T/p" $sh -c '. "$1"; chaos_pad_twice 50' x "$T/twice" 2>&1 | sed 's/.*itself (\(.*\)) as well.*/\1/')
+		[ "$got" = "$2" ] || { echo "portenv: the pad read twice, $1 ($sh): got \"$got\", not \"$2\""; fails=1; }
+	done
+}
+proc 9 9 tortos.elf event3; proc 50 50 run.sh ""; proc 60 50 gptokeyb.aarch64 event3; proc 61 50 "my game (x)" event31
+twice "a game on the keys alone" ""
+proc 61 50 "my game (x)" js0
+twice "a game with the pad open as well" "my game (x)"
+proc 62 50 other event3
+twice "two of them" "my game (x), other"
+proc 60 9 gptokeyb.aarch64 event3
+twice "no mapper of this port's" ""
 # and what PortMaster's own app makes of that, when its code is here
 if [ -f "${PM_PYLIBS:-/nonexistent}/harbourmaster/hm_ports.py" ]; then
 	caps=$(CHAOS_ARMHF_LD=/bin/sh DEVICE_CAPABILITIES="1gb aarch64 analog_0" HOME=/nonexistent controlfolder=/nonexistent \

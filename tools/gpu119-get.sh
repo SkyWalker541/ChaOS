@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ChaOS: the closed half of the GPU driver for Dreamcast games, put into the
+# ChaOS: the closed half of the GPU driver with Vulkan, put into the
 # image's root as it is made: Imagination's DDK 1.19@6345021 libraries and
 # firmware, as TrimUI's firmware has them. Never in this repository: fetched
 # from where they are published, one commit, each checked by its sha256

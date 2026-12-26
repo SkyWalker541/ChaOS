@@ -84,7 +84,8 @@ Flow, artists, albums, songs, genres, composers, playlists, books, authors and
 chapters, Shuffle Songs and the Sleep Timer, with the same buttons as in Muse
 and Lore. **SELECT** and **START** change between the two, **B** goes back, and
 **F1+F2** lock the screen while something plays; locked, the slider waits
-for the unlock too, so a pocket can't start the game. Settings, artwork, changing
+for the unlock too, so a pocket can't start the game. If it was moved up
+meanwhile, unlocking brings the in-game menu, the game still paused. Settings, artwork, changing
 playlists and a read-along book's words are in the full-screen Muse and Lore,
 which SELECT and START open from the shelves and from the in-game menu.
 
@@ -980,15 +981,15 @@ computer.
   PlayStation, and **Disc** in the in-game menu.
 - **Music plays on** into the game, which is quiet while it does, and the
   slider opens the Muse and Lore drawer, as in every console's games. SELECT
-  and START don't open them from this in-game menu.
+  and START open them in full from the in-game menu.
 - **Performance** (MENU on the shelf, or X on a game) sets the CPU's speed.
   Overlays, ChaOS's shaders, Display Mode, cheats, rewind and achievements
   aren't for it.
 
-The screen goes black for a moment before and after a game: Deadcast draws with
-Vulkan, which the Brick's usual graphics driver hasn't got, so ChaOS changes
-the driver for the game and changes it back after (`res/deadcast/gpu.sh`).
-Nothing else runs on the other one. Deadcast's Recomp Store and Local
+The screen goes black for a moment before and after a game, as ChaOS makes way
+for it. Deadcast draws with Vulkan, which the graphics driver TortOS uses hasn't
+got, so ChaOS has a newer version of it, for the whole system since 2.9.6-test.
+Deadcast's Recomp Store and Local
 Multiplayer are left out: nothing goes online while a game runs, and the second
 is made for another firmware.
 
@@ -1076,10 +1077,12 @@ already. A port that doesn't use the mapper doesn't show it.
 
 
 **Choosing a cover (ChaOS).** X on a game, then **Get Box Art** or **Replace
-Box Art**, offers **Find Automatically** (the fetch above, for that game),
+Box Art**, offers **Find Automatically** (the fetch above, for that game; for a port, the picture
+in its own folder, and for a PICO-8 cart, the cart's own),
 **Search LaunchBox** (the LaunchBox Games Database: type a name, choose the
 game, then its box front, 3D box, cartridge or title screen; it has romhacks
-and homebrew, and ChaOS Transfer has the same search under **Cover**),
+and homebrew, and ChaOS Transfer has the same search under **Cover**; B stops a
+search at any time),
 **Search itch.io** (most new homebrew is published there, and libretro's
 No-Intro-based collection has little of it: the console's itch.io list is read
 onto the card the first time, from its tag feeds, and caught up once a day) and

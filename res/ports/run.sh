@@ -208,6 +208,33 @@ fi
 # stopped with the port (below), so it never reads what plays after
 snd_watch=$!
 
+# Whether the port's game has the pad open itself while gptokeyb makes keys of
+# it: then a press can do two things, which Fix Double Buttons in the port's X
+# menu is for (Need For Speed II SE, 2026-12-26; the maintainer asked for this
+# line). Said, not judged: some ports take the sticks so on purpose. What is of
+# this port is what is in its process group. Two looks, at 5 s and 21 s,
+# nothing after. CHAOS_PROC is a check's stand-in.
+chaos_pad_twice() {
+	p=${CHAOS_PROC:-/proc}
+	devs=$(awk '/^N:/ { b = /"Brick Gamepad"/ } b && /^H:/ { for (i = 1; i <= NF; i++) { sub(/.*=/, "", $i); if ($i ~ /^(js|event)[0-9]+$/) printf " %s ", $i } }' "$p/bus/input/devices" 2> /dev/null)
+	[ -n "$devs" ] || return 1
+	mapper= games=
+	for d in $(ls -l "$p"/[0-9]*/fd 2> /dev/null | awk -v devs="$devs" '
+		/:$/ { n = split($0, a, "/"); pid = a[n - 1]; next }
+		/ -> \/dev\/input\// { sub(/.* -> \/dev\/input\//, ""); if (index(devs, " " $0 " ") && !seen[pid]++) print pid }'); do
+		c=$(cat "$p/$d/comm" 2> /dev/null) && [ -n "$c" ] || continue
+		# the group: the third field after the name, which may hold spaces
+		g=$(sed 's/.*) //' "$p/$d/stat" 2> /dev/null | cut -d' ' -f3)
+		[ "$g" = "$1" ] || continue
+		case "$c" in gptokeyb*) mapper=1 ;; *) games="$games${games:+, }$c" ;; esac
+	done
+	[ -n "$mapper" ] && [ -n "$games" ] || return 1
+	echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys: if one press does two things, turn on Fix Double Buttons in its X menu"
+}
+( g=$(sed 's/.*) //' /proc/$$/stat 2> /dev/null | cut -d' ' -f3)
+  sleep 5; chaos_pad_twice "$g" || { sleep 16; chaos_pad_twice "$g"; } ) &
+snd_watch="$snd_watch $!"
+
 # Ended from outside (ChaOS's power or Select+Start): said so, and what the
 # kernel had to say (an out-of-memory kill, a crash)
 trap 'echo "run.sh: stopped by ChaOS"; dmesg 2> /dev/null | tail -15; exit 143' TERM HUP INT

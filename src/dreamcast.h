@@ -15,10 +15,11 @@
  * in-game menu, save slots, shortcuts and notices are the ones every console
  * has, and its own menu never opens.
  *
- * It draws with Vulkan, which the system's PowerVR driver (DDK 1.11) hasn't
- * got. TrimUI's (1.19) has, and needs its own kernel module and firmware, so
- * the driver is changed for the game and back after it (res/deadcast/gpu.sh),
- * and nothing else ever runs on 1.19. A driver can't be changed while a
+ * It draws with Vulkan, which TortOS's PowerVR driver (DDK 1.11) hasn't got.
+ * TrimUI's (1.19) has, and is the whole system's since 2.9.6-test
+ * (tools/gpu119-all.sh). Before, the driver was changed for the game and back
+ * after it (res/deadcast/gpu.sh, which on one driver does nothing but note
+ * the game), which is why it is run so. A driver can't be changed while a
  * program has it open, and the launcher's own hold on it (threads, mappings,
  * descriptors of a closed library) ends for certain only with the process. So:
  *

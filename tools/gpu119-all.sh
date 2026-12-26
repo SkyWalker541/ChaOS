@@ -1,16 +1,17 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ChaOS: DDK 1.19 as the whole system's GPU driver, in place of TortOS's 1.11,
-# for a trial image (tools/chaos-image.sh, CHAOS_GPU119_ALL=1): the launcher,
-# ports and PICO-8 on it too, and nothing changed for a Dreamcast game
-# (res/deadcast/gpu.sh sees usr/lib/chaos-gpu/all). After gpu119-get.sh, which
+# ChaOS: DDK 1.19 as the whole system's GPU driver, in place of TortOS's 1.11
+# (since 2.9.6-test; tools/chaos-image.sh): the launcher, ports and PICO-8 on
+# it too, and nothing changed for a Dreamcast game (res/deadcast/gpu.sh sees
+# usr/lib/chaos-gpu/all). After gpu119-get.sh, which
 # has put the Vulkan half in; this puts in the rest:
 #
 #   usr/lib             EGL and GLES, closed, from the same published commit,
 #                       each checked by its sum, as ZyperOS runs them on a Brick
 #   usr/lib/brick       pvrsrvkm.ko and dc_sunxi.ko, which init.d/brick loads
-#                       (dist/brick/gpu119-all.tar.xz: gpu119-source.tar.xz with
-#                       tools/deadcast/gpu-km-dc-bridge-*.patch, ZyperOS's)
+#                       (dist/brick/gpu119.tar.xz: gpu119-source.tar.xz with
+#                       tools/deadcast/gpu-km-dc-bridge-*.patch, ZyperOS's,
+#                       and gpu-km-power.patch)
 #   lib/firmware        its firmware
 #
 #   tools/gpu119-all.sh ROOT      GPU119_CACHE as gpu119-get.sh's
@@ -44,7 +45,7 @@ d11b684dd70d0839f78dae8afb3cadf57e86c54aea689eff320407990fe77acd libglslcompiler
 6d7991b79dd10fe3fcda561dd886ef66c698fe59ee62d6668191f1f020e7c621 libsrv_um.so
 524bfb2ef820f846872a0d0d907c2aaba48151f5f264c786a5c6f53879fb8d22 libusc.so
 S
-tar -xJf "$HERE/dist/brick/gpu119-all.tar.xz" -C "$T"
+tar -xJf "$HERE/dist/brick/gpu119.tar.xz" -C "$T"
 for m in pvrsrvkm dc_sunxi; do
 	[ -n "$M" ] && [ "$(magic "$T/usr/lib/chaos-gpu/$m.ko")" = "$M" ] || no "$m.ko is for another kernel"
 	install -m 644 "$T/usr/lib/chaos-gpu/$m.ko" "$R/usr/lib/brick/$m.ko"

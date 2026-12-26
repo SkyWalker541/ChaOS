@@ -5905,6 +5905,36 @@ static void log_amp_stats(void)
 	}
 }
 
+/* How much of the time the GPU's power was off, as the kernel counts it, for
+ * the log: the driver cuts it a tenth of a second after the last picture
+ * (tools/deadcast/gpu-km-power.patch). A minute at a time for the first five
+ * looked at, and since the start at power off. */
+static void log_gpu_rest(bool whole)
+{
+	static long long was[2];
+	static int said;
+	static const char *const F[2] = { "active", "suspended" };
+	long long now[2], on, off;
+
+	for (int i = 0; i < 2; i++) {
+		char p[96];
+		FILE *f;
+
+		snprintf(p, sizeof p, "/sys/bus/platform/devices/gpu/power/runtime_%s_time", F[i]);
+		if (!(f = fopen(p, "r"))) return;
+		if (fscanf(f, "%lld", &now[i]) != 1) now[i] = -1;
+		fclose(f);
+		if (now[i] < 0) return;
+	}
+	on = now[0] - (whole ? 0 : was[0]);
+	off = now[1] - (whole ? 0 : was[1]);
+	was[0] = now[0];
+	was[1] = now[1];
+	if (on + off <= 0 || (!whole && ++said > 5)) return;
+	fprintf(stderr, "gpu: its power off %lld%% of the time %s\n", off * 100 / (on + off),
+	        whole || said == 1 ? "since the start" : "since last said");
+}
+
 /* ChaOS: the last thing on the panel, after the animation: what the Brick
  * is still doing. The system goes on after the launcher (the card synced,
  * the emulator stopped, the card unmounted) and the panel went dark for all
@@ -5997,6 +6027,7 @@ static void boot_reached_after(unsigned int ms)
 	done = true;
 	plat_boot_reached();
 	log_amp_stats();
+	log_gpu_rest(true);
 }
 
 static void saves_away(app *a);
@@ -8019,11 +8050,11 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * borrows its backdrop and its power rule for as long as it is up.
 		 * Rebuilt on the way back, because anything may have changed while
 		 * Muse covered it - a Bluetooth headset connecting, for one. */
-		if (a->in.pressed[IN_SELECT] && !g_dc_play) {
+		if (a->in.pressed[IN_SELECT]) {
 			if (muse_open(a, st, ctx)) return MENU_LEFT_GONE;
 			continue;
 		}
-		if (a->in.pressed[IN_START] && !g_dc_play) {
+		if (a->in.pressed[IN_START]) {
 			if (lore_open(a, st, ctx)) return MENU_LEFT_GONE;
 			continue;
 		}
@@ -10761,6 +10792,65 @@ static menu_result lb_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_DONE;
 }
 
+/* A page of LaunchBox's, fetched beside the screen: B stops it at once, MENU
+ * and power too. It was asked for with nothing read until it answered, 20 s
+ * at the most (the maintainer, 2026-12-26: never lock a player in one) */
+static struct { app *a; const char *say; bool stop; } g_lbw;
+static void lb_wait_over(app *a);
+
+static char *lb_fetch(const char *url, int secs)
+{
+	static const char tmp[] = "/tmp/chaos-launchbox.html";
+	app *a = g_lbw.a;
+	net_req r = { .url = url, .timeout_s = secs, .accept = "text/html" };
+	int st = -1;
+	bool power = false, ended = false;
+	char *page = NULL;
+	pid_t pid;
+
+	if (g_lbw.stop) return NULL;
+	unlink(tmp);
+	if ((pid = net_request_spawn(&r, tmp)) <= 0) return NULL;
+	while (!g_lbw.stop) {
+		menu_row rows[] = { { g_lbw.say, NULL, false }, MENU_RULE, MENU_NOTE("B: stop") };
+		pid_t w = waitpid(pid, &st, WNOHANG);
+
+		if (w == pid || (w < 0 && errno != EINTR)) { ended = true; break; }
+		plat_input_poll(&a->in);
+		muse_screen_poll();
+		if (a->in.quit_requested) { a->running = false; g_lbw.stop = true; }
+		else if (a->in.pressed[IN_POWER] || idle_due(a)) g_lbw.stop = power = true;
+		else if (menu_leaving(a)) g_lbw.stop = true;
+		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
+		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
+		tick_tint(a);
+		draw_shelf(a);
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, "LaunchBox", rows, 3, -1, 0, MENU_ACCENT);
+		plat_draw_osd(a->r);
+		plat_present();
+		SDL_Delay(8);
+	}
+	if (!ended) {
+		kill(pid, SIGKILL);             /* a page half read is nobody's */
+		waitpid(pid, NULL, 0);
+		fprintf(stderr, "launchbox: stopped by the player\n");
+	}
+	net_spawn_done(pid);
+	if (ended && WIFEXITED(st) && WEXITSTATUS(st) == 0) page = lbox_page(tmp);
+	unlink(tmp);
+	if (power) power_off(a);
+	return page;
+}
+
+static void lb_wait_over(app *a)
+{
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
 static bool lbox_cover_screen(app *a, const char *folder, const char *tag, const char *stem,
                               const char *title, unsigned accent)
 {
@@ -10783,17 +10873,28 @@ static bool lbox_cover_screen(app *a, const char *folder, const char *tag, const
 	if (kr == KB_POWER) { power_off(a); return false; }
 	if (kr != KB_ACCEPT || !words[0]) return false;
 
-	wait_panel(a, "LaunchBox", "Searching...");
 	memset(&c, 0, sizeof c);
-	c.chose = -1;
+	g_lbw = (typeof(g_lbw)){ .a = a, .say = "Searching..." };
+	lb_wait_over(a);                 /* the keyboard's own press */
+	lbox_fetch_by(lb_fetch);
 	c.n = lbox_search(words, tag, c.g, LB_GAMES);
+	lbox_fetch_by(NULL);
+	lb_wait_over(a);
+	if (g_lbw.stop) return false;
 	if (c.n < 0) { pick_say(a, title, "Couldn't reach LaunchBox", accent); return false; }
 	if (c.n == 0) { pick_say(a, title, "No games found on LaunchBox", accent); return false; }
-	menu_run(a, &(menu_style){ .accent = accent, .fixed_w = lb_width() }, lb_build, lb_key, &c);
-	if (c.chose < 0) return false;
-
-	wait_panel(a, "LaunchBox", "Finding its pictures...");
-	n = lbox_images(c.g[c.chose].id, tag, im, PICK_MAX);
+	/* stopped while its pictures were looked for: the games again */
+	do {
+		c.chose = -1;
+		menu_run(a, &(menu_style){ .accent = accent, .fixed_w = lb_width() }, lb_build, lb_key, &c);
+		if (c.chose < 0 || !a->running) return false;
+		g_lbw = (typeof(g_lbw)){ .a = a, .say = "Finding its pictures..." };
+		lbox_fetch_by(lb_fetch);
+		n = lbox_images(c.g[c.chose].id, tag, im, PICK_MAX);
+		lbox_fetch_by(NULL);
+		lb_wait_over(a);
+		if (g_lbw.stop && (!a->running || g_menu_closing)) return false;
+	} while (g_lbw.stop);
 	if (n < 0) { pick_say(a, title, "Couldn't reach LaunchBox", accent); return false; }
 	if (n == 0) { pick_say(a, title, "No box art for that game", accent); return false; }
 	memset(it, 0, sizeof it);
@@ -10819,11 +10920,46 @@ typedef struct {
 	info_ctx *ic;
 	int       shots;
 	bool      itch;
-	bool      port;                /* Find Automatically is its own picture, no Wi-Fi */
+	bool      port, cart;          /* Find Automatically is its own picture, no Wi-Fi: a port's, a PICO-8 cart's */
 	char      pic[LIB_PATH * 2];   /* that picture, or "" */
 } boxart_ctx;
 
 static bool port_own_picture(const char *file, char *img, size_t n);
+
+/* A PICO-8 cart's picture: a .p8.png is one, a .p8 may have its label in it
+ * (the maintainer, 2026-12-26: Find Automatically asked libretro, which has
+ * nothing for PICO-8, and never found one) */
+static bool cart_is_png(const char *file)
+{
+	const char *dot = strrchr(file, '.');
+
+	return dot && !strcasecmp(dot, ".png");
+}
+
+static bool cart_cover(app *a, const char *cart, const char *folder, const char *stem)
+{
+	enum { UP = 4 };                /* its pixels kept square and sharp, near the size covers are kept at */
+	static const char tmp[] = "/tmp/chaos-cart-label.png";
+	uint32_t *px;
+	SDL_Surface *s;
+	bool ok = false;
+
+	if (cart_is_png(cart)) return cover_save(a, cart, folder, stem);
+	if (!(px = malloc(P8_LABEL * P8_LABEL * sizeof *px))) return false;
+	if (p8_label(cart, px) &&
+	    (s = SDL_CreateRGBSurfaceWithFormat(0, P8_LABEL * UP, P8_LABEL * UP, 32, SDL_PIXELFORMAT_ARGB8888))) {
+		for (int y = 0; y < s->h; y++) {
+			uint32_t *to = (uint32_t *)(void *)((uint8_t *)s->pixels + y * s->pitch);
+
+			for (int x = 0; x < s->w; x++) to[x] = px[y / UP * P8_LABEL + x / UP];
+		}
+		ok = IMG_SavePNG(s, tmp) == 0 && cover_save(a, tmp, folder, stem);
+		SDL_FreeSurface(s);
+		unlink(tmp);
+	}
+	free(px);
+	return ok;
+}
 
 enum { BA_AUTO, BA_LBOX, BA_ITCH, BA_SHOT };
 
@@ -10836,8 +10972,10 @@ static int boxart_build(void *ctx, menu_row *rows, int max, const char **heading
 
 	(void)max;
 	*heading = "Box Art";
-	if (c->port)
-		rows[n++] = (menu_row){ "Find Automatically", c->pic[0] ? "port's picture" : "none in port", c->pic[0] != '\0',
+	if (c->port || c->cart)
+		rows[n++] = (menu_row){ "Find Automatically",
+		                        c->port ? c->pic[0] ? "port's picture" : "none in port"
+		                                : c->pic[0] ? "cart's picture" : "none in cart", c->pic[0] != '\0',
 		                        .id = MENU_ID(BA_AUTO) };
 	else
 		rows[n++] = (menu_row){ "Find Automatically", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_AUTO) };
@@ -10861,11 +10999,14 @@ static menu_result boxart_key(app *a, void *ctx, in_button key, int sel)
 	bool done = false;
 
 	if (key != IN_ACCEPT) return MENU_STAY;
-	if (id == BA_AUTO && c->port) {
+	if (id == BA_AUTO && (c->port || c->cart)) {
+		bool ok;
+
 		if (!c->pic[0]) return MENU_STAY;
-		wait_panel(a, "Box Art", "Using the port's picture...");
-		if (cover_save(a, c->pic, folder, ic->g->name)) return MENU_DONE;
-		pick_say(a, ic->g->title, "Couldn't use the port's picture", accent);
+		wait_panel(a, "Box Art", c->port ? "Using the port's picture..." : "Using the cart's picture...");
+		ok = c->cart ? cart_cover(a, c->pic, folder, ic->g->name) : cover_save(a, c->pic, folder, ic->g->name);
+		if (ok) return MENU_DONE;
+		pick_say(a, ic->g->title, c->port ? "Couldn't use the port's picture" : "Couldn't use the cart's picture", accent);
 		return MENU_STAY;
 	}
 	if (id == BA_AUTO) {
@@ -10902,6 +11043,9 @@ static void boxart_screen(app *a, info_ctx *ic)
 	c.itch = itch_slugs(folder) != NULL;
 	c.port = !strcmp(folder, "Ports");
 	if (c.port) port_own_picture(ic->g->file, c.pic, sizeof c.pic);
+	c.cart = !strcmp(a->sys.systems[ic->owner].core, PICO8_CORE);
+	if (c.cart && (!fits(snprintf(c.pic, sizeof c.pic, "%s/%s/%s", P_ROMS, folder, ic->g->file), sizeof c.pic) ||
+	               !(cart_is_png(c.pic) || p8_label(c.pic, NULL)))) c.pic[0] = '\0';
 	menu_run(a, &(menu_style){ .status = true, .accent = a->sys.systems[ic->owner].accent },
 	         boxart_build, boxart_key, &c);
 }
@@ -15646,6 +15790,7 @@ static const cl_palette CL_DARK_P = {
 static struct {
 	bool  on;
 	bool  shut, power;        /* the switch went up; power, or nobody there */
+	bool  menu;               /* it went up while the screen was locked: the in-game menu next */
 	float seen;               /* 0 up, 1 all the way down */
 	SDL_Texture *page;        /* what the screens draw */
 	SDL_Texture *game, *blur; /* the game as it was, and blurred */
@@ -16035,6 +16180,10 @@ static void muse_locked(app *a)
 {
 	/* lit again by now, so the power-off animation is seen */
 	if (lock_dark(a)) muse_power(a);
+	/* the slider moved up while it was locked: not straight into the game,
+	 * which may be in a pocket still, but its menu, the game paused (the
+	 * maintainer, 2026-12-26) */
+	else if (g_mini.on && !plat_slider_down()) g_mini.menu = true;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -17054,6 +17203,7 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 {
 	HOME_OFF;   /* Muse: F1 and F2 together lock the screen */
 	if (g_muse.ntracks == 0) return false;
+	g_soft_clean = false;       /* Dreamcast's menu, drawn whole again after it */
 	g_muse_over = over;
 	g_muse_over_ctx = ctx;
 	g_muse_gone = false;
@@ -23099,6 +23249,11 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		memset(&a->in, 0, sizeof a->in);
 		a->in.quit_requested = quit;
 	}
+	if (resume && g_mini.menu) {
+		fprintf(stderr, "drawer: the slider went up while locked: the game's menu\n");
+		game_menu(a);
+		return;
+	}
 	gm_hand_back(a, resume, true);
 }
 
@@ -24537,6 +24692,8 @@ static int dc_run(app *a)
 	dc_amp_hold(true);
 	g_dc_pid = plat_group_start(argv, envkv);
 	dc_music_on(a, music, book);     /* as it loads */
+	texload_fonts(true);
+	radio_start();                   /* Wi-Fi's word, for Muse's artwork: asked only by a screen that shows it */
 	/* it listens before it looks at the game; the card may be slow */
 	for (t0 = plat_now_ms(); g_dc_pid > 0 && plat_group_runs(g_dc_pid) && plat_now_ms() - t0 < 15000; usleep(20 * 1000)) {
 		muse_poll();
@@ -24566,6 +24723,7 @@ static int dc_run(app *a)
 	dc_amp_hold(false);
 	off = plat_run_power_pressed();
 	dc_music_leave();
+	radio_stop();
 	texload_stop();
 	shot_finish();
 	g_shot_port = false;
@@ -38098,6 +38256,7 @@ int main(int argc, char *argv[])
 					if (plat_now_ms() - last_amp >= 60000u) {
 						last_amp = plat_now_ms();
 						log_amp_stats();
+						log_gpu_rest(false);
 					}
 				}
 			} else {

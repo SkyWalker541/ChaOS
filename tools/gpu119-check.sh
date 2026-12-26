@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ChaOS: whether the GPU driver for Dreamcast games (dist/brick/gpu119.tar.xz)
+# ChaOS: whether the system's GPU driver (dist/brick/gpu119.tar.xz)
 # is whole, one version, and for the kernel of the root it is put in.
 #
 #   tools/gpu119-check.sh ROOT

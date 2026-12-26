@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -154,4 +155,39 @@ bool p8_take_from(const char *stage, const char *dir)
 bool p8_is_cart(const char *file)
 {
 	return ends_with(file, ".p8") || ends_with(file, ".p8.png");
+}
+
+bool p8_label(const char *path, uint32_t *px)
+{
+	/* its sixteen colors, then the sixteen more a label may use, g to v */
+	static const uint32_t C[32] = {
+		0x000000, 0x1D2B53, 0x7E2553, 0x008751, 0xAB5236, 0x5F574F, 0xC2C3C7, 0xFFF1E8,
+		0xFF004D, 0xFFA300, 0xFFEC27, 0x00E436, 0x29ADFF, 0x83769C, 0xFF77A8, 0xFFCCAA,
+		0x291814, 0x111D35, 0x422136, 0x125359, 0x742F29, 0x49333B, 0xA28879, 0xF3EF7D,
+		0xBE1250, 0xFF6C24, 0xA8E72E, 0x00B543, 0x065AB5, 0x754665, 0xFF6E59, 0xFF9D81,
+	};
+	FILE *f = fopen(path, "rb");
+	char *line = NULL;
+	size_t room = 0;
+	int y = -1, x;
+
+	if (!f) return false;
+	while (y < P8_LABEL && getline(&line, &room, f) >= 0) {
+		if (y < 0) {
+			if (!strncmp(line, "__label__", 9)) y = 0;
+			continue;
+		}
+		for (x = 0; x < P8_LABEL; x++) {
+			const char c = line[x];
+			const int k = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'v' ? c - 'a' + 10 : -1;
+
+			if (k < 0) break;
+			if (px) px[y * P8_LABEL + x] = 0xFF000000u | C[k];
+		}
+		if (x < P8_LABEL) break;
+		y++;
+	}
+	free(line);
+	fclose(f);
+	return y == P8_LABEL;
 }

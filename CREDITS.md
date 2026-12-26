@@ -48,12 +48,12 @@ because the Brick's screen and Wi-Fi don't work without them.
   `libGLESv2`, `libGLESv1_CM`, `libsrv_um`, `libusc`, `libglslcompiler` and
   those beside them) and the GPU's firmware (`rgx.fw.22.102.54.38`). The
   driver's kernel part, `pvrsrvkm`, is open: MIT or GPL-2.0.
-  And, on Pre-Release from 2.9.5-test, for Dreamcast games alone, the same driver's newer
-  version with Vulkan (DDK 1.19), in `/usr/lib/chaos-gpu`: `libVK_IMG`,
-  `libvulkan`, `libsrv_um`, `libusc`, `libufwriter` and its firmware, as
-  TrimUI's own firmware has them, from
-  https://github.com/knulli-cfw/ge8300-drivers. TortOS doesn't carry these;
-  ChaOS adds them. Its kernel part is open, MIT or GPL-2.0: **PocketForge**'s
+  Since 2.9.6-test the whole system runs the same driver's newer version, with
+  Vulkan (DDK 1.19; in 2.9.5-test, Dreamcast games alone): those libraries,
+  `libVK_IMG`, `libvulkan`, `libufwriter` and its firmware, as TrimUI's own
+  firmware has them, from https://github.com/knulli-cfw/ge8300-drivers. TortOS
+  has the older one;
+  ChaOS puts these in. Its kernel part is open, MIT or GPL-2.0: **PocketForge**'s
   gpu-km-tsp (https://github.com/pocketforge-os/gpu-km-tsp), with fixes to
   its display half by Tarik Caramanico, from **ZyperOS**
   (https://github.com/tarikbc/ZyperOS), which runs it for its whole system.
