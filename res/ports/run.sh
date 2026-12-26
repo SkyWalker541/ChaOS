@@ -372,11 +372,13 @@ unset _mc
 # did two things, and the volume keys, which are on the pad, did some too
 # (Need For Speed II SE, the maintainer, 2026-12-26; its porter means it to
 # have no joystick, but the program PortMaster has opens one). The pad is
-# hidden from the game (mod_ChaOS.txt), and gptokeyb still has it.
-unset CHAOS_KEYS_ONLY
-if grep -q '/ports/nfs2se' "$PORT" 2> /dev/null; then
-	export CHAOS_KEYS_ONLY=1
-	echo "ChaOS: the pad is its keys alone"
+# hidden from the game (mod_ChaOS.txt), and gptokeyb still has it. The
+# launcher says so, by the port's Fix Double Buttons (src/portkeys.h).
+if [ "$CHAOS_KEYS_ONLY" = 1 ]; then
+	export CHAOS_KEYS_ONLY
+	echo "ChaOS: Fix Double Buttons is on: the pad is its keys alone"
+else
+	unset CHAOS_KEYS_ONLY
 fi
 # ChaOS's ALSA helper (tools/alsafix/chaos-alsafix.c): a port's sound brought
 # back after the power menu froze it, which a port playing through cpal

@@ -9,6 +9,7 @@
  * If this file ever needs SDL to link, the menu design has failed. Do not add
  * it - reopen the design instead.
  */
+#include "../src/portkeys.h"
 #include "../src/wifi_menu.h"
 #include "../src/sys_menu.h"
 #include "../src/cards.h"
@@ -18,6 +19,8 @@
 #include "../src/theme.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -69,6 +72,35 @@ static int gm_rows_ck(const gm_ui *u, menu_row *out, gm_bufs *b)
 static void ck(int cond, const char *what)
 {
 	if (!cond) { printf("  FAIL %s\n", what); fails++; }
+}
+
+/* Fix Double Buttons: offered by what a port's script does, and on by itself
+ * for the one port known to need it (2026-12-26) */
+static void portkeys_one(const char *text, bool mapper, bool known, const char *what)
+{
+	char p[] = "/tmp/chaos-portkeys-XXXXXX";
+	int fd = mkstemp(p);
+	bool m, k;
+
+	if (fd < 0 || write(fd, text, strlen(text)) != (ssize_t)strlen(text)) { ck(0, "a script to read"); return; }
+	close(fd);
+	portkeys_read(p, &m, &k);
+	unlink(p);
+	ck(m == mapper && k == known, what);
+}
+
+static void portkeys_ck(void)
+{
+	bool m, k;
+
+	printf("Fix Double Buttons, by the port's script:\n");
+	portkeys_one("GAMEDIR=/$directory/ports/nfs2se\n$GPTOKEYB \"nfs2se\" -c x &\n", true, true, "Need For Speed II SE: on by itself");
+	portkeys_one("GAMEDIR=\"/$directory/ports/nfs2se\"\n${GPTOKEYB} x\n", true, true, "written another way");
+	portkeys_one("GAMEDIR=/$directory/ports/nfs2se2\n$GPTOKEYB2 x\n", true, false, "a port of a longer name isn't it");
+	portkeys_one("GAMEDIR=/$directory/ports/am2r\n\t$GPTOKEYB x\n", true, false, "another port: offered, off");
+	portkeys_one("GAMEDIR=/$directory/ports/nfs2se\n# $GPTOKEYB x\n", false, false, "no mapper started: nothing to fix");
+	portkeys_read("/nonexistent/port.sh", &m, &k);
+	ck(!m && !k, "no script");
 }
 
 static int live_count(const menu_row *r, int n)
@@ -1384,8 +1416,14 @@ static void info_rows(void)
 	/* and a port's Controls Layout under it (a port's screen: the most rows) */
 	snprintf(gi.layout, sizeof gi.layout, "Default");
 	n = gi_rows(rows, &gi, true);
+	ck(n == GI_MAX - 1, "a port that starts no mapper has no Fix Double Buttons");
+	for (k = 0; k < n; k++) if (rows[k].label) ck(strcmp(rows[k].label, PORTKEYS_TITLE), "nor anywhere else");
+	snprintf(gi.keys, sizeof gi.keys, "Off");
+	n = gi_rows(rows, &gi, true);
 	printf("game info, scraped with a year, a genre and prose:\n");
-	ck(n == GI_MAX, "three rows more than an unscraped game, Performance and Controls Layout");
+	ck(n == GI_MAX, "three rows more than an unscraped game, Performance, Controls Layout and Fix Double Buttons");
+	ck(!strcmp(rows[7].label, PORTKEYS_TITLE) && !strcmp(val(&rows[7]), "Off") && rows[7].live && !rows[7].cycles,
+	   "Fix Double Buttons last, off, and only A turns it over: it is explained first");
 	ck(!strcmp(rows[6].label, "Controls Layout") && !strcmp(val(&rows[6]), "Default") && rows[6].cycles,
 	   "Controls Layout under Performance, Default, left and right going round");
 	ck(!strcmp(rows[5].label, "Performance") && !strcmp(val(&rows[5]), "Default") && rows[5].cycles,
@@ -1400,7 +1438,8 @@ static void info_rows(void)
 	   "then what there is to shoot for, which is worth seeing before starting");
 	ck(!strcmp(rows[4].label, "Replace Box Art"), "and the action last");
 	k = reachable(rows, n, got, GI_MAX);
-	ck(k == 5, "five stops: the synopsis, the set, the action, Performance and Controls Layout");
+	ck(k == 6, "six stops: the synopsis, the set, the action, Performance, Controls Layout and Fix Double Buttons");
+	portkeys_ck();
 
 	gi.has_synopsis = false;
 	n = gi_rows(rows, &gi, true);

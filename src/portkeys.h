@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* ChaOS: Fix Double Buttons, for ports. A port set up for PortMaster's button
+ * mapper (gptokeyb: the pad as a keyboard) whose game opens the pad itself as
+ * well does two things for every button, and volume, which is on the pad,
+ * presses some of its own (Need For Speed II SE, the maintainer, 2026-12-26).
+ * On, the pad is hidden from the game (res/ports/mod_ChaOS.txt), never from
+ * the mapper. Off is the port as its maker has it: some take the buttons from
+ * the mapper and the sticks from the pad, on purpose. Offered where a script
+ * starts the mapper; on by itself for a port known to need it. No SDL here,
+ * for tools/menu-check.c. */
+#ifndef CHAOS_PORTKEYS_H
+#define CHAOS_PORTKEYS_H
+
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+/* What a port's script says: whether it starts the mapper, and whether it is
+ * one of those found to need the fix, by its folder */
+static inline void portkeys_read(const char *script, bool *mapper, bool *known)
+{
+	static const char *const NEED[] = { "nfs2se" };
+	FILE *f = fopen(script, "r");
+	char line[1024];
+	size_t i;
+
+	*mapper = *known = false;
+	if (!f) return;
+	while (fgets(line, sizeof line, f)) {
+		const char *p = line + strspn(line, " \t");
+
+		if (*p == '#') continue;
+		if (strstr(p, "$GPTOKEYB") || strstr(p, "${GPTOKEYB")) *mapper = true;
+		for (i = 0; i < sizeof NEED / sizeof NEED[0]; i++) {
+			const char *q = strstr(p, "/ports/");
+			size_t l = strlen(NEED[i]);
+
+			for (; q; q = strstr(q, "/ports/")) {
+				q += 7;
+				if (!strncmp(q, NEED[i], l) && !strchr("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-", q[l] ? q[l] : ' '))
+					*known = true;
+			}
+		}
+	}
+	fclose(f);
+	if (!*mapper) *known = false;
+}
+
+/* The words before it is turned on, a line to a row: five, with the two
+ * answers under them, are all that show at once */
+#define PORTKEYS_TITLE "Fix Double Buttons"
+#define PORTKEYS_SAY \
+	"If one press does two things, or\n" \
+	"volume presses buttons in the game,\n" \
+	"this makes each button do one thing.\n" \
+	"If a stick or button stops working,\n" \
+	"turn this off. Your saves are safe."
+
+#endif
