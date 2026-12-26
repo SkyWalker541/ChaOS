@@ -99,6 +99,16 @@ static void portkeys_ck(void)
 	portkeys_one("GAMEDIR=/$directory/ports/nfs2se2\n$GPTOKEYB2 x\n", true, false, "a port of a longer name isn't it");
 	portkeys_one("GAMEDIR=/$directory/ports/am2r\n\t$GPTOKEYB x\n", true, false, "another port: offered, off");
 	portkeys_one("GAMEDIR=/$directory/ports/nfs2se\n# $GPTOKEYB x\n", false, false, "no mapper started: nothing to fix");
+	{
+		char big[2200];
+
+		memset(big, 'x', sizeof big);
+		big[0] = '#';
+		snprintf(big + 1020, sizeof big - 1020, "$GPTOKEYB x\n");
+		portkeys_one(big, false, false, "a long comment's end is still the comment");
+		big[0] = 'x';
+		portkeys_one(big, true, false, "and a long line is read whole");
+	}
 	portkeys_read("/nonexistent/port.sh", &m, &k);
 	ck(!m && !k, "no script");
 }
