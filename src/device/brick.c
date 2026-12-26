@@ -158,6 +158,8 @@ static void soft_present(void)
 unsigned plat_soft_frames(void) { return 0; }
 #endif
 
+SDL_Surface *plat_soft_picture(void) { return soft; }
+
 bool plat_soft_begin(void)
 {
 	if (soft) return true;

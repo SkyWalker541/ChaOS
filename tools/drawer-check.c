@@ -34,6 +34,33 @@ int main(void)
 	ck(up && (out[5 * 16 + 7] & 255) > 40 && (out[5 * 16 + 8] & 255) < 215, "an edge becomes a slope");
 	ck(!(out[5 * 16 + 8] & 0xFFFF00u), "in its own color");
 
+	/* Dreamcast's: between two pictures, but where the page goes over them */
+	{
+		static uint32_t a[64 * 48], b[64 * 48], o[70 * 48];
+		int t, wrong = 0;
+
+		for (i = 0; i < 64 * 48; i++) {
+			a[i] = 0xFF000000u | (uint32_t)i * 2654435761u >> 8;
+			b[i] = 0xFF000000u | (uint32_t)i * 40503u;
+		}
+		for (t = 0; t <= 256; t += 32) {
+			for (i = 0; i < 70 * 48; i++) o[i] = 7;
+			drawer_between(o, 70 * 4, a, b, 64, 48, t, 5, 4, 50, 20);
+			for (y = 0; y < 48; y++) for (x = 0; x < 70; x++) {
+				uint32_t p = a[y * 64 + x % 64], q = b[y * 64 + x % 64], want = 0xFF000000u;
+
+				for (i = 0; i < 24; i += 8)
+					want |= ((p >> i & 255) * (uint32_t)(256 - t) + (q >> i & 255) * (uint32_t)t) >> 8 << i;
+				if (x >= 64 || (y >= 4 && y < 20 && x >= 5 && x < 50)) want = 7;
+				if (o[y * 70 + x] != want) wrong++;
+			}
+		}
+		ck(!wrong, "the game and its blur mixed, the page's own place and the lines' ends left alone");
+		/* sliding in from above the screen: its rows start before the first */
+		drawer_between(o, 70 * 4, a, b, 64, 48, 256, -3, -30, 80, 2);
+		ck(o[70 * 2] == b[64 * 2], "a page part way in from above");
+	}
+
 	{
 		mute_keys k = { 0 };
 

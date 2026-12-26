@@ -65,6 +65,41 @@ bool drawer_blur(const void *px, int pitch, int w, int h, int div, int radius, i
 	return true;
 }
 
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("O3")))      /* four pixels at a time, which -O2 may not */
+#endif
+static void between(uint32_t *restrict out, const uint32_t *restrict a, const uint32_t *restrict b, int n, uint32_t t)
+{
+	const uint32_t s = 256 - t;
+	int i;
+
+	for (i = 0; i < n; i++)
+		out[i] = 0xFF000000u |
+		         ((((a[i] & 0x00FF00FFu) * s + (b[i] & 0x00FF00FFu) * t) >> 8) & 0x00FF00FFu) |
+		         ((((a[i] >> 8 & 0xFFu) * s + (b[i] >> 8 & 0xFFu) * t)) & 0x0000FF00u);
+}
+
+void drawer_between(uint32_t *out, int pitch, const uint32_t *a, const uint32_t *b, int w, int h, int t,
+                    int x0, int y0, int x1, int y1)
+{
+	int y, k;
+
+	if (x0 < 0) x0 = 0;
+	if (x1 > w) x1 = w;
+	for (y = 0; y < h; y++, a += w, b += w, out = (uint32_t *)(void *)((uint8_t *)out + pitch)) {
+		const bool over = y >= y0 && y < y1 && x1 > x0;
+		const int from[2] = { 0, over ? x1 : w }, to[2] = { over ? x0 : w, w };
+
+		for (k = 0; k < 2; k++) {
+			const int n = to[k] - from[k];
+
+			if (n <= 0) continue;
+			if (t <= 0 || t >= 256) memcpy(out + from[k], (t <= 0 ? a : b) + from[k], (size_t)n * sizeof *out);
+			else between(out + from[k], a + from[k], b + from[k], n, (uint32_t)t);
+		}
+	}
+}
+
 int mute_key(mute_keys *k, int key, bool down, bool muted)
 {
 	bool *at = key == MUTEK_UP ? &k->up : &k->dn;

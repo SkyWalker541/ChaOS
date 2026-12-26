@@ -88,8 +88,8 @@ for the unlock too, so a pocket can't start the game. Settings, artwork, changin
 playlists and a read-along book's words are in the full-screen Muse and Lore,
 which SELECT and START open from the shelves and from the in-game menu.
 
-It is there in every game that music can play during. Dreamcast, ports and
-PICO-8 stop the music, so the slider does nothing in them.
+It is there in every console's games, Dreamcast's too. Ports and PICO-8 stop
+the music, so the slider does nothing in them.
 
 **Mute** is Volume Up and Volume Down pressed together, anywhere, games and
 ports included. Do it again, or press either one alone, and the sound is back.
@@ -978,6 +978,9 @@ computer.
   Syncthing carries them. RomM's sync doesn't.
 - **More than one disc**: a folder of the discs and an `.m3u`, as for the
   PlayStation, and **Disc** in the in-game menu.
+- **Music plays on** into the game, which is quiet while it does, and the
+  slider opens the Muse and Lore drawer, as in every console's games. SELECT
+  and START don't open them from this in-game menu.
 - **Performance** (MENU on the shelf, or X on a game) sets the CPU's speed.
   Overlays, ChaOS's shaders, Display Mode, cheats, rewind and achievements
   aren't for it.
@@ -1063,6 +1066,13 @@ ports run unmodified), and `mod_ChaOS.txt`, put back into PortMaster's folder
 before every port, which gives the Brick's screen (1024x768) and its pad, laid
 out by position as an Xbox pad is. What a port prints is in
 `.userdata/brick/ports/last.log`.
+
+**Fix Double Buttons**, in a port's X menu, is for a port where one press does
+two things, or where the volume buttons press buttons in the game. Some ports
+are set up for PortMaster's button mapper but read the pad themselves as well;
+turned on, that port gets each button once, from its next start. If a stick or
+a button then stops working, turn it off again. Need For Speed II SE has it on
+already. A port that doesn't use the mapper doesn't show it.
 
 
 **Choosing a cover (ChaOS).** X on a game, then **Get Box Art** or **Replace

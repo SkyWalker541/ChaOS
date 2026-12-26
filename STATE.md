@@ -1061,7 +1061,11 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   maintainer, 2026-12-26): fixed on this branch, not on a Brick.** The port's
   own fault, on other systems too: it is set up for gptokeyb's keys, but the
   program PortMaster has opens the pad as a joystick as well, which its notes
-  say it shouldn't. run.sh and mod_ChaOS.txt hide the pad from that game alone.
+  say it shouldn't. mod_ChaOS.txt hides the pad from a game with **Fix Double
+  Buttons** on, a row in the X menu of every port that starts the mapper (his
+  word, 2026-12-26): Off, and On by itself for this one (src/portkeys.h); the
+  screen before it goes on says to turn it off again if a stick or button
+  stops working. menu-check, check-portenv.
   Not all 32-bit ports: Undertale reads the pad right. Its porter could be told.
 - **Find Automatically did nothing for a port (his card's log, 2026-12-26):
   fixed on this branch, in test image 6; not on a Brick.** libretro has nothing
@@ -1856,21 +1860,28 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **The drawer in Dreamcast, and the 1.19 GPU driver for all of ChaOS** (talked
-  over with him, 2026-12-26; nothing built, not approved to start). His word:
-  the drawer stays out of ports and PICO-8. After 2.9.6-test: first a trial
-  image with 1.19 for the whole system and no new feature (start, menus,
-  Cover Flow, ports of each kind, PICO-8, Dreamcast twice in a row, memory);
-  if it holds, the Dreamcast drawer on it, with the full launcher staying up
-  beside Deadcast; if not, the drawer as its menu is drawn now, by the CPU.
-  Deadcast must go quiet and let the sound go for Muse, either way. Diatom's
-  games, shaders, bezels and overlays don't use the GPU at all; the launcher,
-  ports and PICO-8 (SDL's pvrfb, GLES, gl4es) do. 1.19's GLES and EGL libraries
-  are needed too: tools/gpu119-get.sh fetches Vulkan's alone.
-  **Trial built: test image 7, on `wip/gpu119-all`** (asked for 2026-12-26,
-  08:18): image 6 with CHAOS_GPU119_ALL=1 (tools/gpu119-all.sh) and nothing
-  else changed. ZyperOS's two display bridge fixes are in it; without them the
-  launcher's exit hangs. Not on a Brick. Not for `wip/next-2.9.6`.
+- **A port's controls, in its X menu** (his idea, 2026-12-26; talked over, not
+  approved). What a scan can know: the button to key list, from the port's
+  .gptk; what a button does, only where the port's notes (its .md) have a
+  Controls table, as Need For Speed II SE's do. Not what a key does inside the
+  game. A port that reads the pad itself has no list to change. First a page
+  that shows it; then changing it, kept in ChaOS's own copy and handed to
+  gptokeyb as the port starts, never written into the port. How many ports have
+  either file isn't counted: tools/ports-survey.py could, with its scan for
+  games that open the pad beside gptokeyb (run.sh's CHAOS_KEYS_ONLY; and a line
+  in the port's log when both happen: offered to him, not answered yet).
+
+- **The drawer in Dreamcast: BUILT on `wip/next-2.9.6`** (the maintainer,
+  2026-12-26, "can we finish adding the drawer on dreamcast?"). In the
+  --dreamcast process, drawn by the CPU, so it is the same with either GPU
+  driver. Music plays on into a Dreamcast game and back out; the game is quiet
+  with it (Deadcast's SETQUIET, no sound device open, so a headset is Muse's).
+  Ports and PICO-8 stay without (his word). SELECT and START still don't open
+  Muse and Lore from Dreamcast's in-game menu. Needs a Brick: how smoothly it
+  slides, a Bluetooth headset, a game's speed with music on.
+- **1.19 GPU driver for all of ChaOS: a trial on `wip/gpu119-all`** (images 7
+  and 8, "Everything looks good!"). Not seen on it yet: Dreamcast twice in a
+  row, PICO-8, battery while idle. Whether it goes in 2.9.6 is his to say.
 
 - **Aspect's shape: BUILT on `wip/next-2.9.6` (approved by the maintainer,
   2026-12-25, 14:55).** A row,
