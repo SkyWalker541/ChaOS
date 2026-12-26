@@ -229,7 +229,11 @@ chaos_pad_twice() {
 		case "$c" in gptokeyb*) mapper=1 ;; *) games="$games${games:+, }$c" ;; esac
 	done
 	[ -n "$mapper" ] && [ -n "$games" ] || return 1
-	echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys: if one press does two things, turn on Fix Double Buttons in its X menu"
+	if [ "$CHAOS_KEYS_ONLY" = 1 ]; then
+		echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys, Fix Double Buttons or not: it isn't one that can be fixed so"
+	else
+		echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys: if one press does two things, turn on Fix Double Buttons in its X menu"
+	fi
 }
 # (with a list of keys, -c: without, it is only there to quit by)
 grep -q '^[^#]*GPTOKEYB.* -c' "$PORT" 2> /dev/null &&

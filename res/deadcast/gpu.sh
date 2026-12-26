@@ -1,11 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# ChaOS: the GPU's driver changed for Dreamcast games, and back
-# (src/dreamcast.h). Deadcast draws with Vulkan, which the system's PowerVR
-# driver (DDK 1.11) hasn't got; DDK 1.19 has, and needs its own kernel module
-# and firmware. Everything else ChaOS runs keeps 1.11, so 1.19 is there only
-# between these two:
+# ChaOS: the GPU's driver for Dreamcast games (src/dreamcast.h). Since
+# 2.9.6-test the whole system runs DDK 1.19 (tools/gpu119-all.sh) and this
+# changes nothing but its mark. Without usr/lib/chaos-gpu/all, as in 2.9.5-test:
+# Deadcast draws with Vulkan, which TortOS's PowerVR driver (DDK 1.11) hasn't
+# got; 1.19 has, and needs its own kernel module and firmware, so 1.19 is there
+# only between these two:
 #
 #   gpu.sh new     1.11 out, 1.19 in. On any failure 1.11 back in, and 1.
 #   gpu.sh old     1.19 out, 1.11 in. 1 if that can't be done: only a restart

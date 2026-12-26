@@ -6027,7 +6027,6 @@ static void boot_reached_after(unsigned int ms)
 	done = true;
 	plat_boot_reached();
 	log_amp_stats();
-	log_gpu_rest(true);
 }
 
 static void saves_away(app *a);
@@ -6048,6 +6047,7 @@ static void power_off(app *a)
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
 	log_amp_stats();
+	log_gpu_rest(true);
 	/* ChaOS: a clean power off, however soon after the start, shows the
 	 * kernel works: without this, two quick power-offs (the power button
 	 * turns it off at once) counted as two failed starts and the next boot
@@ -10811,7 +10811,7 @@ static char *lb_fetch(const char *url, int secs)
 	if (g_lbw.stop) return NULL;
 	unlink(tmp);
 	if ((pid = net_request_spawn(&r, tmp)) <= 0) return NULL;
-	while (!g_lbw.stop) {
+	while (!g_lbw.stop && !want_quit) {
 		menu_row rows[] = { { g_lbw.say, NULL, false }, MENU_RULE, MENU_NOTE("B: stop") };
 		pid_t w = waitpid(pid, &st, WNOHANG);
 
@@ -10836,7 +10836,8 @@ static char *lb_fetch(const char *url, int secs)
 	if (!ended) {
 		kill(pid, SIGKILL);             /* a page half read is nobody's */
 		waitpid(pid, NULL, 0);
-		fprintf(stderr, "launchbox: stopped by the player\n");
+		g_lbw.stop = true;
+		fprintf(stderr, "launchbox: stopped\n");
 	}
 	net_spawn_done(pid);
 	if (ended && WIFEXITED(st) && WEXITSTATUS(st) == 0) page = lbox_page(tmp);
@@ -18819,7 +18820,7 @@ static bool pl_name_entry(app *a, const char *title, char *name, int cap)
 	kr = kb_prompt(a->r, &a->in, title, typed, (int)sizeof typed, MUSE_ACCENT,
 	               pl_kb_backdrop, idle_due_ctx, a);
 	kb_light(KB_USUAL);
-	if (kr == KB_POWER) { power_off(a); return false; }
+	if (kr == KB_POWER) { muse_power(a); return false; }
 	if (kr != KB_ACCEPT) return false;
 	if (!pl_clean_name(typed, name, cap)) {
 		pl_say(a, title, "That name has nothing a card can keep");
@@ -20140,7 +20141,7 @@ static muse_exit cl_settings(app *a, bool books)
 					g_menu_id = -1;
 					a->screen = screen;
 					a->sys_cursor = sys;
-					if (!a->running) { how = MUSE_CLOSE; break; }
+					if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
 					if (g_lock_asked) {           /* Lock Screen */
 						g_lock_asked = false;
 						if (lock_allowed()) muse_locked(a);
@@ -21020,7 +21021,7 @@ static void album_art_screen(app *a)
 		if (a->in.quit_requested) { museart_cancel(); a->running = false; return; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			museart_cancel();
-			power_off(a);
+			muse_power(a);   /* over a paused game, the game's way: its place kept */
 			return;
 		}
 		if (menu_leaving(a)) done = true;

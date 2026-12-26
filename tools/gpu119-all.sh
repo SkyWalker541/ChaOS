@@ -46,6 +46,10 @@ d11b684dd70d0839f78dae8afb3cadf57e86c54aea689eff320407990fe77acd libglslcompiler
 524bfb2ef820f846872a0d0d907c2aaba48151f5f264c786a5c6f53879fb8d22 libusc.so
 S
 tar -xJf "$HERE/dist/brick/gpu119.tar.xz" -C "$T"
+# the build with gpu-km-power.patch: one without it looks the same and keeps the
+# GPU's power on for good
+[ "$(sha256sum < "$T/usr/lib/chaos-gpu/pvrsrvkm.ko" | cut -d' ' -f1)" = 879c9687947eb065dc44501753b6bc33db934d3bc4ebcff900c0549447640b7d ] ||
+	no "pvrsrvkm.ko isn't the build it should be"
 for m in pvrsrvkm dc_sunxi; do
 	[ -n "$M" ] && [ "$(magic "$T/usr/lib/chaos-gpu/$m.ko")" = "$M" ] || no "$m.ko is for another kernel"
 	install -m 644 "$T/usr/lib/chaos-gpu/$m.ko" "$R/usr/lib/brick/$m.ko"

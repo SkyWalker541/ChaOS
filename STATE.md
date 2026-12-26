@@ -1896,7 +1896,7 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   GPU's power on for good; gpu-km-power.patch lets it go 0.1 s after the last
   picture, as TortOS's 1.11 does. Not on a Brick. The log says how much of the
   time it is off ("gpu: its power off"). If something draws wrong after a
-  rest: `echo idle:0 > /sys/kernel/debug/sunxi_gpu/write` keeps it on.
+  rest: with debugfs mounted, `idle:0` into sunxi_gpu/write keeps it on.
   Not seen on it yet: Dreamcast twice in a row, PICO-8.
   Now possible, not asked for: Dreamcast's menu and drawer drawn by the GPU
   like every other, with the launcher staying up.

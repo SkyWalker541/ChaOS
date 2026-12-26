@@ -118,6 +118,8 @@ proc 9 9 tortos.elf event3; proc 50 50 run.sh ""; proc 60 50 gptokeyb.aarch64 ev
 twice "a game on the keys alone" ""
 proc 61 50 "my game (x)" js0
 twice "a game with the pad open as well" "my game (x)"
+[ "$(CHAOS_PROC="$T/p" CHAOS_KEYS_ONLY=1 bash -c '. "$1"; chaos_pad_twice 50' x "$T/twice" | grep -c 'turn on')" = 0 ] ||
+	{ echo "portenv: told to turn on what is on"; fails=1; }
 proc 62 50 other event3
 twice "two of them" "my game (x), other"
 proc 60 9 gptokeyb.aarch64 event3
