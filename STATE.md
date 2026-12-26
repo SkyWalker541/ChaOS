@@ -19,10 +19,13 @@ new features after. Kept short and true: change it as each step is done.
 
 **Now (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
 `wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits).
-**Test images 9 and 10 (2026-12-26) are with him.** 9: Fix Double Buttons,
-the drawer in Dreamcast, Rescan over a paused game. 10, from this branch: the
-1.19 driver for every release with its power let go when idle, and his answers
-of 11:07. Next: his word on 10, then on drafting 2.9.6-test.
+**Test image 11 (2026-12-26) is with him** (9 tried: the Dreamcast drawer
+good, no headset could pair; 10 never sent). In it, from this branch: the 1.19
+driver for every release with its power let go when idle, his answers of
+11:07, pairings kept on a card without their partition, a charging bolt.
+To look for in its logs: "gpu: its power off", "bluetooth: plastron-state
+missing", "still in use after 3 s" (it shouldn't be). Next: his word on 11,
+then on drafting 2.9.6-test.
 **Public and Pre-Release get everything worked on, unless he says otherwise**
 (his word, 2026-12-26); Pre-Release still first, and neither without his OK.
 2.9.5-test "seems OK right now" on

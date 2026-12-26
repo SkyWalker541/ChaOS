@@ -17,12 +17,14 @@ cat > "$T/bin/mount" <<'S'
 #!/bin/sh
 for a; do from=$to; to=$a; done
 echo "$from" >> "$T/did"
+[ ! -e "$T/slow" ] || sleep 0.3
 [ ! -e "$T/no-loop" ] || case "$from" in *.img) exit 1 ;; esac
 case "$from" in /dev/*) [ ! -e "$T/badpart" ] ;; *) [ "$(od -An -tx1 -j1080 -N2 "$from" | tr -d ' ')" = 53ef ] ;; esac || exit 1
+echo "$from $to ext4 rw 0 0" >> "$T/mounts"
 S
 chmod +x "$T/bin/mount"
 go() { rm -f "$T/did" "$T/said"; : > "$T/mounts"
-	T=$T PATH="$T/bin:$PATH" USERDATA_PATH="$T/ud" CHAOS_KMSG="$T/said" CHAOS_BT_EMPTY="$ROOT/dist/brick/bluetooth-state.gz" \
+	T=$T PATH="$T/bin:$PATH" USERDATA_PATH="$T/ud" CHAOS_KMSG="$T/said" CHAOS_BT_LOCK="$T/lock" CHAOS_BT_EMPTY="$ROOT/dist/brick/bluetooth-state.gz" \
 		${SH:-sh} -c '. "$1"; state' x "$T/s" 2>/dev/null; }
 part() { mkdir -p "$T/block/mmcblk0p3"; echo "PARTNAME=$1" > "$T/block/mmcblk0p3/uevent"; }
 for SH in sh "busybox sh"; do
@@ -30,12 +32,17 @@ for SH in sh "busybox sh"; do
 	rm -rf "$T/ud"/* "$T/block" "$T/badpart" "$T/no-loop"
 	part plastron-state; go; ck "$? $(cat "$T/did") $(ls "$T/ud")" "0 /dev/mmcblk0p3 " "$SH: a card with the partition uses it, and has no file"
 	part other; go; ck "$? $(cat "$T/did")" "0 $T/ud/bluetooth.img" "$SH: without, a file on the card"
-	ck "$(cat "$T/said")" "bluetooth: no plastron-state partition; kept in a file on the card" "$SH: said"
+	ck "$(cat "$T/said")" "bluetooth: plastron-state missing or unreadable; kept in a file on the card" "$SH: said"
 	echo mark >> "$T/ud/bluetooth.img"; go; ck "$? $(tail -c 5 "$T/ud/bluetooth.img")" "0 mark" "$SH: and the same file at the next start"
 	part plastron-state; : > "$T/badpart"; go; ck "$? $(tail -n 1 "$T/did")" "0 $T/ud/bluetooth.img" "$SH: a partition that can't be read: the file"
 	part other; echo junk > "$T/ud/bluetooth.img"; go; ck "$? $(ls "$T/ud")" "0 bluetooth.img" "$SH: a file that is no store is made again"
 	echo mark >> "$T/ud/bluetooth.img"; : > "$T/no-loop"; go; ck "$? $(tail -c 5 "$T/ud/bluetooth.img") $(ls "$T/ud")" "1 mark bluetooth.img" "$SH: nothing mounts: the pairings aren't thrown away"
 	rm "$T/no-loop"
+	mv "$T/ud/bluetooth.img" "$T/ud/bluetooth.img.bad"; go; ck "$? $(tail -c 5 "$T/ud/bluetooth.img") $(ls "$T/ud")" "0 mark bluetooth.img" "$SH: power lost while it was put aside: found again"
+	# two starts at once, the mount slow: one mount
+	: > "$T/slow"; rm -f "$T/did"; : > "$T/mounts"
+	for i in 1 2; do T=$T PATH="$T/bin:$PATH" USERDATA_PATH="$T/ud" CHAOS_KMSG="$T/said" CHAOS_BT_LOCK="$T/lock" $SH -c '. "$1"; state' x "$T/s" 2>/dev/null & done; wait
+	ck "$(grep -c img "$T/did")" 1 "$SH: two starts at once mount it once"; rm "$T/slow"
 	mkdir "$T/x"; mv "$T/ud" "$T/x/ud"; go; ck "$?" 1 "$SH: no card: as before"; mv "$T/x/ud" "$T/ud"; rmdir "$T/x"
 done
 ck "$(grep -c 'umount /var/lib/state' "$T/d")" 1 "the store is let go of before the card is"

@@ -20,25 +20,32 @@ SAY='	echo "bluetooth: no plastron-state partition; nothing will be kept" > /dev
 cat > "$T/card.sh" <<'CARD'
 # ChaOS: the state in a file on the card, for want of its partition
 # (tools/chaos-bluetooth.sh). One that can't be mounted is put aside for a new
-# one, and put back when a new one can't be either: then it isn't the file
+# one, and put back when a new one can't be either: then it isn't the file.
+# One start at a time: two at once would mount the file twice over, two
+# filesystems writing in it (the separate review)
 state_on_card() {
+	(
+	flock 9
+	grep -q " $STATE " /proc/mounts && exit 0
 	img=${USERDATA_PATH:-/mnt/SDCARD/.userdata/brick}/bluetooth.img
-	[ -d "${img%/*}" ] || return 1
+	[ -d "${img%/*}" ] || exit 1
+	[ -s "$img" ] || [ ! -s "$img.bad" ] || mv -f "$img.bad" "$img"
 	for try in 1 2; do
 		if [ ! -s "$img" ]; then
 			gunzip -c ${CHAOS_BT_EMPTY:-/usr/share/chaos/bluetooth-state.gz} > "$img.new" 2> /dev/null &&
 				mv -f "$img.new" "$img" || { rm -f "$img.new"; break; }
 		fi
 		if mount -t ext4 -o loop,noatime "$img" $STATE 2> /dev/null; then
-			mkdir -p $STATE/bluetooth $STATE/bluealsa || return 1
+			mkdir -p $STATE/bluetooth $STATE/bluealsa || exit 1
 			[ $try = 1 ] || rm -f "$img.bad"
-			echo "bluetooth: no plastron-state partition; kept in a file on the card" > ${CHAOS_KMSG:-/dev/kmsg}
-			return 0
+			echo "bluetooth: plastron-state missing or unreadable; kept in a file on the card" > ${CHAOS_KMSG:-/dev/kmsg}
+			exit 0
 		fi
 		[ $try = 2 ] || mv -f "$img" "$img.bad"
 	done
 	[ ! -s "$img.bad" ] || mv -f "$img.bad" "$img"
-	return 1
+	exit 1
+	) 9> ${CHAOS_BT_LOCK:-/tmp/chaos-bt-state.lock}
 }
 
 CARD
