@@ -1850,6 +1850,18 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **The drawer in Dreamcast, and the 1.19 GPU driver for all of ChaOS** (talked
+  over with him, 2026-12-26; nothing built, not approved to start). His word:
+  the drawer stays out of ports and PICO-8. After 2.9.6-test: first a trial
+  image with 1.19 for the whole system and no new feature (start, menus,
+  Cover Flow, ports of each kind, PICO-8, Dreamcast twice in a row, memory);
+  if it holds, the Dreamcast drawer on it, with the full launcher staying up
+  beside Deadcast; if not, the drawer as its menu is drawn now, by the CPU.
+  Deadcast must go quiet and let the sound go for Muse, either way. Diatom's
+  games, shaders, bezels and overlays don't use the GPU at all; the launcher,
+  ports and PICO-8 (SDL's pvrfb, GLES, gl4es) do. 1.19's GLES and EGL libraries
+  are needed too: tools/gpu119-get.sh fetches Vulkan's alone.
+
 - **Aspect's shape: BUILT on `wip/next-2.9.6` (approved by the maintainer,
   2026-12-25, 14:55).** A row,
   Aspect Shape, under Display Mode, for NES and SNES alone and only while it is
