@@ -44,6 +44,15 @@ his Brick Pro, and no player's report on either release yet. In this order:
      its name, **Lock Screen** (one code, lock_dark; there it works with nothing
      playing too, and the button says "Hold F1+F2 to unlock"). Mute is Volume Up
      and Down together ("volume.mute", kept over a power off).
+     **Changed (18:50), after trying image 2: the drawer is for Muse and Lore
+     only**, a complete mini version of both as they are now, laid out to fill
+     it. Only the slider opens and closes it. The size it has, moved down a
+     little so all four borders show, everything behind it blurred. Only in a
+     game on a system where Muse and Lore play during games (Diatom's; not
+     Dreamcast, ports, PICO-8, the shelves or the menus). He asked whether it
+     is doable; not begun. **Glitch he saw:** closing it, before the game goes
+     on. Likely gm_hand_back's two black frames before RESUME (read in the
+     code, not measured); the in-game menu goes back the same way.
   **1 to 3 are separately reviewed** and were in **test image 1 of
   2.9.6-test** (83259a0). **Test image 2 has 1 to 4** (e829dd5; reviewed twice;
   all of GitHub's checks passed), sent 2026-12-25: his results are next. Nothing
