@@ -117,6 +117,16 @@ g.say("LOAD\tpath=" + S); ck(g.did("disc 2") is not None, "a state puts back the
 ck(sorted(f for f in os.listdir(D) if f.startswith("g.1.")) == ["g.1.state", "g.1.state.bmp"],
    "the disc kept in the state: no file beside it for Undo Save to miss")
 
+# the launcher's music (2.9.6-test): the game is quiet with it, its sound closed and opened again between
+# frames, and at once when it is paused, for the drawer
+g.none(g.out)
+g.say("SETQUIET\ton=1"); ck(g.did("quiet") == "quiet 1 while stopped", "quiet: the game stopped for the change")
+m = g.moment(); time.sleep(0.2); ck(g.moment() > m, "and it goes on")
+g.none(g.out); g.say("SETQUIET\ton=1"); ck(g.none(g.out) == [], "said again, nothing stops")
+g.key("menu"); g.hear("PAUSED"); g.say("SETQUIET\ton=0"); ck(g.did("quiet") == "quiet 0 while stopped", "and paused, before it goes on")
+m = g.moment(); time.sleep(0.2); ck(g.moment() == m, "which that doesn't start")
+g.say("RESUME"); g.say("SCREEN"); g.did("disc")
+
 # the options
 g.key("menu"); g.hear("PAUSED")
 g.say("OPTIONS")

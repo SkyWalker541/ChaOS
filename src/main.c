@@ -1792,7 +1792,8 @@ static int g_sleep_pick;
 static sleepoff g_sleep_off;
 static bool g_game_ticking;     /* inside on_game_tick: a game is running */
 /* ChaOS: a Dreamcast game (dreamcast.h): this process runs it and draws its
- * menu. No Muse or Lore in it, and no sound to send anywhere */
+ * menu and the drawer, with the CPU alone. Its emulator finds its own way to
+ * the sound (res/ports/sound.sh); it is only told to be quiet (dc_quiet) */
 static bool g_dc_play;
 static bool g_dc_menu_resumed;  /* its menu was left to go on playing */
 static bool g_game_tick;        /* muse_poll from on_game_tick (g_game_ticking is aout_apply's only) */
@@ -3362,6 +3363,8 @@ static void aout_tell_diatom(const aout_state *s, const char *dev, bool force,
 {
 	unsigned gen = plat_resident_generation();
 
+	/* ChaOS: Deadcast follows the headset itself */
+	if (g_dc_play) return;
 	/* Send when the ASKED-FOR device changes, or when the emulator is a new
 	 * one. Never because Diatom ended up somewhere else.
 	 *
@@ -8001,10 +8004,8 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * end of a track, which is when the next is sent - waited for the menus
 		 * to be left, so the row read stale and an album stopped at the end of a
 		 * song while a menu was open. #45. */
-		if (!g_dc_play) {
-			muse_poll();
-			aout_apply(false);
-		}
+		muse_poll();
+		aout_apply(false);
 		if (a->in.quit_requested) { a->running = false; return MENU_LEFT_GONE; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			if (!st->on_power) { power_off(a); return MENU_LEFT_GONE; }
@@ -15642,6 +15643,7 @@ static struct {
 	float seen;               /* 0 up, 1 all the way down */
 	SDL_Texture *page;        /* what the screens draw */
 	SDL_Texture *game, *blur; /* the game as it was, and blurred */
+	SDL_Surface *sgame, *sblur;   /* the same, the screen's size, where the CPU draws (Dreamcast) */
 	bool  exact;              /* `game` is the panel's own, to go on from */
 } g_mini;
 #define VW (g_mini.on ? MINI_W : TORTOS_SCREEN_W)
@@ -15668,6 +15670,39 @@ static void mini_only(in_state *in)
 	if (g_mini.on) in->pressed[IN_MENU] = in->pressed[IN_X] = false;
 }
 
+/* mini_put for Dreamcast, whose screen the CPU draws: the game and its blur
+ * mixed only where the page isn't, and the page copied, blended only in the
+ * rows its round corners are in */
+static void mini_put_soft(SDL_Renderer *r, const SDL_Rect *q, const SDL_Rect *in, float seen)
+{
+	SDL_Surface *s = plat_soft_picture();
+	const int rad = MENU_RADIUS;
+	int y0 = in->y + rad, y1 = in->y + in->h - rad;
+
+	SDL_RenderFlush(r);
+	drawer_between(s->pixels, s->pitch, g_mini.sgame->pixels, g_mini.sblur->pixels, s->w, s->h,
+	               (int)(256 * seen + 0.5f), in->x, y0, in->x + in->w, y1);
+	if (seen > 0.0f) {
+		const int cut[4] = { 0, rad, in->h - rad, in->h };
+		int i;
+
+		SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+		if (ui_pixel()) ui_panel(r, q, MENU_RADIUS, MENU_ACCENT);
+		for (i = 0; i < 3; i++) {
+			SDL_Rect from = { 0, cut[i], in->w, cut[i + 1] - cut[i] };
+			SDL_Rect to = { in->x, in->y + cut[i], from.w, from.h };
+
+			SDL_SetTextureBlendMode(g_mini.page, i == 1 ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
+			SDL_RenderCopy(r, g_mini.page, &from, &to);
+		}
+		SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
+		if (!ui_pixel()) ui_panel_ring(r, q, MENU_RADIUS, MENU_ACCENT);
+		(void)draw_low_battery_chrome(r);
+	}
+	plat_draw_osd(r);
+	plat_present();
+}
+
 /* The drawer `seen` of the way down, over the game, on the screen */
 static void mini_put(app *a, float seen)
 {
@@ -15677,6 +15712,7 @@ static void mini_put(app *a, float seen)
 
 	SDL_RenderFlush(r);
 	plat_draw_to_screen();
+	if (g_mini.sgame && g_mini.sblur) { mini_put_soft(r, &q, &in, seen); return; }
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 	SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
 	SDL_RenderClear(r);
@@ -15769,7 +15805,7 @@ static void cl_show(app *a)
 	mini_corners(a->r);
 	if (g_mini.seen < 1.0f) {
 		mini_slide(a, true);
-		port_cpu_rest(true);      /* down: the game's raised clock can rest */
+		if (!g_dc_play) port_cpu_rest(true);   /* down: the game's raised clock can rest (game_menu) */
 	}
 	mini_put(a, 1.0f);
 }
@@ -15962,7 +15998,7 @@ static bool lock_dark(app *a)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (!want_quit && a->running) {
-		if (!g_dc_play) muse_screen_poll();
+		muse_screen_poll();
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		/* A power press is passed over: locked, it is a pocket's. Off by
@@ -22688,12 +22724,12 @@ static bool gm_show_picture(app *a, SDL_Texture *t)
 	return true;
 }
 
-/* Whether the switch says the drawer: in Diatom's games alone. Dreamcast's
- * launcher has no Muse. */
+/* Whether the switch says the drawer: in Diatom's games and Dreamcast's */
+static bool dc_quiet(void);
 static drawer_slider g_drawer;
 static bool drawer_wanted(void)
 {
-	return !g_dc_play && plat_has_slider() && drawer_slider_step(&g_drawer, plat_slider_down());
+	return plat_has_slider() && drawer_slider_step(&g_drawer, plat_slider_down());
 }
 
 /* The game given back the screen, the level and the go-ahead after its menu or
@@ -22722,7 +22758,7 @@ static void gm_hand_back(app *a, bool resume, bool drew)
 		/* SELECT in this menu opens Muse, so the music may have started or
 		 * stopped while the game was paused. Said before the game moves, not
 		 * a tick after it. */
-		plat_resident_quiet(musec_playing());
+		plat_resident_quiet(g_dc_play ? dc_quiet() : musec_playing());
 		/* And the volume and the mute switch, both of which this menu had.
 		 *
 		 * On RESUME Diatom forgets its volume and reads it back from the
@@ -22865,8 +22901,8 @@ static void game_menu(app *a)
 /* ---- ChaOS: the drawer over a game ------------------------------------------
  *
  * The slider down pauses the game and slides Muse or Lore down over it; up, and
- * the game goes on from the picture it stopped at. In Diatom's games alone:
- * music doesn't play in Dreamcast's, a port or PICO-8 (src/drawer.h, mini_*). */
+ * the game goes on from the picture it stopped at. In Diatom's games and
+ * Dreamcast's: music doesn't play in a port or PICO-8 (src/drawer.h, mini_*). */
 static bool mini_has(app *a, bool books)
 {
 	int card = muse_card(a, books);
@@ -22934,6 +22970,23 @@ static void mini_behind(app *a, SDL_Surface *s)
 	}
 	if (!s) return;
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+	if (g_dc_play && plat_soft_picture() && s->pitch == s->w * 4 &&
+	    (px = malloc((size_t)w * h * sizeof *px))) {
+		SDL_Surface *b = SDL_CreateRGBSurfaceWithFormatFrom(px, w, h, 32, w * 4, SDL_PIXELFORMAT_ARGB8888);
+
+		if (b && (g_mini.sblur = SDL_CreateRGBSurfaceWithFormat(0, s->w, s->h, 32, SDL_PIXELFORMAT_ARGB8888)) &&
+		    g_mini.sblur->pitch == s->w * 4 && drawer_blur(s->pixels, s->pitch, s->w, s->h, div, 3, 160, px) &&
+		    SDL_SoftStretchLinear(b, NULL, g_mini.sblur, NULL) == 0) {
+			g_mini.sgame = s;
+			SDL_FreeSurface(b);
+			free(px);
+			return;
+		}
+		SDL_FreeSurface(b);
+		SDL_FreeSurface(g_mini.sblur);
+		g_mini.sblur = NULL;
+		free(px);
+	}
 	if ((g_mini.game = SDL_CreateTextureFromSurface(a->r, s))) SDL_SetTextureBlendMode(g_mini.game, SDL_BLENDMODE_NONE);
 	if ((px = malloc((size_t)w * h * sizeof *px)) &&
 	    drawer_blur(s->pixels, s->pitch, s->w, s->h, div, 3, 160, px) &&
@@ -22979,7 +23032,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		return;
 	}
 	SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
-	mini_behind(a, from_menu ? was : gm_picture());
+	mini_behind(a, from_menu ? was : g_dc_play ? NULL : gm_picture());
 	g_game_menu_up = true;      /* the Sleep Timer pauses, as in the game's menu */
 	sleepoff_cancel(&g_sleep_off);
 	g_mini.on = true;
@@ -23014,6 +23067,9 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	resume = !g_mini.power && !want_quit && a->running;
 	if (resume) {
 		port_cpu_rest(false);
+		/* the music paused: its headset asked back for the game now, which
+		 * goes on in a moment */
+		if (g_dc_play && !musec_heard()) aout_apply(false);
 		if (g_mini.seen > 0.0f) mini_slide(a, false);
 		/* its own last picture; or one near it, the drawer gone from it */
 		if (!g_mini.exact || !gm_show_picture(a, g_mini.game)) mini_put(a, 0.0f);
@@ -23025,6 +23081,9 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	SDL_DestroyTexture(g_mini.page);
 	if (g_mini.game) SDL_DestroyTexture(g_mini.game);
 	if (g_mini.blur) SDL_DestroyTexture(g_mini.blur);
+	SDL_FreeSurface(g_mini.sgame);
+	SDL_FreeSurface(g_mini.sblur);
+	g_mini.sgame = g_mini.sblur = NULL;
 	fprintf(stderr, "drawer: closed%s\n", g_mini.power ? ", power off" : "");
 	if (g_mini.power) (void)gm_power(a, NULL);
 	plat_input_flush();
@@ -24093,6 +24152,58 @@ static void dc_after(const char *line)
 	if (f) { fprintf(f, "%s\n", line); fclose(f); }
 }
 
+/* The music and the Sleep Timer, from one of the two processes to the other:
+ * what plays pauses here, its sound device let go, and plays on there */
+static void dc_music_leave(void)
+{
+	if (musec_heard()) {
+		dc_after(musec_is_book() ? "book" : "music");
+		musec_pause_let_go(2500);   /* as a port's, above */
+	}
+	place_keep(true);
+	if (g_sleep_at) {
+		int left = (int)(g_sleep_at - plat_now_ms());
+		char line[48];
+
+		snprintf(line, sizeof line, "sleep %d %d", left > 1 ? left : 1, (int)g_sleep_pick);
+		dc_after(line);
+	}
+}
+
+/* One line of DC_AFTER, when it is one of those */
+static bool dc_music_line(const char *line, bool *music, bool *book)
+{
+	int left, pick;
+
+	if (!strcmp(line, "music")) *music = true;
+	else if (!strcmp(line, "book")) *music = *book = true;
+	else if (sscanf(line, "sleep %d %d", &left, &pick) == 2) {
+		if (left > 0 && pick > 0 && pick < SLEEP_N) {
+			g_sleep_at = (plat_now_ms() + (Uint32)left) | 1;
+			g_sleep_pick = pick;
+		}
+	} else return false;
+	return true;
+}
+
+/* Muse and Lore beside the game: their library, and what was playing on */
+static void dc_music_on(app *a, bool music, bool book)
+{
+	if (!music && !plat_has_slider()) return;
+	build_muse_shelf(a);
+	(void)texload_start();
+	if (!music) return;
+	muse_restore(book);
+	if (musec_now()->state == MU_PAUSED) musec_toggle();
+}
+
+/* Whether the game is to be quiet: while Muse is heard, and on a Bluetooth
+ * headset, which is one player's at a time, until Muse has let it go */
+static bool dc_quiet(void)
+{
+	return musec_heard() || !musec_sink_settled() || !strncmp(musec_sink_now(), "bt_", 3);
+}
+
 static void dc_launch(app *a, int o, const char *file, const char *title)
 {
 	const system_cfg *s = &a->sys.systems[o];
@@ -24111,10 +24222,7 @@ static void dc_launch(app *a, int o, const char *file, const char *title)
 	}
 	a->resume_menu = false;
 	unlink(DC_AFTER);
-	if (musec_playing()) {
-		dc_after(musec_is_book() ? "book" : "music");
-		musec_pause_let_go(2500);   /* as a port's, above */
-	}
+	dc_music_leave();
 	gbs_cancel();                    /* the Game Boy look, tried again later */
 	wait_panel(a, title, "Loading...");
 	remember_place(a);
@@ -24209,6 +24317,7 @@ static void dc_tick(void)
 {
 	static in_state in;
 	static bool warned, shot;
+	static unsigned routed;
 	bool up, dn;
 
 	/* the menu read whatever was let go of in it: nothing is held from before */
@@ -24236,6 +24345,15 @@ static void dc_tick(void)
 		st_note("Screenshot", SDL_AtomicGet(&g_shot_kept) ? "Saved" : "Couldn't save", NULL, 1200);
 	}
 	drawer_game_tick();
+	/* the music plays on, and the game is quiet with it (on_game_tick) */
+	g_game_tick = true;
+	muse_poll();
+	g_game_tick = false;
+	if (plat_now_ms() - routed >= 100) {
+		routed = plat_now_ms();
+		aout_apply(false);
+	}
+	plat_resident_quiet(dc_quiet());
 	stats_tick(plat_now_ms());
 	if (port_battery() != PORT_BATT_LOW) warned = false;
 	else if (!warned) {
@@ -24255,23 +24373,26 @@ static void dc_tick(void)
 	}
 }
 
-/* The in-game menu, over the paused game. Deadcast holds still, and its
+/* The in-game menu, or the drawer, over the paused game. Deadcast holds still, and its
  * picture's size and pages are put back, before SCREEN says they are its own */
 static void dc_menu(app *a, const char *title)
 {
 	unsigned t0 = plat_now_ms(), f0 = plat_soft_frames();
 	clock_t cpu = clock();
-	bool ends;
+	bool ends, drawer = g_drawer_asked;
 	bool shown = device_fb_native(true) && plat_soft_show(true);
 
 	if (shown) {
 		plat_child_grab(true);
-		game_menu(a);
+		if (drawer) mini_game(a, false, NULL);
+		else game_menu(a);
 		plat_child_grab(false);
 		g_dc_keys_new = true;
 		if (plat_port_volume_hook) plat_port_volume_hook();   /* mute or the level changed there, for a headset */
 	} else {
 		fprintf(stderr, "dreamcast: the menu can't be drawn; the game goes on\n");
+		if (drawer) drawer_slider_failed(&g_drawer);
+		g_drawer_asked = false;
 		plat_resident_line("RESUME");
 	}
 	plat_soft_show(false);
@@ -24285,7 +24406,7 @@ static void dc_menu(app *a, const char *title)
 		unsigned ms = plat_now_ms() - t0, n = plat_soft_frames() - f0;
 
 		/* the Brick's screen has 60 a second */
-		fprintf(stderr, "dreamcast: the menu was up %u ms, %u pictures, %.1f ms of CPU each\n", ms, n,
+		fprintf(stderr, "dreamcast: the %s was up %u ms, %u pictures, %.1f ms of CPU each\n", drawer ? "drawer" : "menu", ms, n,
 		        n ? (double)(clock() - cpu) * 1000 / CLOCKS_PER_SEC / n : 0.0);
 	}
 }
@@ -24314,11 +24435,11 @@ static int dc_run(app *a)
 	char ud[LIB_PATH + 32], card[LIB_PATH + 32], root[CFG_STR + 32], pv[LIB_PATH + 32], pvenv[LIB_PATH + 64];
 	char st[LIB_PATH * 2], rs[LIB_PATH * 2 + 32], xs[LIB_PATH * 2 + 32], spec[512];
 	char *argv[4];
-	const char *envkv[12];
+	const char *envkv[13];
 	static game_entry game;
 	const char *tag, *why = "";
 	int o, k = 0, rc, r = RES_DEAD;
-	bool menu, off, connected = false;
+	bool menu, off, connected = false, music = false, book = false;
 	unsigned t0;
 
 	if (!dc_request_take(DC_REQUEST, file, sizeof file, title, sizeof title, &menu)) return 0;
@@ -24354,6 +24475,17 @@ static int dc_run(app *a)
 		return 0;
 	}
 	dc_say(a, title, "Loading...");
+	{
+		char line[64];
+		FILE *f = fopen(DC_AFTER, "r");
+
+		while (f && fgets(line, sizeof line, f)) {
+			line[strcspn(line, "\n")] = '\0';
+			(void)dc_music_line(line, &music, &book);
+		}
+		if (f) fclose(f);
+		unlink(DC_AFTER);
+	}
 
 	persist_dir_ensure(a, o);
 	state_path(a, o, &game, st, sizeof st);
@@ -24371,6 +24503,7 @@ static int dc_run(app *a)
 	envkv[k++] = pvenv;
 	envkv[k++] = rs;
 	envkv[k++] = xs;
+	if (music) envkv[k++] = "CHAOS_QUIET=1";   /* from its first sound */
 	{
 		static char sk[160];
 		const char *map = plat_port_sticks(true), *se = port_sink_env(), *fe = port_follow_env();
@@ -24397,16 +24530,22 @@ static int dc_run(app *a)
 	plat_resident_on_tick(dc_tick);
 	dc_amp_hold(true);
 	g_dc_pid = plat_group_start(argv, envkv);
+	dc_music_on(a, music, book);     /* as it loads */
 	/* it listens before it looks at the game; the card may be slow */
-	for (t0 = plat_now_ms(); g_dc_pid > 0 && plat_group_runs(g_dc_pid) && plat_now_ms() - t0 < 15000; usleep(20 * 1000))
+	for (t0 = plat_now_ms(); g_dc_pid > 0 && plat_group_runs(g_dc_pid) && plat_now_ms() - t0 < 15000; usleep(20 * 1000)) {
+		muse_poll();
 		if ((connected = plat_resident_ready())) break;
+	}
 	if (connected) {
 		plat_resident_line("SETMAP\tmap=%s", remap_spec(tag, file, spec, sizeof spec));
 		dc_sticks(stick_dpad_load(tag));
 		g_idle_secs = a->auto_off;
 		g_idle_charging = on_charger();
 		plat_resident_line("SETIDLE\tms=%d", g_idle_secs > 0 && !g_idle_charging ? g_idle_secs * 1000 : 0);
-		if (menu) plat_resident_line("PAUSE");
+		/* the switch says what is over it as it starts, as in Diatom's */
+		g_drawer_asked = plat_has_slider() && plat_slider_down();
+		g_drawer_back = menu;
+		if (menu || g_drawer_asked) plat_resident_line("PAUSE");
 		st_begin(a, o, &game);
 		while ((r = plat_resident_wait()) == RES_PAUSED) dc_menu(a, title);
 		/* it leaves the screen alone from here: the launcher's until the
@@ -24420,6 +24559,8 @@ static int dc_run(app *a)
 	rc = plat_group_finish(g_dc_pid, r == RES_EXIT ? 8000 : 3000);
 	dc_amp_hold(false);
 	off = plat_run_power_pressed();
+	dc_music_leave();
+	texload_stop();
 	shot_finish();
 	g_shot_port = false;
 	plat_port_opaque(false);
@@ -24467,8 +24608,7 @@ static void dc_afterwards(app *a)
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\n")] = '\0';
 		if (!strcmp(line, "off")) off = true;
-		else if (!strcmp(line, "music")) music = true;
-		else if (!strcmp(line, "book")) music = book = true;
+		else if (dc_music_line(line, &music, &book)) continue;
 		else if (!strncmp(line, "say ", 4)) snprintf(say, sizeof say, "%s", line + 4);
 	}
 	for (char *c = say; *c; c++) if (*c == '|') *c = '\n';

@@ -1,8 +1,8 @@
 diff --git a/core/audio/audiobackend_sdl2.cpp b/core/audio/audiobackend_sdl2.cpp
-index c6703c2..d0d19ea 100644
+index c6703c2..5d4f432 100644
 --- a/core/audio/audiobackend_sdl2.cpp
 +++ b/core/audio/audiobackend_sdl2.cpp
-@@ -7,6 +7,7 @@
+@@ -7,10 +7,13 @@
  #include "hw/pvr/spg.h"
  #include "cfg/option.h"
  #include "stdclass.h"
@@ -10,7 +10,63 @@ index c6703c2..d0d19ea 100644
  
  #include <algorithm>
  #include <atomic>
-@@ -156,6 +157,18 @@ public:
++#include <chrono>
+ #include <mutex>
++#include <thread>
+ 
+ class SDLAudioBackend : AudioBackend
+ {
+@@ -26,6 +29,26 @@ class SDLAudioBackend : AudioBackend
+ 	// AICA thread makes, so it never waits on a full buffer and the SH4 is never held behind it
+ 	static constexpr u32 OutputFrames = 4410;
+ 
++	// ChaOS: quiet (audiostream.h): no device, its sound taken on time and dropped
++	std::thread quietThread;
++	std::atomic<bool> quietOn { false };
++
++	void takeQuietly()
++	{
++		std::vector<Uint8> dropped(SAMPLE_COUNT * 2 * sizeof(uint32_t));
++		const auto each = std::chrono::nanoseconds(1'000'000'000LL * SAMPLE_COUNT * 2 / 44100);
++		auto next = std::chrono::steady_clock::now();
++		while (quietOn)
++		{
++			audioCallback(this, dropped.data(), (int)dropped.size());
++			next += each;
++			const auto now = std::chrono::steady_clock::now();
++			if (now - next > std::chrono::milliseconds(100))
++				next = now;		// held up (the Brick asleep, a screenshot): on from here, nothing made up for
++			std::this_thread::sleep_until(next);
++		}
++	}
++
+ 	SDL_AudioDeviceID recorddev {};
+ 	u8 recordbuf[480 * 4];
+ 	std::atomic<size_t> rec_read;
+@@ -91,6 +114,13 @@ public:
+ 		sample_buffer_size = std::max<u32>({ SAMPLE_COUNT * 2, (u32)config::AudioBufferSize, OutputFrames });
+ 		sample_buffer = new uint32_t[sample_buffer_size]();
+ 		sample_count = 0;
++		if (isQuiet())
++		{
++			needs_resampling = false;
++			quietOn = true;
++			quietThread = std::thread([this] { takeQuietly(); });
++			return true;
++		}
+ 
+ 		// Support 44.1KHz (native) but also upsampling to 48KHz
+ 		SDL_AudioSpec wav_spec, out_spec;
+@@ -136,7 +166,7 @@ public:
+ 	u32 push(const void* frame, u32 samples, bool wait) override
+ 	{
+ 		// Unpause the device shall it be paused.
+-		if (SDL_GetAudioDeviceStatus(audiodev) != SDL_AUDIO_PLAYING)
++		if (audiodev && SDL_GetAudioDeviceStatus(audiodev) != SDL_AUDIO_PLAYING)
+ 			SDL_PauseAudioDevice(audiodev, 0);
+ 
+ 		// If wait, then wait for the buffer to be smaller than a certain size.
+@@ -156,6 +186,18 @@ public:
  		}
  
  		// Copy as many samples as possible, drop any remaining (this should not happen usually)
@@ -29,8 +85,21 @@ index c6703c2..d0d19ea 100644
  		unsigned free_samples = sample_buffer_size - sample_count;
  		unsigned tocopy = samples < free_samples ? samples : free_samples;
  		memcpy(&sample_buffer[sample_count], frame, tocopy * sizeof(uint32_t));
+@@ -168,6 +210,12 @@ public:
+ 
+ 	void term() override
+ 	{
++		if (quietThread.joinable())
++		{
++			quietOn = false;
++			quietThread.join();
++			read_wait.Set();
++		}
+ 		if (audiodev)
+ 		{
+ 			// Stop audio playback.
 diff --git a/core/audio/audiostream.cpp b/core/audio/audiostream.cpp
-index fe9a0cf..ccce63e 100644
+index fe9a0cf..43231f1 100644
 --- a/core/audio/audiostream.cpp
 +++ b/core/audio/audiostream.cpp
 @@ -7,6 +7,12 @@
@@ -46,7 +115,7 @@ index fe9a0cf..ccce63e 100644
  #include <chrono>
  
  static void registerForEvents();
-@@ -79,6 +85,90 @@ static void dumpAudio(const void *frames, u32 count)
+@@ -79,6 +85,94 @@ static void dumpAudio(const void *frames, u32 count)
  	}
  }
  
@@ -134,10 +203,14 @@ index fe9a0cf..ccce63e 100644
 +	silentSince = 0;
 +}
 +
++static std::atomic<bool> quiet;
++void setQuiet(bool on) { quiet = on; }
++bool isQuiet() { return quiet; }
++
  void WriteSample(s16 r, s16 l)
  {
  	Buffer[writePtr].r = r * config::AudioVolume.dbPower();
-@@ -86,6 +176,10 @@ void WriteSample(s16 r, s16 l)
+@@ -86,6 +180,10 @@ void WriteSample(s16 r, s16 l)
  
  	if (++writePtr == SAMPLE_COUNT)
  	{
@@ -148,7 +221,7 @@ index fe9a0cf..ccce63e 100644
  		dumpAudio(Buffer, SAMPLE_COUNT);
  		if (currentBackend != nullptr)
  		{
-@@ -146,6 +240,7 @@ void InitAudio()
+@@ -146,6 +244,7 @@ void InitAudio()
  
  void TermAudio()
  {
@@ -157,15 +230,19 @@ index fe9a0cf..ccce63e 100644
  		return;
  
 diff --git a/core/audio/audiostream.h b/core/audio/audiostream.h
-index 786583e..ea7e234 100644
+index 786583e..5b3a14e 100644
 --- a/core/audio/audiostream.h
 +++ b/core/audio/audiostream.h
-@@ -62,6 +62,8 @@ private:
+@@ -62,6 +62,12 @@ private:
  
  void InitAudio();
  void TermAudio();
 +// ChaOS: a game starts from the console's own start (audiostream.cpp), or a state was loaded
 +void firstLoad(bool on);
++// ChaOS: the music beside the game is heard and the game isn't: from the next InitAudio on it plays to the same clock
++// with no sound device open, as a Bluetooth headset takes one player at a time (audiobackend_sdl2.cpp)
++void setQuiet(bool on);
++bool isQuiet();
  void WriteSample(s16 right, s16 left);
  
  void StartAudioRecording(bool eight_khz);
@@ -247,10 +324,10 @@ index e1ad4df..304fae9 100644
  bool beforeLoad(const std::string& stateFile, std::string& error);
 diff --git a/core/deadcast/launcher.cpp b/core/deadcast/launcher.cpp
 new file mode 100644
-index 0000000..3977e9a
+index 0000000..22ffe3a
 --- /dev/null
 +++ b/core/deadcast/launcher.cpp
-@@ -0,0 +1,1009 @@
+@@ -0,0 +1,1025 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast. See launcher.h.
 +#include "launcher.h"
@@ -920,6 +997,8 @@ index 0000000..3977e9a
 +	if (!on() || listenFd >= 0)
 +		return;
 +	setMap("");
++	if (const char *music = getenv("CHAOS_QUIET"))
++		setQuiet(*music == '1');
 +	sockaddr_un address {};
 +	address.sun_family = AF_UNIX;
 +	snprintf(address.sun_path, sizeof(address.sun_path), "%s", getenv("CHAOS_SOCKET"));
@@ -1026,6 +1105,8 @@ index 0000000..3977e9a
 +		const std::string verb = line.substr(0, line.find('\t'));
 +		if (verb == "RESUME")
 +			resuming = true;
++		else if (verb == "SETQUIET")
++			setQuiet(field(line, "on") == "1");	// its sound is closed while paused
 +		else if (verb == "RESET")
 +			restarting = true;
 +		else if (verb == "STOP" && !quitting)
@@ -1086,6 +1167,18 @@ index 0000000..3977e9a
 +			return Result::Resume;
 +		if (verb == "RESET")
 +			return Result::Restart;
++		if (verb == "SETQUIET")
++		{
++			const bool quiet = field(line, "on") == "1";
++			if (quiet != isQuiet())
++			{
++				// closed and opened again as it stops and goes on
++				emu.stop();
++				setQuiet(quiet);
++				emu.start();
++			}
++			continue;
++		}
 +		const bool stop = verb == "STOP";
 +		if (!stop && verb != "SAVE" && verb != "LOAD" && verb != "UNDOLOAD" && verb != "SETOPT" && verb != "CLEARSHADERS"
 +				&& verb != "SETDISC")
@@ -1262,7 +1355,7 @@ index 0000000..3977e9a
 +}
 diff --git a/core/deadcast/launcher.h b/core/deadcast/launcher.h
 new file mode 100644
-index 0000000..d64c149
+index 0000000..f32e10d
 --- /dev/null
 +++ b/core/deadcast/launcher.h
 @@ -0,0 +1,70 @@
@@ -1276,7 +1369,7 @@ index 0000000..d64c149
 +// In: PAUSE, RESUME, SCREEN (the screen is Deadcast's again), REDRAW row= rows= (redraw() below,
 +// then PREVIEW and PAUSED again; the launcher keeps fb0's rows given), STOP, RESET, SAVE path= [preview=], LOAD path=,
 +// UNDOLOAD, DISC, SETDISC index=, SETMAP map=, SETSTICKDPAD on=, SETDPADSTICK on=, OVERLAY path= ms=, SETIDLE ms=,
-+// OPTIONS, SETOPT key= value=, CLEARSHADERS. Any other is let pass.
++// SETQUIET on= (the launcher's music is heard, not the game; $CHAOS_QUIET=1 from the start), OPTIONS, SETOPT key= value=, CLEARSHADERS. Any other is let pass.
 +// Out: READY, RUNNING, PREVIEW path=, PAUSED, SAVED, LOADED, UNDONE, ERROR code=, DISC count= index=, HOTKEY key=,
 +// NEWERSAVE, NOTRESUMED, CLEARED, SPEED x=, IDLE, OPTIONS count=, OPTION ..., RESETDONE, EXIT reason=user.
 +#pragma once

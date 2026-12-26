@@ -26,8 +26,9 @@
  *   becomes `tortos.elf --dreamcast` (main's end): the same process to
  *   launch.sh, with nothing of the old one left;
  *   that changes the driver, runs the game beside it as Diatom's are, draws
- *   the in-game menu without the GPU (plat_soft_begin), changes the driver
- *   back and ends, and launch.sh starts the launcher again, as it does
+ *   the in-game menu and the drawer without the GPU (plat_soft_begin), has
+ *   Muse play on in it (DC_AFTER says what was playing, each way; Deadcast
+ *   is told to be quiet: SETQUIET), changes the driver back and ends, and launch.sh starts the launcher again, as it does
  *   after any exit, which finds its place on the shelf and, in DC_AFTER, what
  *   is left to say or do. */
 

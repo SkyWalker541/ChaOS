@@ -49,6 +49,8 @@ namespace hostfs { extern std::string statePath; inline std::string getVmuPath(c
 extern u32 kcode[4]; extern u16 lt[4], rt[4]; extern s16 joyx[4], joyy[4];
 void setDpadStick(bool on);
 void firstLoad(bool on);
+void setQuiet(bool on);
+bool isQuiet();
 struct Settings { struct { bool fastForwardMode = false; } input; struct { std::string gameId; } content; }; extern Settings settings;
 namespace config
 {

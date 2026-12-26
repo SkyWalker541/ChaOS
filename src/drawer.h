@@ -29,6 +29,13 @@ void drawer_slider_failed(drawer_slider *s);
  * when there isn't the memory. */
 bool drawer_blur(const void *px, int pitch, int w, int h, int div, int radius, int keep, uint32_t *out);
 
+/* `t`/256 of the way from `a` to `b`, two opaque pictures of w by h with no gaps
+ * between their rows, into `out`, but for the pixels [x0, x1) of the rows
+ * [y0, y1), which something opaque goes over. For Dreamcast's drawer, which
+ * the CPU draws alone: SDL's own way took several times as long. */
+void drawer_between(uint32_t *out, int pitch, const uint32_t *a, const uint32_t *b, int w, int h, int t,
+                    int x0, int y0, int x1, int y1);
+
 /* Mute's keys while a game runs, which has them for the level: Volume Up and
  * Down together turn mute over, and one alone, let go of, brings the sound
  * back. With MENU held they are brightness and neither. */
