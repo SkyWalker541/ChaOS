@@ -45,7 +45,11 @@ his Brick Pro, and no player's report on either release yet. In this order:
      playing too, and the button says "Hold F1+F2 to unlock"). Mute is Volume Up
      and Down together ("volume.mute", kept over a power off).
   **1 to 3 are separately reviewed** and were in **test image 1 of
-  2.9.6-test** (83259a0). **Test image 2 has 1 to 4**: his results are next.
+  2.9.6-test** (83259a0). **Test image 2 has 1 to 4** (e829dd5; reviewed twice;
+  all of GitHub's checks passed), sent 2026-12-25: his results are next. Nothing
+  of 2.9.6 has been on a Brick; the log's newest entry says what to try first.
+  (45a4bbc and e829dd5 lack the attribution trailer: add it as they are picked
+  onto `testing`.)
 
 **Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;
