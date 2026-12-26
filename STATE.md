@@ -9,7 +9,7 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-25.*
+*Updated 2026-12-26.*
 
 ## On track
 
@@ -19,6 +19,9 @@ new features after. Kept short and true: change it as each step is done.
 
 **Now (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
 `wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits).
+**Test image 9 (2026-12-26) is with him:** Fix Double Buttons for ports, the
+drawer in Dreamcast, and Rescan over a paused game, on the driver trial's
+branch. Next: his word on it, on the driver, and on drafting 2.9.6-test.
 2.9.5-test "seems OK right now" on
 his Brick Pro, and no player's report on either release yet. In this order:
   1. **A wired USB-C headset's microphone is heard in it: fixed here**, not on
