@@ -31,15 +31,6 @@ MARK=${CHAOS_GPU_MARK:-/tmp/chaos-gpu-new}
 PROC=${CHAOS_GPU_PROC:-/proc}
 
 say() { echo "gpu: $*"; }
-# A system on 1.19 altogether (tools/gpu119-all.sh): nothing to change, and
-# nothing to put back
-if [ -e "$NEW/all" ]; then
-	case "$1" in
-	new) ls "$DRI"/renderD* > /dev/null 2>&1 || { say "no $DRI/renderD*"; exit 1; }
-	     say "the system's driver has Vulkan" ;;
-	esac
-	exit 0
-fi
 loaded() { grep -q "^$1 " "$MODS"; }
 
 out() {
@@ -107,6 +98,20 @@ free_gpu() {
 		i=$((i + 1)); sleep 0.1
 	done
 }
+
+# A system on 1.19 altogether (tools/gpu119-all.sh): no driver to change or put
+# back. The mark all the same, for a launcher that died with the game running:
+# the next one ends what still has the GPU open, and puts the screen right.
+if [ -e "$NEW/all" ]; then
+	case "$1" in
+	new) ls "$DRI"/renderD* > /dev/null 2>&1 || { say "no $DRI/renderD*"; exit 1; }
+	     : > "$MARK"; say "the system's driver has Vulkan" ;;
+	recover) [ ! -e "$MARK" ] || free_gpu; rm -f "$MARK" ;;
+	old) rm -f "$MARK" ;;
+	*) echo "usage: $0 new|old|recover" >&2; exit 2 ;;
+	esac
+	exit 0
+fi
 
 case "$1" in
 recover)
