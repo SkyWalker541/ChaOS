@@ -230,7 +230,9 @@ chaos_pad_twice() {
 	done
 	[ -n "$mapper" ] && [ -n "$games" ] || return 1
 	if [ "$CHAOS_KEYS_ONLY" = 1 ]; then
-		echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys, Fix Double Buttons or not: it isn't one that can be fixed so"
+		# its SDL opens the pad to look and may leave it at that: Need For
+		# Speed II SE does, and plays right (the maintainer, 2026-12-26)
+		echo "ChaOS: with Fix Double Buttons on, the game has the pad open too ($games): whether it reads it isn't known"
 	else
 		echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys: if one press does two things, turn on Fix Double Buttons in its X menu, under Button Mapping"
 	fi

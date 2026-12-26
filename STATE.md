@@ -19,13 +19,13 @@ new features after. Kept short and true: change it as each step is done.
 
 **Now (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
 `wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits).
-**Test image 11 tried (2026-12-26, 13:10)**: his headphones pair and connect;
-the shelf fine; music glitched when first played on the headset, then not;
-"PICO-8 seems to be having some issues", not said which yet. **Test image 12**
-has what its logs showed (Known bugs) and Button Mapping for ports, which he
-asked for at 12:51. Look for in its logs: "muse: the sound ran out", "bluetooth:
-pairings in a file on the card (partitions: ...)". Next: his word on 12, then on
-drafting 2.9.6-test.
+**Test image 12 tried (2026-12-26, 14:41): "it works"**, on his Brick Pro:
+Button Mapping in Need For Speed II SE (nine buttons, the port's list
+unchanged), AM2R, Mina the Hollower and PortMaster as before, the headphones
+again after a restart, GBC, power off clean. Not tried on it: PICO-8 (Pico
+World Race is still the picture), Find Automatically for a cart, music on the
+headset for more than some seconds. Since it, only a log line changed (run.sh). Next: his
+word on drafting 2.9.6-test.
 **Public and Pre-Release get everything worked on, unless he says otherwise**
 (his word, 2026-12-26); Pre-Release still first, and neither without his OK.
 2.9.5-test "seems OK right now" on
@@ -1080,10 +1080,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   are kept; bt_pair undoes a pairing whose key isn't on disk, so each failed.
   Now a card without it, or with one that can't be read, keeps them in
   .userdata/brick/bluetooth.img (tools/chaos-bluetooth.sh), and goes on with
-  that file once it has it. His Mac's diskutil (13:14) shows the partition
-  there, 16.8 MB, in its place: the Brick doesn't find it by its name, and the
-  kernel logs no try to mount it. The images name it rightly. The next log
-  says the names the Brick sees. ChaOS Installer's Update never writes it.
+  that file once it has it. The partition is there and rightly
+  named (image 12's log), so what is on it can't be mounted: BusyBox's mount
+  tells the kernel to say nothing of that, and TortOS's script then said "no
+  plastron-state partition". How it was spoiled isn't known. ChaOS Installer's Update never writes it.
   TortOS has the same weakness.
 - **itch.io downloads took a PICO-8 cover for its cart, and missed carts
   named .p8 (his card, 2026-12-26): fixed on this branch.** A picture cart is
