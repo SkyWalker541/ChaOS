@@ -31,6 +31,15 @@ MARK=${CHAOS_GPU_MARK:-/tmp/chaos-gpu-new}
 PROC=${CHAOS_GPU_PROC:-/proc}
 
 say() { echo "gpu: $*"; }
+# A system on 1.19 altogether (tools/gpu119-all.sh): nothing to change, and
+# nothing to put back
+if [ -e "$NEW/all" ]; then
+	case "$1" in
+	new) ls "$DRI"/renderD* > /dev/null 2>&1 || { say "no $DRI/renderD*"; exit 1; }
+	     say "the system's driver has Vulkan" ;;
+	esac
+	exit 0
+fi
 loaded() { grep -q "^$1 " "$MODS"; }
 
 out() {

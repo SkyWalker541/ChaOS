@@ -54,7 +54,9 @@ because the Brick's screen and Wi-Fi don't work without them.
   TrimUI's own firmware has them, from
   https://github.com/knulli-cfw/ge8300-drivers. TortOS doesn't carry these;
   ChaOS adds them. Its kernel part is open, MIT or GPL-2.0: **PocketForge**'s
-  gpu-km-tsp (https://github.com/pocketforge-os/gpu-km-tsp).
+  gpu-km-tsp (https://github.com/pocketforge-os/gpu-km-tsp), with fixes to
+  its display half by Tarik Caramanico, from **ZyperOS**
+  (https://github.com/tarikbc/ZyperOS), which runs it for its whole system.
 - **XRadio Technology**: the XR829 chip's Wi-Fi and Bluetooth firmware
   (`fw_xr829.bin`, `fw_xr829_bt.bin`, `boot_xr829.bin`, `sdd_xr829.bin`). Its
   kernel drivers are open: GPL.
