@@ -772,24 +772,16 @@ static void system_menu(void)
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, false, false, ids) == 6 && ids[1] == SMM_SORT &&
+			ck(sys_menu_muse_rows(true, false, ids) == 6 && ids[1] == SMM_SORT &&
 			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_DARK && ids[5] == SMM_RESCAN,
 			   "books: the count, Sort By, Lock Screen, Reading Size, Dark Mode and Rescan Folder");
-			ck(sys_menu_muse_rows(true, false, true, ids) <= SM_MUSE_ROWS,
-			   "books with the slider: no more rows than SM_MUSE_ROWS");
-			ck(sys_menu_muse_rows(false, false, true, ids) == SM_MUSE_ROWS,
-			   "music with the slider: every row, Album Art included");
-			ck(sys_menu_muse_rows(false, false, false, ids) == SM_MUSE_ROWS - 1,
-			   "music with no slider: every row but Slider");
+			ck(sys_menu_muse_rows(false, false, ids) == SM_MUSE_ROWS, "music: every row, Album Art included");
 		}
-		/* ChaOS: the Slider row (2026-12-18), on a device with the switch:
-		 * after Lock Screen, every row after it by its own id, in each of
-		 * the four menus it can be in (music or books, the network or none) */
+		/* ChaOS: no Slider row (2026-12-25: its switch is Control Center's),
+		 * and in each of the four menus it can be, each row what its id says */
 		{
 			int books, nw;
 
-			m.slider = true;
-			m.slider_mode = "Lock L1/R1";
 			for (books = 0; books <= 1; books++)
 				for (nw = 0; nw <= 1; nw++) {
 					sm_muse_row ids[SM_MUSE_ROWS];
@@ -798,23 +790,15 @@ static void system_menu(void)
 					m.muse_books = books;
 					m.no_wifi = nw;
 					mn = sys_menu_build(&m, mrows, &mb, &mhead);
-					nn = sys_menu_muse_rows(books, nw, true, ids);
+					nn = sys_menu_muse_rows(books, nw, ids);
 					ck(mn == nn, "the build and the ids agree on how many rows");
-					for (j = 0; j < nn && j < mn; j++)
+					for (j = 0; j < nn && j < mn; j++) {
 						ck(mrows[j].id == MENU_ID(ids[j]), "each row is what its id says");
-					ck(nn > 3 && ids[3] == SMM_SLIDER && !strcmp(mrows[3].label, "Slider") &&
-					   !strcmp(val(&mrows[3]), "Lock L1/R1") && mrows[3].live && mrows[3].cycles,
-					   "Slider after Lock Screen, saying what it does, live");
+						ck(strcmp(mrows[j].label, "Slider") != 0, "no Slider row");
+					}
 					ck(!strcmp(mrows[mn - 1].label, "Rescan Folder") && ids[nn - 1] == SMM_RESCAN,
-					   "and Rescan Folder still last, by its id");
+					   "and Rescan Folder last, by its id");
 				}
-			m.slider = false;
-			m.slider_mode = NULL;
-			m.no_wifi = false;
-			m.muse_books = true;
-			mn = sys_menu_build(&m, mrows, &mb, &mhead);
-			for (k = 0; k < mn; k++)
-				ck(strcmp(mrows[k].label, "Slider") != 0, "no Slider row on a device without the switch");
 		}
 	}
 }
@@ -1225,7 +1209,7 @@ static void radio_less(void)
 		ck(ok && !has_label(rows2, n2, "Aspect Shape"), "without it, every other row as it was, by its id");
 	}
 
-	k = sys_menu_muse_rows(false, true, false, mu);
+	k = sys_menu_muse_rows(false, true, mu);
 	for (i = 0, ok = true; i < k; i++) if (mu[i] == SMM_ART) ok = false;
 	ck(ok, "Muse loses Album Art too");
 }

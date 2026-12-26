@@ -131,21 +131,17 @@ typedef enum {
  *
  * Lock Screen is the pocket lock, the way to find it without knowing
  * F1+F2 held: live while music plays, and saying so when it does not. */
-/* ChaOS: Slider, what the mute switch does (the iPod work, the maintainer's
- * call 2026-12-18): Mute, as it always has, or Lock L1/R1, where it mutes
- * nothing and locks the shoulders' skip and seek on Muse's and Lore's
- * screens. Only on a device that has the switch (plat_has_slider). */
 /* ChaOS: Style (Classic or Shelf) went 2026-12-19: Classic is Muse's and
  * Lore's one look. Reading Size is Lore's alone. */
-typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_SLIDER, SMM_ART, SMM_RESCAN,
+typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN,
                SMM_TEXT /* ChaOS: Lore's Reading Size, books only */,
                SMM_DARK /* ChaOS: Dark Mode, Muse's and Lore's together */ } sm_muse_row;
-#define SM_MUSE_ROWS 7
+#define SM_MUSE_ROWS 6
 
 /* Muse's rows in order, for Lore's books or Muse's music. Returns how many.
  * The build and the key handler both ask this, so the two cannot disagree
  * about what row 2 is. */
-int sys_menu_muse_rows(bool books, bool no_wifi, bool slider, sm_muse_row *out);
+int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out);
 
 #define MENU_MAX_ROWS 45
 
@@ -190,8 +186,6 @@ typedef struct {
 	bool muse;               /* or Muse's or Lore's; see SM_MUSE_ROWS */
 	bool muse_books;         /* and it is Lore's, the books */
 	bool muse_playing;       /* and music is playing, so it can lock */
-	bool slider;             /* ChaOS: and the device has the mute switch */
-	const char *slider_mode; /* ChaOS: "Mute" or "Lock L1/R1" */
 	const char *dark;        /* ChaOS: Muse's and Lore's Dark Mode, "On" or "Off" */
 	const char *text_size;   /* ChaOS: Lore's read-along words, "Small", "Medium", "Large" */
 

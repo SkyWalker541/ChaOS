@@ -65,6 +65,34 @@ card is the thing to wipe before it goes to anyone else.
 
 ## Controls and menus
 
+### Control Center (ChaOS)
+
+**Move the slider switch down and Control Center slides down from the top; move
+it up and it goes.** It opens on the shelves, in the menus and in Muse and
+Lore. In a game it pauses the game first, and the game goes on by itself when
+the slider goes up. Ports and PICO-8 don't have it, and a screen that is busy
+(an update, a download) finishes first. **B** closes it too; move the slider up
+and down again to bring it back.
+
+Up and Down choose the music, Brightness, Volume or the buttons, Left and Right
+move along them or change the level, and A presses.
+
+| | |
+|---|---|
+| **Wi-Fi**, **Bluetooth** | on or off. Turning on takes a few seconds, and you can close Control Center meanwhile |
+| **Headphones** | connects your Bluetooth headphones, or disconnects them |
+| **Airplane Mode** | Wi-Fi and Bluetooth off, both; off again, it brings back those that were on |
+| **Do Not Disturb** | hides the messages at the top of the shelves. A failure is still told |
+| **Mute** | the sound off and on, the same as Volume Up and Volume Down pressed together |
+| **Whisper Mode**, **Dark Mode** | as in the menus |
+| **Sync Now** | asks Syncthing to look for changed files now. Not in a game |
+| **ChaOS Transfer** | opens it, from the shelves |
+| **Lock Screen** | Muse's and Lore's: the screen goes dark and the buttons are locked. Hold **F1+F2** for a second to unlock. Auto Off still turns the Brick off, a game saved, and so does power held for three seconds |
+
+**Mute** is Volume Up and Volume Down pressed together, anywhere, games and
+ports included. Do it again, or press either one alone, and the sound is back.
+The slider no longer mutes.
+
 ### The Brick Pro (ChaOS)
 
 ChaOS runs on the Brick Pro as on the Brick, from 2.8.11 in Public Release.
@@ -543,7 +571,7 @@ adds the song to a playlist or changes its artwork (in a book with its text, X s
 
 **Settings** (MENU opens it too, anywhere in Muse or Lore): **Play Order** (In
 Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
-Screen**, **Slider** where the switch is, **Dark Mode**, **Album Art** and
+Screen**, **Dark Mode**, **Album Art** and
 **Rescan Folder**; Lore's has **Reading Size** in place of Album Art. A, Left
 and Right change a row. **Dark Mode** draws Muse and Lore, both, in dark colors. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
 for the albums with none (or a small one), and for Singles by each song's
@@ -695,13 +723,6 @@ opens the shelf instead.
 | **MENU** | Muse's menu, or Lore's |
 | **SELECT/START** | its own button closes it - SELECT in Muse, START in Lore - and the other switches to the other |
 
-**Slider**, in MENU on Muse's or Lore's shelf (a Brick, not yet the Pro or
-the Pixel 2), is what the mute switch does: **Mute**, as it always has, or
-**Lock L1/R1**. Set to lock, the switch mutes nothing anywhere, and while it
-is down L1 and R1 don't skip in Muse and Lore, so a pocket can't
-move the music on; Now Playing says "L1/R1: locked". Everything else works as
-before.
-
 **Y changes the play mode on Now Playing**, and only there: in order, then
 repeat all, then repeat one, then shuffle, and round again. Its mark sits
 beside the track count on that screen, which is the one place a mode is shown -
@@ -711,7 +732,7 @@ it runs out it shuffles again and carries on - never starting the new round
 with the song that ended the last. The mode is kept across restarts.
 
 **While music plays, a running game is silent.** Only the game's own sound:
-the music, the volume keys and the mute switch all carry on as before. Pause
+the music, the volume keys and mute all carry on as before. Pause
 the music, or let the album end, and the game is heard again within a tenth of
 a second. SELECT or START in the in-game menu is how to switch between them mid-game.
 

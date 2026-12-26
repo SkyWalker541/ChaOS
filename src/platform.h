@@ -236,6 +236,9 @@ void plat_resident_on_rewind(void (*fn)(void));
  * control that always has to work stops working for as long as anything here
  * takes. NULL to stop. */
 void plat_resident_on_tick(void (*fn)(void));
+/* ChaOS: asked as often: true pauses the game (PAUSED comes back as for MENU):
+ * the slider, for Control Center */
+void plat_resident_on_ask_pause(bool (*fn)(void));
 /* ChaOS: the state chords - HOTKEY lines - and every answer to SAVE, LOAD and
  * UNDOLOAD (SAVED, LOADED, UNDONE, or their ERROR), each line whole; and the
  * protocol number Diatom's READY gave */
@@ -415,18 +418,19 @@ void plat_backlight(bool on);
  * A no-op on the host. */
 void plat_audio_jack_poll(void);
 
-/* The hardware mute switch. plat_mute_poll reads it and returns true on the
- * frame it CHANGED, so a caller can tell a running game; plat_muted answers
- * the current position. Muting the launcher's own audio is handled inside. */
+/* Mute. ChaOS: the player's, not the switch's (src/device/brick.c): set here,
+ * and by Volume Up and Down together on every screen. plat_mute_poll applies a
+ * change, and returns true on the frame it did, so a caller can tell a running
+ * game. */
 /* `own_volume` is false while a game is running: Diatom owns the level then,
  * so only the speaker switch may be touched and never the gain. */
 bool plat_mute_poll(bool own_volume);
 bool plat_muted(void);
-/* ChaOS: the slider as a lock instead (Muse's Slider row): whether the device
- * has the switch, set it to lock (true) or mute (false), and whether it is
- * down now, read from the pin whatever it is set to. Locked, it mutes nothing. */
+void plat_mute_set(bool on);
+bool plat_mute_keys(void);      /* the two keys, while a game runs on Diatom */
+/* ChaOS: the slider switch, which opens Control Center: whether the device has
+ * one, and whether it is down now, read from its pin. */
 bool plat_has_slider(void);
-void plat_slider_lock(bool on);
 bool plat_slider_down(void);
 
 /* Is a cable in the headphone jack? SW_HEADPHONE_INSERT on the codec's input

@@ -143,6 +143,10 @@ const char *sth_password(void);
 void sth_hold(bool hold);
 /* Now and then, on the shelf: what that look left is cleared up */
 void sth_tick(void);
+/* Control Center's Sync Now: every folder looked through at once, rather than
+ * when Syncthing next notices; what is new goes out as it finds it. False when
+ * it isn't running. Never waits. */
+bool sth_sync_now(void);
 
 /* At power off: whether the saves have reached the devices that are on. Begun,
  * then stepped until it says otherwise; never waits. */

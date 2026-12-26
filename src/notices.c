@@ -29,6 +29,11 @@ static bool g_up_said;
 void notices_allow(notice_kind k, bool on) { g[k].off = !on && NOTICE[k].key; }
 bool notices_allowed(notice_kind k) { return !g[k].off; }
 
+static bool g_quiet;
+void notices_set_quiet(bool on) { g_quiet = on; }
+bool notices_quiet(void) { return g_quiet; }
+static bool off(int k) { return g[k].off || (g_quiet && NOTICE[k].key); }
+
 void notices_doing(notice_kind k, const char *words, unsigned now)
 {
 	if (!words || !words[0]) {
@@ -59,7 +64,7 @@ const char *notices_shown(unsigned now, unsigned *until)
 		if (g[k].said_until && (int)(now - g[k].said_until) >= 0) { g[k].said[0] = '\0'; g[k].said_until = 0; }
 	/* what happened before what goes on: it is the one that passes */
 	for (k = 0; k < NT_COUNT; k++) {
-		if (g[k].off) { g[k].said[0] = '\0'; g[k].said_until = 0; continue; }
+		if (off(k)) { g[k].said[0] = '\0'; g[k].said_until = 0; continue; }
 		if (!g[k].said[0]) continue;
 		if (!g[k].said_until) g[k].said_until = now + g[k].said_ms ? now + g[k].said_ms : 1;
 		*until = g[k].said_until;
@@ -68,7 +73,7 @@ const char *notices_shown(unsigned now, unsigned *until)
 		return g[k].said;
 	}
 	for (k = 0; k < NT_COUNT; k++)
-		if (!g[k].off && g[k].doing[0] && !g[k].hidden) {
+		if (!off(k) && g[k].doing[0] && !g[k].hidden) {
 			g_up = k;
 			g_up_said = false;
 			return g[k].doing;

@@ -86,6 +86,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "gamecore.h"
 #include "gbsort.h"
 #include "discset.h"
+#include "ccenter.h"
 #include "cdconv.h"
 #include "romm.h"
 #include "rommbak.h"
@@ -323,8 +324,13 @@ static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are 
 static bool lock_allowed(void);
 static bool g_cl_dark;                /* ChaOS: Muse's and Lore's Dark Mode (cl_dark_load) */
 static void cl_dark_toggle(void);
-static bool g_slider_lock;            /* ChaOS: the slider locks L1/R1 (slider_load) */
-static void slider_toggle(void);
+static bool cc_poll(app *a);          /* ChaOS: Control Center, on the slider switch */
+static bool g_cc_asked;
+static void cc_game(app *a);
+static void cc_game_tick(void);
+static bool sth_on(void);
+static bool sth_have(void);
+static void cc_work_finish(app *a, const char *heading);
 static void muse_ask_lock(void);
 /* Muse's menu opens it, and the menu is up here. */
 static void album_art_screen(app *a);
@@ -3675,6 +3681,7 @@ static void on_game_tick(void)
 	 * never an fsync: measured on the card, an fsync is 1.56 ms median but
 	 * 16.4 ms at the tail, which is a dropped frame. */
 	stats_tick(plat_now_ms());
+	cc_game_tick();
 
 	/* The charger, followed rather than sampled once at launch. Plugging in
 	 * mid-game has to stop the countdown and unplugging has to start a fresh
@@ -7578,8 +7585,6 @@ static int menu_build(app *a, screen_id screen, int sys,
 		}
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
-		u.slider = u.muse && plat_has_slider();
-		u.slider_mode = g_slider_lock ? "Lock L1/R1" : "Mute";
 		u.text_size  = TEXT_SIZES[g_text_size].name;
 		u.dark       = g_cl_dark ? "On" : "Off";
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
@@ -7976,6 +7981,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (g_menu_top) g_menu_top->sel = sel;   /* for a notice over it */
 
 		plat_input_poll(&a->in);
+		(void)cc_poll(a);
 		/* Where the sound goes, followed in the menus too: a headset connected
 		 * from the Bluetooth screen, or a cable plugged in, only took the sound
 		 * once the menus were left - seen 2026-09-26. It sends only on a change.
@@ -8443,6 +8449,7 @@ static menu_result wifi_key(app *a, void *ctx, in_button key, int sel)
 
 static void wifi_screen(app *a)
 {
+	cc_work_finish(a, "Wi-Fi");      /* ChaOS: Control Center's, if it is at it */
 	wifi_ui w = { 0 };
 
 	/* Entering does not switch the radio on. It used to, which made the screen
@@ -10966,6 +10973,8 @@ static void bt_screen(app *a)
 	unsigned seen = 0, scan_until = 0, note_until = 0;
 	bool done = false, meant = db_get_int(db_dev(), "bluetooth", 0) != 0;
 
+	cc_work_finish(a, "Bluetooth");  /* ChaOS: Control Center's, if it is at it */
+	meant = db_get_int(db_dev(), "bluetooth", 0) != 0;
 	u.cursor = -1;                /* ChaOS: a device, -1 the switch (bt_menu.h) */
 	/* ChaOS: asked away from the screen (radio.h), and given a moment here;
 	 * later than that the screen is up and says "checking" until it comes */
@@ -11342,6 +11351,7 @@ static bool stats_screen(app *a)
 		                                 : "A: go    Y: by system    L/R: window");
 
 		plat_input_poll(&a->in);
+		(void)cc_poll(a);
 		if (a->in.quit_requested) { a->running = false; return false; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return false; }
 		if (menu_leaving(a)) done = true;
@@ -13014,12 +13024,15 @@ static void battwarn_screen(app *a);
  * the words and nothing else. */
 enum { NP_DOT = NT_COUNT, NP_BATTERY };
 
+#define CC_DND_KEY "notice.dnd"     /* Control Center's Do Not Disturb */
+
 static void notices_load(void)
 {
 	int k;
 
 	for (k = 0; k < NT_COUNT; k++)
 		if (NOTICE[k].key) notices_allow((notice_kind)k, db_get_int(db_dev(), NOTICE[k].key, 1) != 0);
+	notices_set_quiet(db_get_int(db_dev(), CC_DND_KEY, 0) != 0);
 }
 
 static int notices_build(void *ctx, menu_row *rows, int max, const char **heading)
@@ -13301,6 +13314,7 @@ static void about_screen(app *a)
 		rows[7] = (menu_row){ "Logging", NULL, true, true, .id = MENU_ID(2) };
 
 		plat_input_poll(&a->in);
+		(void)cc_poll(a);
 		if (a->in.quit_requested) { a->running = false; return; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return; }
 		if (menu_leaving(a)) done = true;
@@ -13366,6 +13380,7 @@ static void controls_screen(app *a)
 		snprintf(head, sizeof head, "Main Menu Controls");
 
 		plat_input_poll(&a->in);
+		(void)cc_poll(a);
 		if (a->in.quit_requested) { a->running = false; return; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return; }
 		if (menu_leaving(a)) done = true;
@@ -13472,7 +13487,7 @@ static int menu_shelf_width(app *a)
 		n = menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
 		if (muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), plat_has_slider(), ids);
+			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), ids);
 
 			for (k = 0; k < nn; k++)
 				if (ids[k] == SMM_SORT) srow = k;
@@ -13833,10 +13848,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				/* A steps it on too, as Muse's other cycling rows do
 				 * (the separate review: in Classic's Settings A did nothing) */
 				if (key == IN_ACCEPT) d = 1;
-			} else if (id == SMM_SLIDER) {
-				/* ChaOS: Mute or Lock L1/R1, either way round */
-				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) slider_toggle();
-				return MENU_STAY;
 			} else if (id == SMM_TEXT) {
 				/* ChaOS: Small, Medium, Large; the read screen lays its
 				 * chapter out again when the menu closes */
@@ -15478,60 +15489,11 @@ static shoulder_act shoulder(in_state *in, in_button b)
 	                     in->down_since[b], SDL_GetTicks());
 }
 
-/* ChaOS: THE SLIDER AS A LOCK (Muse's Slider row, the maintainer's call,
- * 2026-12-18). Set to Lock L1/R1, the mute switch mutes nothing, anywhere,
- * and while it is down L1 and R1 neither skip nor seek on Muse's and Lore's
- * screens, so a pocket can't move the music on. Everything else works: A, B,
- * the d-pad, SELECT and START, volume, the F1+F2 lock. Read once a frame
- * with the input, as the switch always was; nothing more polls it. */
-#define SLIDER_KEY "muse.slider"
-
-static void slider_load(void)
-{
-	char v[16];
-
-	db_get_str(db_dev(), SLIDER_KEY, v, sizeof v, "mute");
-	g_slider_lock = plat_has_slider() && !strcmp(v, "lock");
-	plat_slider_lock(g_slider_lock);
-}
-
-static void slider_toggle(void)
-{
-	g_slider_lock = !g_slider_lock;
-	db_set_str(db_dev(), SLIDER_KEY, g_slider_lock ? "lock" : "mute");
-	plat_slider_lock(g_slider_lock);
-	fprintf(stderr, "muse: the slider %s\n", g_slider_lock ? "locks L1 and R1" : "mutes");
-}
-
-/* L1 and R1 locked now: set to lock, and the switch down */
-static bool shoulders_locked(void)
-{
-	return g_slider_lock && plat_slider_down();
-}
-
-/* A press that began while L1 and R1 were locked, or met the lock on its way,
- * stays nothing until it is let go, so the switch going up under a finger is
- * neither a skip nor a seek (the separate review) */
-static bool g_sh_held_locked[2];
-
-static shoulder_act shoulder_unlocked(in_state *in, in_button b)
-{
-	int k = b == IN_R1;
-	shoulder_act act = shoulder(in, b);
-
-	if (shoulders_locked() && (in->pressed[b] || in->down[b])) g_sh_held_locked[k] = true;
-	if (g_sh_held_locked[k]) {
-		if (!in->down[b]) g_sh_held_locked[k] = false;
-		return SHO_NONE;
-	}
-	return shoulders_locked() ? SHO_NONE : act;
-}
-
 /* The shoulders on Now Playing and an album's tracks: previous and next, on
- * a press's release; nothing while the slider locks them. */
+ * a press's release. */
 static void shoulders_transport(in_state *in)
 {
-	shoulder_act l = shoulder_unlocked(in, IN_L1), r = shoulder_unlocked(in, IN_R1);
+	shoulder_act l = shoulder(in, IN_L1), r = shoulder(in, IN_R1);
 
 	switch (l) {
 	case SHO_TAP:  musec_prev(); break;
@@ -15574,20 +15536,6 @@ static void chapter_label(int i, char *out, size_t n)
 	if (t[0] && *p) snprintf(out, n, "%s", t);
 	else            snprintf(out, n, "Chapter %d", i + 1);
 }
-
-/* ChaOS: a hint line with L1/R1 said to be locked, when the slider locks
- * them: "L1/R1: track" becomes "L1/R1: locked" (Muse's Slider row) */
-static const char *hint_locked(const char *hint, char *buf, size_t n)
-{
-	const char *at = strstr(hint, "L1/R1: "), *end;
-
-	if (!at || !shoulders_locked()) return hint;
-	end = at + 7;
-	while (*end && *end != ' ') end++;
-	snprintf(buf, n, "%.*sL1/R1: locked%s", (int)(at - hint), hint, end);
-	return buf;
-}
-
 
 /* ---- Muse: the pocket lock ------------------------------------------------
  *
@@ -15663,29 +15611,31 @@ static bool muse_keys(app *a)
 /* Locked, until F1+F2 again or Auto Off; power is locked with the rest, a
  * press passed over, held three seconds an off.
  * Nothing is drawn: the panel is dark and a present would be work for
- * nobody. */
-static void muse_locked(app *a)
+ * nobody. True when it is to turn off, for the caller to do its way: Muse's
+ * and Lore's screens (muse_locked), and Control Center's button (cc_run), over
+ * a paused game or any screen, playing or not. */
+static bool lock_dark(app *a)
 {
 	bool off = false;
 
-	fprintf(stderr, "muse: locked\n");
+	fprintf(stderr, "lock screen: on\n");
 	g_muse_locked_now = true;
 	plat_backlight(false);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (!want_quit && a->running) {
-		muse_screen_poll();
+		if (!g_dc_play) muse_screen_poll();
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		/* A power press is passed over: locked, it is a pocket's. Off by
 		 * Auto Off, the Sleep Timer or power held, below */
-		if (a->in.pressed[IN_POWER]) fprintf(stderr, "muse: power pressed while locked, passed over\n");
+		if (a->in.pressed[IN_POWER]) fprintf(stderr, "lock screen: power pressed, passed over\n");
 		/* held three seconds, as in a port: off, cleanly, the place kept,
 		 * for someone who doesn't know F1+F2 (the separate review: else
 		 * only the hardware's own hold, which saves nothing) */
 		if (a->in.down[IN_POWER] && a->in.down_since[IN_POWER] &&
 		    plat_now_ms() - a->in.down_since[IN_POWER] >= LOCK_POWER_HOLD_MS) {
-			fprintf(stderr, "muse: power held while locked: off\n");
+			fprintf(stderr, "lock screen: power held: off\n");
 			off = true;
 			break;
 		}
@@ -15697,9 +15647,14 @@ static void muse_locked(app *a)
 	}
 	g_muse_locked_now = false;
 	plat_backlight(true);
-	/* the light first, so the power-off animation is seen */
-	if (off) muse_power(a);
-	else fprintf(stderr, "muse: unlocked\n");
+	fprintf(stderr, "lock screen: %s\n", off ? "powering off" : "unlocked");
+	return off;
+}
+
+static void muse_locked(app *a)
+{
+	/* lit again by now, so the power-off animation is seen */
+	if (lock_dark(a)) muse_power(a);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -16194,8 +16149,8 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0,
 	                    cl ? CL_SOFT : acc);
 	ui_text(r, fs, g_rd.manual ? "Up/Down: page    Y: back to the voice    B: back"
-	        : hint_locked(paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
-	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back", line, sizeof line),
+	        : paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
+	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back",
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, cl ? CL_SOFT : UI_TEXT_DIM);
 	return draw_low_battery_chrome(r);
 }
@@ -16206,7 +16161,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
  * Rescan Folder replaced the library, as on Now Playing. */
 static muse_exit lore_read_screen(app *a)
 {
-	struct { mu_state st; int sec, len, index, chapter, cur, page, locked, manual; } shown, drawn;
+	struct { mu_state st; int sec, len, index, chapter, cur, page, manual; } shown, drawn;
 	/* The daemon says where it is once a second, to a tenth, and a word can
 	 * be a quarter of one: between two reports the place is carried forward
 	 * on the clock, at the book's speed. */
@@ -16240,6 +16195,7 @@ static muse_exit lore_read_screen(app *a)
 		muse_screen_poll();
 		mn = musec_now();
 		plat_input_poll(&a->in);
+		touched |= cc_poll(a);
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		/* X opened the words, so X puts them away too. The row names only B. */
@@ -16308,7 +16264,7 @@ static muse_exit lore_read_screen(app *a)
 			in_button k = b ? IN_R1 : IN_L1;
 			int dir = b ? +1 : -1;
 
-			switch (shoulder_unlocked(&a->in, k)) {   /* the slider */
+			switch (shoulder(&a->in, k)) {
 			case SHO_TAP:
 				if (c >= 0 && g_rd.chapter == c) rd_step(audio, at, dir);
 				else if (dir > 0)                musec_next();
@@ -16352,7 +16308,6 @@ static muse_exit lore_read_screen(app *a)
 		shown.chapter = page < 0 ? -1 : g_rd.chapter;
 		shown.cur = cur;
 		shown.page = page;
-		shown.locked = shoulders_locked();
 		shown.manual = man_page >= 0;
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
@@ -16401,7 +16356,7 @@ static muse_exit muse_now_screen(app *a)
 {
 	struct {
 		mu_state st;
-		int at, len, index, count, mode, chapter, speed, locked;
+		int at, len, index, count, mode, chapter, speed;
 		char title[128], artist[128], album[128];
 		SDL_Texture *tex;
 	} shown, drawn;
@@ -16425,6 +16380,7 @@ static muse_exit muse_now_screen(app *a)
 		cover_answers();
 		mn = musec_now();
 		plat_input_poll(&a->in);
+		touched |= cc_poll(a);
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_BACK]) break;
@@ -16527,7 +16483,6 @@ static muse_exit muse_now_screen(app *a)
 		shown.mode = musec_is_book() ? -1 : (int)musec_mode();
 		shown.chapter = musec_chapter_now();
 		shown.speed = (int)(musec_speed() * 100 + 0.5);
-		shown.locked = shoulders_locked();      /* the hint says so */
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
 		now = plat_now_ms();
@@ -17562,9 +17517,6 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 		snprintf(pct, sizeof pct, "%d%%", p);
 		x -= ui_text(r, fm, pct, x, y, 1, CL_INK) + 14;
 	}
-	if (shoulders_locked()) {
-		x -= ui_text(r, fm, "L1/R1 locked", x, y, 1, CL_SOFT) + 14;
-	}
 	if (mn->state == MU_PLAYING || mn->state == MU_PAUSED)
 		cl_play_mark(r, x - h * 2 / 3, y + h / 6, h * 2 / 3, mn->state == MU_PAUSED, CL_INK);
 	return tm ? tm->tm_min : -1;
@@ -18140,7 +18092,7 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 		snprintf(line, sizeof line, "Next: %s", next);
 		npc_line(r, fs, line, NPC_Y + NPC_SIDE - th, phase, CL_SOFT, &wait);
 	}
-	ui_text(r, fs, hint_locked(
+	ui_text(r, fs, 
 	        bk >= 0 && g_muse.albums[bk].read_along
 	        ? (musec_chapters() > 1 ? (state ? "A: play    X: text    L1/R1: chapter    Y: speed"
 	                                         : "A: pause    X: text    L1/R1: chapter    Y: speed")
@@ -18153,7 +18105,6 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 	                                         : "A: pause    L1/R1: file    Left/Right: seek    Y: speed"))
 	        : (state ? "A: play    X: options    L1/R1: track    Y: mode"
 	                 : "A: pause    X: options    L1/R1: track    Y: mode"),
-	        line, sizeof line),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
 	{
 		unsigned dot = draw_low_battery_chrome(r);
@@ -18226,6 +18177,7 @@ static int pl_menu_run(app *a, pl_menu *m)
 
 		muse_screen_poll();
 		plat_input_poll(&a->in);
+		(void)cc_poll(a);
 		if (a->in.quit_requested || want_quit) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
@@ -18862,6 +18814,7 @@ static muse_exit cl_flow_screen(app *a, bool books)
 		if (cover_answers()) dirty = true;
 		if (texload_drain(a)) dirty = true;      /* a cover for its tile */
 		plat_input_poll(&a->in);
+		touched |= cc_poll(a);
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
@@ -19610,6 +19563,7 @@ static muse_exit cl_settings(app *a, bool books)
 
 		muse_screen_poll();
 		plat_input_poll(&a->in);
+		touched |= cc_poll(a);
 		if (a->in.quit_requested || want_quit) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
@@ -19718,7 +19672,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 	int cap = 0;
 	sysview *v;
 	bool done = false;
-	struct { cl_level lv; int arg, sel, first, n, minute, locked, pct, playing, sleep; mu_state st;
+	struct { cl_level lv; int arg, sel, first, n, minute, pct, playing, sleep; mu_state st;
 	         SDL_Texture *art; } shown, drawn;
 	int root_id = -1;                   /* the root's row, by its cl_root */
 	/* a song list's highlighted song, kept by what it is across a change
@@ -19805,6 +19759,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			continue;
 		}
 		plat_input_poll(&a->in);
+		touched |= cc_poll(a);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
 		if (muse_kind_button(a)) break;
@@ -20037,7 +19992,6 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			shown.minute = tm ? tm->tm_min : -1;
 			if (battery_state(&pc, &chg)) shown.pct = pc;
 		}
-		shown.locked = shoulders_locked();
 		shown.st = musec_now()->state;
 		/* the panel's cover as it is now, so one landing is drawn at once */
 		shown.art = NULL;
@@ -20659,6 +20613,7 @@ static void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 
 	while (!done && !want_quit) {
 		plat_input_poll(&a->in);
+		(void)cc_poll(a);
 
 		if (in_repeat(&a->in, IN_UP))   sel = (sel + n - 1) % n;
 		if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % n;
@@ -22319,6 +22274,67 @@ static void shader_shot(app *a, int group, int sel)
 	menu_draw(a, heading, rows, n, sel, shader_width(a, c.sys, menu_shelf_width(a)), a->tint);
 }
 
+/* The game given back the screen, the level and the go-ahead after its menu or
+ * Control Center, or told to end */
+static void gm_hand_back(app *a, bool resume)
+{
+	/* Asked to quit with the menu open. Leaving here without saying anything
+	 * strands the game: it is paused, waiting on this socket, and the wait
+	 * loop below would go straight back to waiting on IT. Each on the other,
+	 * and neither reachable by a signal. Seen on the device 2026-08-29.
+	 *
+	 * STOP rather than RESUME - the process is going away, and a game that
+	 * ends writes its state on the way out. */
+	if (want_quit && !resume) plat_resident_line("STOP");
+
+	if (resume) {
+		/* Hand the pages back the way Diatom expects to find them.
+		 *
+		 * Diatom does not repaint the area outside its picture every frame -
+		 * its pages start opaque black and it writes only the rect - which is
+		 * sound while it owns the framebuffer and false the moment this
+		 * process has drawn a full-screen menu into the same pages. At any
+		 * display mode that does not fill the panel, resuming showed the game
+		 * correctly sized with this menu still surrounding it, and flickering:
+		 * Diatom cycles three pages and only the two this process presents
+		 * into had been dirtied, so the border alternated menu, menu, black at
+		 * the refresh rate.
+		 *
+		 * Twice because this process alternates two pages and one present only
+		 * clears the one it lands on. Before RESUME and never after:
+		 * afterwards Diatom is drawing, and this would be a second presenter. */
+		if (!g_dc_play) {   /* whose memory is all put back (dc_menu) */
+			present_black(a);
+			present_black(a);
+		}
+		/* SELECT in this menu opens Muse, so the music may have started or
+		 * stopped while the game was paused. Said before the game moves, not
+		 * a tick after it. */
+		plat_resident_quiet(musec_playing());
+		/* And the volume and the mute switch, both of which this menu had.
+		 *
+		 * On RESUME Diatom forgets its volume and reads it back from the
+		 * codec. With the switch down in this menu that read finds the gain
+		 * this side wrote for the cut and takes it for level 0, so putting
+		 * the switch back up in the game brought the sound back at 0: silent
+		 * until a volume key. Sending the level after RESUME, as every RUN
+		 * does, leaves Diatom nothing to guess. The mute goes first, or the
+		 * level would turn the sound back on with the switch still down. */
+		plat_resident_line("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
+		port_cpu_rest(false);   /* ChaOS: its floor back before it runs */
+		plat_resident_line("RESUME");
+		{
+			int vol = plat_volume_get();
+
+			if (vol >= 0)
+				plat_resident_line("SETLEVEL\tkind=volume\tindex=%d\tcount=%d",
+				                   vol, plat_volume_max() + 1);
+		}
+	}
+	g_dc_menu_resumed = resume;
+	/* Nothing presents from here: the next frame on screen is the game's. */
+}
+
 static void game_menu(app *a)
 {
 	HOME_OFF;   /* F1 and F2 are the game's here */
@@ -22410,62 +22426,686 @@ static void game_menu(app *a)
 	if (c.dim) SDL_DestroyTexture(c.dim);
 	if (c.ov) SDL_DestroyTexture(c.ov);
 
-	/* Asked to quit with the menu open. Leaving here without saying anything
-	 * strands the game: it is paused, waiting on this socket, and the wait
-	 * loop below would go straight back to waiting on IT. Each on the other,
-	 * and neither reachable by a signal. Seen on the device 2026-08-29.
-	 *
-	 * STOP rather than RESUME - the process is going away, and a game that
-	 * ends writes its state on the way out. */
-	if (want_quit && !c.resume) plat_resident_line("STOP");
+	gm_hand_back(a, c.resume);
+}
 
-	if (c.resume) {
-		/* Hand the pages back the way Diatom expects to find them.
-		 *
-		 * Diatom does not repaint the area outside its picture every frame -
-		 * its pages start opaque black and it writes only the rect - which is
-		 * sound while it owns the framebuffer and false the moment this
-		 * process has drawn a full-screen menu into the same pages. At any
-		 * display mode that does not fill the panel, resuming showed the game
-		 * correctly sized with this menu still surrounding it, and flickering:
-		 * Diatom cycles three pages and only the two this process presents
-		 * into had been dirtied, so the border alternated menu, menu, black at
-		 * the refresh rate.
-		 *
-		 * Twice because this process alternates two pages and one present only
-		 * clears the one it lands on. Before RESUME and never after:
-		 * afterwards Diatom is drawing, and this would be a second presenter. */
-		if (!g_dc_play) {   /* whose memory is all put back (dc_menu) */
-			present_black(a);
-			present_black(a);
-		}
-		/* SELECT in this menu opens Muse, so the music may have started or
-		 * stopped while the game was paused. Said before the game moves, not
-		 * a tick after it. */
-		plat_resident_quiet(musec_playing());
-		/* And the volume and the mute switch, both of which this menu had.
-		 *
-		 * On RESUME Diatom forgets its volume and reads it back from the
-		 * codec. With the switch down in this menu that read finds the gain
-		 * this side wrote for the cut and takes it for level 0, so putting
-		 * the switch back up in the game brought the sound back at 0: silent
-		 * until a volume key. Sending the level after RESUME, as every RUN
-		 * does, leaves Diatom nothing to guess. The mute goes first, or the
-		 * level would turn the sound back on with the switch still down. */
-		plat_resident_line("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
-		port_cpu_rest(false);   /* ChaOS: its floor back before it runs */
-		plat_resident_line("RESUME");
-		{
-			int vol = plat_volume_get();
+/* ---- ChaOS: Control Center -------------------------------------------------
+ *
+ * The slider switch down slides this down from the top, over whatever is
+ * there, and up takes it away (src/ccenter.h has when). A loop of its own, as
+ * the menus' screens are: the screen under it stands still in a picture and
+ * goes on where it was. A game pauses for it and goes on when it closes, with
+ * nothing to press. Ports and PICO-8 run outside ChaOS's screens and don't have
+ * it. The screens in the middle of something (an update, a download, pairing)
+ * don't ask for it, and it opens as they end if the switch is still down.
+ *
+ * Nothing here waits on a radio: turning one on can take twenty seconds and
+ * the switch may go up meanwhile, so cc_work does that on a thread and what
+ * is to be remembered is written when it is done (cc_work_step). */
+#include "ccicons.h"
 
-			if (vol >= 0)
-				plat_resident_line("SETLEVEL\tkind=volume\tindex=%d\tcount=%d",
-				                   vol, plat_volume_max() + 1);
+static cc_slider g_cc;
+static bool g_cc_up;                 /* it is on show: not again inside itself */
+/* g_cc_asked, above: the game is being paused for it */
+static bool g_cc_can_xfer;           /* the shelves' own loop asks: Transfer can open */
+static bool g_cc_xfer;               /* and it was pressed */
+static cc_focus g_cc_focus = { CC_ROW_BUTTONS, CC_WIFI, 1 };   /* where it was left */
+#define CC_TOLD_KEY "cc.told"
+#define CC_AIR_KEY  "airplane"
+#define CC_MAC_KEY  "cc.headphones"
+
+/* -- the radios, away from the screen -- */
+
+enum { CW_PHONES_OFF = 1, CW_BT_OFF = 2, CW_WIFI_OFF = 4, CW_WIFI_ON = 8, CW_BT_ON = 16, CW_PHONES_ON = 32 };
+static struct {
+	SDL_Thread  *thread;
+	SDL_atomic_t done;
+	int   todo, failed;
+	bool  bt_stopped;                /* the stack wasn't running as it was asked */
+	char  mac[BT_MAC_MAX];
+} g_cw;
+
+static int cc_work_run(void *arg)
+{
+	char err[64];
+
+	(void)arg;
+	if (g_cw.todo & CW_PHONES_OFF && !bt_disconnect(g_cw.mac)) g_cw.failed |= CW_PHONES_OFF;
+	/* as the Bluetooth screen does it (bt_screen), in its order */
+	if (g_cw.todo & CW_BT_OFF) { bt_sink_withdraw(); bt_power(false); bt_down(); }
+	if (g_cw.todo & CW_WIFI_OFF) wifi_down();
+	if (g_cw.todo & CW_WIFI_ON && !wifi_up()) g_cw.failed |= CW_WIFI_ON;
+	if (g_cw.todo & CW_BT_ON) {
+		if (g_cw.bt_stopped && !bt_up()) {
+			g_cw.failed |= CW_BT_ON;
+		} else {
+			if (g_cw.bt_stopped) bt_asoundrc(P_ROOT, P_USERDATA);
+			if (!bt_power(true)) g_cw.failed |= CW_BT_ON;
+			if (g_cw.bt_stopped) bt_loop_wake();
 		}
 	}
-	g_dc_menu_resumed = c.resume;
-	/* Nothing presents from here: the next frame on screen is the game's. */
+	if (g_cw.todo & CW_PHONES_ON && !bt_connect(g_cw.mac, err, sizeof err)) g_cw.failed |= CW_PHONES_ON;
+	SDL_AtomicSet(&g_cw.done, 1);
+	return 0;
 }
+
+static bool bt_meant(void) { return db_get_int(db_dev(), "bluetooth", 0) != 0; }
+
+/* Off is remembered at once, on only once it came up, as their screens do */
+static bool cc_work(int todo, const char *mac, bool bt_stopped)
+{
+	if (g_cw.thread) return false;
+	g_cw.todo = todo;
+	g_cw.failed = 0;
+	g_cw.bt_stopped = bt_stopped;
+	snprintf(g_cw.mac, sizeof g_cw.mac, "%s", mac ? mac : "");
+	SDL_AtomicSet(&g_cw.done, 0);
+	if (todo & CW_WIFI_OFF) wifi_pref_save(false);
+	if (todo & CW_BT_OFF) { db_set_int(db_dev(), "bluetooth", 0); db_write_boot_env(); }
+	if (!(g_cw.thread = SDL_CreateThread(cc_work_run, "control-center", NULL))) return false;
+	return true;
+}
+
+/* Its end, looked for on every pass that could draw it and ten times a second in
+ * a game. True on the pass it ended. */
+static bool cc_work_step(void)
+{
+	if (!g_cw.thread || !SDL_AtomicGet(&g_cw.done)) return false;
+	SDL_WaitThread(g_cw.thread, NULL);
+	g_cw.thread = NULL;
+	if (g_cw.todo & CW_WIFI_ON) wifi_pref_save(!(g_cw.failed & CW_WIFI_ON));
+	if (g_cw.todo & CW_BT_ON && !(g_cw.failed & CW_BT_ON)) {
+		db_set_int(db_dev(), "bluetooth", 1);
+		db_write_boot_env();
+	}
+	if (g_cw.todo & (CW_WIFI_ON | CW_WIFI_OFF)) radio_wifi_changed();
+	if (g_cw.todo & ~(CW_WIFI_ON | CW_WIFI_OFF)) radio_bt_changed(bt_meant(), false);
+	fprintf(stderr, "control center: radios done (%d, failed %d)\n", g_cw.todo, g_cw.failed);
+	return true;
+}
+
+/* The Wi-Fi and Bluetooth screens work the same radios themselves: they wait
+ * for this to be done with them first */
+static void cc_work_finish(app *a, const char *heading)
+{
+	if (!g_cw.thread) return;
+	wait_panel(a, heading, "One moment...");
+	while (g_cw.thread && !cc_work_step()) SDL_Delay(30);
+}
+
+/* -- what it shows -- */
+
+typedef struct {
+	bool have_wifi, wifi_on, have_bt, bt_on, bt_stopped, bt_starting;
+	char ssid[WIFI_SSID_MAX];
+	bool joined;
+	bool phones;                     /* one is connected */
+	char phones_mac[BT_MAC_MAX], phones_name[64];
+	int  air;
+	bool in_game;
+	sth_doing sync;
+	unsigned  synced;                /* Sync Now pressed: when */
+	unsigned  said_until;            /* `said` instead of the state, until then */
+	char      said[64];
+} cc_state;
+
+static void cc_say(cc_state *s, const char *words)
+{
+	snprintf(s->said, sizeof s->said, "%s", words);
+	s->said_until = plat_now_ms() + 2500;
+}
+
+/* The radios' last answers. Asks for newer ones; waits for nothing. */
+static void cc_look(cc_state *s)
+{
+	radio_wifi w;
+	radio_bt b;
+	int i;
+
+	s->have_wifi = radio_wifi_get(&w, RADIO_AGE_MS);
+	s->wifi_on = s->have_wifi && w.st != WIFI_OFF;
+	s->joined = s->have_wifi && w.st == WIFI_CONNECTED;
+	snprintf(s->ssid, sizeof s->ssid, "%s", s->joined ? w.ssid : "");
+	s->have_bt = radio_bt_get(&b, bt_meant(), false, RADIO_AGE_MS);
+	s->bt_on = s->have_bt && b.st == BT_READY;
+	s->bt_stopped = s->have_bt && b.st == BT_STOPPED;
+	s->bt_starting = s->have_bt && b.starting;
+	s->phones = false;
+	s->phones_mac[0] = s->phones_name[0] = '\0';
+	if (s->bt_on) {
+		char last[BT_MAC_MAX];
+		int pick = -1;
+
+		db_get_str(db_dev(), CC_MAC_KEY, last, sizeof last, "");
+		for (i = 0; i < b.n; i++) {
+			if (b.dev[i].connected) { pick = i; s->phones = true; break; }
+			if (b.dev[i].bonded && (pick < 0 || !strcasecmp(b.dev[i].mac, last))) pick = i;
+		}
+		if (pick >= 0) {
+			snprintf(s->phones_mac, sizeof s->phones_mac, "%s", b.dev[pick].mac);
+			snprintf(s->phones_name, sizeof s->phones_name, "%s", b.dev[pick].name);
+			/* the one to go back to: the last that was connected */
+			if (s->phones && strcasecmp(last, s->phones_mac)) db_set_str(db_dev(), CC_MAC_KEY, s->phones_mac);
+		}
+	}
+	s->air = db_get_int(db_dev(), CC_AIR_KEY, 0);
+	/* either one turned on somewhere else ends it */
+	if (s->air && !g_cw.thread && s->have_wifi && s->have_bt && !cc_air_still(s->air, s->wifi_on, s->bt_on)) {
+		s->air = 0;
+		db_del(db_dev(), CC_AIR_KEY);
+	}
+	if (!s->in_game) sth_watch(&s->sync);
+}
+
+static const char *const CC_NAME[CC_BUTTONS] = {
+	"Wi-Fi", "Bluetooth", "Headphones", "Airplane Mode", "Do Not Disturb", "Mute",
+	"Whisper Mode", "Dark Mode", "Sync Now", "ChaOS Transfer", "Lock Screen"
+};
+
+/* A button's state in words, whether it is lit, and whether A does anything */
+static void cc_button_is(const cc_state *s, int b, char *say, size_t n, bool *lit, bool *live)
+{
+	const char *w = "";
+	int busy = g_cw.thread ? g_cw.todo : 0;
+	bool on = false, can = true;
+
+	switch (b) {
+	case CC_WIFI:
+		on = s->wifi_on;
+		if (busy & (CW_WIFI_ON | CW_WIFI_OFF)) { w = busy & CW_WIFI_ON ? "Turning on..." : "Turning off..."; can = false; on = busy & CW_WIFI_ON; }
+		else if (!s->have_wifi) { w = "Checking"; can = false; }
+		else w = s->joined && s->ssid[0] ? s->ssid : on ? "On" : "Off";
+		break;
+	case CC_BT:
+		on = s->bt_on;
+		if (busy & (CW_BT_ON | CW_BT_OFF)) { w = busy & CW_BT_ON ? "Turning on..." : "Turning off..."; can = false; on = busy & CW_BT_ON; }
+		else if (s->bt_starting) { w = "Starting"; can = false; }
+		else if (!s->have_bt) { w = "Checking"; can = false; }
+		else w = on ? "On" : "Off";
+		break;
+	case CC_PHONES:
+		on = s->phones;
+		if (busy & (CW_PHONES_ON | CW_PHONES_OFF)) { w = busy & CW_PHONES_ON ? "Connecting..." : "Disconnecting..."; can = false; }
+		else if (!s->bt_on) { w = "Needs Bluetooth"; can = false; }
+		else if (!s->phones_mac[0]) { w = "None paired"; can = false; }
+		else w = s->phones_name[0] ? s->phones_name : on ? "Connected" : "Connect";
+		break;
+	case CC_PLANE:   on = s->air != 0; w = on ? "On" : "Off"; can = s->have_wifi && s->have_bt && !s->bt_starting; break;
+	case CC_DND:     on = notices_quiet(); w = on ? "On" : "Off"; break;
+	case CC_MUTE:    on = plat_muted(); w = on ? "On" : "Off"; break;
+	case CC_WHISPER: on = plat_volume_night_get(); w = on ? "On" : "Off"; can = plat_volume_night_ok(); break;
+	case CC_DARK:    on = g_cl_dark; w = on ? "On" : "Off"; break;
+	case CC_SYNC:
+		can = false;
+		if (!sth_have() || !sth_on()) w = "Syncthing is off";
+		else if (s->in_game) w = "After the game";
+		else if (!s->joined) w = "Needs Wi-Fi";
+		else if (s->sync.syncing) { on = true; snprintf(say, n, "Syncing %d%%", s->sync.percent); w = NULL; }
+		else if (s->synced && plat_now_ms() - s->synced < 6000) { on = true; w = "Checking files"; }
+		else { can = true; w = ""; }
+		break;
+	case CC_XFER:
+		can = false;
+		if (s->in_game) w = "After the game";
+		else if (!g_cc_can_xfer) w = "From the shelves";
+		else if (!s->joined && !plat_cable_link(NULL, 0)) w = "Needs Wi-Fi";
+		else can = true;
+		break;
+	case CC_LOCK: w = "Hold F1+F2 to unlock"; break;   /* Muse's and Lore's, by its name */
+	default: break;
+	}
+	if (g_cw.thread) can = can && b != CC_WIFI && b != CC_BT && b != CC_PLANE && b != CC_PHONES;
+	if (w) snprintf(say, n, "%s", w);
+	*lit = on;
+	*live = can;
+}
+
+/* -- drawing it, as the look he chose: 1024 x 768 -- */
+
+#define CC_SLIDE_MS 170
+#define CC_X    50
+#define CC_W    924
+#define CC_H    370              /* what is seen of it, all the way down */
+#define CC_IN   84               /* its content's left */
+#define CC_TOP  22
+#define CC_ART  190
+#define CC_ON   ((SDL_Color){ 0xB4, 0x54, 0x1C, 255 })
+#define CC_OFF  ((SDL_Color){ 0x26, 0x2B, 0x39, 255 })
+#define CC_TRK  ((SDL_Color){ 0x2B, 0x30, 0x40, 255 })
+#define CC_LIT  ((SDL_Color){ 0xED, 0xED, 0xF2, 255 })
+#define CC_BOX  ((SDL_Color){ 0x14, 0x17, 0x1F, 255 })
+
+static void cc_icon(SDL_Renderer *r, int i, int cx, int cy, int size, SDL_Color c)
+{
+	static SDL_Texture *t[CCI_COUNT];
+	static SDL_Renderer *made_for;    /* Dreamcast's menu has a renderer of its own */
+
+	if (made_for != r) { memset(t, 0, sizeof t); made_for = r; }
+	if (!t[i]) {
+		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, CCI_SIZE, CCI_SIZE, 32, SDL_PIXELFORMAT_ARGB8888);
+		int x, y;
+
+		if (!s) return;
+		for (y = 0; y < CCI_SIZE; y++)
+			for (x = 0; x < CCI_SIZE; x++)
+				((Uint32 *)(void *)((Uint8 *)s->pixels + y * s->pitch))[x] = (Uint32)CCI[i][y * CCI_SIZE + x] << 24 | 0xFFFFFFu;
+		t[i] = SDL_CreateTextureFromSurface(r, s);
+		SDL_FreeSurface(s);
+		if (!t[i]) return;
+		SDL_SetTextureBlendMode(t[i], SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(t[i], SDL_ScaleModeLinear);
+	}
+	SDL_SetTextureColorMod(t[i], c.r, c.g, c.b);
+	SDL_RenderCopy(r, t[i], NULL, &(SDL_Rect){ cx - size / 2, cy - size / 2, size, size });
+}
+
+static void cc_ring(SDL_Renderer *r, const SDL_Rect *q, int radius)
+{
+	ui_round_rect(r, &(SDL_Rect){ q->x - 8, q->y - 8, q->w + 16, q->h + 16 }, radius + 8, CC_LIT);
+	ui_round_rect(r, &(SDL_Rect){ q->x - 4, q->y - 4, q->w + 8, q->h + 8 }, radius + 4, CC_BOX);
+}
+
+static void cc_bar(SDL_Renderer *r, int x, int y, int val, int max, int icon, bool sel, bool off)
+{
+	SDL_Rect q = { x, y, 76, CC_ART };
+	int h = max > 0 ? CC_ART * val / max : 0;
+
+	if (sel) cc_ring(r, &q, 22);
+	ui_round_rect(r, &q, 22, CC_TRK);
+	if (h > 0) {
+		SDL_RenderSetClipRect(r, &(SDL_Rect){ x, y + CC_ART - h, 76, h });
+		ui_round_rect(r, &q, 22, off ? UI_TEXT_DIM : UI_TEXT_SOFT);
+		SDL_RenderSetClipRect(r, NULL);
+	}
+	cc_icon(r, icon, x + 38, y + CC_ART - 34, 40, h > 34 ? CC_BOX : UI_TEXT_SOFT);
+}
+
+/* `down` is how much of it is seen, 0 to 1 */
+static void cc_draw(app *a, const cc_state *s, const cc_focus *f, float down)
+{
+	SDL_Renderer *r = a->r;
+	const mu_now *mn = musec_now();
+	bool music = !g_dc_play && (mn->state == MU_PLAYING || mn->state == MU_PAUSED);
+	int y0 = (int)((float)CC_H * (down - 1.0f)), y = y0 + CC_TOP, i, x, tx = CC_IN + CC_ART + 26, tw = 268;
+	TTF_Font *fm = ui_font(UI_F_META), *fn = ui_font(UI_F_MENU);
+	char line[200], fit[200];
+	bool lit, live;
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	/* its top edge is above the screen: a drawer, not a box */
+	ui_panel(r, &(SDL_Rect){ CC_X, y0 - 40, CC_W, CC_H + 40 }, MENU_RADIUS, MENU_ACCENT);
+
+	/* what plays */
+	if (music && g_np.tex) {
+		SDL_RenderCopy(r, g_np.tex, NULL, &(SDL_Rect){ CC_IN, y, CC_ART, CC_ART });
+	} else {
+		ui_round_rect(r, &(SDL_Rect){ CC_IN, y, CC_ART, CC_ART }, 6, CC_OFF);
+		cc_icon(r, CCI_NOTE, CC_IN + CC_ART / 2, y + CC_ART / 2, 72, UI_TEXT_DIM);
+	}
+	if (music) {
+		static const int ic[3] = { CCI_PREV, CCI_PAUSE, CCI_NEXT };
+
+		ui_fit_text(fn, mn->title, fit, sizeof fit, tw);
+		ui_text(r, fn, fit, tx, y + 6, -1, UI_TEXT);
+		ui_fit_text(fm, np_artist(mn), fit, sizeof fit, tw);
+		ui_text(r, fm, fit, tx, y + 56, -1, UI_TEXT_DIM);
+		for (i = 0; i < 3; i++) {
+			SDL_Rect q = { tx + i * 88, y + 118, 64, 64 };
+
+			if (f->row == CC_ROW_MUSIC && f->music == i) { cc_ring(r, &q, 32); ui_round_rect(r, &q, 32, CC_OFF); }
+			cc_icon(r, i == 1 && mn->state == MU_PAUSED ? CCI_PLAY : ic[i], q.x + 32, q.y + 32, 46, UI_TEXT);
+		}
+	} else {
+		ui_text(r, fm, "Nothing playing", tx, y + CC_ART / 2 - ui_font_height(UI_F_META) / 2, -1, UI_TEXT_DIM);
+	}
+
+	/* the two bars */
+	cc_bar(r, 604, y, plat_brightness_get() + 1, PLAT_BRIGHT_MAX + 1, CCI_SUN, f->row == CC_ROW_BRIGHT, false);
+	cc_bar(r, 700, y, plat_volume_get() < 0 ? 0 : plat_volume_get(), plat_volume_max(),
+	       plat_muted() ? CCI_MUTE : CCI_VOL, f->row == CC_ROW_VOLUME, plat_muted());
+
+	/* the time and the battery, as the menus have them */
+	{
+		time_t t = time(NULL);
+		int p;
+		bool chg;
+
+		clock_hhmm(t, g_status_clock24, line, sizeof line);
+		ui_text(r, fm, line, CC_X + CC_W - 34, y - 2, 1, UI_TEXT);
+		if (battery_state(&p, &chg) && p >= 0) {
+			snprintf(line, sizeof line, "%d%%", p);
+			ui_text(r, fm, line, CC_X + CC_W - 34, y + 38, 1, UI_TEXT_DIM);
+		}
+	}
+
+	/* the buttons */
+	for (i = 0; i < CC_BUTTONS; i++) {
+		SDL_Rect q = { CC_IN + i * (CC_W - 68 - 68) / (CC_BUTTONS - 1), y + CC_ART + 22, 68, 68 };
+
+		cc_button_is(s, i, line, sizeof line, &lit, &live);
+		if (f->row == CC_ROW_BUTTONS && f->button == i) cc_ring(r, &q, 34);
+		ui_round_rect(r, &q, 34, lit ? CC_ON : CC_OFF);
+		cc_icon(r, CCI_WIFI + i, q.x + 34, q.y + 34, 38, lit ? CC_LIT : live ? UI_TEXT_SOFT : UI_TEXT_DIM);
+	}
+
+	/* and the chosen one's name and state */
+	{
+		const char *name = "";
+		SDL_Color acc = { (Uint8)(MENU_ACCENT >> 16), (Uint8)(MENU_ACCENT >> 8 & 255), (Uint8)(MENU_ACCENT & 255), 255 };
+		int nw, sw, ty = y + CC_ART + 22 + 68 + 8;
+
+		line[0] = '\0';
+		switch (f->row) {
+		case CC_ROW_MUSIC:  name = f->music == 0 ? "Previous" : f->music == 2 ? "Next" : mn->state == MU_PAUSED ? "Play" : "Pause"; break;
+		case CC_ROW_BRIGHT: name = "Brightness"; snprintf(line, sizeof line, "%d", plat_brightness_get() + 1); break;
+		case CC_ROW_VOLUME: name = "Volume"; snprintf(line, sizeof line, "%d", plat_volume_get()); if (plat_muted()) snprintf(line, sizeof line, "Muted"); break;
+		default:            name = CC_NAME[f->button]; cc_button_is(s, f->button, line, sizeof line, &lit, &live); break;
+		}
+		if (s->said_until) snprintf(line, sizeof line, "%s", s->said);
+		nw = ui_text_width(fm, name);
+		ui_fit_text(fm, line, fit, sizeof fit, CC_W - 120 - nw);
+		sw = fit[0] ? ui_text_width(fm, fit) + 14 : 0;
+		x = TORTOS_SCREEN_W / 2 - (nw + sw) / 2;
+		ui_text(r, fm, name, x, ty, -1, UI_TEXT);
+		if (fit[0]) ui_text(r, fm, fit, x + nw + 14, ty, -1, acc);
+	}
+}
+
+/* -- what the buttons do -- */
+
+static void cc_press(cc_state *s, bool *shut)
+{
+	char say[80];
+	bool lit, live;
+	int b = g_cc_focus.button;
+
+	cc_button_is(s, b, say, sizeof say, &lit, &live);
+	if (!live) return;
+	s->said_until = 0;
+	switch (b) {
+	case CC_WIFI: cc_work(s->wifi_on ? CW_WIFI_OFF : CW_WIFI_ON, NULL, false); break;
+	case CC_BT:   cc_work(s->bt_on ? CW_BT_OFF : CW_BT_ON, NULL, s->bt_stopped); break;
+	case CC_PHONES: cc_work(s->phones ? CW_PHONES_OFF : CW_PHONES_ON, s->phones_mac, false); break;
+	case CC_PLANE:
+		if (s->air) {
+			int todo = (s->air & CC_AIR_WIFI ? CW_WIFI_ON : 0) | (s->air & CC_AIR_BT ? CW_BT_ON : 0);
+
+			db_del(db_dev(), CC_AIR_KEY);
+			s->air = 0;
+			if (todo) cc_work(todo, NULL, s->bt_stopped);
+		} else {
+			int todo = (s->wifi_on ? CW_WIFI_OFF : 0) | (s->bt_on ? CW_BT_OFF : 0);
+
+			s->air = cc_air_begin(s->wifi_on, s->bt_on);
+			db_set_int(db_dev(), CC_AIR_KEY, s->air);
+			if (todo) cc_work(todo, NULL, false);
+		}
+		break;
+	case CC_DND:
+		notices_set_quiet(!notices_quiet());
+		db_set_int(db_dev(), CC_DND_KEY, notices_quiet() ? 1 : 0);
+		break;
+	case CC_MUTE:    plat_mute_set(!plat_muted()); break;
+	case CC_WHISPER: plat_volume_night(!plat_volume_night_get()); break;
+	case CC_DARK:    cl_dark_toggle(); break;
+	case CC_SYNC:
+		if (sth_sync_now()) { s->synced = plat_now_ms() | 1; fprintf(stderr, "control center: sync asked for\n"); }
+		else cc_say(s, "Syncthing didn't answer");
+		break;
+	case CC_XFER: g_cc_xfer = true; *shut = true; break;
+	default: break;                      /* Lock Screen: cc_run's, which may leave by it */
+	}
+}
+
+/* The panel, until the switch goes up. `under` draws what it is over, or NULL
+ * for a picture of the screen as it is. True for power: the button, pressed
+ * here or held on Lock Screen, or nobody there: left in a->in for the screen under it, whose rule for
+ * it stands. */
+static bool cc_run(app *a, void (*under)(app *, void *), void *ctx, bool in_game)
+{
+	SDL_Texture *pic = NULL;
+	cc_state *s = calloc(1, sizeof *s);
+	unsigned t0 = plat_now_ms(), looked = 0, tick = 0;
+	bool power = false, shut = false, going = false, dirty = true;
+	float from = 0.0f;
+	struct { cc_focus f; int vol, bri, min; mu_state st; bool muted; char title[64]; SDL_Texture *art; } was, now;
+
+	if (!s) return false;
+	s->in_game = in_game;
+	g_cc_up = true;
+	fprintf(stderr, "control center: open%s\n", in_game ? ", the game paused" : "");
+	if (!under) {
+		SDL_Surface *f = device_fb_frame();
+
+		if (!f && (f = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888)) &&
+		    SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, f->pixels, f->pitch) != 0) {
+			SDL_FreeSurface(f);
+			f = NULL;
+		}
+		if (f) {
+			SDL_SetSurfaceBlendMode(f, SDL_BLENDMODE_NONE);
+			if ((pic = SDL_CreateTextureFromSurface(a->r, f))) SDL_SetTextureBlendMode(pic, SDL_BLENDMODE_NONE);
+			SDL_FreeSurface(f);
+		}
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	memset(&was, 0xff, sizeof was);
+	for (;;) {
+		unsigned t = plat_now_ms();
+		bool music;
+		float seen;
+
+		plat_input_poll(&a->in);
+		if (!g_dc_play) { muse_poll(); aout_apply(false); }
+		if (cc_work_step()) {
+			dirty = true;
+			looked = 0;
+			if (g_cw.failed & CW_WIFI_ON) cc_say(s, "Wi-Fi didn't come up");
+			else if (g_cw.failed & CW_BT_ON) cc_say(s, "Bluetooth didn't come up");
+			else if (g_cw.failed & CW_PHONES_ON) cc_say(s, "Couldn't connect");
+		}
+		music = !g_dc_play && (musec_now()->state == MU_PLAYING || musec_now()->state == MU_PAUSED);
+		if (!looked || t - looked > 400) {
+			cc_state old = *s;
+
+			cc_look(s);
+			looked = t | 1;
+			if (memcmp(&old, s, sizeof old)) dirty = true;
+			if (music) np_cover_track(a, musec_path());
+		}
+		if (!music && g_cc_focus.row == CC_ROW_MUSIC) g_cc_focus.row = CC_ROW_BUTTONS;
+
+		if (a->in.quit_requested || want_quit) break;
+		if (!going && (a->in.pressed[IN_POWER] || idle_due(a))) { power = true; break; }
+		if (!going) {
+			int side = in_repeat(&a->in, IN_LEFT) ? -1 : in_repeat(&a->in, IN_RIGHT) ? 1 : 0;
+
+			if (in_repeat(&a->in, IN_UP))   cc_focus_row(&g_cc_focus, -1, music);
+			if (in_repeat(&a->in, IN_DOWN)) cc_focus_row(&g_cc_focus, +1, music);
+			if (side && g_cc_focus.row == CC_ROW_BRIGHT) plat_brightness_nudge(side);
+			else if (side && g_cc_focus.row == CC_ROW_VOLUME) { plat_mute_set(false); plat_volume_nudge(side); }
+			else if (side) { cc_focus_side(&g_cc_focus, side); s->said_until = 0; }
+			if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
+			if (in_repeat(&a->in, IN_VOLDN))    plat_volume_nudge(-1);
+			if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+			if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+			if (a->in.pressed[IN_ACCEPT]) {
+				if (g_cc_focus.row == CC_ROW_BUTTONS && g_cc_focus.button == CC_LOCK) {
+					if (lock_dark(a)) { power = !a->in.quit_requested && !want_quit; break; }
+					plat_input_flush();
+					memset(&a->in, 0, sizeof a->in);
+					if (!a->running || want_quit) break;
+					dirty = true;
+					continue;
+				}
+				if (g_cc_focus.row == CC_ROW_BUTTONS) { cc_press(s, &shut); dirty = true; }
+				else if (g_cc_focus.row == CC_ROW_VOLUME) plat_mute_set(!plat_muted());
+				else if (g_cc_focus.row == CC_ROW_MUSIC) {
+					if (g_cc_focus.music == 0) musec_prev();
+					else if (g_cc_focus.music == 2) musec_next();
+					else musec_toggle();
+				}
+			}
+			if (a->in.pressed[IN_BACK]) shut = true;
+			if (shut) cc_slider_shut(&g_cc);
+			if (shut || !plat_slider_down()) {
+				going = true;
+				from = t - t0 >= CC_SLIDE_MS ? 1.0f : (float)(t - t0) / CC_SLIDE_MS;
+				t0 = t;
+			}
+		}
+		if (s->said_until && (int)(t - s->said_until) >= 0) { s->said_until = 0; dirty = true; }
+
+		/* down in a sixth of a second, slowing, and up the same; Dreamcast's
+		 * is drawn by the CPU, and is simply there */
+		seen = t - t0 >= CC_SLIDE_MS || g_dc_play ? 1.0f : (float)(t - t0) / CC_SLIDE_MS;
+		if (going) {
+			seen = g_dc_play ? 0.0f : from - (float)(t - t0) / CC_SLIDE_MS;
+			if (seen <= 0.0f) break;
+		}
+
+		/* drawn when something it shows has changed, and while it moves */
+		memset(&now, 0, sizeof now);
+		now.f = g_cc_focus;
+		now.vol = plat_volume_get();
+		now.bri = plat_brightness_get();
+		now.min = (int)(time(NULL) / 60);
+		now.st = musec_now()->state;
+		now.muted = plat_muted();
+		snprintf(now.title, sizeof now.title, "%.63s", musec_now()->title);
+		now.art = g_np.tex;
+		if (dirty || seen < 1.0f || memcmp(&now, &was, sizeof now) || t - tick > 5000) {
+			was = now;
+			dirty = seen < 1.0f;
+			tick = t;
+			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_NONE);
+			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+			SDL_RenderClear(a->r);
+			if (under) under(a, ctx);
+			else if (pic) SDL_RenderCopy(a->r, pic, NULL, NULL);
+			seen = 1.0f - (1.0f - seen) * (1.0f - seen) * (1.0f - seen);
+			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+			if (!under) {
+				SDL_SetRenderDrawColor(a->r, 0, 0, 0, (Uint8)(90 * seen));
+				SDL_RenderFillRect(a->r, NULL);
+			}
+			cc_draw(a, s, &g_cc_focus, seen);
+			plat_present();
+			if (!g_dc_play) SDL_Delay(4);
+		} else {
+			SDL_Delay(12);
+		}
+	}
+	/* the screen as it was, for one that draws only when something changes */
+	if (pic && !power) {
+		SDL_RenderCopy(a->r, pic, NULL, NULL);
+		plat_present();
+	}
+	if (pic) SDL_DestroyTexture(pic);
+	free(s);
+	db_set_int(db_dev(), CC_TOLD_KEY, 1);
+	g_cc_up = false;
+	fprintf(stderr, "control center: closed%s\n", power ? ", power off" : "");
+	{
+		bool quit = a->in.quit_requested;
+
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		a->in.quit_requested = quit;
+		a->in.pressed[IN_POWER] = power;
+	}
+	return power;
+}
+
+/* The first start with the switch already down: it used to mute, and a player
+ * may keep it there. Said once, until it is moved (his words, 2026-12-25). */
+static void cc_tell(app *a)
+{
+	menu_row rows[3] = { MENU_NOTE("The slider now opens Control Center."), MENU_NOTE("Move it up to begin."),
+	                     { "OK", NULL, true } };
+
+	fprintf(stderr, "control center: the slider is down at the first start; said\n");
+	db_set_int(db_dev(), CC_TOLD_KEY, 1);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!want_quit && a->running && plat_slider_down()) {
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested || a->in.pressed[IN_POWER] || idle_due(a)) break;
+		if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_BACK]) break;
+		draw_shelf(a);
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, "Control Center", rows, 3, 2, 0, MENU_ACCENT);
+		plat_present();
+		SDL_Delay(16);
+	}
+	{
+		bool power = a->in.pressed[IN_POWER];
+
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		a->in.pressed[IN_POWER] = power;
+	}
+}
+
+/* Called by a screen straight after it reads the buttons: the shelves, the
+ * menus and Muse's and Lore's. True when the panel was up, or mute was changed,
+ * so one that draws only on a change draws. */
+static bool cc_poll(app *a)
+{
+	static int muted = -1;
+	bool said = muted >= 0 && muted != plat_muted();   /* its two keys: to be drawn, on a shelf at rest too */
+
+	muted = plat_muted();
+	(void)cc_work_step();
+	if (g_cc_up || !plat_has_slider() || !cc_slider_step(&g_cc, plat_slider_down(), true)) return said;
+	(void)cc_run(a, NULL, NULL, false);
+	return true;
+}
+
+/* Ten times a second in a game: mute's two keys said over it, and what this
+ * left a radio doing */
+static void cc_game_tick(void)
+{
+	static int muted = -1;
+
+	if (muted >= 0 && muted != plat_muted() && !g_cc_asked) st_note("Mute", plat_muted() ? "On" : "Off", NULL, 1000);
+	muted = plat_muted();
+	(void)cc_work_step();
+}
+
+/* Asked ten times a second while a game runs: true pauses it, once */
+static bool cc_game_ask(void)
+{
+	if (g_cc_asked || !plat_has_slider() || !cc_slider_step(&g_cc, plat_slider_down(), true)) return false;
+	return g_cc_asked = true;
+}
+
+/* The game has paused for it: the panel over the paused picture, and on */
+static void cc_game(app *a)
+{
+	gm_ctx c = { 0 };
+	bool power;
+
+	g_cc_asked = false;
+	c.a = a;
+	if (!g_dc_play) port_cpu_rest(true);
+	gm_load_bg(&c);
+	gm_load_overlay(&c);
+	g_game_menu_up = true;
+	sleepoff_cancel(&g_sleep_off);
+	power = cc_run(a, gm_backdrop, &c, true);
+	g_game_menu_up = false;
+	if (c.bg) SDL_DestroyTexture(c.bg);
+	if (c.dim) SDL_DestroyTexture(c.dim);
+	if (c.ov) SDL_DestroyTexture(c.ov);
+	if (power) gm_power(a, &c);
+	memset(&a->in, 0, sizeof a->in);
+	gm_hand_back(a, !power && !want_quit);
+}
+
 
 /* Bring the resident emulator back.
  *
@@ -23630,6 +24270,7 @@ static void dc_tick(void)
 		shot = false;
 		st_note("Screenshot", SDL_AtomicGet(&g_shot_kept) ? "Saved" : "Couldn't save", NULL, 1200);
 	}
+	cc_game_tick();
 	stats_tick(plat_now_ms());
 	if (port_battery() != PORT_BATT_LOW) warned = false;
 	else if (!warned) {
@@ -23660,10 +24301,12 @@ static void dc_menu(app *a, const char *title)
 
 	if (shown) {
 		plat_child_grab(true);
-		game_menu(a);
+		if (g_cc_asked) cc_game(a);
+		else game_menu(a);
 		plat_child_grab(false);
 	} else {
 		fprintf(stderr, "dreamcast: the menu can't be drawn; the game goes on\n");
+		g_cc_asked = false;
 		plat_resident_line("RESUME");
 	}
 	plat_soft_show(false);
@@ -31730,7 +32373,7 @@ static void launch_game(app *a)
 			 * shelf simply holds until the game's first frame replaces it. */
 			for (;;) {
 				r = plat_resident_wait();
-				if (r == RES_PAUSED) { game_menu(a); continue; }
+				if (r == RES_PAUSED) { if (g_cc_asked) cc_game(a); else game_menu(a); continue; }
 				break;
 			}
 			st_end();
@@ -35054,13 +35697,11 @@ static int menu_ids_check(app *a)
 }
 
 /* ChaOS --muse-menu-check: Muse's MENU and Lore's, every row pressed as the
- * runner presses one (its id set, then the handler), with the slider there
- * (TORTOS_SLIDER_GPIO standing in for the pin) or not: Slider moves the
- * slider and nothing else, Style the style and nothing else, Sort By the
- * order and nothing else, the count nothing at all; each row's value says
- * what it now is. The row rule (CLAUDE.md): Slider and Style are rows shown
- * only sometimes, and every row after them must still do its own thing. On
- * a card with music and books (make check-muse-menu). */
+ * runner presses one (its id set, then the handler): each moves its own setting
+ * and nothing else, the count nothing at all, and its value says what it now
+ * is (the row rule, CLAUDE.md). Neither Slider, whose switch is Control
+ * Center's now, nor Style is a row. On a card with music and books (make
+ * check-muse-menu). */
 static bool g_muse_menu_check;
 
 static int muse_menu_check(app *a)
@@ -35074,7 +35715,6 @@ static int muse_menu_check(app *a)
 		menu_row rows[MENU_MAX_ROWS];
 		menu_bufs bufs;
 		const char *heading;
-		bool has_slider = plat_has_slider();
 
 		MMC(card >= 0, "%s's card", books ? "Lore" : "Muse");
 		if (card < 0) continue;
@@ -35088,12 +35728,10 @@ static int muse_menu_check(app *a)
 				if (rows[i].label && !strcmp(rows[i].label, "Slider")) sl = true;
 				if (rows[i].label && !strcmp(rows[i].label, "Style")) st = true;
 			}
-			MMC(sl == has_slider, "%s: Slider %s, the switch %s", books ? "Lore" : "Muse",
-			    sl ? "shown" : "not shown", has_slider ? "there" : "not there");
+			MMC(!sl, "%s: no Slider row (the switch is Control Center's)", books ? "Lore" : "Muse");
 			MMC(!st, "%s: no Style row (Classic is the one look)", books ? "Lore" : "Muse");
 		}
 		for (i = 0; i < n; i++) {
-			bool sl0 = g_slider_lock;
 			bool dk0 = g_cl_dark;
 			int so0 = a->view[card].sort, j, n2, rs0 = g_text_size;
 			const char *lab = rows[i].label;
@@ -35113,18 +35751,15 @@ static int muse_menu_check(app *a)
 			MMC((g_cl_dark != dk0) == !strcmp(lab, "Dark Mode"),
 			    "%s: %s %s Dark Mode", books ? "Lore" : "Muse", lab,
 			    !strcmp(lab, "Dark Mode") ? "moved" : "left");
-			if (!strcmp(lab, "Slider"))
-				MMC(g_slider_lock != sl0 && a->view[card].sort == so0,
-				    "%s: Slider moved the slider, and only it", books ? "Lore" : "Muse");
-			else if (!strcmp(lab, "Sort By"))
-				MMC(a->view[card].sort != so0 && g_slider_lock == sl0 &&
+			if (!strcmp(lab, "Sort By"))
+				MMC(a->view[card].sort != so0 &&
 				    g_text_size == rs0,
 				    "%s: Sort By moved the order, and only it", books ? "Lore" : "Muse");
 			else if (!strcmp(lab, "Reading Size"))
-				MMC(books && g_text_size != rs0 && a->view[card].sort == so0 && g_slider_lock == sl0,
+				MMC(books && g_text_size != rs0 && a->view[card].sort == so0,
 				    "%s: Reading Size moved the size, and only it", books ? "Lore" : "Muse");
 			else
-				MMC(a->view[card].sort == so0 && g_slider_lock == sl0 &&
+				MMC(a->view[card].sort == so0 &&
 				    g_text_size == rs0,
 				    "%s: %s moved nothing", books ? "Lore" : "Muse", lab);
 			/* and its value says what it is now */
@@ -35133,9 +35768,6 @@ static int muse_menu_check(app *a)
 			n2 = menu_build(a, SCREEN_GAMES, card, after, &bufs, &heading);
 			for (j = 0; j < n2; j++) {
 				if (!after[j].label || strcmp(after[j].label, lab)) continue;
-				if (!strcmp(lab, "Slider"))
-					MMC(!strcmp(after[j].value, g_slider_lock ? "Lock L1/R1" : "Mute"),
-					    "Slider says %s", after[j].value);
 				if (!strcmp(lab, "Dark Mode"))
 					MMC(!strcmp(after[j].value, g_cl_dark ? "On" : "Off") &&
 					    db_get_int(db_dev(), CL_DARK_KEY, 0) == g_cl_dark,
@@ -36708,6 +37340,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_hotkey(on_hotkey);
 		plat_resident_on_state(on_state);
 		plat_resident_on_tick(on_game_tick);
+		plat_resident_on_ask_pause(cc_game_ask);
 		plat_resident_on_battery_empty(battery_empty);
 		plat_port_battery_hook = port_battery;
 		plat_port_rest_hook = port_cpu_rest;
@@ -36783,9 +37416,7 @@ int main(int argc, char *argv[])
 				if (!strcmp(m, MUSE_MODES[k].key)) musec_set_mode((muq_mode)k);
 		}
 	}
-	/* ChaOS: what the slider does, Muse's Slider row: everywhere, music or
-	 * not, since a slider set to lock mutes nothing */
-	slider_load();
+	cc_slider_begin(&g_cc, plat_slider_down());   /* ChaOS: Control Center waits for it to have been up */
 	text_size_load();    /* ChaOS: Lore's Reading Size */
 	cl_dark_load();      /* ChaOS: Muse's and Lore's Dark Mode */
 	t_mark("muse+accounts");
@@ -37124,6 +37755,20 @@ int main(int argc, char *argv[])
 	while (a.running) {
 		ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* ChaOS Pixel Burst */
 		plat_input_poll(&a.in);
+		/* ChaOS: Control Center; and Transfer, which can move the shelves
+		 * about, only from here, where nothing is open over them */
+		{
+			static bool begun;
+
+			if (!begun) {
+				begun = true;
+				if (plat_has_slider() && plat_slider_down() && !db_get_int(db_dev(), CC_TOLD_KEY, 0)) cc_tell(&a);
+			}
+			g_cc_can_xfer = true;
+			if (cc_poll(&a)) redraw_now();
+			g_cc_can_xfer = false;
+			if (g_cc_xfer) { g_cc_xfer = false; xfer_screen(&a); redraw_now(); }
+		}
 		if (a.in.quit_requested || want_quit) break;
 
 		/* Followed here as well as during a game. Diatom is resident and takes

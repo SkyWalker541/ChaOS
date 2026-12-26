@@ -842,12 +842,44 @@ static void poll_fd(int fd, in_state *st)
 #endif
 }
 
+/* ChaOS: MUTE, Volume Up and Down together, on every screen and in ports: the
+ * second key down is the chord, whichever it is. The first has moved the level
+ * a step by then: it goes back. Neither does anything more until it is let go
+ * of. And one of them alone, let go of, brings the sound back when it is
+ * muted, as anywhere: a level rising with nothing heard reads as broken. */
+static void mute_chord(in_state *st, bool say)
+{
+	static int before = -1;      /* the level as the first key went down */
+	static bool alone;           /* one key, while muted */
+	bool up = st->down[IN_VOLUP], dn = st->down[IN_VOLDN];
+
+	if (st->pressed[IN_VOLUP] || st->pressed[IN_VOLDN]) {
+		if (up && dn) {
+			if (before >= 0) plat_volume_nudge(before - plat_volume_get());
+			before = -1;
+			alone = false;
+			plat_mute_set(!plat_muted());
+			if (say) plat_osd_say(plat_muted() ? "Mute on" : "Mute off");
+			st->pressed[IN_VOLUP] = st->pressed[IN_VOLDN] = false;
+			st->down[IN_VOLUP] = st->down[IN_VOLDN] = false;
+		} else {
+			before = plat_volume_get();
+			alone = plat_muted();
+		}
+	} else if (alone && !up && !dn) {
+		alone = false;
+		plat_mute_set(false);
+		if (say) plat_osd_say("Mute off");
+	}
+}
+
 void device_child_poll(in_state *st)
 {
 	memset(st->pressed, 0, sizeof st->pressed);
 	menu_tap_end(st);
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
+	mute_chord(st, false);      /* a program's screen: nothing of ours to say it on */
 }
 
 /* ChaOS: whether any button is down now, asked of the kernel: for a panel that
@@ -894,6 +926,8 @@ static in_button map_key(SDL_Keycode k)
 	case SDLK_BACKSPACE: return IN_BACK;
 	case SDLK_MINUS: return IN_VOLDN;
 	case SDLK_EQUALS: return IN_VOLUP;
+	case SDLK_F1: return IN_F1;
+	case SDLK_F2: return IN_F2;
 	/* ChaOS: the face and menu buttons too, so a host build can drive the
 	 * screens that need them (X's playlists, the keyboard's START) */
 	case SDLK_x: return IN_X;
@@ -943,12 +977,42 @@ void plat_input_poll(in_state *st)
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
 	poll_fd(fd_power, st);
+	mute_chord(st, true);
 }
 
 /* The launcher and Diatom take turns on one framebuffer here, so there is
  * nothing to hand over. */
 void device_display_release(void) { }
 void device_display_take(void) { }
+
+/* ChaOS: the same chord while a game runs on Diatom, which has the volume keys:
+ * a second reader of them here, for the two together alone, and one alone
+ * while muted. Diatom has moved the level a step each way by then. True when
+ * mute changed. Called ten times a second; it reads what is waiting, no more. */
+#ifdef __linux__
+bool plat_mute_keys(void)
+{
+	static bool up, dn, alone;
+	struct input_event ev;
+	bool was = plat_muted();
+
+	while (fd_keys >= 0 && read(fd_keys, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		bool *k = ev.code == KEY_VOLUMEUP ? &up : ev.code == KEY_VOLUMEDOWN ? &dn : NULL;
+
+		if (ev.type == EV_SYN && ev.code == SYN_DROPPED) { up = dn = alone = false; continue; }
+		if (ev.type != EV_KEY || !k || ev.value == 2) continue;
+		*k = ev.value == 1;
+		if (ev.value == 1) {
+			if (up && dn) { alone = false; plat_mute_set(!plat_muted()); }
+			else alone = plat_muted();
+		} else if (alone && !up && !dn) {
+			alone = false;
+			plat_mute_set(false);
+		}
+	}
+	return plat_muted() != was;
+}
+#endif
 
 /* The power key's queue, drained: true if a press was in it. The launcher
  * watches power this way while a child or a game owns the screen, which is
@@ -1663,35 +1727,35 @@ bool plat_update_handoff(void)
  * told to it, not by both of them reading the same pin. Deciding what a
  * physical control MEANS is the launcher's job; being quiet when asked is the
  * emulator's. */
-/* ChaOS: the slider set to lock L1 and R1 (plat_slider_lock): it mutes
- * nothing then, here or in a game */
-static bool slider_locks;
+/* ChaOS: MUTE IS THE PLAYER'S, NOT THE SWITCH'S (the maintainer, 2026-12-25):
+ * the switch opens Control Center (src/ccenter.h), and mute is Volume Up and
+ * Down pressed together, or Control Center's button. Kept across a power off,
+ * as the switch's position was ("volume.mute"). Everything below cuts and
+ * brings back the sound just as it did for the switch. */
+static bool mute_want;
 
-bool plat_has_slider(void)
+void plat_mute_set(bool on)
 {
-	/* the Brick's; the Pro's switch isn't confirmed yet (the maintainer,
-	 * 2026-12-18) */
-	static int pro = -1;
-
-	if (pro < 0) pro = plat_is_brick_pro();
-	if (pro) return false;
-	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
-	return mute_fd >= 0;
+	if (on == mute_want) return;
+	mute_want = on;
+	db_set_int(db_dev(), "volume.mute", on ? 1 : 0);
 }
 
-void plat_slider_lock(bool on)
+bool plat_muted(void) { return mute_want; }
+
+/* The switch: on every Brick, the Pro's on the same pin (tried on one with
+ * ChaOS Slider Test, 2026-12-25) */
+bool plat_has_slider(void)
 {
-	if (on == slider_locks) return;
-	slider_locks = on;
-	/* the next poll sees a change and applies it, muting or unmuting */
-	muted = -1;
+	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
+	return mute_fd >= 0;
 }
 
 bool plat_slider_down(void) { return mute_switch_down(); }
 
 bool plat_mute_poll(bool own_volume)
 {
-	int now = !slider_locks && mute_switch_down() ? 1 : 0;
+	int now = mute_want ? 1 : 0;
 
 	if (now == muted) return false;
 	muted = now;
@@ -1741,9 +1805,7 @@ bool plat_mute_poll(bool own_volume)
 	return true;
 }
 
-bool plat_muted(void) { return muted == 1; }
-
-/* Whatever this side remembers about the switch was formed while it was
+/* Whatever this side remembers of having applied it was formed while it was
  * driving; a game just was. Called where jack_forget is, and for its reason. */
 static void mute_forget(void) { muted = -1; }
 
@@ -1808,6 +1870,8 @@ void plat_settings_init(void)
 		}
 	}
 	night_on   = db_get_int(db_dev(), "volume.night", 0) != 0;
+	mute_want  = db_get_int(db_dev(), "volume.mute", 0) != 0;
+	muted      = mute_want ? 1 : 0;      /* so the first level written is cut too */
 	cur_vol    = v >= 0 ? clampi(v, 0, vol_top())  : -1;
 	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : BRIGHT_MAX / 2;
 	if (cur_vol >= 0) apply_volume(cur_vol);
@@ -2174,10 +2238,12 @@ static void apply_brightness(int b) { cur_bright = b; }
 /* No jack on the host, so nothing can be plugged into it. */
 void plat_audio_jack_poll(void) { }
 /* And no switch to flip. */
+static bool mute_want;
+void plat_mute_set(bool on) { mute_want = on; }
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
-bool plat_muted(void) { return false; }
+bool plat_muted(void) { return mute_want; }
 bool plat_has_slider(void) { return false; }
-void plat_slider_lock(bool on) { (void)on; }
+bool plat_mute_keys(void) { return false; }
 bool plat_slider_down(void) { return false; }
 bool plat_headphones_present(void) { return false; }
 bool plat_usb_audio_present(void) { return false; }

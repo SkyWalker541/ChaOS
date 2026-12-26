@@ -340,6 +340,8 @@ int plat_resident_proto(void) { return d_proto; }
 static void (*d_on_tick)(void);
 static bool (*d_battery_empty)(void);
 
+static bool (*d_ask_pause)(void);
+void plat_resident_on_ask_pause(bool (*fn)(void)) { d_ask_pause = fn; }
 void plat_resident_on_tick(void (*fn)(void)) { d_on_tick = fn; }
 void plat_resident_on_battery_empty(bool (*fn)(void)) { d_battery_empty = fn; }
 
@@ -1024,10 +1026,11 @@ static int diatom_wait(void)
 		char *l;
 
 		if (dsock < 0) return RES_DEAD;
-		/* THE MUTE SWITCH IS READ DURING A GAME TOO, and this is the half
+		/* MUTE IS READ DURING A GAME TOO (ChaOS: its two keys, not the switch,
+		 * which is Control Center's), and this is the half
 		 * that matters: a player reaching for it is almost always reaching
 		 * for it because a game is loud. plat_input_poll is not called from
-		 * here, so without this the switch does nothing for as long as
+		 * here, so without this it does nothing for as long as
 		 * anything is playing.
 		 *
 		 * This loop turns every 100ms - dline's timeout - which is the whole
@@ -1037,6 +1040,7 @@ static int diatom_wait(void)
 		 * The cut reaches the game's audio because HpSpeaker Switch sits
 		 * below the mixer: measured 2026-09-16 by muting a tone played from a
 		 * second process while Diatom held the dmix slave. */
+		if (!d_other[0]) plat_mute_keys();   /* Dreamcast's tick reads them itself */
 		plat_mute_poll(false);
 		while ((l = dline(d_other[0] ? 50 : 100))) {   /* its keys are the launcher's too */
 			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
@@ -1158,6 +1162,7 @@ static int diatom_wait(void)
 		/* The launcher's own slice of the game session. Bounded work only -
 		 * see plat_resident_on_tick. */
 		if (d_on_tick) d_on_tick();
+		if (d_got_running && !sent_stop && d_ask_pause && d_ask_pause()) dsend("PAUSE");
 
 		if (device_power_pressed() && !sent_stop) {
 			plat_set_power_pressed(true);
