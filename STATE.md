@@ -1071,6 +1071,16 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   then MENU > Rescan Folder, put the console's shelf on its first game; the
   pictures and states saved after went under that game's name. muse_rescan
   reads the music alone.
+- **No headset could be paired on the maintainer's card (image 9,
+  2026-12-26): fixed on this branch, not on a Brick.** His card has no
+  plastron-state partition by name (kernel.log, every start), where pairings
+  are kept; bt_pair undoes a pairing whose key isn't on disk, so each failed.
+  Now a card without it, or with one that can't be read, keeps them in
+  .userdata/brick/bluetooth.img (tools/chaos-bluetooth.sh). How the partition
+  went is not known: asked him for its table. ChaOS Installer's Update never
+  writes it. TortOS has the same weakness.
+- **Nothing said the battery was charging** but the icon's fill turning green,
+  next to none at 20% (his word, 2026-12-26): a bolt beside it now.
 - **Need For Speed II SE: every button did two things, volume too (the
   maintainer, 2026-12-26): fixed on this branch, not on a Brick.** The port's
   own fault, on other systems too: it is set up for gptokeyb's keys, but the

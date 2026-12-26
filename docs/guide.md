@@ -59,7 +59,8 @@ another card with another system replaces it.
 Everything ChaOS keeps is on the card: battery saves in `Saves/`; settings,
 states and achievements in `.userdata/`; the Wi-Fi networks and their
 passwords in `.userdata/brick/wifi/` (`pixel2` on the Pixel 2); and the
-Brick's Bluetooth pairings on its small system partition. Reformatting the
+Brick's Bluetooth pairings on its small system partition (on a card without
+one, in `.userdata/brick/bluetooth.img`). Reformatting the
 card takes all of it with it, and nothing is left behind anywhere else, so a
 card is the thing to wipe before it goes to anyone else.
 

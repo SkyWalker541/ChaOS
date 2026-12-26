@@ -14,6 +14,7 @@ release it is built on (`TORTOS_BASE`), and this repository, when a version in
 | `ChaOS-diatom-source.tar.gz` | ChaOS-diatom's source at the commit `diatom` was built from (MPL-2.0) |
 | `ChaOS-diatom-THIRD-PARTY.md` | What ChaOS-diatom is built from, and their licenses |
 | `deadcast.tar.xz` | Deadcast, the Dreamcast emulator, and the licenses of what is in it, built from `deadcast-source.tar.xz` (`tools/build-deadcast.sh`) |
+| `bluetooth-state.gz` | An empty ext4 image, 16 MB, TortOS 2.3.0's own plastron-state partition as it ships: where pairings go on a card without that partition (`tools/chaos-bluetooth.sh`) |
 | `gpu119.tar.xz` | The kernel modules of the system's PowerVR driver, DDK 1.19 (`tools/gpu119-all.sh`): `pvrsrvkm.ko` and its display half, `dc_sunxi.ko`. From `gpu119-source.tar.xz` with `tools/deadcast/gpu-km-dc-bridge-layout.patch` and `gpu-km-dc-bridge-destroy.patch` (ZyperOS's) and `gpu-km-power.patch`, built outside plastron's kernel tree for `PVR_SYSTEM=sunxi_a133` with Ubuntu's gcc 10.5, `strip --strip-debug`. Its libraries and firmware are closed and not in this repository: `tools/gpu119-get.sh` fetches them as the image is made and `tools/gpu119-check.sh` checks them |
 
 The release carries:

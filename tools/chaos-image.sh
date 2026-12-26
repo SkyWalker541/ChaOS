@@ -384,6 +384,10 @@ chmod 644 "$C/TortOS/res/web/wire.html"
 install -m 644 "$ROOT/res/boot/chaos-splash-brick.bin" "$W/root/usr/share/splash/frames.bin"
 # The games partition is called ChaOS on a computer (tools/chaos-datapart.sh)
 sh "$ROOT/tools/chaos-datapart.sh" "$W/root/etc/init.d/datapart"
+# Pairings kept on a card with no partition for them (tools/chaos-bluetooth.sh)
+sh "$ROOT/tools/chaos-bluetooth.sh" "$W/root/etc/init.d/bluetooth" "$W/root/etc/init.d/datapart"
+mkdir -p "$W/root/usr/share/chaos"
+install -m 644 "$ROOT/dist/brick/bluetooth-state.gz" "$W/root/usr/share/chaos/bluetooth-state.gz"
 # What a computer calls the Brick on the USB cable
 sed -i 's|echo TortOS > \$g/strings/0x409/manufacturer|echo ChaOS > $g/strings/0x409/manufacturer|' "$W/root/etc/init.d/usbgadget"
 install -m 644 "$ROOT/CREDITS.md" "$C/Licenses/ChaOS.md"

@@ -4730,6 +4730,31 @@ static unsigned draw_low_battery_chrome(SDL_Renderer *r)
 	return flip;
 }
 
+/* A lightning bolt `w` by `h`, for a battery that is charging. Its fill alone
+ * said so, turning green, and near empty there was next to none of it to see
+ * (the maintainer, at 20%, 2026-12-26). */
+static void draw_bolt(SDL_Renderer *r, int x, int y, int w, int h, SDL_Color c)
+{
+	/* two slanted halves meeting across the middle, in 1/100ths */
+	static const unsigned char P[6][2] = { { 62, 0 }, { 4, 58 }, { 46, 58 }, { 36, 100 }, { 96, 40 }, { 54, 40 } };
+	SDL_Vertex v[6];
+	static const int I[12] = { 0, 1, 2, 0, 2, 5, 2, 3, 4, 2, 4, 5 };
+
+	if (ui_pixel()) {   /* ChaOS Pixel Burst: steps of square pixels */
+		static const char *const ROWS[7] = { "...##", "..##.", ".##..", "#####", "..##.", ".##..", "##..." };
+		int s = h / 7 > 1 ? h / 7 : 1;
+
+		SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+		for (int j = 0; j < 7; j++)
+			for (int i = 0; i < 5; i++)
+				if (ROWS[j][i] == '#') SDL_RenderFillRect(r, &(SDL_Rect){ x + i * s, y + j * s, s, s });
+		return;
+	}
+	for (int i = 0; i < 6; i++)
+		v[i] = (SDL_Vertex){ { x + w * P[i][0] / 100.0f, y + h * P[i][1] / 100.0f }, c, { 0, 0 } };
+	SDL_RenderGeometry(r, NULL, v, 6, I, 12);
+}
+
 /* The status line in a menu's heading band: the clock from `left`, the battery
  * ending at `right`, both centred on the heading's line at y. Anything that
  * would run into the heading, between head_l and head_r, is left out rather
@@ -4785,6 +4810,13 @@ static void draw_menu_status(SDL_Renderer *r, int left, int right, int y,
 			}
 			total = tw + gap + iw;
 			if (total > 0 && right - total > head_r) {
+				/* before both, and left out sooner than they are */
+				if (charging) {
+					int lh = bh + 4, lw = lh * 5 / 7;
+
+					if (right - total - bh / 3 - lw > head_r)
+						draw_bolt(r, right - total - bh / 3 - lw, mid - lh / 2, lw, lh, fill);
+				}
 				ix = words ? right - tw - gap : right;
 				if (words) ui_text(r, f, s, right, y, 1, UI_TEXT_DIM);
 				if (icon) {

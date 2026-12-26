@@ -2377,7 +2377,7 @@ bool plat_battery_lights(void) { return false; }
 /* A level written to /tmp/tortos_fake_batt stands in for the gauge, off the
  * charger, for testing the low and empty battery: written from a shell, so it
  * can change while a game runs, and gone at power-off. "8 plugged" is plugged
- * in and not charging. */
+ * in and not charging, "8 charging" charging. */
 bool plat_battery(int *pct, power_state *pw)
 {
 	FILE *f = fopen("/tmp/tortos_fake_batt", "r");
@@ -2390,7 +2390,7 @@ bool plat_battery(int *pct, power_state *pw)
 		fclose(f);
 		if (v >= 0) {
 			if (pct) *pct = v;
-			if (pw) *pw = strcmp(w, "plugged") ? POWER_BATTERY : POWER_PLUGGED;
+			if (pw) *pw = !strcmp(w, "plugged") ? POWER_PLUGGED : !strcmp(w, "charging") ? POWER_CHARGING : POWER_BATTERY;
 			return true;
 		}
 	}
