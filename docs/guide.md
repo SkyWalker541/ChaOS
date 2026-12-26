@@ -83,7 +83,8 @@ The drawer is for choosing what to play and playing it: Now Playing, Cover
 Flow, artists, albums, songs, genres, composers, playlists, books, authors and
 chapters, Shuffle Songs and the Sleep Timer, with the same buttons as in Muse
 and Lore. **SELECT** and **START** change between the two, **B** goes back, and
-**F1+F2** lock the screen while something plays. Settings, artwork, changing
+**F1+F2** lock the screen while something plays; locked, the slider waits
+for the unlock too, so a pocket can't start the game. Settings, artwork, changing
 playlists and a read-along book's words are in the full-screen Muse and Lore,
 which SELECT and START open from the shelves and from the in-game menu.
 

@@ -34,36 +34,27 @@ his Brick Pro, and no player's report on either release yet. In this order:
      fixed in it: Crop Overscan changed over three seconds into a game left the
      picture stretched until the game ended. Known, as before: a SNES game that
      turns on 239 lines is drawn in 224's shape, at Aspect too.
-  4. **Control Center on the slider: built here** (src/ccenter.*, cc_run in
-     main.c), the look he chose, Drawer; not on a Brick. The Brick Pro's slider
-     works on the same pin (his test, 16:09). **His answers (16:14):** a game
-     pauses for it, the panel over the picture, and **goes on by itself when it
-     closes**; not in ports or PICO-8; Audio Output and Sleep Timer left out;
-     the version is 2.9.6-test. **(16:33):** Airplane Mode is Wi-Fi and
-     Bluetooth both off; the "sleep" button is Muse's and Lore's screen off, by
-     its name, **Lock Screen** (one code, lock_dark; there it works with nothing
-     playing too, and the button says "Hold F1+F2 to unlock"). Mute is Volume Up
-     and Down together ("volume.mute", kept over a power off).
-     **Changed (18:50), after trying image 2: the drawer is for Muse and Lore
-     only**, a complete mini version of both as they are now, laid out to fill
-     it. Only the slider opens and closes it. The size it has, moved down a
-     little so all four borders show, everything behind it blurred. Only in a
-     game on a system where Muse and Lore play during games (Diatom's; not
-     Dreamcast, ports, PICO-8, the shelves or the menus). **Agreed (18:58):**
-     the other Control Center buttons go; Volume Up and Down together still
-     mutes; it opens on whichever of the two was used last, SELECT and START
-     switch; SELECT and START no longer open them from the in-game menu; full
-     screen on the shelves as now; B goes back inside but never closes it.
-     Bricks only: the Pixel 2 needs no thought here. Pictures first, for his
-     word, then test image 3. **Glitch he saw:** closing it, before the game goes
-     on. Likely gm_hand_back's two black frames before RESUME (read in the
-     code, not measured); the in-game menu goes back the same way.
-  **1 to 3 are separately reviewed** and were in **test image 1 of
-  2.9.6-test** (83259a0). **Test image 2 has 1 to 4** (e829dd5; reviewed twice;
-  all of GitHub's checks passed), sent 2026-12-25: his results are next. Nothing
-  of 2.9.6 has been on a Brick; the log's newest entry says what to try first.
-  (45a4bbc and e829dd5 lack the attribution trailer: add it as they are picked
-  onto `testing`.)
+  4. **The slider: Muse's and Lore's drawer** (his word, 2026-12-25, 18:50 to
+     19:28, after trying Control Center in image 2; all of that is gone but
+     mute, which is Volume Up and Down together). While a game plays, the
+     slider down slides a small Muse or Lore over it, paused and blurred; up,
+     the game goes on. For choosing what plays and playing it: no Settings, X
+     menus, artwork, keyboard or read-along words. **Where the switch is says
+     whether it is there**, at power on and for a game started with it down
+     too. Not in the in-game menu, where SELECT and START open Muse and Lore in
+     full; leaving that menu with the switch down opens it. Not in Dreamcast,
+     ports or PICO-8, which stop the music. src/drawer.*, mini_* in main.c: the
+     same screens, on a page of its size (cl_page, cl_show, VW, VH).
+  5. **More menu colors** (his, 19:09): twelve more, with White, Black and
+     Transparent, which is no border and the menu as solid as ever.
+  The **glitch** as the drawer closed was two black frames before the game went
+  on: it goes on from its own last picture now, and from its menu too when
+  nothing there changed how it looks. Not seen on a Brick yet.
+  **All of it separately reviewed.** Test image 1 had 1 to 3, image 2 Control
+  Center; **test image 3 has 1 to 5, sent 2026-12-25: his results are next.**
+  Nothing of 2.9.6 has been on a Brick but image 2's drawer; the log's newest
+  entry says what to try first. (45a4bbc and e829dd5 lack the attribution
+  trailer: add it as they are picked onto `testing`.)
 
 **Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;

@@ -324,6 +324,7 @@ static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are 
 static bool lock_allowed(void);
 static bool g_cl_dark;                /* ChaOS: Muse's and Lore's Dark Mode (cl_dark_load) */
 static void cl_dark_toggle(void);
+static bool g_drawer_back;            /* and the game was gone back into, as at power on */
 static bool g_drawer_asked;           /* ChaOS: the game is pausing for the drawer (mini_game) */
 static void drawer_game_tick(void);
 static bool mute_moved(void);
@@ -15577,6 +15578,42 @@ static void mini_slide(app *a, bool down)
 	g_mini.seen = down ? 1.0f : 0.0f;
 }
 
+/* The button hints' ink: in the drawer, faded most of the way to the page (the
+ * maintainer, 2026-12-25), there to be found and not to be read each time */
+static SDL_Color cl_hint_ink(void)
+{
+	SDL_Color c = CL_SOFT, b = CL_BG;
+
+	if (!g_mini.on) return c;
+	c.r = (Uint8)((c.r * 45 + b.r * 55) / 100);
+	c.g = (Uint8)((c.g * 45 + b.g * 55) / 100);
+	c.b = (Uint8)((c.b * 45 + b.b * 55) / 100);
+	return c;
+}
+
+/* The page's corners cut to the box's own radius, so they are round whatever
+ * the border over them is, none included */
+static void mini_corners(SDL_Renderer *r)
+{
+	const int rad = MENU_RADIUS - UI_PANEL_BORDER;
+	int y;
+
+	if (ui_pixel()) return;
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+	SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+	for (y = 0; y < rad; y++) {
+		double d = rad - y - 0.5;
+		int w = rad - (int)(sqrt(rad * rad - d * d) + 0.5);
+
+		if (w <= 0) continue;
+		SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, w, 1 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ MINI_W - w, y, w, 1 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ 0, MINI_H - 1 - y, w, 1 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ MINI_W - w, MINI_H - 1 - y, w, 1 });
+	}
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+}
+
 /* A Muse or Lore screen's page, cleared to draw on. */
 static void cl_page(SDL_Renderer *r)
 {
@@ -15594,7 +15631,11 @@ static void cl_show(app *a)
 		plat_present();
 		return;
 	}
-	if (g_mini.seen < 1.0f) mini_slide(a, true);
+	mini_corners(a->r);
+	if (g_mini.seen < 1.0f) {
+		mini_slide(a, true);
+		port_cpu_rest(true);      /* down: the game's raised clock can rest */
+	}
 	mini_put(a, 1.0f);
 }
 
@@ -18279,7 +18320,7 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 	                 : "A: pause    L1/R1: track    Left/Right: seek    Y: mode")
 	        : (state ? "A: play    X: options    L1/R1: track    Y: mode"
 	                 : "A: pause    X: options    L1/R1: track    Y: mode"),
-	        VW / 2, VH - (g_mini.on ? th + 8 : 64), 0, CL_SOFT);
+	        VW / 2, VH - (g_mini.on ? th + 8 : 64), 0, cl_hint_ink());
 	{
 		unsigned dot = draw_low_battery_chrome(r);
 
@@ -18736,20 +18777,29 @@ typedef struct {
 } fl_state;
 
 /* The tile for a cover still coming, so the row has no holes */
+static SDL_Texture *g_cl_tile;
+
+/* Let go as Muse closes: a port ends the renderer it belongs to, and the next
+ * Cover Flow drew it all the same (the separate review, 2026-12-25) */
+static void cl_blank_drop(void)
+{
+	if (g_cl_tile) SDL_DestroyTexture(g_cl_tile);
+	g_cl_tile = NULL;
+}
+
 static SDL_Texture *cl_blank_tile(SDL_Renderer *r)
 {
-	static SDL_Texture *t;
+	SDL_Texture *t = g_cl_tile;
 	static bool dark;              /* the colours it was made in */
 	SDL_Surface *s;
 
 	if (t && dark == g_cl_dark) return t;
-	if (t) SDL_DestroyTexture(t);
-	t = NULL;
+	cl_blank_drop();
 	dark = g_cl_dark;
 	if (!(s = SDL_CreateRGBSurfaceWithFormat(0, 64, 64, 32, SDL_PIXELFORMAT_ARGB8888))) return NULL;
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255));
 	SDL_FillRect(s, &(SDL_Rect){ 1, 1, 62, 62 }, SDL_MapRGBA(s->format, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255));
-	t = SDL_CreateTextureFromSurface(r, s);
+	t = g_cl_tile = SDL_CreateTextureFromSurface(r, s);
 	SDL_FreeSurface(s);
 	return t;
 }
@@ -20208,6 +20258,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 
 	free(rows);
 	cl_song_forget();
+	cl_blank_drop();
 	evict_far(v, TEX_KEEP_FAR);
 	muse_back_to(a, prev_screen, prev_sys, prev_tag);
 	plat_input_flush();
@@ -22457,6 +22508,7 @@ static SDL_Surface *gm_picture(void)
 {
 	SDL_Surface *f, *s;
 	int i, n;
+	Uint32 t0 = plat_now_ms();
 
 	/* paused as it started, as at power on: it may have shown nothing yet,
 	 * and what is on the panel is the boot's logo or the shelf */
@@ -22472,6 +22524,7 @@ static SDL_Surface *gm_picture(void)
 		n = ((px[i % 64 * 16 + 5] ^ *(const Uint32 *)s->pixels) & 0xFFFFFF) != 0;
 	}
 	if (!n) { SDL_FreeSurface(s); return NULL; }
+	fprintf(stderr, "game: its picture read in %u ms\n", plat_now_ms() - t0);
 	return s;
 }
 
@@ -22715,7 +22768,7 @@ static void mini_empty(app *a, bool books)
 			cl_top(a->r, books ? "Lore" : "Muse");
 			ui_text(a->r, ui_font(UI_F_MENU), books ? "No books on this card" : "No music on this card",
 			        VW / 2, VH / 2 - 20, 0, CL_INK);
-			ui_text(a->r, ui_font(UI_F_META), books ? "SELECT: Muse" : "START: Lore", VW / 2, VH - 48, 0, CL_SOFT);
+			ui_text(a->r, ui_font(UI_F_META), books ? "SELECT: Muse" : "START: Lore", VW / 2, VH - 48, 0, cl_hint_ink());
 			cl_show(a);
 			due = plat_now_ms() + 100;
 		}
@@ -22778,6 +22831,14 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	/* power pressed as it was asked for: the game is already ending */
 	if (plat_run_power_pressed()) { SDL_FreeSurface(was); return; }
 	memset(&g_mini, 0, sizeof g_mini);
+	/* gone back into at power on, and the slider moved up as it loaded: then
+	 * it is the menu, as with the slider up all along */
+	if (g_drawer_back && !from_menu && !plat_slider_down()) {
+		g_drawer_back = false;
+		game_menu(a);
+		return;
+	}
+	g_drawer_back = false;
 	/* up again already, or no memory for it: on, with nothing drawn */
 	if (!plat_slider_down() ||
 	    !(g_mini.page = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MINI_W, MINI_H))) {
@@ -22789,7 +22850,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		gm_hand_back(a, !want_quit, from_menu);
 		return;
 	}
-	SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_NONE);
+	SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
 	mini_behind(a, from_menu ? was : gm_picture());
 	g_game_menu_up = true;      /* the Sleep Timer pauses, as in the game's menu */
 	sleepoff_cancel(&g_sleep_off);
@@ -22824,6 +22885,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	g_menu_closing = false;
 	resume = !g_mini.power && !want_quit && a->running;
 	if (resume) {
+		port_cpu_rest(false);
 		if (g_mini.seen > 0.0f) mini_slide(a, false);
 		/* its own last picture, or one near it that Diatom's edges might
 		 * not match: then the black it starts from */
@@ -32086,6 +32148,7 @@ static void launch_game(app *a)
 			 * now and for a game just started: the switch says (drawer.h).
 			 * Asked as the last game ended, it was never answered. */
 			g_drawer_asked = plat_has_slider() && plat_slider_down();
+			g_drawer_back = want_menu;
 			g_game_seen_at = want_menu || g_drawer_asked ? 0 : plat_now_ms() + 2500;
 			if (want_menu || g_drawer_asked) plat_resident_line("PAUSE");
 
@@ -32507,7 +32570,7 @@ static void seq_card(app *a)
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 
 		chv_backdrop(a, NULL, true);
-		ui_glow(a->r, &panel, MENU_ACCENT, 60, 1.5f);
+		ui_panel_glow(a->r, &panel, MENU_ACCENT);
 		ui_panel(a->r, &panel, MENU_RADIUS, MENU_ACCENT);
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		/* ChaOS's logo, faint behind the text, the panel's width */
