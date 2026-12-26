@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* See pcm.h. */
+#include "../logaddr.h"
 #include "pcm.h"
 
 #include <alsa/asoundlib.h>
@@ -44,6 +45,7 @@ void pcm_note(const char *fmt, ...)
 	vsnprintf(slot + n, sizeof g_trail[0] - n - 1, fmt, ap);
 	va_end(ap);
 	n = (int)strlen(slot);
+	logaddr_mask(slot, (size_t)n);   /* the device's name holds a headset's address */
 	/* Into the syslog as well, where it lands between bluetoothd's transport
 	 * lines in the order things happened. Not by time: the syslog's own stamps
 	 * come in batches - two lines three seconds apart read the same to the
@@ -120,7 +122,7 @@ bool pcm_open(const char *device)
 		else
 			g_pcm = NULL;
 		if (r >= 0)
-			fprintf(stderr, "muse: %s is not at 48 kHz; ALSA resamples it\n", device);
+			fprintf(stderr, "muse: the headset is not at 48 kHz; ALSA resamples it\n");
 	}
 	if (r < 0) {
 		snprintf(g_err, sizeof g_err, "set params on %s: %s", device,

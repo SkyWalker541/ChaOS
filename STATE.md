@@ -19,6 +19,13 @@ new features after. Kept short and true: change it as each step is done.
 
 **Now (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
 `wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits).
+**Test image 13 made (2026-12-26), not tried yet:** the volume and brightness
+line in ports, PICO-8 and Dreamcast, and no device's address in the card's logs.
+To look at on the Brick: the line comes and goes with no blink or stutter,
+looks as it does in a game, is gone at the power menu and after quitting, and
+headphones too. The log says "the volume line, on layers of its own" once.
+Then, on his word, 2.9.6-test's draft.
+
 **Test image 12 tried (2026-12-26, 14:41): "it works"**, on his Brick Pro:
 Button Mapping in Need For Speed II SE (nine buttons, the port's list
 unchanged), AM2R, Mina the Hollower and PortMaster as before, the headphones
@@ -36,7 +43,7 @@ his Brick Pro, and no player's report on either release yet. In this order:
      and **Dark Mode for Muse and Lore: built here** (one switch in both's
      Settings and MENU, "muse.dark", off to begin with), not on a Brick.
   3. **Aspect Shape for NES and SNES (Square Pixels): built here**, with Diatom
-     0.9.35 (chaos-diatom `wip/square-0.9.35`, 0.9.36 now), not on a Brick. Diatom has a mode
+     0.9.35 (chaos-diatom `wip/square-0.9.35`, 0.9.37 now), not on a Brick. Diatom has a mode
      "square" for it rather than the cores' own options, so it works in a
      paused game at once. Tried with the real cores: SNES 878x768 also in its
      double-width mode, NES by the lines the crop leaves. Found on the way and
@@ -1518,10 +1525,12 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   bt_on starts the service and waits 3 s, then the first pass dials each
   bond (about 5 s each for one that is off) and waits for the A2DP stream.
   Not looked into yet: to time each step from the logs.
-- **A headset's PCM name, which holds its address, is in the launcher's log**
-  (found by the headset review, 2026-12-11, older): bt_volume_follow logs
-  "audio: bt_<address> volume ...". The log pack masks it, but the log on
-  the card holds it; CLAUDE.md says new lines must not. Not fixed.
+- **A headset's PCM name, which holds its address, was in the card's logs**
+  (found by the headset review, 2026-12-11, older): **fixed on
+  `wip/next-2.9.6`** (2026-12-26, the maintainer: "Fix the privacy issue"), in
+  the launcher, Muse and Diatom 0.9.37: every line is masked as it is written
+  (`src/logaddr.h`), the kernel's kept at power off too. Lines already on a
+  card stay until they roll off, about ten starts.
 - **Achievements always "none"** (a user, 2026-12-11, signed in, games that
   have them): waiting for their logs and version. Not looked at yet.
 - **A shader that reads on but isn't drawn** (the maintainer, 2026-12-10):
@@ -1895,21 +1904,31 @@ the PIN can hold a connection while it trickles; keep closing at once for
 401/403? A set left alone for a name too long says "Name taken" (wrong
 reason, rare).
 
-Next on the list: Muse Shuffle All; the Game + Muse Screen Lock
-investigation. Waiting on the Brick Pro: its L3/R3 for ports (probably SDL
+Next on the list: the Game + Muse Screen Lock investigation. Waiting on the Brick Pro: its L3/R3 for ports (probably SDL
 b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`).
 
 ## Proposed, not yet approved
 
-- **The volume and brightness bar in ports and PICO-8** (his question,
-  2026-12-26, 13:26: "without it causing issues ... if it's a big deal, then we
-  should just leave it be"). Games have it, Diatom's own drawing. For the
-  others, a small picture on a display layer of its own, above fb0's, which
-  the screen's chip puts together with the port's: the port never knows. The
-  launcher sets that chip's layers already (plat_port_opaque). Needs a Brick
-  to prove. A full menu there would mean stopping the port: left out. Not
-  approved.
+- **The volume and brightness line in ports, PICO-8 and Dreamcast: BUILT on
+  `wip/next-2.9.6`** (the maintainer, 2026-12-26: "add the volume/brightness bar
+  into both"; before it, "without it causing issues"). Three plain-colour
+  layers of the display engine's own above fb0's (`src/displayer.h`,
+  `device_bar`): no picture in memory, nothing drawn in fb0, the game never
+  stopped. The struct is held to the kernel's header; how it looks and that
+  nothing blinks only a Brick can show.
+- **TortOS 2.4.0 against ours** (2026-12-26, read feature by feature, for the
+  maintainer to choose from; nothing taken without his word). His, and not ours:
+  ebooks in Lore (a Books folder, the page, autoread, about 4.4 MB of faces;
+  a trial merge conflicts in 42 files, so ported by hand: its page and
+  chapters are modules of their own, the shelf's half has to be made anew for
+  Classic's lists); Tidy names from the tags, with cover.jpg and leftovers
+  removed for good. Ours already, and more: tags of every format (genre,
+  composer, year, pictures), Classic's lists, playlists, album order.
+  Small, and ours lacks them: MusicBrainz asked again when busy (ours stops
+  the whole run), a cover saved into a folder renamed during the visit, Josefin
+  Sans's licence on the card, and an album whose track numbers repeat (two
+  discs, no disc tags) kept in name order: ours mixes the discs.
 - **Button Mapping for ports: BUILT on `wip/next-2.9.6`** (the maintainer,
   2026-12-26, 12:51: "Yes, build the key screen"; "make sure that none of the
   ports work will mess up portmaster ... and its own updates"). src/portmap.*,
@@ -2091,17 +2110,8 @@ what else could go into ChaOS. Discussed 2026-12-03 unless dated.
 
 - **Update from the card:** install a downloaded release (a draft included)
   from the card, without wiping it.
-- **Muse: Shuffle All:** a play mode that shuffles every song in the
-  library, not one album; books stay out (Lore plays in order). Builds on
-  musequeue's shuffle, already a bag (each track once, then reshuffled):
-  the new part is a queue of the whole library handed to Muse (check its
-  memory and the protocol with a large library) and the play-mode row.
-  Check the reshuffle never starts on the track that just ended. Keep the
-  bag across power-off too: music's place (TortOS 86167cd, in 2.8.4-test)
-  brings back the song and position paused but shuffles the rest afresh.
-  A proposal the maintainer shared, "TortOS Muse: Persistent Music
-  Playback Resume", is otherwise what 86167cd does; its one other gap, a
-  saved position past the end of a file since made shorter, is untested.
+- **Muse: Shuffle All: CLOSED** (the maintainer, 2026-12-26): Classic's
+  Shuffle Songs is it.
 - **Muse: track order and names from tags:** within an album, disc number
   then track number then file name; the title tag for the name shown;
   optionally year to order an artist's albums, album artist so a

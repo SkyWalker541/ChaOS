@@ -433,7 +433,8 @@ and Genesis comes close. A heavy SNES or Game Boy Advance game tops out at
 about 2.5x, so there 3x and 4x both mean as fast as that game can go.
 
 Volume and brightness draw the same thin line across the top of the screen in
-the launcher, in a game, and in the in-game menu. One firmware, one piece of
+the launcher, in a game, in the in-game menu, and over a port, PICO-8 or a
+Dreamcast game. One firmware, one piece of
 feedback - tinted by which of the two it is, warm for brightness and cyan for
 volume, so the line says what it is without a glyph or a number on it.
 

@@ -503,7 +503,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			int batt;
 
 			if (r == pid) break;
-			if (r < 0) return -1;
+			if (r < 0) { plat_osd_port_end(); return -1; }
 			usleep(50 * 1000);
 			device_child_poll(&in);
 			/* ChaOS: mute's two keys: the level is this side's here, a
@@ -518,6 +518,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				*how = PORT_BATTERY;
 				kill(-pid, SIGCONT);
 				plat_backlight(true);
+				plat_osd_port_end();
 				port_group_end(pid, &status);
 				break;
 			}
@@ -538,6 +539,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				*how = PORT_POWER;
 				kill(-pid, SIGCONT);
 				plat_backlight(true);
+				plat_osd_port_end();
 				port_group_end(pid, &status);
 				break;
 			}
@@ -553,6 +555,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				int said;
 
 				warned = warned || batt == PORT_BATT_LOW;
+				plat_osd_port_end();         /* the popup draws its own */
 				kill(-pid, SIGSTOP);
 				PORT_REST(true);
 				plat_port_battery_asks = !press;
@@ -565,6 +568,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				if (said >= 1 && said <= 3) {
 					*how = said == 1 ? PORT_POWER : said == 2 ? PORT_QUIT : PORT_BATTERY;
 					kill(-pid, SIGCONT);
+					plat_osd_port_end();
 					port_group_end(pid, &status);
 					break;
 				}
@@ -585,6 +589,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			/* ChaOS: MENU and the volume keys, brightness, in ports too */
 			if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 			if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+			plat_osd_port();
 			/* ChaOS: MENU + X, a screenshot. The port held still for the copy,
 			 * a few hundredths of a second, so the page on show isn't drawn on
 			 * meanwhile; nothing can be written over a port's screen, so the
@@ -605,10 +610,12 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			/* Select+Start: out to ChaOS, at once */
 			if (in.down[IN_SELECT] && in.down[IN_START]) {
 				*how = PORT_QUIT;
+				plat_osd_port_end();
 				port_group_end(pid, &status);
 				break;
 			}
 		}
+		plat_osd_port_end();
 		/* Whatever the script left running behind it */
 		kill(-pid, SIGKILL);
 	}
@@ -778,6 +785,40 @@ Uint32 plat_osd_until(void)
 	return bar < words ? bar : words;
 }
 
+
+/* ChaOS: the line over a port, PICO-8 and Dreamcast, which draw the screen
+ * themselves: the display engine draws it (displayer.h). Asked at each look at
+ * the keys; it does something only as the line comes, changes and goes. Mute
+ * has no words there: an empty line, and the level's again after. */
+static int  port_kind, port_val;
+static bool port_muted, port_seen;
+
+void plat_osd_port(void)
+{
+	bool muted = plat_muted();
+
+	if (port_seen && muted != port_muted) plat_osd_show(2, muted ? 0 : plat_volume_get(), plat_volume_max());
+	port_muted = muted;
+	port_seen = true;
+	if (osd_kind && SDL_GetTicks() - osd_shown_at > OSD_WINDOW_MS) osd_kind = 0;
+	if (osd_kind == port_kind && (!osd_kind || osd_val == port_val)) return;
+	port_kind = osd_kind;
+	port_val = osd_val;
+	if (osd_kind) {
+		SDL_Color c = osd_kind == 1 ? UI_OSD_BRIGHT : UI_OSD_VOLUME;
+
+		device_bar(osd_val, osd_max, (unsigned)c.r << 16 | (unsigned)c.g << 8 | c.b, OSD_LINE_H, OSD_PAD);
+	} else {
+		device_bar(0, 0, 0, 0, 0);
+	}
+}
+
+void plat_osd_port_end(void)
+{
+	device_bar(0, 0, 0, 0, 0);
+	port_kind = 0;
+	port_seen = false;
+}
 
 void plat_draw_osd(SDL_Renderer *r)
 {

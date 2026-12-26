@@ -45,6 +45,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "keyboard.h"
 #include "logpack.h"
 #include "logstamp.h"
+#include "logaddr.h"
 #include "cleanup.h"
 #include "portsys.h"
 #include "logcat.h"
@@ -5906,15 +5907,29 @@ static void anim_launch(app *a, unsigned ms)
 static bool g_log_kernel = true;   /* Logging > Kernel Log at Off */
 static void log_kernel_at_off(void)
 {
-	char a1[CFG_STR * 2], a2[CFG_STR * 2], cmd[CFG_STR * 3];
+	char a1[CFG_STR * 2], a2[CFG_STR * 2];
 
 	if (!g_log_kernel) return;
 
 	snprintf(a1, sizeof a1, "%s/logs/kernel.log", P_USERDATA);
 	snprintf(a2, sizeof a2, "%s/logs/kernel.log.1", P_USERDATA);
 	rename(a1, a2);
-	snprintf(cmd, sizeof cmd, "dmesg > '%s' 2>/dev/null", a1);
-	if (system(cmd) != 0) fprintf(stderr, "logs: the kernel's log could not be kept\n");
+	/* without the addresses of the Wi-Fi's access point, the headset and
+	 * this Brick (logaddr.h) */
+	{
+		FILE *from = popen("dmesg 2>/dev/null", "r"), *to = from ? fopen(a1, "w") : NULL;
+		static char line[1024];
+		size_t n = 0;
+
+		while (to && fgets(line, sizeof line, from)) {
+			size_t l = strlen(line);
+
+			logaddr_mask(line, l);
+			n += fwrite(line, 1, l, to);
+		}
+		if (from) pclose(from);
+		if (!to || fclose(to) != 0 || !n) fprintf(stderr, "logs: the kernel's log could not be kept\n");
+	}
 }
 
 /* ChaOS: the Brick Pro's speaker amp gate (its kernel's patch 0060): how
@@ -24789,6 +24804,7 @@ static void dc_tick(void)
 	if ((up || dn) && plat_port_volume_hook) plat_port_volume_hook();   /* a headset's too */
 	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+	plat_osd_port();
 	if (plat_shot_take() && plat_shot_hook) {
 		SDL_Surface *s;
 
@@ -24839,7 +24855,10 @@ static void dc_menu(app *a, const char *title)
 	unsigned t0 = plat_now_ms(), f0 = plat_soft_frames();
 	clock_t cpu = clock();
 	bool ends, drawer = g_drawer_asked;
-	bool shown = device_fb_native(true) && plat_soft_show(true);
+	bool shown;
+
+	plat_osd_port_end();
+	shown = device_fb_native(true) && plat_soft_show(true);
 
 	if (shown) {
 		plat_child_grab(true);
@@ -25011,12 +25030,14 @@ static int dc_run(app *a)
 		while ((r = plat_resident_wait()) == RES_PAUSED) dc_menu(a, title);
 		/* it leaves the screen alone from here: the launcher's until the
 		 * driver is changed, with no picture of either's from before */
+		plat_osd_port_end();
 		if (r == RES_EXIT && device_fb_native(true)) dc_say(a, title, "Saving...");
 		st_end();
 		why = plat_resident_error();
 	} else {
 		fprintf(stderr, "dreamcast: Deadcast never answered\n");
 	}
+	plat_osd_port_end();
 	rc = plat_group_finish(g_dc_pid, r == RES_EXIT ? 8000 : 3000);
 	dc_amp_hold(false);
 	off = plat_run_power_pressed();

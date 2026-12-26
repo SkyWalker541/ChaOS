@@ -3,6 +3,7 @@
  * different devices, the LEDs, the codec, the panel backlight, the battery,
  * and where things live on its card. Everything here is what makes a Brick a
  * Brick; the rest of TortOS reaches it through platform.h and device.h. */
+#include "displayer.h"
 #include "atomic.h"
 #include "audioout.h"
 #include "drawer.h"
@@ -13,6 +14,7 @@
 #include "platform.h"
 #include "fits.h"
 
+#include <errno.h>
 #include <dirent.h>
 #include <fcntl.h>
 #ifdef __linux__
@@ -1876,6 +1878,8 @@ static void apply_brightness(int b)
 	ioctl(disp_fd, DISP_LCD_SET_BRIGHTNESS, a);
 }
 
+static void bar_sweep(void);
+
 void plat_settings_init(void)
 {
 	int v = -1, b = -1;
@@ -1884,6 +1888,7 @@ void plat_settings_init(void)
 	disp_fd  = open("/dev/disp", O_RDWR);
 	if (mixer_fd < 0) fprintf(stderr, "settings: no /dev/snd/controlC0\n");
 	if (disp_fd  < 0) fprintf(stderr, "settings: no /dev/disp\n");
+	bar_sweep();
 	mixer_defaults();
 	usb_volume_create();
 	if (jack_fd < 0) input_scan();
@@ -1938,36 +1943,10 @@ void plat_backlight(bool on)
 	ioctl(disp_fd, on ? DISP_LCD_BACKLIGHT_ENABLE : DISP_LCD_BACKLIGHT_DISABLE, a);
 }
 
-/* ChaOS: the layer fb0 is shown through, as the vendor's sunxi_display2.h has
- * it (struct disp_layer_config, laid out by hand: the toolchain has no such
- * header). The kernel's fb driver sets alpha_mode once, and each frame shown
+/* ChaOS: the layer fb0 is shown through (displayer.h). The kernel's fb driver sets alpha_mode once, and each frame shown
  * keeps what is there, so it is changed around a port and put back. */
 #define DISP_LAYER_SET_CONFIG 0x47
 #define DISP_LAYER_GET_CONFIG 0x48
-struct chaos_disp_layer {
-	int mode;                        /* 0: a buffer */
-	unsigned char zorder, alpha_mode, alpha_value;   /* 0 the pixels', 1 one value for all */
-	struct { int x, y; unsigned w, h; } screen_win;
-	bool trd_out;
-	int out_trd_mode;
-	struct {
-		unsigned long long addr[3];
-		struct { unsigned w, h; } size[3];
-		unsigned align[3];
-		int format, color_space;
-		unsigned trd_right_addr[3];
-		bool pre_multiply;
-		struct { long long x, y, w, h; } crop;
-		int flags, scan;
-	} fb;
-	unsigned id, pad;
-	bool enable;
-	unsigned channel, layer_id;
-};
-_Static_assert(sizeof(void *) != 8 || (sizeof(struct chaos_disp_layer) == 184 &&
-               offsetof(struct chaos_disp_layer, fb) == 32 && offsetof(struct chaos_disp_layer, fb.crop) == 120 &&
-               offsetof(struct chaos_disp_layer, enable) == 168),
-               "struct disp_layer_config as the kernel has it");
 
 /* Which layer is fb0's: the one whose picture is in its memory */
 static bool fb_layer(struct chaos_disp_layer *l, unsigned *ch, unsigned *id)
@@ -1990,6 +1969,80 @@ static bool fb_layer(struct chaos_disp_layer *l, unsigned *ch, unsigned *id)
 				return true;
 		}
 	return false;
+}
+
+/* ChaOS: the volume and brightness line over a port (displayer.h). `max` 0
+ * takes it away. Whether it is there. */
+bool device_bar(int val, int max, unsigned rgb, int line, int pad)
+{
+	static int chan = -1, z, width;
+	static bool up, failed, said;   /* said: once in the log, not each press */
+	struct chaos_disp_layer all[DL_CHANNELS * DL_LAYERS], bar[DL_BAR];
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)bar, DL_BAR, 0 };
+	int i;
+
+	if (max <= 0) failed = false;       /* and tried again the next time */
+	if (disp_fd < 0 || (max <= 0 && !up)) return false;
+	if (max <= 0) {
+		memset(bar, 0, sizeof bar);
+		for (i = 0; i < DL_BAR; i++) { bar[i].channel = (unsigned)chan; bar[i].layer_id = (unsigned)i; }
+		ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a);
+		up = false;
+		return false;
+	}
+	if (failed) return false;
+	if (!up) {
+		/* looked for each time it comes up: what is shown changes with
+		 * what is running */
+		width = 0;
+		for (i = 0; i < DL_CHANNELS * DL_LAYERS; i++) {
+			unsigned long g[4] = { 0, (unsigned long)(uintptr_t)&all[i], 1, 0 };
+
+			memset(&all[i], 0, sizeof all[i]);
+			all[i].channel = (unsigned)(i / DL_LAYERS);
+			all[i].layer_id = (unsigned)(i % DL_LAYERS);
+			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, g) < 0) all[i].enable = false;
+			if (all[i].enable && all[i].screen_win.x == 0 && (int)all[i].screen_win.w > width)
+				width = (int)all[i].screen_win.w;
+		}
+		chan = dl_bar_channel(all, &z);
+		if (chan < 0 || width < 64) {
+			if (!said) fprintf(stderr, "port: no layer free for the volume line\n");
+			said = true;
+			failed = true;
+			return false;
+		}
+	}
+	dl_bar(bar, chan, z, width, val, max, rgb, line, pad);
+	if (ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) < 0) {
+		if (!said) fprintf(stderr, "port: the volume line can't be shown: %s\n", strerror(errno));
+		said = true;
+		failed = true;
+		return false;
+	}
+	if (!said) fprintf(stderr, "port: the volume line, on layers of its own (channel %d, over %d)\n", chan, z - 1);
+	up = said = true;
+	return true;
+}
+
+/* One a launcher that died left up: plain colours are nobody else's */
+static void bar_sweep(void)
+{
+	struct chaos_disp_layer l;
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
+	unsigned ch, id;
+
+	for (ch = DL_VIDEO; disp_fd >= 0 && ch < DL_CHANNELS; ch++)
+		for (id = 0; id < DL_BAR; id++) {
+			memset(&l, 0, sizeof l);
+			l.channel = ch;
+			l.layer_id = id;
+			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable || l.mode != 1) continue;
+			memset(&l, 0, sizeof l);
+			l.channel = ch;
+			l.layer_id = id;
+			ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a);
+		}
 }
 
 /* ChaOS: a port's frame, for MENU + X: the page of fb0 the panel is showing.
@@ -2258,6 +2311,7 @@ void plat_port_opaque(bool on)
 
 #else   /* not __linux__ */
 
+bool device_bar(int val, int max, unsigned rgb, int line, int pad) { (void)val; (void)max; (void)rgb; (void)line; (void)pad; return false; }
 void plat_port_opaque(bool on) { (void)on; }
 SDL_Surface *device_fb_frame(void) { return NULL; }
 bool device_fb_native(bool on) { (void)on; return true; }
