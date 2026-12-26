@@ -44,5 +44,28 @@ cmp -s "$R/.media/Kept.png" "$T/kept.before" || { echo "FAIL: the player's own a
 	{ echo "FAIL: something besides the picture cache removed"; bad=1; }
 [ -s "$R/Old Port.sh" ] && [ -s "$R/d/port.json" ] || { echo "FAIL: a port touched"; bad=1; }
 grep -q "pictures retired: 3 files" "$T/out" || { echo "FAIL: not logged as 3 files"; bad=1; }
+# Find Automatically on a port (2026-12-26: it asked libretro, which has
+# nothing for ports, and never found one): each kind's own picture
+mkdir -p "$R/e" "$R/f" "$R/g"
+cp "$J" "$R/e/cover.jpg"; cp "$P" "$R/f/cover.png"
+printf '#!/bin/bash\nGAMEDIR="/$directory/ports/e"\n' > "$R/E Port.sh"
+echo '{"items":["F Port.sh","f/"],"attr":{"image":{"screenshot":"gone.png"}}}' > "$R/f/port.json"
+printf '#!/bin/bash\n' > "$R/F Port.sh"
+printf '#!/bin/bash\nGAMEDIR=/$directory/ports/g\n' > "$R/G Port.sh"
+cp "$P" "$T/roms/cover.png"; printf '#!/bin/bash\nGAMEDIR=/$directory/ports/..\n' > "$R/H Port.sh"
+own() {
+	got=$(TORTOS_ROOT=$T/root TORTOS_ROMS=$T/roms TORTOS_CARD=$T/card TORTOS_USERDATA=$T/ud TORTOS_SHARED=$T/root \
+		TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen ./build-native/tortos --shot "$T/x.png" --port-picture "$1" 2> /dev/null |
+		sed -n 's/.*port picture: [^:]*: //p')
+	[ "$got" = "$2" ] || { echo "FAIL: $1 ($3): got '$got'"; bad=1; }
+}
+own "A Port.sh" "$R/a/screenshot.jpg" "named in port.json"
+own "B Port.sh" "$R/b/cover.png" "a name that leaves the folder"
+own "Kept.sh" "$R/c/screenshot.png" "one with art already"
+own "E Port.sh" "$R/e/cover.jpg" "no port.json, its script names the folder"
+own "F Port.sh" "$R/f/cover.png" "port.json names a file that isn't there"
+own "G Port.sh" none "a folder with no picture"
+own "H Port.sh" none "a script that names a folder above"
+own "D Port.sh" none "port.json without a picture"
 [ $bad -eq 0 ] && echo "ok: art for ports PortMaster's app installed, and the old screens' pictures retired"
 exit $bad

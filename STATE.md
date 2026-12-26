@@ -57,8 +57,9 @@ his Brick Pro, and no player's report on either release yet. In this order:
   before RESUME. In test images 4 and 5, not seen on a Brick. The card's log says which
   page was showing ("the panel was on page N"; -1 is not known).
   **All of it separately reviewed.** Test image 1 had 1 to 3, image 2 Control
-  Center; image 3 had 1 to 5; image 4 the flash fix; **test image 5 that and
-  the box art fix (Known bugs), 2026-12-26: his results are next.**
+  Center; image 3 had 1 to 5; image 4 the flash fix; image 5 that and
+  the box art fix (Known bugs); **test image 6 those and Find Automatically for
+  ports, 2026-12-26: his results are next.**
   Nothing of 2.9.6 has been on a Brick but image 2's drawer; the log's newest
   entry says what to try first. (45a4bbc and e829dd5 lack the attribution
   trailer: add it as they are picked onto `testing`.)
@@ -1056,10 +1057,12 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   LaunchBox's small picture stands in for one that can't be had.
   check-picload. Still so: Search LaunchBox itself reads no button while it
   asks (20 s at most, "Searching...").
-- **Find Automatically does nothing for a port (his card's log, 2026-12-26):**
-  libretro has no Ports table ("art: Ports: not in the table"), so the row
-  always ends "not found" at once. Not fixed: hide it for ports, or look in the
-  port's own folder.
+- **Find Automatically did nothing for a port (his card's log, 2026-12-26):
+  fixed on this branch, in test image 6; not on a Brick.** libretro has nothing
+  for ports. It uses the picture in the port's own folder now (his choice),
+  with or without Wi-Fi, by its port.json or by its script's GAMEDIR; "none in
+  port" when there is none. check-pm-gui-art. **PICO-8 has the same dead row**
+  ("art: PICO-8: not in the table"): not fixed, his to say.
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
   Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and

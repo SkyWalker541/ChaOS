@@ -10808,7 +10808,11 @@ typedef struct {
 	info_ctx *ic;
 	int       shots;
 	bool      itch;
+	bool      port;                /* Find Automatically is its own picture, no Wi-Fi */
+	char      pic[LIB_PATH * 2];   /* that picture, or "" */
 } boxart_ctx;
+
+static bool port_own_picture(const char *file, char *img, size_t n);
 
 enum { BA_AUTO, BA_LBOX, BA_ITCH, BA_SHOT };
 
@@ -10821,7 +10825,11 @@ static int boxart_build(void *ctx, menu_row *rows, int max, const char **heading
 
 	(void)max;
 	*heading = "Box Art";
-	rows[n++] = (menu_row){ "Find Automatically", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_AUTO) };
+	if (c->port)
+		rows[n++] = (menu_row){ "Find Automatically", c->pic[0] ? "port's picture" : "none in port", c->pic[0] != '\0',
+		                        .id = MENU_ID(BA_AUTO) };
+	else
+		rows[n++] = (menu_row){ "Find Automatically", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_AUTO) };
 	rows[n++] = (menu_row){ "Search LaunchBox", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_LBOX) };
 	if (c->itch)
 		rows[n++] = (menu_row){ "Search itch.io", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_ITCH) };
@@ -10842,6 +10850,13 @@ static menu_result boxart_key(app *a, void *ctx, in_button key, int sel)
 	bool done = false;
 
 	if (key != IN_ACCEPT) return MENU_STAY;
+	if (id == BA_AUTO && c->port) {
+		if (!c->pic[0]) return MENU_STAY;
+		wait_panel(a, "Box Art", "Using the port's picture...");
+		if (cover_save(a, c->pic, folder, ic->g->name)) return MENU_DONE;
+		pick_say(a, ic->g->title, "Couldn't use the port's picture", accent);
+		return MENU_STAY;
+	}
 	if (id == BA_AUTO) {
 		/* The ordinary scrape, over this one game: nothing deleted first,
 		 * the new cover renamed over the old only once it has arrived whole */
@@ -10874,6 +10889,8 @@ static void boxart_screen(app *a, info_ctx *ic)
 	c.shots = shots_list(dir, names, PICK_MAX);
 	if (c.shots < 0) c.shots = 0;
 	c.itch = itch_slugs(folder) != NULL;
+	c.port = !strcmp(folder, "Ports");
+	if (c.port) port_own_picture(ic->g->file, c.pic, sizeof c.pic);
 	menu_run(a, &(menu_style){ .status = true, .accent = a->sys.systems[ic->owner].accent },
 	         boxart_build, boxart_key, &c);
 }
@@ -24601,6 +24618,97 @@ static void pm_runtime_name(const char *file, char *out, size_t n)
 }
 
 /* Its screenshot as its box art on the Ports shelf */
+/* A port's port.json, whole: from malloc, or NULL */
+static char *port_json(const char *dir, size_t *len_out)
+{
+	char pj[LIB_PATH * 2];
+	FILE *f;
+	char *buf;
+	long len;
+
+	if (!fits(snprintf(pj, sizeof pj, "%s/port.json", dir), sizeof pj) || !(f = fopen(pj, "rb"))) return NULL;
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	rewind(f);
+	if (len <= 0 || len > 512 * 1024 || !(buf = malloc((size_t)len + 1))) { fclose(f); return NULL; }
+	*len_out = fread(buf, 1, (size_t)len, f);
+	fclose(f);
+	buf[*len_out] = '\0';
+	return buf;
+}
+
+/* The picture a port keeps in its folder: the one its port.json names (a
+ * cover, else the screenshot), never a name that leaves the folder; else a
+ * cover or screenshot beside it, as PortMaster's own ports have. `buf` NULL
+ * without a port.json. */
+static bool port_dir_picture(const char *dir, char *buf, size_t len, char *img, size_t n)
+{
+	static const char *const TRY[] = { "cover.png", "cover.jpg", "screenshot.png", "screenshot.jpg" };
+	jsv root, attr, image, covers, cit = { 0 }, v;
+	char pick[LIB_NAME] = "";
+	size_t k;
+
+	if (buf) {
+		root = js_root(buf, len);
+		if (js_member(root, "attr", &attr) && js_member(attr, "image", &image) &&
+		    !(js_member(image, "covers", &covers) && js_next(covers, &cit, &v) && js_str(v, pick, sizeof pick)) &&
+		    !(js_member(image, "screenshot", &v) && js_str(v, pick, sizeof pick)))
+			pick[0] = '\0';
+	}
+	if (pick[0] && !strchr(pick, '/') && !strstr(pick, "..") &&
+	    fits(snprintf(img, n, "%s/%s", dir, pick), n) && access(img, R_OK) == 0) return true;
+	for (k = 0; k < sizeof TRY / sizeof TRY[0]; k++)
+		if (fits(snprintf(img, n, "%s/%s", dir, TRY[k]), n) && access(img, R_OK) == 0) return true;
+	img[0] = '\0';
+	return false;
+}
+
+/* A shelf script's own picture, for Box Art's Find Automatically (the
+ * maintainer, 2026-12-26: it looked on libretro, which has nothing for a
+ * port, and never found one): from the folder whose port.json lists the
+ * script, else the one the script itself says it runs in. */
+static bool port_own_picture(const char *file, char *img, size_t n)
+{
+	char ports[LIB_PATH], dir[LIB_PATH * 2], name[LIB_NAME];
+	DIR *d;
+	struct dirent *e;
+	bool found = false;
+
+	img[0] = '\0';
+	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
+	if ((d = opendir(ports))) {
+		while (!found && (e = readdir(d))) {
+			jsv items, it = { 0 }, v;
+			size_t len;
+			char *buf;
+
+			if (e->d_name[0] == '.' || !strcmp(e->d_name, "PortMaster")) continue;
+			if (!fits(snprintf(dir, sizeof dir, "%s/%s", ports, e->d_name), sizeof dir)) continue;
+			if (!(buf = port_json(dir, &len))) continue;
+			if (js_member(js_root(buf, len), "items", &items))
+				while (!found && js_next(items, &it, &v))
+					if (js_str(v, name, sizeof name) && !strcasecmp(name, file))
+						found = port_dir_picture(dir, buf, len, img, n);
+			free(buf);
+		}
+		closedir(d);
+	}
+	if (!found && fits(snprintf(name, sizeof name, "%s", file), sizeof name)) {
+		char script[LIB_PATH * 2];
+		const char *last;
+
+		if (fits(snprintf(script, sizeof script, "%s/%s", ports, file), sizeof script) &&
+		    port_game_dir(script, dir, sizeof dir) && (last = strrchr(dir, '/')) && last[1] && last[1] != '.') {
+			size_t len = 0;
+			char *buf = port_json(dir, &len);
+
+			found = port_dir_picture(dir, buf, len, img, n);
+			free(buf);
+		}
+	}
+	return found;
+}
+
 /* ChaOS: box art for the ports PortMaster's own app installed. Each port
  * keeps its picture beside it, named in its port.json (attr.image: a cover,
  * else the screenshot), and its scripts in "items". A script on the Ports
@@ -24609,51 +24717,22 @@ static void pm_runtime_name(const char *file, char *out, size_t n)
 static bool g_pm_art_shot;   /* --pm-gui-art: run it, for the check */
 static void pm_gui_art(app *a)
 {
-	char ports[LIB_PATH], pj[LIB_PATH * 2], img[LIB_PATH * 2];
+	char ports[LIB_PATH], dir[LIB_PATH * 2], img[LIB_PATH * 2], media[LIB_PATH * 2];
 	DIR *d;
 	struct dirent *e;
 
 	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
 	if (!(d = opendir(ports))) return;
 	while ((e = readdir(d))) {
-		FILE *f;
+		jsv items, it = { 0 }, v;
+		char name[LIB_NAME];
+		size_t len;
 		char *buf;
-		long len;
-		jsv root, attr, image, items, it = { 0 }, v, pic;
-		char name[LIB_NAME], pick[LIB_NAME] = "";
 
 		if (e->d_name[0] == '.' || !strcmp(e->d_name, "PortMaster")) continue;
-		snprintf(pj, sizeof pj, "%s/%s/port.json", ports, e->d_name);
-		if (!(f = fopen(pj, "rb"))) continue;
-		fseek(f, 0, SEEK_END);
-		len = ftell(f);
-		rewind(f);
-		if (len <= 0 || len > 512 * 1024 || !(buf = malloc((size_t)len + 1))) { fclose(f); continue; }
-		len = (long)fread(buf, 1, (size_t)len, f);
-		fclose(f);
-		buf[len] = '\0';
-		root = js_root(buf, (size_t)len);
-		if (js_member(root, "attr", &attr) && js_member(attr, "image", &image)) {
-			jsv covers, cit = { 0 }, c0;
-
-			if (js_member(image, "covers", &covers) && js_next(covers, &cit, &c0) && js_str(c0, name, sizeof name))
-				snprintf(pick, sizeof pick, "%s", name);
-			else if (js_member(image, "screenshot", &pic) && js_str(pic, name, sizeof name))
-				snprintf(pick, sizeof pick, "%s", name);
-		}
-		/* a picture named nowhere but there, as PortMaster's own ports have */
-		if (!pick[0] || strchr(pick, '/') || strstr(pick, "..")) {
-			static const char *const TRY[] = { "cover.png", "cover.jpg", "screenshot.png", "screenshot.jpg" };
-			size_t k;
-
-			pick[0] = '\0';
-			for (k = 0; k < sizeof TRY / sizeof TRY[0]; k++) {
-				snprintf(img, sizeof img, "%s/%s/%s", ports, e->d_name, TRY[k]);
-				if (access(img, R_OK) == 0) { snprintf(pick, sizeof pick, "%s", TRY[k]); break; }
-			}
-		}
-		snprintf(img, sizeof img, "%s/%s/%s", ports, e->d_name, pick);
-		if (pick[0] && access(img, R_OK) == 0 && js_member(root, "items", &items)) {
+		if (!fits(snprintf(dir, sizeof dir, "%s/%s", ports, e->d_name), sizeof dir)) continue;
+		if (!(buf = port_json(dir, &len))) continue;
+		if (port_dir_picture(dir, buf, len, img, sizeof img) && js_member(js_root(buf, len), "items", &items)) {
 			while (js_next(items, &it, &v)) {
 				size_t l;
 
@@ -24662,12 +24741,8 @@ static void pm_gui_art(app *a)
 				if (l <= 3 || strcasecmp(name + l - 3, ".sh") || strchr(name, '/')) continue;
 				name[l - 3] = '\0';
 				if (has_box_art("Ports", name)) continue;
-				{
-					char media[LIB_PATH];
-
-					if (fits(snprintf(media, sizeof media, "%s/.media", ports), sizeof media))
-						mkdir(media, 0755);
-				}
+				if (fits(snprintf(media, sizeof media, "%s/.media", ports), sizeof media))
+					mkdir(media, 0755);
 				if (cover_save(a, img, "Ports", name))
 					fprintf(stderr, "ports: art for %s from its own picture\n", name);
 			}
@@ -34533,6 +34608,7 @@ static int shot_romm_a, shot_romm_b;
 static const char *shot_hb;
 static int shot_hb_a, shot_hb_b;
 static bool shot_clock;                    /* ChaOS: --datetime [row] */
+static const char *shot_port_pic;          /* ChaOS: --port-picture SCRIPT, its own picture named (check-pm-gui-art) */
 static const char *shot_pick;              /* ChaOS: --pick IMAGE, the cover picker */
 static const char *shot_pick_note;         /* ChaOS: --pick-note TEXT, its message alone */
 /* --shader [group [row]]: the shader's page, -1, or a group's (ChaOS). */
@@ -36172,6 +36248,12 @@ static void take_shot(app *a)
 		menu_draw(a, heading, rows, n, g_bw_shot - 1, 0, MENU_ACCENT);
 	}
 	if (g_pm_art_shot) { pm_gui_art(a); pm_retire_img(a); }
+	if (shot_port_pic) {
+		char img[LIB_PATH * 2];
+
+		printf("port picture: %s: %s\n", shot_port_pic, port_own_picture(shot_port_pic, img, sizeof img) ? img : "none");
+		fflush(stdout);
+	}
 	if (g_log_shot) {
 		menu_row rows[16];
 		const char *heading;
@@ -36671,6 +36753,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--pill") && i + 1 < argc) g_pill_shot = argv[++i];
 		else if (!strcmp(argv[i], "--logging") && i + 1 < argc) g_log_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--pm-gui-art")) g_pm_art_shot = true;   /* check-ports */
+		else if (!strcmp(argv[i], "--port-picture") && i + 1 < argc) shot_port_pic = argv[++i];
 		else if (!strcmp(argv[i], "--offnote") && i + 1 < argc) g_off_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--tzpick") && i + 1 < argc) g_tz_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--romm") && i + 1 < argc) {
