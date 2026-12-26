@@ -38,12 +38,17 @@ his Brick Pro, and no player's report on either release yet. In this order:
      Drawer**, the half-screen one of three (Tiles, List, Drawer): the cover
      and the transport, two upright bars (brightness, volume), the clock and
      battery, and one row of eleven round buttons, the chosen one's name and
-     state under it. Not built. He has run ChaOS Slider Test
-     (tools/slidertest, a port) on his Brick Pro; its log wasn't read yet (his
-     computer couldn't be reached): `.userdata/brick/ports/last.log`.
+     state under it. Not built. **The Brick Pro's
+     slider works** (16:09, his word, ChaOS Slider Test on his): the same pin
+     as the Brick's, gpio243, so Control Center goes on every Brick, and
+     plat_has_slider's no for the Pro can go with it. Asked, not answered: what
+     the slider does in a game, a port and PICO-8 (suggested: a game pauses
+     with it over the picture; not in ports and PICO-8); Audio Output and Sleep
+     Timer in it or not.
   **1 to 3 are separately reviewed** (two faults, both fixed with checks, the
   fixes not reviewed again; none in the launcher) and in **test image 1 of
-  2.9.6-test**. Then 4 is built.
+  2.9.6-test**, sent (83259a0; all of GitHub's checks passed). His results are
+  next, then 4 is built.
 
 **Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;
