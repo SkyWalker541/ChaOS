@@ -63,8 +63,9 @@ for path in sys.argv[1:]:
 # game that is the game's to do, its place kept (muse_power). The playlist's
 # keyboard and Album Art did, and the game was lost (the review, 2026-12-26)
 src = open('src/main.c').read().split('\n')
-at = [i for i, l in enumerate(src) if re.match(r'static void (muse_power|synopsis_screen)\(.*[^;]$', l)]
-if len(at) != 2:
+at = [max((i for i, l in enumerate(src) if l.startswith('static void %s(' % f) and not l.endswith(';')), default=None)
+      for f in ('muse_power', 'synopsis_screen')]
+if None in at or at[0] > at[1]:
     print("  FAIL src/main.c: Muse's screens aren't where this looks"); fails += 1
 else:
     end = src.index('}', at[0])
