@@ -115,3 +115,13 @@ pm_platform_helper() {
 if [ -x "$controlfolder/gptokeyb2" ] && [ -f "$controlfolder/libinterpose.${DEVICE_ARCH}.so" ]; then
   export GPTOKEYB2="$ESUDO env LD_PRELOAD=$controlfolder/libinterpose.${DEVICE_ARCH}.so${LD_PRELOAD:+:$LD_PRELOAD} $controlfolder/gptokeyb2 $ESUDOKILL2"
 fi
+
+# The pad hidden from the game itself, for one that would open it beside the
+# keys gptokeyb makes of it (CHAOS_KEYS_ONLY, from run.sh). SDL's own setting,
+# by the maker's and the product's number: the Brick's pad has neither. Not
+# for gptokeyb, which reads the pad through SDL too.
+if [ -n "$CHAOS_KEYS_ONLY" ]; then
+  export SDL_GAMECONTROLLER_IGNORE_DEVICES="0x0000/0x0000"
+  export GPTOKEYB="env -u SDL_GAMECONTROLLER_IGNORE_DEVICES $GPTOKEYB"
+  [ -z "$GPTOKEYB2" ] || export GPTOKEYB2="env -u SDL_GAMECONTROLLER_IGNORE_DEVICES $GPTOKEYB2"
+fi

@@ -81,6 +81,23 @@ lang:de_de"
 printf 'fov:0.5' > "$T/mcj/.minecraft/options.txt"
 same "without the line" "$(mc Minecraft.sh)" "fov:0.5
 fboEnable:false"
+# The pad hidden from Need For Speed II SE alone, by run.sh's own lines, and
+# never from gptokeyb (2026-12-26: the game opened it beside gptokeyb's keys,
+# and every button did two things)
+sed -n '/^# A game that takes gptokeyb.s keys and opens/,/^fi$/p' "$ROOT/res/ports/run.sh" > "$T/keys"
+[ -s "$T/keys" ] || { echo "portenv: run.sh's lines for the pad aren't there"; fails=1; }
+echo 'GAMEDIR=/$directory/ports/nfs2se' > "$T/Need For Speed II SE.sh"
+printf '#!/bin/sh\necho "$1 ${SDL_GAMECONTROLLER_IGNORE_DEVICES:-sees it}"\n' > "$T/gptokeyb"; chmod +x "$T/gptokeyb"
+pad() {
+	(unset CHAOS_KEYS_ONLY; PORT="$T/$1"; . "$T/keys" > /dev/null
+	GPTOKEYB=" $T/gptokeyb " GPTOKEYB2="$2" HOME=/nonexistent controlfolder=/nonexistent \
+		bash -c '. "$0"; $GPTOKEYB one; $GPTOKEYB2 two; echo "game ${SDL_GAMECONTROLLER_IGNORE_DEVICES:-sees it}"' \
+		"$ROOT/res/ports/mod_ChaOS.txt" 2> /dev/null | tr '\n' ',')
+}
+same2() { [ "$2" = "$3" ] || { echo "portenv: the pad, $1: got \"$2\""; fails=1; }; }
+same2 "Need For Speed II SE" "$(pad "Need For Speed II SE.sh" " env A=1 $T/gptokeyb ")" "one sees it,two sees it,game 0x0000/0x0000,"
+same2 "without gptokeyb2" "$(pad "Need For Speed II SE.sh" "")" "one sees it,game 0x0000/0x0000,"
+same2 "another port" "$(pad Other.sh " $T/gptokeyb ")" "one sees it,two sees it,game sees it,"
 # and what PortMaster's own app makes of that, when its code is here
 if [ -f "${PM_PYLIBS:-/nonexistent}/harbourmaster/hm_ports.py" ]; then
 	caps=$(CHAOS_ARMHF_LD=/bin/sh DEVICE_CAPABILITIES="1gb aarch64 analog_0" HOME=/nonexistent controlfolder=/nonexistent \
