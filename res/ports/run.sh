@@ -368,6 +368,16 @@ if grep -q '/minecraftjava' "$PORT" 2> /dev/null && [ -d "${_mc%/.minecraft}" ] 
 		echo "ChaOS: Minecraft's off-screen buffer turned off, for the whole picture"
 fi
 unset _mc
+# A game that takes gptokeyb's keys and opens the pad as well: every button
+# did two things, and the volume keys, which are on the pad, did some too
+# (Need For Speed II SE, the maintainer, 2026-12-26; its porter means it to
+# have no joystick, but the program PortMaster has opens one). The pad is
+# hidden from the game (mod_ChaOS.txt), and gptokeyb still has it.
+unset CHAOS_KEYS_ONLY
+if grep -q '/ports/nfs2se' "$PORT" 2> /dev/null; then
+	export CHAOS_KEYS_ONLY=1
+	echo "ChaOS: the pad is its keys alone"
+fi
 # ChaOS's ALSA helper (tools/alsafix/chaos-alsafix.c): a port's sound brought
 # back after the power menu froze it, which a port playing through cpal
 # (Doukutsu-rs) didn't do on its own. It calls the port's own ALSA, and only

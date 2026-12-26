@@ -1058,6 +1058,12 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   LaunchBox's small picture stands in for one that can't be had.
   check-picload. Still so: Search LaunchBox itself reads no button while it
   asks (20 s at most, "Searching...").
+- **Need For Speed II SE: every button did two things, volume too (the
+  maintainer, 2026-12-26): fixed on this branch, not on a Brick.** The port's
+  own fault, on other systems too: it is set up for gptokeyb's keys, but the
+  program PortMaster has opens the pad as a joystick as well, which its notes
+  say it shouldn't. run.sh and mod_ChaOS.txt hide the pad from that game alone.
+  Not all 32-bit ports: Undertale reads the pad right. Its porter could be told.
 - **Find Automatically did nothing for a port (his card's log, 2026-12-26):
   fixed on this branch, in test image 6; not on a Brick.** libretro has nothing
   for ports. It uses the picture in the port's own folder now (his choice),
@@ -2733,6 +2739,8 @@ couldn't be attached).
 
 ## How work goes now
 
+- **His card:** tell him in a message of its own the moment the card is done
+  with, so he can unmount it (his ask, 2026-12-26).
 - **Work branches:** push to `wip/<name>` freely; they never release.
   GitHub then runs every check (`checks.yml`), builds the Brick launcher
   (`brick-build.yml`: whether the committed `dist/brick/tortos.elf` is that
