@@ -49,8 +49,13 @@ his Brick Pro, and no player's report on either release yet. In this order:
      it. Only the slider opens and closes it. The size it has, moved down a
      little so all four borders show, everything behind it blurred. Only in a
      game on a system where Muse and Lore play during games (Diatom's; not
-     Dreamcast, ports, PICO-8, the shelves or the menus). He asked whether it
-     is doable; not begun. **Glitch he saw:** closing it, before the game goes
+     Dreamcast, ports, PICO-8, the shelves or the menus). **Agreed (18:58):**
+     the other Control Center buttons go; Volume Up and Down together still
+     mutes; it opens on whichever of the two was used last, SELECT and START
+     switch; SELECT and START no longer open them from the in-game menu; full
+     screen on the shelves as now; B goes back inside but never closes it.
+     Bricks only: the Pixel 2 needs no thought here. Pictures first, for his
+     word, then test image 3. **Glitch he saw:** closing it, before the game goes
      on. Likely gm_hand_back's two black frames before RESUME (read in the
      code, not measured); the in-game menu goes back the same way.
   **1 to 3 are separately reviewed** and were in **test image 1 of
