@@ -1069,12 +1069,24 @@ before every port, which gives the Brick's screen (1024x768) and its pad, laid
 out by position as an Xbox pad is. What a port prints is in
 `.userdata/brick/ports/last.log`.
 
-**Fix Double Buttons**, in a port's X menu, is for a port where one press does
+**Button Mapping for ports (ChaOS)**, in a port's X menu, is for ports set up
+for PortMaster's button mapper, which play as if on a keyboard. It lists the
+Brick's buttons with the key each one sends. A on a button opens a picture of
+a keyboard to choose another, with a line under each key another button sends
+already; Default is the port's own. The d-pad, and a Brick Pro's sticks, can be
+the arrows, WASD, the keypad or the mouse at once, or a key for each direction.
+It takes effect when the port is next started, and Reset to Default undoes all
+of it. If a game has a controls screen of its own that can't tell two buttons
+apart, give each its own key here first, then set them up in the game. Nothing
+in PortMaster's folder or the port's is changed, so updating either keeps your
+buttons. A port that doesn't use the mapper doesn't show it.
+
+**Fix Double Buttons**, in Button Mapping, is for a port where one press does
 two things, or where the volume buttons press buttons in the game. Some ports
 are set up for PortMaster's button mapper but read the pad themselves as well;
 turned on, that port gets each button once, from its next start. If a stick or
 a button then stops working, turn it off again. Need For Speed II SE has it on
-already. A port that doesn't use the mapper doesn't show it.
+already.
 
 
 **Choosing a cover (ChaOS).** X on a game, then **Get Box Art** or **Replace

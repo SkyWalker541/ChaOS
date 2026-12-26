@@ -131,10 +131,11 @@ int main(void)
 		memset(rom, 0, sizeof rom); memcpy(rom, "pico-8 cartridge // http://www.pico-8.com", 41); WRITE();
 		CHECK(itchdl_sniff(t, fo, sizeof fo, ex, sizeof ex) && !strcmp(fo, "PICO-8") && !strcmp(ex, "p8"),
 		      "a PICO-8 text cart");
-		memset(rom, 0, sizeof rom); memcpy(rom, "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x80\0\0\0\xa0", 24); WRITE();
+		memset(rom, 0, sizeof rom); memcpy(rom, "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\xa0\0\0\0\xcd", 24); WRITE();
 		CHECK(itchdl_sniff(t, fo, sizeof fo, ex, sizeof ex) && !strcmp(fo, "PICO-8") && !strcmp(ex, "p8.png"),
-		      "a PICO-8 picture cart: a PNG 128 wide");
-		rom[19] = 0x81; WRITE();
+		      "a PICO-8 picture cart: a PNG of 160 by 205");
+		/* its cover, taken for the game (2026-12-26) */
+		rom[19] = 0x80; rom[23] = 0x80; WRITE();
 		CHECK(!itchdl_sniff(t, fo, sizeof fo, ex, sizeof ex), "and any other picture: nothing");
 		memset(rom, 0, sizeof rom); memcpy(rom, "PK\x03\x04", 4); WRITE();
 		CHECK(itchdl_sniff(t, fo, sizeof fo, ex, sizeof ex) && !strcmp(ex, "zip"), "a zip");

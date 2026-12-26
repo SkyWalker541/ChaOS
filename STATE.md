@@ -19,13 +19,13 @@ new features after. Kept short and true: change it as each step is done.
 
 **Now (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
 `wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits).
-**Test image 11 (2026-12-26) is with him** (9 tried: the Dreamcast drawer
-good, no headset could pair; 10 never sent). In it, from this branch: the 1.19
-driver for every release with its power let go when idle, his answers of
-11:07, pairings kept on a card without their partition, a charging bolt.
-To look for in its logs: "gpu: its power off", "bluetooth: plastron-state
-missing", "still in use after 3 s" (it shouldn't be). Next: his word on 11,
-then on drafting 2.9.6-test.
+**Test image 11 tried (2026-12-26, 13:10)**: his headphones pair and connect;
+the shelf fine; music glitched when first played on the headset, then not;
+"PICO-8 seems to be having some issues", not said which yet. **Test image 12**
+has what its logs showed (Known bugs) and Button Mapping for ports, which he
+asked for at 12:51. Look for in its logs: "muse: the sound ran out", "bluetooth:
+pairings in a file on the card (partitions: ...)". Next: his word on 12, then on
+drafting 2.9.6-test.
 **Public and Pre-Release get everything worked on, unless he says otherwise**
 (his word, 2026-12-26); Pre-Release still first, and neither without his OK.
 2.9.5-test "seems OK right now" on
@@ -1075,13 +1075,27 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   pictures and states saved after went under that game's name. muse_rescan
   reads the music alone.
 - **No headset could be paired on the maintainer's card (image 9,
-  2026-12-26): fixed on this branch, not on a Brick.** His card has no
+  2026-12-26): FIXED on this branch, his headphones connect on image 11.** His card has no
   plastron-state partition by name (kernel.log, every start), where pairings
   are kept; bt_pair undoes a pairing whose key isn't on disk, so each failed.
   Now a card without it, or with one that can't be read, keeps them in
-  .userdata/brick/bluetooth.img (tools/chaos-bluetooth.sh). How the partition
-  went is not known: asked him for its table. ChaOS Installer's Update never
-  writes it. TortOS has the same weakness.
+  .userdata/brick/bluetooth.img (tools/chaos-bluetooth.sh), and goes on with
+  that file once it has it. His Mac's diskutil (13:14) shows the partition
+  there, 16.8 MB, in its place: the Brick doesn't find it by its name, and the
+  kernel logs no try to mount it. The images name it rightly. The next log
+  says the names the Brick sees. ChaOS Installer's Update never writes it.
+  TortOS has the same weakness.
+- **itch.io downloads took a PICO-8 cover for its cart, and missed carts
+  named .p8 (his card, 2026-12-26): fixed on this branch.** A picture cart is
+  a PNG of 160 by 205; the downloader looked for 128 wide, which is a cover
+  (Pico World Race). PICO-8 opened it as an empty cart. Now told apart by
+  what they are, not refused silently: "This file is a picture, not a game."
+  Find Automatically takes a cart's picture whatever it is named.
+- **Music on a Bluetooth headset glitched when first played (his word,
+  2026-12-26, 13:10): cause not known.** It played 14 s after the headset
+  connected, as Wi-Fi came up and Muse read 339 songs' tags (until 12:46:05).
+  Nothing in the logs; Muse says there now when its sound runs out. If it
+  doesn't say so, the link is the suspect, Wi-Fi and Bluetooth being one chip.
 - **Nothing said the battery was charging** but the icon's fill turning green,
   next to none at 20% (his word, 2026-12-26): a bolt beside it now.
 - **Need For Speed II SE: every button did two things, volume too (the
@@ -1888,17 +1902,15 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **A port's controls, in its X menu** (his idea; more research asked for,
-  2026-12-26, 11:07). Counted in PortMaster's own catalog that day, 1,555
-  ports: 1,006 turn the buttons into keys by a list (.gptk); 536 start
-  gptokeyb only to quit by, and read the pad themselves. 1,288 say what the
-  buttons do in a table in their notes; 840 have both. So reading files alone
-  could never do every port. What could: the console's own Button Mapping
-  screen for a port, swapping the buttons in the pad's SDL mapping ChaOS
-  already gives (CHAOS_PAD, as Controls Layout does), under gptokeyb and
-  games alike; and a Controls page from the notes where there is a table.
-  To find out first: whether the notes reach the card (his AM2R and NFS II SE
-  folders), and which engines read the pad past SDL. Not approved.
+- **Button Mapping for ports: BUILT on `wip/next-2.9.6`** (the maintainer,
+  2026-12-26, 12:51: "Yes, build the key screen"; "make sure that none of the
+  ports work will mess up portmaster ... and its own updates"). src/portmap.*,
+  res/ports/bin/chaos-keys; the changed keys go into a copy of the port's list
+  in /tmp. Tried against both mappers' own readers (their source) on the 1,079
+  lists in PortMaster's catalog that a script names plainly, 95% of the ports
+  that have one. Not on a Brick. Ports that read the pad themselves (about a
+  third) have no such list: they would want the pad's own mapping swapped. A
+  Controls page from a port's notes (1,288 have a table) is left, not asked for.
 - **The drawer in Dreamcast: BUILT on `wip/next-2.9.6`** (the maintainer,
   2026-12-26, "can we finish adding the drawer on dreamcast?"). In the
   --dreamcast process, drawn by the CPU, so it is the same with either GPU

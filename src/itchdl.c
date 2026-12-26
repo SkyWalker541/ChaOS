@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "itchdl.h"
+#include "pico8.h"
 #include "net.h"
 #include "rajson.h"
 
@@ -489,9 +490,11 @@ bool itchdl_sniff(const char *path, char *folder, size_t fn, char *ext, size_t e
 	fclose(f);
 	if (got >= 4 && !memcmp(h, "PK\x03\x04", 4)) { fo = ""; ex = "zip"; }
 	/* PICO-8, as the pak tells it (its roms.DetectROMExt): a text cart
-	 * starts "pico-8 cartridge"; a picture cart is a PNG 128 wide */
+	 * starts "pico-8 cartridge". A picture cart is a PNG of 160 by 205: the
+	 * pak looks for one 128 wide, which is a cover, and took one for the
+	 * game (Pico World Race, on the maintainer's card, 2026-12-26) */
 	else if (got >= 16 && !memcmp(h, "pico-8 cartridge", 16)) { fo = "PICO-8"; ex = "p8"; }
-	else if (got >= 24 && !memcmp(h, "\x89PNG", 4) && h[16] == 0 && h[17] == 0 && h[18] == 0 && h[19] == 128) {
+	else if (p8_picture_of(h, got) == P8_PIC_CART) {
 		fo = "PICO-8";
 		ex = "p8.png";
 	}

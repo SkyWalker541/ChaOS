@@ -96,10 +96,10 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	if (gi->layout[0])
 		out[n++] = (menu_row){ "Controls Layout", gi->layout, true, .cycles = true,
 		                       .hint = "Xbox: by position. Nintendo: A is A" };
-	/* ChaOS: a port's Fix Double Buttons, which A turns over; words first */
+	/* ChaOS: a port's Button Mapping (portmap.h), Fix Double Buttons in it */
 	if (gi->keys[0])
-		out[n++] = (menu_row){ PORTKEYS_TITLE, gi->keys, true,
-		                       .hint = "For when one button does two things in this port" };
+		out[n++] = (menu_row){ "Button Mapping", gi->keys, true, .opens = true,
+		                       .hint = "The key each button sends to this port" };
 	/* ChaOS: how to favorite it, said where people look. Still Y on the
 	 * shelf and not a row here (above); but nothing said so but the Controls
 	 * page, and the only answer to Y was a dot on the card. */

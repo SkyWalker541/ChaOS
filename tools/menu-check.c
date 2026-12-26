@@ -1427,14 +1427,14 @@ static void info_rows(void)
 	/* and a port's Controls Layout under it (a port's screen: the most rows) */
 	snprintf(gi.layout, sizeof gi.layout, "Default");
 	n = gi_rows(rows, &gi, true);
-	ck(n == GI_MAX - 1, "a port that starts no mapper has no Fix Double Buttons");
-	for (k = 0; k < n; k++) if (rows[k].label) ck(strcmp(rows[k].label, PORTKEYS_TITLE), "nor anywhere else");
-	snprintf(gi.keys, sizeof gi.keys, "Off");
+	ck(n == GI_MAX - 1, "a port that starts no mapper has no Button Mapping");
+	for (k = 0; k < n; k++) if (rows[k].label) ck(strcmp(rows[k].label, "Button Mapping"), "nor anywhere else");
+	snprintf(gi.keys, sizeof gi.keys, "Default");
 	n = gi_rows(rows, &gi, true);
 	printf("game info, scraped with a year, a genre and prose:\n");
-	ck(n == GI_MAX, "three rows more than an unscraped game, Performance, Controls Layout and Fix Double Buttons");
-	ck(!strcmp(rows[7].label, PORTKEYS_TITLE) && !strcmp(val(&rows[7]), "Off") && rows[7].live && !rows[7].cycles,
-	   "Fix Double Buttons last, off, and only A turns it over: it is explained first");
+	ck(n == GI_MAX, "three rows more than an unscraped game, Performance, Controls Layout and Button Mapping");
+	ck(!strcmp(rows[7].label, "Button Mapping") && !strcmp(val(&rows[7]), "Default") && rows[7].live && rows[7].opens && !rows[7].cycles,
+	   "Button Mapping last, Default, and A opens it");
 	ck(!strcmp(rows[6].label, "Controls Layout") && !strcmp(val(&rows[6]), "Default") && rows[6].cycles,
 	   "Controls Layout under Performance, Default, left and right going round");
 	ck(!strcmp(rows[5].label, "Performance") && !strcmp(val(&rows[5]), "Default") && rows[5].cycles,
@@ -1449,7 +1449,7 @@ static void info_rows(void)
 	   "then what there is to shoot for, which is worth seeing before starting");
 	ck(!strcmp(rows[4].label, "Replace Box Art"), "and the action last");
 	k = reachable(rows, n, got, GI_MAX);
-	ck(k == 6, "six stops: the synopsis, the set, the action, Performance, Controls Layout and Fix Double Buttons");
+	ck(k == 6, "six stops: the synopsis, the set, the action, Performance, Controls Layout and Button Mapping");
 	portkeys_ck();
 
 	gi.has_synopsis = false;

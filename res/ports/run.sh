@@ -232,7 +232,7 @@ chaos_pad_twice() {
 	if [ "$CHAOS_KEYS_ONLY" = 1 ]; then
 		echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys, Fix Double Buttons or not: it isn't one that can be fixed so"
 	else
-		echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys: if one press does two things, turn on Fix Double Buttons in its X menu"
+		echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys: if one press does two things, turn on Fix Double Buttons in its X menu, under Button Mapping"
 	fi
 }
 # (with a list of keys, -c: without, it is only there to quit by)
@@ -412,6 +412,14 @@ if [ "$CHAOS_KEYS_ONLY" = 1 ]; then
 	echo "ChaOS: Fix Double Buttons is on: the pad is its keys alone"
 else
 	unset CHAOS_KEYS_ONLY
+fi
+# The keys the player chose for this port (Button Mapping, src/portmap.h), for
+# mod_ChaOS.txt. Copies of lists the last port left in /tmp go first
+rm -f /tmp/chaos-keys.*.gptk
+if [ -n "$CHAOS_KEYS_MAP" ] && [ -s "$CHAOS_KEYS_MAP" ]; then
+	export CHAOS_KEYS_MAP CHAOS_KEYS_RUN="$HERE/bin/chaos-keys"
+else
+	unset CHAOS_KEYS_MAP CHAOS_KEYS_RUN
 fi
 # ChaOS's ALSA helper (tools/alsafix/chaos-alsafix.c): a port's sound brought
 # back after the power menu froze it, which a port playing through cpal

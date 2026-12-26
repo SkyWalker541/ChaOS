@@ -32,9 +32,12 @@ for SH in sh "busybox sh"; do
 	rm -rf "$T/ud"/* "$T/block" "$T/badpart" "$T/no-loop"
 	part plastron-state; go; ck "$? $(cat "$T/did") $(ls "$T/ud")" "0 /dev/mmcblk0p3 " "$SH: a card with the partition uses it, and has no file"
 	part other; go; ck "$? $(cat "$T/did")" "0 $T/ud/bluetooth.img" "$SH: without, a file on the card"
-	ck "$(cat "$T/said")" "bluetooth: plastron-state missing or unreadable; kept in a file on the card" "$SH: said"
+	ck "$(cat "$T/said")" "bluetooth: pairings in a file on the card (partitions: other )" "$SH: said, with the names there are"
 	echo mark >> "$T/ud/bluetooth.img"; go; ck "$? $(tail -c 5 "$T/ud/bluetooth.img")" "0 mark" "$SH: and the same file at the next start"
-	part plastron-state; : > "$T/badpart"; go; ck "$? $(tail -n 1 "$T/did")" "0 $T/ud/bluetooth.img" "$SH: a partition that can't be read: the file"
+	# his card has the partition, unfound by name: were it found one day,
+	# the headsets paired in the file would be gone (2026-12-26)
+	part plastron-state; go; ck "$? $(cat "$T/did")" "0 $T/ud/bluetooth.img" "$SH: a card with the file goes on with it, the partition there or not"
+	rm "$T/ud/bluetooth.img"; : > "$T/badpart"; go; ck "$? $(tail -n 1 "$T/did")" "0 $T/ud/bluetooth.img" "$SH: a partition that can't be read: a file"; rm "$T/badpart"
 	part other; echo junk > "$T/ud/bluetooth.img"; go; ck "$? $(ls "$T/ud")" "0 bluetooth.img" "$SH: a file that is no store is made again"
 	echo mark >> "$T/ud/bluetooth.img"; : > "$T/no-loop"; go; ck "$? $(tail -c 5 "$T/ud/bluetooth.img") $(ls "$T/ud")" "1 mark bluetooth.img" "$SH: nothing mounts: the pairings aren't thrown away"
 	rm "$T/no-loop"

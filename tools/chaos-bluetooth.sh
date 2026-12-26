@@ -1,11 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ChaOS: plastron's /etc/init.d/bluetooth, changed so pairings are kept on a
-# card whose plastron-state partition is missing or can't be read: in a small
+# card whose plastron-state partition isn't found or can't be read: in a small
 # ext4 image on the games partition instead (exFAT can't hold BlueZ's own
 # files: their names are addresses, with colons). Without it every pairing was
 # undone as "not saved", so no headset could be used at all (the maintainer's
-# Brick Pro, 2026-12-26). A card that has the partition goes on as before.
+# Brick Pro, 2026-12-26: his card has the partition, whole, and the Brick
+# doesn't find it by its name). Once a card has the file it is used from then
+# on, so the pairings are in one place. A card that has the partition and no
+# file goes on as before.
 #
 #   tools/chaos-bluetooth.sh BLUETOOTH DATAPART     (both changed in place)
 set -e
@@ -38,7 +41,8 @@ state_on_card() {
 		if mount -t ext4 -o loop,noatime "$img" $STATE 2> /dev/null; then
 			mkdir -p $STATE/bluetooth $STATE/bluealsa || exit 1
 			[ $try = 1 ] || rm -f "$img.bad"
-			echo "bluetooth: plastron-state missing or unreadable; kept in a file on the card" > ${CHAOS_KMSG:-/dev/kmsg}
+			# with the partitions' names, to tell why the state one isn't it
+			echo "bluetooth: pairings in a file on the card (partitions: $(cat ${CHAOS_BT_PARTS:-/sys/class/block/mmcblk0p*/uevent} 2> /dev/null | sed -n 's/^PARTNAME=//p' | tr '\n' ' '))" > ${CHAOS_KMSG:-/dev/kmsg}
 			exit 0
 		fi
 		[ $try = 2 ] || mv -f "$img" "$img.bad"
@@ -53,7 +57,13 @@ awk -v say="$SAY" -v f="$T/card.sh" '
 	/^# What Bluetooth keeps, on the card/ { while ((getline l < f) > 0) print l; put = 1 }
 	$0 == say { print "\tstate_on_card && return 0" }
 	{ print }
-	END { exit !put }' "$B" > "$T/b" || { echo "bluetooth has changed: check where its state is said" >&2; exit 1; }
+	/^\tgrep -q " \$STATE " \/proc\/mounts && return 0$/ {
+		print "\t# ChaOS: a card that has the file goes on with it"
+		print "\tf=${USERDATA_PATH:-/mnt/SDCARD/.userdata/brick}/bluetooth.img"
+		print "\t{ [ -s \"$f\" ] || [ -s \"$f.bad\" ]; } && state_on_card && return 0"
+		first = 1
+	}
+	END { exit !(put && first) }' "$B" > "$T/b" || { echo "bluetooth has changed: check where its state is said" >&2; exit 1; }
 cat "$T/b" > "$B"
 # let go of before the card is, or the card would be left in use at power off
 sed -i 's/^	until umount \$SDCARD 2>\/dev\/null; do$/	until umount \/var\/lib\/state 2> \/dev\/null; umount $SDCARD 2>\/dev\/null; do/' "$D"

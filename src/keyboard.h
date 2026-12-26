@@ -56,6 +56,15 @@ kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
 typedef enum { KB_USUAL, KB_CLASSIC, KB_CLASSIC_DARK } kb_colors;
 void kb_light(kb_colors c);
 
+/* ChaOS: a picture of a computer's keyboard, to choose one key from: Button
+ * Mapping for ports (portmap.h, whose keys these are). `key` is the seed and
+ * the answer: pm_key's number, PK_OWN (Default) or PK_NOTHING. `by[k]` names
+ * another button that sends key k already, NULL for none, which marks it;
+ * `own` says what Default would be. B or MENU is KB_CANCEL. */
+kb_result kb_pick_key(SDL_Renderer *r, in_state *in, const char *title, int *key,
+                      const char *const *by, const char *own, unsigned accent,
+                      kb_backdrop backdrop, kb_idle idle, void *ctx);
+
 /* One frame, no loop, for the --keyboard shot harness. The panel is dense
  * enough that laying it out against a screenshot beats laying it out against
  * a device, and the same argument already justifies --menu and --slots.

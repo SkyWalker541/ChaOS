@@ -91,8 +91,8 @@ typedef struct {
 	char  perf[16];
 	/* ChaOS: a port's Controls Layout (padlayout.h), empty for no row */
 	char  layout[16];
-	/* ChaOS: a port's Fix Double Buttons (portkeys.h), On or Off, empty for
-	 * no row */
+	/* ChaOS: a port's Button Mapping (portmap.h), Default or Changed, empty
+	 * for no row */
 	char  keys[8];
 	/* Whether this game has a row in the card's games table at all, and
 	 * whether that row carries a synopsis. Two flags rather than one, because

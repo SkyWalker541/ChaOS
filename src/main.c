@@ -71,6 +71,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "controls.h"
 #include "cpumode.h"
 #include "padlayout.h"
+#include "portmap.h"
 #include "portkeys.h"
 #include "hwtest.h"
 #include "update.h"
@@ -4684,6 +4685,9 @@ static void cpu_mode_set(const char *tag, const char *file, int m);
 static int  pad_layout_get(const char *file);
 static bool port_keys_get(const char *file, bool *offer);   /* Fix Double Buttons */
 static void port_keys_set(const char *file, bool on);
+static bool port_keys_known(const char *file);
+static bool port_map_changed(const char *file);          /* and Button Mapping, both in one screen */
+static void port_map_screen(app *a, const char *file);
 static void pad_layout_set(const char *file, int m);
 static int  menu_shelf_width(app *a);
 static void upd_poll(void);
@@ -9930,7 +9934,8 @@ static void gi_gather(app *a, int owner, const game_entry *g, game_info *gi)
 	if (!strcmp(s->core, PORTS_CORE) && !pm_is_entry(g->file)) {
 		bool offer, on = port_keys_get(g->file, &offer);
 
-		if (offer) snprintf(gi->keys, sizeof gi->keys, "%s", on ? "On" : "Off");
+		if (offer) snprintf(gi->keys, sizeof gi->keys, "%s",
+		                    on != port_keys_known(g->file) || port_map_changed(g->file) ? "Changed" : "Default");
 	}
 
 	/* Loading the set clobbers whatever set is loaded, which is nobody's
@@ -10959,15 +10964,11 @@ typedef struct {
 
 static bool port_own_picture(const char *file, char *img, size_t n);
 
-/* A PICO-8 cart's picture: a .p8.png is one, a .p8 may have its label in it
+/* A PICO-8 cart's picture: a picture cart is one, by what it is and not
+ * its name (itch.io's are often named .p8), a text one may have its label in it
  * (the maintainer, 2026-12-26: Find Automatically asked libretro, which has
  * nothing for PICO-8, and never found one) */
-static bool cart_is_png(const char *file)
-{
-	const char *dot = strrchr(file, '.');
-
-	return dot && !strcasecmp(dot, ".png");
-}
+static bool cart_is_png(const char *file) { return p8_picture(file) == P8_PIC_CART; }
 
 static bool cart_cover(app *a, const char *cart, const char *folder, const char *stem)
 {
@@ -11112,14 +11113,9 @@ static menu_result info_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (key != IN_ACCEPT || sel >= n || !rows[sel].live) return MENU_STAY;
 
-	/* ChaOS: what it does, said first; off again at once */
-	if (!strcmp(rows[sel].label, PORTKEYS_TITLE)) {
-		bool on = port_keys_get(c->g->file, NULL);
-
-		if (on || confirm_panel(a, PORTKEYS_TITLE, PORTKEYS_SAY, "Turn On")) port_keys_set(c->g->file, !on);
+	if (!strcmp(rows[sel].label, "Button Mapping")) {
+		port_map_screen(a, c->g->file);
 		gi_gather(a, c->owner, c->g, &c->gi);
-		plat_input_flush();
-		memset(&a->in, 0, sizeof a->in);
 		return MENU_STAY;
 	}
 
@@ -11896,6 +11892,17 @@ static bool port_keys_get(const char *file, bool *offer)
 	return db_get_int(db_dev(), k, known) != 0;
 }
 
+/* Whether it comes turned on, for a port known to need it */
+static bool port_keys_known(const char *file)
+{
+	char script[LIB_PATH * 2];
+	bool mapper, known;
+
+	snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file);
+	portkeys_read(script, &mapper, &known);
+	return known;
+}
+
 static void port_keys_set(const char *file, bool on)
 {
 	char k[LIB_PATH + 32], script[LIB_PATH * 2];
@@ -11917,6 +11924,238 @@ static int pad_layout_for(const char *file)
 	if (pm_is_entry(file)) return PAD_NINTENDO;
 	m = pad_layout_get(file);
 	return m == PAD_DEFAULT ? pad_layout_get(NULL) : m;
+}
+
+/* ChaOS: Button Mapping for a port (portmap.h): the key each button sends,
+ * in "portmap:<file>", none meaning all as the port has them. The port's own
+ * list is read to say what they are, and never written. */
+static void port_map_load(const char *file, pm_map *m)
+{
+	char k[LIB_PATH + 32], spec[512];
+
+	snprintf(k, sizeof k, "portmap:%s", file);
+	pm_from_spec(db_get_str(db_dev(), k, spec, sizeof spec, NULL) ? spec : "", m);
+}
+
+static void port_map_save(const char *file, const pm_map *m)
+{
+	char k[LIB_PATH + 32], spec[512];
+
+	snprintf(k, sizeof k, "portmap:%s", file);
+	pm_to_spec(m, spec, sizeof spec);
+	if (spec[0]) db_set_str(db_dev(), k, spec);
+	else db_del(db_dev(), k);
+}
+
+static bool port_map_changed(const char *file)
+{
+	pm_map m;
+
+	port_map_load(file, &m);
+	return pm_changed(&m);
+}
+
+/* What the port starts with: its changes in a file for ports/bin/chaos-keys,
+ * and the word that names it, for run.sh. NULL with none, or for a port that
+ * starts no mapper now (an update of it can stop using one). */
+#define PORT_MAP_FILE "/tmp/chaos-port-keys"
+static const char *port_map_env(const char *file)
+{
+	pm_map m;
+	bool offer;
+	FILE *f;
+	int n;
+
+	unlink(PORT_MAP_FILE);
+	port_keys_get(file, &offer);
+	port_map_load(file, &m);
+	if (!offer || !pm_changed(&m) || !(f = fopen(PORT_MAP_FILE, "w"))) return NULL;
+	n = pm_write(&m, pad_layout_for(file) == PAD_NINTENDO, f);
+	if (fclose(f) != 0 || !n) { unlink(PORT_MAP_FILE); return NULL; }
+	return "CHAOS_KEYS_MAP=" PORT_MAP_FILE;
+}
+
+typedef struct {
+	app        *a;
+	const char *file;
+	pm_map      map;
+	pm_own      own;
+	int         group;                      /* the four directions' screen: its first slot */
+	char        val[PMR_MAX][24], hint[PMR_MAX][96];
+} pmap_ctx;
+
+/* What a button's row says under the menu */
+static const char *pmap_hint(pmap_ctx *c, int s, char *buf, size_t n)
+{
+	int same = pm_same(&c->map, &c->own, s);
+	char own[32];
+
+	if (c->map.key[s] != PK_OWN && c->own.key[s] != PK_UNKNOWN)
+		snprintf(buf, n, "Changed. The port's own is %s", pm_say_own(&c->own, s, own, sizeof own));
+	else if (c->map.key[s] != PK_OWN) snprintf(buf, n, "Changed from the port's own");
+	else if (same >= 0) snprintf(buf, n, "%s sends the same key", pm_slot_name(same));
+	else if (c->own.key[s] == PK_UNKNOWN) snprintf(buf, n, "As the port sets it");
+	else snprintf(buf, n, "A: choose another key");
+	return buf;
+}
+
+static int pmap_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	pmap_ctx *c = ctx;
+	int ids[PMR_MAX], n, i;
+
+	(void)max;
+	*heading = "Button Mapping";
+	n = pm_rows(plat_sticks((int[4]){ 0 }), ids);
+	for (i = 0; i < n; i++) {
+		int id = ids[i];
+
+		if (id == PMR_RULE) { rows[i] = MENU_RULE; continue; }
+		if (id == PMR_FIX)
+			rows[i] = (menu_row){ PORTKEYS_TITLE, port_keys_get(c->file, NULL) ? "On" : "Off", true,
+			                      .hint = "For when one press does two things" };
+		else if (id == PMR_RESET)
+			rows[i] = (menu_row){ "Reset to Default", NULL, pm_changed(&c->map),
+			                      .hint = "Every button as the port has it" };
+		else if (PM_IS_DIR(id))
+			rows[i] = (menu_row){ pm_group_name(id), pm_say_group(&c->map, &c->own, id, c->val[i], sizeof c->val[i]),
+			                      true, .opens = true,
+			                      .hint = pm_set_of(&c->map, id) == PS_OWN ? "A: choose its keys"
+			                                                               : "Changed from the port's own" };
+		else
+			rows[i] = (menu_row){ pm_slot_name(id), pm_say(&c->map, &c->own, id, c->val[i], sizeof c->val[i]),
+			                      true, .opens = true, .hint = pmap_hint(c, id, c->hint[i], sizeof c->hint[i]) };
+		rows[i].id = MENU_ID(id);
+	}
+	return n;
+}
+
+static void pmap_backdrop(void *ctx)
+{
+	app *a = ctx;
+
+	draw_shelf(a);
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+	SDL_RenderFillRect(a->r, NULL);
+}
+
+/* One button's key, off the picture of a keyboard */
+static menu_result pmap_pick(app *a, pmap_ctx *c, int s)
+{
+	const char *by[128] = { NULL };
+	char title[64], own[32];
+	int key = pm_now(&c->map, &c->own, s), i;
+	kb_result kr;
+
+	for (i = 0; i < PM_SLOTS; i++) {
+		int k = pm_now(&c->map, &c->own, i);
+
+		/* L3, R3 and the sticks only where there are any */
+		if ((i == PM_L3 || i == PM_R3 || i >= PM_LSTICK) && !plat_sticks((int[4]){ 0 })) continue;
+		if (i != s && k >= 0 && k < (int)(sizeof by / sizeof by[0]) && !by[k]) by[k] = pm_slot_name(i);
+	}
+	snprintf(title, sizeof title, "Key for %s", pm_slot_name(s));
+	kr = kb_pick_key(a->r, &a->in, title, &key, by,
+	                 c->own.key[s] == PK_UNKNOWN ? "as the port sets it" : pm_say_own(&c->own, s, own, sizeof own),
+	                 MENU_ACCENT, pmap_backdrop, idle_due_ctx, a);
+	if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
+	if (kr == KB_ACCEPT) {
+		/* the port's own key chosen again is Default, and follows the port */
+		pm_set(&c->map, &c->own, s, key >= 0 && key == c->own.key[s] && !c->own.mod[s][0] ? PK_OWN : key);
+		port_map_save(c->file, &c->map);
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return MENU_STAY;
+}
+
+enum { PMD_ALL = PM_SLOTS + 1 };
+
+/* A d-pad's or stick's four: all at once, or each its own */
+static int pmdir_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	pmap_ctx *c = ctx;
+	int i;
+
+	(void)max;
+	*heading = pm_group_name(c->group);
+	rows[0] = (menu_row){ "All Four", pm_set_name(pm_set_of(&c->map, c->group)), true, .cycles = true,
+	                      .hint = "Left and right: Arrows, WASD, Keypad, Mouse", .id = MENU_ID(PMD_ALL) };
+	for (i = 0; i < 4; i++) {
+		int s = c->group + i;
+
+		rows[1 + i] = (menu_row){ pm_slot_name(s) + strlen(pm_group_name(s)) + 1,
+		                          pm_say(&c->map, &c->own, s, c->val[i], sizeof c->val[i]), true, .opens = true,
+		                          .hint = pmap_hint(c, s, c->hint[i], sizeof c->hint[i]), .id = MENU_ID(s) };
+	}
+	return 5;
+}
+
+static menu_result pmdir_key(app *a, void *ctx, in_button key, int sel)
+{
+	pmap_ctx *c = ctx;
+	int id = menu_id();
+
+	(void)sel;
+	if (id == PMD_ALL && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		int set = pm_set_of(&c->map, c->group), d = key == IN_LEFT ? -1 : 1;
+
+		/* from a mix, the first or the last */
+		set = set == PS_MIXED ? (d > 0 ? 0 : PS_SETS - 1) : (set + d + PS_SETS) % PS_SETS;
+		pm_set_group(&c->map, c->group, set);
+		port_map_save(c->file, &c->map);
+	} else if (key == IN_ACCEPT && id >= c->group && id < c->group + 4) {
+		return pmap_pick(a, c, id);
+	}
+	return MENU_STAY;
+}
+
+static menu_result pmap_key(app *a, void *ctx, in_button key, int sel)
+{
+	pmap_ctx *c = ctx;
+	int id = menu_id();
+
+	(void)sel;
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (id >= 0 && id < PM_DPAD) return pmap_pick(a, c, id);
+	if (id >= PM_DPAD && id < PM_SLOTS) {
+		pmap_ctx d = *c;
+		menu_style st = { .fixed_w = menu_shelf_width(a), .follow_tint = true, .status = true };
+
+		d.group = PM_GROUP(id);
+		menu_run(a, &st, pmdir_build, pmdir_key, &d);
+		c->map = d.map;
+	} else if (id == PMR_FIX) {
+		/* what it does, said first; off again at once */
+		bool on = port_keys_get(c->file, NULL);
+
+		if (on || confirm_panel(a, PORTKEYS_TITLE, PORTKEYS_SAY, "Turn On")) port_keys_set(c->file, !on);
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+	} else if (id == PMR_RESET && pm_changed(&c->map)) {
+		pm_from_spec("", &c->map);
+		port_map_save(c->file, &c->map);
+	}
+	return MENU_STAY;
+}
+
+static void port_map_screen(app *a, const char *file)
+{
+	pmap_ctx c;
+	menu_style st = { .fixed_w = menu_shelf_width(a), .follow_tint = true, .status = true };
+	char script[LIB_PATH * 2], ports[LIB_PATH * 2], list[LIB_PATH * 3];
+	bool two = false, found;
+
+	memset(&c, 0, sizeof c);
+	c.a = a;
+	c.file = file;
+	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
+	found = fits(snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file), sizeof script) &&
+	        pm_list_path(script, ports, plat_sticks((int[4]){ 0 }) ? 2 : 0, list, sizeof list, &two);
+	pm_own_read(found ? list : NULL, two, pad_layout_for(file) == PAD_NINTENDO, &c.own);
+	port_map_load(file, &c.map);
+	menu_run(a, &st, pmap_build, pmap_key, &c);
 }
 
 /* What a game or port runs at: its own, else its console's */
@@ -24007,7 +24246,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	const system_cfg *s = &a->sys.systems[o];
 	char script[LIB_PATH * 2], runner[CFG_STR * 2], why[96], ud[LIB_PATH + 32];
 	char *argv[4];
-	const char *envkv[8];
+	const char *envkv[12];
 	bool music;
 	int how = PORT_ENDED, rc;
 	/* ChaOS: the Ports shelf's first card is PortMaster's own app, run by
@@ -24053,6 +24292,12 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
 		/* and Fix Double Buttons, for its mod_ChaOS.txt */
 		if (!gui && port_keys_get(romfile, NULL)) envkv[k++] = "CHAOS_KEYS_ONLY=1";
+		/* and its Button Mapping, never PortMaster's own app's */
+		{
+			const char *pk = gui ? NULL : port_map_env(romfile);
+
+			if (pk) envkv[k++] = pk;
+		}
 		/* ChaOS: where the port's sound goes (port_sink_env), and whether it
 		 * may move to a headset that connects (port_follow_env) */
 		{
@@ -24217,6 +24462,11 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 		return;
 	}
 	snprintf(cart, sizeof cart, "%s/%s/%s", P_ROMS, s->folder, file);
+	/* PICO-8 opens one as an empty cart and says nothing */
+	if (p8_picture(cart) == P8_PIC_OTHER) {
+		pick_say(a, title, "This file is a picture, not a game.\nPlease download it again.", s->accent);
+		return;
+	}
 
 	remember_place(a);
 	snprintf(ud, sizeof ud, "CHAOS_USERDATA=%s", P_USERDATA);
@@ -30422,6 +30672,12 @@ static bool hb_download(app *a, int sys, const itch_game *g, const char *cover)
 			return false;
 		}
 		itchdl_sniff(tmp, fo, sizeof fo, ex, sizeof ex);
+	}
+	/* a cover its page calls a cart */
+	if (!strcmp(s->core, PICO8_CORE) && p8_picture(tmp) == P8_PIC_OTHER) {
+		unlink(tmp);
+		pick_say(a, g->title, "That file is a picture,\nnot the game", MENU_ACCENT);
+		return false;
 	}
 	/* where it goes: the console its bytes say, when ChaOS has that shelf
 	 * (a Color game from the Game Boy list goes to Game Boy Color, as Sort

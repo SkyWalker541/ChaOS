@@ -191,3 +191,22 @@ bool p8_label(const char *path, uint32_t *px)
 	fclose(f);
 	return y == P8_LABEL;
 }
+
+int p8_picture_of(const unsigned char *h, size_t n)
+{
+	if (n < 24 || memcmp(h, "\x89PNG\r\n\x1a\n", 8)) return P8_PIC_NONE;
+	return !h[16] && !h[17] && !h[18] && h[19] == 160 && !h[20] && !h[21] && !h[22] && h[23] == 205
+	       ? P8_PIC_CART : P8_PIC_OTHER;
+}
+
+int p8_picture(const char *path)
+{
+	unsigned char h[24];
+	FILE *f = fopen(path, "rb");
+	size_t n;
+
+	if (!f) return P8_PIC_NONE;
+	n = fread(h, 1, sizeof h, f);
+	fclose(f);
+	return p8_picture_of(h, n);
+}

@@ -131,6 +131,24 @@ int main(void)
 		ck(!p8_label(p, NULL), "a cart with none");
 		snprintf(p, sizeof p, "%s/none.p8", base);
 		ck(!p8_label(p, NULL), "no cart");
+		{	/* a file is what its bytes say, not its name (2026-12-26) */
+			static const struct { unsigned char w, h; int is; const char *say; } T[] = {
+				{ 160, 205, P8_PIC_CART, "a picture cart named .p8 is a cart" },
+				{ 128, 128, P8_PIC_OTHER, "a cover named .p8.png is no cart" },
+				{ 160, 144, P8_PIC_OTHER, "nor a screenshot" },
+			};
+			unsigned char b[24] = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+			for (x = 0; x < 3; x++) {
+				b[19] = T[x].w; b[23] = T[x].h;
+				snprintf(p, sizeof p, "%s/%s", base, x == 1 ? "pic.p8.png" : "pic.p8");
+				f = fopen(p, "wb"); fwrite(b, 1, sizeof b, f); fclose(f);
+				ck(p8_picture(p) == T[x].is, T[x].say);
+			}
+			snprintf(p, sizeof p, "%s/l128.p8", base);
+			ck(p8_picture(p) == P8_PIC_NONE, "a text cart is no picture");
+			ck(p8_picture_of(b, 23) == P8_PIC_NONE, "nor is a file cut short");
+		}
 	}
 
 	snprintf(p, sizeof p, "rm -rf '%s'", base);

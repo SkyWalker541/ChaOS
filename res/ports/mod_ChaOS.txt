@@ -125,3 +125,13 @@ if [ -n "$CHAOS_KEYS_ONLY" ]; then
   export GPTOKEYB="env -u SDL_GAMECONTROLLER_IGNORE_DEVICES $GPTOKEYB"
   [ -z "$GPTOKEYB2" ] || export GPTOKEYB2="env -u SDL_GAMECONTROLLER_IGNORE_DEVICES $GPTOKEYB2"
 fi
+
+# The keys the player chose for this port (Button Mapping in its X menu,
+# CHAOS_KEYS_MAP from run.sh): ChaOS's chaos-keys goes before the mapper and
+# gives it a copy of the port's list with them in, in /tmp. The port's list,
+# the mapper and PortMaster are as they were; with nothing chosen this isn't
+# set and the mapper is started as PortMaster has it.
+if [ -n "$CHAOS_KEYS_MAP" ] && [ -x "$CHAOS_KEYS_RUN" ]; then
+  export GPTOKEYB="$CHAOS_KEYS_RUN $GPTOKEYB"
+  [ -z "$GPTOKEYB2" ] || export GPTOKEYB2="$CHAOS_KEYS_RUN $GPTOKEYB2"
+fi

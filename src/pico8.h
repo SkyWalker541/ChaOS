@@ -69,4 +69,12 @@ bool p8_is_cart(const char *file);
 #define P8_LABEL 128
 bool p8_label(const char *path, uint32_t *px);
 
+/* What a file is by its first bytes, whatever its name: a cart as a picture
+ * (160 by 205, the game in its pixels), or a picture that is no cart. itch.io
+ * downloads left the first named .p8 and took a cover for a game, which
+ * PICO-8 opened as an empty cart (the maintainer's card, 2026-12-26). */
+enum { P8_PIC_NONE, P8_PIC_CART, P8_PIC_OTHER };
+int p8_picture_of(const unsigned char *h, size_t n);
+int p8_picture(const char *path);
+
 #endif

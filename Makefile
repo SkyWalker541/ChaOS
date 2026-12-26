@@ -9,7 +9,7 @@
         check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
         check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-radio check-notices check-ss check-update check-asan \
-        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-menu-hints check-config
+        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-menu-hints check-config
 
 all: check
 
@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
          check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -554,11 +554,11 @@ build-native/discset-check: tools/discset-check.c src/discset.c src/discset.h FO
 check-itchdl: build-native/itchdl-check
 	@./build-native/itchdl-check
 
-build-native/itchdl-check: tools/itchdl-check.c src/itchdl.c src/itchdl.h src/net.c src/rajson.c \
+build-native/itchdl-check: tools/itchdl-check.c src/itchdl.c src/itchdl.h src/pico8.c src/pico8.h src/net.c src/rajson.c \
                            src/urlenc.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' \
-	      -DCHAOS_VERSION='"check"' -Isrc -o $@ tools/itchdl-check.c src/itchdl.c src/net.c \
+	      -DCHAOS_VERSION='"check"' -Isrc -o $@ tools/itchdl-check.c src/itchdl.c src/pico8.c src/net.c \
 	      src/rajson.c src/urlenc.c
 
 # ChaOS: itch.io's feeds read, titles matched and the card's list kept, from a
@@ -606,6 +606,16 @@ check-portset:
 # ChaOS: what ports are told the device has: sticks (res/ports/mod_ChaOS.txt)
 check-portenv:
 	@sh tools/portenv-check.sh
+
+# Button Mapping for ports: the lists read, the screen's rows, and a port
+# started with changed keys, PortMaster's files untouched
+check-portmap: build-native/portmap-check
+	@./build-native/portmap-check
+	@sh tools/portmap-check.sh
+
+build-native/portmap-check: tools/portmap-check.c src/portmap.c src/portmap.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -o $@ tools/portmap-check.c src/portmap.c
 
 # old ports' scripts on a card without links (res/ports/run.sh, bin/ln)
 check-portold:

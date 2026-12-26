@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 static snd_pcm_t *g_pcm;
+static int g_gaps, g_late;      /* since it was opened */
 static char       g_err[128];
 static int        g_last;        /* the last open's error, 0 when it worked */
 
@@ -131,12 +132,18 @@ bool pcm_open(const char *device)
 	}
 	pcm_note("open %s: ok", device);
 	g_written = 0;
+	g_gaps = g_late = 0;
 	return true;
 }
 
 void pcm_close(void)
 {
 	if (g_pcm) {
+		/* said in the launcher's log too: the syslog is gone at power off,
+		 * and a player's glitches left nothing to read (2026-12-26) */
+		if (g_gaps || g_late)
+			fprintf(stderr, "muse: the sound ran out %d time(s) and waited on its output %d time(s) since it was opened\n",
+			        g_gaps, g_late);
 		pcm_note("close");
 		snd_pcm_close(g_pcm);
 	}
@@ -156,14 +163,17 @@ bool pcm_write(const int16_t *frames, int n)
 		/* A write is ~21 ms of audio into a 200 ms buffer, so a quarter of a
 		 * second inside one is the output not taking it - noted, because a
 		 * stall starts as exactly that. */
-		if ((took = now_ms() - t0) > 250)
+		if ((took = now_ms() - t0) > 250) {
+			g_late++;
 			pcm_note("write of %d frames took %ld ms (%s)", n, took,
 			          w < 0 ? snd_strerror((int)w) : "ok");
+		}
 		if (w < 0) {
 			/* An underrun is ordinary - a pause, a slow card read - and
 			 * recover re-prepares the stream. Anything else is not. */
 			int r = snd_pcm_recover(g_pcm, (int)w, 1);
 
+			g_gaps++;
 			pcm_note("write: %s, recover %s", snd_strerror((int)w),
 			         r < 0 ? snd_strerror(r) : "ok");
 			if (r < 0) {

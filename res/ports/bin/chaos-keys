@@ -1,0 +1,84 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ChaOS: Button Mapping for a port (src/portmap.h). Put before PortMaster's
+# button mapper by mod_ChaOS.txt, only for a port the player changed keys in:
+#
+#   chaos-keys <the mapper and its words> -c <the port's list> ...
+#
+# The list named after -c is read, never written: a copy of it with the
+# player's keys (CHAOS_KEYS_MAP, "button key" a line) goes to /tmp and the
+# mapper is given that. Whatever goes wrong here, the mapper starts with the
+# port's own list, as it would have without this.
+
+list= next= two=
+for w in "$@"; do
+	[ -n "$next" ] && { list=$w; break; }
+	case "$w" in */gptokeyb2) two=1 ;; -c) next=1 ;; esac
+done
+{ [ -n "$list" ] && [ -r "$list" ] && [ -s "$CHAOS_KEYS_MAP" ]; } || exec "$@"
+
+new=${CHAOS_KEYS_TMP:-/tmp}/chaos-keys.$$.gptk
+awk -v two="$two" '
+	function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+	function group(b) {
+		return b ~ /^(up|down|left|right)$/ ? "dpad" : b ~ /^left_analog_/ ? "left_analog" : b ~ /^right_analog_/ ? "right_analog" : ""
+	}
+	# the new mapper takes words in quotes; ; and # would start a comment
+	function word(k) { return !two || k == "clear" ? k : k == "\"" ? "\047\"\047" : "\"" k "\"" }
+	# a line of the list that goes. The old mapper reads words, not lines, so
+	# there it stays as one that is no button: a blank one would take the next
+	function gone() { if (!two) { sub(/^[^=]*=/, "nokey =", t); print t } }
+	function put(  i, b, g, done) {
+		if (!two) print "nokey = nokey"
+		for (i = 1; i <= n; i++) {
+			b = order[i]; g = group(b)
+			if (key[b] == "mouse") {
+				if (done[g]) continue
+				done[g] = 1
+				if (two) print g " = mouse_movement"
+				else { print (g == "dpad" ? "" : g "_") "up = mouse_movement_up" }
+			} else {
+				print b " = " word(key[b]) (two && rep[b] && key[b] != "clear" ? " repeat" : "")
+				if (!two && rep[b] && key[b] != "clear") print b " = repeat"
+			}
+		}
+		said = 1
+	}
+	# the player s lines
+	FNR == NR { if (NF == 2) { if (!($1 in key)) order[++n] = $1; key[$1] = $2; if (group($1) != "" && $2 != "mouse") off[group($1)] = 1; if ($2 == "mouse") mouse[group($1)] = 1 } next }
+	# then the list, twice: first whether it has a [controls] of its own
+	FNR == 1 { pass++; ours = 1; part = "" }
+	{ line = $0; sub(/\r$/, "", line); if (FNR == 1) sub(/^\357\273\277/, "", line); t = trim(line) }
+	pass == 1 { if (two && tolower(t) ~ /^\[controls\]/) has = 1; next }
+	two && t ~ /^\[/ {
+		if (ours && (!has || part != "") && !said) put()
+		part = tolower(t); ours = part ~ /^\[controls\]/
+		if (ours) said = 0
+		print line; next
+	}
+	{
+		if (ours && t !~ /^[#;]/ && (p = index(t, "=")) > 1) {
+			b = tolower(trim(substr(t, 1, p - 1))); v = tolower(trim(substr(t, p + 1)))
+			if (two && b == "select") b = "back"
+			g = group(b) != "" ? group(b) : b
+			if (b in key) { if (v ~ /(^|[ \t"])repeat/) rep[b] = 1; gone(); next }
+			# the pointer goes from all four when one is given a key
+			if ((g in off) && v ~ /^"?mouse_(movement|absolute)/) { gone(); next }
+			if ((g in mouse) && (b == g || group(b) != "")) { gone(); next }
+		}
+		print line
+	}
+	END { if (ours && !said) put() }
+' "$CHAOS_KEYS_MAP" "$list" "$list" > "$new" 2> /dev/null && [ -s "$new" ] || { rm -f "$new"; exec "$@"; }
+echo "ChaOS: Button Mapping: $(grep -c . "$CHAOS_KEYS_MAP") of the port's keys changed, in a copy of its list"
+
+# the same words again, the list's name alone another
+n=$# next= done=
+while [ "$n" -gt 0 ]; do
+	w=$1; shift; n=$((n - 1))
+	if [ -n "$next" ] && [ -z "$done" ]; then w=$new; done=1; fi
+	[ "$w" = -c ] && next=1
+	set -- "$@" "$w"
+done
+exec "$@"
