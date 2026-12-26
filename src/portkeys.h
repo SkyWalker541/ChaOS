@@ -13,6 +13,7 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* What a port's script says: whether it starts the mapper, and whether it is
@@ -21,12 +22,13 @@ static inline void portkeys_read(const char *script, bool *mapper, bool *known)
 {
 	static const char *const NEED[] = { "nfs2se" };
 	FILE *f = fopen(script, "r");
-	char line[1024];
+	char *line = NULL;
+	size_t room = 0;
 	size_t i;
 
 	*mapper = *known = false;
 	if (!f) return;
-	while (fgets(line, sizeof line, f)) {
+	while (getline(&line, &room, f) >= 0) {
 		const char *p = line + strspn(line, " \t");
 
 		if (*p == '#') continue;
@@ -42,6 +44,7 @@ static inline void portkeys_read(const char *script, bool *mapper, bool *known)
 			}
 		}
 	}
+	free(line);
 	fclose(f);
 	if (!*mapper) *known = false;
 }

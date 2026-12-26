@@ -336,6 +336,7 @@ static void muse_ask_lock(void);
 static void album_art_screen(app *a);
 /* Same reason: Over The Hare is a screen up here and the scan is down there. */
 static void rescan_all(app *a);
+static void muse_rescan(app *a);
 /* And again: Play Time can send you to a game's shelf, which is the input
  * loop's job and lives with it. */
 static void enter_system(app *a);
@@ -1795,6 +1796,7 @@ static bool g_game_ticking;     /* inside on_game_tick: a game is running */
  * menu and the drawer, with the CPU alone. Its emulator finds its own way to
  * the sound (res/ports/sound.sh); it is only told to be quiet (dc_quiet) */
 static bool g_dc_play;
+static bool dc_quiet(void);
 static bool g_dc_menu_resumed;  /* its menu was left to go on playing */
 static bool g_game_tick;        /* muse_poll from on_game_tick (g_game_ticking is aout_apply's only) */
 static bool g_game_menu_up;     /* the in-game menu (and Muse over it) is up */
@@ -14004,7 +14006,11 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				/* Classic's page, not the old shelf behind a panel (the
 				 * maintainer, 2026-12-19: the old Muse showed through) */
 				cl_wait(a, g_muse_kind ? "Lore" : "Muse", "Looking for music and books...");
-				rescan_all(a);
+				/* over a paused game only Muse's own: building every shelf
+				 * again left its shelf on the first game, and what was saved
+				 * next took that game's name (the separate review, 2026-12-26) */
+				if (g_game_menu_up) muse_rescan(a);
+				else rescan_all(a);
 				return MENU_DONE;
 			}
 		}
@@ -22125,6 +22131,7 @@ static void dc_redraw(gm_ctx *g)
 	bool fresh;
 
 	if (!device_fb_aside(false, &row, &rows)) return;
+	plat_resident_quiet(dc_quiet());   /* the music may have started in this menu */
 	(void)plat_resident_redraw(row, rows, &fresh, 10000);   /* no late PAUSED left to be read as MENU */
 	device_fb_aside(true, &row, &rows);
 	if (fresh) gm_load_bg(g);
@@ -22725,7 +22732,6 @@ static bool gm_show_picture(app *a, SDL_Texture *t)
 }
 
 /* Whether the switch says the drawer: in Diatom's games and Dreamcast's */
-static bool dc_quiet(void);
 static drawer_slider g_drawer;
 static bool drawer_wanted(void)
 {
@@ -34483,6 +34489,16 @@ static void muse_shelf_detach(app *a, bool books)
 		a->screen = SCREEN_SYSTEMS;
 	}
 	cf_reset(&a->cf_sys, a->sys_cursor);
+}
+
+/* The music and the books read again, and no other shelf touched: over a
+ * paused game, which its shelf's place names */
+static void muse_rescan(app *a)
+{
+	texload_bump();
+	muse_shelf_detach(a, false);
+	muse_shelf_detach(a, true);
+	build_muse_shelf(a);            /* and their cards back, where there were any */
 }
 
 /* ChaOS: Show Muse or Show Lore flipped: the cards on or off the row, at once */

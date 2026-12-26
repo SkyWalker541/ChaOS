@@ -1057,6 +1057,12 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   LaunchBox's small picture stands in for one that can't be had.
   check-picload. Still so: Search LaunchBox itself reads no button while it
   asks (20 s at most, "Searching...").
+- **Muse's Rescan Folder over a paused game lost which game it was (the
+  separate review, 2026-12-26; older than this branch): fixed on this branch,
+  seen before and after here, not on a Brick.** SELECT in the in-game menu,
+  then MENU > Rescan Folder, put the console's shelf on its first game; the
+  pictures and states saved after went under that game's name. muse_rescan
+  reads the music alone.
 - **Need For Speed II SE: every button did two things, volume too (the
   maintainer, 2026-12-26): fixed on this branch, not on a Brick.** The port's
   own fault, on other systems too: it is set up for gptokeyb's keys, but the

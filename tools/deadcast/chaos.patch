@@ -99,7 +99,7 @@ index c6703c2..5d4f432 100644
  		{
  			// Stop audio playback.
 diff --git a/core/audio/audiostream.cpp b/core/audio/audiostream.cpp
-index fe9a0cf..43231f1 100644
+index fe9a0cf..0e82028 100644
 --- a/core/audio/audiostream.cpp
 +++ b/core/audio/audiostream.cpp
 @@ -7,6 +7,12 @@
@@ -214,7 +214,7 @@ index fe9a0cf..43231f1 100644
  
  	if (++writePtr == SAMPLE_COUNT)
  	{
-+		if (deadcast::device::chaos())
++		if (deadcast::device::chaos() && !isQuiet())	// (quiet, the amplifier is the music's)
 +			ampFollow(Buffer, SAMPLE_COUNT);
 +		if (deadcast::launcher::redraw())
 +			memset(Buffer, 0, sizeof(Buffer));
