@@ -27,7 +27,7 @@ his Brick Pro, and no player's report on either release yet. In this order:
      and **Dark Mode for Muse and Lore: built here** (one switch in both's
      Settings and MENU, "muse.dark", off to begin with), not on a Brick.
   3. **Aspect Shape for NES and SNES (Square Pixels): built here**, with Diatom
-     0.9.35 (chaos-diatom `wip/square-0.9.35`), not on a Brick. Diatom has a mode
+     0.9.35 (chaos-diatom `wip/square-0.9.35`, 0.9.36 now), not on a Brick. Diatom has a mode
      "square" for it rather than the cores' own options, so it works in a
      paused game at once. Tried with the real cores: SNES 878x768 also in its
      double-width mode, NES by the lines the crop leaves. Found on the way and
@@ -49,12 +49,22 @@ his Brick Pro, and no player's report on either release yet. In this order:
      Transparent, which is no border and the menu as solid as ever.
   The **glitch** as the drawer closed was two black frames before the game went
   on: it goes on from its own last picture now, and from its menu too when
-  nothing there changed how it looks. Not seen on a Brick yet.
+  nothing there changed how it looks. **Image 3 still flashed a bit as the
+  drawer closed** (his, 2026-12-26). Found in the code: Diatom took its own last
+  page for the one on the panel, and wiped page 0 to black while it could be the
+  one showing. Diatom 0.9.36 asks the display engine; the launcher's black frames
+  are gone from every way back to a game, and it lets its last flip land (50 ms)
+  before RESUME. In test image 4, not seen on a Brick. The card's log says which
+  page was showing ("the panel was on page N"; -1 is not known).
   **All of it separately reviewed.** Test image 1 had 1 to 3, image 2 Control
-  Center; **test image 3 has 1 to 5, sent 2026-12-25: his results are next.**
+  Center; image 3 had 1 to 5; **test image 4 is image 3 with the flash fix,
+  2026-12-26: his results are next.**
   Nothing of 2.9.6 has been on a Brick but image 2's drawer; the log's newest
   entry says what to try first. (45a4bbc and e829dd5 lack the attribution
   trailer: add it as they are picked onto `testing`.)
+
+  Known, never on a Brick (it has three pages): Diatom with fewer than three
+  pages, or a refused pan, wipes the page it draws in at every frame.
 
 **Was (2026-12-23): six priority areas, for Public and Pre-Release both**
 (the maintainer: "All of this should be considered priority"; a new chat;

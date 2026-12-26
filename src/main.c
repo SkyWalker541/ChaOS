@@ -22528,8 +22528,14 @@ static SDL_Surface *gm_picture(void)
 	return s;
 }
 
+/* The last frame drawn here on the panel before the game is told to go on: a
+ * flip still waiting its turn would land after Diatom's first, on a page
+ * Diatom has begun to draw in (2026-12-26). Three refreshes, of a picture
+ * that stands still. */
+#define GM_SETTLE_MS 50
+
 /* The game's own picture into both of the pages this process draws in, for
- * the game to go on from with nothing seen between (gm_hand_back's black was:
+ * the game to go on from with nothing seen between (the black that was here was:
  * the maintainer saw it as the drawer closed, 2026-12-25). It is right round
  * the game's picture too, where Diatom draws nothing. */
 static bool gm_show_picture(app *a, SDL_Texture *t)
@@ -22556,10 +22562,9 @@ static bool drawer_wanted(void)
 }
 
 /* The game given back the screen, the level and the go-ahead after its menu or
- * the drawer, or told to end. `black`: the pages this drew in cleared first;
- * false when they hold the game's own last picture (gm_picture), or were never
- * drawn in. */
-static void gm_hand_back(app *a, bool resume, bool black)
+ * the drawer, or told to end. `drew`: this has drawn since the game
+ * stopped. */
+static void gm_hand_back(app *a, bool resume, bool drew)
 {
 	/* Asked to quit with the menu open. Leaving here without saying anything
 	 * strands the game: it is paused, waiting on this socket, and the wait
@@ -22571,25 +22576,14 @@ static void gm_hand_back(app *a, bool resume, bool black)
 	if (want_quit && !resume) plat_resident_line("STOP");
 
 	if (resume) {
-		/* Hand the pages back the way Diatom expects to find them.
-		 *
-		 * Diatom does not repaint the area outside its picture every frame -
-		 * its pages start opaque black and it writes only the rect - which is
-		 * sound while it owns the framebuffer and false the moment this
-		 * process has drawn a full-screen menu into the same pages. At any
-		 * display mode that does not fill the panel, resuming showed the game
-		 * correctly sized with this menu still surrounding it, and flickering:
-		 * Diatom cycles three pages and only the two this process presents
-		 * into had been dirtied, so the border alternated menu, menu, black at
-		 * the refresh rate.
-		 *
-		 * Twice because this process alternates two pages and one present only
-		 * clears the one it lands on. Before RESUME and never after:
-		 * afterwards Diatom is drawing, and this would be a second presenter. */
-		if (black && !g_dc_play) {   /* whose memory is all put back (dc_menu) */
-			present_black(a);
-			present_black(a);
-		}
+		/* What is on the panel stays there until the game's first frame: its
+		 * own last picture, or, when that can't be had, this menu. It was two
+		 * black frames, for the pages this drew in to be clear round the
+		 * game's picture, and they were seen as a flash (the maintainer,
+		 * 2026-12-25 and 26). Diatom clears each page itself, just before it
+		 * first draws in it and never the one on the panel (its
+		 * port/port_pages.h). */
+		if (drew && !g_dc_play) SDL_Delay(GM_SETTLE_MS);
 		/* SELECT in this menu opens Muse, so the music may have started or
 		 * stopped while the game was paused. Said before the game moves, not
 		 * a tick after it. */
@@ -22625,7 +22619,6 @@ static void game_menu(app *a)
 	gm_ctx c = { 0 };
 	SDL_Surface *was;
 	unsigned told;
-	bool shown = false;
 
 	c.a = a;
 	/* ChaOS: paused, its raised floor rests - but not for Dreamcast, whose
@@ -22727,11 +22720,11 @@ static void game_menu(app *a)
 	if (c.resume && was) {
 		SDL_Texture *t = SDL_CreateTextureFromSurface(a->r, was);
 
-		shown = gm_show_picture(a, t);
+		gm_show_picture(a, t);
 		if (t) SDL_DestroyTexture(t);
 	}
 	SDL_FreeSurface(was);
-	gm_hand_back(a, c.resume, !shown);
+	gm_hand_back(a, c.resume, true);
 }
 
 /* ---- ChaOS: the drawer over a game ------------------------------------------
@@ -22825,7 +22818,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	HOME_OFF;   /* F1 and F2 together lock the screen, as in Muse */
 	Uint32 t0 = plat_now_ms();
 	const mu_now *mn = musec_now();
-	bool drew = false, resume, kind;
+	bool resume, kind;
 
 	g_drawer_asked = false;
 	/* power pressed as it was asked for: the game is already ending */
@@ -22887,9 +22880,8 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	if (resume) {
 		port_cpu_rest(false);
 		if (g_mini.seen > 0.0f) mini_slide(a, false);
-		/* its own last picture, or one near it that Diatom's edges might
-		 * not match: then the black it starts from */
-		drew = !g_mini.exact || !gm_show_picture(a, g_mini.game);
+		/* its own last picture; or one near it, the drawer gone from it */
+		if (!g_mini.exact || !gm_show_picture(a, g_mini.game)) mini_put(a, 0.0f);
 	}
 	g_mini.on = false;
 	g_muse_gone = false;
@@ -22907,7 +22899,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		memset(&a->in, 0, sizeof a->in);
 		a->in.quit_requested = quit;
 	}
-	gm_hand_back(a, resume, drew);
+	gm_hand_back(a, resume, true);
 }
 
 /* Mute turned over by its two keys since last asked: said with the volume's
