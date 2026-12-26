@@ -71,6 +71,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "controls.h"
 #include "cpumode.h"
 #include "padlayout.h"
+#include "portkeys.h"
 #include "hwtest.h"
 #include "update.h"
 #include "remap.h"
@@ -4676,6 +4677,8 @@ static bool rewind_load(const char *tag);   /* ChaOS: with Button Mapping */
 static int  cpu_mode_get(const char *tag, const char *file);   /* ChaOS: with it */
 static void cpu_mode_set(const char *tag, const char *file, int m);
 static int  pad_layout_get(const char *file);
+static bool port_keys_get(const char *file, bool *offer);   /* Fix Double Buttons */
+static void port_keys_set(const char *file, bool on);
 static void pad_layout_set(const char *file, int m);
 static int  menu_shelf_width(app *a);
 static void upd_poll(void);
@@ -9858,6 +9861,11 @@ static void gi_gather(app *a, int owner, const game_entry *g, game_info *gi)
 	/* ChaOS: a port's Controls Layout; not PortMaster's card, always Nintendo */
 	if (!strcmp(s->core, PORTS_CORE) && !pm_is_entry(g->file))
 		snprintf(gi->layout, sizeof gi->layout, "%s", padlayout_name(pad_layout_get(g->file)));
+	if (!strcmp(s->core, PORTS_CORE) && !pm_is_entry(g->file)) {
+		bool offer, on = port_keys_get(g->file, &offer);
+
+		if (offer) snprintf(gi->keys, sizeof gi->keys, "%s", on ? "On" : "Off");
+	}
 
 	/* Loading the set clobbers whatever set is loaded, which is nobody's
 	 * during shelf browsing - no game is running. It stays loaded after this
@@ -10924,6 +10932,17 @@ static menu_result info_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (key != IN_ACCEPT || sel >= n || !rows[sel].live) return MENU_STAY;
 
+	/* ChaOS: what it does, said first; off again at once */
+	if (!strcmp(rows[sel].label, PORTKEYS_TITLE)) {
+		bool on = port_keys_get(c->g->file, NULL);
+
+		if (on || confirm_panel(a, PORTKEYS_TITLE, PORTKEYS_SAY, "Turn On")) port_keys_set(c->g->file, !on);
+		gi_gather(a, c->owner, c->g, &c->gi);
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		return MENU_STAY;
+	}
+
 	if (!strcmp(rows[sel].label, "Synopsis")) {
 		game_meta m;
 
@@ -11679,6 +11698,34 @@ static void pad_layout_set(const char *file, int m)
 	else snprintf(k, sizeof k, "padlayout.PORTS");
 	if (file && *file && m == PAD_DEFAULT) db_del(db_dev(), k);
 	else db_set_int(db_dev(), k, m);
+}
+
+/* ChaOS: a port's Fix Double Buttons (portkeys.h): the player's word in
+ * "portkeys:<file>", else on for a port known to need it. `offer`: whether
+ * its script starts the mapper, without which there is nothing to fix. */
+static bool port_keys_get(const char *file, bool *offer)
+{
+	char k[LIB_PATH + 32], script[LIB_PATH * 2];
+	bool mapper, known;
+
+	snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file);
+	portkeys_read(script, &mapper, &known);
+	if (offer) *offer = mapper;
+	if (!mapper) return false;
+	snprintf(k, sizeof k, "portkeys:%s", file);
+	return db_get_int(db_dev(), k, known) != 0;
+}
+
+static void port_keys_set(const char *file, bool on)
+{
+	char k[LIB_PATH + 32], script[LIB_PATH * 2];
+	bool mapper, known;
+
+	snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file);
+	portkeys_read(script, &mapper, &known);
+	snprintf(k, sizeof k, "portkeys:%s", file);
+	if (on == known) db_del(db_dev(), k);       /* as it comes */
+	else db_set_int(db_dev(), k, on);
 }
 
 /* What a port plays with: PortMaster's own card Nintendo always, so its
@@ -23707,7 +23754,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	const system_cfg *s = &a->sys.systems[o];
 	char script[LIB_PATH * 2], runner[CFG_STR * 2], why[96], ud[LIB_PATH + 32];
 	char *argv[4];
-	const char *envkv[6];
+	const char *envkv[8];
 	bool music;
 	int how = PORT_ENDED, rc;
 	/* ChaOS: the Ports shelf's first card is PortMaster's own app, run by
@@ -23751,6 +23798,8 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		}
 		/* ChaOS: Controls Layout (padlayout.h), for run.sh's CHAOS_PAD */
 		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
+		/* and Fix Double Buttons, for its mod_ChaOS.txt */
+		if (!gui && port_keys_get(romfile, NULL)) envkv[k++] = "CHAOS_KEYS_ONLY=1";
 		/* ChaOS: where the port's sound goes (port_sink_env), and whether it
 		 * may move to a headset that connects (port_follow_env) */
 		{
