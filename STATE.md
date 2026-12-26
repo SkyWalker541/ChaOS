@@ -54,11 +54,11 @@ his Brick Pro, and no player's report on either release yet. In this order:
   page for the one on the panel, and wiped page 0 to black while it could be the
   one showing. Diatom 0.9.36 asks the display engine; the launcher's black frames
   are gone from every way back to a game, and it lets its last flip land (50 ms)
-  before RESUME. In test image 4, not seen on a Brick. The card's log says which
+  before RESUME. In test images 4 and 5, not seen on a Brick. The card's log says which
   page was showing ("the panel was on page N"; -1 is not known).
   **All of it separately reviewed.** Test image 1 had 1 to 3, image 2 Control
-  Center; image 3 had 1 to 5; **test image 4 is image 3 with the flash fix,
-  2026-12-26: his results are next.**
+  Center; image 3 had 1 to 5; image 4 the flash fix; **test image 5 that and
+  the box art fix (Known bugs), 2026-12-26: his results are next.**
   Nothing of 2.9.6 has been on a Brick but image 2's drawer; the log's newest
   entry says what to try first. (45a4bbc and e829dd5 lack the attribution
   trailer: add it as they are picked onto `testing`.)
@@ -1041,6 +1041,17 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   Brick would meet it: run.sh sets it as that port starts, making the file
   when there is none and changing that line alone when there is.
   (Separately, the port needs log4j 2.8.1 among the files copied from a PC.)
+- **Browsing LaunchBox's covers froze ChaOS, or some never loaded (the
+  maintainer, seen on a port, 2026-12-26): fixed on this branch, in test image
+  5; not on a Brick, and not yet compared with his card's log.** Every system,
+  itch.io's covers too; ports worst, their art being the largest. The originals
+  were read whole in the loop that reads the buttons, and written again whole
+  as one was chosen; one too large for the GPU said "Loading..." for good; one
+  gone past held up the one looked at, for 20 s; one that failed wasn't asked
+  for again. Now src/picload.c reads them on a thread at the drawn size, and
+  LaunchBox's small picture stands in for one that can't be had.
+  check-picload. Still so: Search LaunchBox itself reads no button while it
+  asks (20 s at most, "Searching...").
 - **MENU could take seconds to open (Aquilus, by way of the maintainer,
   2026-12-24): fixed on this branch, in test image 3; not yet tried on a
   Brick.** Public 2.9.0 and 2.9.2-test have it. The menu waited for wpa_cli and

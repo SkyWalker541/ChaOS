@@ -25,47 +25,23 @@
  * not visible. */
 #define ART_MAX_PX 512
 
-/* Shrink a freshly fetched cover to the size it is actually drawn at.
- *
- * libretro ships art at its own resolution and TortOS never had an opinion
- * about it. Measured on this card 2026-09-12: NES covers arrive 512x731 and
- * Genesis 479x680, against a card that draws at most 332x461 - two to three
- * times the pixels that can ever reach the screen. That is not free, because
- * game_get_tex decodes on the render path: 7-27ms per card on this device
- * against a 16.7ms frame, every time one scrolls past.
- *
- * Never upscales. Art already inside the box is left exactly as it arrived.
- *
- * Area-average rather than a 2x2 bilinear. At these ratios bilinear samples
- * too few source pixels and softens exactly what a box cover is made of -
- * text, logos and hard edges. Averaging straight RGBA is only correct while
- * alpha is constant, which for box art it is: of 314 SNES covers sampled,
- * none carried a meaningful alpha channel.
- *
- * Written to a temporary and renamed, so a power cut during the encode leaves
- * the original rather than half a file. */
-static void shrink_now(const char *path)
+/* Averaged down (artshrink.h). See shrink_now for why an average. */
+SDL_Surface *art_reduce(SDL_Surface *raw, int max_px)
 {
-	SDL_Surface *raw, *src, *dst;
-	char tmp[ARTSHRINK_PATH_MAX];
-	Uint32 t0 = SDL_GetTicks();
+	SDL_Surface *src, *dst;
 	int tw, th, x, y;
 	double k, sx, sy;
 
-	if (!(raw = IMG_Load(path))) return;
-	if (raw->w <= ART_MAX_PX && raw->h <= ART_MAX_PX) {
-		SDL_FreeSurface(raw);
-		return;
-	}
-	k  = (double)ART_MAX_PX / (raw->w > raw->h ? raw->w : raw->h);
+	if (raw->w <= max_px && raw->h <= max_px) return raw;
+	k  = (double)max_px / (raw->w > raw->h ? raw->w : raw->h);
 	tw = (int)(raw->w * k + 0.5); if (tw < 1) tw = 1;
 	th = (int)(raw->h * k + 0.5); if (th < 1) th = 1;
 
 	src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
 	SDL_FreeSurface(raw);
-	if (!src) return;
+	if (!src) return NULL;
 	dst = SDL_CreateRGBSurfaceWithFormat(0, tw, th, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!dst) { SDL_FreeSurface(src); return; }
+	if (!dst) { SDL_FreeSurface(src); return NULL; }
 
 	sx = (double)src->w / tw;
 	sy = (double)src->h / th;
@@ -97,6 +73,44 @@ static void shrink_now(const char *path)
 			               (gg / n) << 8 | (bb / n)) : 0;
 		}
 	}
+	SDL_FreeSurface(src);
+	return dst;
+}
+
+/* Shrink a freshly fetched cover to the size it is actually drawn at.
+ *
+ * libretro ships art at its own resolution and TortOS never had an opinion
+ * about it. Measured on this card 2026-09-12: NES covers arrive 512x731 and
+ * Genesis 479x680, against a card that draws at most 332x461 - two to three
+ * times the pixels that can ever reach the screen. That is not free, because
+ * game_get_tex decodes on the render path: 7-27ms per card on this device
+ * against a 16.7ms frame, every time one scrolls past.
+ *
+ * Never upscales. Art already inside the box is left exactly as it arrived.
+ *
+ * Area-average rather than a 2x2 bilinear. At these ratios bilinear samples
+ * too few source pixels and softens exactly what a box cover is made of -
+ * text, logos and hard edges. Averaging straight RGBA is only correct while
+ * alpha is constant, which for box art it is: of 314 SNES covers sampled,
+ * none carried a meaningful alpha channel.
+ *
+ * Written to a temporary and renamed, so a power cut during the encode leaves
+ * the original rather than half a file. */
+static void shrink_now(const char *path)
+{
+	SDL_Surface *raw, *dst;
+	char tmp[ARTSHRINK_PATH_MAX];
+	Uint32 t0 = SDL_GetTicks();
+	int w, h;
+
+	if (!(raw = IMG_Load(path))) return;
+	if (raw->w <= ART_MAX_PX && raw->h <= ART_MAX_PX) {
+		SDL_FreeSurface(raw);
+		return;
+	}
+	w = raw->w;
+	h = raw->h;
+	if (!(dst = art_reduce(raw, ART_MAX_PX))) return;
 
 	/* THE OUTPUT IS RGBA AND CANNOT BE MADE RGB HERE. Every cover libretro
 	 * ships as RGB gains an alpha plane of constant 255 on the way through,
@@ -115,14 +129,13 @@ static void shrink_now(const char *path)
 	if (snprintf(tmp, sizeof tmp, "%s.tmp", path) < (int)sizeof tmp &&
 	    IMG_SavePNG(dst, tmp) == 0) {
 		fprintf(stderr, "art: %dx%d -> %dx%d %ums %s\n",
-		        src->w, src->h, tw, th, SDL_GetTicks() - t0,
+		        w, h, dst->w, dst->h, SDL_GetTicks() - t0,
 		        strrchr(path, '/') ? strrchr(path, '/') + 1 : path);
 		if (rename(tmp, path) != 0) unlink(tmp);
 	} else {
 		unlink(tmp);
 	}
 	SDL_FreeSurface(dst);
-	SDL_FreeSurface(src);
 }
 
 

@@ -26,6 +26,7 @@
 #include "platform.h"
 #include "texload.h"
 #include "artshrink.h"
+#include "picload.h"
 #include "artscrape.h"
 #include "cheats.h"
 #include "overscan.h"
@@ -10180,14 +10181,39 @@ static void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf);
  * and the next one meanwhile. */
 
 #define PICK_MAX   24
-#define PICK_TMP   "/tmp/chaos-pick-%d"
+/* Each opening's own names (pick_tmp): a picture of the last one may still be
+ * being read as the next opens (picload_abandon) */
+#define PICK_TMP   "/tmp/chaos-pick-%u-%d"
+#define PICK_PX    768            /* as large as one is drawn, and a cover's 512 */
+#define PICK_WAIT_S 30            /* for an original of megabytes; then the smaller one */
+#define PICK_BYTES (24L << 20)    /* /tmp is memory: a larger one isn't had */
+#define PICK_REST_MS 250          /* stayed on: worth dropping another's download */
+static unsigned g_pick_gen;
 
 typedef struct {
 	char label[160];   /* what the caption says: where it is from, and what */
 	char url[256];     /* to download, or "" */
+	char alt[256];     /* a smaller one, when that can't be had or read, or "" */
 	char path[512];    /* on the card, or where the download goes */
 	int  state;        /* 0 not yet, 1 coming, 2 here, -1 couldn't */
+	bool small;        /* `alt` is what is asked for */
+	bool ready;        /* read once: a download is its drawn size since */
 } pick_item;
+
+/* One couldn't be had, or read: its smaller picture is asked for, if there is
+ * one and this wasn't it */
+static void pick_failed(pick_item *p)
+{
+	if (p->url[0]) unlink(p->path);
+	if (p->url[0] && p->alt[0] && !p->small) { p->small = true; p->state = 0; }
+	else p->state = -1;
+}
+
+/* Moved onto one: what couldn't be had before is asked for again */
+static void pick_onto(pick_item *p)
+{
+	if (p->state < 0 && p->url[0]) { p->state = 0; p->small = false; p->ready = false; }
+}
 
 /* The cover the player chose, as the game's box art: decoded and written as
  * a PNG beside the old one and renamed over it once whole, so nothing is
@@ -10361,11 +10387,13 @@ static void pick_frame(app *a, const char *title, pick_item *it, int n, int sel,
 }
 
 /* The picker itself: the index chosen, or -1. Downloads one candidate at a
- * time in the one request slot: the one on screen first, then the next. */
+ * time in the one request slot: the one on screen first, then the next. Each
+ * is read on a thread (picload.h), never in this loop, where the buttons are. */
 static int pick_cover(app *a, const char *title, pick_item *it, int n, unsigned accent)
 {
 	SDL_Texture *tex = NULL;
-	int sel = 0, shown = -1, fetching = -1, tw = 0, th = 0, chosen = -1;
+	int sel = 0, shown = -1, fetching = -1, reading = -1, tw = 0, th = 0, chosen = -1;
+	Uint32 moved = plat_now_ms();
 
 	sync_abandon();
 	plat_input_flush();
@@ -10374,10 +10402,29 @@ static int pick_cover(app *a, const char *title, pick_item *it, int n, unsigned 
 		/* The download in flight */
 		if (fetching >= 0) {
 			int got = net_async_poll();
+			char part[540];
+			struct stat st;
 
 			if (got != 0) {
-				it[fetching].state = got > 0 ? 2 : -1;
-				if (got < 0) unlink(it[fetching].path);
+				if (got > 0) {
+					it[fetching].state = 2;
+				} else {
+					fprintf(stderr, "cover: picture %d of %d%s not had: HTTP %d, curl %d, %d ms\n",
+					        fetching + 1, n, it[fetching].small ? ", the small one," : "",
+					        net_async_http(), net_async_exit(), net_async_ms());
+					pick_failed(&it[fetching]);
+				}
+				fetching = -1;
+			} else if (snprintf(part, sizeof part, "%s.part", it[fetching].path) > 0 &&
+			           stat(part, &st) == 0 && st.st_size > PICK_BYTES) {
+				net_async_abort();
+				fprintf(stderr, "cover: picture %d of %d is too large\n", fetching + 1, n);
+				pick_failed(&it[fetching]);
+				fetching = -1;
+			} else if (fetching != sel && it[sel].state == 0 && plat_now_ms() - moved > PICK_REST_MS) {
+				/* the one looked at doesn't wait for one gone past */
+				net_async_abort();
+				it[fetching].state = 0;
 				fetching = -1;
 			}
 		}
@@ -10389,37 +10436,57 @@ static int pick_cover(app *a, const char *title, pick_item *it, int n, unsigned 
 			else if (sel + 1 < n && it[sel + 1].state == 0) want = sel + 1;
 			if (want >= 0) {
 				if (!it[want].url[0]) it[want].state = 2;
-				else if (net_get_async(it[want].url, it[want].path, 20)) {
+				else if (net_get_async(it[want].small ? it[want].alt : it[want].url, it[want].path, PICK_WAIT_S)) {
 					it[want].state = 1;
 					fetching = want;
 				} else {
-					it[want].state = -1;
+					pick_failed(&it[want]);
 				}
 			}
 		}
-		/* The picture on screen, once it is here */
-		if (shown != sel && it[sel].state == 2) {
-			SDL_Surface *s = IMG_Load(it[sel].path);
+		/* The one read: on screen, if it is still the one looked at */
+		if (reading >= 0) {
+			SDL_Surface *s;
+			int got = picload_poll(&s);
 
-			if (tex) SDL_DestroyTexture(tex);
-			tex = NULL;
-			if (s) {
-				tex = SDL_CreateTextureFromSurface(a->r, s);
-				tw = s->w;
-				th = s->h;
+			if (got != 0) {
+				it[reading].ready = got > 0;
+				if (got < 0) {
+					pick_failed(&it[reading]);
+				} else if (reading == sel) {
+					if (tex) SDL_DestroyTexture(tex);
+					if ((tex = SDL_CreateTextureFromSurface(a->r, s))) {
+						tw = s->w;
+						th = s->h;
+						shown = sel;
+					} else {
+						fprintf(stderr, "cover: a picture couldn't be shown: %s\n", SDL_GetError());
+						pick_failed(&it[sel]);
+					}
+				}
 				SDL_FreeSurface(s);
-			} else {
-				it[sel].state = -1;
+				reading = -1;
 			}
-			shown = sel;
+		}
+		/* The next to read, the same way; one of the card's own only to show */
+		if (reading < 0) {
+			int want = shown != sel && it[sel].state == 2 ? sel
+			         : sel + 1 < n && it[sel + 1].state == 2 && it[sel + 1].url[0] && !it[sel + 1].ready ? sel + 1 : -1;
+
+			if (want >= 0 && picload_start(it[want].path, PICK_PX, it[want].url[0] != '\0')) reading = want;
 		}
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 		if (menu_leaving(a)) break;
-		if (in_repeat(&a->in, IN_LEFT) && sel > 0) { sel--; shown = -1; }
-		if (in_repeat(&a->in, IN_RIGHT) && sel + 1 < n) { sel++; shown = -1; }
+		{
+			const int was = sel;
+
+			if (in_repeat(&a->in, IN_LEFT) && sel > 0) sel--;
+			if (in_repeat(&a->in, IN_RIGHT) && sel + 1 < n) sel++;
+			if (sel != was) { shown = -1; moved = plat_now_ms(); pick_onto(&it[sel]); }
+		}
 		if (shown != sel && tex) { SDL_DestroyTexture(tex); tex = NULL; }
 		if (a->in.pressed[IN_ACCEPT] && it[sel].state == 2 && tex) { chosen = sel; break; }
 		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
@@ -10431,6 +10498,7 @@ static int pick_cover(app *a, const char *title, pick_item *it, int n, unsigned 
 		SDL_Delay(8);
 	}
 	if (fetching >= 0) net_async_abort();
+	if (reading >= 0) picload_abandon();
 	if (tex) SDL_DestroyTexture(tex);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -10577,10 +10645,11 @@ static bool itch_cover_screen(app *a, const char *folder, const char *stem,
 		pick_item it[PICK_MAX];
 
 		memset(it, 0, sizeof it);
+		g_pick_gen++;
 		for (i = 0; i < k; i++) {
 			snprintf(it[i].label, sizeof it[i].label, "itch.io: %s", games[best[i]].title);
 			snprintf(it[i].url, sizeof it[i].url, "%s", games[best[i]].image);
-			snprintf(it[i].path, sizeof it[i].path, PICK_TMP, i);
+			snprintf(it[i].path, sizeof it[i].path, PICK_TMP, g_pick_gen, i);
 		}
 		free(games);
 		i = pick_cover(a, title, it, k, accent);
@@ -10717,13 +10786,15 @@ static bool lbox_cover_screen(app *a, const char *folder, const char *tag, const
 	if (n < 0) { pick_say(a, title, "Couldn't reach LaunchBox", accent); return false; }
 	if (n == 0) { pick_say(a, title, "No box art for that game", accent); return false; }
 	memset(it, 0, sizeof it);
+	g_pick_gen++;
 	for (i = 0; i < n; i++) {
 		if (im[i].region[0])
 			cut_ok(snprintf(it[i].label, sizeof it[i].label, "LaunchBox: %s (%s)", im[i].kind, im[i].region));
 		else
 			cut_ok(snprintf(it[i].label, sizeof it[i].label, "LaunchBox: %s", im[i].kind));
 		snprintf(it[i].url, sizeof it[i].url, "%s", im[i].url);
-		snprintf(it[i].path, sizeof it[i].path, PICK_TMP, i);
+		snprintf(it[i].alt, sizeof it[i].alt, "%s", im[i].thumb);
+		snprintf(it[i].path, sizeof it[i].path, PICK_TMP, g_pick_gen, i);
 	}
 	i = pick_cover(a, title, it, n, accent);
 	if (i >= 0) picked = cover_save(a, it[i].path, folder, stem);
@@ -22985,6 +23056,7 @@ static void launch(app *a)
 	sleepoff_cancel(&g_sleep_off);   /* a game or port: someone is there */
 	upd_hold(true);
 	art_shrink_hold(true);
+	picload_stop();   /* a cover left while it was being read */
 	launch_game(a);
 	/* a Dreamcast game starts after this process's end: an update's work,
 	 * let go on here, went on through it (the review, 2026-12-24) */
@@ -37756,6 +37828,7 @@ done:
 	 * same IMG_Quit - it is in IMG_Load and IMG_SavePNG. */
 	texload_stop();
 	art_shrink_stop();
+	picload_stop();
 	plat_shot_hook = NULL;
 	shot_finish();                /* in IMG_SavePNG: a restart left half of one on the card */
 	/* Told, not waited for - see ra_flush_stop. */
