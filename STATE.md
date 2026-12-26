@@ -1857,6 +1857,17 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **A port's controls, in its X menu** (his idea, 2026-12-26; talked over, not
+  approved). What a scan can know: the button to key list, from the port's
+  .gptk; what a button does, only where the port's notes (its .md) have a
+  Controls table, as Need For Speed II SE's do. Not what a key does inside the
+  game. A port that reads the pad itself has no list to change. First a page
+  that shows it; then changing it, kept in ChaOS's own copy and handed to
+  gptokeyb as the port starts, never written into the port. How many ports have
+  either file isn't counted: tools/ports-survey.py could, with its scan for
+  games that open the pad beside gptokeyb (run.sh's CHAOS_KEYS_ONLY; and a line
+  in the port's log when both happen: offered to him, not answered yet).
+
 - **The drawer in Dreamcast, and the 1.19 GPU driver for all of ChaOS** (talked
   over with him, 2026-12-26; nothing built, not approved to start). His word:
   the drawer stays out of ports and PICO-8. After 2.9.6-test: first a trial
