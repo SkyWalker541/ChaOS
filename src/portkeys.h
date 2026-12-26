@@ -6,7 +6,7 @@
  * On, the pad is hidden from the game (res/ports/mod_ChaOS.txt), never from
  * the mapper. Off is the port as its maker has it: some take the buttons from
  * the mapper and the sticks from the pad, on purpose. Offered where a script
- * starts the mapper; on by itself for a port known to need it. No SDL here,
+ * starts the mapper with a list of keys; on by itself for a port known to need it. No SDL here,
  * for tools/menu-check.c. */
 #ifndef CHAOS_PORTKEYS_H
 #define CHAOS_PORTKEYS_H
@@ -32,7 +32,10 @@ static inline void portkeys_read(const char *script, bool *mapper, bool *known)
 		const char *p = line + strspn(line, " \t");
 
 		if (*p == '#') continue;
-		if (strstr(p, "$GPTOKEYB") || strstr(p, "${GPTOKEYB")) *mapper = true;
+		/* with a list of keys (-c): a third of PortMaster's ports start it
+		 * without, only to quit by, and read the pad themselves; hidden from
+		 * those, no button is left (its catalog, 2026-12-26) */
+		if ((strstr(p, "$GPTOKEYB") || strstr(p, "${GPTOKEYB")) && strstr(p, " -c")) *mapper = true;
 		for (i = 0; i < sizeof NEED / sizeof NEED[0]; i++) {
 			const char *q = strstr(p, "/ports/");
 			size_t l = strlen(NEED[i]);

@@ -231,9 +231,11 @@ chaos_pad_twice() {
 	[ -n "$mapper" ] && [ -n "$games" ] || return 1
 	echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys: if one press does two things, turn on Fix Double Buttons in its X menu"
 }
+# (with a list of keys, -c: without, it is only there to quit by)
+grep -q '^[^#]*GPTOKEYB.* -c' "$PORT" 2> /dev/null &&
 ( g=$(sed 's/.*) //' /proc/$$/stat 2> /dev/null | cut -d' ' -f3)
   sleep 5; chaos_pad_twice "$g" || { sleep 16; chaos_pad_twice "$g"; } ) &
-snd_watch="$snd_watch $!"
+[ "$!" = "$snd_watch" ] || snd_watch="$snd_watch $!"
 
 # Ended from outside (ChaOS's power or Select+Start): said so, and what the
 # kernel had to say (an out-of-memory kill, a crash)

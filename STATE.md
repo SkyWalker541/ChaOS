@@ -1015,7 +1015,7 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
   with a stand-in headset on a real kernel (6.8, in a virtual machine; the
   Brick's 4.9 names them the same way, by its source): the old one put it on at
   full, the new one off. check-usbrole. It is in the root, so the release's
-  update is the full one. Public has the bug too. TortOS as well: tell Eric.
+  update is the full one. Public has the bug too. TortOS as well (still in 2.4.0, 2026-12-26): a note to Eric drafted for him.
 - **Combining a multi-disc game lost its save states** (found 2026-12-24,
   reading; since 2.7.3): they were moved a folder deeper than anything looks.
   FIXED in 69737db, for both releases, with those already moved put back at the
@@ -1872,18 +1872,17 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **A port's controls, in its X menu** (his idea, 2026-12-26; talked over, not
-  approved). What a scan can know: the button to key list, from the port's
-  .gptk; what a button does, only where the port's notes (its .md) have a
-  Controls table, as Need For Speed II SE's do. Not what a key does inside the
-  game. A port that reads the pad itself has no list to change. First a page
-  that shows it; then changing it, kept in ChaOS's own copy and handed to
-  gptokeyb as the port starts, never written into the port. How many ports have
-  either file isn't counted: tools/ports-survey.py could, with its scan for
-  games that open the pad beside gptokeyb. No scan for now (his word,
-  2026-12-26: he finds them as a player would); the port's log says when a game
-  reads the pad beside gptokeyb (run.sh's chaos_pad_twice), on this branch.
-
+- **A port's controls, in its X menu** (his idea; more research asked for,
+  2026-12-26, 11:07). Counted in PortMaster's own catalog that day, 1,555
+  ports: 1,006 turn the buttons into keys by a list (.gptk); 536 start
+  gptokeyb only to quit by, and read the pad themselves. 1,288 say what the
+  buttons do in a table in their notes; 840 have both. So reading files alone
+  could never do every port. What could: the console's own Button Mapping
+  screen for a port, swapping the buttons in the pad's SDL mapping ChaOS
+  already gives (CHAOS_PAD, as Controls Layout does), under gptokeyb and
+  games alike; and a Controls page from the notes where there is a table.
+  To find out first: whether the notes reach the card (his AM2R and NFS II SE
+  folders), and which engines read the pad past SDL. Not approved.
 - **The drawer in Dreamcast: BUILT on `wip/next-2.9.6`** (the maintainer,
   2026-12-26, "can we finish adding the drawer on dreamcast?"). In the
   --dreamcast process, drawn by the CPU, so it is the same with either GPU
