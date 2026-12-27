@@ -40,7 +40,7 @@
 <section class="hero">
   <div class="hero-text">
     <img class="lockup" id="lockup" src="img/lockup.png" alt="ChaOS" width="588" height="192">
-    <p class="lede">Custom firmware for the <b>TrimUI Brick</b> and <b>Brick Pro</b>. Twelve classic consoles, PlayStation included, with shader and overlay support, PC games through PortMaster, PICO-8 with your own copy, your games and saves on all your devices with RomM and Syncthing, and your music and audiobooks, all from the handheld.</p>
+    <p class="lede">Custom firmware for the <b>TrimUI Brick</b> and <b>Brick Pro</b>. Thirteen consoles, PlayStation and Dreamcast included, with shader and overlay support, PC games through PortMaster, PICO-8 with your own copy, your games and saves on all your devices with RomM and Syncthing, and your music and audiobooks, all from the handheld.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/SkyWalker541/ChaOS-Installer/releases/latest">Get ChaOS Installer</a>
       <a class="btn" href="https://github.com/SkyWalker541/ChaOS/releases/latest">Latest release</a>
@@ -222,7 +222,7 @@
   <h2>Features</h2>
   <p class="intro">Everything ChaOS adds to TortOS, grouped the way you'll use it. <span class="tag">ChaOS</span> marks what ChaOS brings; the rest comes from TortOS. The pictures are the Brick's own screens: tap the labels under one to see more.</p>
   <nav class="subnav" aria-label="Feature groups">
-    <a href="#playing">Playing</a><a href="#cheats">Cheats</a><a href="#shaders">Shaders</a><a href="#performance">Performance</a><a href="#speed">Speed check</a><a href="#display">Display &amp; overlays</a><a href="#shelves">Shelves &amp; themes</a><a href="#boxart">Box art</a><a href="#transfer">Transfer &amp; Wire</a><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#romm">RomM</a><a href="#homebrew">Homebrew</a><a href="#muse">Muse &amp; Lore</a><a href="#sound">Sound</a><a href="#look">Look &amp; settings</a>
+    <a href="#playing">Playing</a><a href="#cheats">Cheats</a><a href="#shaders">Shaders</a><a href="#performance">Performance</a><a href="#speed">Speed check</a><a href="#display">Display &amp; overlays</a><a href="#shelves">Shelves &amp; themes</a><a href="#boxart">Box art</a><a href="#transfer">Transfer &amp; Wire</a><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#dreamcast">Dreamcast</a><a href="#romm">RomM</a><a href="#homebrew">Homebrew</a><a href="#muse">Muse &amp; Lore</a><a href="#sound">Sound</a><a href="#look">Look &amp; settings</a>
   </nav>
 
   <!-- Playing -->
@@ -625,6 +625,24 @@
       <figcaption class="chips"></figcaption>
     </figure>
   </article>
+
+  <!-- Dreamcast -->
+  <article class="feature" id="dreamcast">
+    <div class="feature-text">
+      <h3>Dreamcast <span class="tag">ChaOS</span></h3>
+      <p>Dreamcast games run on <a href="https://github.com/tyrannotorus/emulator-dreamcast-deadcast">Deadcast</a> by tyrannotorus, made for the Brick, with ChaOS's in-game menu: save slots, screenshots, button mapping and going back in where you left off.</p>
+      <ul>
+        <li><b>It needs your own BIOS</b>: <code>dc_boot.bin</code> in <code>Bios/</code>.</li>
+        <li><b>Games</b> go in <code>Roms/Dreamcast</code>: a <code>.chd</code> (best) or <code>.cdi</code> on its own, or a <code>.gdi</code> or <code>.cue</code> with its tracks, in a folder of its own.</li>
+        <li><b>Convert Discs to CHD</b>, in ROM Management, makes PlayStation and Dreamcast games one smaller file each, straight from a <code>.zip</code> too. The original goes only once the new file is checked.</li>
+        <li><kbd>L1</kbd> or <kbd>L2</kbd> is L, <kbd>R1</kbd> or <kbd>R2</kbd> is R. For games that need the stick: <b>D-Pad as Stick</b> in the in-game menu. On a Brick Pro, <b>Left Stick as D-Pad</b> swaps the two.</li>
+        <li><b>A game on more than one disc</b>: a folder with the discs and an <code>.m3u</code>, as for PlayStation.</li>
+      </ul>
+    </div>
+    <figure class="device">
+      <div class="bezel"><img src="img/dc-shelf.webp" alt="The Dreamcast shelf in Fancy Pants" loading="lazy" width="1024" height="768"></div>
+    </figure>
+  </article>
   <article class="feature" id="discs">
     <div class="feature-text">
       <h3>Changing discs <span class="tag">ChaOS</span></h3>
@@ -739,12 +757,13 @@
       <tr><td>Neo Geo Pocket</td><td><code>Roms/Neo Geo Pocket</code></td><td>.ngp .ngc .ngpc .npc .zip .7z</td><td>Beetle NeoPop</td></tr>
       <tr><td>Neo Geo Pocket Color</td><td><code>Roms/Neo Geo Pocket Color</code></td><td>.ngp .ngc .ngpc .npc .zip .7z</td><td>Beetle NeoPop</td></tr>
       <tr><td>PlayStation</td><td><code>Roms/PlayStation</code></td><td>.chd .cue .pbp .m3u .iso .img .ccd</td><td>PCSX-ReARMed</td></tr>
+      <tr><td>Dreamcast</td><td><code>Roms/Dreamcast</code></td><td>.chd .cdi .gdi .cue .m3u</td><td><a href="#dreamcast">Deadcast</a></td></tr>
       <tr><td>Ports</td><td><code>Roms/Ports</code></td><td>installed from the Brick</td><td>PortMaster</td></tr>
       <tr><td>PICO-8</td><td><code>Roms/PICO-8</code></td><td>.p8 .p8.png</td><td><a href="#pico8">your own PICO-8</a></td></tr>
     </tbody>
   </table>
   </div>
-  <p class="note"><b>BIOS files</b> go loose in <code>Bios/</code>. Only TurboGrafx-CD needs one, <code>syscard3.pce</code>. PlayStation runs without; a real one (<code>scph5501.bin</code> and the like) runs a few more games. Game Boy Advance runs without; add <code>gba_bios.bin</code> for its boot animation.</p>
+  <p class="note"><b>BIOS files</b> go loose in <code>Bios/</code>. Two consoles need one: TurboGrafx-CD, <code>syscard3.pce</code>, and Dreamcast, <code>dc_boot.bin</code>. PlayStation runs without; a real one (<code>scph5501.bin</code> and the like) runs a few more games. Game Boy Advance runs without; add <code>gba_bios.bin</code> for its boot animation.</p>
 </section>
 
 <!-- ============================================================ -->
@@ -770,6 +789,9 @@
   </div>
   <div class="releases">
     <h3>Recent releases</h3>
+    <div class="rel"><span class="ver">2.9.4</span><p><b><a href="#dreamcast">Dreamcast</a></b>, on Deadcast by tyrannotorus, with your own BIOS, and <b>Convert Discs to CHD</b> for smaller PlayStation and Dreamcast games. <b>The slider switch opens <a href="#muse">Muse or Lore</a> over a paused game</b>, so mute is now both volume buttons together. <b>Ebooks</b> in Lore with autoread, <b>Dark Mode</b> for Muse and Lore, and <b>Tidy names</b> from your music's tags. <b><a href="#ports">Ports</a></b>: Button Mapping for each port, and the volume line, mute and screenshots shown over ports, PICO-8 and Dreamcast. <b>Aspect Shape</b>: NES and SNES in square pixels. Lists in Muse and Lore jump with <kbd>L1</kbd>/<kbd>R1</kbd> and by letter with <kbd>L2</kbd>/<kbd>R2</kbd>. <b>PICO-8</b>'s own menu is on <kbd>START</kbd> and <kbd>SELECT</kbd>. More menu colors, and a gradient border. Fixed: headphones that wouldn't pair on some cards; a USB-C headset's microphone heard in its own earphones; choosing a cover could freeze ChaOS.</p></div>
+    <div class="rel"><span class="ver">2.9.3</span><p>It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart; your games, saves and settings stay. <b><a href="#muse">Muse and Lore</a></b> look and work like an iPod Classic: Cover Flow, playlists, songs grouped by their tags, a Sleep Timer, and <b>Change Artwork</b> on X. <b><a href="#ports">Ports</a></b>: about 150 libraries they count on are in the system, older ports start and keep their saves, and small windows fill the screen; 32-bit ports are experimental, and some will be slow or won't run. <b><a href="#romm">RomM</a></b>: covers show, big collections list every console, <b>Remote Install</b> sends a game from RomM's page (5.4 or later), and Sync does only what there is to do. <b>PT</b> draws at Aspect and Stretch too. Names show in every language. <kbd>MENU</kbd> + <kbd>X</kbd> takes a screenshot in menus, Muse, Lore and ports too. Physical Media has new cartridges and discs. Fixed: coins at different loudness and flattened crescendos; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save; a multi-disc game made one game in ROM Management lost its save states (they come back); some Game Boy Advance achievements never came; a save the card refused could replace the good one; audiobooks showed the wrong names for some authors and chapters.</p></div>
+    <div class="rel"><span class="ver">2.9.0</span><p><b>Pre-Release users: you can come back to Public Release now.</b> 2.9.0 has everything Pre-Release had and is newer than every Pre-Release so far: set <b>Update Channels</b> to <b>Public Release</b> in About ChaOS, then update. It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart, as 2.8.5 did; your games, saves and settings stay. <b><a href="#brickpro">Brick Pro</a>:</b> the speaker's hiss and squelch are gone from menus, PortMaster, loading and pauses, and there's less board noise under quiet sound on the speaker and wired headphones, at the same loudness. A safety net: if the device fails to start twice in a row, it starts with the previous system kernel. <b>Pixel Burst</b>'s text is in Galmuri11, with Japanese, Chinese and Korean.</p></div>
     <div class="rel"><span class="ver">2.8.13</span><p>A new UI Theme, <b>Physical Media</b>: each console's cartridge or disc, recreated by SkyWalker541, with no names under them. <b>Muse</b> is a cleaner first-generation iPod in Fancy Pants. <a href="#features">RetroAchievements</a> shows the game you're playing on your profile. On the <a href="#brickpro">Brick Pro</a>, PortMaster, ports and PICO-8 no longer squelch while they're quiet. Fixed: a multi-disc game's <b>Disc</b> row was gone from the second game after turning on; a Wi-Fi password with a quote and a # in it could stop Wi-Fi coming back after a restart, a network joined with a 64-digit key was forgotten, and a password too short or too long now says so.</p></div>
     <div class="rel"><span class="ver">2.8.12</span><p><b>PICO-8 on the <a href="#brickpro">Brick Pro</a>:</b> <b>Left Stick as D-Pad</b> in the PICO-8 shelf's MENU lets the left stick move PICO-8's d-pad, off to start, as each console's is. <b>Recently Played</b> has a new clock in Fancy Pants. Fixed: in List view, a shelf's MENU no longer leaves its highlight stuck between Games and Core.</p></div>
     <div class="rel"><span class="ver">2.8.11</span><p><b>The <a href="#brickpro">Brick Pro</a> is supported in Public Release.</b> Both sticks, with the left one through every menu; <b>Left Stick as D-Pad</b> per console, off to start, as each console had it; an <b>ANALOG Button</b> row in a PlayStation game's menu; <b>Calibrate Sticks</b> and <b>Button Test</b>. On the Pro the boot animation shows whole with no lines before it, the sticks and L1 and L2 are the right way round, nothing hisses or squelches while nothing plays, a paused game stays quiet, and the clock is kept on the card. <a href="#sound">Bluetooth headphones</a>: ports and PICO-8 move to the speaker when the headset drops and back when it returns, and a headset already on at start plays without a tap. <a href="#romm">RomM</a>: saves pair with your other devices' through the same save slot RomM's own apps use, an address typed without https:// finds the server, and large libraries sync. <a href="#shaders">PT</a> draws only at Integer: at Aspect or Stretch a Game Boy console uses lcd3x and says so. Fixed: the Wi-Fi list emptying after Wi-Fi is switched on; the Wi-Fi and Bluetooth cursors stay on what they were on; a PlayStation game's controller no longer carries into the next console's; and Updates says when a charger isn't charging the battery.</p></div>
@@ -880,7 +902,7 @@
       <p>by <a href="https://github.com/ericreinsmidt">Eric Reinsmidt</a>. ChaOS is a fork of <a href="https://github.com/ericreinsmidt/TortOS">TortOS</a>: the launcher, menus, Muse and Lore, file transfer, box art, RetroAchievements and the rest of what makes it work on the Brick are Eric's. Games run in <a href="https://github.com/SkyWalker541/ChaOS-diatom">ChaOS-diatom</a>, a fork of his <a href="https://github.com/ericreinsmidt/diatom">Diatom</a>, on his <a href="https://github.com/ericreinsmidt/plastron">plastron</a> system.</p>
     </div>
     <div class="credit lead">
-      <h4>Deadcast: Dreamcast, on Pre-Release</h4>
+      <h4>Deadcast: Dreamcast</h4>
       <p>by <a href="https://github.com/tyrannotorus">tyrannotorus</a>. Dreamcast games run in <a href="https://github.com/tyrannotorus/emulator-dreamcast-deadcast">Deadcast</a>, a Dreamcast emulator made for the TrimUI Brick, in ChaOS's own build with its changes. Deadcast is based on <a href="https://github.com/flyinghead/flycast">Flycast</a> by <a href="https://github.com/flyinghead">flyinghead</a> and its contributors; both are free software under the GPL. <a href="https://github.com/tyrannotorus/emulator-dreamcast-deadcast#credits">Deadcast's own credits</a> name the others it builds on. Its Vulkan graphics driver is Imagination Technologies', from <a href="https://github.com/knulli-cfw/ge8300-drivers">ge8300-drivers</a> by <b>Knulli</b>, with its open kernel part from <b>PocketForge</b>'s <a href="https://github.com/pocketforge-os/gpu-km-tsp">gpu-km-tsp</a>.</p>
     </div>
     <div class="credit">

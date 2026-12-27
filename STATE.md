@@ -17,7 +17,26 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
+**Now (2026-12-26, evening): two drafts, on his word (19:04): Pre-Release
+2.9.6-test (`testing`, from `wip/shaders`) and Public 2.9.4 (`main`, from
+`wip/public-2.9.4`).** He tries them and publishes, Pre-Release first. Test
+image 15 was never made: the drafts take its place.
+- **Public is 2.9.4, not 2.9.5**: a test build counts as one less, so 2.9.5
+  would tie 2.9.6-test.
+- **Public 2.9.4 is all of 2.9.6-test but the new shader styles** (Soft CRT,
+  Bright CRT, Smooth, Sharp Pixels, LCD Grid, Dot, Dreamcast's), which he asked
+  for to keep Pre-Release ahead. Dreamcast and Convert Discs to CHD go Public
+  with it, by "Public and Pre-Release get everything unless he says otherwise";
+  he hasn't said Dreamcast by name, so he was told. It has Diatom 0.9.37 and
+  Deadcast as in image 14; Pre-Release has 0.9.38.
+- **Never on a Brick:** mute's and a screenshot's popups over ports, PICO-8 and
+  Dreamcast (log: "a popup, on a layer of its own", or "no popups over it:"),
+  the new shaders and their speed (Smooth on PlayStation most), PICO-8's START
+  and SELECT, the jumps in Muse's and Lore's lists. His answer on image 14
+  isn't in yet beyond mute and screenshots looking right.
+- Next: his results; then publish on his word; then the old steps below.
+
+**Was (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
 `wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits).
 **Test image 13 tried (2026-12-26, 16:46): "This all looks good for the tests."**
 He then asked for all of this in 2.9.6: popups that don't match, ebooks in Lore
