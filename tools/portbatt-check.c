@@ -45,15 +45,31 @@ bool plat_mute_poll(bool own) { if (!mute_at || polls != mute_at) return false; 
 static void on_volume(void) { told++; }
 void plat_volume_nudge(int d) { (void)d; }
 void plat_brightness_nudge(int d) { (void)d; }
+/* ChaOS: the volume line over the port (2026-12-26): up while its level is
+ * shown, and down by itself, at a panel and before the port is ended (up to
+ * three seconds, which it stayed up for in the first build) */
+static int bars, bar_up, bar_at_ask, bar_polls, vol_at;
+bool device_bar(int val, int max, unsigned rgb, int line, int pad)
+{
+	(void)val; (void)rgb; (void)line; (void)pad;
+	if (max > 0 && !bar_up) { bars++; bar_polls = polls; }
+	if (max <= 0 && bar_up) { bar_up = 0; bar_polls = polls - bar_polls; }
+	else bar_up = max > 0;
+	return max > 0;
+}
+bool plat_muted(void) { return false; }
+int plat_volume_get(void) { return 8; }
+int plat_volume_max(void) { return 20; }
 
 static int battery(void)
 {
 	polls++;
+	if (vol_at && polls == vol_at) plat_osd_show(2, 8, 20);
 	return empty_at && polls >= empty_at ? PORT_BATT_EMPTY : low_at && polls >= low_at ? PORT_BATT_LOW : PORT_BATT_OK;
 }
 
 static bool by_battery;
-static int on_power(void *ctx) { (void)ctx; asked++; by_battery = plat_port_battery_asks; return answer; }
+static int on_power(void *ctx) { (void)ctx; asked++; bar_at_ask = bar_up; by_battery = plat_port_battery_asks; return answer; }
 
 /* One port, lasting `secs` if let be; what it wrote on the way out in *end:
  * 'D' done by itself, 'S' it was asked to end and saved, 0 neither */
@@ -158,6 +174,21 @@ int main(void)
 	how = run("8", 0, 0, 0, 0, &end);
 	CHECK(how == PORT_ENDED && !rests[0], "never frozen: never rests (%s)", rests);
 	plat_port_rest_hook = NULL;
+
+	vol_at = 2; bars = 0;
+	how = run("40", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && end == 'D' && bars == 1 && !bar_up && bar_polls >= 5 && bar_polls <= 25,
+	      "the volume line: up once, gone by itself, the port not touched (%d %c, %d, up %d, %d looks)", how, end, bars, bar_up, bar_polls);
+	bars = 0; bar_at_ask = 1;
+	how = run("100", 0, 0, 4, 1, &end);
+	CHECK(how == PORT_POWER && bars == 1 && !bar_at_ask && !bar_up, "gone before the power menu (%d, %d, %d)", bars, bar_at_ask, bar_up);
+	bars = 0;
+	how = run("100", 0, 4, 0, 0, &end);
+	CHECK(how == PORT_BATTERY && end == 'S' && bars == 1 && !bar_up, "and at an empty battery (%d, %d)", bars, bar_up);
+	bars = 0;
+	how = run("4", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && bars == 1 && !bar_up, "and when the port ends under it (%d, %d)", bars, bar_up);
+	vol_at = 0;
 
 	/* MENU + X in a port (2026-12-24): one picture, the light blinked and
 	 * back on, and the port goes on to its own end; with nothing to read,
