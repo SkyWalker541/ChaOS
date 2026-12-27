@@ -1005,6 +1005,16 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
 goes ahead of new features (CLAUDE.md: here on `wip/battery-2.8.10`; on `main`
 in chaos-diatom and chaos-installer, with "Keep the work on track").
 
+- **To hear from the maintainer: do L1 and R1 still skip songs with the
+  keyboard up?** (2026-12-26, test image 14: "The cursor was moving, but also
+  starting and skipping music with the keyboard up, or in a list".) The lists'
+  skipping was built in, and is gone. With the keyboard up no skip could be
+  made here: the same screens, music playing, each press traced. What was
+  found is that nothing looked after Muse while the keyboard was up, so a song
+  that ended stopped there and the next began as it closed; fixed. If it still
+  happens on image 15, his log: `muse: headset next` would mean the press came
+  by the headset's keys.
+
 1. **Battery, and the RomM fix** (under way, `wip/battery-2.8.10`). Both sets
    of bug fixes are written there (a686f2a RomM, 2fee22c battery), `make check`
    passes; the separate review found five defects (2026-12-08), all fixed; its
@@ -1939,7 +1949,12 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   Pixels. Dreamcast: TV scanlines and a grille in Deadcast's last pass
   (core/rend/vulkan, DrawFrame's quad), on the GPU, its cost unmeasured. Left
   out: crt-1tap (much like Scanlines), hyllian-fast (its colors came out
-  tinted here), crt-geom, crt-royale (too heavy). Not approved yet.
+  tinted here), crt-geom, crt-royale (too heavy). **All seven approved and BUILT**
+  (2026-12-26, 17:57: "yes, build them to add to the pre-release"), on
+  `wip/shaders` in chaos and chaos-diatom (0.9.38), in test image 15; the
+  Dreamcast one is Options > Shader. Not on a Brick yet: their speed
+  (`shade: ... ms average`), crt-easymode on the PlayStation at Auto above all
+  (look_heavy raises only crt-lottes-fast), and what Dreamcast's costs.
 - **TortOS 2.4.0: taken** (his word, 2026-12-26), as above. Not taken: his
   album order (ours has it), his Lore shelf.
 - **Button Mapping for ports: BUILT on `wip/next-2.9.6`** (the maintainer,

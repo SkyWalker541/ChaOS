@@ -168,5 +168,69 @@ ported from GLSL to C to run on the CPU.
   original is kept beside the port as
   `shaders/scan/res-independent-scanlines.glsl`.
 
+## `shaders/dot/` and `shaders/sharp/` (added in the ChaOS fork)
+
+**Dot**, for the handhelds, and **Sharp Pixels**, for every console, ported
+from GLSL to C to run on the CPU.
+
+- **Dot** by **Themaister**, **public domain** ("License: Public domain"),
+  from libretro's `handheld/shaders/dot.glsl`.
+- **sharp-bilinear-simple** by **rsn8887**, based on **Themaister**'s,
+  **public domain**, from `interpolation/shaders/sharp-bilinear-simple.glsl`.
+  Its port is in `shaders/cpu_shader.c`.
+
 Public-domain code sits beside diatom's MPL-2.0 with nothing owed; the
 notices are kept so where the code came from stays plain.
+
+## `shaders/mmpx/` (added in the ChaOS fork)
+
+**MMPX**, which ChaOS calls Smooth, for the CRT consoles, ported from GLSL to
+C to run on the CPU.
+
+- **Copyright 2020 Morgan McGuire & Mara Gagiu**, **MIT**, below and in
+  `shaders/mmpx/LICENSE`. "MMPX Style-Preserving Pixel Art Magnification"
+  (https://casual-effects.com/research/McGuire2021PixelArt/), adapted for
+  GLSL by hunterk, from libretro's `scalenx/shaders/mmpx.glsl`.
+
+  > Copyright 2020 Morgan McGuire & Mara Gagiu.
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy
+  > of this software and associated documentation files (the "Software"), to deal
+  > in the Software without restriction, including without limitation the rights
+  > to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  > copies of the Software, and to permit persons to whom the Software is
+  > furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all
+  > copies or substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  > SOFTWARE.
+
+## `shaders/zfast/`, `shaders/easymode/` and `shaders/lcd1x/` (added in the ChaOS fork)
+
+Three shaders under the **GNU General Public License**, ported from GLSL to C
+to run on the CPU. Their ports are changed versions of them, and stay under
+it, as each file's header says:
+
+- **zfast_crt_standard**, **Copyright (C) 2017 Greg Hogan (SoltanGris42)**,
+  **GPL version 2 or later**, from `crt/shaders/zfast_crt.glsl`.
+- **CRT Shader by EasyMode**, "**License: GPL**", from
+  `crt/shaders/crt-easymode.glsl`. It names no version, so any may be chosen
+  (GPL, section 14); the port is under version 3 or later.
+- **lcd1x**, "edited by jdgleaver" from Gigaherz's lcd3x, **GPL version 2 or
+  later**, from `handheld/shaders/lcd1x.glsl`.
+
+**What this means for the program.** Diatom's own files stay under MPL-2.0,
+which allows them to be combined with GPL code (MPL-2.0, section 3.3). The
+`diatom` program built with these three is distributed under the **GNU GPL,
+version 3 or later**, as ChaOS is, and its whole source goes with it. A build
+without `shaders/zfast`, `shaders/easymode` and `shaders/lcd1x` is as it was.
+
+The six originals are kept beside their ports, from libretro's glsl-shaders
+(https://github.com/libretro/glsl-shaders, at `4e970d4`).

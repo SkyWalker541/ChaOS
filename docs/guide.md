@@ -318,6 +318,22 @@ Recently Played place, scraped info and RomM record; its saves are already in
 the one Saves folder. A game whose name the other folder already has is shown
 as **Name taken** and left for you to move by hand.
 
+### Shader styles (ChaOS)
+
+**Style**, on a console's Shader page, chooses which shader draws it, of those
+made for its kind of screen; each has its own settings under it, and Reset to
+Recommended goes back to the console's own:
+
+| Consoles | Styles |
+|---|---|
+| NES, SNES, Genesis, Master System, TurboGrafx-16, PlayStation | crt-lottes-fast, Scanlines, zfast-crt, crt-easymode, Smooth, Sharp Pixels |
+| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, lcd1x, Dot, Sharp Pixels |
+| Game Gear, Neo Geo Pocket and Color | lcd3x, lcd1x, Dot, Sharp Pixels |
+
+Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
+keeps every pixel the same size at Aspect and Stretch. Dreamcast's is in a
+game's MENU, under **Options > Shader**: Scanlines, or Scanlines + Grille.
+
 ### PT SkyWalker541 and the emulator (ChaOS)
 
 PT SkyWalker541 is tuned with the emulator set a certain way, and ChaOS sets
@@ -332,7 +348,7 @@ by the shader's Game System:
 | GBA | GBA | LCD ghosting | |
 | Manual | left as they are | | |
 
-With PT off, or its lcd3x style, they're back at the emulator's own (off, and
+With PT off, or another Style chosen, they're back at the emulator's own (off, and
 the shelf's palette). A change in the in-game menu shows at once; nothing
 needs restarting.
 
