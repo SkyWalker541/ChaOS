@@ -886,7 +886,7 @@ void device_child_poll(in_state *st)
 	menu_tap_end(st);
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
-	mute_chord(st, false);      /* a program's screen: nothing of ours to say it on */
+	mute_chord(st, true);       /* said over a port's screen by plat_osd_port */
 }
 
 /* ChaOS: whether any button is down now, asked of the kernel: for a panel that
@@ -1976,61 +1976,183 @@ static bool fb_layer(struct chaos_disp_layer *l, unsigned *ch, unsigned *id)
 	return false;
 }
 
+/* ChaOS: what is over a port: the line (layers 0 to 2) and a popup (layer 3) in
+ * one channel, found when the first of them comes up, as what is shown changes
+ * with what is running */
+static struct { int chan, z, width, height; bool bar, note; } over = { .chan = -1 };
+
+static bool over_find(void)
+{
+	struct chaos_disp_layer all[DL_CHANNELS * DL_LAYERS];
+	int i;
+
+	if (over.bar || over.note) return true;
+	over.width = over.height = 0;
+	for (i = 0; i < DL_CHANNELS * DL_LAYERS; i++) {
+		unsigned long g[4] = { 0, (unsigned long)(uintptr_t)&all[i], 1, 0 };
+
+		memset(&all[i], 0, sizeof all[i]);
+		all[i].channel = (unsigned)(i / DL_LAYERS);
+		all[i].layer_id = (unsigned)(i % DL_LAYERS);
+		if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, g) < 0) all[i].enable = false;
+		if (all[i].enable && all[i].screen_win.x == 0 && (int)all[i].screen_win.w > over.width) {
+			over.width = (int)all[i].screen_win.w;
+			over.height = all[i].screen_win.y + (int)all[i].screen_win.h;
+		}
+	}
+	over.chan = dl_bar_channel(all, &over.z);
+	return over.chan >= 0 && over.width >= 64;
+}
+
 /* ChaOS: the volume and brightness line over a port (displayer.h). `max` 0
  * takes it away. Whether it is there. */
 bool device_bar(int val, int max, unsigned rgb, int line, int pad)
 {
-	static int chan = -1, z, width;
-	static bool up, failed, said;   /* said: once in the log, not each press */
-	struct chaos_disp_layer all[DL_CHANNELS * DL_LAYERS], bar[DL_BAR];
+	static bool failed, said;           /* said: once in the log, not each press */
+	struct chaos_disp_layer bar[DL_BAR];
 	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)bar, DL_BAR, 0 };
 	int i;
 
 	if (max <= 0) failed = false;       /* and tried again the next time */
-	if (disp_fd < 0 || (max <= 0 && !up)) return false;
+	if (disp_fd < 0 || (max <= 0 && !over.bar)) return false;
 	if (max <= 0) {
 		memset(bar, 0, sizeof bar);
-		for (i = 0; i < DL_BAR; i++) { bar[i].channel = (unsigned)chan; bar[i].layer_id = (unsigned)i; }
+		for (i = 0; i < DL_BAR; i++) { bar[i].channel = (unsigned)over.chan; bar[i].layer_id = (unsigned)i; }
 		ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a);
-		up = false;
+		over.bar = false;
 		return false;
 	}
 	if (failed) return false;
-	if (!up) {
-		/* looked for each time it comes up: what is shown changes with
-		 * what is running */
-		width = 0;
-		for (i = 0; i < DL_CHANNELS * DL_LAYERS; i++) {
-			unsigned long g[4] = { 0, (unsigned long)(uintptr_t)&all[i], 1, 0 };
-
-			memset(&all[i], 0, sizeof all[i]);
-			all[i].channel = (unsigned)(i / DL_LAYERS);
-			all[i].layer_id = (unsigned)(i % DL_LAYERS);
-			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, g) < 0) all[i].enable = false;
-			if (all[i].enable && all[i].screen_win.x == 0 && (int)all[i].screen_win.w > width)
-				width = (int)all[i].screen_win.w;
-		}
-		chan = dl_bar_channel(all, &z);
-		if (chan < 0 || width < 64) {
-			if (!said) fprintf(stderr, "port: no layer free for the volume line\n");
-			said = true;
-			failed = true;
-			return false;
-		}
-	}
-	dl_bar(bar, chan, z, width, val, max, rgb, line, pad);
-	if (ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) < 0) {
-		if (!said) fprintf(stderr, "port: the volume line can't be shown: %s\n", strerror(errno));
-		said = true;
-		failed = true;
+	if (!over_find()) {
+		if (!said) fprintf(stderr, "port: no layer free for the volume line\n");
+		said = failed = true;
 		return false;
 	}
-	if (!said) fprintf(stderr, "port: the volume line, on layers of its own (channel %d, over %d)\n", chan, z - 1);
-	up = said = true;
+	dl_bar(bar, over.chan, over.z, over.width, val, max, rgb, line, pad);
+	if (ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) < 0) {
+		if (!said) fprintf(stderr, "port: the volume line can't be shown: %s\n", strerror(errno));
+		said = failed = true;
+		return false;
+	}
+	if (!said) fprintf(stderr, "port: the volume line, on layers of its own (channel %d, over %d)\n", over.chan, over.z - 1);
+	over.bar = said = true;
 	return true;
 }
 
-/* One a launcher that died left up: plain colours are nobody else's */
+/* ChaOS: A POPUP OVER A PORT (the maintainer, 2026-12-26: mute's and a
+ * screenshot's showed everywhere but in ports and PICO-8). A picture, so
+ * unlike the line it is in memory: a piece the display engine can read, from
+ * the kernel's ION (drivers/staging/android/uapi/ion.h), kept from the first
+ * popup on. Everything is asked for and checked before the one call that shows
+ * it (dl_same): where anything isn't as expected there is no popup, the log
+ * says why, and the port plays on. */
+#define DISP_LAYER_SET_CONFIG2 0x49
+#define DISP_LAYER_GET_CONFIG2 0x4a
+struct chaos_ion_alloc { size_t len, align; unsigned heaps, flags; int handle; };
+struct chaos_ion_fd { int handle, fd; };
+#define ION_IOC_ALLOC_ _IOWR('I', 0, struct chaos_ion_alloc)
+#define ION_IOC_FREE_  _IOWR('I', 1, int)
+#define ION_IOC_SHARE_ _IOWR('I', 4, struct chaos_ion_fd)
+#define ION_CONTIGUOUS (1u << 4)            /* ION_HEAP_TYPE_DMA: one piece, as a layer needs */
+#define NOTE_W 1024
+#define NOTE_H 256
+
+static struct { int fd; uint32_t *px; } note_mem = { -1, NULL };
+static struct chaos_disp_layer2 note_like;   /* fb0's own layer, in the new form */
+
+static bool note_no(const char *why)
+{
+	fprintf(stderr, "port: no popups over it: %s\n", why);
+	return false;
+}
+
+bool device_note_ready(void)
+{
+	static int ready = -1;
+	struct chaos_disp_layer one;
+	/* more room than the struct, should a kernel's be longer */
+	union { struct chaos_disp_layer2 l; unsigned char room[1024]; } two;
+	unsigned long g[4] = { 0, (unsigned long)(uintptr_t)&two, 1, 0 };
+	struct chaos_ion_alloc al = { NOTE_W * NOTE_H * 4, 4096, ION_CONTIGUOUS, 0, 0 };
+	struct chaos_ion_fd sh = { 0, -1 };
+	unsigned ch, id;
+	void *m;
+	int ion;
+
+	if (ready >= 0) return ready;
+	ready = 0;
+	if (!fb_layer(&one, &ch, &id)) return note_no("the screen's own layer wasn't found");
+	memset(&two, 0, sizeof two);
+	two.l.channel = ch;
+	two.l.layer_id = id;
+	if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG2, g) < 0 || !dl_same(&one, &two.l))
+		return note_no("the kernel's layers aren't the ones known here");
+	if ((ion = open("/dev/ion", O_RDONLY | O_CLOEXEC)) < 0) return note_no("no /dev/ion");
+	if (ioctl(ion, ION_IOC_ALLOC_, &al) < 0) { close(ion); return note_no("no memory for them"); }
+	sh.handle = al.handle;
+	if (ioctl(ion, ION_IOC_SHARE_, &sh) < 0) sh.fd = -1;
+	ioctl(ion, ION_IOC_FREE_, &al.handle);      /* the shared file keeps it */
+	close(ion);
+	if (sh.fd < 0) return note_no("its memory couldn't be shared");
+	fcntl(sh.fd, F_SETFD, FD_CLOEXEC);
+	m = mmap(NULL, al.len, PROT_READ | PROT_WRITE, MAP_SHARED, sh.fd, 0);
+	if (m == MAP_FAILED) { close(sh.fd); return note_no("its memory couldn't be written"); }
+	note_mem.fd = sh.fd;
+	note_mem.px = m;
+	note_like = two.l;
+	ready = 1;
+	return true;
+}
+
+bool device_note(const void *bgra, int w, int h)
+{
+	static bool said;
+	struct chaos_disp_layer2 l;
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
+	int y;
+
+	if (!bgra) {
+		if (!over.note) return false;
+		memset(&l, 0, sizeof l);
+		l.channel = (unsigned)over.chan;
+		l.layer_id = DL_NOTE;
+		ioctl(disp_fd, DISP_LAYER_SET_CONFIG2, a);
+		over.note = false;
+		return false;
+	}
+	if (!device_note_ready() || w < 8 || h < 8 || w > NOTE_W || h > NOTE_H || !over_find() ||
+	    w > over.width || h > over.height * 9 / 10) return false;
+	/* one already up is taken off first, not written over while it is read */
+	if (over.note) device_note(NULL, 0, 0);
+	if (!over_find()) return false;
+	for (y = 0; y < h; y++) memcpy(note_mem.px + (size_t)y * NOTE_W, (const uint8_t *)bgra + (size_t)y * w * 4, (size_t)w * 4);
+	__sync_synchronize();
+	dl_note(&l, &note_like, over.chan, over.z, over.width, over.height, note_mem.fd, NOTE_W, w, h);
+	if (ioctl(disp_fd, DISP_LAYER_SET_CONFIG2, a) < 0) {
+		if (!said) fprintf(stderr, "port: a popup can't be shown: %s\n", strerror(errno));
+		said = true;
+		return false;
+	}
+	if (!said) fprintf(stderr, "port: a popup, on a layer of its own (channel %d, over %d)\n", over.chan, over.z - 1);
+	over.note = said = true;
+	return true;
+}
+
+/* What a launcher that died left up: plain colours, and a picture on a popup's
+ * own layer that isn't fb0's, are nobody else's */
+static bool sweep_fb(const struct chaos_disp_layer *l)
+{
+	struct fb_fix_screeninfo f;
+	int fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+	bool ours = true;       /* can't tell: left alone */
+
+	if (fd < 0) return true;
+	if (ioctl(fd, FBIOGET_FSCREENINFO, &f) == 0)
+		ours = l->fb.addr[0] >= f.smem_start && l->fb.addr[0] < (unsigned long long)f.smem_start + f.smem_len;
+	close(fd);
+	return ours;
+}
+
 static void bar_sweep(void)
 {
 	struct chaos_disp_layer l;
@@ -2038,11 +2160,12 @@ static void bar_sweep(void)
 	unsigned ch, id;
 
 	for (ch = DL_VIDEO; disp_fd >= 0 && ch < DL_CHANNELS; ch++)
-		for (id = 0; id < DL_BAR; id++) {
+		for (id = 0; id < DL_LAYERS; id++) {
 			memset(&l, 0, sizeof l);
 			l.channel = ch;
 			l.layer_id = id;
-			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable || l.mode != 1) continue;
+			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable ||
+			    (id == DL_NOTE ? l.mode != 0 || sweep_fb(&l) : l.mode != 1)) continue;
 			memset(&l, 0, sizeof l);
 			l.channel = ch;
 			l.layer_id = id;
@@ -2316,6 +2439,8 @@ void plat_port_opaque(bool on)
 
 #else   /* not __linux__ */
 
+bool device_note_ready(void) { return false; }
+bool device_note(const void *bgra, int w, int h) { (void)bgra; (void)w; (void)h; return false; }
 bool device_bar(int val, int max, unsigned rgb, int line, int pad) { (void)val; (void)max; (void)rgb; (void)line; (void)pad; return false; }
 void plat_port_opaque(bool on) { (void)on; }
 SDL_Surface *device_fb_frame(void) { return NULL; }

@@ -452,6 +452,9 @@ bool plat_port_usage(long *maxrss_kb, int *cpu_pct, unsigned *secs)
 	return true;
 }
 
+/* ChaOS: popups can be shown over a port (plat_osd_port_words) */
+static bool port_notes;
+
 void (*plat_port_volume_hook)(void);
 int (*plat_port_battery_hook)(void);
 bool plat_port_battery_asks;
@@ -593,8 +596,8 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			plat_osd_port();
 			/* ChaOS: MENU + X, a screenshot. The port held still for the copy,
 			 * a few hundredths of a second, so the page on show isn't drawn on
-			 * meanwhile; nothing can be written over a port's screen, so the
-			 * light blinks once, a camera's, when there is a picture. */
+			 * meanwhile; its popup says when it is kept, and where none can
+			 * be shown the light blinks once, a camera's. */
 			if (plat_shot_take() && plat_shot_hook) {
 				SDL_Surface *s;
 
@@ -602,7 +605,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				usleep(4 * 1000);
 				s = device_fb_frame();
 				kill(-pid, SIGCONT);
-				if (s && plat_shot_hook(s)) {
+				if (s && plat_shot_hook(s) && !port_notes) {
 					plat_backlight(false);
 					usleep(60 * 1000);
 					plat_backlight(true);
@@ -811,11 +814,55 @@ Uint32 plat_osd_until(void)
 static int  port_kind, port_val;
 static bool port_muted, port_seen;
 
+/* What may be said over a port, drawn as popups before it starts: the words
+ * are compared, not the pointers */
+static const char *const PORT_WORDS[] = { "Mute\nOn", "Mute\nOff", "Screenshot\nSaved", "Screenshot\nCouldn't save" };
+#define PORT_NWORDS (int)(sizeof PORT_WORDS / sizeof PORT_WORDS[0])
+static struct { unsigned char *px; int w, h; } port_note[PORT_NWORDS];
+static Uint32 port_note_at;                 /* one is up, since; 0 for none */
+
+bool plat_osd_port_words(void)
+{
+	int i;
+
+	port_notes = device_note_ready();
+	for (i = 0; port_notes && i < PORT_NWORDS; i++) {
+		const char *nl = strchr(PORT_WORDS[i], '\n');
+		char head[64];
+
+		/* anew each time: the look may have changed */
+		free(port_note[i].px);
+		snprintf(head, sizeof head, "%.*s", (int)(nl - PORT_WORDS[i]), PORT_WORDS[i]);
+		port_note[i].px = notice_pixels(head, nl + 1, &port_note[i].w, &port_note[i].h);
+	}
+	return port_notes;
+}
+
+/* The words waiting, shown; whether they are up. Where they can't be they are
+ * let go of: said on the shelf afterwards, "Mute On" would be old news. */
+static bool port_say(void)
+{
+	const char *w;
+	int i;
+
+	if (port_note_at && SDL_GetTicks() - port_note_at > OSD_WORDS_MS) {
+		device_note(NULL, 0, 0);
+		port_note_at = 0;
+	}
+	if (!(w = SDL_AtomicSetPtr(&osd_said, NULL)) || !port_notes) return false;
+	for (i = 0; i < PORT_NWORDS && strcmp(w, PORT_WORDS[i]); i++) ;
+	if (i == PORT_NWORDS || !port_note[i].px || !device_note(port_note[i].px, port_note[i].w, port_note[i].h)) return false;
+	port_note_at = SDL_GetTicks();
+	if (!port_note_at) port_note_at = 1;
+	return true;
+}
+
 void plat_osd_port(void)
 {
-	bool muted = plat_muted();
+	bool muted = plat_muted(), said = port_say();
 
-	if (port_seen && muted != port_muted) plat_osd_show(2, muted ? 0 : plat_volume_get(), plat_volume_max());
+	/* mute empties the volume line where no popup says it */
+	if (port_seen && muted != port_muted && !said) plat_osd_show(2, muted ? 0 : plat_volume_get(), plat_volume_max());
 	port_muted = muted;
 	port_seen = true;
 	if (osd_kind && SDL_GetTicks() - osd_shown_at > OSD_WINDOW_MS) osd_kind = 0;
@@ -834,6 +881,8 @@ void plat_osd_port(void)
 void plat_osd_port_end(void)
 {
 	device_bar(0, 0, 0, 0, 0);
+	if (port_note_at) device_note(NULL, 0, 0);
+	port_note_at = 0;
 	port_kind = 0;
 	port_seen = false;
 }

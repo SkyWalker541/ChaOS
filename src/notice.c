@@ -291,6 +291,11 @@ bool notice_render_pic(const char *heading, const char *body, const char *bmp,
 	return ok;
 }
 
+unsigned char *notice_pixels(const char *heading, const char *body, int *w, int *h)
+{
+	return render(heading, body, NULL, w, h);
+}
+
 SDL_Texture *notice_texture(SDL_Renderer *r, const char *heading, const char *body)
 {
 	int w = 0, h = 0;

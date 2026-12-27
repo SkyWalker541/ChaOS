@@ -3910,6 +3910,7 @@ static bool shot_keep(const char *bmp)
  * in-game menu it is the game's, as Take Screenshot there is; Muse or Lore
  * opened over a game is theirs. The PNG is written by a thread of its own:
  * most of half a second on the Brick, which no screen should stop for. */
+static bool        g_port_words;      /* popups can be shown over it (plat_osd_port_words) */
 static bool        g_shot_port;       /* a port or PICO-8 has the screen: g_shots_dir's */
 static bool        g_shot_home;       /* the shelves are what is being shown */
 static bool        g_shot_hb;         /* Get Homebrew is open */
@@ -3933,7 +3934,8 @@ static int shot_worker(void *arg)
 	SDL_FreeSurface(g_shot_job.s);
 	if (ok) sync();
 	fprintf(stderr, "screenshot: %s\n", ok ? "kept" : "could not keep it");
-	if (!g_shot_port) plat_osd_say(ok ? "Screenshot\nSaved" : "Screenshot\nCouldn't save");
+	/* Deadcast's own notice says it for Dreamcast (dc_tick) */
+	if (!g_dc_play && (!g_shot_port || g_port_words)) plat_osd_say(ok ? "Screenshot\nSaved" : "Screenshot\nCouldn't save");
 	SDL_AtomicSet(&g_shot_kept, ok);
 	SDL_AtomicSet(&g_shot_busy, 0);
 	return 0;
@@ -25865,6 +25867,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	anim_launch(a, 190);
 	free_all_textures(a);
 	texload_fonts(false);
+	g_port_words = plat_osd_port_words();
 	ui_quit();
 	plat_input_quit();
 	plat_video_quit();
@@ -26077,6 +26080,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	anim_launch(a, 190);
 	free_all_textures(a);
 	texload_fonts(false);
+	g_port_words = plat_osd_port_words();
 	ui_quit();
 	plat_input_quit();
 	plat_video_quit();
@@ -26465,6 +26469,7 @@ static int dc_run(app *a)
 		if (access("/tmp/chaos-gpu-new", F_OK) == 0) dc_gpu_back("old", false);
 		return 0;
 	}
+	(void)plat_osd_port_words();     /* mute said over the game */
 	dc_say(a, title, "Loading...");
 	{
 		char line[64];

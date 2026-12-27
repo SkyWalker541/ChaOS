@@ -63,6 +63,44 @@ int main(void)
 		ck(bar[0].color >> 24 == 0x80, "the band half black");
 	}
 
+	/* A popup (2026-12-26): only where the kernel's new form says what the
+	 * old one did, field by field; and what is asked for then */
+	{
+		struct chaos_disp_layer one;
+		struct chaos_disp_layer2 two, n;
+		unsigned char *raw = (unsigned char *)&two;
+		size_t at;
+		int held = 0;
+
+		memset(&one, 0, sizeof one);
+		memset(&two, 0, sizeof two);
+		one.enable = two.enable = true;
+		one.channel = two.channel = 2; one.layer_id = two.layer_id = 1; one.zorder = two.zorder = 5;
+		one.alpha_mode = two.alpha_mode = 1; one.alpha_value = two.alpha_value = 255;
+		one.screen_win.w = two.screen_win.w = 1024; one.screen_win.h = two.screen_win.h = 768;
+		one.fb.size[0].w = two.fb.size[0].w = 1024; one.fb.size[0].h = two.fb.size[0].h = 2304;
+		one.fb.format = two.fb.format = 4; one.fb.color_space = two.fb.color_space = 0x104;
+		one.fb.crop.w = two.fb.crop.w = 1024LL << 32; one.fb.crop.h = two.fb.crop.h = 768LL << 32;
+		one.fb.crop.y = two.fb.crop.y = 768LL << 32;
+		two.fb.fd = -911; two.fb.eotf = 4;
+		ck(dl_same(&one, &two), "the same layer in both forms");
+		for (at = 0; at < sizeof two; at++) {
+			raw[at] ^= 0x41;
+			held += !dl_same(&one, &two);
+			raw[at] ^= 0x41;
+		}
+		ck(held >= 80, "a layout that differs is refused");
+		memset(raw, 0, sizeof two); two.channel = 2; two.layer_id = 1;
+		ck(!dl_same(&one, &two), "nothing read back is refused");
+
+		two.fb.color_space = 0x104; two.fb.eotf = 4;
+		dl_note(&n, &two, 3, 6, 1024, 768, 17, 1024, 420, 130);
+		ck(n.enable && n.mode == 0 && n.channel == 3 && n.layer_id == DL_NOTE && DL_NOTE >= DL_BAR && n.zorder == 6, "its own layer, none of the line's");
+		ck(n.screen_win.x == 302 && n.screen_win.y == 768 - 130 - 32 && n.screen_win.w == 420 && n.screen_win.h == 130, "where a game's is");
+		ck(n.fb.crop.w >> 32 == 420 && n.fb.crop.h >> 32 == 130 && n.fb.size[0].w == 1024 && n.fb.size[0].h == 130, "its picture, at its own size");
+		ck(n.fb.fd == 17 && n.fb.format == 0 && n.fb.color_space == 0x104 && !n.fb.fbd_en && !n.fb.metadata_flag && !n.fb.flags, "and nothing else asked");
+	}
+
 	mask("audio: bt_AA_BB_CC_DD_EE_0F volume", "audio: bt_XX_XX_XX_XX_XX_0F volume");
 	mask("wlan0: associate with 01:23:45:67:89:ab (try 1)", "wlan0: associate with XX:XX:XX:XX:XX:ab (try 1)");
 	mask("AA:BB:CC:DD:EE:FF", "XX:XX:XX:XX:XX:FF");

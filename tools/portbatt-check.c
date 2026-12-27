@@ -57,6 +57,26 @@ bool device_bar(int val, int max, unsigned rgb, int line, int pad)
 	else bar_up = max > 0;
 	return max > 0;
 }
+/* ChaOS: a popup over the port (2026-12-26): "Mute On" said at poll `say_at`,
+ * from words kept drawn; up a moment, down by itself, at a panel and before
+ * the port is ended; where none can be shown, nothing, then or afterwards */
+static int notes, note_up, note_ok = 1, say_at, note_from, note_polls, note_at_ask;
+static unsigned note_px;
+bool device_note_ready(void) { return note_ok; }
+unsigned char *notice_pixels(const char *h, const char *b, int *w, int *t)
+{
+	unsigned char *p = malloc(4);
+	*w = *t = 1;
+	p[0] = (unsigned char)h[0]; p[1] = (unsigned char)b[1]; p[2] = p[3] = 0;
+	return p;
+}
+bool device_note(const void *px, int w, int h)
+{
+	(void)w; (void)h;
+	if (px) { notes++; note_up = 1; note_from = polls; note_px = *(const unsigned char *)px << 8 | ((const unsigned char *)px)[1]; }
+	else { note_up = 0; note_polls = polls - note_from; }
+	return px != NULL;
+}
 bool plat_muted(void) { return false; }
 int plat_volume_get(void) { return 8; }
 int plat_volume_max(void) { return 20; }
@@ -65,11 +85,12 @@ static int battery(void)
 {
 	polls++;
 	if (vol_at && polls == vol_at) plat_osd_show(2, 8, 20);
+	if (say_at && polls == say_at) plat_osd_say("Mute\nOn");
 	return empty_at && polls >= empty_at ? PORT_BATT_EMPTY : low_at && polls >= low_at ? PORT_BATT_LOW : PORT_BATT_OK;
 }
 
 static bool by_battery;
-static int on_power(void *ctx) { (void)ctx; asked++; bar_at_ask = bar_up; by_battery = plat_port_battery_asks; return answer; }
+static int on_power(void *ctx) { (void)ctx; asked++; bar_at_ask = bar_up; note_at_ask = note_up; by_battery = plat_port_battery_asks; return answer; }
 
 /* One port, lasting `secs` if let be; what it wrote on the way out in *end:
  * 'D' done by itself, 'S' it was asked to end and saved, 0 neither */
@@ -146,6 +167,23 @@ int main(void)
 	CHECK(how == PORT_BATTERY && end == 'S' && light == 1, "empty while frozen: woken, saved, power off (%d %c)", how, end);
 	how = run("100", 5, 12, 0, 0, &end);
 	CHECK(how == PORT_BATTERY && end == 'S' && asked == 1, "low, gone on with, then empty (%d %c %d)", how, end, asked);
+	/* the popup */
+	CHECK(plat_osd_port_words(), "words ready");
+	say_at = 3;
+	how = run("40", 0, 0, 0, 0, &end);
+	CHECK(how == PORT_ENDED && notes == 1 && !note_up && note_px == ('M' << 8 | 'n') && note_polls >= 18 && note_polls <= 45,
+	      "mute said over the port, and gone by itself (%d, up %d, %x, %d polls)", notes, note_up, note_px, note_polls);
+	notes = 0;
+	how = run("100", 5, 0, 0, 1, &end);
+	CHECK(notes == 1 && !note_at_ask && !note_up, "gone before a panel (%d %d %d)", notes, note_at_ask, note_up);
+	note_ok = 0; notes = 0;
+	CHECK(!plat_osd_port_words(), "none where the device can't");
+	how = run("20", 0, 0, 0, 0, &end);
+	say_at = 0;
+	note_ok = 1;
+	(void)plat_osd_port_words();
+	how = run("10", 0, 0, 0, 0, &end);
+	CHECK(notes == 0, "and not said late in the next one (%d)", notes);
 	{
 		bool off;
 
@@ -195,6 +233,8 @@ int main(void)
 	 * no blink, which would say there was one */
 	plat_shot_hook = on_shot;
 	shot_at = 3; lit_off = 0;
+	note_ok = 0;                     /* no popups: the light says it */
+	(void)plat_osd_port_words();
 	how = run("8", 0, 0, 0, 0, &end);
 	CHECK(how == PORT_ENDED && end == 'D' && shots == 1 && lit_off == 1 && light == 1 && !asked,
 	      "a screenshot: one, a blink, and the port goes on (%d %c, %d, light %d)", how, end, shots, light);

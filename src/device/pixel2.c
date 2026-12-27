@@ -167,6 +167,8 @@ void plat_present_hold(void)
 /* ChaOS: no sticks on the Pixel 2 (platform.h) */
 const char *plat_port_sticks(bool on) { (void)on; return NULL; }
 void plat_port_opaque(bool on) { (void)on; }
+bool device_note_ready(void) { return false; }
+bool device_note(const void *bgra, int w, int h) { (void)bgra; (void)w; (void)h; return false; }
 bool device_bar(int val, int max, unsigned rgb, int line, int pad) { (void)val; (void)max; (void)rgb; (void)line; (void)pad; return false; }
 SDL_Surface *device_fb_frame(void) { return NULL; }   /* ChaOS: MENU + X is the Brick's */
 bool plat_panel_info(char *out, size_t n, double *hz) { (void)out; (void)n; (void)hz; return false; }

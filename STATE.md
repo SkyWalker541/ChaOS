@@ -1005,12 +1005,12 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
 goes ahead of new features (CLAUDE.md: here on `wip/battery-2.8.10`; on `main`
 in chaos-diatom and chaos-installer, with "Keep the work on track").
 
-- **Popups over ports and PICO-8** (the maintainer, 2026-12-26, 18:46 and again
-  18:50): mute
-  and a screenshot show none there. MENU+X does keep the picture, and the light
-  blinks once; mute empties the volume line. A popup needs a layer with a
-  picture in memory the display engine can read (src/displayer.h has only plain
-  colours). Next, as its own test image: what can go wrong only a Brick shows.
+- **Popups over ports and PICO-8** (the maintainer, 2026-12-26, 18:46 and
+  18:50): BUILT, not seen on a Brick. Mute's and a screenshot's, on a layer of
+  the display engine with a picture in ION memory (device_note, brick.c), only
+  where the kernel reads fb0's layer back the same in both forms (dl_same).
+  To read in his log: `port: a popup, on a layer of its own`, or `port: no
+  popups over it: <why>`; then the light blinks for a screenshot, as before.
 - **To hear from the maintainer: do L1 and R1 still skip songs with the
   keyboard up?** (2026-12-26, test image 14: "The cursor was moving, but also
   starting and skipping music with the keyboard up, or in a list".) The lists'

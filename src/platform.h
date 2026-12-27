@@ -486,6 +486,10 @@ SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NU
 /* ChaOS: the volume line over a port, by the display engine (displayer.h);
  * max 0 takes it away. Whether it is there */
 bool device_bar(int val, int max, unsigned rgb, int line, int pad);
+/* and a popup, w x h of straight-alpha BGRA; NULL takes it away. Whether it is
+ * there. Ready: whether this device can show one at all */
+bool device_note(const void *bgra, int w, int h);
+bool device_note_ready(void);
 /* ChaOS: fb0 in the panel's own size, for the power menu over a program that
  * has it smaller (Deadcast draws at 640x480, and the display engine enlarges
  * it). true: its size, page and memory noted, then the panel's size with the
@@ -521,6 +525,10 @@ void plat_draw_osd(SDL_Renderer *r);
 /* ChaOS: the same line while a port, PICO-8 or Dreamcast has the screen: looked
  * at with the keys, and taken away before the launcher draws again */
 void plat_osd_port(void);
+/* And what plat_osd_say says meanwhile, as the popup it is anywhere else. The
+ * launcher's fonts are closed while a port runs, so the words it may say then
+ * are drawn before it starts. False when none can be shown there. */
+bool plat_osd_port_words(void);
 void plat_osd_port_end(void);
 /* When the volume or brightness line will next change on its own - the moment
  * it is due to disappear - or UINT32_MAX while none is showing.
