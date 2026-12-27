@@ -195,7 +195,7 @@ to be tested.
   scare players off** (the maintainer, 2026-12-26): nothing like "may use more
   battery" or "may run slow". What a player must do or know to keep their
   games and saves safe still goes in. Known limits are told to the maintainer.
-- **Discord: one note for Public and Pre-Release together, 400 characters at
+- **Discord: one note for Public and Pre-Release together, 2000 characters at
   most** (the maintainer, 2026-12-26).
 
 ## Sessions and work branches
