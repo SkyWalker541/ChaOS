@@ -19,8 +19,9 @@
  *                                                domain)
  *
  * and, since 2026-12-26, others for the same kind of screen, on the Style row
- * (look.c's CRT_STYLES, PT_STYLES and LCD_STYLES): Smooth for a television;
- * lcd3x and Dot for a handheld's LCD; Sharp Pixels, which is no effect but
+ * (look.c's CRT_STYLES, PT_STYLES and LCD_STYLES): Soft CRT and Bright CRT,
+ * ChaOS's own, and Smooth for a television; lcd3x, LCD Grid (it without its
+ * stripes) and Dot for a handheld's LCD; Sharp Pixels, which is no effect but
  * even pixels at any size, for both. The one above is where each starts.
  *
  * This file only names their settings: the table below is each shader's own
@@ -47,7 +48,7 @@ look_console look_console_of(const char *tag);
 const char  *look_console_name(look_console c);   /* "gb", for Diatom */
 
 /* The shaders. LS_PT is 0 so that the table's PT rows need not say so. */
-typedef enum { LS_PT, LS_CRT, LS_LCD, LS_SMOOTH, LS_DOT,
+typedef enum { LS_PT, LS_CRT, LS_LCD, LS_SOFT, LS_BRIGHT, LS_SMOOTH, LS_GRID, LS_DOT,
                LS_SHARP, LS_NONE } look_shader;
 
 look_shader  look_shader_of(look_console c);
@@ -85,7 +86,10 @@ typedef enum {
 	LP_PT_STYLE,
 	/* an lcd3x console's: lcd3x (0) and on */
 	LP_LCD_STYLE,
-	/* Dot */
+	/* Soft CRT, Bright CRT, LCD Grid and Dot */
+	LP_SOFT_BRIGHT, LP_SOFT_LINES, LP_SOFT_GLOW, LP_SOFT_MASK, LP_SOFT_BLUR,
+	LP_BRIGHT_BRIGHT, LP_BRIGHT_LINES, LP_BRIGHT_GLOW, LP_BRIGHT_MASK, LP_BRIGHT_BLUR,
+	LP_GRID_ROWS, LP_GRID_COLS,
 	LP_DOT_GAMMA, LP_DOT_BLEND,
 	LP_COUNT
 } look_param;

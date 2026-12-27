@@ -110,6 +110,10 @@ Sine Absolute Value"** by **RiskyJumps**, from libretro's glsl-shaders
 choice, ported the same way (ChaOS-diatom, `shaders/scan/`). Licence:
 **public domain**, as its header says.
 
+**Soft CRT**, **Bright CRT** and Dreamcast's **Scanlines + Grille** are ChaOS's
+own, and **LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
+color stripes (ChaOS-diatom, `shaders/tv/` and `shaders/lcd/`).
+
 **Smooth**: **MMPX** by **Morgan McGuire** and **Mara Gagiu**
 (https://casual-effects.com/research/McGuire2021PixelArt/), adapted for GLSL by
 **hunterk**, ported the same way (ChaOS-diatom, `shaders/mmpx/`). Licence:

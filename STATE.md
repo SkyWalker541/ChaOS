@@ -1959,8 +1959,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   zfast-crt, crt-easymode and lcd1x taken out again** (the separate review:
   they are GPL, and Diatom loads Snes9x 2010 and Genesis Plus GX, which are
   non-commercial, into the same program); they are in `wip/shaders`' history
-  (up to chaos 764d957), and what stands in for them is his to choose.
-  The other four stand
+  (up to chaos 764d957), and in their place are
+  Soft CRT and Bright CRT (ChaOS's own, shaders/tv) and LCD Grid (from lcd3x),
+  about a third of crt-lottes-fast's cost or less here. The other four stand
   (2026-12-26, 17:57: "yes, build them to add to the pre-release"), on
   `wip/shaders` in chaos and chaos-diatom (0.9.38), in test image 15; the
   Dreamcast one is Options > Shader. Not on a Brick yet: their speed

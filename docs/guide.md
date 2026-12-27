@@ -156,8 +156,9 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | Muse or Lore | `ChaOS/Muse`, `ChaOS/Lore` |
 | Get Homebrew | `ChaOS/Get Homebrew` |
 
-A port has the whole screen, so nothing can be written over it: the screen
-blinks once instead. The port sees the X too.
+Over a port, PICO-8 or a Dreamcast game the same popup says so, and mute's does
+too; were it not to come up there, the screen blinks once instead. The port
+sees the X too.
 
 **On the Pixel 2:**
 
@@ -326,11 +327,11 @@ Recommended goes back to the console's own:
 
 | Consoles | Styles |
 |---|---|
-| NES, SNES, Genesis, Master System, TurboGrafx-16, PlayStation | crt-lottes-fast, Scanlines, Smooth, Sharp Pixels |
-| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, Dot, Sharp Pixels |
-| Game Gear, Neo Geo Pocket and Color | lcd3x, Dot, Sharp Pixels |
+| NES, SNES, Genesis, Master System, TurboGrafx-16, PlayStation | crt-lottes-fast, Scanlines, Soft CRT, Bright CRT, Smooth, Sharp Pixels |
+| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, LCD Grid, Dot, Sharp Pixels |
+| Game Gear, Neo Geo Pocket and Color | lcd3x, LCD Grid, Dot, Sharp Pixels |
 
-Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
+Soft CRT, Bright CRT and LCD Grid are ChaOS's own. Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
 keeps every pixel the same size at Aspect and Stretch. Dreamcast's is in a
 game's MENU, under **Options > Shader**: Scanlines, or Scanlines + Grille.
 

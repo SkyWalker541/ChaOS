@@ -1972,11 +1972,11 @@ static void look_rows(void)
 	printf("each console's styles:\n");
 	{
 		static const struct { look_console c; const char *names[7]; const char *sent[7]; } S[] = {
-			{ LOOK_SFC, { "crt-lottes-fast", "Scanlines", "Smooth", "Sharp Pixels" },
-			            { "crt", "scanlines", "smooth", "sharp" } },
-			{ LOOK_GBA, { "PT SkyWalker541", "lcd3x", "Dot", "Sharp Pixels" },
-			            { "pt", "lcd3x", "dot", "sharp" } },
-			{ LOOK_GG,  { "lcd3x", "Dot", "Sharp Pixels" }, { "lcd3x", "dot", "sharp" } },
+			{ LOOK_SFC, { "crt-lottes-fast", "Scanlines", "Soft CRT", "Bright CRT", "Smooth", "Sharp Pixels" },
+			            { "crt", "scanlines", "softcrt", "brightcrt", "smooth", "sharp" } },
+			{ LOOK_GBA, { "PT SkyWalker541", "lcd3x", "LCD Grid", "Dot", "Sharp Pixels" },
+			            { "pt", "lcd3x", "lcdgrid", "dot", "sharp" } },
+			{ LOOK_GG,  { "lcd3x", "LCD Grid", "Dot", "Sharp Pixels" }, { "lcd3x", "lcdgrid", "dot", "sharp" } },
 		};
 		unsigned a;
 		int k;
