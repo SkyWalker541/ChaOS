@@ -17,7 +17,7 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-26, evening): two drafts, on his word (19:04): Pre-Release
+**Now (2026-12-26, 20:00): both drafts are on GitHub, on his word (19:04): Pre-Release
 2.9.6-test (`testing`, from `wip/shaders`) and Public 2.9.4 (`main`, from
 `wip/public-2.9.4`).** He tries them and publishes, Pre-Release first. Test
 image 15 was never made: the drafts take its place.
