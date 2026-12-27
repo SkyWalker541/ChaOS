@@ -326,9 +326,9 @@ Recommended goes back to the console's own:
 
 | Consoles | Styles |
 |---|---|
-| NES, SNES, Genesis, Master System, TurboGrafx-16, PlayStation | crt-lottes-fast, Scanlines, zfast-crt, crt-easymode, Smooth, Sharp Pixels |
-| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, lcd1x, Dot, Sharp Pixels |
-| Game Gear, Neo Geo Pocket and Color | lcd3x, lcd1x, Dot, Sharp Pixels |
+| NES, SNES, Genesis, Master System, TurboGrafx-16, PlayStation | crt-lottes-fast, Scanlines, Smooth, Sharp Pixels |
+| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, Dot, Sharp Pixels |
+| Game Gear, Neo Geo Pocket and Color | lcd3x, Dot, Sharp Pixels |
 
 Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
 keeps every pixel the same size at Aspect and Stretch. Dreamcast's is in a
@@ -1071,7 +1071,8 @@ Played count carts as games; Splore isn't one.
 It runs as a port does (`res/pico8/run.sh`): the whole device handed over,
 Select + Start held to quit, Power to Resume, Close or Power Off. B and A are
 PICO-8's O and X, Y and X are the same two again and so are L1 and R1; Start
-and MENU open its pause menu. Its settings (`config.txt`), cart saves and
+and Select open its pause menu. MENU is ChaOS's, so MENU+X takes a screenshot
+of the game, not of that menu. Its settings (`config.txt`), cart saves and
 Splore's files are in `.userdata/brick/pico-8/`, where updates leave them, and
 what it printed last is `.userdata/brick/pico-8/last.log`. Its screenshots
 (F6 in its own terms) go to `Screenshots/PICO-8`.

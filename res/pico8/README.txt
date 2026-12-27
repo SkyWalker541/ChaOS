@@ -18,7 +18,7 @@ Get it at https://www.lexaloffle.com/pico-8.php
    .p8.png) go in Roms/PICO-8.
 
 Buttons: B and A are PICO-8's O and X (Y and X, and L1 and R1, too).
-START or MENU opens PICO-8's pause menu. Hold SELECT + START to quit.
+START or SELECT opens PICO-8's pause menu, and MENU + X takes a screenshot. Hold SELECT + START to quit.
 
 Your settings and cart saves are kept in ChaOS's userdata and stay through
 updates. Only the Raspberry Pi version works: the Windows, Mac and Linux

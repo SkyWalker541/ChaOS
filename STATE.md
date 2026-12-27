@@ -1005,6 +1005,12 @@ The batch, one chat per group (CLAUDE.md), each with its checks and review:
 goes ahead of new features (CLAUDE.md: here on `wip/battery-2.8.10`; on `main`
 in chaos-diatom and chaos-installer, with "Keep the work on track").
 
+- **Popups over ports and PICO-8** (the maintainer, 2026-12-26, 18:46 and again
+  18:50): mute
+  and a screenshot show none there. MENU+X does keep the picture, and the light
+  blinks once; mute empties the volume line. A popup needs a layer with a
+  picture in memory the display engine can read (src/displayer.h has only plain
+  colours). Next, as its own test image: what can go wrong only a Brick shows.
 - **To hear from the maintainer: do L1 and R1 still skip songs with the
   keyboard up?** (2026-12-26, test image 14: "The cursor was moving, but also
   starting and skipping music with the keyboard up, or in a list".) The lists'
@@ -1949,11 +1955,16 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   Pixels. Dreamcast: TV scanlines and a grille in Deadcast's last pass
   (core/rend/vulkan, DrawFrame's quad), on the GPU, its cost unmeasured. Left
   out: crt-1tap (much like Scanlines), hyllian-fast (its colors came out
-  tinted here), crt-geom, crt-royale (too heavy). **All seven approved and BUILT**
+  tinted here), crt-geom, crt-royale (too heavy). **All seven approved and built;
+  zfast-crt, crt-easymode and lcd1x taken out again** (the separate review:
+  they are GPL, and Diatom loads Snes9x 2010 and Genesis Plus GX, which are
+  non-commercial, into the same program); they are in `wip/shaders`' history
+  (up to chaos 764d957), and what stands in for them is his to choose.
+  The other four stand
   (2026-12-26, 17:57: "yes, build them to add to the pre-release"), on
   `wip/shaders` in chaos and chaos-diatom (0.9.38), in test image 15; the
   Dreamcast one is Options > Shader. Not on a Brick yet: their speed
-  (`shade: ... ms average`), crt-easymode on the PlayStation at Auto above all
+  (`shade: ... ms average`), Smooth on a 480-line PlayStation game at Auto above all
   (look_heavy raises only crt-lottes-fast), and what Dreamcast's costs.
 - **TortOS 2.4.0: taken** (his word, 2026-12-26), as above. Not taken: his
   album order (ours has it), his Lore shelf.

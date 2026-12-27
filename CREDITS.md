@@ -110,24 +110,11 @@ Sine Absolute Value"** by **RiskyJumps**, from libretro's glsl-shaders
 choice, ported the same way (ChaOS-diatom, `shaders/scan/`). Licence:
 **public domain**, as its header says.
 
-**zfast-crt** by **Greg Hogan (SoltanGris42)**, from libretro's glsl-shaders
-(`crt/shaders/zfast_crt.glsl`), ported the same way (ChaOS-diatom,
-`shaders/zfast/`). Licence: **GPL, version 2 or later**, Copyright (C) 2017
-Greg Hogan.
-
-**crt-easymode** by **EasyMode**, from libretro's glsl-shaders
-(`crt/shaders/crt-easymode.glsl`), ported the same way (ChaOS-diatom,
-`shaders/easymode/`). Licence: **GPL**, as its header says.
-
 **Smooth**: **MMPX** by **Morgan McGuire** and **Mara Gagiu**
 (https://casual-effects.com/research/McGuire2021PixelArt/), adapted for GLSL by
 **hunterk**, ported the same way (ChaOS-diatom, `shaders/mmpx/`). Licence:
 **MIT**, Copyright 2020 Morgan McGuire & Mara Gagiu; its text is beside the
 port, as below.
-
-**lcd1x** by **jdgleaver**, after Gigaherz's lcd3x, from libretro's
-glsl-shaders (`handheld/shaders/lcd1x.glsl`), ported the same way
-(ChaOS-diatom, `shaders/lcd1x/`). Licence: **GPL, version 2 or later**.
 
 **Dot** by **Themaister**, from libretro's glsl-shaders
 (`handheld/shaders/dot.glsl`), ported the same way (ChaOS-diatom,
@@ -305,10 +292,7 @@ website credits is in this file, which goes on every card (`make check-credits`)
 - **crt-lottes-fast**: https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes-fast.glsl
 - **lcd3x**: https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/lcd3x.glsl
 - **Resolution-Independent Scanlines**: https://github.com/libretro/glsl-shaders/blob/master/scanlines/shaders/res-independent-scanlines.glsl
-- **zfast-crt**: https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/zfast_crt.glsl
-- **crt-easymode**: https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-easymode.glsl
 - **MMPX**: https://casual-effects.com/research/McGuire2021PixelArt/
-- **lcd1x**: https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/lcd1x.glsl
 - **Dot**: https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/dot.glsl
 - **sharp-bilinear-simple**: https://github.com/libretro/glsl-shaders/blob/master/interpolation/shaders/sharp-bilinear-simple.glsl
 - **Themaister**: https://github.com/Themaister

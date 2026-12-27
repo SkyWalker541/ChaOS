@@ -18604,7 +18604,7 @@ static int muse_playing_album(int *row)
  * A plays a track and opens Now Playing; on the track already playing it just
  * opens Now Playing, rather than starting it over. B goes back to the shelf.
  * SELECT closes Muse from here, and MENU is Muse's menu, as everywhere in Muse.
- * L1 and R1 are the previous and next track, left and right seek ten seconds.
+ * On it, L1 and R1 are the previous and next track, left and right seek ten seconds.
  * X and Y are free. Leaving does not stop the music - that is what the daemon
  * is for.
  *
@@ -18951,8 +18951,7 @@ static int muse_card_of(const sysview *v, int album)
  * view's cursor follows the highlighted album, so Cover Flow opens on it and
  * the covers kept are the ones near it). Drawn only when something changes.
  * The buttons are Muse's: A opens or plays, B goes back a level and out at
- * the top, Up and Down move, L1 and R1 skip and seek (src/shoulder.h), Left
- * and Right seek, MENU is Muse's menu, SELECT closes, F1+F2 lock. */
+ * the top, Up and Down move, L1, R1, L2 and R2 jump (cl_jumps), MENU is Muse's menu, SELECT closes, F1+F2 lock. */
 
 /* The levels, and the root's rows by what they are (never by position:
  * Now Playing is there only while something is loaded) */
@@ -20887,7 +20886,7 @@ static muse_exit cl_play_playlist(app *a, const cl_row *rows, int n, int start, 
  * in a light Muse, and A left it for a list (the maintainer, 2026-12-24).
  *
  * The covers are the shelf view's still, through its loader and its tween
- * (v->cf), so nothing is decoded twice. L1 and R1 skip tracks here as on every
+ * (v->cf), so nothing is decoded twice. L1, R1, L2 and R2 jump as on every
  * other Classic screen. A book plays from where it was left: its back would be
  * a list of files. Drawn only when something changes. */
 #define CL_FLOW    (g_mini.on ? &CF_LAYOUT_DRAWER : &CF_LAYOUT_CLASSIC)
@@ -37560,8 +37559,10 @@ static int display_check(app *a)
 		look_console lc = look_console_of(tag);
 		look_param st = look_style_param(lc);
 		look_settings *ls = &a->view[i].look;
+		const plat_shade_speed sp = { 3.0, 9.0, 16.7, true };
+		static gm_ctx game;             /* only for being there: never pressed with */
 		shader_ctx *c;
-		int k, r, p, n, seen = 0;
+		int k, r, p, n, seen = 0, speed;
 
 		if (st == LP_COUNT || !(c = calloc(1, sizeof *c))) continue;
 		c->a = a; c->sys = i; c->group = -1; c->last_sel = -1;
@@ -37574,6 +37575,23 @@ static int display_check(app *a)
 			char want[64], line[128];
 			FILE *f;
 
+			/* in a game, with the speed's three rows among them, and then
+			 * from the shelf: every row still its own */
+			plat_resident_demo_speed(&sp);
+			c->game = &game;
+			n = shader_build(c, rows, MENU_RUN_ROWS, &heading);
+			for (r = 0, speed = 0; r < n; r++) {
+				int id = c->ids[r];
+
+				if (rows[r].label && (!strcmp(rows[r].label, "Speed") || !strcmp(rows[r].label, "Shader Time") ||
+				    !strcmp(rows[r].label, "Frame Time"))) speed += id == SH_NONE && !rows[r].live;
+				if (id > SH_NONE && strcmp(rows[r].label, look_params[id - SH_NONE - 1].label)) {
+					printf("FAIL %s in a game: %s does %s\n", tag, rows[r].label, look_params[id - SH_NONE - 1].label);
+					bad++;
+				}
+			}
+			if (speed != 3) { printf("FAIL %s in a game: %d of the speed's rows\n", tag, speed); bad++; }
+			c->game = NULL;
 			n = shader_build(c, rows, MENU_RUN_ROWS, &heading);
 			for (r = 0; r < n; r++) {
 				if (r && !rows[r].label && !rows[r].value && !rows[r - 1].label && !rows[r - 1].value) { printf("FAIL %s style %d: a rule under a rule\n", tag, k); bad++; }

@@ -33,29 +33,24 @@ static const char *const W_MASK[] = { "Off", "Grille Lite", "Grille", "Shadow Ma
  * had. A style is kept by its number here, so a new one goes at the end of
  * its list. `style` is what Diatom calls it (ChaOS-diatom, src/shading.c). */
 typedef struct { const char *style; look_shader shader; const char *hint; } style_info;
-#define MAX_STYLES 6
-static const char *const W_CRT_STYLE[] = { "crt-lottes-fast", "Scanlines", "zfast-crt", "crt-easymode",
-                                           "Smooth", "Sharp Pixels", NULL };
+#define MAX_STYLES 4
+static const char *const W_CRT_STYLE[] = { "crt-lottes-fast", "Scanlines", "Smooth", "Sharp Pixels", NULL };
 static const style_info CRT_STYLES[MAX_STYLES] = {
 	{ "crt",       LS_CRT,    "A CRT: phosphors, scanlines, curved glass" },
 	{ "scanlines", LS_CRT,    "Scanlines only, light on speed" },
-	{ "zfast",     LS_ZFAST,  "A soft CRT with a fine mask, light on speed" },
-	{ "easymode",  LS_EASY,   "A sharp, bright, flat CRT" },
 	{ "smooth",    LS_SMOOTH, "Rounds off jagged edges. Best for 2D games" },
 	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
 };
-static const char *const W_PT_STYLE[] = { "PT SkyWalker541", "lcd3x", "lcd1x", "Dot", "Sharp Pixels", NULL };
+static const char *const W_PT_STYLE[] = { "PT SkyWalker541", "lcd3x", "Dot", "Sharp Pixels", NULL };
 static const style_info PT_STYLES[MAX_STYLES] = {
 	{ "pt",        LS_PT,     "A Game Boy LCD: backing, shadows and light" },
 	{ "lcd3x",     LS_LCD,    "A plain LCD grid with color stripes" },
-	{ "lcd1x",     LS_LCD1X,  "A plain LCD grid, light on speed" },
 	{ "dot",       LS_DOT,    "Each pixel a round dot" },
 	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
 };
-static const char *const W_LCD_STYLE[] = { "lcd3x", "lcd1x", "Dot", "Sharp Pixels", NULL };
+static const char *const W_LCD_STYLE[] = { "lcd3x", "Dot", "Sharp Pixels", NULL };
 static const style_info LCD_STYLES[MAX_STYLES] = {
 	{ "lcd3x",     LS_LCD,    "A plain LCD grid with color stripes" },
-	{ "lcd1x",     LS_LCD1X,  "A plain LCD grid, light on speed" },
 	{ "dot",       LS_DOT,    "Each pixel a round dot" },
 	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
 };
@@ -115,30 +110,13 @@ const look_param_info look_params[LP_COUNT] = {
 	 * amplitude, which past 100% brightens between the lines, and how light
 	 * the lines are; Diatom keeps the rest at their defaults, with Automatic
 	 * Scale on (one line a game row). */
-	[LP_CRT_STYLE]              = { "style", "Style", 0, 0, 5, 1, LG_PAGE, F_WORDS, W_CRT_STYLE, LS_CRT },
+	[LP_CRT_STYLE]              = { "style", "Style", 0, 0, 3, 1, LG_PAGE, F_WORDS, W_CRT_STYLE, LS_CRT },
 	[LP_SCAN_AMP]               = { "amp", "Brightness", 1.25f, 0, 2, 0.05f, LG_PAGE, F_PCT, NULL, LS_CRT },
 	[LP_SCAN_LINES_BLACK]       = { "lines_black", "Line Brightness", 0, 0, 1, 0.05f, LG_PAGE, F_PCT, NULL, LS_CRT },
 	/* A Game Boy console's Style, written to Diatom as `style = lcd3x`:
 	 * lcd3x's grid, which, unlike PT's, looks the same at any size */
-	[LP_PT_STYLE]               = { "pt_style", "Style", 0, 0, 4, 1, LG_COUNT, F_WORDS, W_PT_STYLE, LS_PT },
-	[LP_LCD_STYLE]              = { "lcd_style", "Style", 0, 0, 3, 1, LG_COUNT, F_WORDS, W_LCD_STYLE, LS_LCD },
-	/* zfast_crt.glsl's, by its own menu's defaults */
-	[LP_ZF_BLUR]                = { "BLURSCALEX", "Softness", 0.30f, 0, 1, 0.05f, LG_PAGE, F_PCT, NULL, LS_ZFAST },
-	[LP_ZF_LOWLUM]              = { "LOWLUMSCAN", "Scanlines in Dark", 6, 0, 10, 0.5f, LG_PAGE, F_NUM1, NULL, LS_ZFAST },
-	[LP_ZF_HILUM]               = { "HILUMSCAN", "Scanlines in Light", 8, 0, 50, 1, LG_PAGE, F_INT, NULL, LS_ZFAST },
-	[LP_ZF_BOOST]               = { "BRIGHTBOOST", "Brightness", 1.25f, 0.5f, 1.5f, 0.05f, LG_PAGE, F_PCT, NULL, LS_ZFAST },
-	[LP_ZF_MASK]                = { "MASK_DARK", "Mask Intensity", 0.25f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_ZFAST },
-	[LP_ZF_FADE]                = { "MASK_FADE", "Fade in Light", 0.8f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_ZFAST },
-	/* crt-easymode.glsl's, those worth a row */
-	[LP_EM_SHARP_H]             = { "SHARPNESS_H", "Sharpness Across", 0.5f, 0, 1, 0.05f, LG_PAGE, F_PCT, NULL, LS_EASY },
-	[LP_EM_SHARP_V]             = { "SHARPNESS_V", "Sharpness Down", 1, 0, 1, 0.05f, LG_PAGE, F_PCT, NULL, LS_EASY },
-	[LP_EM_MASK]                = { "MASK_STRENGTH", "Mask Intensity", 0.3f, 0, 1, 0.01f, LG_PAGE, F_PCT_OFF, NULL, LS_EASY },
-	[LP_EM_SCAN]                = { "SCANLINE_STRENGTH", "Scanline Intensity", 1, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_EASY },
-	[LP_EM_GAMMA]               = { "GAMMA_OUTPUT", "Gamma", 1.8f, 1, 4, 0.1f, LG_PAGE, F_NUM1, NULL, LS_EASY },
-	[LP_EM_BOOST]               = { "BRIGHT_BOOST", "Brightness", 1.2f, 1, 2, 0.05f, LG_PAGE, F_PCT, NULL, LS_EASY },
-	/* lcd1x.glsl's, lcd3x's two without the stripes */
-	[LP_LCD1_SCANLINES]         = { "BRIGHTEN_SCANLINES", "Brighten Scanlines", 16, 1, 32, 0.5f, LG_PAGE, F_NUM1, NULL, LS_LCD1X },
-	[LP_LCD1_LCD]               = { "BRIGHTEN_LCD", "Brighten LCD", 4, 1, 12, 0.1f, LG_PAGE, F_NUM1, NULL, LS_LCD1X },
+	[LP_PT_STYLE]               = { "pt_style", "Style", 0, 0, 3, 1, LG_COUNT, F_WORDS, W_PT_STYLE, LS_PT },
+	[LP_LCD_STYLE]              = { "lcd_style", "Style", 0, 0, 2, 1, LG_COUNT, F_WORDS, W_LCD_STYLE, LS_LCD },
 	/* dot.glsl's */
 	[LP_DOT_GAMMA]              = { "gamma", "Dot Contrast", 2.4f, 0, 5, 0.05f, LG_PAGE, F_NUM2, NULL, LS_DOT },
 	[LP_DOT_BLEND]              = { "blend", "Dot Glow", 0.65f, 0, 1, 0.01f, LG_PAGE, F_PCT_OFF, NULL, LS_DOT },
@@ -282,20 +260,6 @@ static const char *const PARAM_HINT[LP_COUNT] = {
 	[LP_LCD_STRIPES]            = "Higher fades the color stripes in each pixel",
 	[LP_SCAN_AMP]               = "How bright the picture is",
 	[LP_SCAN_LINES_BLACK]       = "How bright the dark lines are. 0% is black",
-	[LP_ZF_BLUR]                = "How soft the picture is, side to side",
-	[LP_ZF_LOWLUM]              = "How strong the lines are in dark colors",
-	[LP_ZF_HILUM]               = "How strong the lines are in bright colors",
-	[LP_ZF_BOOST]               = "How bright dark colors are",
-	[LP_ZF_MASK]                = "How strongly the phosphor pattern shows",
-	[LP_ZF_FADE]                = "How much bright colors hide the effect",
-	[LP_EM_SHARP_H]             = "How sharp the picture is, side to side",
-	[LP_EM_SHARP_V]             = "How sharp the picture is, up and down",
-	[LP_EM_MASK]                = "How strongly the phosphor pattern shows",
-	[LP_EM_SCAN]                = "How dark the gaps between the lines are",
-	[LP_EM_GAMMA]               = "Higher brightens the middle tones",
-	[LP_EM_BOOST]               = "How bright the picture is",
-	[LP_LCD1_SCANLINES]         = "Higher fades the dark lines between rows",
-	[LP_LCD1_LCD]               = "Higher fades the dark lines between columns",
 	[LP_DOT_GAMMA]              = "Higher makes the dots smaller and darker",
 	[LP_DOT_BLEND]              = "Higher fills the gaps between dots with light",
 };
@@ -403,10 +367,7 @@ const char *look_shader_name(look_shader s)
 	case LS_PT:  return "PT SkyWalker541";
 	case LS_CRT: return "crt-lottes-fast";
 	case LS_LCD: return "lcd3x";
-	case LS_ZFAST:  return "zfast-crt";
-	case LS_EASY:   return "crt-easymode";
 	case LS_SMOOTH: return "Smooth";
-	case LS_LCD1X:  return "lcd1x";
 	case LS_DOT:    return "Dot";
 	case LS_SHARP:  return "Sharp Pixels";
 	default:     return "";
@@ -551,9 +512,7 @@ static const look_param ORDER[] = {
 	LP_CRT_GAMMA, LP_CRT_CURVATURE, LP_CRT_TRINITRON, LP_CRT_CORNER,
 	LP_LCD_SCANLINES, LP_LCD_STRIPES,
 	LP_SCAN_AMP, LP_SCAN_LINES_BLACK,
-	LP_ZF_BOOST, LP_ZF_BLUR, LP_ZF_LOWLUM, LP_ZF_HILUM, LP_ZF_MASK, LP_ZF_FADE,
-	LP_EM_BOOST, LP_EM_GAMMA, LP_EM_SCAN, LP_EM_MASK, LP_EM_SHARP_H, LP_EM_SHARP_V,
-	LP_LCD1_SCANLINES, LP_LCD1_LCD, LP_DOT_GAMMA, LP_DOT_BLEND,
+	LP_DOT_GAMMA, LP_DOT_BLEND,
 };
 
 int look_group_rows(const look_settings *s, look_shader sh, look_group g, look_param *out)

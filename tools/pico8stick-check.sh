@@ -74,3 +74,10 @@ for sh in sh "busybox ash"; do
 		fail "run.sh ($sh) passed a bad stick field to SDL: $m"
 done
 echo "ok: the Brick Pro's left stick is PICO-8's d-pad (run.sh in sh and ash, SDL 2.32)"
+
+# START and SELECT are its pause menu, and MENU (b10) nobody's but ChaOS's: with
+# it PICO-8's too, MENU + X took a picture of the pause menu (2026-12-26)
+M=$(sed -n 's/^M="//p' res/pico8/run.sh)
+case "$M" in *b10*) echo "FAIL: MENU is still PICO-8's: $M"; exit 1 ;; esac
+case "$M" in *start:b9,start:b8,*) echo "ok: START and SELECT pause PICO-8, MENU is ChaOS's" ;;
+*) echo "FAIL: PICO-8's pause menu isn't on START and SELECT: $M"; exit 1 ;; esac

@@ -19,8 +19,8 @@
  *                                                domain)
  *
  * and, since 2026-12-26, others for the same kind of screen, on the Style row
- * (look_styles): zfast-crt, crt-easymode and Smooth for a television; lcd3x,
- * lcd1x and Dot for a handheld's LCD; Sharp Pixels, which is no effect but
+ * (look.c's CRT_STYLES, PT_STYLES and LCD_STYLES): Smooth for a television;
+ * lcd3x and Dot for a handheld's LCD; Sharp Pixels, which is no effect but
  * even pixels at any size, for both. The one above is where each starts.
  *
  * This file only names their settings: the table below is each shader's own
@@ -47,7 +47,7 @@ look_console look_console_of(const char *tag);
 const char  *look_console_name(look_console c);   /* "gb", for Diatom */
 
 /* The shaders. LS_PT is 0 so that the table's PT rows need not say so. */
-typedef enum { LS_PT, LS_CRT, LS_LCD, LS_ZFAST, LS_EASY, LS_SMOOTH, LS_LCD1X, LS_DOT,
+typedef enum { LS_PT, LS_CRT, LS_LCD, LS_SMOOTH, LS_DOT,
                LS_SHARP, LS_NONE } look_shader;
 
 look_shader  look_shader_of(look_console c);
@@ -77,7 +77,7 @@ typedef enum {
 	LP_CRT_CURVATURE, LP_CRT_TRINITRON, LP_CRT_CORNER, LP_CRT_GAMMA,
 	/* lcd3x */
 	LP_LCD_SCANLINES, LP_LCD_STRIPES,
-	/* a CRT console's Style, by its place in look_styles: crt-lottes-fast (0),
+	/* a CRT console's Style, by its place in CRT_STYLES: crt-lottes-fast (0),
 	 * Scanlines (1)..., and the Scanlines' own (res-independent-scanlines.glsl) */
 	LP_CRT_STYLE, LP_SCAN_AMP, LP_SCAN_LINES_BLACK,
 	/* a Game Boy console's Style: PT SkyWalker541 (0), lcd3x (1), whose
@@ -85,10 +85,7 @@ typedef enum {
 	LP_PT_STYLE,
 	/* an lcd3x console's: lcd3x (0) and on */
 	LP_LCD_STYLE,
-	/* zfast-crt, crt-easymode, lcd1x and Dot */
-	LP_ZF_BLUR, LP_ZF_LOWLUM, LP_ZF_HILUM, LP_ZF_BOOST, LP_ZF_MASK, LP_ZF_FADE,
-	LP_EM_SHARP_H, LP_EM_SHARP_V, LP_EM_MASK, LP_EM_SCAN, LP_EM_GAMMA, LP_EM_BOOST,
-	LP_LCD1_SCANLINES, LP_LCD1_LCD,
+	/* Dot */
 	LP_DOT_GAMMA, LP_DOT_BLEND,
 	LP_COUNT
 } look_param;
