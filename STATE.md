@@ -1926,8 +1926,7 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   removed for good. Ours already, and more: tags of every format (genre,
   composer, year, pictures), Classic's lists, playlists, album order.
   Small, and ours lacks them: MusicBrainz asked again when busy (ours stops
-  the whole run), a cover saved into a folder renamed during the visit, Josefin
-  Sans's licence on the card, and an album whose track numbers repeat (two
+  the whole run), a cover saved into a folder renamed during the visit, and an album whose track numbers repeat (two
   discs, no disc tags) kept in name order: ours mixes the discs.
 - **Button Mapping for ports: BUILT on `wip/next-2.9.6`** (the maintainer,
   2026-12-26, 12:51: "Yes, build the key screen"; "make sure that none of the
