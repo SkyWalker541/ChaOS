@@ -545,7 +545,7 @@ check-chaos-names: FORCE
 	      src/net.c src/atomic.c
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' -Isrc \
 	      -o $(CHAOS_NAMES)/hare-check $(CHAOS_NAMES)/hare-check.c src/hare.c src/httpd.c src/xfer.c \
-	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c -lz
+	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c src/tags.c -lz
 	@./$(CHAOS_NAMES)/release-check
 	@./$(CHAOS_NAMES)/hare-check
 
