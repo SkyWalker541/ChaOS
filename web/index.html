@@ -40,7 +40,7 @@
 <section class="hero">
   <div class="hero-text">
     <img class="lockup" id="lockup" src="img/lockup.png" alt="ChaOS" width="588" height="192">
-    <p class="lede">Custom firmware for the <b>TrimUI Brick</b> and <b>Brick Pro</b>. Twelve classic consoles, PlayStation included, with shader and overlay support, PC games through PortMaster, PICO-8 with your own copy, your games and saves on all your devices with RomM and Syncthing, and your music and audiobooks, all from the handheld.</p>
+    <p class="lede">Custom firmware for the <b>TrimUI Brick</b> and <b>Brick Pro</b>. Thirteen consoles, PlayStation and Dreamcast included, with shader and overlay support, PC games through PortMaster, PICO-8 with your own copy, your games and saves on all your devices with RomM and Syncthing, and your music and audiobooks, all from the handheld.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/SkyWalker541/ChaOS-Installer/releases/latest">Get ChaOS Installer</a>
       <a class="btn" href="https://github.com/SkyWalker541/ChaOS/releases/latest">Latest release</a>
@@ -141,6 +141,7 @@
       <tr><td><kbd>MENU</kbd>+<kbd>Volume</kbd></td><td>Brightness, in games too</td></tr>
       <tr><td><kbd>F1</kbd> or <kbd>F2</kbd></td><td>Home: out of every menu, back to the shelves (not in a game, Muse or Lore)</td></tr>
       <tr><td><kbd>SELECT</kbd></td><td>Open or close Muse, the music player (everywhere but a running game; the in-game menu counts)</td></tr>
+      <tr><td>Slider switch, in a game</td><td>Down: Muse or Lore over the game, paused. Up: back to the game</td></tr>
       <tr><td><kbd>START</kbd></td><td>Open or close Lore, the audiobook player, the same way. Inside either, the other button switches to the other</td></tr>
       <tr><td><kbd>MENU</kbd></td><td>Settings for what you're looking at. Inside a menu, closes the whole menu at once</td></tr>
       <tr><td><kbd>B</kbd></td><td>Back one screen</td></tr>
@@ -221,7 +222,7 @@
   <h2>Features</h2>
   <p class="intro">Everything ChaOS adds to TortOS, grouped the way you'll use it. <span class="tag">ChaOS</span> marks what ChaOS brings; the rest comes from TortOS. The pictures are the Brick's own screens: tap the labels under one to see more.</p>
   <nav class="subnav" aria-label="Feature groups">
-    <a href="#playing">Playing</a><a href="#cheats">Cheats</a><a href="#shaders">Shaders</a><a href="#performance">Performance</a><a href="#speed">Speed check</a><a href="#display">Display &amp; overlays</a><a href="#shelves">Shelves &amp; themes</a><a href="#boxart">Box art</a><a href="#transfer">Transfer &amp; Wire</a><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#romm">RomM</a><a href="#homebrew">Homebrew</a><a href="#muse">Muse &amp; Lore</a><a href="#sound">Sound</a><a href="#look">Look &amp; settings</a>
+    <a href="#playing">Playing</a><a href="#cheats">Cheats</a><a href="#shaders">Shaders</a><a href="#performance">Performance</a><a href="#speed">Speed check</a><a href="#display">Display &amp; overlays</a><a href="#shelves">Shelves &amp; themes</a><a href="#boxart">Box art</a><a href="#transfer">Transfer &amp; Wire</a><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#dreamcast">Dreamcast</a><a href="#romm">RomM</a><a href="#homebrew">Homebrew</a><a href="#muse">Muse &amp; Lore</a><a href="#sound">Sound</a><a href="#look">Look &amp; settings</a>
   </nav>
 
   <!-- Playing -->
@@ -445,10 +446,10 @@
       <h3>ChaOS Transfer and ChaOS Wire <span class="tag">ChaOS</span></h3>
       <ul>
         <li><b>ChaOS Transfer</b>, over Wi-Fi: <b>MENU &gt; ChaOS Transfer</b>, open the address it shows in a web browser on your phone or computer, and type the PIN (new every time).</li>
-        <li>Drag in games, music, audiobooks, BIOS files and overlays; get at your saves, save states and screenshots; set covers from your phone.</li>
+        <li>Drag in games, music, audiobooks, ebooks, BIOS files and overlays; get at your saves, save states and screenshots; set covers from your phone.</li>
         <li>The folder you're in is at the top: <b>Back</b> goes up one, <b>Device</b> goes home, and a deep path folds its middle into <b>…</b> (click it for the rest).</li>
         <li>New games are on the shelf when you leave the Transfer screen. A file the Brick turns down says why.</li>
-        <li><b>Tidy names</b>, in any folder in <code>Music/</code> or <code>Audiobooks/</code>: dots and underscores become spaces, and a start every file shares (like <code>Artist - Album - </code>) comes off. Every rename is listed first; nothing changes until you press <b>Rename all</b>.</li>
+        <li><b>Tidy names</b>, in any album's, artist's or book's folder: files named from their tags, the cover found, and playlists and download notes cleared out. Every change is listed first; nothing happens until you press the button.</li>
         <li><b>ChaOS Wire</b>: the same page over the USB cable, no Wi-Fi needed (Mac, Linux, Windows 11). Plug in, <b>MENU &gt; ChaOS Wire</b>, open <code>http://10.55.0.2</code>. It can also update ChaOS from the computer.</li>
         <li><b>Download logs</b> at the bottom of the first page gives one file with the last ten boots, Wi-Fi, headset and account names masked.</li>
       </ul>
@@ -509,7 +510,7 @@
       </ol>
       <ul>
         <li>Your own carts, <code>.p8</code> and <code>.p8.png</code>, go in <code>Roms/PICO-8</code>. A <code>.p8.png</code> cart is its own cover.</li>
-        <li><kbd>B</kbd> and <kbd>A</kbd> are PICO-8's <b>O</b> and <b>X</b>; <kbd>Y</kbd>/<kbd>X</kbd> and <kbd>L1</kbd>/<kbd>R1</kbd> are the same two again. <kbd>START</kbd> or <kbd>MENU</kbd> opens PICO-8's pause menu. Hold <kbd>SELECT</kbd>+<kbd>START</kbd> to quit; <kbd>POWER</kbd> works as it does in a port.</li>
+        <li><kbd>B</kbd> and <kbd>A</kbd> are PICO-8's <b>O</b> and <b>X</b>; <kbd>Y</kbd>/<kbd>X</kbd> and <kbd>L1</kbd>/<kbd>R1</kbd> are the same two again. <kbd>START</kbd> or <kbd>SELECT</kbd> opens PICO-8's pause menu, and <kbd>MENU</kbd>+<kbd>X</kbd> takes a screenshot. Hold <kbd>SELECT</kbd>+<kbd>START</kbd> to quit; <kbd>POWER</kbd> works as it does in a port.</li>
         <li>On a <a href="#brickpro">Brick Pro</a>, <b>Left Stick as D-Pad</b> in the PICO-8 shelf's <kbd>MENU</kbd> lets the left stick move PICO-8's d-pad. It starts off.</li>
         <li>Sound plays through Bluetooth headphones when they're connected, and the volume buttons reach them.</li>
         <li>Its settings, cart saves and Splore favourites are kept in ChaOS's userdata and stay through updates. Play time counts as it does for any game.</li>
@@ -623,6 +624,24 @@
       <figcaption class="chips"></figcaption>
     </figure>
   </article>
+
+  <!-- Dreamcast -->
+  <article class="feature" id="dreamcast">
+    <div class="feature-text">
+      <h3>Dreamcast <span class="tag">ChaOS</span></h3>
+      <p>Dreamcast games run on <a href="https://github.com/tyrannotorus/emulator-dreamcast-deadcast">Deadcast</a> by tyrannotorus, made for the Brick, with ChaOS's in-game menu: save slots, screenshots, button mapping and going back in where you left off.</p>
+      <ul>
+        <li><b>It needs your own BIOS</b>: <code>dc_boot.bin</code> in <code>Bios/</code>.</li>
+        <li><b>Games</b> go in <code>Roms/Dreamcast</code>: a <code>.chd</code> (best) or <code>.cdi</code> on its own, or a <code>.gdi</code> or <code>.cue</code> with its tracks, in a folder of its own.</li>
+        <li><b>Convert Discs to CHD</b>, in ROM Management, makes PlayStation and Dreamcast games one smaller file each, straight from a <code>.zip</code> too. The original goes only once the new file is checked.</li>
+        <li><kbd>L1</kbd> or <kbd>L2</kbd> is L, <kbd>R1</kbd> or <kbd>R2</kbd> is R. For games that need the stick: <b>D-Pad as Stick</b> in the in-game menu. On a Brick Pro, <b>Left Stick as D-Pad</b> swaps the two.</li>
+        <li><b>A game on more than one disc</b>: a folder with the discs and an <code>.m3u</code>, as for PlayStation.</li>
+      </ul>
+    </div>
+    <figure class="device">
+      <div class="bezel"><img src="img/dc-shelf.webp" alt="The Dreamcast shelf in Fancy Pants" loading="lazy" width="1024" height="768"></div>
+    </figure>
+  </article>
   <article class="feature" id="discs">
     <div class="feature-text">
       <h3>Changing discs <span class="tag">ChaOS</span></h3>
@@ -669,11 +688,12 @@
     <div class="feature-text">
       <h3>Muse and Lore: music and audiobooks</h3>
       <ul>
-        <li><b>Muse</b> plays your music, <b>Lore</b> your audiobooks, each with its own card on the shelf. <kbd>SELECT</kbd> opens Muse and <kbd>START</kbd> opens Lore from anywhere but a running game (the in-game menu counts); the same button closes it, and the other switches between the two. Music and books keep playing everywhere; a game goes quiet while they play and comes back when you pause.</li>
+        <li><b>Muse</b> plays your music, <b>Lore</b> your audiobooks, each with its own card on the shelf. <kbd>SELECT</kbd> opens Muse and <kbd>START</kbd> opens Lore from anywhere but a running game (the in-game menu counts), and <b>the slider switch</b> <span class="tag">ChaOS</span> slides them down over a game; the same button closes it, and the other switches between the two. Music and books keep playing everywhere; a game goes quiet while they play and comes back when you pause.</li>
         <li><b>Back where you left off</b>, even after turning off: <kbd>SELECT</kbd> opens the last song and <kbd>START</kbd> the last book, paused where they stopped. <kbd>A</kbd> plays on.</li>
         <li><b>Music</b> in <code>Music/&lt;artist&gt;/&lt;album&gt;/</code>. Loose album folders are filed by their tags; loose songs go to <b>Singles</b>. A start every track shares, like <code>Artist - Album - </code>, is left off the names.</li>
         <li><b>Audiobooks</b> in <code>Audiobooks/</code>, one M4B or a folder of files per book, in an author's folder or on their own. Each book is named by its author and title, from its tags, with its cover shown whole. A book keeps its place and its own speed (0.75× to 2×), and says Finished at the end.</li>
         <li><b>Read-along books</b>: an EPUB 3 with its narration inside (as <a href="https://storyteller-platform.dev/">Storyteller</a> makes them) plays in Lore like any book. On its Now Playing, <kbd>X</kbd> shows the words as they're read, the spoken words bright, turning the page as it goes; <kbd>L1</kbd>/<kbd>R1</kbd> move by sentence.</li>
+        <li><b>Ebooks</b>: EPUBs in <code>Books/</code> open in Lore where you left them. <kbd>A</kbd> is <b>autoread</b>, which scrolls the page at your speed; <kbd>Y</kbd> has four fonts, sizes, colors and the chapters.</li>
         <li>MP3, M4A, M4B, MP4, AAC, FLAC, Ogg, Opus and WAV. Play modes: in order, repeat all, repeat one, shuffle.</li>
         <li><b>Album Art</b> in Muse's menu fetches covers from MusicBrainz for albums without one.</li>
         <li><b>Lock Screen</b>: hold <kbd>F1</kbd>+<kbd>F2</kbd> to switch the screen off and lock the buttons while something plays: about 10 hours of listening instead of 6. Volume and headset buttons still work; power is locked too, so a pocket can't turn it off (hold it three seconds to turn the Brick off).</li>
@@ -687,8 +707,8 @@
   </article>
   <div class="cards3" id="sound">
     <div class="mini"><h4>Bluetooth headphones</h4><p><b>MENU &gt; Wi-Fi &amp; Bluetooth &gt; Bluetooth</b>, <kbd>Y</kbd> to search, <kbd>A</kbd> to pair, <kbd>X</kbd> to forget. They reconnect by themselves, even mid-game, and play games, Muse, Lore, ports and PICO-8. The volume buttons reach them, and their play, pause and skip buttons control Muse and Lore. Bluetooth sound always arrives a moment after the picture, most noticeably in PICO-8 and ports: for sound right on time, use wired headphones or the speaker.</p></div>
-    <div class="mini"><h4>USB-C and wired headphones</h4><p>A <b>USB-C headphone adapter</b> works the moment it's plugged in, in games, Muse and Lore, with the volume keys and the mute switch. Wired headphones get their own volume range, so plugging in never jumps loud. <b>Audio Output</b> (<b>MENU &gt; System Settings</b>): Auto (USB-C, then wired, then Bluetooth, then the speaker) or Speaker.</p></div>
-    <div class="mini"><h4>Channels and Night Mode</h4><p><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear. <b>Night Mode</b> <span class="tag">ChaOS</span>: eight volume steps below the quietest, for playing in bed. Turning it on or off keeps the loudness you have.</p></div>
+    <div class="mini"><h4>USB-C and wired headphones</h4><p>A <b>USB-C headphone adapter</b> works the moment it's plugged in, in games, Muse and Lore, with the volume keys and mute. Wired headphones get their own volume range, so plugging in never jumps loud. <b>Audio Output</b> (<b>MENU &gt; System Settings</b>): Auto (USB-C, then wired, then Bluetooth, then the speaker) or Speaker.</p></div>
+    <div class="mini"><h4>Channels and Whisper Mode</h4><p><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear. <b>Whisper Mode</b> <span class="tag">ChaOS</span>: eight volume steps below the quietest, for playing in bed. Turning it on or off keeps the loudness you have.</p></div>
   </div>
 
   <!-- Look & settings -->
@@ -706,7 +726,7 @@
       </ul>
       <h4 class="swatch-head">Menu Color <span class="tag">ChaOS</span></h4>
       <div class="swatches">
-        <span style="--c:#FF7A2F">ChaOS Orange</span><span style="--c:#39C5D6">ChaOS Cyan</span><span style="--c:#F4EAD5">Cream</span><span style="--c:#3DD6FF">TortOS Cyan</span><span style="--c:#9BE15D">Lime</span><span style="--c:#FFC23D">Gold</span><span style="--c:#FF4F5A">Red</span><span style="--c:#FF6FB5">Pink</span><span style="--c:#A98BFF">Purple</span><span style="--c:#5B8CFF">Blue</span>
+        <span style="--c:#FF7A2F">ChaOS Orange</span><span style="--c:#39C5D6">ChaOS Cyan</span><span style="--c:#F4EAD5">Cream</span><span style="--c:#3DD6FF">TortOS Cyan</span><span style="--c:#FF4F5A">Red</span><span style="--c:#FF8A73">Coral</span><span style="--c:#D08A5A">Copper</span><span style="--c:#FFC23D">Gold</span><span style="--c:#FFE94A">Yellow</span><span style="--c:#9BE15D">Lime</span><span style="--c:#3CC46A">Green</span><span style="--c:#8FF0C4">Mint</span><span style="--c:#1FA99B">Teal</span><span style="--c:#5B8CFF">Blue</span><span style="--c:#6A5CFF">Indigo</span><span style="--c:#A98BFF">Purple</span><span style="--c:#F04BE0">Magenta</span><span style="--c:#FF6FB5">Pink</span><span style="--c:#FFFFFF">White</span><span style="--c:#A9B0BD">Silver</span><span style="--c:#000000">Black</span><span style="--c:transparent">Transparent</span>
       </div>
     </div>
     <figure class="device" data-screens='[["chaos-menu","Main menu"],["chaos-appearance","Appearance"],["menu","Menu hints"],["datetime","Date & Time"],["about","About ChaOS"]]'>
@@ -736,12 +756,13 @@
       <tr><td>Neo Geo Pocket</td><td><code>Roms/Neo Geo Pocket</code></td><td>.ngp .ngc .ngpc .npc .zip .7z</td><td>Beetle NeoPop</td></tr>
       <tr><td>Neo Geo Pocket Color</td><td><code>Roms/Neo Geo Pocket Color</code></td><td>.ngp .ngc .ngpc .npc .zip .7z</td><td>Beetle NeoPop</td></tr>
       <tr><td>PlayStation</td><td><code>Roms/PlayStation</code></td><td>.chd .cue .pbp .m3u .iso .img .ccd</td><td>PCSX-ReARMed</td></tr>
+      <tr><td>Dreamcast</td><td><code>Roms/Dreamcast</code></td><td>.chd .cdi .gdi .cue .m3u</td><td><a href="#dreamcast">Deadcast</a></td></tr>
       <tr><td>Ports</td><td><code>Roms/Ports</code></td><td>installed from the Brick</td><td>PortMaster</td></tr>
       <tr><td>PICO-8</td><td><code>Roms/PICO-8</code></td><td>.p8 .p8.png</td><td><a href="#pico8">your own PICO-8</a></td></tr>
     </tbody>
   </table>
   </div>
-  <p class="note"><b>BIOS files</b> go loose in <code>Bios/</code>. Only TurboGrafx-CD needs one, <code>syscard3.pce</code>. PlayStation runs without; a real one (<code>scph5501.bin</code> and the like) runs a few more games. Game Boy Advance runs without; add <code>gba_bios.bin</code> for its boot animation.</p>
+  <p class="note"><b>BIOS files</b> go loose in <code>Bios/</code>. Two consoles need one: TurboGrafx-CD, <code>syscard3.pce</code>, and Dreamcast, <code>dc_boot.bin</code>. PlayStation runs without; a real one (<code>scph5501.bin</code> and the like) runs a few more games. Game Boy Advance runs without; add <code>gba_bios.bin</code> for its boot animation.</p>
 </section>
 
 <!-- ============================================================ -->
@@ -767,6 +788,7 @@
   </div>
   <div class="releases">
     <h3>Recent releases</h3>
+    <div class="rel"><span class="ver">2.9.4</span><p><b><a href="#dreamcast">Dreamcast</a></b>, on Deadcast by tyrannotorus, with your own BIOS, and <b>Convert Discs to CHD</b> for smaller PlayStation and Dreamcast games. <b>The slider switch opens <a href="#muse">Muse or Lore</a> over a paused game</b>, so mute is now both volume buttons together. <b>Ebooks</b> in Lore with autoread, <b>Dark Mode</b> for Muse and Lore, and <b>Tidy names</b> from your music's tags. <b><a href="#ports">Ports</a></b>: Button Mapping for each port, and the volume line, mute and screenshots shown over ports, PICO-8 and Dreamcast. <b>Aspect Shape</b>: NES and SNES in square pixels. Lists in Muse and Lore jump with <kbd>L1</kbd>/<kbd>R1</kbd> and by letter with <kbd>L2</kbd>/<kbd>R2</kbd>. <b>PICO-8</b>'s own menu is on <kbd>START</kbd> and <kbd>SELECT</kbd>. More menu colors, and a gradient border. Fixed: headphones that wouldn't pair on some cards; a USB-C headset's microphone heard in its own earphones; choosing a cover could freeze ChaOS.</p></div>
     <div class="rel"><span class="ver">2.9.3</span><p>It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart; your games, saves and settings stay. <b><a href="#muse">Muse and Lore</a></b> look and work like an iPod Classic: Cover Flow, playlists, songs grouped by their tags, a Sleep Timer, and <b>Change Artwork</b> on X. <b><a href="#ports">Ports</a></b>: about 150 libraries they count on are in the system, older ports start and keep their saves, and small windows fill the screen; 32-bit ports are experimental, and some will be slow or won't run. <b><a href="#romm">RomM</a></b>: covers show, big collections list every console, <b>Remote Install</b> sends a game from RomM's page (5.4 or later), and Sync does only what there is to do. <b>PT</b> draws at Aspect and Stretch too. Names show in every language. <kbd>MENU</kbd> + <kbd>X</kbd> takes a screenshot in menus, Muse, Lore and ports too. Physical Media has new cartridges and discs. Fixed: coins at different loudness and flattened crescendos; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save; a multi-disc game made one game in ROM Management lost its save states (they come back); some Game Boy Advance achievements never came; a save the card refused could replace the good one; audiobooks showed the wrong names for some authors and chapters.</p></div>
     <div class="rel"><span class="ver">2.9.0</span><p><b>Pre-Release users: you can come back to Public Release now.</b> 2.9.0 has everything Pre-Release had and is newer than every Pre-Release so far: set <b>Update Channels</b> to <b>Public Release</b> in About ChaOS, then update. It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart, as 2.8.5 did; your games, saves and settings stay. <b><a href="#brickpro">Brick Pro</a>:</b> the speaker's hiss and squelch are gone from menus, PortMaster, loading and pauses, and there's less board noise under quiet sound on the speaker and wired headphones, at the same loudness. A safety net: if the device fails to start twice in a row, it starts with the previous system kernel. <b>Pixel Burst</b>'s text is in Galmuri11, with Japanese, Chinese and Korean.</p></div>
     <div class="rel"><span class="ver">2.8.13</span><p>A new UI Theme, <b>Physical Media</b>: each console's cartridge or disc, recreated by SkyWalker541, with no names under them. <b>Muse</b> is a cleaner first-generation iPod in Fancy Pants. <a href="#features">RetroAchievements</a> shows the game you're playing on your profile. On the <a href="#brickpro">Brick Pro</a>, PortMaster, ports and PICO-8 no longer squelch while they're quiet. Fixed: a multi-disc game's <b>Disc</b> row was gone from the second game after turning on; a Wi-Fi password with a quote and a # in it could stop Wi-Fi coming back after a restart, a network joined with a 64-digit key was forgotten, and a password too short or too long now says so.</p></div>
@@ -879,7 +901,7 @@
       <p>by <a href="https://github.com/ericreinsmidt">Eric Reinsmidt</a>. ChaOS is a fork of <a href="https://github.com/ericreinsmidt/TortOS">TortOS</a>: the launcher, menus, Muse and Lore, file transfer, box art, RetroAchievements and the rest of what makes it work on the Brick are Eric's. Games run in <a href="https://github.com/SkyWalker541/ChaOS-diatom">ChaOS-diatom</a>, a fork of his <a href="https://github.com/ericreinsmidt/diatom">Diatom</a>, on his <a href="https://github.com/ericreinsmidt/plastron">plastron</a> system.</p>
     </div>
     <div class="credit lead">
-      <h4>Deadcast: Dreamcast, on Pre-Release</h4>
+      <h4>Deadcast: Dreamcast</h4>
       <p>by <a href="https://github.com/tyrannotorus">tyrannotorus</a>. Dreamcast games run in <a href="https://github.com/tyrannotorus/emulator-dreamcast-deadcast">Deadcast</a>, a Dreamcast emulator made for the TrimUI Brick, in ChaOS's own build with its changes. Deadcast is based on <a href="https://github.com/flyinghead/flycast">Flycast</a> by <a href="https://github.com/flyinghead">flyinghead</a> and its contributors; both are free software under the GPL. <a href="https://github.com/tyrannotorus/emulator-dreamcast-deadcast#credits">Deadcast's own credits</a> name the others it builds on. Its Vulkan graphics driver is Imagination Technologies', from <a href="https://github.com/knulli-cfw/ge8300-drivers">ge8300-drivers</a> by <b>Knulli</b>, with its open kernel part from <b>PocketForge</b>'s <a href="https://github.com/pocketforge-os/gpu-km-tsp">gpu-km-tsp</a>.</p>
     </div>
     <div class="credit">
@@ -900,7 +922,7 @@
     </div>
     <div class="credit">
       <h4>Overlays, art and fonts</h4>
-      <p>Overlays by <a href="https://github.com/SkyWalker541/TrimUI-Brick-Overlays">SkyWalker541</a> (CC0) and <a href="https://github.com/KrutzOtrem/Trimui-Brick-Overlays">KrutzOtrem</a> (MIT), via <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a>. Fancy Pants console photographs by <a href="https://commons.wikimedia.org/wiki/User:Evan-Amos">Evan Amos</a>. Fonts, all under the OFL: <a href="https://github.com/googlefonts/josefinsans">Josefin Sans</a> by Santiago Orozco, <a href="https://github.com/indestructible-type/Jost">Jost</a> by Owen Earl, <a href="https://fonts.google.com/noto">Noto</a> by Google and Adobe, <a href="https://github.com/quiple/galmuri">Galmuri11</a> by Lee Minseo and <a href="https://github.com/Gissio/font_tiny5">Tiny5</a> by Stefan Schmidt.</p>
+      <p>Overlays by <a href="https://github.com/SkyWalker541/TrimUI-Brick-Overlays">SkyWalker541</a> (CC0) and <a href="https://github.com/KrutzOtrem/Trimui-Brick-Overlays">KrutzOtrem</a> (MIT), via <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a>. Fancy Pants console photographs by <a href="https://commons.wikimedia.org/wiki/User:Evan-Amos">Evan Amos</a>. Fonts, all under the OFL: <a href="https://github.com/googlefonts/josefinsans">Josefin Sans</a> by Santiago Orozco, <a href="https://github.com/indestructible-type/Jost">Jost</a> by Owen Earl, <a href="https://fonts.google.com/noto">Noto</a> by Google and Adobe, <a href="https://github.com/quiple/galmuri">Galmuri11</a> by Lee Minseo, <a href="https://github.com/Gissio/font_tiny5">Tiny5</a> by Stefan Schmidt, and for ebooks <a href="https://github.com/googlefonts/literata">Literata</a> by TypeTogether, <a href="https://github.com/googlefonts/CrimsonPro">Crimson Pro</a> by Jacques Le Bailly, <a href="https://github.com/googlefonts/atkinson-hyperlegible-next">Atkinson Hyperlegible Next</a> by the Braille Institute and <a href="https://github.com/googlefonts/inter">Inter</a> by Rasmus Andersson.</p>
     </div>
     <div class="credit">
       <h4>Ports</h4>

@@ -41,9 +41,21 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[A look of its own](https://skywalker541.github.io/ChaOS/#shelves)** | Pixel Names, Pixel Cards, Pixel Burst and Physical Media themes, Game List View (cards, a list, or a list beside the game's art), letter scrubbing, menu colors, shelves in your order (release date, A to Z, by maker or your own) and the other d-pad direction to change shelf |
 | **[Rewind, mapping, screenshots](https://skywalker541.github.io/ChaOS/#playing)** | Hold F1 to rewind, F2 for fast forward, MENU+R1 and MENU+L1 to save and load a state (with Undo in the in-game menu), MENU+SELECT to save and quit, alongside TortOS's instant start, resume, turbo and RetroAchievements |
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
+| **[Dreamcast](https://skywalker541.github.io/ChaOS/#dreamcast)** | On Deadcast by tyrannotorus, with your own BIOS and ChaOS's in-game menu; **Convert Discs to CHD** makes PlayStation and Dreamcast games smaller |
 | **[Brick Pro](https://skywalker541.github.io/ChaOS/#brickpro)** | Both sticks, the left one through every menu; Left Stick as D-Pad per console; the PlayStation's ANALOG button; Calibrate Sticks and Button Test |
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
+
+## New in 2.9.4
+
+- **Dreamcast**, on its own shelf, through [Deadcast](https://github.com/tyrannotorus/emulator-dreamcast-deadcast) by tyrannotorus, with your own BIOS. **Convert Discs to CHD**, in ROM Management, makes PlayStation and Dreamcast games smaller.
+- **The slider switch opens Muse or Lore over a paused game**: down for the music, up for the game. Mute is now Volume Up and Volume Down pressed together, anywhere.
+- **Muse and Lore**: ebooks with autoread, Dark Mode, Tidy names from your music's tags, and lists that jump with L1 and R1, and by letter with L2 and R2.
+- **Ports**: Button Mapping in a port's X menu, and Fix Double Buttons where one press does two things.
+- **Volume, brightness, mute and screenshots** show over ports, PICO-8 and Dreamcast.
+- **Aspect Shape**: NES and SNES in a TV's shape or square pixels. More menu colors, and a gradient border.
+- **PICO-8**'s own menu is on START and SELECT, so MENU + X takes a screenshot there too.
+- **Fixed**: headphones that wouldn't pair on some cards; a USB-C headset's microphone heard in its own earphones; choosing a cover could freeze ChaOS; and more in the release's notes.
 
 ## New in 2.9.3
 
@@ -99,6 +111,8 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 
 Everything since 2.7.7, now built on TortOS 2.3.0. Over Wi-Fi, MENU > Updates downloads the whole system and installs it, keeping your games, saves and settings; ChaOS Installer works too.
 
+- **Ebooks** in Lore: EPUBs in a `Books` folder, with four fonts, five color
+  schemes, chapters, and autoread, which scrolls the page at your speed.
 - **Lore**, an audiobook player of its own: START opens it as SELECT opens Muse, and the other button switches between them. Books are named by author and title, covers show whole, and **read-along books** (an EPUB 3 with its narration) show their words with X.
 - **Back where you left off**: SELECT opens the last song and START the last book, paused there, even after turning off.
 - **Save states from the game**: MENU+R1 saves to the current slot, MENU+L1 loads it, MENU+Left/Right picks the slot, and **Undo Load** and **Undo Save** take them back.
