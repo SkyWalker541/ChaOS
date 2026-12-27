@@ -651,13 +651,30 @@ async function removeEntry(e, all) {
 
 /* ---- Tidy names --------------------------------------------------------
  *
- * A music or audiobook folder's names as Muse's shelf shows them, made real
- * on the card: "01..American.Music.mp3" to "01 American Music.mp3", and the
- * folder to its album's name. The device works the names out with the
- * shelf's own rules (/api/tidy), so the page and the shelf cannot disagree,
- * and every rename is shown here before any is made. One that would land on
- * a name already there is shown as skipped, and the device never makes it. */
-function canTidy(path) { return /^(music|books)\/./.test(path); }
+ * A music or audiobook folder's names made right on the card. The device
+ * works them out (/api/tidy): in Music each track from its tags, "02 - I've
+ * Lost My Baby.mp3", the folder from its album, the cover as cover.jpg, and
+ * what isn't music to go; elsewhere by the shelf's own rules. Every change is
+ * shown here before any is made, grouped, and the button says how many of
+ * each. One that would land on a name already there is shown as skipped, and
+ * the device never makes it. */
+/* not Muse's playlists, whose .m3u files Tidy names would take away */
+function canTidy(path) { return /^(music|books)\/./.test(path) && !/^music\/Playlists(\/|$)/i.test(path); }
+
+/* What kinds of file are going, in words, for the line over the removals */
+function goneKinds(items) {
+	const ext = (n) => n.slice(n.lastIndexOf('.') + 1).toLowerCase();
+	const exts = new Set(items.filter((i) => !i.from.endsWith('/')).map((i) => ext(i.from)));
+	const has = (list) => list.some((e) => exts.has(e));
+	const kinds = [];
+	if (has(['m3u', 'm3u8', 'pls'])) kinds.push('playlists');
+	if (has(['nfo', 'srr', 'srs', 'sfv', 'nzb', 'par2', 'md5', 'sha1', 'accurip', 'url', 'log', 'htm', 'html']))
+		kinds.push('release and download notes');
+	if (has(['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'])) kinds.push('photos of the disc and its rip');
+	if (items.some((i) => i.from.endsWith('/'))) kinds.push('empty folders');
+	return kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' + kinds[kinds.length - 1]
+	                        : kinds[0] || 'files that are not music';
+}
 
 async function tidyShow() {
 	const here = cwd;
@@ -666,27 +683,75 @@ async function tidyShow() {
 		plan = await (await api('GET', '/api/tidy?p=' + enc(here))).json();
 	} catch (err) { toast(err.message, true); return; }
 	if (here !== cwd) return;                     /* moved on meanwhile */
-	if (!plan.items.length) { toast('The names here are tidy already'); return; }
-	const doing = plan.items.filter((i) => !i.skip).length;
-	$('tidyhead').textContent = doing === plan.items.length
-		? 'Tidy names: ' + doing + (doing === 1 ? ' rename' : ' renames')
-		: 'Tidy names: ' + doing + ' of ' + plan.items.length + ' (the rest would land on a name already there)';
-	const ul = $('tidylist');
-	ul.replaceChildren();
-	/* The folder first, then its files, as they will read */
-	for (const i of plan.items.slice().sort((a, b) => b.folder - a.folder)) {
-		const li = document.createElement('li');
-		if (i.skip) li.className = 'skip';
-		const from = document.createElement('span');
-		from.className = 'from';
-		from.textContent = (i.folder ? 'Folder: ' : '') + i.from;
-		const to = document.createElement('span');
-		to.className = 'to';
-		to.textContent = i.to + (i.skip ? ' (skipped: already there)' : '');
-		li.append(from, to);
-		ul.append(li);
+	/* Tracks whose new names would change the order they play in keep theirs */
+	const keptNote = 'Track names stay as they are: new ones would change the order they play in';
+	if (!plan.items.length) {
+		toast(plan.keep_order ? keptNote : plan.tracks > 0 ? 'The names here are tidy already'
+		      : plan.folders > 0 ? 'Open an album to tidy its names' : "There's no music here to tidy");
+		return;
 	}
-	$('tidygo').disabled = doing === 0;
+	const isCover = (i) => !i.folder && !i.remove && /^cover\.[a-z]+$/.test(i.to) && !/\//.test(i.from);
+	const folder = plan.items.filter((i) => i.folder);
+	const cover = plan.items.filter(isCover);
+	const tracks = plan.items.filter((i) => !i.folder && !i.remove && !isCover(i))
+		.sort((a, b) => a.to.localeCompare(b.to, undefined, { numeric: true }));
+	const gone = plan.items.filter((i) => i.remove);
+	const renames = plan.items.filter((i) => !i.remove && !i.skip).length;
+	const skips = plan.items.filter((i) => i.skip).length;
+
+	/* Only what there is: "3 to remove", not "0 to rename, 3 to remove" */
+	$('tidysum').textContent = [renames ? renames + ' to rename' : '',
+		gone.length ? gone.length + ' to remove' : '',
+		skips ? skips + ' skipped' : ''].filter(Boolean).join(', ');
+	const box = $('tidylist');
+	box.replaceChildren();
+	const group = (title, items, cls) => {
+		if (!items.length) return;
+		const h = document.createElement('h3');
+		h.textContent = title;
+		if (cls) h.className = cls + 'head';
+		box.append(h);
+		if (cls === 'gone') {
+			const note = document.createElement('p');
+			note.className = 'gonenote';
+			note.textContent = (here.startsWith('books/') ? 'Not part of the book: ' : 'Not music: ') +
+				goneKinds(items) + '. Removed for good; the card has no trash.';
+			box.append(note);
+		}
+		const ul = document.createElement('ul');
+		if (cls) ul.className = cls;
+		for (const i of items) {
+			const li = document.createElement('li');
+			if (i.skip) li.className = 'skip';
+			const from = document.createElement('span');
+			from.className = 'from';
+			from.textContent = i.from;
+			li.append(from);
+			if (!i.remove) {
+				const to = document.createElement('span');
+				to.className = 'to';
+				to.textContent = i.to + (i.skip ? ' (skipped: already there)' : '');
+				li.append(to);
+			}
+			ul.append(li);
+		}
+		box.append(ul);
+	};
+	group('Folder', folder);
+	group('Cover', cover);
+	group('Tracks (' + tracks.length + ')', tracks);
+	if (plan.keep_order) {
+		const h = document.createElement('h3');
+		const note = document.createElement('p');
+		h.textContent = 'Tracks';
+		note.className = 'gonenote';
+		note.textContent = keptNote + '.';
+		box.append(h, note);
+	}
+	group('Removed (' + gone.length + ')', gone, 'gone');
+	$('tidygo').textContent = renames && gone.length ? 'Rename ' + renames + ', remove ' + gone.length
+	                        : renames ? 'Rename ' + renames : 'Remove ' + gone.length;
+	$('tidygo').disabled = renames + gone.length === 0;
 	$('tidypanel').hidden = false;
 	$('tidypanel').scrollIntoView({ block: 'nearest' });
 }
@@ -696,7 +761,9 @@ async function tidyGo() {
 	$('tidygo').disabled = true;
 	try {
 		const res = await (await api('POST', '/api/tidy?p=' + enc(here))).json();
-		toast('Renamed ' + res.renamed + (res.skipped ? ', skipped ' + res.skipped : ''));
+		const did = [res.renamed ? 'renamed ' + res.renamed : '', res.removed ? 'removed ' + res.removed : '',
+		             res.skipped ? 'skipped ' + res.skipped : ''].filter(Boolean).join(', ');
+		toast(did ? did[0].toUpperCase() + did.slice(1) : 'Nothing changed');
 		/* The folder may have a new name: go to it */
 		await go(here.slice(0, here.lastIndexOf('/') + 1) + res.folder, 'replace');
 	} catch (err) {
@@ -1191,12 +1258,13 @@ async function getArt(n, fails, notes) {
 /* Album covers: MusicBrainz names the release, the device picks it by Muse's
  * track-count rule (the first hit is often a single of the same name), and
  * the Cover Art Archive has its front at 500px. MusicBrainz asks for a request
- * a second at most, so searches are spaced out. */
+ * a second at most, so searches are spaced out. It answers 503 when it is
+ * busy, and a busy answer is often gone a few seconds on, so the same search
+ * is asked again after 3, 6 and 12 seconds before the run stops: stopping at
+ * the first one ended many a run that would have gone through. */
 const CAA = 'https://coverartarchive.org/release-group/';
-let mbLast = 0;
-/* It answers that it is busy often, and drops it seconds later: asked again
- * after these, and only then is it given up on (TortOS's 0c56b61) */
 const MB_BUSY_WAITS = [3000, 6000, 12000];
+let mbLast = 0;
 
 async function musicbrainz(url) {
 	for (let busy = 0; ; busy++) {

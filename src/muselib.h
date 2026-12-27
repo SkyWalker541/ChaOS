@@ -37,7 +37,15 @@
  * the overlays' timings being for its own. Only the package file is read, a
  * few milliseconds a book, and only for a folder with an EPUB in it. An EPUB
  * without overlays or audio, a damaged one, or one not in a book's folder of
- * its own is not a book.
+ * its own is not a book there.
+ *
+ * BOOKS (#110) holds the books to read: every EPUB in it is one, BY ITS NAME
+ * ALONE. No file is opened for them in the scan, which runs at every boot, so
+ * a shelf of ebooks costs the boot nothing but the names; what a book is
+ * called and who wrote it are for whoever first shows it. A folder at the top
+ * of Books is its author, as one is in Audiobooks, with the EPUBs in it and in
+ * two levels of folders below; an EPUB lying in Books itself is an author of
+ * its own until its names are read.
  *
  * Pure: directory reads and the EPUBs' package files, nothing else, so
  * tools/muselib-check.c can hand it a folder and look. */
@@ -57,10 +65,14 @@ typedef struct { char name[128]; char path[LIB_PATH]; } ml_track;
  * (ml_split_singles): still `singles`, its songs in Music/Singles with their
  * own pictures, but an album of its own under its artist, as the iPod had
  * them (the maintainer, 2026-12-19: 338 songs all under Singles). */
+/* `text`: a book to read (#110), an EPUB in Books. Its one track is the EPUB
+ * itself, and `folder` is the whole of the EPUB's path, which is what keeps
+ * one book's place, names and cover apart from the next one's in the same
+ * folder. */
 typedef struct {
 	char name[128];
 	int first, n;                   /* tracks[first..] */
-	bool book, singles, read_along, tagged;
+	bool book, singles, read_along, tagged, text;
 	int folder;
 	int cover;                      /* ChaOS: a tagged album's cover is tracks[first + cover]'s */
 } ml_album;
@@ -133,6 +145,26 @@ void ml_clean_album(char *s, const char *artist);
 bool ml_tidy_file(const char *name, char *out, size_t n);
 bool ml_tidy_file_in(const char *name, size_t shared, char *out, size_t n);
 bool ml_tidy_folder(const char *name, const char *artist, char *out, size_t n);
+
+/* NAMES FROM TAGS, for Tidy names: what a track or an album is called when
+ * its files' tags say. Tags keep what a file name throws away ("Don't Stop",
+ * not "dont_stop"), so they come first, and these make them names a card can
+ * hold.
+ *
+ * ml_fix_case: a title with no capital at all gets one on each word, and one
+ * starting with a small letter gets it capitalised; anything else is left as
+ * the tag has it, since guessing better than a tag is only guessing.
+ * ml_safe_name: the characters a card's filesystem refuses or a page can't
+ * show, swapped or dropped (/ and \ to -, : to " -", " to ', ? * < > | and
+ * control bytes gone), spaces run together, and no dot or space at either
+ * end. False when nothing is left.
+ * ml_tag_file_name: "07 - Title.ext", or "Title.ext" with no number.
+ * ml_tag_album_name: the album, less a disc ("Disc 1", "CD 2", "(Disc 1)")
+ * or a single's format ("CDM", "CDS") at its end. */
+void ml_fix_case(char *s);
+bool ml_safe_name(const char *in, char *out, size_t n);
+bool ml_tag_file_name(int track, const char *title, const char *ext, char *out, size_t n);
+bool ml_tag_album_name(const char *album, char *out, size_t n);
 
 /* A BOOK'S NAMES (#103), as Lore shows them: who wrote it, what it is called,
  * and what it sorts by among the authors. From the most deliberate source

@@ -20,7 +20,7 @@ all: check
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
-         check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
+         check-muselib check-tags check-epub check-readpage check-readstyle check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
          check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-displayer
 
@@ -90,12 +90,12 @@ check-hare: build-native/hare-check
 	@./build-native/hare-check
 
 build-native/hare-check: tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c FORCE
+                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c src/tags.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -DTORTOS_VERSION='"check"' -DUPDATE_IMAGE_PREFIX='"TortOS"' \
 	      -o $@ tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c -lz
+	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c src/tags.c -lz
 
 # Hare's transport, driven by a real client over a real socket. An HTTP parser
 # is where "looks right" and "is right" part company: every browser sends the
@@ -1033,6 +1033,15 @@ build-native/epub-check: tools/epub-check.c src/epub.c src/epub.h FORCE
 	      -o $@ tools/epub-check.c src/epub.c -lz
 
 # Lore's reading pages (#102): a chapter's words broken into lines and pages
+# How a book to read looks (#110): each font's sizes against its table
+check-readstyle: build-native/readstyle-check
+	@./build-native/readstyle-check
+
+build-native/readstyle-check: tools/readstyle-check.c src/readstyle.c src/readstyle.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(shell pkg-config --cflags sdl2 SDL2_ttf) \
+	      -o $@ tools/readstyle-check.c src/readstyle.c $(shell pkg-config --libs sdl2 SDL2_ttf)
+
 check-readpage: build-native/readpage-check
 	@./build-native/readpage-check
 

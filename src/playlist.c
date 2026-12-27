@@ -421,3 +421,54 @@ bool pl_clean_name(const char *in, char *out, int cap)
 	}
 	return out[0] != '\0';
 }
+
+int pl_follow(const char *card, const pl_move *mv, int n)
+{
+	char (*names)[PL_NAME] = calloc(PL_MAX, sizeof *names);
+	size_t *len = malloc((size_t)(n > 0 ? n : 1) * sizeof *len);
+	int i, k, m, count = 0, np;
+
+	if (!names || !len) { free(names); free(len); return 0; }
+	for (m = 0; m < n; m++) len[m] = strlen(mv[m].from);
+	np = pl_list(card, names, PL_MAX);
+	for (i = 0; i < np; i++) {
+		char path[1024], to[1024];
+		int nl, here = 0;
+		bool ok;
+		char **raw = raw_lines(card, names[i], &nl, &ok);
+
+		for (k = 0; ok && k < nl; k++) {
+			bool moved = false;
+			size_t pl;
+
+			if (!pl_resolve(card, raw[k], path, sizeof path)) continue;
+			pl = strlen(path);
+			for (m = 0; m < n; m++) {
+				/* the song itself, or in the folder: capitals aside, as the card has them */
+				if (pl < len[m] || (pl > len[m] && path[len[m]] != '/') ||
+				    strncasecmp(path, mv[m].from, len[m])) continue;
+				if (snprintf(to, sizeof to, "%s%s", mv[m].to, path + len[m]) >= (int)sizeof to) continue;
+				memcpy(path, to, strlen(to) + 1);
+				pl = strlen(path);
+				moved = true;
+			}
+			if (!moved) continue;
+			if (!strncmp(path, "Music/", 6)) {
+				if (snprintf(to, sizeof to, "../%s", path + 6) >= (int)sizeof to) continue;
+			} else memcpy(to, path, pl + 1);
+			{
+				char *line = strdup(to);
+
+				if (!line) continue;
+				free(raw[k]);
+				raw[k] = line;
+				here++;
+			}
+		}
+		if (here && raw_write(card, names[i], raw, nl)) count += here;
+		pl_free(raw, nl);
+	}
+	free(names);
+	free(len);
+	return count;
+}

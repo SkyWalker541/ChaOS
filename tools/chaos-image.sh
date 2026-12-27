@@ -311,6 +311,12 @@ install -m 644 "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixe
 install -m 644 "$ROOT/res/fonts/menu-more.ttf" "$C/TortOS/"
 install -m 644 "$ROOT/res/fonts/OFL-jost.txt" "$ROOT/res/fonts/OFL-noto.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
+# Lore's faces for an ebook and their licenses, and Josefin Sans's; and the
+# folder ebooks go in, on a new card
+mkdir -p "$C/TortOS/fonts" "$C/Books"
+install -m 644 "$ROOT"/res/fonts/reading/*.ttf "$C/TortOS/fonts/"
+install -m 644 "$ROOT"/res/fonts/reading/*-OFL.txt "$C/Licenses/"
+install -m 644 "$ROOT/res/fonts/OFL.txt" "$C/Licenses/JosefinSans-OFL.txt"
 for set in classic fancy; do
 	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS DC; do
 		install -m 644 "$ROOT/res/cards/$set/$card.png" "$C/TortOS/cards/$set/$card.png"

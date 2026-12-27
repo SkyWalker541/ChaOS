@@ -402,6 +402,10 @@ static void books(void)
 		      b.chapters[1].seconds);
 		CHECK(b.chapters[2].seconds == 0, "none given is 0: %.3f", b.chapters[2].seconds);
 	}
+	CHECK(epub_size(e, "OEBPS/text/ch1.xhtml") == (long long)strlen(chapter1) &&
+	      epub_size(e, "OEBPS/text/ch3.xhtml") == (long long)strlen("<html><body><p>Three.</p></body></html>") &&
+	      epub_size(e, "OEBPS/text/none.xhtml") == -1,
+	      "a part's size once inflated, deflated or stored, and -1 for none");
 	CHECK(b.naudio == 2, "two audio files, not the cover or the SMIL: %d", b.naudio);
 	if (b.naudio == 2)
 		CHECK(!strcmp(b.audio[0], "OEBPS/audio/ch 2.m4a") && !strcmp(b.audio[1], "OEBPS/audio/ch 1.mp3"),
@@ -464,6 +468,8 @@ static void books(void)
 				      "#%s is \"%s\": %d to %d", pairs[i].id, piece[i], f, k);
 			}
 		}
+		CHECK(t.nitalics == 1 && t.italics[0].to - t.italics[0].from == 4 &&
+		      !strncmp(t.text + t.italics[0].from, "mind", 4), "its one <em>, in italics: %d", t.nitalics);
 		epub_text_free(&t);
 	} else {
 		CHECK(0, "the chapter's words are read");
@@ -496,6 +502,152 @@ static void books(void)
 		if (e) { epub_book_free(&b); epub_close(e); }
 	}
 	free(audio);
+}
+
+
+/* ---- italics (#110) ---------------------------------------------------- */
+
+static void italics(void)
+{
+	static const char *cont =
+		"<container><rootfiles><rootfile full-path=\"content.opf\"/></rootfiles></container>";
+	static const char *pkg =
+		"<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata>"
+		"<dc:title xmlns:dc=\"x\">I</dc:title></metadata>"
+		"<manifest><item id=\"t\" href=\"t.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>"
+		"<spine><itemref idref=\"t\"/></spine></package>";
+	static const char *chapter =
+		"<html><body>"
+		"<p>A <em>word</em> in it.</p>"
+		"<p>Mid<i>wor</i>d and <em> spaced </em>out.</p>"
+		"<p><i>Across<br/>a break</i></p>"
+		"<p><em>Outer <i>inner</i> outer</em> plain.</p>"
+		"<div><i><p>One</p><p>Two</p></i></div>"
+		"<p><cite>A Book</cite>, cited.</p>"
+		"<p><b>Bold</b> and <strong>strong</strong> are not.</p>"
+		"<p><i/>An empty tag is not.</p>"
+		"<h2><em>Heading</em> words</h2>"
+		"<p><i>Left open at the end of a paragraph</p><p>is closed by it.</p>"
+		"</body></html>";
+	static const char *text =
+		"A word in it.\n"
+		"Midword and spaced out.\n"
+		"Across\na break\n"
+		"Outer inner outer plain.\n"
+		"One\nTwo\n"
+		"A Book, cited.\n"
+		"Bold and strong are not.\n"
+		"An empty tag is not.\n"
+		"Heading words\n"
+		"Left open at the end of a paragraph\n"
+		"is closed by it.\n";
+	static const char *const want[] = {
+		"word", "wor", "spaced", "Across", "a break", "Outer inner outer", "One", "Two",
+		"A Book", "Heading", "Left open at the end of a paragraph",
+	};
+	const int nwant = (int)(sizeof want / sizeof want[0]);
+	part p[] = {
+		{ "META-INF/container.xml", cont, 0, false },
+		{ "content.opf", pkg, 0, true },
+		{ "t.xhtml", chapter, 0, true },
+	};
+	epub_book b;
+	epub_text t;
+	epub *e;
+	int i;
+
+	printf("italics\n");
+	write_zip("italic.epub", p, 3, NULL);
+	e = epub_open(path_of("italic.epub"));
+	CHECK(e && epub_book_read(e, &b) && b.nchapters == 1, "the book opens");
+	if (!e) return;
+	if (b.nchapters == 1 && epub_text_read(e, &b.chapters[0], NULL, 0, &t)) {
+		CHECK(!strcmp(t.text, text), "the words as ever:\n%s\n        want:\n%s", t.text, text);
+		CHECK(t.nitalics == nwant, "%d italic stretches: %d", nwant, t.nitalics);
+		if (t.nitalics != nwant)
+			for (i = 0; i < t.nitalics; i++)
+				printf("        %d: \"%.*s\"\n", i, t.italics[i].to - t.italics[i].from, t.text + t.italics[i].from);
+		for (i = 0; i < t.nitalics && i < nwant; i++) {
+			int f = t.italics[i].from, k = t.italics[i].to;
+
+			CHECK(f >= 0 && k - f == (int)strlen(want[i]) && !strncmp(t.text + f, want[i], (size_t)(k - f)),
+			      "stretch %d is \"%s\": \"%.*s\"", i, want[i], k - f, f >= 0 ? t.text + f : "");
+		}
+		for (i = 1; i < t.nitalics; i++)
+			CHECK(t.italics[i].from >= t.italics[i - 1].to, "in order, none overlapping: %d", i);
+		for (i = 0; i < t.nitalics; i++)
+			CHECK(!memchr(t.text + t.italics[i].from, '\n', (size_t)(t.italics[i].to - t.italics[i].from)),
+			      "stretch %d crosses no line end", i);
+		epub_text_free(&t);
+		CHECK(!t.italics && !t.nitalics, "freed with the rest");
+	} else {
+		CHECK(0, "the chapter's words are read");
+	}
+	if (b.nchapters) epub_book_free(&b);
+	epub_close(e);
+}
+
+/* ---- heading groups (#110) ------------------------------------------- */
+
+static void groups(void)
+{
+	static const char *cont =
+		"<container><rootfiles><rootfile full-path=\"content.opf\"/></rootfiles></container>";
+	static const char *pkg =
+		"<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata>"
+		"<dc:title xmlns:dc=\"x\">G</dc:title></metadata>"
+		"<manifest><item id=\"t\" href=\"t.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>"
+		"<spine><itemref idref=\"t\"/></spine></package>";
+	static const char *chapter =
+		"<html><body><section>"
+		"<hgroup>\n\t<h2>V</h2>\n\t<p>Dulce <em>Domum</em></p>\n</hgroup>"
+		"<p>The sheep ran.</p>"
+		"<hgroup><h3>Chapter I.</h3><p>Loomings</p></hgroup>"
+		"<hgroup><h2>Book One</h2><p>Part<br/>Two</p></hgroup>"
+		"<hgroup><h2>Alone</h2></hgroup>"
+		"<header><p>Carol</p></header>"
+		"<h2>Plain</h2><p>Words.</p>"
+		"</section></body></html>";
+	static const char *text =
+		"V: Dulce Domum\n"
+		"The sheep ran.\n"
+		"Chapter I. Loomings\n"
+		"Book One: Part\nTwo\n"
+		"Alone\n"
+		"Carol\n"
+		"Plain\n"
+		"Words.\n";
+	static const bool heading[] = { true, false, true, true, true, false, true, false };
+	const int nwant = (int)(sizeof heading / sizeof heading[0]);
+	part p[] = {
+		{ "META-INF/container.xml", cont, 0, false },
+		{ "content.opf", pkg, 0, true },
+		{ "t.xhtml", chapter, 0, true },
+	};
+	epub_book b;
+	epub_text t;
+	epub *e;
+	int i;
+
+	printf("heading groups\n");
+	write_zip("group.epub", p, 3, NULL);
+	e = epub_open(path_of("group.epub"));
+	CHECK(e && epub_book_read(e, &b) && b.nchapters == 1, "the book opens");
+	if (!e) return;
+	if (b.nchapters == 1 && epub_text_read(e, &b.chapters[0], NULL, 0, &t)) {
+		CHECK(!strcmp(t.text, text), "a group's parts joined:\n%s\n        want:\n%s", t.text, text);
+		CHECK(t.nparas == nwant, "%d paragraphs: %d", nwant, t.nparas);
+		for (i = 0; i < t.nparas && i < nwant; i++)
+			CHECK(t.paras[i].heading == heading[i], "paragraph %d \"%.*s\" is %sa heading", i,
+			      t.paras[i].to - t.paras[i].from, t.text + t.paras[i].from, heading[i] ? "" : "not ");
+		CHECK(t.nitalics == 1 && t.italics[0].to - t.italics[0].from == 5 &&
+		      !strncmp(t.text + t.italics[0].from, "Domum", 5), "italics inside a group kept");
+		epub_text_free(&t);
+	} else {
+		CHECK(0, "the chapter's words are read");
+	}
+	if (b.nchapters) epub_book_free(&b);
+	epub_close(e);
 }
 
 /* ---- damaged books ---------------------------------------------------- */
@@ -648,6 +800,8 @@ int main(int argc, char **argv)
 	printf("epub: a read-along book's chapters, timings and words\n");
 	zips();
 	books();
+	italics();
+	groups();
 	damaged();
 
 	/* A real book too, when one is named: make check-epub EPUB=path */
