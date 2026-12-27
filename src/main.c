@@ -21958,6 +21958,8 @@ static muse_exit cl_settings(app *a, bool books)
 					if (r == MENU_DONE) break;
 				}
 				plat_input_flush();
+				/* a d-pad let go of meanwhile was thrown away: not held on */
+				memset(&a->in, 0, sizeof a->in);
 				drawn.sel = -1;
 			}
 		}
@@ -24115,12 +24117,16 @@ static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
 	int id = menu_id(), at, k = 0;
 	char v[16];
 
-	(void)a; (void)sel;
+	(void)sel;
 	if (id == DCO_CACHE) {
 		if (key == IN_ACCEPT) c->cleared = plat_resident_line("CLEARSHADERS");
 		return MENU_STAY;
 	}
 	if (id < 0 || id >= c->n || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT)) return MENU_STAY;
+	/* once a press, never as it is held: each may draw the game again, which
+	 * takes longer than a held key waits, and three choices went round and
+	 * round past Off (2.9.6-test) */
+	if (!a->in.pressed[key]) return MENU_STAY;
 	while (dco_nth(c->o[id].values, k, v, sizeof v)) k++;
 	at = dco_at(&c->o[id]);
 	at = (at + (key == IN_LEFT ? -1 : 1) + k) % k;
@@ -37556,6 +37562,39 @@ static int display_check(app *a)
 		}
 		db_del(db_dev(), key);
 		look_load_one(a, i);
+	}
+
+	/* ChaOS: Dreamcast's Shader (2.9.6-test: a held d-pad went round its
+	 * choices for as long as it was thought held): a press is one step, a
+	 * hold none, and Off is reached both ways and with A */
+	{
+		static dco_ctx d;
+		static const in_button by[3] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
+		menu_row rows[MENU_RUN_ROWS];
+		const char *heading;
+		int w, s, n;
+
+		memset(&d, 0, sizeof d);
+		d.n = 1;
+		snprintf(d.o[0].key, sizeof d.o[0].key, "rend.ScreenEffect");
+		snprintf(d.o[0].name, sizeof d.o[0].name, "Shader");
+		snprintf(d.o[0].values, sizeof d.o[0].values, "0|1|2");
+		snprintf(d.o[0].labels, sizeof d.o[0].labels, "Off|Scanlines|Scanlines + Grille");
+		n = dco_build(&d, rows, MENU_RUN_ROWS, &heading);
+		g_menu_id = n > 0 ? rows[0].id - 1 : -1;
+		for (w = 0; w < 3; w++)
+			for (s = 0; s < 3; s++) {
+				int want = by[w] == IN_LEFT ? (s + 2) % 3 : (s + 1) % 3, i2;
+
+				d.o[0].value = s;
+				memset(&a->in, 0, sizeof a->in);
+				a->in.pressed[by[w]] = a->in.down[by[w]] = true;
+				dco_key(a, &d, by[w], 0);
+				a->in.pressed[by[w]] = false;
+				for (i2 = 0; i2 < 5; i2++) dco_key(a, &d, by[w], 0);
+				if (d.o[0].value != want) { printf("FAIL Dreamcast's Shader: %d, pressed once and held, went to %d\n", s, d.o[0].value); bad++; }
+			}
+		memset(&a->in, 0, sizeof a->in);
 	}
 
 	/* ChaOS: the Style row (2026-12-26: five more shaders). On each console,

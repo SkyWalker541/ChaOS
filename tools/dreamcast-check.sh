@@ -127,5 +127,10 @@ rm "$C/ChaOS/TESTIMAGE" "$D/ud/deadcast/deadcast"
 tar -xJf "$ROOT/dist/brick/gpu119.tar.xz" -C "$D" usr/lib/chaos-gpu
 strings "$D/usr/lib/chaos-gpu/pvrsrvkm.ko" | grep -q 'rogueddk 1.19@6345021'; ck "$?" 0 "the module is the libraries' own version"
 ck "$(tar -tJf "$ROOT/dist/brick/deadcast.tar.xz" | grep -c '^usr/lib/chaos-deadcast/deadcast$')" 1 "Deadcast is there"
+# its Shader's scanlines, worked out for the rows of the Brick's page, which is 480 high, a line of its 240 to two:
+# one bright, one dark. They were as dark as each other (2.9.6-test), as a line's middle fell between them
+G=$(tar -xOJf "$ROOT/dist/brick/deadcast-source.tar.xz" --wildcards '*/shaders/quad_tv.frag' | sed -n 's/.*abs(fract(inUV\.y \* 240\.0\( + \([0-9.]*\)\)\{0,1\}) \* 2\.0 - 1\.0);.*/s\2/p')
+ck "$(awk -v s="${G#s}" 'BEGIN { ok = 1; for (y = 0; y < 480; y++) { v = (y + .5) / 480 * 240 + s; g = (v - int(v)) * 2 - 1; if (g < 0) g = -g
+	if (y % 2 ? g < .9 : g > .1) ok = 0 } print ok }')" "${G:+1}" "Scanlines are lines on the Brick's screen"
 for s in classic fancy media; do [ -s "$ROOT/res/cards/$s/DC.png" ]; ck "$?" 0 "the $s theme has its card"; done
 exit $bad

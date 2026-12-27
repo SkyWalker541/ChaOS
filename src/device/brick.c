@@ -825,14 +825,46 @@ static void menu_tap_end(in_state *st)
 #endif
 }
 
+#ifdef __linux__
+/* ChaOS: what was let go of while the pad's queue ran over, from the kernel.
+ * The Brick Pro's sticks report every 10 ms, so 64 events are an eighth of a
+ * second: a screen that took longer over one press (a Dreamcast game drawn
+ * again under its menu) never read that the button was let go of, and went on
+ * pressing it (the maintainer, 2.9.6-test: the Shader row going round by
+ * itself). Only ever a letting go: a button still held may have been thrown
+ * away on purpose as a screen opened (plat_input_flush), and is no new press
+ * (the separate review). */
+static void pad_resync(in_state *st)
+{
+	unsigned long held[NLONGS(KEY_MAX)] = { 0 };
+	size_t i;
+
+	if (ioctl(fd_pad, EVIOCGKEY(sizeof held), held) < 0) memset(held, 0, sizeof held);
+	for (i = 0; i < sizeof keymap / sizeof keymap[0]; i++) {
+		if (keymap[i].code == KEY_POWER || BIT_IS_SET(held, keymap[i].code)) continue;
+		if (keymap[i].code == BTN_MODE) menu_held = false;    /* no tap */
+		else key_in(st, keymap[i].code, false);
+	}
+	for (i = 0; g_sticks && i < 4; i++) {
+		struct input_absinfo ai;
+
+		if (ioctl(fd_pad, EVIOCGABS(stick_abs[i]), &ai) == 0) g_raw[i] = ai.value;
+	}
+}
+#endif
+
 static void poll_fd(int fd, in_state *st)
 {
 #ifdef __linux__
 	struct input_event ev;
 	size_t i;
-	bool moved = false;
+	bool moved = false, lost = false;
 
 	while (fd >= 0 && read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		if (ev.type == EV_SYN && ev.code == SYN_DROPPED && fd == fd_pad) {
+			lost = true;
+			menu_chorded = true;    /* MENU held over a gap: with what can't be told, so no tap */
+		}
 		if (ev.type == EV_ABS && fd == fd_pad && g_sticks) {
 			for (i = 0; i < 4; i++)
 				if (stick_abs[i] == ev.code) { g_raw[i] = ev.value; moved = true; }
@@ -842,6 +874,7 @@ static void poll_fd(int fd, in_state *st)
 		if (dbg_input) fprintf(stderr, "[in] fd=%d code=%d val=%d\n", fd, ev.code, ev.value);
 		key_in(st, ev.code, ev.value == 1);
 	}
+	if (lost) { pad_resync(st); moved = g_sticks; }
 	if (moved) sticks_dpad(st);
 #else
 	(void)fd; (void)st;
