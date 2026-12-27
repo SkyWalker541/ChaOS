@@ -2054,8 +2054,10 @@ struct chaos_ion_fd { int handle, fd; };
 #define ION_IOC_FREE_  _IOWR('I', 1, int)
 #define ION_IOC_SHARE_ _IOWR('I', 4, struct chaos_ion_fd)
 #define ION_CONTIGUOUS (1u << 4)            /* ION_HEAP_TYPE_DMA: one piece, as a layer needs */
-#define NOTE_W 1024
-#define NOTE_H 256
+/* room for the widest said there at the largest text size, and no more: the
+ * kernel may keep the last few such pieces mapped after a launcher is gone */
+#define NOTE_W 640
+#define NOTE_H 192
 
 static struct { int fd; uint32_t *px; } note_mem = { -1, NULL };
 static struct chaos_disp_layer2 note_like;   /* fb0's own layer, in the new form */

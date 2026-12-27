@@ -48,19 +48,21 @@ void plat_brightness_nudge(int d) { (void)d; }
 /* ChaOS: the volume line over the port (2026-12-26): up while its level is
  * shown, and down by itself, at a panel and before the port is ended (up to
  * three seconds, which it stayed up for in the first build) */
-static int bars, bar_up, bar_at_ask, bar_polls, vol_at;
+static int bar_up, both, note_up;
+static int bars, bar_at_ask, bar_polls, vol_at;
 bool device_bar(int val, int max, unsigned rgb, int line, int pad)
 {
 	(void)val; (void)rgb; (void)line; (void)pad;
 	if (max > 0 && !bar_up) { bars++; bar_polls = polls; }
 	if (max <= 0 && bar_up) { bar_up = 0; bar_polls = polls - bar_polls; }
 	else bar_up = max > 0;
+	if (bar_up && note_up) both++;
 	return max > 0;
 }
 /* ChaOS: a popup over the port (2026-12-26): "Mute On" said at poll `say_at`,
  * from words kept drawn; up a moment, down by itself, at a panel and before
  * the port is ended; where none can be shown, nothing, then or afterwards */
-static int notes, note_up, note_ok = 1, say_at, note_from, note_polls, note_at_ask;
+static int notes, note_ok = 1, say_at, note_from, note_polls, note_at_ask;
 static unsigned note_px;
 bool device_note_ready(void) { return note_ok; }
 unsigned char *notice_pixels(const char *h, const char *b, int *w, int *t)
@@ -73,6 +75,7 @@ unsigned char *notice_pixels(const char *h, const char *b, int *w, int *t)
 bool device_note(const void *px, int w, int h)
 {
 	(void)w; (void)h;
+	if (px && bar_up) both++;
 	if (px) { notes++; note_up = 1; note_from = polls; note_px = *(const unsigned char *)px << 8 | ((const unsigned char *)px)[1]; }
 	else { note_up = 0; note_polls = polls - note_from; }
 	return px != NULL;
@@ -173,6 +176,14 @@ int main(void)
 	how = run("40", 0, 0, 0, 0, &end);
 	CHECK(how == PORT_ENDED && notes == 1 && !note_up && note_px == ('M' << 8 | 'n') && note_polls >= 18 && note_polls <= 45,
 	      "mute said over the port, and gone by itself (%d, up %d, %x, %d polls)", notes, note_up, note_px, note_polls);
+	/* the line up as it is said, and raised again over it: never both */
+	notes = bars = 0; vol_at = 2;
+	how = run("40", 0, 0, 0, 0, &end);
+	CHECK(notes == 1 && bars == 1 && !both && !note_up, "the line makes way for a popup (%d %d %d)", notes, bars, both);
+	notes = bars = 0; vol_at = 6;
+	how = run("40", 0, 0, 0, 0, &end);
+	CHECK(notes == 1 && bars == 1 && !both && !note_up && !bar_up, "and a popup for the line (%d %d %d)", notes, bars, both);
+	vol_at = 0;
 	notes = 0;
 	how = run("100", 5, 0, 0, 1, &end);
 	CHECK(notes == 1 && !note_at_ask && !note_up, "gone before a panel (%d %d %d)", notes, note_at_ask, note_up);

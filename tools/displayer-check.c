@@ -85,11 +85,17 @@ int main(void)
 		two.fb.fd = -911; two.fb.eotf = 4;
 		ck(dl_same(&one, &two), "the same layer in both forms");
 		for (at = 0; at < sizeof two; at++) {
+			/* a bool holds nothing but 0 and 1 */
+			if (at == offsetof(struct chaos_disp_layer2, enable) || at == offsetof(struct chaos_disp_layer2, trd_out) ||
+			    at == offsetof(struct chaos_disp_layer2, fb.pre_multiply)) continue;
 			raw[at] ^= 0x41;
 			held += !dl_same(&one, &two);
 			raw[at] ^= 0x41;
 		}
 		ck(held >= 80, "a layout that differs is refused");
+		two.enable = false;
+		ck(!dl_same(&one, &two), "or one not on");
+		two.enable = true;
 		memset(raw, 0, sizeof two); two.channel = 2; two.layer_id = 1;
 		ck(!dl_same(&one, &two), "nothing read back is refused");
 

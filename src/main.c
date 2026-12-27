@@ -3915,7 +3915,8 @@ static bool        g_shot_port;       /* a port or PICO-8 has the screen: g_shot
 static bool        g_shot_home;       /* the shelves are what is being shown */
 static bool        g_shot_hb;         /* Get Homebrew is open */
 static SDL_Thread *g_shot_thread;
-static struct { SDL_Surface *s; char dir[LIB_PATH * 2]; } g_shot_job;
+static bool        g_shot_told;       /* whoever asked says so itself (dc_tick) */
+static struct { SDL_Surface *s; char dir[LIB_PATH * 2]; bool told; } g_shot_job;
 static SDL_atomic_t g_shot_busy;
 static SDL_atomic_t g_shot_kept;      /* and whether the last was, for a Dreamcast game's notice */
 
@@ -3934,8 +3935,8 @@ static int shot_worker(void *arg)
 	SDL_FreeSurface(g_shot_job.s);
 	if (ok) sync();
 	fprintf(stderr, "screenshot: %s\n", ok ? "kept" : "could not keep it");
-	/* Deadcast's own notice says it for Dreamcast (dc_tick) */
-	if (!g_dc_play && (!g_shot_port || g_port_words)) plat_osd_say(ok ? "Screenshot\nSaved" : "Screenshot\nCouldn't save");
+	/* of a Dreamcast game being played, Deadcast's own notice says it (dc_tick) */
+	if (!g_shot_job.told && (!g_shot_port || g_port_words)) plat_osd_say(ok ? "Screenshot\nSaved" : "Screenshot\nCouldn't save");
 	SDL_AtomicSet(&g_shot_kept, ok);
 	SDL_AtomicSet(&g_shot_busy, 0);
 	return 0;
@@ -3960,6 +3961,7 @@ static bool shot_anywhere(SDL_Surface *s)
 	if (game) snprintf(g_shot_job.dir, sizeof g_shot_job.dir, "%s", g_shots_dir);
 	else if (!shots_place_dir(P_CARD, at, g_shot_job.dir, sizeof g_shot_job.dir)) { SDL_FreeSurface(s); return false; }
 	g_shot_job.s = s;
+	g_shot_job.told = g_shot_told;
 	SDL_AtomicSet(&g_shot_busy, 1);
 	if (!(g_shot_thread = SDL_CreateThread(shot_worker, "chaos-shot", NULL))) (void)shot_worker(NULL);
 	return true;
@@ -26330,7 +26332,9 @@ static void dc_tick(void)
 		usleep(4 * 1000);
 		s = device_fb_frame();
 		kill(-g_dc_pid, SIGCONT);
+		g_shot_told = true;
 		if (s) shot = plat_shot_hook(s);
+		g_shot_told = false;
 	}
 	if (shot && !SDL_AtomicGet(&g_shot_busy)) {
 		shot = false;

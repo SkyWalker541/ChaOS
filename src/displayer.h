@@ -141,10 +141,12 @@ static inline void dl_bar(struct chaos_disp_layer out[DL_BAR], int channel, int 
 /* Is the kernel's layer in the new form (`two`, as it reads it back) the one it
  * gave in the old (`one`, known to be right: the line is drawn with it)? A
  * popup is only ever asked for where every field here agrees: a struct laid
- * out differently would be a wrong picture address in the kernel's hands. */
+ * out differently would be a wrong picture address in the kernel's hands. The
+ * file of a layer set the old way is DL_NO_FD (disp_manager.c). */
+#define DL_NO_FD (-911)
 static inline bool dl_same(const struct chaos_disp_layer *one, const struct chaos_disp_layer2 *two)
 {
-	return one->enable && two->enable && one->mode == 0 && two->mode == 0 &&
+	return one->enable && two->enable && one->mode == 0 && two->mode == 0 && two->fb.fd == DL_NO_FD &&
 	       one->channel == two->channel && one->layer_id == two->layer_id &&
 	       one->zorder == two->zorder && one->alpha_mode == two->alpha_mode && one->alpha_value == two->alpha_value &&
 	       one->screen_win.x == two->screen_win.x && one->screen_win.y == two->screen_win.y &&

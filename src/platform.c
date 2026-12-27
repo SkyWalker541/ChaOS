@@ -851,7 +851,15 @@ static bool port_say(void)
 	}
 	if (!(w = SDL_AtomicSetPtr(&osd_said, NULL)) || !port_notes) return false;
 	for (i = 0; i < PORT_NWORDS && strcmp(w, PORT_WORDS[i]); i++) ;
-	if (i == PORT_NWORDS || !port_note[i].px || !device_note(port_note[i].px, port_note[i].w, port_note[i].h)) return false;
+	if (i == PORT_NWORDS || !port_note[i].px) return false;
+	/* the volume line makes way: mute's first key raised it, and what the
+	 * display engine shows between two layers of one channel isn't known */
+	device_bar(0, 0, 0, 0, 0);
+	osd_kind = port_kind = 0;
+	if (!device_note(port_note[i].px, port_note[i].w, port_note[i].h)) {
+		port_notes = false;        /* so a screenshot blinks from now on */
+		return false;
+	}
 	port_note_at = SDL_GetTicks();
 	if (!port_note_at) port_note_at = 1;
 	return true;
@@ -869,6 +877,10 @@ void plat_osd_port(void)
 	if (osd_kind == port_kind && (!osd_kind || osd_val == port_val)) return;
 	port_kind = osd_kind;
 	port_val = osd_val;
+	if (osd_kind && port_note_at) {      /* and a popup for the line, as above */
+		device_note(NULL, 0, 0);
+		port_note_at = 0;
+	}
 	if (osd_kind) {
 		SDL_Color c = osd_kind == 1 ? UI_OSD_BRIGHT : UI_OSD_VOLUME;
 
