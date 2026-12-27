@@ -24124,8 +24124,9 @@ static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
 	if (dco_nth(c->o[id].values, at, v, sizeof v)) {
 		c->o[id].value = atoi(v);
 		plat_resident_line("SETOPT\tkey=%s\tvalue=%d", c->o[id].key, c->o[id].value);
-		/* the two that change the picture (Deadcast's core/deadcast/rows.cpp) */
-		if (!strcmp(c->o[id].key, "rend.ShowFPS") || !strcmp(c->o[id].key, "rend.TextureFiltering")) dc_redraw(c->game);
+		/* the ones that change the picture (Deadcast's core/deadcast/rows.cpp) */
+		if (!strcmp(c->o[id].key, "rend.ShowFPS") || !strcmp(c->o[id].key, "rend.TextureFiltering") ||
+		    !strcmp(c->o[id].key, "rend.ScreenEffect")) dc_redraw(c->game);
 	}
 	return MENU_STAY;
 }
@@ -24342,7 +24343,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
  * moves it on, as on every other menu. From the in-game menu each change is
  * applied to the paused game at once and shown behind the panel, and holding
  * Y hides the panel to see it. Saved per console as it changes. */
-enum { SH_SWITCH, SH_NAME, SH_SYSTEM, SH_GROUP, SH_RESET = SH_GROUP + LG_COUNT, SH_NONE };
+enum { SH_SWITCH, SH_SYSTEM, SH_GROUP, SH_RESET = SH_GROUP + LG_COUNT, SH_NONE };
 
 typedef struct {
 	app        *a;
@@ -24371,7 +24372,7 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 	shader_ctx *c = ctx;
 	look_settings *ls = &c->a->view[c->sys].look;
 	look_console lc = look_console_of(c->a->sys.systems[c->sys].tag);
-	look_shader own = look_shader_of(lc);
+	look_param style = look_style_param(lc);
 	look_shader sh;
 	int n = 0, g;
 
@@ -24379,7 +24380,7 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 	/* the look as the Display Mode leaves it (look_size_sync); PT is drawn
 	 * at every mode since Diatom 0.9.32 */
 	look_size_sync(c->a, c->sys);
-	/* a Game Boy console drawn with lcd3x has lcd3x's page */
+	/* the page of the shader that draws it, not of the console's own */
 	sh = look_active_shader(lc, ls);
 	*heading = c->heading;
 	if (c->group < 0) {
@@ -24390,23 +24391,19 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		                              ? SHADER_BLOCKED_HINT
 		                              : "A screen effect: a CRT, or a handheld's LCD" };
 		if (ls->on) {
-			/* A CRT console chooses between two, and so does a Game Boy
-			 * console; the others have one. */
-			if (own == LS_CRT || own == LS_PT) {
-				c->ids[n] = SH_NONE + 1 + (int)(own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE);
+			/* which of the shaders for its kind of screen (look.c) */
+			if (style != LP_COUNT) {
+				c->ids[n] = SH_NONE + 1 + (int)style;
 				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true, .cycles = true,
-				                        .hint = look_param_hint(ls, own == LS_CRT ? LP_CRT_STYLE : LP_PT_STYLE) };
-			} else {
-				c->ids[n] = SH_NAME;
-				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), false,
-				                        .hint = "The one shader this console has" };
+				                        .hint = look_param_hint(ls, style) };
 			}
 			n = shader_speed_rows(c, rows, n);
 			if (sh != LS_PT) {
 				look_param ps[LP_COUNT];
 				int k, np = look_group_rows(ls, sh, LG_PAGE, ps);
 
-				c->ids[n] = SH_NONE; rows[n++] = MENU_RULE;
+				/* Smooth and Sharp Pixels have no settings */
+				if (np) { c->ids[n] = SH_NONE; rows[n++] = MENU_RULE; }
 				for (k = 0; k < np; k++) {
 					c->ids[n] = SH_NONE + 1 + (int)ps[k];
 					look_format(ls, ps[k], c->vals[n], sizeof c->vals[n]);
@@ -37551,6 +37548,89 @@ static int display_check(app *a)
 		}
 		db_del(db_dev(), key);
 		look_load_one(a, i);
+	}
+
+	/* ChaOS: the Style row (2026-12-26: five more shaders). On each console,
+	 * each style it can be pressed to has its own rows and no other's; each
+	 * row pressed, both ways, moves its own setting and nothing else; the
+	 * file sent names the style; and no rule stands under another, where a
+	 * style has no settings (Smooth, Sharp Pixels). */
+	for (i = 0; i < a->sys.count; i++) {
+		const char *tag = a->sys.systems[i].tag;
+		look_console lc = look_console_of(tag);
+		look_param st = look_style_param(lc);
+		look_settings *ls = &a->view[i].look;
+		shader_ctx *c;
+		int k, r, p, n, seen = 0;
+
+		if (st == LP_COUNT || !(c = calloc(1, sizeof *c))) continue;
+		c->a = a; c->sys = i; c->group = -1; c->last_sel = -1;
+		look_recommended(lc, ls);
+		for (k = 0; k <= (int)look_params[st].max; k++) {
+			menu_row rows[MENU_RUN_ROWS];
+			const char *heading, *cfg, *dtov;
+			int dx, dy, style_row = -1;
+			bool over, named = false;
+			char want[64], line[128];
+			FILE *f;
+
+			n = shader_build(c, rows, MENU_RUN_ROWS, &heading);
+			for (r = 0; r < n; r++) {
+				if (r && !rows[r].label && !rows[r].value && !rows[r - 1].label && !rows[r - 1].value) { printf("FAIL %s style %d: a rule under a rule\n", tag, k); bad++; }
+				if (c->ids[r] == SH_NONE + 1 + (int)st) style_row = r;
+			}
+			if (style_row < 0 || strcmp(rows[style_row].value, look_params[st].words[k])) {
+				printf("FAIL %s: style %d isn't %s on its row\n", tag, k, look_params[st].words[k]);
+				bad++;
+				break;
+			}
+			for (r = 0; r < n; r++) {
+				int id = c->ids[r];
+				if (id <= SH_NONE || r == style_row) continue;
+				if (look_params[id - SH_NONE - 1].shader != look_active_shader(lc, ls)) {
+					printf("FAIL %s, %s: %s is another shader's\n", tag, look_style_name(lc, ls), rows[r].label);
+					bad++;
+				}
+				for (int way = 0; way < 2; way++) {
+					look_settings was = *ls;
+					int moved = 0;
+
+					shader_key(a, c, way ? IN_LEFT : IN_RIGHT, r);
+					for (p = 0; p < LP_COUNT; p++)
+						if (ls->v[p] != was.v[p]) {
+							moved++;
+							if (p != id - SH_NONE - 1) { printf("FAIL %s: %s moved %s\n", tag, rows[r].label, look_params[p].label); bad++; }
+						}
+					if (moved > 1 || ls->on != was.on || (!moved && was.v[id - SH_NONE - 1] != (way ? look_params[id - SH_NONE - 1].min : look_params[id - SH_NONE - 1].max))) {
+						printf("FAIL %s: %s pressed, %d settings moved\n", tag, rows[r].label, moved);
+						bad++;
+					}
+					*ls = was;
+				}
+				seen++;
+			}
+			/* kept: read back as it was set */
+			look_save(a, i);
+			{
+				look_settings was = *ls;
+				look_load_one(a, i);
+				if (ls->v[st] != was.v[st]) { printf("FAIL %s: style %d not kept\n", tag, k); bad++; }
+			}
+			look_files(a, i, &cfg, &dtov, &dx, &dy, &over);
+			snprintf(want, sizeof want, "# Written by ChaOS for Diatom's SETSHADER: %s\n", look_params[st].words[k]);
+			if (cfg[0] && (f = fopen(cfg, "r"))) {
+				if (fgets(line, sizeof line, f)) named = !strcmp(line, want);
+				fclose(f);
+			}
+			if (!named) { printf("FAIL %s: the file sent isn't %s's\n", tag, look_params[st].words[k]); bad++; }
+			shader_key(a, c, IN_RIGHT, style_row);
+		}
+		if (ls->v[st] != 0) { printf("FAIL %s: the styles don't come round again\n", tag); bad++; }
+		if (seen < 4) { printf("FAIL %s: %d rows pressed\n", tag, seen); bad++; }
+		look_recommended(lc, ls);
+		look_save(a, i);
+		look_load_one(a, i);
+		free(c);
 	}
 
 	/* ChaOS: Aspect Shape (2026-12-25): there for NES and SNES, at Aspect and

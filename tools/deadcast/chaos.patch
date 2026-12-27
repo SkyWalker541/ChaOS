@@ -246,6 +246,30 @@ index 786583e..5b3a14e 100644
  void WriteSample(s16 right, s16 left);
  
  void StartAudioRecording(bool eight_khz);
+diff --git a/core/cfg/option.cpp b/core/cfg/option.cpp
+index 4417a29..87aea76 100644
+--- a/core/cfg/option.cpp
++++ b/core/cfg/option.cpp
+@@ -106,6 +106,7 @@ Option<bool> VSync("rend.vsync", true);
+ Option<int64_t> PixelBufferSize("rend.PixelBufferSize", 512_MB);
+ Option<int> AnisotropicFiltering("rend.AnisotropicFiltering", 1);
+ Option<int> TextureFiltering("rend.TextureFiltering", 0); // Default
++Option<int> ScreenEffect("rend.ScreenEffect", 0);	// ChaOS: 1 scanlines, 2 with a grille
+ Option<bool> ThreadedRendering("rend.ThreadedRendering", true);
+ Option<bool> VblankPacing("");
+ Option<bool> DupeFrames("rend.DupeFrames", false);
+diff --git a/core/cfg/option.h b/core/cfg/option.h
+index 3264a25..0e2fd76 100644
+--- a/core/cfg/option.h
++++ b/core/cfg/option.h
+@@ -488,6 +488,7 @@ extern Option<bool> LinearInterpolation;
+ extern Option<bool> VSync;
+ extern Option<int64_t> PixelBufferSize;
+ extern Option<int> AnisotropicFiltering;
++extern Option<int> ScreenEffect;	// ChaOS
+ extern Option<int> TextureFiltering; // 0: default, 1: force nearest, 2: force linear
+ extern Option<bool> ThreadedRendering;
+ extern Option<bool> VblankPacing;
 diff --git a/core/deadcast/CMakeLists.txt b/core/deadcast/CMakeLists.txt
 index d72e67a..6ff67c3 100644
 --- a/core/deadcast/CMakeLists.txt
@@ -1527,6 +1551,20 @@ index 3d25c0f..7faa6bb 100644
  		return false;
  	repeatedFrames++;
  	return true;
+diff --git a/core/deadcast/rows.cpp b/core/deadcast/rows.cpp
+index add47b2..d4aa23f 100644
+--- a/core/deadcast/rows.cpp
++++ b/core/deadcast/rows.cpp
+@@ -87,6 +87,9 @@ const std::vector<Page>& pages()
+ 			row(config::ShowFPS, "Show FPS", "Frame rate overlay."),
+ 			row(config::TextureFiltering, "Texture Filter", "Texture smoothing.",
+ 					{ { "Default", 0 }, { "Nearest", 1 }, { "Linear", 2 } }),
++			// ChaOS: a television, drawn as the frame goes to the screen (quad_tv.frag)
++			row(config::ScreenEffect, "Shader", "The look of a TV.",
++					{ { "Off", 0 }, { "Scanlines", 1 }, { "Scanlines + Grille", 2 } }),
+ 			row(config::Sh4Clock, "SH-4 CPU Frequency", "Overclock. Can smooth some games.",
+ 					{ { "Default", 200 }, { "240 MHz", 240 } }),
+ 			row(config::ThreadedAudio, "Threaded Audio", "Turning off can fix some games."),
 diff --git a/core/hw/maple/maple_devs.cpp b/core/hw/maple/maple_devs.cpp
 index dcd014b..34c6d1f 100755
 --- a/core/hw/maple/maple_devs.cpp
@@ -1761,6 +1799,18 @@ index f736161..2ef6f93 100644
  	// Deadcast: a file of the game's own beside its save states, <disc><extension> (".blocks", ".shaders")
  	std::string getGameDataPath(const std::string& extension);
  
+diff --git a/core/rend/vulkan/CMakeLists.txt b/core/rend/vulkan/CMakeLists.txt
+index 2cbcab4..2c708a5 100644
+--- a/core/rend/vulkan/CMakeLists.txt
++++ b/core/rend/vulkan/CMakeLists.txt
+@@ -75,6 +75,7 @@ foreach(g 0 1)
+     deadcast_spv(modvol_frag_d${g} modvol.frag DIV_POS_Z=${g})
+     deadcast_spv(quad_vert_r${g} quad.vert ROTATE=${g})
+     deadcast_spv(quad_frag_a${g} quad.frag IGNORE_TEX_ALPHA=${g})
++    deadcast_spv(quad_tv_frag_g${g} quad_tv.frag GRILLE=${g})
+ endforeach()
+ deadcast_spv(modvol_n2_vert modvol_n2.vert)
+ deadcast_spv(modvol_vert_d0_v modvol.vert DIV_POS_Z=0 ${vdepth})
 diff --git a/core/rend/vulkan/panel.cpp b/core/rend/vulkan/panel.cpp
 index 2e19a9c..b21784e 100644
 --- a/core/rend/vulkan/panel.cpp
@@ -1885,11 +1935,170 @@ index 4471324..fad1893 100644
  	// the frame recorded into page, submitted with fence: shown once the fence has signalled. Its source: a frame
  	// drawn into the page from an image of its own (Drawn), drawn straight into it (Direct: the pixels under the
  	// corners are kept, so that a copy of the page can be shown clean), or a copy of another page (>= 0: that page's
+diff --git a/core/rend/vulkan/quad.cpp b/core/rend/vulkan/quad.cpp
+index f3ee6c0..073e275 100644
+--- a/core/rend/vulkan/quad.cpp
++++ b/core/rend/vulkan/quad.cpp
+@@ -107,7 +107,8 @@ void QuadPipeline::CreatePipeline()
+ 
+ 	std::array<vk::PipelineShaderStageCreateInfo, 2> stages = {
+ 			vk::PipelineShaderStageCreateInfo(vk::PipelineShaderStageCreateFlags(), vk::ShaderStageFlagBits::eVertex, shaderManager->GetQuadVertexShader(rotate), "main"),
+-			vk::PipelineShaderStageCreateInfo(vk::PipelineShaderStageCreateFlags(), vk::ShaderStageFlagBits::eFragment, shaderManager->GetQuadFragmentShader(ignoreTexAlpha), "main"),
++			vk::PipelineShaderStageCreateInfo(vk::PipelineShaderStageCreateFlags(), vk::ShaderStageFlagBits::eFragment,
++					tv != 0 ? shaderManager->GetQuadTvFragmentShader(tv) : shaderManager->GetQuadFragmentShader(ignoreTexAlpha), "main"),
+ 	};
+ 	vk::GraphicsPipelineCreateInfo graphicsPipelineCreateInfo
+ 	(
+diff --git a/core/rend/vulkan/quad.h b/core/rend/vulkan/quad.h
+index 41c4584..ee290cf 100644
+--- a/core/rend/vulkan/quad.h
++++ b/core/rend/vulkan/quad.h
+@@ -86,8 +86,9 @@ private:
+ class QuadPipeline
+ {
+ public:
+-	QuadPipeline(bool ignoreTexAlpha, bool rotate = false)
+-		: rotate(rotate), ignoreTexAlpha(ignoreTexAlpha) {}
++	// ChaOS: tv, the page pass as a television: 1 scanlines, 2 with a grille
++	QuadPipeline(bool ignoreTexAlpha, bool rotate = false, int tv = 0)
++		: rotate(rotate), ignoreTexAlpha(ignoreTexAlpha), tv(tv) {}
+ 	void Init(ShaderManager *shaderManager, vk::RenderPass renderPass, int subpass);
+ 	void Init(const QuadPipeline& other) { Init(other.shaderManager, other.renderPass, other.subpass); }
+ 	void Term() {
+@@ -122,6 +123,7 @@ private:
+ 	ShaderManager *shaderManager = nullptr;
+ 	bool rotate;
+ 	bool ignoreTexAlpha;
++	int tv;
+ };
+ 
+ class QuadDrawer
+diff --git a/core/rend/vulkan/shaders.cpp b/core/rend/vulkan/shaders.cpp
+index e10fa17..cafdd5e 100644
+--- a/core/rend/vulkan/shaders.cpp
++++ b/core/rend/vulkan/shaders.cpp
+@@ -46,6 +46,8 @@
+ #include "spv/quad_vert_r1.h"
+ #include "spv/quad_frag_a0.h"
+ #include "spv/quad_frag_a1.h"
++#include "spv/quad_tv_frag_g0.h"
++#include "spv/quad_tv_frag_g1.h"
+ #include "spv/poly_vert_g0_d0_v.h"
+ #include "spv/poly_vert_g1_d0_v.h"
+ #include "spv/poly_n2_vert_g0_t0_v.h"
+@@ -87,11 +89,13 @@ const Spirv spirv[] = {
+ 	SPV(poly_frag_g0_s), SPV(poly_frag_g1_s), SPV(poly_frag_g0_vs), SPV(poly_frag_g1_vs),
+ 	// the depth raised by the rasterizer's rounding (FragmentShaderParams::lift)
+ 	SPV(poly_frag_g0_l), SPV(poly_frag_g1_l),
++	// ChaOS: the page pass as a television (config::ScreenEffect)
++	SPV(quad_tv_frag_g0), SPV(quad_tv_frag_g1),
+ };
+ #undef SPV
+ enum { PolyVert = 0, PolyN2Vert = 4, PolyFrag = 8, ModVolVert = 10, ModVolN2Vert = 12, ModVolFrag = 13, QuadVert = 15, QuadFrag = 17,
+ 	PolyVertV = 19, PolyN2VertV = 21, PolyFragV = 25, ModVolVertV = 27, ModVolN2VertV = 28, ModVolFragV = 29,
+-	PolyFragSolid = 30, PolyFragSolidV = 32, PolyFragLift = 34 };
++	PolyFragSolid = 30, PolyFragSolidV = 32, PolyFragLift = 34, QuadTvFrag = 36 };
+ 
+ // poly.frag's specialization constants: ids 0 to 13, a 32-bit value each
+ const std::array<vk::SpecializationMapEntry, 14> fragmentMap = [] {
+@@ -101,7 +105,7 @@ const std::array<vk::SpecializationMapEntry, 14> fragmentMap = [] {
+ 	return map;
+ }();
+ }
+-static_assert(std::size(spirv) == 36, "ShaderManager::modules");
++static_assert(std::size(spirv) == 38, "ShaderManager::modules");
+ 
+ vk::ShaderModule ShaderManager::get(int index)
+ {
+@@ -160,3 +164,8 @@ vk::ShaderModule ShaderManager::GetQuadVertexShader(bool rotate) {
+ vk::ShaderModule ShaderManager::GetQuadFragmentShader(bool ignoreTexAlpha) {
+ 	return get(QuadFrag + (ignoreTexAlpha ? 1 : 0));
+ }
++
++// ChaOS: effect 1 scanlines, 2 with a grille
++vk::ShaderModule ShaderManager::GetQuadTvFragmentShader(int effect) {
++	return get(QuadTvFrag + (effect == 2 ? 1 : 0));
++}
+diff --git a/core/rend/vulkan/shaders.h b/core/rend/vulkan/shaders.h
+index 0c750b8..86a0f3b 100644
+--- a/core/rend/vulkan/shaders.h
++++ b/core/rend/vulkan/shaders.h
+@@ -128,6 +128,7 @@ public:
+ 	vk::ShaderModule GetModVolShader(bool divPosZ);
+ 	vk::ShaderModule GetQuadVertexShader(bool rotate = false);
+ 	vk::ShaderModule GetQuadFragmentShader(bool ignoreTexAlpha);
++	vk::ShaderModule GetQuadTvFragmentShader(int effect);	// ChaOS
+ 
+ 	void term()
+ 	{
+@@ -138,5 +139,5 @@ public:
+ private:
+ 	vk::ShaderModule get(int index);
+ 
+-	std::array<vk::UniqueShaderModule, 36> modules;
++	std::array<vk::UniqueShaderModule, 38> modules;
+ };
+diff --git a/core/rend/vulkan/shaders/quad_tv.frag b/core/rend/vulkan/shaders/quad_tv.frag
+new file mode 100644
+index 0000000..4d3b9a6
+--- /dev/null
++++ b/core/rend/vulkan/shaders/quad_tv.frag
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// ChaOS, 2026: the finished frame as a television showed it, instead of quad.frag as it is copied to the screen.
++// Compiled to SPIR-V by the build once for each GRILLE (0, 1).
++//
++// A Dreamcast on a TV drew 240 lines at a time, whatever the frame's height: a dark gap between them, that bright
++// colors nearly close, as a bright beam did. GRILLE lights one of red, green and blue a little more on each column of
++// the screen, in turn. No second texture read and no branch: it runs once for each pixel of every frame.
++#version 450
++layout (set = 0, binding = 0) uniform sampler2D tex;
++
++layout (push_constant) uniform pushBlock
++{
++	vec4 color;
++} pushConstants;
++
++layout (location = 0) in vec2 inUV;
++layout (location = 0) out vec4 FragColor;
++
++void main()
++{
++	vec3 c = pushConstants.color.rgb * texture(tex, inUV).rgb;
++	// 0 in a line's middle, 1 halfway to the next
++	float gap = abs(fract(inUV.y * 240.0) * 2.0 - 1.0);
++	gap = gap * gap * (3.0 - 2.0 * gap);
++	float bright = max(c.r, max(c.g, c.b));
++	c *= 1.14 - gap * (0.62 - 0.34 * bright);
++#if GRILLE == 1
++	vec3 lit = vec3(equal(ivec3(int(gl_FragCoord.x) % 3), ivec3(0, 1, 2)));
++	c *= 0.90 + 0.22 * lit;
++#endif
++	FragColor = vec4(c, pushConstants.color.a);
++}
 diff --git a/core/rend/vulkan/vulkan_context.cpp b/core/rend/vulkan/vulkan_context.cpp
-index 2f75500..45e7e1e 100644
+index 2f75500..d6d4763 100644
 --- a/core/rend/vulkan/vulkan_context.cpp
 +++ b/core/rend/vulkan/vulkan_context.cpp
-@@ -397,7 +397,7 @@ void VulkanContext::NewFrame()
+@@ -256,6 +256,8 @@ bool VulkanContext::InitDevice()
+ 	    shaderManager = std::make_unique<ShaderManager>();
+ 	    quadPipeline = std::make_unique<QuadPipeline>(true, false);
+ 	    quadPipelineWithAlpha = std::make_unique<QuadPipeline>(false, false);
++	    for (int i = 0; i < 2; i++)
++		    quadTvPipeline[i] = std::make_unique<QuadPipeline>(true, false, i + 1);
+ 	    quadDrawer = std::make_unique<QuadDrawer>();
+ 	    quadRotatePipeline = std::make_unique<QuadPipeline>(true, true);
+ 	    quadRotateDrawer = std::make_unique<QuadDrawer>();
+@@ -343,6 +345,8 @@ void VulkanContext::CreateSwapChain()
+ 	    pageTimer.init(physicalDevice, *device, graphicsQueueIndex, Panel::pages(), 1);
+ 	    quadPipeline->Init(shaderManager.get(), *renderPass, 0);
+ 	    quadPipelineWithAlpha->Init(shaderManager.get(), *renderPass, 0);
++	    for (auto& tv : quadTvPipeline)
++		    tv->Init(shaderManager.get(), *renderPass, 0);
+ 	    quadDrawer->Init(quadPipeline.get());
+ 	    quadRotatePipeline->Init(shaderManager.get(), *renderPass, 0);
+ 	    quadRotateDrawer->Init(quadRotatePipeline.get());
+@@ -397,7 +401,7 @@ void VulkanContext::NewFrame()
  	recreateSwapChainIfNeeded();
  	if (!IsValid())
  		throw InvalidVulkanContext();
@@ -1898,7 +2107,17 @@ index 2f75500..45e7e1e 100644
  	pagesTaken++;
  	const unsigned long long waitStart = pageTimer.active() ? perfNow() : 0;
  	perfTrace('n');
-@@ -613,7 +613,7 @@ u32 VulkanContext::NewDirectFrame()
+@@ -510,6 +514,9 @@ void VulkanContext::DrawFrame(vk::ImageView imageView, const vk::Extent2D& exten
+ 
+ 	if (config::Rotate90)
+ 		quadRotatePipeline->BindPipeline(commandBuffer);
++	else if (config::ScreenEffect == 1 || config::ScreenEffect == 2)
++		// its layout is quadPipeline's, so quadDrawer draws with it as it is
++		quadTvPipeline[config::ScreenEffect - 1]->BindPipeline(commandBuffer);
+ 	else
+ 		quadPipeline->BindPipeline(commandBuffer);
+ 
+@@ -613,7 +620,7 @@ u32 VulkanContext::NewDirectFrame()
  	recreateSwapChainIfNeeded();
  	if (!IsValid())
  		throw InvalidVulkanContext();
@@ -1907,8 +2126,17 @@ index 2f75500..45e7e1e 100644
  	pagesTaken++;
  	const unsigned long long waitStart = pageTimer.active() ? perfNow() : 0;
  	perfTrace('n');
+@@ -710,6 +717,8 @@ void VulkanContext::term()
+ 	quadDrawer.reset();
+ 	quadPipeline.reset();
+ 	quadPipelineWithAlpha.reset();
++	for (auto& tv : quadTvPipeline)
++		tv.reset();
+ 	quadRotateDrawer.reset();
+ 	quadRotatePipeline.reset();
+ 	shaderManager.reset();
 diff --git a/core/rend/vulkan/vulkan_context.h b/core/rend/vulkan/vulkan_context.h
-index 605e4d1..2d3fcea 100644
+index 605e4d1..63782ba 100644
 --- a/core/rend/vulkan/vulkan_context.h
 +++ b/core/rend/vulkan/vulkan_context.h
 @@ -127,6 +127,7 @@ public:
@@ -1919,6 +2147,14 @@ index 605e4d1..2d3fcea 100644
  	u32 GetSwapChainSize() const { return Panel::pages(); }
  	int GetCurrentImageIndex() const { return currentImage; }
  	void WaitIdle() const;
+@@ -295,6 +296,7 @@ private:
+ 
+ 	std::unique_ptr<QuadPipeline> quadPipelineWithAlpha;
+ 	std::unique_ptr<QuadPipeline> quadPipeline;
++	std::unique_ptr<QuadPipeline> quadTvPipeline[2];	// ChaOS: config::ScreenEffect 1 and 2; made when first drawn with
+ 	std::unique_ptr<QuadPipeline> quadRotatePipeline;
+ 	std::unique_ptr<QuadDrawer> quadDrawer;
+ 	std::unique_ptr<QuadDrawer> quadRotateDrawer;
 diff --git a/core/sdl/sdl.cpp b/core/sdl/sdl.cpp
 index a3a891c..14f1ae7 100644
 --- a/core/sdl/sdl.cpp

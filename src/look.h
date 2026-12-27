@@ -5,7 +5,7 @@
  * show these settings and main.c, which keeps them, both go through here, and
  * tools/menu-check.c links it to hold the rows to what they should say.
  *
- * Each console has the one shader made for it, drawn by Diatom (ChaOS-diatom,
+ * Each console has a shader made for it, drawn by Diatom (ChaOS-diatom,
  * shaders/), and a console no shader suits has none and shows none:
  *
  *   Game Boy, Game Boy Color, Game Boy Advance   PT SkyWalker541 (MIT, by
@@ -17,6 +17,11 @@
  *                                                the Style row
  *   Game Gear, Neo Geo Pocket (Color)            lcd3x (Gigaherz, public
  *                                                domain)
+ *
+ * and, since 2026-12-26, others for the same kind of screen, on the Style row
+ * (look_styles): zfast-crt, crt-easymode and Smooth for a television; lcd3x,
+ * lcd1x and Dot for a handheld's LCD; Sharp Pixels, which is no effect but
+ * even pixels at any size, for both. The one above is where each starts.
  *
  * This file only names their settings: the table below is each shader's own
  * parameter list, with the GLSL names Diatom reads, its defaults and ranges,
@@ -42,7 +47,8 @@ look_console look_console_of(const char *tag);
 const char  *look_console_name(look_console c);   /* "gb", for Diatom */
 
 /* The shaders. LS_PT is 0 so that the table's PT rows need not say so. */
-typedef enum { LS_PT, LS_CRT, LS_LCD, LS_NONE } look_shader;
+typedef enum { LS_PT, LS_CRT, LS_LCD, LS_ZFAST, LS_EASY, LS_SMOOTH, LS_LCD1X, LS_DOT,
+               LS_SHARP, LS_NONE } look_shader;
 
 look_shader  look_shader_of(look_console c);
 /* ChaOS: a console's look too heavy for Auto's clocks, so a game left on
@@ -71,12 +77,19 @@ typedef enum {
 	LP_CRT_CURVATURE, LP_CRT_TRINITRON, LP_CRT_CORNER, LP_CRT_GAMMA,
 	/* lcd3x */
 	LP_LCD_SCANLINES, LP_LCD_STRIPES,
-	/* a CRT console's Style: crt-lottes-fast (0) or Scanlines (1), and the
-	 * Scanlines' own (res-independent-scanlines.glsl) */
+	/* a CRT console's Style, by its place in look_styles: crt-lottes-fast (0),
+	 * Scanlines (1)..., and the Scanlines' own (res-independent-scanlines.glsl) */
 	LP_CRT_STYLE, LP_SCAN_AMP, LP_SCAN_LINES_BLACK,
-	/* a Game Boy console's Style: PT SkyWalker541 (0) or lcd3x (1), whose
-	 * own settings are lcd3x's above */
+	/* a Game Boy console's Style: PT SkyWalker541 (0), lcd3x (1), whose
+	 * own settings are lcd3x's above, and on */
 	LP_PT_STYLE,
+	/* an lcd3x console's: lcd3x (0) and on */
+	LP_LCD_STYLE,
+	/* zfast-crt, crt-easymode, lcd1x and Dot */
+	LP_ZF_BLUR, LP_ZF_LOWLUM, LP_ZF_HILUM, LP_ZF_BOOST, LP_ZF_MASK, LP_ZF_FADE,
+	LP_EM_SHARP_H, LP_EM_SHARP_V, LP_EM_MASK, LP_EM_SCAN, LP_EM_GAMMA, LP_EM_BOOST,
+	LP_LCD1_SCANLINES, LP_LCD1_LCD,
+	LP_DOT_GAMMA, LP_DOT_BLEND,
 	LP_COUNT
 } look_param;
 
@@ -141,16 +154,19 @@ bool look_param_shown(const look_settings *s, look_param p);
  * LG_PAGE, the rows on its own page). Returns how many. */
 int look_group_rows(const look_settings *s, look_shader sh, look_group g, look_param *out);
 
-/* The shader's name as the Style row shows it: a CRT console's choice, or a
- * Game Boy console's. */
+/* The Style row's parameter for a console: which of its shaders draws it.
+ * LP_COUNT for a console with none. */
+look_param look_style_param(look_console c);
+
+/* The shader's name as the Style row shows it */
 const char *look_style_name(look_console c, const look_settings *s);
 
-/* The shader a console's games are drawn with as set: its own, or for a Game
- * Boy console with Style lcd3x, LS_LCD. */
+/* The shader a console's games are drawn with as set: its Style's. (Scanlines
+ * is LS_CRT too, its settings beside crt-lottes-fast's.) */
 look_shader look_active_shader(look_console c, const look_settings *s);
 
-/* Is p one of the console's settings, kept for it (its shader's, its Style,
- * and for a Game Boy console lcd3x's too)? */
+/* Is p one of the console's settings, kept for it: its Style, and those of
+ * every shader its Style may be? */
 bool look_param_kept(look_console c, look_param p);
 
 /* Is p an Off/On choice, drawn as a switch (menu.h, toggle)? */

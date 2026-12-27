@@ -1966,6 +1966,56 @@ static void look_rows(void)
 	}
 	ck(ok && n == 2, "Diatom gets style = lcd3x and lcd3x's two, none of PT's");
 
+	/* ChaOS: the styles (2026-12-26): each console's list, what Diatom is
+	 * told, and only the chosen one's settings sent. The numbers are kept on
+	 * players' cards: a style's never changes. */
+	printf("each console's styles:\n");
+	{
+		static const struct { look_console c; const char *names[7]; const char *sent[7]; } S[] = {
+			{ LOOK_SFC, { "crt-lottes-fast", "Scanlines", "zfast-crt", "crt-easymode", "Smooth", "Sharp Pixels" },
+			            { "crt", "scanlines", "zfast", "easymode", "smooth", "sharp" } },
+			{ LOOK_GBA, { "PT SkyWalker541", "lcd3x", "lcd1x", "Dot", "Sharp Pixels" },
+			            { "pt", "lcd3x", "lcd1x", "dot", "sharp" } },
+			{ LOOK_GG,  { "lcd3x", "lcd1x", "Dot", "Sharp Pixels" }, { "lcd3x", "lcd1x", "dot", "sharp" } },
+		};
+		unsigned a;
+		int k;
+
+		for (a = 0; a < 3; a++) {
+			look_param sp = look_style_param(S[a].c);
+			look_recommended(S[a].c, &st);
+			ck(st.v[sp] == 0, "a console starts with its own shader");
+			for (k = 0; S[a].names[k]; k++) {
+				char want[40], line[128];
+				bool sty = false, others = false;
+
+				st.v[sp] = (float)k;
+				snprintf(want, sizeof want, "style = %s\n", S[a].sent[k]);
+				if (look_write_cfg("/tmp/menu-check-look.cfg", S[a].c, &st) && (f = fopen("/tmp/menu-check-look.cfg", "r"))) {
+					while (fgets(line, sizeof line, f)) {
+						char *eq = strstr(line, " = ");
+						if (!strcmp(line, want)) sty = true;
+						if (!eq || line[0] == '#') continue;
+						*eq = 0;
+						for (i = 0; i < LP_COUNT; i++)
+							if (!strcmp(look_params[i].name, line) && strcmp(line, "style") &&
+							    look_params[i].shader != look_active_shader(S[a].c, &st)) others = true;
+					}
+					fclose(f);
+				}
+				ck(sty && !others && !strcmp(look_style_name(S[a].c, &st), S[a].names[k]) &&
+				   look_param_hint(&st, sp)[0], S[a].names[k]);
+			}
+			ck(k == (int)look_params[sp].max + 1 && !look_params[sp].words[k], "and no more");
+			st.v[sp] = 99;
+			ck(!strcmp(look_style_name(S[a].c, &st), S[a].names[0]), "a number no style has is the first");
+		}
+		ck(look_style_param(LOOK_NONE) == LP_COUNT, "a console with no shader has no styles");
+		for (i = 0, ok = true; i < LP_COUNT; i++)
+			for (k = i + 1; k < LP_COUNT; k++) if (!strcmp(look_params[i].name, look_params[k].name)) ok = false;
+		ck(ok, "no two settings are kept under one name");
+	}
+
 	/* PT at every Display Mode (the maintainer, 2026-12-19): Diatom 0.9.32
 	 * draws its Grid and LCD Dot at any scale, so PT is drawn and named at
 	 * Aspect and Stretch as at Integer, and Diatom is sent PT. (2026-12-10
