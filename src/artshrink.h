@@ -21,4 +21,9 @@ void art_shrink_stop(void);
 #include <stdbool.h>
 void art_shrink_hold(bool hold);
 
+/* ChaOS: `raw`, which this takes, at most `max_px` a side: itself when it is
+ * already, else averaged down (ARGB8888). NULL out of memory. Any thread. */
+struct SDL_Surface;
+struct SDL_Surface *art_reduce(struct SDL_Surface *raw, int max_px);
+
 #endif

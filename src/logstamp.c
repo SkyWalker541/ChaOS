@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #endif
 #include "logstamp.h"
+#include "logaddr.h"
 
 #include <pthread.h>
 #include <stdbool.h>
@@ -12,7 +13,8 @@
 #include <time.h>
 #include <unistd.h>
 
-typedef struct { int fd; bool at_start, dropping; } stamp_out;
+typedef struct { int fd; bool at_start, dropping;
+               char held[17]; size_t nheld; } stamp_out;
 
 static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 static stamp_out g_out[2];
@@ -28,6 +30,32 @@ static void put(int fd, const char *b, size_t n)
 		if (w <= 0) return;   /* a log that can't be written isn't worth a hang */
 		b += w;
 		n -= (size_t)w;
+	}
+}
+
+/* Text of a line, an address in it masked (logaddr.h). One printf comes here
+ * in pieces, cut anywhere, so what could be the start of an address at the
+ * end of one waits for the next: 64 of 600 addresses got through before. */
+static void put_text(stamp_out *o, const char *b, size_t n)
+{
+	char copy[1024];
+
+	while (n > 0) {
+		size_t h = o->nheld, k = n < sizeof copy - h ? n : sizeof copy - h, t = h + k;
+
+		memcpy(copy, o->held, h);
+		memcpy(copy + h, b, k);
+		b += k;
+		n -= k;
+		logaddr_mask(copy, t);
+		for (h = 0; h < t && h < sizeof o->held; h++) {
+			char c = copy[t - 1 - h];
+
+			if (!isxdigit((unsigned char)c) && c != ':' && c != '_') break;
+		}
+		memcpy(o->held, copy + t - h, h);
+		o->nheld = h;
+		put(o->fd, copy, t - h);
 	}
 }
 
@@ -65,7 +93,7 @@ static ssize_t stamp_write(void *cookie, const char *buf, size_t size)
 			o->dropping = g_keep && !g_keep(buf + i, len);
 			if (!o->dropping) stamp(o->fd);
 		}
-		if (!o->dropping) put(o->fd, buf + i, len);
+		if (!o->dropping) put_text(o, buf + i, len);
 		o->at_start = nl != NULL;
 		i += len;
 	}

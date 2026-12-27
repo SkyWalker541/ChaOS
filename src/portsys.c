@@ -50,6 +50,9 @@ bool portsys_loop_mount(const char *mounts, size_t *at, char *point, size_t n)
 		}
 		if (!o) continue;
 		point[o] = '\0';
+		/* ChaOS's own: the headsets' pairings on a card with no partition
+		 * for them (tools/chaos-bluetooth.sh) */
+		if (!strcmp(point, "/var/lib/state")) continue;
 		return true;
 	}
 	return false;

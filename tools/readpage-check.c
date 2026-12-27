@@ -181,7 +181,78 @@ int main(void)
 			CHECK(got[i] == want[i], "piece %d %s a sentence", i, want[i] ? "should open" : "should not open");
 	}
 
+	/* Autoread (#110): each line's time, at 60 words a minute a second a
+	 * word; three words fill a line of the ruler's ten bytes */
+	{
+		const rp_box tall = { .width = 100, .height = 1 << 28, .line_h = 30, .head_h = 50, .gap = 10 };
+		const char *paras[] = { "#Head", "aa bb cc dd ee ff gg" };
+		const double want[] = { 0, 1.5, 4.5, 7.5, 9 };
+		double at[5];
+
+		text_of(&t, paras, 2);
+		CHECK(rp_layout(&t, &tall, ruler, NULL, &p) && p.nlines == 4, "four lines: %d", p.nlines);
+		if (p.nlines == 4) {
+			rp_line_times(&t, &p, 60, at);
+			for (i = 0; i < 5; i++)
+				CHECK(at[i] > want[i] - 1e-9 && at[i] < want[i] + 1e-9,
+				      "line %d reached at %.2f s: %.2f (a heading and a short last line take half a full line's time)",
+				      i, want[i], at[i]);
+		}
+		rp_free(&p);
+		drop(&t);
+	}
+
+	/* Where the reading is, for the page to scroll by: through a chapter of a
+	 * heading and three paragraphs, the gap between paragraphs included */
+	{
+		const rp_box tall = { .width = 100, .height = 1 << 28, .line_h = 30, .head_h = 50, .gap = 10 };
+		const char *paras[] = { "#Head", "aa bb cc dd ee ff gg hh ii jj", "kk ll", "mm nn oo pp qq rr ss tt" };
+		double at[64], clock, y, was = -1e9, fastest = 0, end;
+		int k, line, back = 0, jump = 0, wrong = 0;
+
+		text_of(&t, paras, 4);
+		CHECK(rp_layout(&t, &tall, ruler, NULL, &p) && p.nlines > 4, "a few lines: %d", p.nlines);
+		rp_line_times(&t, &p, 300, at);
+		end = p.lines[p.nlines - 1].y + 30;
+		for (k = 0; k < p.nlines; k++) {
+			double next = k + 1 < p.nlines ? p.lines[k + 1].y : end;
+
+			y = rp_read_y(&p, &tall, at, at[k], &line);
+			CHECK(y > p.lines[k].y - 1e-9 && y < p.lines[k].y + 1e-9 && line == k,
+			      "at line %d's time the reading is at its top: %.2f, line %d", k, y, line);
+			if ((next - p.lines[k].y) / (at[k + 1] - at[k]) > fastest)
+				fastest = (next - p.lines[k].y) / (at[k + 1] - at[k]);
+		}
+		y = rp_read_y(&p, &tall, at, at[p.nlines], &line);
+		CHECK(y > end - 1e-9 && y < end + 1e-9 && line == p.nlines - 1,
+		      "at the end it is the last line's foot: %.2f, line %d", y, line);
+		y = rp_read_y(&p, &tall, at, -5, &line);
+		CHECK(y == p.lines[0].y && line == 0, "before the start it is the first line's top");
+		y = rp_read_y(&p, &tall, at, at[p.nlines] + 5, &line);
+		CHECK(y > end - 1e-9 && y < end + 1e-9, "after the end it stays at the foot");
+		for (clock = 0; clock <= at[p.nlines]; clock += 0.01) {
+			y = rp_read_y(&p, &tall, at, clock, &line);
+			if (y < was - 1e-9) back++;
+			if (was > -1e8 && y - was > fastest * 0.01 + 1e-6) jump++;
+			if (at[line] > clock + 1e-9 || (line + 1 < p.nlines && at[line + 1] <= clock - 1e-9)) wrong++;
+			was = y;
+		}
+		CHECK(!back, "the reading never goes back: %d times", back);
+		CHECK(!jump, "nor jumps: it moves no faster than its fastest line, %d times", jump);
+		CHECK(!wrong, "the line being read is the one whose time it is: %d wrong", wrong);
+		{
+			rp_pages none = { 0 };
+
+			CHECK(rp_read_y(&none, &tall, at, 3, &line) == 0 && line == 0, "an empty chapter is at its top");
+		}
+		rp_free(&p);
+		drop(&t);
+	}
+
+	/* ChaOS: Japanese and Chinese have no spaces: a line was one word */
+	CHECK(rp_words("one two  three", 14) == 3 && rp_words("\xe9\x9b\xaa\xe3\x81\xae\xe6\x9c\x9d\xe3\x81\xa8 x", 14) == 3,
+	      "words in both");
 	if (failed) { printf("readpage: %d failed\n", failed); return 1; }
-	printf("ok: reading pages break at spaces, never cut a line, and lose no words; sentences are found\n");
+	printf("ok: reading pages break at spaces, never cut a line, and lose no words; sentences are found; autoread's reading moves evenly through every line's time\n");
 	return 0;
 }

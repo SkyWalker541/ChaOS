@@ -23,6 +23,17 @@ work. Licence: **GNU General Public License, version 3 or later**. TortOS
 releases up to v1.6.0 were MIT. This fork stays under GPL-3.0-or-later, so its
 full source is published with every build that is shared.
 
+From TortOS 2.4.0: Lore's ebooks and autoread, and Tidy names from the tags.
+
+**The fonts an ebook is read in**, unchanged, each under the SIL Open Font
+License 1.1 (`Licenses/*-OFL.txt` on the card):
+- **Literata** by TypeTogether - https://github.com/googlefonts/literata
+- **Crimson Pro** by Jacques Le Bailly - https://github.com/googlefonts/CrimsonPro
+- **Atkinson Hyperlegible Next** by the Braille Institute, Applied Design Works,
+  Elliott Scott, Megan Eiswerth and Letters From Sweden -
+  https://github.com/googlefonts/atkinson-hyperlegible-next
+- **Inter** by Rasmus Andersson - https://github.com/googlefonts/inter
+
 **Diatom** by **Eric Reinsmidt** - https://github.com/ericreinsmidt/diatom
 
 The libretro frontend games run in. Licence: **Mozilla Public License 2.0**
@@ -36,7 +47,9 @@ Diatom carries, under their own licences:
 
 The system libraries TortOS and Diatom link against on the device (SDL2,
 SQLite, curl, FFmpeg and others). Their licences are in plastron's package
-list, `Licenses/plastron-packages.md` on the card.
+list, `Licenses/plastron-packages.md` on the card. Its `usbrole` (GPL-3.0),
+which looks after what is plugged into the USB-C port, is ChaOS's build of it
+with one change (`tools/usbrole`).
 
 **The Brick's graphics driver and Wi-Fi firmware** are their makers' own,
 closed: there is no source to publish, and they are not under ChaOS's
@@ -46,13 +59,15 @@ because the Brick's screen and Wi-Fi don't work without them.
   `libGLESv2`, `libGLESv1_CM`, `libsrv_um`, `libusc`, `libglslcompiler` and
   those beside them) and the GPU's firmware (`rgx.fw.22.102.54.38`). The
   driver's kernel part, `pvrsrvkm`, is open: MIT or GPL-2.0.
-  And, on Pre-Release from 2.9.5-test, for Dreamcast games alone, the same driver's newer
-  version with Vulkan (DDK 1.19), in `/usr/lib/chaos-gpu`: `libVK_IMG`,
-  `libvulkan`, `libsrv_um`, `libusc`, `libufwriter` and its firmware, as
-  TrimUI's own firmware has them, from
-  https://github.com/knulli-cfw/ge8300-drivers. TortOS doesn't carry these;
-  ChaOS adds them. Its kernel part is open, MIT or GPL-2.0: **PocketForge**'s
-  gpu-km-tsp (https://github.com/pocketforge-os/gpu-km-tsp).
+  Since 2.9.4 the whole system runs the same driver's newer version, with
+  Vulkan (DDK 1.19; in 2.9.5-test, Dreamcast games alone): those libraries,
+  `libVK_IMG`, `libvulkan`, `libufwriter` and its firmware, as TrimUI's own
+  firmware has them, from https://github.com/knulli-cfw/ge8300-drivers. TortOS
+  has the older one;
+  ChaOS puts these in. Its kernel part is open, MIT or GPL-2.0: **PocketForge**'s
+  gpu-km-tsp (https://github.com/pocketforge-os/gpu-km-tsp), with fixes to
+  its display half by Tarik Caramanico, from **ZyperOS**
+  (https://github.com/tarikbc/ZyperOS), which runs it for its whole system.
 - **XRadio Technology**: the XR829 chip's Wi-Fi and Bluetooth firmware
   (`fw_xr829.bin`, `fw_xr829_bt.bin`, `boot_xr829.bin`, `sdd_xr829.bin`). Its
   kernel drivers are open: GPL.
@@ -139,8 +154,8 @@ its authors' work.
 | mGBA | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba |
 | Snes9x 2010 | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 |
 | Genesis Plus GX | Genesis, Master System, Game Gear | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX |
-| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast, on Pre-Release (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
-| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD, on Pre-Release (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
+| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
+| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
 
 **Snes9x 2010 and Genesis Plus GX forbid commercial use.** This OS may not be
 sold, put behind a paywall, or shipped with a device that is sold.
@@ -283,7 +298,7 @@ website credits is in this file, which goes on every card (`make check-credits`)
 - **FriBidi**: https://github.com/fribidi/fribidi
 - **rsync**: https://rsync.samba.org
 - **Ubuntu**: https://ubuntu.com
-- **MAME (chdman, on Pre-Release)**: https://www.mamedev.org
+- **MAME (chdman)**: https://www.mamedev.org
 
 ---
 

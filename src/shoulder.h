@@ -4,7 +4,7 @@
 
 #include <stdbool.h>
 
-/* ChaOS: L1 AND R1 ON MUSE'S AND LORE'S SCREENS. A press skips once, on its
+/* ChaOS: L1 AND R1 ON NOW PLAYING AND A BOOK'S WORDS. A press skips once, on its
  * release, however long it was held; Left and Right seek (the maintainer,
  * 2026-12-19: a hold seeked too, 2026-12-18 to -19).
  *

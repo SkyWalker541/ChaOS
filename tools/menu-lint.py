@@ -59,5 +59,18 @@ for path in sys.argv[1:]:
                         fails += 1
                         break
         i = j + 1
+# Muse's and Lore's screens never turn the Brick off themselves: over a paused
+# game that is the game's to do, its place kept (muse_power). The playlist's
+# keyboard and Album Art did, and the game was lost (the review, 2026-12-26)
+src = open('src/main.c').read().split('\n')
+at = [max((i for i, l in enumerate(src) if l.startswith('static void %s(' % f) and not l.endswith(';')), default=None)
+      for f in ('muse_power', 'synopsis_screen')]
+if None in at or at[0] > at[1]:
+    print("  FAIL src/main.c: Muse's screens aren't where this looks"); fails += 1
+else:
+    end = src.index('}', at[0])
+    for i in range(end, at[1]):
+        if re.search(r'\bpower_off\(a\)', src[i]):
+            print(f"  FAIL src/main.c:{i + 1}: a Muse screen turns the Brick off itself: use muse_power"); fails += 1
 print("menu rows by id:", "ok" if not fails else f"{fails} found; use menu_row.id and menu_id()")
 sys.exit(1 if fails else 0)

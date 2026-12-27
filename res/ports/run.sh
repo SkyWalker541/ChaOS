@@ -208,6 +208,41 @@ fi
 # stopped with the port (below), so it never reads what plays after
 snd_watch=$!
 
+# Whether the port's game has the pad open itself while gptokeyb makes keys of
+# it: then a press can do two things, which Fix Double Buttons in the port's X
+# menu is for (Need For Speed II SE, 2026-12-26; the maintainer asked for this
+# line). Said, not judged: some ports take the sticks so on purpose. What is of
+# this port is what is in its process group. Two looks, at 5 s and 21 s,
+# nothing after. CHAOS_PROC is a check's stand-in.
+chaos_pad_twice() {
+	p=${CHAOS_PROC:-/proc}
+	devs=$(awk '/^N:/ { b = /"Brick Gamepad"/ } b && /^H:/ { for (i = 1; i <= NF; i++) { sub(/.*=/, "", $i); if ($i ~ /^(js|event)[0-9]+$/) printf " %s ", $i } }' "$p/bus/input/devices" 2> /dev/null)
+	[ -n "$devs" ] || return 1
+	mapper= games=
+	for d in $(ls -l "$p"/[0-9]*/fd 2> /dev/null | awk -v devs="$devs" '
+		/:$/ { n = split($0, a, "/"); pid = a[n - 1]; next }
+		/ -> \/dev\/input\// { sub(/.* -> \/dev\/input\//, ""); if (index(devs, " " $0 " ") && !seen[pid]++) print pid }'); do
+		c=$(cat "$p/$d/comm" 2> /dev/null) && [ -n "$c" ] || continue
+		# the group: the third field after the name, which may hold spaces
+		g=$(sed 's/.*) //' "$p/$d/stat" 2> /dev/null | cut -d' ' -f3)
+		[ "$g" = "$1" ] || continue
+		case "$c" in gptokeyb*) mapper=1 ;; *) games="$games${games:+, }$c" ;; esac
+	done
+	[ -n "$mapper" ] && [ -n "$games" ] || return 1
+	if [ "$CHAOS_KEYS_ONLY" = 1 ]; then
+		# its SDL opens the pad to look and may leave it at that: Need For
+		# Speed II SE does, and plays right (the maintainer, 2026-12-26)
+		echo "ChaOS: with Fix Double Buttons on, the game has the pad open too ($games): whether it reads it isn't known"
+	else
+		echo "ChaOS: the game reads the pad itself ($games) as well as gptokeyb's keys: if one press does two things, turn on Fix Double Buttons in its X menu, under Button Mapping"
+	fi
+}
+# (with a list of keys, -c: without, it is only there to quit by)
+grep -q '^[^#]*GPTOKEYB.* -c' "$PORT" 2> /dev/null &&
+( g=$(sed 's/.*) //' /proc/$$/stat 2> /dev/null | cut -d' ' -f3)
+  sleep 5; chaos_pad_twice "$g" || { sleep 16; chaos_pad_twice "$g"; } ) &
+[ "$!" = "$snd_watch" ] || snd_watch="$snd_watch $!"
+
 # Ended from outside (ChaOS's power or Select+Start): said so, and what the
 # kernel had to say (an out-of-memory kill, a crash)
 trap 'echo "run.sh: stopped by ChaOS"; dmesg 2> /dev/null | tail -15; exit 143' TERM HUP INT
@@ -368,6 +403,27 @@ if grep -q '/minecraftjava' "$PORT" 2> /dev/null && [ -d "${_mc%/.minecraft}" ] 
 		echo "ChaOS: Minecraft's off-screen buffer turned off, for the whole picture"
 fi
 unset _mc
+# A game that takes gptokeyb's keys and opens the pad as well: every button
+# did two things, and the volume keys, which are on the pad, did some too
+# (Need For Speed II SE, the maintainer, 2026-12-26; its porter means it to
+# have no joystick, but the program PortMaster has opens one). The pad is
+# hidden from the game (mod_ChaOS.txt), and gptokeyb still has it. The
+# launcher says so, by the port's Fix Double Buttons (src/portkeys.h).
+if [ "$CHAOS_KEYS_ONLY" = 1 ]; then
+	export CHAOS_KEYS_ONLY
+	echo "ChaOS: Fix Double Buttons is on: the pad is its keys alone"
+else
+	unset CHAOS_KEYS_ONLY
+fi
+# The keys the player chose for this port (Button Mapping, src/portmap.h), for
+# mod_ChaOS.txt. Copies of lists the last port left in /tmp go first
+rm -f /tmp/chaos-keys.*.gptk
+if [ -n "$CHAOS_KEYS_MAP" ] && [ -s "$CHAOS_KEYS_MAP" ]; then
+	export CHAOS_KEYS_MAP CHAOS_KEYS_RUN="$HERE/bin/chaos-keys"
+	[ -x "$CHAOS_KEYS_RUN" ] || echo "ChaOS: Button Mapping can't be done: ports/bin/chaos-keys is missing"
+else
+	unset CHAOS_KEYS_MAP CHAOS_KEYS_RUN
+fi
 # ChaOS's ALSA helper (tools/alsafix/chaos-alsafix.c): a port's sound brought
 # back after the power menu froze it, which a port playing through cpal
 # (Doukutsu-rs) didn't do on its own. It calls the port's own ALSA, and only

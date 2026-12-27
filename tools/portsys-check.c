@@ -36,6 +36,8 @@ int main(void)
 	/* a path too long to hold is not cut into another one */
 	want("/dev/loop0 /tmp/0123456789012345678901234567890123456789012345678901234567890123 squashfs ro 0 0\n"
 	     "/dev/loop1 /tmp/k squashfs ro 0 0\n", "/tmp/k|");
+	/* ChaOS's own store for the headsets' pairings is no port's */
+	want("/dev/loop0 /var/lib/state ext4 rw 0 0\n/dev/loop1 /tmp/k squashfs ro 0 0\n", "/tmp/k|");
 	/* not a loop device, though its name is in the line */
 	want("none /dev/loop0 tmpfs rw 0 0\n/dev/loop3\n", "");
 	if (fails) return 1;

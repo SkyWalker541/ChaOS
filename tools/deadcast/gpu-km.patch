@@ -1,0 +1,36 @@
+diff --git a/generated/rogue/rgxcmp_bridge/server_rgxcmp_bridge.c b/generated/rogue/rgxcmp_bridge/server_rgxcmp_bridge.c
+index 1502890..72836a9 100644
+--- a/generated/rogue/rgxcmp_bridge/server_rgxcmp_bridge.c
++++ b/generated/rogue/rgxcmp_bridge/server_rgxcmp_bridge.c
+@@ -1022,12 +1022,12 @@ PVRSRVBridgeRGXSetComputeContextProperty(IMG_UINT32 ui32DispatchTableEntry,
+ 	/* Release now we have looked up handles. */
+ 	UnlockHandle(psConnection->psHandleBase);
+ 
+-/*	psRGXSetComputeContextPropertyOUT->eError =
++	psRGXSetComputeContextPropertyOUT->eError =
+ 	    PVRSRVRGXSetComputeContextPropertyKM(psComputeContextInt,
+ 						 psRGXSetComputeContextPropertyIN->ui32Property,
+ 						 psRGXSetComputeContextPropertyIN->ui64Input,
+ 						 &psRGXSetComputeContextPropertyOUT->ui64Output);
+-*/
++
+ RGXSetComputeContextProperty_exit:
+ 
+ 	/* Lock over handle lookup cleanup. */
+diff --git a/services/server/env/linux/pvr_drm.c b/services/server/env/linux/pvr_drm.c
+index b87aa68..31d3d4a 100644
+--- a/services/server/env/linux/pvr_drm.c
++++ b/services/server/env/linux/pvr_drm.c
+@@ -353,7 +353,11 @@ void pvr_drm_unload(struct drm_device *ddev)
+ 
+ 	PVRSRVDeviceDeinit(priv->dev_node);
+ 
+-	pm_runtime_disable(ddev->dev);
++	/* ChaOS: runtime PM isn't turned off here: SysDevDeInit does it
++	 * (sunxi_platform_term), once for its one pm_runtime_enable. Off twice,
++	 * the count was one short for whatever driver came next, and the second
++	 * insmod of this one failed: pm_runtime_get_sync gave -EACCES (seen on a
++	 * Brick Pro, 2026-12-25). */
+ 	mutex_lock(&g_device_mutex);
+ 	PVRSRVCommonDeviceDestroy(priv->dev_node);
+ 	mutex_unlock(&g_device_mutex);

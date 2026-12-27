@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "readpage.h"
+
+#include <stdint.h>
 #include "uniline.h"
 
 #include <stdlib.h>
@@ -128,4 +130,82 @@ void rp_sentences(const epub_text *t, int n, bool *starts)
 		if (k >= 2 && s[k - 2] == 0xE2 && s[k - 1] == 0x80 && s[k] == 0xA6) continue;   /* an ellipsis */
 		starts[i] = false;
 	}
+}
+
+/* ---- autoread (#110) ---------------------------------------------------- */
+
+/* Words as read: between spaces, and in Japanese and Chinese, which have
+ * none, about two characters each (ChaOS: a whole line counted as one) */
+double rp_words(const char *s, int n)
+{
+	double w = 0;
+	bool in = false;
+	int i = 0;
+
+	while (i < n && s[i]) {
+		unsigned char c = (unsigned char)s[i];
+		int len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4, k;
+		uint32_t u = c < 0x80 ? c : c & (0x7F >> len);
+
+		for (k = 1; k < len && i + k < n && s[i + k]; k++) u = u << 6 | ((unsigned char)s[i + k] & 0x3F);
+		i += len;
+		if (u == ' ' || u == '\n') in = false;
+		else if ((u >= 0x3040 && u <= 0x30FF) || (u >= 0x3400 && u <= 0x9FFF) ||
+		         (u >= 0xF900 && u <= 0xFAFF) || (u >= 0x20000 && u <= 0x3FFFF)) { w += 0.5; in = false; }
+		else if (u >= 0x3000 && u <= 0x303F) in = false;      /* their stops */
+		else if (!in) { w++; in = true; }
+	}
+	return w;
+}
+
+static double words_in(const char *s, int from, int to) { return rp_words(s + from, to - from); }
+
+void rp_line_times(const epub_text *t, const rp_pages *p, int wpm, double *at)
+{
+	double full = 0, clock = 0;
+	int nfull = 0, i;
+
+	if (wpm <= 0) wpm = 250;
+	for (i = 0; i < p->nlines; i++) {
+		const rp_line *l = &p->lines[i];
+
+		if (!l->heading && t->text[l->to] == ' ') { full += words_in(t->text, l->from, l->to); nfull++; }
+	}
+	full = nfull ? full / nfull : 9;
+	for (i = 0; i < p->nlines; i++) {
+		double words = words_in(t->text, p->lines[i].from, p->lines[i].to);
+
+		if (words < full / 2) words = full / 2;
+		at[i] = clock;
+		clock += words * 60.0 / wpm;
+	}
+	at[p->nlines] = clock;
+}
+
+static int line_h(const rp_pages *p, const rp_box *box, int i)
+{
+	return p->lines[i].heading ? box->head_h : box->line_h;
+}
+
+double rp_read_y(const rp_pages *p, const rp_box *box, const double *at, double clock, int *line)
+{
+	int lo = 0, hi, cur;
+	double next, frac;
+
+	if (line) *line = 0;
+	if (p->nlines == 0) return 0;
+	hi = p->nlines - 1;
+	while (lo < hi) {
+		int mid = (lo + hi + 1) / 2;
+
+		if (at[mid] <= clock) lo = mid;
+		else                  hi = mid - 1;
+	}
+	cur = lo;
+	if (line) *line = cur;
+	next = cur + 1 < p->nlines ? p->lines[cur + 1].y : p->lines[cur].y + line_h(p, box, cur);
+	if (clock <= at[cur]) return p->lines[cur].y;
+	if (clock >= at[cur + 1] || at[cur + 1] <= at[cur]) return next;
+	frac = (clock - at[cur]) / (at[cur + 1] - at[cur]);
+	return p->lines[cur].y + frac * (next - p->lines[cur].y);
 }

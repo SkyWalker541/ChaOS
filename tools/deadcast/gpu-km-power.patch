@@ -1,0 +1,56 @@
+Subject: [PATCH] sunxi_a133: the GPU's power domain goes off while it is idle
+
+ChaOS, for DDK 1.19 as a Brick's only GPU driver. sunxi_platform_init took a
+runtime PM reference and kept it for the life of the load, for a kernel that
+starts with the domain off, so the domain never went off again. TortOS's 1.11
+takes none and has it off a tenth of a second after the last work
+(SYS_RGX_ACTIVE_POWER_LATENCY_MS). Kept now only until the driver first powers
+the GPU on and holds one of its own.
+
+--- a/services/system/rogue/sunxi_a133/platform.h
++++ b/services/system/rogue/sunxi_a133/platform.h
+@@ -52,6 +52,7 @@
+ 	u32 reg_size;
+ 	u32 irq_num;
+ 	bool power_on;
++	bool init_ref;		/* ChaOS: sunxi_platform_init's runtime PM reference, still held */
+ 	bool power_idle;
+ 	bool dvfs;
+ 	bool soft_mode;
+--- a/services/system/rogue/sunxi_a133/sunxi_platform.c
++++ b/services/system/rogue/sunxi_a133/sunxi_platform.c
+@@ -206,6 +206,14 @@
+ 			switch_interl_dfs(0x00000001);
+ 		platform->power_on = 1;
+ 		spin_unlock(&sunxi_data->lock);
++		/* ChaOS: from here the reference above holds the domain, and the
++		 * one from sunxi_platform_init is let go: kept for the life of the
++		 * load, the GPU's power domain never went off, where TortOS's 1.11
++		 * turns it off a tenth of a second after the last picture. */
++		if (platform->init_ref) {
++			platform->init_ref = false;
++			pm_runtime_put_noidle(platform->dev);
++		}
+ 	}
+ 	return PVRSRV_OK;
+ 
+@@ -839,6 +847,7 @@
+ 		pm_runtime_disable(dev);
+ 		goto err_free;
+ 	}
++	sunxi_data->init_ref = true;
+ 
+ #if defined(CONFIG_ARCH_SUN50IW10)
+ 	/* Vendor-BSP-only PPU/GPU-SYS windows — see the body-guard comments on
+@@ -944,7 +953,10 @@
+ 		pm_runtime_put_noidle(sunxi_data->dev);
+ 		sunxi_data->power_on = 0;
+ 	}
+-	pm_runtime_put_noidle(sunxi_data->dev);
++	if (sunxi_data->init_ref) {		/* ChaOS: never powered on by the driver */
++		pm_runtime_put_noidle(sunxi_data->dev);
++		sunxi_data->init_ref = false;
++	}
+ 	pm_runtime_set_suspended(sunxi_data->dev);
+ 
+ 	/* pll/core/bus come from of_clk_get() (not devm_clk_get) — release the

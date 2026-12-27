@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 /* The images a playlist lists, best first when one disc comes in two */
-static const char *const IMAGES[] = { "chd", "cue", "ccd", "pbp", "iso", "img", "toc", NULL };
+static const char *const IMAGES[] = { "chd", "gdi", "cdi", "cue", "ccd", "pbp", "iso", "img", "toc", NULL };
 
 static const char *ext_of(const char *n)
 {
@@ -147,11 +147,12 @@ static int disc_cmp(const void *x, const void *y)
 	return image_rank(a->file) - image_rank(b->file);
 }
 
-/* The files a .cue or .ccd brings with it: its tracks */
+/* The files a .cue, .ccd or .gdi brings with it: its tracks */
 static void companions(const char *dir, const char *file, ds_set *s)
 {
 	char p[1024], line[600];
 	FILE *f;
+	bool gdi;
 
 	if (!strcasecmp(ext_of(file), "ccd")) {
 		static const char *const more[] = { "img", "sub", NULL };
@@ -173,24 +174,42 @@ static void companions(const char *dir, const char *file, ds_set *s)
 		}
 		return;
 	}
-	if (strcasecmp(ext_of(file), "cue")) return;
+	gdi = !strcasecmp(ext_of(file), "gdi");
+	if (!gdi && strcasecmp(ext_of(file), "cue")) return;
 	/* unread tracks would be left behind when the discs move: leave the set */
 	if (!fits(snprintf(p, sizeof p, "%s/%s", dir, file), sizeof p)) { s->clash = true; return; }
 	if (!(f = fopen(p, "r"))) return;
-	while (fgets(line, sizeof line, f) && s->nf < DS_FILES) {
+	while (fgets(line, sizeof line, f)) {
 		char *a = line, *q1, *q2;
 		int i;
 		bool dup = false;
 
 		while (*a == ' ' || *a == '\t') a++;
-		if (strncasecmp(a, "FILE", 4)) continue;
-		if (!(q1 = strchr(a, '"')) || !(q2 = strchr(q1 + 1, '"'))) continue;
-		*q2 = '\0';
-		q1++;
+		if (gdi) {
+			/* "3 45000 4 2352 track03.bin 0", the name quoted when it has a space */
+			int at = 0;
+
+			if (sscanf(a, "%*d %*d %*d %*d %n", &at) != 0 || !at) continue;
+			q1 = a + at;
+			if (*q1 == '"') q2 = strchr(++q1, '"');
+			else q2 = q1 + strcspn(q1, " \t\r\n");
+			if (!q2 || q2 == q1) { s->clash = true; break; }
+			*q2 = '\0';
+			/* a name with a space and no quotes, or a track elsewhere:
+			 * it would be left behind, and the game wouldn't start */
+			if (strchr(q1, '/') || strchr(q1, '\\') || !exists_at(dir, q1)) { s->clash = true; break; }
+		} else {
+			if (strncasecmp(a, "FILE", 4)) continue;
+			if (!(q1 = strchr(a, '"')) || !(q2 = strchr(q1 + 1, '"'))) continue;
+			*q2 = '\0';
+			q1++;
+		}
 		if (strchr(q1, '/') || strchr(q1, '\\') || !exists_at(dir, q1)) continue;
 		for (i = 0; i < s->nf; i++) if (!strcmp(s->files[i], q1)) dup = true;
 		/* as the .ccd's: a track whose name won't fit would be left behind */
 		if (dup) continue;
+		/* no room for them all: some would be left behind */
+		if (s->nf >= DS_FILES) { s->clash = true; break; }
 		if (!fits(snprintf(s->files[s->nf], sizeof s->files[0], "%s", q1), sizeof s->files[0]))
 			s->clash = true;
 		else
@@ -233,7 +252,7 @@ static int group(disc *d, int nd, ds_set *out, int max, const char *folder)
 /* What library.c's folder_launch_file picks, so records follow the game */
 static void launched(const char *dir, char *out, size_t n)
 {
-	static const char *const RANK[] = { "m3u", "chd", "cue", "ccd", "toc", "iso", "img", "pbp", "bin", NULL };
+	static const char *const RANK[] = { "m3u", "chd", "gdi", "cdi", "cue", "ccd", "toc", "iso", "img", "pbp", "bin", NULL };
 	DIR *d = opendir(dir);
 	struct dirent *e;
 	int best = 999;
@@ -421,17 +440,27 @@ static void stem_of(const char *file, char *out, size_t n)
 	snprintf(out, n, "%.*s", dot ? (int)(dot - b) : (int)strlen(b), b);
 }
 
+const char *ds_state_name(const char *folder, const char *file, char *buf, size_t n)
+{
+	const char *b = strrchr(file, '/');
+
+	if (!b) return file;
+	if (strcmp(folder, "Dreamcast")) return b + 1;
+	(void)fits(snprintf(buf, n, "%.*s - %s", (int)(b - file), file, b + 1), n);
+	for (char *c = buf; *c; c++) if (*c == '/') *c = ' ';
+	return buf;
+}
+
 void ds_move_states(const char *card, const ds_set *s)
 {
-	char dir[1200];
-	const char *w = strrchr(s->was, '/'), *n = strrchr(s->now, '/');
+	char dir[1200], w[600], n[600];
 
 	/* Saves/States/<console>/<file>.<slot>.state, the file with no folder
 	 * before it wherever the game is (main.c's slot_state_path). They went
 	 * into a folder of the game's, where nothing looks: a combined game had
 	 * lost its states (found 2026-12-24; states_flatten puts those back) */
 	if (fits(snprintf(dir, sizeof dir, "%s/Saves/States/%s", card, s->folder), sizeof dir))
-		move_renamed(dir, w ? w + 1 : s->was, dir, n ? n + 1 : s->now);
+		move_renamed(dir, ds_state_name(s->folder, s->was, w, sizeof w), dir, ds_state_name(s->folder, s->now, n, sizeof n));
 }
 
 int ds_states_flatten(const char *states)

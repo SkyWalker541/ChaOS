@@ -41,7 +41,11 @@ grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | while read -r sum size url
 done || exit 1
 cp "$ROOT/dist/brick/portset/PACKAGES.txt" "$ROOT/dist/brick/portset/PACKAGES32.txt" "$ROOT/dist/brick/portset/SOURCES.txt" "$S/portset/"
 cp "$ROOT/dist/brick/unsquashfs-source.tar.xz" "$S/"
+cp "$ROOT/dist/brick/chdman-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" "$S/"
+cp "$ROOT/dist/brick/deadcast-source.tar.xz" "$ROOT/dist/brick/gpu119-source.tar.xz" \
+   "$ROOT/tools/deadcast/gpu-km-dc-bridge-layout.patch" "$ROOT/tools/deadcast/gpu-km-dc-bridge-destroy.patch" \
+   "$ROOT/tools/deadcast/gpu-km-power.patch" "$S/"
 cat > "$S/README.txt" <<EOF
 ChaOS $V for the TrimUI Brick: the source of everything in its card image.
 
@@ -98,10 +102,34 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
       be mounted: on the fallback kernel (tools/build-unsquashfs.sh builds it).
       tools/build-portlibs.sh builds them.
 
+  chdman-source.tar.xz
+      chdman of MAME 0.273 (BSD-3-Clause; the FLAC, zlib, Zstandard, LZMA
+      and utf8proc in it are under their own licenses, all there), static, in
+      ChaOS: disc games are made .chd files with it. build.sh builds it.
+
   pcsx_rearmed-source.tar.xz
       PCSX-ReARMed, the PlayStation core (pcsx_rearmed_libretro.so), at
       libretro/pcsx_rearmed 7b0e8f8f, with ChaOS's patches (tools/pcsx;
       tools/build-pcsx.sh builds it). GPL-2.0. https://github.com/libretro/pcsx_rearmed
+
+  deadcast-source.tar.xz
+      Deadcast 1.3.5, the Dreamcast emulator, by tyrannotorus, built on
+      Flycast by flyinghead, with what is built into it and ChaOS's changes
+      (tools/deadcast/chaos.patch; tools/build-deadcast.sh builds it).
+      GPL-2.0-or-later. https://github.com/tyrannotorus/emulator-dreamcast-deadcast
+
+  gpu119-source.tar.xz
+      The kernel half of the system's PowerVR driver (usr/lib/brick/
+      pvrsrvkm.ko and dc_sunxi.ko): Imagination's DDK 1.19@6345021, as
+      PocketForge's gpu-km-tsp has it for the A133 (e38d3c7), with two changes
+      of ChaOS's (tools/deadcast/gpu-km.patch) in it, and to be put on it
+      three more patches, beside it here: ZyperOS's two for the display half
+      (gpu-km-dc-bridge-layout.patch, gpu-km-dc-bridge-destroy.patch) and
+      ChaOS's gpu-km-power.patch. Built against the kernel here
+      as an outside module, CONFIG_DRM_IMG_ROGUE=m PVR_SYSTEM=sunxi_a133.
+      MIT or GPL-2.0. https://github.com/pocketforge-os/gpu-km-tsp
+      Its other half, the libraries and firmware beside it, is closed:
+      Imagination's own, as TrimUI's firmware has them (CREDITS.md).
 
 The licenses are in the image's Licenses/ folder and in each archive.
 EOF

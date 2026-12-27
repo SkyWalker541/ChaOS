@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "keyboard.h"
+#include "portmap.h"
 #include "ui.h"
 
 /* Four rows of ten, three layers. Digits are row 0 of every layer so they
@@ -102,10 +103,20 @@ static const kb_look KB_LIGHT = {
 	{ 0xE2, 0xE2, 0xDE, 255 }, { 0x9C, 0x9E, 0xA4, 255 }, { 0x1C, 0x1C, 0x1E, 255 },
 	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x6A, 0x6A, 0x68, 255 },
 	{ 0xF4, 0xF4, 0xF1, 255 }, { 0xBE, 0xBE, 0xB8, 255 } };
-static bool kb_is_light;
-static const kb_look *look(void) { return kb_is_light ? &KB_LIGHT : &KB_DARK; }
+/* and the same with Muse's and Lore's Dark Mode (main.c's CL_DARK_P) */
+static const kb_look KB_GRAPHITE = {
+	{ 0x3C, 0x3C, 0x43, 255 }, { 0xEC, 0xEC, 0xEE, 255 }, { 0x9A, 0x9A, 0xA2, 255 },
+	{ 0x0E, 0x0E, 0x10, 255 }, { 0xEC, 0xEC, 0xEE, 255 },
+	{ 0x24, 0x24, 0x29, 255 }, { 0x55, 0x5A, 0x66, 255 }, { 0xEC, 0xEC, 0xEE, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x9A, 0x9A, 0xA2, 255 },
+	{ 0x16, 0x16, 0x19, 255 }, { 0x3C, 0x3C, 0x43, 255 } };
+static kb_colors kb_is;
+static const kb_look *look(void)
+{
+	return kb_is == KB_CLASSIC ? &KB_LIGHT : kb_is == KB_CLASSIC_DARK ? &KB_GRAPHITE : &KB_DARK;
+}
 
-void kb_light(bool on) { kb_is_light = on; }
+void kb_light(kb_colors c) { kb_is = c; }
 
 static void draw_hint(SDL_Renderer *r, int x, int y, const char *btn,
                       const char *label)
@@ -150,20 +161,19 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 
 	const kb_look *L = look();
 
-	if (kb_is_light) {
+	if (kb_is != KB_USUAL) {
 		/* a plain white-grey card with a grey edge, no glow */
 		SDL_Rect edge = { panel.x - 2, panel.y - 2, panel.w + 4, panel.h + 4 };
 
 		ui_round_rect(r, &edge, 22, L->edge);
 		ui_round_rect(r, &panel, 20, L->bg);
-		accent = 0x1C1C1E;             /* the caret, in the ink */
 	} else {
-		ui_glow(r, &panel, accent, 60, 1.5f);
+		ui_panel_glow(r, &panel, accent);
 		ui_panel(r, &panel, 20, accent);
 	}
 
 	ui_text(r, ui_font(UI_F_LABEL), title, panel.x + PANEL_W / 2,
-	        panel.y + 22, 0, kb_is_light ? L->ink : UI_TEXT_SOFT);
+	        panel.y + 22, 0, kb_is != KB_USUAL ? L->ink : UI_TEXT_SOFT);
 
 	/* The field. Always in clear - see the note in keyboard.h.
 	 *
@@ -209,8 +219,11 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		 * A pixel in from the text's own box, so it reads as a cursor rather
 		 * than a rule. */
 		caret = f.x + 12 + pre - shift;
-		SDL_SetRenderDrawColor(r, (Uint8)(accent >> 16), (Uint8)(accent >> 8),
-		                       (Uint8)accent, 255);
+		/* In the letters' own ink, so it shows wherever they do: it was
+		 * the light set's near-black in Muse's Dark Mode too, on a black
+		 * field (the maintainer, 2026-12-26), and elsewhere the shelf's
+		 * color, which can be as dark as the field. */
+		SDL_SetRenderDrawColor(r, L->ink.r, L->ink.g, L->ink.b, 255);
 		SDL_RenderFillRect(r, &(SDL_Rect){ caret, f.y + fpad + 1, 2, fh - 2 });
 	}
 
@@ -352,6 +365,102 @@ kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
 
 		if (backdrop) backdrop(ctx);
 		kb_draw(r, &k, title, accent);
+		plat_draw_osd(r);
+		plat_present();
+		SDL_Delay(8);
+	}
+}
+
+/* ---------- ChaOS: choosing one key ---------------------------------------- */
+
+#define PICK_W    940
+#define PICK_H    690
+#define PICK_KH    46
+#define PICK_GAP    5
+
+/* One cap: the key the cursor is on in the panel's colour, one another
+ * button sends already with a bar of it along the bottom */
+static void pick_cap(SDL_Renderer *r, SDL_Rect q, const char *cap, bool sel, bool used, unsigned accent)
+{
+	const kb_look *L = look();
+	SDL_Color on = { (Uint8)(accent >> 16), (Uint8)(accent >> 8), (Uint8)accent, 255 };
+	TTF_Font *f = ui_font(UI_F_META);
+	int h = f ? TTF_FontHeight(f) : q.h;
+
+	if (sel) {
+		SDL_Rect e = { q.x - 3, q.y - 3, q.w + 6, q.h + 6 };
+
+		ui_round_rect(r, &e, 9, on);
+	}
+	ui_round_rect(r, &q, 7, sel ? L->key_sel : L->key);
+	ui_text(r, f, cap, q.x + q.w / 2, q.y + (q.h - h) / 2 - 1, 0, sel ? L->key_sel_ink : L->key_ink);
+	if (used) {
+		SDL_Rect b = { q.x + 8, q.y + q.h - 6, q.w - 16, 3 };
+
+		ui_round_rect(r, &b, 1, on);
+	}
+}
+
+static void pick_draw(SDL_Renderer *r, const char *title, int key, const char *const *by,
+                      const char *own, unsigned accent)
+{
+	SDL_Rect p = { (TORTOS_SCREEN_W - PICK_W) / 2, (TORTOS_SCREEN_H - PICK_H) / 2, PICK_W, PICK_H };
+	int gx = p.x + 20, gw = PICK_W - 40, gy = p.y + 88, k, i, hx, hy;
+	int below = gy + PM_KEY_ROWS * (PICK_KH + PICK_GAP) + 12;
+	char say[128];
+
+	ui_panel_glow(r, &p, accent);
+	ui_panel(r, &p, 20, accent);
+	ui_text(r, ui_font(UI_F_LABEL), title, p.x + PICK_W / 2, p.y + 22, 0, UI_TEXT_SOFT);
+	/* the cursor's last, over its neighbours' edges */
+	for (i = 0; i <= pm_keys() + 2; i++) {
+		int row, x, u, w;
+		SDL_Rect q;
+
+		k = i < pm_keys() ? i : i == pm_keys() ? PK_OWN : i == pm_keys() + 1 ? PK_NOTHING : key;
+		if (k == key && i < pm_keys() + 2) continue;
+		pm_key_at(k, &row, &x, &u, &w);
+		q.x = gx + x * gw / w;
+		q.w = gx + (x + u) * gw / w - PICK_GAP - q.x;
+		q.y = gy + row * (PICK_KH + PICK_GAP);
+		q.h = PICK_KH;
+		pick_cap(r, q, pm_key(k) ? pm_key(k)->cap : k == PK_OWN ? "Default" : "Nothing",
+		         k == key, k >= 0 && by && by[k], accent);
+	}
+	if (key == PK_OWN) snprintf(say, sizeof say, "Default: %s", own);
+	else if (key == PK_NOTHING) snprintf(say, sizeof say, "The button sends nothing");
+	else if (by && by[key]) snprintf(say, sizeof say, "%s: also sent by %s", pm_key(key)->say, by[key]);
+	else snprintf(say, sizeof say, "%s: no other button sends it", pm_key(key)->say);
+	ui_text(r, ui_font(UI_F_META), say, p.x + PICK_W / 2, below, 0, UI_TEXT);
+	hy = p.y + PICK_H - 20 - ui_font_line(UI_F_META);
+	hx = p.x + (PICK_W - hint_width("A", "choose") - hint_width("B", "cancel")) / 2;
+	draw_hint(r, hx, hy, "A", "choose");
+	draw_hint(r, hx + hint_width("A", "choose"), hy, "B", "cancel");
+}
+
+kb_result kb_pick_key(SDL_Renderer *r, in_state *in, const char *title, int *key,
+                      const char *const *by, const char *own, unsigned accent,
+                      kb_backdrop backdrop, kb_idle idle, void *ctx)
+{
+	int k = pm_key(*key) || *key == PK_NOTHING ? *key : PK_OWN;
+
+	for (;;) {
+		plat_input_poll(in);
+		if (in->quit_requested) return KB_CANCEL;
+		if (in->pressed[IN_POWER] || (idle && idle(ctx))) return KB_POWER;
+		if (in_repeat(in, IN_LEFT))  k = pm_key_step(k, -1, 0);
+		if (in_repeat(in, IN_RIGHT)) k = pm_key_step(k, 1, 0);
+		if (in_repeat(in, IN_UP))    k = pm_key_step(k, 0, -1);
+		if (in_repeat(in, IN_DOWN))  k = pm_key_step(k, 0, 1);
+		if (in->pressed[IN_ACCEPT]) { *key = k; return KB_ACCEPT; }
+		if (in->pressed[IN_BACK] || in->pressed[IN_MENU]) return KB_CANCEL;
+		if (in_repeat(in, IN_VOLUP))    plat_volume_nudge(+1);
+		if (in_repeat(in, IN_VOLDN))    plat_volume_nudge(-1);
+		if (in_repeat(in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+		if (in_repeat(in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+
+		if (backdrop) backdrop(ctx);
+		pick_draw(r, title, k, by, own, accent);
 		plat_draw_osd(r);
 		plat_present();
 		SDL_Delay(8);

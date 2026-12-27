@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "game_menu.h"
+#include "portkeys.h"
 #include "controls.h"
 
 int gi_rows(menu_row *out, const game_info *gi, bool net)
@@ -95,6 +96,10 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	if (gi->layout[0])
 		out[n++] = (menu_row){ "Controls Layout", gi->layout, true, .cycles = true,
 		                       .hint = "Xbox: by position. Nintendo: A is A" };
+	/* ChaOS: a port's Button Mapping (portmap.h), Fix Double Buttons in it */
+	if (gi->keys[0])
+		out[n++] = (menu_row){ "Button Mapping", gi->keys, true, .opens = true,
+		                       .hint = "The key each button sends to this port" };
 	/* ChaOS: how to favorite it, said where people look. Still Y on the
 	 * shelf and not a row here (above); but nothing said so but the Controls
 	 * page, and the only answer to Y was a dot on the card. */
@@ -109,7 +114,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc", "Take Screenshot", "Screenshots",
-		"Display Mode", "Shader", "Overlay", "Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
+		"Display Mode", "Aspect Shape", "Shader", "Overlay", "Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
+		"Options",
 		"Cheats", "RetroAchievements", "Reset", "Quit"
 	};
 	int i;
@@ -128,12 +134,14 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 			"A picture of the game, kept on the card",
 			"This game's screenshots",
 			"How the picture fills the screen",
+			"TV, or square pixels: 8:7 on most games",
 			"A screen effect, like a CRT's or a Game Boy's LCD",
 			"A frame drawn around the picture",
 			"Trim the edges an old TV hid",
 			"What each button does in this console's games",
 			"Pushing the left stick presses the d-pad",
 			"The pad's ANALOG button: the game's sticks on/off",
+			"More settings for this game",
 			"Codes for this game, turned on and off here",
 			"This game's achievements and how many you have",
 			"Start the game over, as if switched off and on",
@@ -148,6 +156,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_DISPLAY].cycles = out[GM_OVERLAY].cycles = true;
 	out[GM_OVERSCAN].value = u->overscan ? u->overscan : "Off";
 	out[GM_OVERSCAN].cycles = true;
+	out[GM_SHAPE].value = u->shape ? u->shape : "TV";
+	out[GM_SHAPE].cycles = true;
 	out[GM_DISC].value = u->disc ? u->disc : "";
 	out[GM_DISC].opens = true;      /* ChaOS: the Disc page (main.c, disc_screen) */
 	out[GM_SHADER].toggle = false;   /* ChaOS: switched on its page (A) */
@@ -171,6 +181,12 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_BUTTONS].opens = true;   /* ChaOS: Button Mapping, for this game */
 	out[GM_STICK].value = u->stick ? u->stick : "Off";
 	out[GM_STICK].toggle = true;
+	if (u->stick_swaps) out[GM_STICK].hint = "Swaps them: stick acts as d-pad, d-pad as stick";
+	if (u->stick_swaps && u->dpad_only) {
+		out[GM_STICK].label = "D-Pad as Stick";
+		out[GM_STICK].hint = "The d-pad acts as the stick, for games that need it";
+	}
+	out[GM_OPTIONS].opens = true;
 	/* ChaOS: pressed, back to the game, which takes it there. No On or Off:
 	 * a load, a reset, the game itself or L1+R1+Select (PCSX's own combo)
 	 * change the mode too, and nothing tells the launcher */

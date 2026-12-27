@@ -57,6 +57,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../logaddr.h"
 #include "cover.h"
 #include "dec.h"
 #include "pcm.h"
@@ -194,12 +195,15 @@ static void wake(void)
 static void say(const char *fmt, ...)
 {
 	va_list ap;
+	char line[1024];
+	int n;
 
-	fprintf(stderr, "muse: ");
 	va_start(ap, fmt);
-	vfprintf(stderr, fmt, ap);
+	n = vsnprintf(line, sizeof line, fmt, ap);
 	va_end(ap);
-	fputc('\n', stderr);
+	if (n < 0) return;
+	logaddr_mask(line, strlen(line));      /* a headset's is in its name */
+	fprintf(stderr, "muse: %s\n", line);
 }
 
 /* ---- the player thread -------------------------------------------------- */

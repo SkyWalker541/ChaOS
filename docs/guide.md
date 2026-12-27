@@ -59,11 +59,43 @@ another card with another system replaces it.
 Everything ChaOS keeps is on the card: battery saves in `Saves/`; settings,
 states and achievements in `.userdata/`; the Wi-Fi networks and their
 passwords in `.userdata/brick/wifi/` (`pixel2` on the Pixel 2); and the
-Brick's Bluetooth pairings on its small system partition. Reformatting the
+Brick's Bluetooth pairings on its small system partition (on a card without
+one, in `.userdata/brick/bluetooth.img`). Reformatting the
 card takes all of it with it, and nothing is left behind anywhere else, so a
 card is the thing to wipe before it goes to anyone else.
 
 ## Controls and menus
+
+### The slider: Muse and Lore over a game (ChaOS)
+
+**While you play, move the slider switch down and Muse or Lore slides down over it;
+move it up and the game goes on.** The game pauses behind it, blurred. Only the
+slider opens and closes the drawer, and where the slider is always says whether
+it is there:
+
+- in the in-game menu the slider does nothing; leave the menu with it down and
+  the drawer opens;
+- a game started with the slider down opens with the drawer over it;
+- turned off with the drawer open, the Brick comes back to it, the game still
+  paused behind. If the slider was moved up meanwhile, it comes back to the
+  in-game menu, as always.
+
+The drawer is for choosing what to play and playing it: Now Playing, Cover
+Flow, artists, albums, songs, genres, composers, playlists, books, authors and
+chapters, Shuffle Songs and the Sleep Timer, with the same buttons as in Muse
+and Lore. **SELECT** and **START** change between the two, **B** goes back, and
+**F1+F2** lock the screen while something plays; locked, the slider waits
+for the unlock too, so a pocket can't start the game. If it was moved up
+meanwhile, unlocking brings the in-game menu, the game still paused. Settings, artwork, changing
+playlists and a read-along book's words are in the full-screen Muse and Lore,
+which SELECT and START open from the shelves and from the in-game menu.
+
+It is there in every console's games, Dreamcast's too. Ports and PICO-8 stop
+the music, so the slider does nothing in them.
+
+**Mute** is Volume Up and Volume Down pressed together, anywhere, games and
+ports included. Do it again, or press either one alone, and the sound is back.
+The slider no longer mutes.
 
 ### The Brick Pro (ChaOS)
 
@@ -108,7 +140,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **F2** / **F1** (in game) | fast forward: 2x, 3x, 4x, then back to normal / rewind, held, when it's on |
 | **MENU+SELECT** (in game) | save and quit, back to the shelf |
 | **MENU** (inside any menu) | closes the whole menu, however deep in it you are. B goes back one screen |
-| **SELECT** | Muse, the music player, from anywhere but a running game - the in-game menu included. Again to close it |
+| **SELECT** | Muse, the music player, from anywhere but a running game, the in-game menu included. Again to close it. In a game, the slider |
 | **START** | Lore, the audiobook player, the same way. Inside either, the other button switches to the other |
 | **POWER** | powers off. In a game, the game is saved first |
 
@@ -175,7 +207,7 @@ than any one console:
 | **System Settings** | a page of the device's own settings: the sound, the clock, the status line and Auto Off |
 | **Audio Output** (System Settings) | `Auto` or `Speaker`, and where Auto landed - see **Audio** below |
 | **Audio Channels** (System Settings) | `stereo`, `mono`, `mono left` or `mono right` - see **Audio** below |
-| **Night Mode** (System Settings) | `On` or `Off`, on the Brick only - eight quieter volume steps under the floor (its hint reads "quieter volume"), see **Night Mode** below |
+| **Whisper Mode** (System Settings) | `On` or `Off`, on the Brick only - eight quieter volume steps under the floor (its hint reads "quieter volume"), see **Whisper Mode** below |
 | **Date & Time** (System Settings) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
 | **Show Clock** (System Settings) | `On` or `Off` - the time at the top of every menu |
 | **Show Battery** (System Settings) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
@@ -252,6 +284,7 @@ The system menu opens on a shelf of games and applies to that system alone:
 | **Core** | which libretro core runs them |
 | **Sort By** | left/right; `Name`, `Play Time`, `Last Played` or `Recently Added` |
 | **Display Mode** | left/right cycles `Integer`, `Aspect` and `Stretch`; saved the moment it changes |
+| **Aspect Shape** (ChaOS) | NES and SNES at `Aspect` only - `TV`, the shape a television gave them (the default), or `Square Pixels`, the game's own pixels at the screen's full height: 8:7 on most games. In the in-game menu too |
 | **Crop Overscan** (ChaOS) | NES, TurboGrafx-16 and Master System only - trims the edges an old TV hid; see below |
 | **Box Art** | fetch what this system is missing, and nothing else |
 | **Rescan Folder** | read the card again, for ROMs that arrived since boot |
@@ -337,6 +370,9 @@ moment the game goes on again.
 | TurboGrafx-16 | `Off` (the default), `On` - 8 lines off the top and bottom |
 | Master System | `Off` (the default), `Left`, `Both Sides` - `Both Sides` keeps the picture centered |
 
+With **Aspect Shape** at `Square Pixels`, the picture's shape is that of the
+lines and columns left.
+
 The row is only there for those three. Genesis already hides its borders, and
 the handhelds and SNES show only what they should. The choice is kept with the
 console's core options, so it stays through updates.
@@ -397,7 +433,8 @@ and Genesis comes close. A heavy SNES or Game Boy Advance game tops out at
 about 2.5x, so there 3x and 4x both mean as fast as that game can go.
 
 Volume and brightness draw the same thin line across the top of the screen in
-the launcher, in a game, and in the in-game menu. One firmware, one piece of
+the launcher, in a game, in the in-game menu, and over a port, PICO-8 or a
+Dreamcast game. One firmware, one piece of
 feedback - tinted by which of the two it is, warm for brightness and cyan for
 volume, so the line says what it is without a glyph or a number on it.
 
@@ -431,7 +468,7 @@ only, with the other silent, on headphones, a Bluetooth headset or a USB-C
 adapter. On the speaker they play as `mono`, since a speaker is not on one
 ear. It covers games and Muse alike, and takes effect as you change it.
 
-**Night Mode** adds eight steps under the quietest level of the volume scale,
+**Whisper Mode** adds eight steps under the quietest level of the volume scale,
 for listening late without the speaker's floor being too loud. The steps are
 the same size as the normal ones, so the scale grows downward. Switching it on
 or off keeps the loudness you have, so nothing jumps. On headphones the floor
@@ -519,8 +556,12 @@ or the picture Album Art found for it.
 Right move along them, Up and Down jump by initial, and the album's name and
 artist are under the middle one. A turns the cover over to its songs: Up and
 Down choose, A plays, and B turns it back. A playlist's cover turns over the
-same way; a book in Lore plays from where it was left. L1 and R1 skip tracks,
-as everywhere in Muse.
+same way; a book in Lore plays from where it was left.
+
+**In every list and in Cover Flow**, L1 and R1 jump a screenful and L2 and R2 a
+letter, as in a game list (a screenful where a list has its own order, like an
+album's songs). They, and Left and Right, change what is playing only on Now
+Playing.
 
 **Change Artwork** is on X, for an album, a song or a book: **Find Artwork
 Online** looks it up by its name and artist, **Search by Name** lets you type
@@ -539,9 +580,9 @@ adds the song to a playlist or changes its artwork (in a book with its text, X s
 
 **Settings** (MENU opens it too, anywhere in Muse or Lore): **Play Order** (In
 Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
-Screen**, **Slider** where the switch is, **Album Art** and **Rescan Folder**;
-Lore's has **Reading Size** in place of Album Art. A, Left and Right change a
-row. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
+Screen**, **Dark Mode**, **Album Art** and
+**Rescan Folder**; Lore's has **Reading Size** in place of Album Art. A, Left
+and Right change a row. **Dark Mode** draws Muse and Lore, both, in dark colors. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
 for the albums with none (or a small one), and for Singles by each song's
 artist and album tags, showing what it is looking up, how far it has got and
 what it found; it needs Wi-Fi, and B stops it.
@@ -571,10 +612,10 @@ stays on.
 
 **Lore** is the same: **Now Playing** while a book is loaded, **Chapters**
 (the chapters of the file playing when it has them, else the book's files,
-when there is more than one), **Cover Flow**, **Books**, **Authors** and their
-books, the Sleep Timer and Settings. A on a book plays it from where it was
+when there is more than one), **Cover Flow**, **Books** (**Audiobooks** and
+**Ebooks** once there is an ebook on the card), **Authors** and their books, the Sleep Timer and Settings. A on a book plays it from where it was
 left; A on a chapter goes to its start. A read-along book's page is drawn in
-the same light style, and **Reading Size** makes its words Small, Medium or
+the same style, light or dark, and **Reading Size** makes its words Small, Medium or
 Large.
 
 **Sort By** puts Albums and Cover Flow in order by artist, the way the folders are, or by
@@ -632,7 +673,7 @@ other: its name, author and cover come from the EPUB, it plays where it sits
 without being unpacked, and it keeps its place. On its Now Playing, **X** opens
 the text of the chapter being read, with the words being spoken bright and the
 rest dim, turning the page as the reading goes on, at any speed. There, L1 and
-R1 move by sentence (held, they seek), and past a chapter's first or last one into the chapter or
+R1 move by sentence, and past a chapter's first or last one into the chapter or
 file before or after; Left and Right seek; A pauses; Up and Down turn the page by hand while the
 book reads on, and Y, or five seconds without a turn, goes back to where the
 voice is; B, or X again, goes back to Now Playing. A part of the book with no text, such as a spoken introduction,
@@ -642,19 +683,53 @@ made by [Storyteller](https://storyteller-platform.dev/) at its default
 setting, which marks the text sentence by sentence and stores the audio as it
 is.
 
-**Tidy names** puts the names the shelf shows on the card itself. It is a
-button on ChaOS Transfer's and ChaOS Wire's page, in any folder inside
-`Music/` or `Audiobooks/`. Dots and underscores between words become spaces,
-so `03.Used.To.Be.mp3` becomes `03 Used To Be.mp3`. A start every file in the
-folder shares and that ends in a dash, like `Artist - Album - ` in front of
-each title, comes off too, on the shelf and in the rename, unless a name would
-be left with only its number. The folder's own name
-loses an artist's name at its front, a release year and anything after it,
-and words like FLAC, WEB or 320kbps. Every rename is listed first, the old name
-above the new, and nothing changes until you press Rename all. A name that
-would land on one already there is skipped, never overwritten. An album keeps
-its cover and a book its place. It doesn't shorten a long name: one too long
-for the screen scrolls there instead.
+**Ebooks** go in `Books/`: every `.epub` in it is a book to read. A folder at
+the top of `Books/` is the author's, with the EPUBs in it or in folders inside
+it, two deep; an EPUB straight in `Books/` is fine too. Each book's title,
+author and cover are read from inside it the first time Lore opens. They are in
+Lore's **Ebooks**, and with the audiobooks in **Authors** and **Cover Flow**,
+where an audiobook then has a gold corner with headphones in it, so the two are
+told apart. A on one opens its page, where you left it:
+
+| | |
+|---|---|
+| **Up/Down**, **Left/Right** | a line, a page; past a chapter's end goes on into the next |
+| **L1/R1** | the chapter before or after |
+| **A** | **autoread**: the page scrolls by itself, the line being read held halfway down. A again pauses it; moving the page by hand stops it |
+| **X** | how far through the book you are and the minutes left in the chapter |
+| **Y** | the options, for every book: **Font** (Literata, Crimson Pro, Atkinson Hyperlegible, Inter), **Size**, **Colors** (Match Lore, which follows Dark Mode, Night, Dusk, Amber, Sepia), **Autoread Speed** (200 to 600 words a minute) and **Chapters** |
+| **B** | back to Lore |
+
+The place is kept as you read, and when you leave or the Brick turns off. A book
+left at its last words is finished, and opens at its start. Auto Off waits
+while autoread runs, and music plays on under a book. Pictures and tables aren't
+shown, and a book with copy protection can't be opened. Ebooks aren't in the
+drawer over a game, which is too small for a page.
+
+**Tidy names** names an album's or a book's files from their tags and clears out
+what isn't music. It is a button on ChaOS Transfer's and ChaOS Wire's page, in
+any folder inside `Music/` or `Audiobooks/` but Muse's playlists. Everything it
+would do is listed first, and nothing changes until you press the button under
+the list.
+
+- **An album**: each track by its number and title, `01 - Planet Telex.mp3`,
+  with the disc in front on an album of more than one, `2-01 - Title.mp3`, and
+  tracks in a `Disc 1` or `CD2` folder brought up into the album's. The folder
+  takes the album's name, and a picture of the cover becomes `cover.jpg`.
+- **What isn't music is deleted for good**: playlists and release or download
+  notes inside the album's folder, photos of the disc or its rip log, and empty
+  folders. Booklets, scans and anything else stay.
+- **An artist's folder** takes the artist's name when every album in it agrees.
+- **A book**: the folder as Lore names it, `Author - Title`, and its files after
+  it in the order they play, `The Hydrogen Sonata - 001.mp3`.
+- **Singles**: each song as `Artist - Title.mp3`. The folder and its pictures
+  are left as they are.
+
+A track with no title in its tags goes by the rules the shelf has: dots and
+underscores become spaces, and a start every file shares comes off. Names that
+would change the order a folder plays in aren't given, a name already there is
+never overwritten, and a folder of more than 2000 tracks is left alone. Covers,
+a book's place and the songs in Muse's playlists follow the new names.
 
 **Lock Screen**, for the Brick in a pocket: hold **F1+F2** together for a
 second anywhere in Muse or Lore while something is playing - the two front
@@ -691,13 +766,6 @@ opens the shelf instead.
 | **MENU** | Muse's menu, or Lore's |
 | **SELECT/START** | its own button closes it - SELECT in Muse, START in Lore - and the other switches to the other |
 
-**Slider**, in MENU on Muse's or Lore's shelf (a Brick, not yet the Pro or
-the Pixel 2), is what the mute switch does: **Mute**, as it always has, or
-**Lock L1/R1**. Set to lock, the switch mutes nothing anywhere, and while it
-is down L1 and R1 don't skip in Muse and Lore, so a pocket can't
-move the music on; Now Playing says "L1/R1: locked". Everything else works as
-before.
-
 **Y changes the play mode on Now Playing**, and only there: in order, then
 repeat all, then repeat one, then shuffle, and round again. Its mark sits
 beside the track count on that screen, which is the one place a mode is shown -
@@ -707,9 +775,9 @@ it runs out it shuffles again and carries on - never starting the new round
 with the song that ended the last. The mode is kept across restarts.
 
 **While music plays, a running game is silent.** Only the game's own sound:
-the music, the volume keys and the mute switch all carry on as before. Pause
+the music, the volume keys and mute all carry on as before. Pause
 the music, or let the album end, and the game is heard again within a tenth of
-a second. SELECT or START in the in-game menu is how to switch between them mid-game.
+a second. The slider is the quick way to Muse and Lore mid-game, and SELECT or START in the in-game menu opens them in full.
 
 An album's tracks are a list over its shelf, the one playing or paused marked
 so. A on a track plays the album from there and opens Now Playing; on
@@ -902,6 +970,69 @@ Either goes back to the game; **B** leaves everything as it was. Nothing on
 a disc says which kind of game it is, so ChaOS doesn't guess: Restart With
 This Disc always does exactly what the console would.
 
+### Convert Discs to CHD (ChaOS)
+
+A `.chd` is a whole disc in one file, often half the size, and it loads faster
+from a card. **MENU > ROM Management > Convert Discs to CHD** lists the
+PlayStation and Dreamcast games that aren't one yet: a `.cue` with its `.bin`
+files, a `.gdi` with its tracks, a PlayStation `.iso`, and any of those in a
+`.zip`. **Convert All** does every one, or press **A** on a game. ChaOS also asks
+about new ones on the shelf, once each.
+
+- It takes minutes for a big disc; **B** stops it. It needs a quarter of a
+  charge, or the cable, and room on the card for the new file (and for the
+  unpacked one, from a `.zip`).
+- The original goes only once its `.chd` has been read back and checked. If
+  anything goes wrong, or it is stopped, the original is as it was.
+- The game keeps its saves, save states, box art, favorite, play time and
+  button mapping, and playlists (`.m3u`) that name it are changed to match.
+- A `.cdi` can't be converted, and plays as it is. A `.7z`, or a `.zip` with a
+  password, has to be unpacked on a computer.
+
+### Dreamcast (ChaOS)
+
+Dreamcast games run on [Deadcast](https://github.com/tyrannotorus/emulator-dreamcast-deadcast)
+by tyrannotorus, built on Flycast and made for the Brick's own chip. Games go in
+`Roms/Dreamcast`: `.chd` (the best choice, one file and much smaller), `.cdi`,
+or a `.gdi` or `.cue` with its tracks beside it, best in a folder of its own. The
+shelf shows once there is one. A game in a `.zip` doesn't show until ROM
+Management > **Convert Discs to CHD** has unpacked it; unpack a `.7z` on a
+computer.
+
+- **It needs a BIOS**, yours: `dc_boot.bin` in `Bios/` (or `Bios/DC/`).
+- **MENU** is the same in-game menu as every console's, with the same save
+  slots, Undo, screenshots and shortcuts, and Quit keeps your place. A row of
+  its own, **Options**, has Deadcast's settings for this game (region,
+  language, texture filter, sound). What changes the picture shows behind the
+  menu at once.
+- **Left Stick as D-Pad** swaps the two on a **Brick Pro**: the left stick acts
+  as the d-pad, and the d-pad as the stick. Off, each is itself, as on the
+  Dreamcast's pad; many games move with either, so there both seem to do the
+  same. A **Brick** has no stick, and its row is **D-Pad as Stick**, for the
+  games that need one.
+- **The buttons** are by place, as on the Dreamcast's pad: the bottom one is
+  its A. L1 and L2 are its L trigger, R1 and R2 its R. Select does nothing, as
+  the Dreamcast's pad has none. All of it can be changed in **Controls > Button
+  Mapping**, for the console or one game, turbo too.
+- **Saves**: each game has a memory card (VMU) of its own in
+  `Saves/Dreamcast`, and its save states are in `Saves/States/Dreamcast`, so
+  Syncthing carries them. RomM's sync doesn't.
+- **More than one disc**: a folder of the discs and an `.m3u`, as for the
+  PlayStation, and **Disc** in the in-game menu.
+- **Music plays on** into the game, which is quiet while it does, and the
+  slider opens the Muse and Lore drawer, as in every console's games. SELECT
+  and START open them in full from the in-game menu.
+- **Performance** (MENU on the shelf, or X on a game) sets the CPU's speed.
+  Overlays, ChaOS's shaders, Display Mode, cheats, rewind and achievements
+  aren't for it.
+
+The screen goes black for a moment before and after a game, as ChaOS makes way
+for it. Deadcast draws with Vulkan, which the graphics driver TortOS uses hasn't
+got, so ChaOS has a newer version of it, for the whole system since 2.9.6-test.
+Deadcast's Recomp Store and Local
+Multiplayer are left out: nothing goes online while a game runs, and the second
+is made for another firmware.
+
 ### PICO-8 (ChaOS)
 
 PICO-8 is Lexaloffle's fantasy console, and ChaOS runs the player's own copy:
@@ -924,7 +1055,8 @@ Played count carts as games; Splore isn't one.
 It runs as a port does (`res/pico8/run.sh`): the whole device handed over,
 Select + Start held to quit, Power to Resume, Close or Power Off. B and A are
 PICO-8's O and X, Y and X are the same two again and so are L1 and R1; Start
-and MENU open its pause menu. Its settings (`config.txt`), cart saves and
+and Select open its pause menu. MENU is ChaOS's, so MENU+X takes a screenshot
+of the game, not of that menu. Its settings (`config.txt`), cart saves and
 Splore's files are in `.userdata/brick/pico-8/`, where updates leave them, and
 what it printed last is `.userdata/brick/pico-8/last.log`. Its screenshots
 (F6 in its own terms) go to `Screenshots/PICO-8`.
@@ -977,12 +1109,34 @@ before every port, which gives the Brick's screen (1024x768) and its pad, laid
 out by position as an Xbox pad is. What a port prints is in
 `.userdata/brick/ports/last.log`.
 
+**Button Mapping for ports (ChaOS)**, in a port's X menu, is for ports set up
+for PortMaster's button mapper, which play as if on a keyboard. It lists the
+Brick's buttons with the key each one sends. A on a button opens a picture of
+a keyboard to choose another, with a line under each key another button sends
+already; Default is the port's own. The d-pad, and a Brick Pro's sticks, can be
+the arrows, WASD, the keypad or the mouse at once, or a key for each direction.
+It takes effect when the port is next started, and Reset to Default undoes all
+of it. If a game has a controls screen of its own that can't tell two buttons
+apart, give each its own key here first, then set them up in the game. Nothing
+in PortMaster's folder or the port's is changed, so updating either keeps your
+buttons. A port that doesn't use the mapper doesn't show it, and a few that
+change their keys as they run can't have them set here.
+
+**Fix Double Buttons**, in Button Mapping, is for a port where one press does
+two things, or where the volume buttons press buttons in the game. Some ports
+are set up for PortMaster's button mapper but read the pad themselves as well;
+turned on, that port gets each button once, from its next start. If a stick or
+a button then stops working, turn it off again. Need For Speed II SE has it on
+already.
+
 
 **Choosing a cover (ChaOS).** X on a game, then **Get Box Art** or **Replace
-Box Art**, offers **Find Automatically** (the fetch above, for that game),
+Box Art**, offers **Find Automatically** (the fetch above, for that game; for a port, the picture
+in its own folder, and for a PICO-8 cart, the cart's own),
 **Search LaunchBox** (the LaunchBox Games Database: type a name, choose the
 game, then its box front, 3D box, cartridge or title screen; it has romhacks
-and homebrew, and ChaOS Transfer has the same search under **Cover**),
+and homebrew, and ChaOS Transfer has the same search under **Cover**; B stops a
+search at any time),
 **Search itch.io** (most new homebrew is published there, and libretro's
 No-Intro-based collection has little of it: the console's itch.io list is read
 onto the card the first time, from its tag feeds, and caught up once a day) and

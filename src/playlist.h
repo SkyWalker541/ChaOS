@@ -45,6 +45,12 @@ bool pl_rename(const char *card, const char *from, const char *to);
 bool pl_delete(const char *card, const char *name);
 bool pl_exists(const char *card, const char *name);
 
+/* Songs, or folders of them, renamed on the card, each from one path to another
+ * from the card's root, in the order it was done: every playlist's lines
+ * follow, the rest of each file kept as it is. How many lines changed. */
+typedef struct { char *from, *to; } pl_move;
+int  pl_follow(const char *card, const pl_move *moves, int n);
+
 /* A name a card can hold: / \ : * ? " < > | and control characters taken
  * out, spaces and dots trimmed from the ends. False when nothing is left. */
 bool pl_clean_name(const char *in, char *out, int cap);

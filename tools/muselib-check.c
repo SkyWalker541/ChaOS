@@ -151,6 +151,74 @@ static void names(void)
 	                     "Violent Femmes", out, sizeof out) &&
 	      !strcmp(out, "Why Do Birds Sing Deluxe Edition"), "a release folder: got \"%s\"", out);
 	CHECK(!ml_tidy_folder("The Bends", "Radiohead", out, sizeof out), "a tidy folder is left alone");
+
+	/* Names from tags */
+	printf("names from tags\n");
+	{
+		static const struct { const char *in, *want; } cases[] = {
+			{ "this charming man (london)", "This Charming Man (London)" },
+			{ "waiting For My Ruca", "Waiting For My Ruca" },
+			{ "d.J.S", "D.J.S" },
+			{ "Don't Stop", "Don't Stop" },
+			{ "Pigs on the Wing 1", "Pigs on the Wing 1" },
+			{ "RTJ4", "RTJ4" },
+			{ "1979", "1979" },
+		};
+		char s[128];
+		size_t i;
+
+		for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+			snprintf(s, sizeof s, "%s", cases[i].in);
+			ml_fix_case(s);
+			CHECK(!strcmp(s, cases[i].want), "case of \"%s\": \"%s\", wanted \"%s\"",
+			      cases[i].in, s, cases[i].want);
+		}
+	}
+	{
+		static const struct { const char *in, *want; } cases[] = {
+			{ "AC/DC", "AC-DC" },
+			{ "Title: Subtitle", "Title - Subtitle" },
+			{ "What Is It?", "What Is It" },
+			{ "Say \"Hi\"", "Say 'Hi'" },
+			{ "  Spaced   Out  ", "Spaced Out" },
+			{ "Ends In Dots...", "Ends In Dots" },
+			{ ".hidden", "hidden" },
+			{ "A*B<C>D|E", "ABCDE" },
+		};
+		size_t i;
+
+		for (i = 0; i < sizeof cases / sizeof cases[0]; i++)
+			CHECK(ml_safe_name(cases[i].in, out, sizeof out) && !strcmp(out, cases[i].want),
+			      "safe \"%s\": \"%s\", wanted \"%s\"", cases[i].in, out, cases[i].want);
+		CHECK(!ml_safe_name("???", out, sizeof out), "nothing left: false");
+		CHECK(!ml_safe_name("A name too long for it", out, 8), "too long for `out`: false");
+	}
+	CHECK(ml_tag_file_name(2, "I've Lost My Baby", ".mp3", out, sizeof out) &&
+	      !strcmp(out, "02 - I've Lost My Baby.mp3"), "a track from its tags: \"%s\"", out);
+	CHECK(ml_tag_file_name(0, "Stop", ".mp3", out, sizeof out) && !strcmp(out, "Stop.mp3"),
+	      "no number: \"%s\"", out);
+	CHECK(ml_tag_file_name(112, "Long Album", ".flac", out, sizeof out) &&
+	      !strcmp(out, "112 - Long Album.flac"), "a three-digit number: \"%s\"", out);
+	CHECK(!ml_tag_file_name(3, "??", ".mp3", out, sizeof out), "a title with nothing safe: false");
+	{
+		static const struct { const char *in, *want; } cases[] = {
+			{ "A Cabinet Of Curiosities Disc 1", "A Cabinet Of Curiosities" },
+			{ "Some Album (Disc 2)", "Some Album" },
+			{ "Some Album [CD1]", "Some Album" },
+			{ "Some Album - CD 2", "Some Album" },
+			{ "This Charming Man CDM", "This Charming Man" },
+			{ "What I Got CDS", "What I Got" },
+			{ "Discovery", "Discovery" },
+			{ "Disc 1", "Disc 1" },
+			{ "Live At The CD Shop", "Live At The CD Shop" },
+			{ "Strangeways, Here We Come", "Strangeways, Here We Come" },
+		};
+		size_t i;
+
+		for (i = 0; i < sizeof cases / sizeof cases[0]; i++)
+			CHECK(ml_tag_album_name(cases[i].in, out, sizeof out) && !strcmp(out, cases[i].want),
+			      "album \"%s\": \"%s\", wanted \"%s\"", cases[i].in, out, cases[i].want);
+	}
 }
 
 /* One album's names, for #93: what each file is shown as and renamed to. */
@@ -1102,6 +1170,86 @@ static void split(void)
 	ml_free(&l);
 }
 
+/* #110: every EPUB in Books is a book to read, by its name, its one track
+ * the EPUB; none is opened by the scan. Audiobooks stays as it was. */
+static void books_to_read(void)
+{
+	static const char *const one[] = { "Audio/00001-00001.mp4" };
+	static const char *const named[] = { "Loose", "Not A Zip", "Narrated", "Third", "Fourth", "Fifth" };
+	static const char *const path[] = {
+		"Books/Loose.epub", "Books/Not A Zip.epub", "Books/Narrated.epub",
+		"Books/Some Author/Third.epub", "Books/Some Author/Series/Fourth.epub",
+		"Books/Some Author/Series/Deep/Fifth.epub",
+	};
+	char c[300], img[600], want[600];
+	ml_lib l;
+	int k, n, r;
+
+	printf("books to read\n");
+	dir("bk");
+	dir("bk/Audiobooks");
+	dir("bk/Audiobooks/Plain");                                  /* Audiobooks as it was */
+	epub_at("bk/Audiobooks/Plain/Plain.epub", NULL, 0, false);
+	dir("bk/Books");
+	epub_at("bk/Books/Loose.epub", NULL, 0, false);
+	touch("bk/Books/Not A Zip.epub");                            /* not opened, so a book */
+	epub_at("bk/Books/Narrated.epub", one, 1, true);             /* in Books, one to read */
+	touch("bk/Books/._Loose.epub");                              /* AppleDouble */
+	dir("bk/Books/.media");
+	touch("bk/Books/.media/Loose.epub.jpg");
+	dir("bk/Books/Some Author");
+	epub_at("bk/Books/Some Author/Third.epub", NULL, 0, false);
+	touch("bk/Books/Some Author/notes.txt");
+	dir("bk/Books/Some Author/Series");
+	epub_at("bk/Books/Some Author/Series/Fourth.epub", NULL, 0, false);
+	dir("bk/Books/Some Author/Series/Deep");
+	epub_at("bk/Books/Some Author/Series/Deep/Fifth.epub", NULL, 0, false);
+	dir("bk/Books/Some Author/Series/Deep/Deeper");              /* past two levels down */
+	epub_at("bk/Books/Some Author/Series/Deep/Deeper/Sixth.epub", NULL, 0, false);
+	dir("bk/Books/Empty Author");
+	snprintf(c, sizeof c, "%s/bk", root);
+	CHECK(ml_scan_card(c, &l), "a card with only books scans");
+
+	CHECK(ml_count(&l, false) == 0, "no albums: %d", ml_count(&l, false));
+	CHECK(ml_count(&l, true) == 6, "six books, none for the untimed EPUB in Audiobooks or one three "
+	      "folders below an author: %d", ml_count(&l, true));
+	CHECK(album_named(&l, "Plain") < 0 && album_named(&l, "Sixth") < 0, "those two are not on the shelf");
+	for (k = 0; k < 6; k++) {
+		n = album_named(&l, named[k]);
+		CHECK(n >= 0 && l.albums[n].text && l.albums[n].book && !l.albums[n].read_along &&
+		      l.albums[n].n == 1 && !strcmp(track_path(&l, n, 0), path[k]),
+		      "%s is a book to read, its track the EPUB: %s", named[k], n >= 0 ? track_path(&l, n, 0) : "");
+		CHECK(n >= 0 && l.albums[n].folder == (int)strlen(path[k]),
+		      "and its whole path keeps it apart: %d", n >= 0 ? l.albums[n].folder : -1);
+		CHECK(n >= 0 && ml_album_of(&l, path[k]) == n, "found again by its file");
+	}
+	n = album_named(&l, "Third");
+	for (r = 0; r < l.nartists; r++)
+		if (n >= l.artists[r].first && n < l.artists[r].first + l.artists[r].n) break;
+	CHECK(r < l.nartists && !strcmp(l.artists[r].name, "Some Author") && l.artists[r].n == 3 &&
+	      l.artists[r].book, "a top folder is the author of all three in it: %s",
+	      r < l.nartists ? l.artists[r].name : "");
+	n = album_named(&l, "Loose");
+	for (r = 0; r < l.nartists; r++)
+		if (n >= l.artists[r].first && n < l.artists[r].first + l.artists[r].n) break;
+	CHECK(r < l.nartists && !strcmp(l.artists[r].name, "Loose") && l.artists[r].n == 1 &&
+	      l.artists[r].book, "one lying in Books is under its own name: %s",
+	      r < l.nartists ? l.artists[r].name : "");
+	for (r = 0; r < l.nartists; r++)
+		CHECK(strcmp(l.artists[r].name, "Empty Author"), "an empty folder is no author");
+	ml_cover_base(c, &l, n, img, sizeof img);
+	snprintf(want, sizeof want, "%s/Books/.media/Loose.epub", c);
+	CHECK(!strcmp(img, want), "a book's cover is kept by its file's name: %s", img);
+	n = album_named(&l, "Fourth");
+	ml_cover_base(c, &l, n, img, sizeof img);
+	snprintf(want, sizeof want, "%s/Books/Some Author/Series/.media/Fourth.epub", c);
+	CHECK(!strcmp(img, want), "beside it in its folder: %s", img);
+	CHECK(ml_album_of(&l, "Books/Some Author/Other.epub") == -1 &&
+	      ml_album_of(&l, "Books/Some Author/notes.txt") == -1,
+	      "another file in an author's folder is in none of them");
+	ml_free(&l);
+}
+
 int main(void)
 {
 	char cmd[300];
@@ -1119,6 +1267,7 @@ int main(void)
 	rename_follows();
 	read_along();
 	split();
+	books_to_read();
 
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
 	if (system(cmd) != 0) { }

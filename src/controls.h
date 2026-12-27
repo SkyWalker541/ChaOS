@@ -26,7 +26,7 @@
  * tools/controls-check.c can link it and read what these pages contain
  * without a renderer. */
 
-/* Main Menu Controls: five pages, because six rows is what a panel holds
+/* Main Menu Controls: six pages, because six rows is what a panel holds
  * under its heading and the shelf's seven buttons do not fit on one: the pad
  * and the shoulders move you, the face buttons act on what you moved to.
  *
@@ -34,7 +34,7 @@
  * Controls (ctl_console_rows below), from the in-game menu and the console's
  * menu, so each screen says only what is true where it is opened. */
 typedef enum {
-	CTL_MOVING, CTL_SHELF, CTL_MENUS, CTL_MUSE, CTL_ANYWHERE, CTL_PAGES
+	CTL_MOVING, CTL_SHELF, CTL_MENUS, CTL_MUSE, CTL_BOOK, CTL_ANYWHERE, CTL_PAGES
 } ctl_page;
 
 /* ChaOS: the button held in the in-game menu to see the game without the

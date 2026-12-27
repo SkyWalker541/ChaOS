@@ -62,7 +62,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			             r == PM_SHELF_ARRANGE || r == PM_SHELF_FAV || r == PM_RECENT ||
 			             r == PM_SHELF_MUSE || r == PM_SHELF_LORE;
 			bool roms = r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC || r == PM_GBSORT ||
-			            r == PM_DISCSETS;
+			            r == PM_DISCSETS || r == PM_CDCONV;
 			bool net  = r == PM_WIFI || r == PM_BT;
 			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_NIGHT ||
 			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_NOTICES ||
@@ -87,13 +87,17 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 		if (u->no_wifi && r == SM_BOXART) continue;
 		if (!u->shader && r == SM_SHADER) continue;
 		if (!u->overscan && r == SM_OVERSCAN) continue;
+		if (!u->shape && r == SM_SHAPE) continue;
 		/* ChaOS: Overlay stays: one is drawn over PICO-8 too (res/pico8) */
 		if (r == SM_STICK && !(u->native && u->sticks)) continue;
-		if (u->native && (r == SM_DISPLAY || r == SM_BUTTONS ||
+		if (u->native && (r == SM_DISPLAY || r == SM_SHAPE || r == SM_BUTTONS ||
 		                  r == SM_REWIND || r == SM_PERF || r == SM_BOXART))
 			continue;
+		if (u->own_menu && (r == SM_DISPLAY || r == SM_SHAPE || r == SM_SHADER || r == SM_OVERLAY ||
+		                    r == SM_OVERSCAN || r == SM_REWIND))
+			continue;
 		if (!u->ports && r == SM_LAYOUT) continue;
-		if (u->ports && (r == SM_DISPLAY || r == SM_SHADER || r == SM_OVERLAY ||
+		if (u->ports && (r == SM_DISPLAY || r == SM_SHAPE || r == SM_SHADER || r == SM_OVERLAY ||
 		                 r == SM_OVERSCAN || r == SM_REWIND || r == SM_BOXART))
 			continue;
 		out[n++] = (sm_row)r;
@@ -101,15 +105,15 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 	return n;
 }
 
-int sys_menu_muse_rows(bool books, bool no_wifi, bool slider, sm_muse_row *out)
+int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out)
 {
 	int n = 0;
 
 	out[n++] = SMM_COUNT;
 	out[n++] = SMM_SORT;
 	out[n++] = SMM_LOCK;
-	if (slider) out[n++] = SMM_SLIDER;
 	if (books) out[n++] = SMM_TEXT;      /* the read-along page's words */
+	out[n++] = SMM_DARK;
 	if (!books && !no_wifi) out[n++] = SMM_ART;
 	out[n++] = SMM_RESCAN;
 	return n;
@@ -135,7 +139,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		}
 		if (u->muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int k, n = sys_menu_muse_rows(u->muse_books, u->no_wifi, u->slider, ids);
+			int k, n = sys_menu_muse_rows(u->muse_books, u->no_wifi, ids);
 
 			for (k = 0; k < n; k++)
 				switch (ids[k]) {
@@ -154,15 +158,15 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					                     u->muse_playing,
 					                     .hint = "Screen off while it plays, the buttons locked" };
 					break;
-				case SMM_SLIDER:
-					out[k] = (menu_row){ "Slider", u->slider_mode ? u->slider_mode : "Mute",
-					                     true, .cycles = true,
-					                     .hint = "The mute switch: mute, or lock L1/R1 (no mute)" };
-					break;
 				case SMM_TEXT:
 					out[k] = (menu_row){ "Reading Size", u->text_size ? u->text_size : "Medium",
 					                     true, .cycles = true,
 					                     .hint = "The read-along page's words" };
+					break;
+				case SMM_DARK:
+					out[k] = (menu_row){ "Dark Mode", u->dark ? u->dark : "Off",
+					                     true, .toggle = true,
+					                     .hint = "Muse and Lore in dark colors" };
 					break;
 				case SMM_ART:
 					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(u, net), net,
@@ -186,6 +190,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		                              u->sort ? u->sort : "Name", true  };
 		full[SM_DISPLAY] = (menu_row){ "Display Mode",
 		                              u->dmode ? u->dmode : "Integer", true };
+		full[SM_SHAPE]   = (menu_row){ "Aspect Shape", u->shape ? u->shape : "TV", true, .cycles = true,
+		                              .hint = "TV, or square pixels: 8:7 on most games" };
 		full[SM_SHADER]  = (menu_row){ "Shader",        u->shader,   true, !u->shader_blocked };
 		full[SM_OVERLAY] = (menu_row){ "Overlay",
 		                              u->overlay ? u->overlay : "None", true };
@@ -310,9 +316,10 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * a side (src/audioout.h), and the row still says what was chosen. */
 	full[PM_CHANNELS]     = (menu_row){ "Audio Channels",
 	                                   aout_channels_name(u->audio_channels), true };
-	/* Night Mode: eight rungs quieter at the bottom of the volume ladder, for
-	 * quiet listening at night. Only where the device has the ladder to give. */
-	full[PM_NIGHT]        = (menu_row){ "Night Mode", u->night, true };
+	/* Whisper Mode (Night Mode until 2.9.6-test; its setting is still
+	 * volume.night): eight rungs quieter at the bottom of the volume ladder,
+	 * for playing at night. Only where the device has the ladder to give. */
+	full[PM_NIGHT]        = (menu_row){ "Whisper Mode", u->night, true };
 	full[PM_NIGHT].toggle = true;
 	/* Files onto and off the device over Wi-Fi: a small web server on the LAN
 	 * that a phone or a laptop opens. Named for OTA, which is what everyone
@@ -393,6 +400,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SYNC]         = (menu_row){ "Syncthing", u->sync ? u->sync : "Off", true };
 	full[PM_GBSORT]       = (menu_row){ "Mono and Color Games", NULL, true };
 	full[PM_DISCSETS]     = (menu_row){ "Multi-Disc Games", NULL, true };
+	full[PM_CDCONV]       = (menu_row){ "Convert Discs to CHD", NULL, true };
 	full[PM_UPDATE]       = (menu_row){ "Updates", u->update, true };
 	/* ChaOS: a dot while one waits, unless the player turned it off */
 	full[PM_UPDATE].badge = u->update_new && !(u->update_dot && !strcmp(u->update_dot, "Off"));
@@ -405,7 +413,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_BT].hint           = "Pair headphones or a speaker";
 	full[PM_AUDIO].hint        = "Speaker, headphones or Bluetooth";
 	full[PM_CHANNELS].hint     = "Stereo, or mono for one ear";
-	full[PM_NIGHT].hint        = "Extra-quiet volume steps for playing at night";
+	full[PM_NIGHT].hint        = "Extra-quiet volume steps, for playing at night";
 	full[PM_XFER].hint         = u->cable_xfer ? "Copy games and music over the USB cable"
 	                                           : "Copy games and music from a phone or computer";
 	full[PM_CLOCK].hint        = "The date, time, time zone and 12 or 24 hours";
@@ -442,6 +450,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SYNC].hint         = "Saves, games and BIOS on all your devices";
 	full[PM_GBSORT].hint       = "Game Boy and Neo Geo Pocket, by cartridge";
 	full[PM_DISCSETS].hint     = "Combine games split across discs";
+	full[PM_CDCONV].hint       = "Smaller PlayStation and Dreamcast games";
 	full[PM_UPDATE].hint       = "Check for a newer ChaOS and install it";
 	full[PM_CONTROLS].hint     = "What every button does";
 	full[PM_ABOUT].hint        = "Version, storage and this device";
@@ -452,7 +461,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_CONTROLS].opens = full[PM_ABOUT].opens = true;
 	full[PM_UPDATE].opens = full[PM_PORTS].opens = full[PM_ROMM].opens = true;
 	full[PM_ROMMGMT].opens = full[PM_SYNC].opens = full[PM_GBSORT].opens = true;
-	full[PM_HOMEBREW].opens = full[PM_DISCSETS].opens = true;
+	full[PM_HOMEBREW].opens = full[PM_DISCSETS].opens = full[PM_CDCONV].opens = true;
 	full[PM_APPEARANCE].opens = full[PM_SHELVES].opens = true;
 	full[PM_NETPAGE].opens = full[PM_SYSPAGE].opens = true;
 	/* ChaOS: the rows left and right go round (menu.h, cycles) */

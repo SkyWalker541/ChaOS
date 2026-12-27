@@ -136,6 +136,14 @@ if [ -f "$ROOT/PLASTRON_REV" ]; then
 	mcopy -o -i "$W/card.img@@$BOOT_AT" "$P/boot.scr" "$P/brick.dtb" "$P/brickpro.dtb" "$P/Image.lz4" "$W/ImageSafe.lz4" "$P/ImagePro.lz4" "$P/ImageProSafe.lz4" ::/
 	[ "$(stat -c%s "$P/u-boot-sunxi-with-spl.bin")" -le $(( (8192 - 256) * 512 )) ] || { echo "the boot loader is too big" >&2; exit 1; }
 	dd if="$P/u-boot-sunxi-with-spl.bin" of="$W/card.img" bs=1024 seek=128 conv=notrunc status=none
+	# usbrole itself, ChaOS's build of plastron's (tools/build-usbrole.sh): a
+	# USB headset's microphone isn't heard in its own earphones. Only over the
+	# one it was made from: another TortOS's is looked at first
+	[ "$(sha256sum < "$W/root/usr/sbin/usbrole" | cut -d' ' -f1)" = 56c511767c913801777538123ad360da9583a68ada53491be582c9f2c5c7267f ] ||
+		{ echo "TortOS's usbrole isn't 2.3.0's: bring its changes to tools/usbrole" >&2; exit 1; }
+	file "$ROOT/dist/brick/usbrole" | grep -q 'ARM aarch64.*statically linked' ||
+		{ echo "dist/brick/usbrole isn't a static aarch64 one (tools/build-usbrole.sh)" >&2; exit 1; }
+	install -m 755 "$ROOT/dist/brick/usbrole" "$W/root/usr/sbin/usbrole"
 	# usbrole, which inittab respawns from TortOS 2.3.0 on, only where the
 	# USB port has the host side it switches. The Pro's kernel and tree are
 	# 2.3.0's from 2.8.5-test, with that host side, so there it runs as on
@@ -198,6 +206,23 @@ for f in lib/ld-linux-armhf.so.3 usr/lib/arm-linux-gnueabihf usr/share/alsa32; d
 	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already: check the 32-bit libraries" >&2; exit 1; }
 done
 tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$W/root" --no-same-owner lib usr
+# Dreamcast (src/dreamcast.h): Deadcast with ChaOS's scripts and settings, and
+# the GPU driver with Vulkan it draws with, which goes in for a game and out
+# after it (res/deadcast/gpu.sh). Its two halves must be one version, and the
+# module this kernel's, or no Dreamcast game starts: both looked at here.
+for f in usr/lib/chaos-deadcast usr/lib/chaos-gpu; do
+	[ ! -e "$W/root/$f" ] || { echo "the root has a $f already" >&2; exit 1; }
+done
+tar -xJf "$ROOT/dist/brick/deadcast.tar.xz" -C "$W/root" --no-same-owner usr
+tar -xJf "$ROOT/dist/brick/gpu119.tar.xz" -C "$W/root" --no-same-owner usr
+sh "$ROOT/tools/gpu119-get.sh" "$W/root" || { echo "the GPU's driver couldn't be fetched" >&2; exit 1; }
+# The whole system's driver (the maintainer, 2026-12-26, for every release)
+sh "$ROOT/tools/gpu119-all.sh" "$W/root" && sh "$ROOT/tools/gpu119-check.sh" "$W/root" ||
+	{ echo "the GPU's driver doesn't fit this system" >&2; exit 1; }
+install -m 755 "$ROOT/res/deadcast/run.sh" "$ROOT/res/deadcast/gpu.sh" "$W/root/usr/lib/chaos-deadcast/"
+install -m 644 "$ROOT/res/deadcast/emu.cfg" "$W/root/usr/lib/chaos-deadcast/emu.cfg"
+mkdir -p "$W/root/usr/lib/chaos-deadcast/mappings"
+install -m 644 "$ROOT"/res/deadcast/mappings/*.cfg "$W/root/usr/lib/chaos-deadcast/mappings/"
 # Names in any language (src/names.c): Noto's fonts, and FreeType, HarfBuzz and
 # FriBidi, which the launcher opens by name when a name needs them
 [ ! -e "$W/root/usr/share/chaos/fonts" ] || { echo "the root has a usr/share/chaos/fonts already" >&2; exit 1; }
@@ -233,10 +258,13 @@ install -D -m 755 "$ROOT/dist/brick/libchaos-alsafix.so" "$C/TortOS/ports/lib/li
 # while it runs (tools/alsafollow/chaos-follow.c), named by sound.sh
 install -m 755 "$ROOT/dist/brick/libasound_module_pcm_chaosfollow.so" "$C/TortOS/ports/lib/libasound_module_pcm_chaosfollow.so"
 mkdir -p "$C/TortOS/ports/bin"
-install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/res/ports/bin/mount" "$ROOT/res/ports/bin/ln" "$ROOT/res/ports/bin/tee" "$ROOT/res/ports/bin/tar" "$C/TortOS/ports/bin/"
+install -m 755 "$ROOT/res/ports/bin/pkill" "$ROOT/res/ports/bin/pgrep" "$ROOT/res/ports/bin/mount" "$ROOT/res/ports/bin/ln" "$ROOT/res/ports/bin/tee" "$ROOT/res/ports/bin/tar" "$ROOT/res/ports/bin/chaos-keys" "$C/TortOS/ports/bin/"
 # unsquashfs, for runtimes the kernel can't mount (res/ports/bin/mount,
 # tools/build-unsquashfs.sh)
 install -m 755 "$ROOT/dist/brick/unsquashfs" "$C/TortOS/ports/bin/unsquashfs"
+# MAME's chdman, for ROM Management > Convert Discs to CHD (src/cdconv.h,
+# tools/chdman/build.sh)
+install -m 755 "$ROOT/dist/brick/chdman" "$C/TortOS/chdman"
 # PortMaster's own app: ChaOS's hooks for it, and the Python it runs on
 # (tools/build-python.sh), unpacked by run.sh --portmaster on first use
 # python3 for ports, at the end of their PATH (res/ports/pybin/python3)
@@ -283,8 +311,14 @@ install -m 644 "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixe
 install -m 644 "$ROOT/res/fonts/menu-more.ttf" "$C/TortOS/"
 install -m 644 "$ROOT/res/fonts/OFL-jost.txt" "$ROOT/res/fonts/OFL-noto.txt" "$C/Licenses/"
 install -m 644 "$ROOT/res/fonts/PIXEL-FONTS.md" "$C/Licenses/Pixel-fonts.md"
+# Lore's faces for an ebook and their licenses, and Josefin Sans's; and the
+# folder ebooks go in, on a new card
+mkdir -p "$C/TortOS/fonts" "$C/Books"
+install -m 644 "$ROOT"/res/fonts/reading/*.ttf "$C/TortOS/fonts/"
+install -m 644 "$ROOT"/res/fonts/reading/*-OFL.txt "$C/Licenses/"
+install -m 644 "$ROOT/res/fonts/OFL.txt" "$C/Licenses/JosefinSans-OFL.txt"
 for set in classic fancy; do
-	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS; do
+	for card in FAVORITES LORE MUSE PORTS RECENT PICO8 PS DC; do
 		install -m 644 "$ROOT/res/cards/$set/$card.png" "$C/TortOS/cards/$set/$card.png"
 	done
 done
@@ -310,6 +344,8 @@ tar -xJOf "$ROOT/dist/brick/bash-source.tar.xz" bash-5.1.16/COPYING > "$C/Licens
 chmod 644 "$C/Licenses/bash.txt"
 tar -xJOf "$ROOT/dist/brick/unsquashfs-source.tar.xz" unsquashfs-source/squashfs-tools/COPYING > "$C/Licenses/squashfs-tools.txt"
 chmod 644 "$C/Licenses/squashfs-tools.txt"
+tar -xJOf "$ROOT/dist/brick/chdman-source.tar.xz" chdman-source/LICENSES.txt > "$C/Licenses/ChaOS-chdman.txt"
+chmod 644 "$C/Licenses/ChaOS-chdman.txt"
 # PCSX-ReARMed's (GPL-2.0), named ChaOS- so that a small update brings it with
 # the core; its source is in the sources archive
 tar -xJOf "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" pcsx_rearmed-7b0e8f8f/COPYING > "$C/Licenses/ChaOS-PCSX-ReARMed.md"
@@ -332,6 +368,8 @@ tar -xJf "$ROOT/dist/brick/armhf.tar.xz" -C "$C/Licenses/ports/32-bit" --no-same
 grep -v '^#' "$ROOT/dist/brick/portset/SOURCES.txt" | awk '{print $3}' > "$C/Licenses/ports/sources.txt"
 # GCEM, inside FluidSynth
 tar -xJOf "$ROOT/dist/brick/portlibs-source.tar.xz" "portlibs-source/fluidsynth/gcem/LICENSE" > "$C/Licenses/ports/fluidsynth-gcem-LICENSE.txt"
+# Deadcast's, and what is in it
+tar -xJf "$ROOT/dist/brick/deadcast.tar.xz" -C "$C/Licenses" --no-same-owner --strip-components=1 Licenses
 # PortMaster's Python (tools/build-python.sh): CPython's license
 install -m 644 "$ROOT/res/ports/python/LICENSE.Python.txt" "$C/Licenses/ports/python-LICENSE.txt"
 find "$C/Licenses/ports" -type f -exec chmod 644 {} +
@@ -352,6 +390,10 @@ chmod 644 "$C/TortOS/res/web/wire.html"
 install -m 644 "$ROOT/res/boot/chaos-splash-brick.bin" "$W/root/usr/share/splash/frames.bin"
 # The games partition is called ChaOS on a computer (tools/chaos-datapart.sh)
 sh "$ROOT/tools/chaos-datapart.sh" "$W/root/etc/init.d/datapart"
+# Pairings kept on a card with no partition for them (tools/chaos-bluetooth.sh)
+sh "$ROOT/tools/chaos-bluetooth.sh" "$W/root/etc/init.d/bluetooth" "$W/root/etc/init.d/datapart"
+mkdir -p "$W/root/usr/share/chaos"
+install -m 644 "$ROOT/dist/brick/bluetooth-state.gz" "$W/root/usr/share/chaos/bluetooth-state.gz"
 # What a computer calls the Brick on the USB cable
 sed -i 's|echo TortOS > \$g/strings/0x409/manufacturer|echo ChaOS > $g/strings/0x409/manufacturer|' "$W/root/etc/init.d/usbgadget"
 install -m 644 "$ROOT/CREDITS.md" "$C/Licenses/ChaOS.md"

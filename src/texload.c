@@ -26,6 +26,7 @@ typedef struct {
 	bool     card, album;
 	unsigned rgb;
 	char     title[256];
+	unsigned corner;     /* an audiobook's corner in this color, or 0 */
 } req;
 
 typedef struct {
@@ -186,6 +187,7 @@ static int worker(void *arg)
 
 		s = decode(job.first);
 		if (!s) s = decode(job.second);
+		if (s && job.corner) ui_audio_corner(s, job.corner);
 		if (!s && job.card && g_font_lock[me]) {
 			SDL_LockMutex(g_font_lock[me]);
 			s = ui_card_surface(g_fonts[me], job.title, job.rgb, job.album);
@@ -314,7 +316,7 @@ void texload_fonts(bool open)
 }
 
 static bool want(int sys, int idx, const char *first, const char *second,
-                 const char *title, unsigned rgb, bool album)
+                 const char *title, unsigned rgb, bool album, unsigned corner)
 {
 	req *q;
 
@@ -341,6 +343,7 @@ static bool want(int sys, int idx, const char *first, const char *second,
 	q->card = title != NULL;
 	q->album = album;
 	q->rgb = rgb;
+	q->corner = corner;
 	snprintf(q->title, sizeof q->title, "%s", title ? title : "");
 	g_rq_n++;
 	SDL_CondSignal(g_wake);
@@ -350,13 +353,18 @@ static bool want(int sys, int idx, const char *first, const char *second,
 
 bool texload_want(int sys, int idx, const char *first, const char *second)
 {
-	return want(sys, idx, first, second, NULL, 0, false);
+	return want(sys, idx, first, second, NULL, 0, false, 0);
+}
+
+bool texload_want_corner(int sys, int idx, const char *path, unsigned corner)
+{
+	return want(sys, idx, path, NULL, NULL, 0, false, corner);
 }
 
 bool texload_want_card(int sys, int idx, const char *first, const char *second,
                        const char *title, unsigned rgb, bool album)
 {
-	return want(sys, idx, first, second, title, rgb, album);
+	return want(sys, idx, first, second, title, rgb, album, 0);
 }
 
 bool texload_take(int *sys, int *idx, SDL_Surface **surf, bool *generated)

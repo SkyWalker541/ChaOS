@@ -64,7 +64,7 @@ static inline int gm_save_slot(const bool *have)
 	return GM_SLOTS;
 }
 
-#define GI_MAX 9          /* four facts at most, one action, ChaOS's Performance, its favorite note (a rule and a line) */
+#define GI_MAX 10          /* four facts at most, one action, ChaOS's Performance, its favorite note (a rule and a line) */
 
 /* The genre line, from the scrape. Sized from the card rather than guessed:
  * measured 2026-09-17 over 1,704 rows, the whole comma-separated value has a
@@ -91,6 +91,9 @@ typedef struct {
 	char  perf[16];
 	/* ChaOS: a port's Controls Layout (padlayout.h), empty for no row */
 	char  layout[16];
+	/* ChaOS: a port's Button Mapping (portmap.h), Default or Changed, empty
+	 * for no row */
+	char  keys[8];
 	/* Whether this game has a row in the card's games table at all, and
 	 * whether that row carries a synopsis. Two flags rather than one, because
 	 * they answer different questions: a game nobody has scraped shows neither
@@ -111,7 +114,10 @@ typedef enum {
 	/* ChaOS: shown only when there is something to undo this game, by the
 	 * state chords or the rows above (main.c leaves them out otherwise) */
 	GM_UNDO_LOAD, GM_UNDO_SAVE,
-	GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
+	GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY,
+	/* ChaOS: Aspect Shape, NES and SNES at Aspect alone (the caller leaves it
+	 * out for the rest) */
+	GM_SHAPE, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
 	GM_BUTTONS,
 	/* ChaOS: on a device with sticks (the Brick Pro), the left one as the
 	 * d-pad too, for the console */
@@ -120,6 +126,8 @@ typedef enum {
 	 * the PlayStation on a device with sticks, with a Diatom that has it
 	 * (proto=13) */
 	GM_ANALOG,
+	/* ChaOS: Dreamcast's (Deadcast): its own settings */
+	GM_OPTIONS,
 	GM_CHEATS,
 	GM_CHEEVOS, GM_RESET,
 	GM_QUIT,
@@ -156,10 +164,14 @@ typedef struct {
 	/* ChaOS: Crop Overscan's choice (overscan.h); the caller leaves the row
 	 * out for a console with none */
 	const char *overscan;
+	const char *shape;    /* ChaOS: Aspect Shape's choice, "TV" or "Square Pixels" */
 	/* ChaOS: the disc that is in, "Disc 1 loaded", for a game on more than one; the
 	 * caller leaves the row out for the rest */
 	const char *disc;
 	const char *stick;    /* ChaOS: Left Stick as D-Pad, "On" or "Off" */
+	/* ChaOS: Dreamcast's, whose pad has a stick and a d-pad: the row swaps
+	 * the two, and on a Brick, with no stick, is the d-pad's (dpad_only) */
+	bool        stick_swaps, dpad_only;
 	/* ChaOS: the current state slot, 1..GM_SLOTS, shown on Save and Load
 	 * (the slot MENU+R1 and MENU+L1 use); 0 shows none */
 	int         slot;

@@ -167,6 +167,9 @@ void plat_present_hold(void)
 /* ChaOS: no sticks on the Pixel 2 (platform.h) */
 const char *plat_port_sticks(bool on) { (void)on; return NULL; }
 void plat_port_opaque(bool on) { (void)on; }
+bool device_note_ready(void) { return false; }
+bool device_note(const void *bgra, int w, int h) { (void)bgra; (void)w; (void)h; return false; }
+bool device_bar(int val, int max, unsigned rgb, int line, int pad) { (void)val; (void)max; (void)rgb; (void)line; (void)pad; return false; }
 SDL_Surface *device_fb_frame(void) { return NULL; }   /* ChaOS: MENU + X is the Brick's */
 bool plat_panel_info(char *out, size_t n, double *hz) { (void)out; (void)n; (void)hz; return false; }
 
@@ -233,6 +236,7 @@ bool plat_video_init(void)
 
 void plat_video_quit(void)
 {
+	plat_osd_forget();
 	if (screen_tex) { SDL_DestroyTexture(screen_tex); screen_tex = NULL; }
 	if (ren) { SDL_DestroyRenderer(ren); ren = NULL; }
 	if (win) { SDL_DestroyWindow(win); win = NULL; }
@@ -953,7 +957,9 @@ void plat_cable_slow_charge(bool on) { (void)on; }
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
 bool plat_has_slider(void) { return false; }
-void plat_slider_lock(bool on) { (void)on; }
+void plat_mute_set(bool on) { (void)on; }
+void plat_mute_keys_begin(void) { }
+bool plat_mute_keys(void) { return false; }
 bool plat_slider_down(void) { return false; }
 
 void device_levels_forget(void) { jack_was = -1; }

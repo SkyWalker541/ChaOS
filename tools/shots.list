@@ -15,3 +15,4 @@ remap-shelf    --remap-shelf SFC 11
 appearance     --appearance
 about          --about
 launchbox      --lbox 5
+convert-discs    --cv 0

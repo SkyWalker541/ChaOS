@@ -3,8 +3,10 @@
  * different devices, the LEDs, the codec, the panel backlight, the battery,
  * and where things live on its card. Everything here is what makes a Brick a
  * Brick; the rest of TortOS reaches it through platform.h and device.h. */
+#include "displayer.h"
 #include "atomic.h"
 #include "audioout.h"
+#include "drawer.h"
 #include "db.h"
 #include "device.h"
 #include "fbhold.h"
@@ -12,6 +14,7 @@
 #include "platform.h"
 #include "fits.h"
 
+#include <errno.h>
 #include <dirent.h>
 #include <fcntl.h>
 #ifdef __linux__
@@ -121,11 +124,89 @@ static void signal_splash(int sig)
  * window. The first present tells the splash first, and goes on the kernel's
  * clock beside the splash's own lines, so the boot from power to shelf reads
  * off one log, as on the Pixel 2. */
+/* ChaOS: plat_soft_begin's renderer, a picture in memory, and the panel's
+ * pages while it is shown */
+static SDL_Surface *soft;
+#ifdef __linux__
+static struct { int fd; uint8_t *mem; size_t len; unsigned stride; struct fb_var_screeninfo v; } soft_fb = { .fd = -1 };
+
+static unsigned soft_frames;
+unsigned plat_soft_frames(void) { return soft_frames; }
+
+static void soft_present(void)
+{
+	unsigned page = soft_fb.v.yoffset / soft_fb.v.yres;
+	uint8_t *to;
+	int x, y;
+
+	SDL_RenderFlush(ren);
+	if (!soft_fb.mem) return;
+	soft_frames++;
+	page = page ? 0 : 1;
+	to = soft_fb.mem + (size_t)page * soft_fb.v.yres * soft_fb.stride;
+	for (y = 0; y < soft->h; y++) {
+		uint32_t *d = (uint32_t *)(to + (size_t)y * soft_fb.stride);
+		const uint32_t *p = (const uint32_t *)((const uint8_t *)soft->pixels + (size_t)y * soft->pitch);
+
+		/* opaque: the display engine reads the top byte as alpha */
+		for (x = 0; x < soft->w; x++) d[x] = p[x] | 0xff000000u;
+	}
+	soft_fb.v.yoffset = page * soft_fb.v.yres;
+	ioctl(soft_fb.fd, FBIOPAN_DISPLAY, &soft_fb.v);   /* waits for the panel's refresh */
+}
+#endif
+
+#ifndef __linux__
+unsigned plat_soft_frames(void) { return 0; }
+#endif
+
+SDL_Surface *plat_soft_picture(void) { return soft; }
+
+bool plat_soft_begin(void)
+{
+	if (soft) return true;
+	soft = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (soft && !(ren = SDL_CreateSoftwareRenderer(soft))) { SDL_FreeSurface(soft); soft = NULL; }
+	if (!soft) { fprintf(stderr, "screen: no picture to draw in: %s\n", SDL_GetError()); return false; }
+	SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+	return true;
+}
+
+bool plat_soft_show(bool on)
+{
+#ifdef __linux__
+	struct fb_fix_screeninfo f;
+
+	if (soft_fb.mem) { munmap(soft_fb.mem, soft_fb.len); soft_fb.mem = NULL; }
+	if (soft_fb.fd >= 0) { close(soft_fb.fd); soft_fb.fd = -1; }
+	if (!on) return true;
+	if (!soft || (soft_fb.fd = open("/dev/fb0", O_RDWR | O_CLOEXEC)) < 0) return false;
+	if (ioctl(soft_fb.fd, FBIOGET_VSCREENINFO, &soft_fb.v) != 0 || ioctl(soft_fb.fd, FBIOGET_FSCREENINFO, &f) != 0 ||
+	    soft_fb.v.bits_per_pixel != 32 || (int)soft_fb.v.xres != soft->w || (int)soft_fb.v.yres != soft->h ||
+	    (size_t)f.smem_len < (size_t)f.line_length * soft_fb.v.yres * 2 || soft_fb.v.yres_virtual < soft_fb.v.yres * 2) {
+		fprintf(stderr, "screen: the framebuffer isn't the menu's shape (%ux%u)\n", soft_fb.v.xres, soft_fb.v.yres);
+		plat_soft_show(false);
+		return false;
+	}
+	soft_fb.stride = f.line_length;
+	soft_fb.len = f.smem_len;
+	soft_fb.mem = mmap(NULL, soft_fb.len, PROT_READ | PROT_WRITE, MAP_SHARED, soft_fb.fd, 0);
+	if (soft_fb.mem == MAP_FAILED) { soft_fb.mem = NULL; plat_soft_show(false); return false; }
+	return true;
+#else
+	(void)on;
+	return soft != NULL;
+#endif
+}
+
 void plat_present(void)
 {
 	static bool shown;
 
 	if (plat_frozen) return;   /* ChaOS: power off's logo stays */
+#ifdef __linux__
+	if (soft) { plat_shot_frame(ren); soft_present(); return; }
+#endif
 
 	if (!shown) {
 		signal_splash(SIGUSR1);
@@ -264,6 +345,7 @@ bool plat_video_init(void)
 
 void plat_video_quit(void)
 {
+	plat_osd_forget();
 	if (ren) { SDL_DestroyRenderer(ren); ren = NULL; }
 	if (win) { SDL_DestroyWindow(win); win = NULL; }
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -766,12 +848,45 @@ static void poll_fd(int fd, in_state *st)
 #endif
 }
 
+/* ChaOS: MUTE, Volume Up and Down together, on every screen and in ports: the
+ * second key down is the chord, whichever it is. The first has moved the level
+ * a step by then: it goes back. Neither does anything more until it is let go
+ * of. And one of them alone, let go of, brings the sound back when it is
+ * muted, as anywhere: a level rising with nothing heard reads as broken. */
+static void mute_chord(in_state *st, bool say)
+{
+	static int before = -1;      /* the level as the first key went down */
+	static bool alone;           /* one key, while muted */
+	bool up = st->down[IN_VOLUP], dn = st->down[IN_VOLDN];
+
+	if (st->pressed[IN_VOLUP] || st->pressed[IN_VOLDN]) {
+		if (up && dn) {
+			if (before >= 0) plat_volume_nudge(before - plat_volume_get());
+			before = -1;
+			alone = false;
+			plat_mute_set(!plat_muted());
+			if (say) plat_osd_say(plat_muted() ? "Mute\nOn" : "Mute\nOff");
+			st->pressed[IN_VOLUP] = st->pressed[IN_VOLDN] = false;
+			st->down[IN_VOLUP] = st->down[IN_VOLDN] = false;
+		} else {
+			before = plat_volume_get();
+			alone = plat_muted();
+		}
+	} else if (alone && !up && !dn) {
+		alone = false;
+		plat_mute_set(false);
+		if (say) plat_osd_say("Mute\nOff");
+	}
+	if (!up && !dn) before = -1;     /* never a level from an earlier press */
+}
+
 void device_child_poll(in_state *st)
 {
 	memset(st->pressed, 0, sizeof st->pressed);
 	menu_tap_end(st);
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
+	mute_chord(st, true);       /* said over a port's screen by plat_osd_port */
 }
 
 /* ChaOS: whether any button is down now, asked of the kernel: for a panel that
@@ -818,8 +933,16 @@ static in_button map_key(SDL_Keycode k)
 	case SDLK_BACKSPACE: return IN_BACK;
 	case SDLK_MINUS: return IN_VOLDN;
 	case SDLK_EQUALS: return IN_VOLUP;
+	case SDLK_F1: return IN_F1;
+	case SDLK_F2: return IN_F2;
+	case SDLK_F10: return IN_POWER;
+	case SDLK_TAB: return IN_SELECT;
 	/* ChaOS: the face and menu buttons too, so a host build can drive the
 	 * screens that need them (X's playlists, the keyboard's START) */
+	case SDLK_LEFTBRACKET: return IN_L1;
+	case SDLK_SEMICOLON: return IN_L2;
+	case SDLK_QUOTE: return IN_R2;
+	case SDLK_RIGHTBRACKET: return IN_R1;
 	case SDLK_x: return IN_X;
 	case SDLK_y: return IN_Y;
 	case SDLK_s: return IN_START;
@@ -867,12 +990,82 @@ void plat_input_poll(in_state *st)
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
 	poll_fd(fd_power, st);
+	mute_chord(st, true);
 }
 
 /* The launcher and Diatom take turns on one framebuffer here, so there is
  * nothing to hand over. */
 void device_display_release(void) { }
 void device_display_take(void) { }
+
+/* ChaOS: the same chord while a game runs on Diatom, which has the volume keys:
+ * a second reader of them here, for the two together alone, and one alone
+ * while muted. Diatom has moved the level a step each way by then. True when
+ * mute changed. Called ten times a second; it reads what is waiting, no more. */
+#ifdef __linux__
+static mute_keys mk;
+
+static bool key_held(int fd, int code)
+{
+	unsigned long b[NLONGS(KEY_MAX)] = { 0 };
+
+	return fd >= 0 && ioctl(fd, EVIOCGKEY(sizeof b), b) >= 0 && BIT_IS_SET(b, code);
+}
+
+static void mute_keys_held(void)
+{
+	mk.up   = key_held(fd_pad, KEY_VOLUMEUP) || key_held(fd_keys, KEY_VOLUMEUP);
+	mk.dn   = key_held(fd_pad, KEY_VOLUMEDOWN) || key_held(fd_keys, KEY_VOLUMEDOWN);
+	mk.menu = key_held(fd_pad, BTN_MODE);
+	mk.alone = false;
+}
+
+/* As a game starts or goes on: a key let go of in the menu was read there, and
+ * one thought still held made the other alone the chord (the separate review) */
+void plat_mute_keys_begin(void)
+{
+	struct input_event ev[32];
+
+	while (fd_pad >= 0 && read(fd_pad, ev, sizeof ev) > 0) { }
+	while (fd_keys >= 0 && read(fd_keys, ev, sizeof ev) > 0) { }
+	mute_keys_held();
+}
+
+/* The volume keys come from the gamepad, whatever else says it has them
+ * (fd_pad, fd_keys): both are read, as the rest of this file does */
+bool plat_mute_keys(void)
+{
+	const int fds[2] = { fd_pad, fd_keys };
+	struct input_event ev[32];
+	bool was = plat_muted(), lost = false, both;
+	ssize_t n;
+	int f, i;
+
+	for (f = 0; f < 2; f++)
+		while (fds[f] >= 0 && (n = read(fds[f], ev, sizeof ev)) >= (ssize_t)sizeof ev[0])
+			for (i = 0; i < (int)(n / (ssize_t)sizeof ev[0]); i++) {
+				int k = ev[i].code == KEY_VOLUMEUP ? MUTEK_UP : ev[i].code == KEY_VOLUMEDOWN ? MUTEK_DOWN
+				      : ev[i].code == BTN_MODE ? MUTEK_MENU : -1;
+
+				if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) lost = true;
+				if (lost) continue;       /* what follows a gap can't be told */
+				if (ev[i].type != EV_KEY || k < 0 || ev[i].value == 2) continue;
+				switch (mute_key(&mk, k, ev[i].value == 1, plat_muted())) {
+				case MUTEK_TURN: plat_mute_set(!plat_muted()); break;
+				case MUTEK_OFF:  plat_mute_set(false); break;
+				default: break;
+				}
+			}
+	if (lost) {
+		/* the queue ran over (the Pro's sticks fill it): as they are now,
+		 * and both down that weren't is the chord all the same */
+		both = mk.up && mk.dn;
+		mute_keys_held();
+		if (mk.up && mk.dn && !both && !mk.menu) plat_mute_set(!plat_muted());
+	}
+	return plat_muted() != was;
+}
+#endif
 
 /* The power key's queue, drained: true if a press was in it. The launcher
  * watches power this way while a child or a game owns the screen, which is
@@ -1587,35 +1780,35 @@ bool plat_update_handoff(void)
  * told to it, not by both of them reading the same pin. Deciding what a
  * physical control MEANS is the launcher's job; being quiet when asked is the
  * emulator's. */
-/* ChaOS: the slider set to lock L1 and R1 (plat_slider_lock): it mutes
- * nothing then, here or in a game */
-static bool slider_locks;
+/* ChaOS: MUTE IS THE PLAYER'S, NOT THE SWITCH'S (the maintainer, 2026-12-25):
+ * the switch opens Muse's and Lore's drawer in a game (src/drawer.h), and mute
+ * is Volume Up and Down pressed together. Kept across a power off,
+ * as the switch's position was ("volume.mute"). Everything below cuts and
+ * brings back the sound just as it did for the switch. */
+static bool mute_want;
 
-bool plat_has_slider(void)
+void plat_mute_set(bool on)
 {
-	/* the Brick's; the Pro's switch isn't confirmed yet (the maintainer,
-	 * 2026-12-18) */
-	static int pro = -1;
-
-	if (pro < 0) pro = plat_is_brick_pro();
-	if (pro) return false;
-	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
-	return mute_fd >= 0;
+	if (on == mute_want) return;
+	mute_want = on;
+	db_set_int(db_dev(), "volume.mute", on ? 1 : 0);
 }
 
-void plat_slider_lock(bool on)
+bool plat_muted(void) { return mute_want; }
+
+/* The switch: on every Brick, the Pro's on the same pin (tried on one with
+ * ChaOS Slider Test, 2026-12-25) */
+bool plat_has_slider(void)
 {
-	if (on == slider_locks) return;
-	slider_locks = on;
-	/* the next poll sees a change and applies it, muting or unmuting */
-	muted = -1;
+	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
+	return mute_fd >= 0;
 }
 
 bool plat_slider_down(void) { return mute_switch_down(); }
 
 bool plat_mute_poll(bool own_volume)
 {
-	int now = !slider_locks && mute_switch_down() ? 1 : 0;
+	int now = mute_want ? 1 : 0;
 
 	if (now == muted) return false;
 	muted = now;
@@ -1665,9 +1858,7 @@ bool plat_mute_poll(bool own_volume)
 	return true;
 }
 
-bool plat_muted(void) { return muted == 1; }
-
-/* Whatever this side remembers about the switch was formed while it was
+/* Whatever this side remembers of having applied it was formed while it was
  * driving; a game just was. Called where jack_forget is, and for its reason. */
 static void mute_forget(void) { muted = -1; }
 
@@ -1692,6 +1883,8 @@ static void apply_brightness(int b)
 	ioctl(disp_fd, DISP_LCD_SET_BRIGHTNESS, a);
 }
 
+static void bar_sweep(void);
+
 void plat_settings_init(void)
 {
 	int v = -1, b = -1;
@@ -1700,6 +1893,7 @@ void plat_settings_init(void)
 	disp_fd  = open("/dev/disp", O_RDWR);
 	if (mixer_fd < 0) fprintf(stderr, "settings: no /dev/snd/controlC0\n");
 	if (disp_fd  < 0) fprintf(stderr, "settings: no /dev/disp\n");
+	bar_sweep();
 	mixer_defaults();
 	usb_volume_create();
 	if (jack_fd < 0) input_scan();
@@ -1732,6 +1926,8 @@ void plat_settings_init(void)
 		}
 	}
 	night_on   = db_get_int(db_dev(), "volume.night", 0) != 0;
+	mute_want  = db_get_int(db_dev(), "volume.mute", 0) != 0;
+	muted      = mute_want ? 1 : 0;      /* so the first level written is cut too */
 	cur_vol    = v >= 0 ? clampi(v, 0, vol_top())  : -1;
 	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : BRIGHT_MAX / 2;
 	if (cur_vol >= 0) apply_volume(cur_vol);
@@ -1752,36 +1948,10 @@ void plat_backlight(bool on)
 	ioctl(disp_fd, on ? DISP_LCD_BACKLIGHT_ENABLE : DISP_LCD_BACKLIGHT_DISABLE, a);
 }
 
-/* ChaOS: the layer fb0 is shown through, as the vendor's sunxi_display2.h has
- * it (struct disp_layer_config, laid out by hand: the toolchain has no such
- * header). The kernel's fb driver sets alpha_mode once, and each frame shown
+/* ChaOS: the layer fb0 is shown through (displayer.h). The kernel's fb driver sets alpha_mode once, and each frame shown
  * keeps what is there, so it is changed around a port and put back. */
 #define DISP_LAYER_SET_CONFIG 0x47
 #define DISP_LAYER_GET_CONFIG 0x48
-struct chaos_disp_layer {
-	int mode;                        /* 0: a buffer */
-	unsigned char zorder, alpha_mode, alpha_value;   /* 0 the pixels', 1 one value for all */
-	struct { int x, y; unsigned w, h; } screen_win;
-	bool trd_out;
-	int out_trd_mode;
-	struct {
-		unsigned long long addr[3];
-		struct { unsigned w, h; } size[3];
-		unsigned align[3];
-		int format, color_space;
-		unsigned trd_right_addr[3];
-		bool pre_multiply;
-		struct { long long x, y, w, h; } crop;
-		int flags, scan;
-	} fb;
-	unsigned id, pad;
-	bool enable;
-	unsigned channel, layer_id;
-};
-_Static_assert(sizeof(void *) != 8 || (sizeof(struct chaos_disp_layer) == 184 &&
-               offsetof(struct chaos_disp_layer, fb) == 32 && offsetof(struct chaos_disp_layer, fb.crop) == 120 &&
-               offsetof(struct chaos_disp_layer, enable) == 168),
-               "struct disp_layer_config as the kernel has it");
 
 /* Which layer is fb0's: the one whose picture is in its memory */
 static bool fb_layer(struct chaos_disp_layer *l, unsigned *ch, unsigned *id)
@@ -1804,6 +1974,205 @@ static bool fb_layer(struct chaos_disp_layer *l, unsigned *ch, unsigned *id)
 				return true;
 		}
 	return false;
+}
+
+/* ChaOS: what is over a port: the line (layers 0 to 2) and a popup (layer 3) in
+ * one channel, found when the first of them comes up, as what is shown changes
+ * with what is running */
+static struct { int chan, z, width, height; bool bar, note; } over = { .chan = -1 };
+
+static bool over_find(void)
+{
+	struct chaos_disp_layer all[DL_CHANNELS * DL_LAYERS];
+	int i;
+
+	if (over.bar || over.note) return true;
+	over.width = over.height = 0;
+	for (i = 0; i < DL_CHANNELS * DL_LAYERS; i++) {
+		unsigned long g[4] = { 0, (unsigned long)(uintptr_t)&all[i], 1, 0 };
+
+		memset(&all[i], 0, sizeof all[i]);
+		all[i].channel = (unsigned)(i / DL_LAYERS);
+		all[i].layer_id = (unsigned)(i % DL_LAYERS);
+		if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, g) < 0) all[i].enable = false;
+		if (all[i].enable && all[i].screen_win.x == 0 && (int)all[i].screen_win.w > over.width) {
+			over.width = (int)all[i].screen_win.w;
+			over.height = all[i].screen_win.y + (int)all[i].screen_win.h;
+		}
+	}
+	over.chan = dl_bar_channel(all, &over.z);
+	return over.chan >= 0 && over.width >= 64;
+}
+
+/* ChaOS: the volume and brightness line over a port (displayer.h). `max` 0
+ * takes it away. Whether it is there. */
+bool device_bar(int val, int max, unsigned rgb, int line, int pad)
+{
+	static bool failed, said;           /* said: once in the log, not each press */
+	struct chaos_disp_layer bar[DL_BAR];
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)bar, DL_BAR, 0 };
+	int i;
+
+	if (max <= 0) failed = false;       /* and tried again the next time */
+	if (disp_fd < 0 || (max <= 0 && !over.bar)) return false;
+	if (max <= 0) {
+		memset(bar, 0, sizeof bar);
+		for (i = 0; i < DL_BAR; i++) { bar[i].channel = (unsigned)over.chan; bar[i].layer_id = (unsigned)i; }
+		ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a);
+		over.bar = false;
+		return false;
+	}
+	if (failed) return false;
+	if (!over_find()) {
+		if (!said) fprintf(stderr, "port: no layer free for the volume line\n");
+		said = failed = true;
+		return false;
+	}
+	dl_bar(bar, over.chan, over.z, over.width, val, max, rgb, line, pad);
+	if (ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) < 0) {
+		if (!said) fprintf(stderr, "port: the volume line can't be shown: %s\n", strerror(errno));
+		said = failed = true;
+		return false;
+	}
+	if (!said) fprintf(stderr, "port: the volume line, on layers of its own (channel %d, over %d)\n", over.chan, over.z - 1);
+	over.bar = said = true;
+	return true;
+}
+
+/* ChaOS: A POPUP OVER A PORT (the maintainer, 2026-12-26: mute's and a
+ * screenshot's showed everywhere but in ports and PICO-8). A picture, so
+ * unlike the line it is in memory: a piece the display engine can read, from
+ * the kernel's ION (drivers/staging/android/uapi/ion.h), kept from the first
+ * popup on. Everything is asked for and checked before the one call that shows
+ * it (dl_same): where anything isn't as expected there is no popup, the log
+ * says why, and the port plays on. */
+#define DISP_LAYER_SET_CONFIG2 0x49
+#define DISP_LAYER_GET_CONFIG2 0x4a
+struct chaos_ion_alloc { size_t len, align; unsigned heaps, flags; int handle; };
+struct chaos_ion_fd { int handle, fd; };
+#define ION_IOC_ALLOC_ _IOWR('I', 0, struct chaos_ion_alloc)
+#define ION_IOC_FREE_  _IOWR('I', 1, int)
+#define ION_IOC_SHARE_ _IOWR('I', 4, struct chaos_ion_fd)
+#define ION_CONTIGUOUS (1u << 4)            /* ION_HEAP_TYPE_DMA: one piece, as a layer needs */
+/* room for the widest said there at the largest text size, and no more: the
+ * kernel may keep the last few such pieces mapped after a launcher is gone */
+#define NOTE_W 640
+#define NOTE_H 192
+
+static struct { int fd; uint32_t *px; } note_mem = { -1, NULL };
+static struct chaos_disp_layer2 note_like;   /* fb0's own layer, in the new form */
+
+static bool note_no(const char *why)
+{
+	fprintf(stderr, "port: no popups over it: %s\n", why);
+	return false;
+}
+
+bool device_note_ready(void)
+{
+	static int ready = -1;
+	struct chaos_disp_layer one;
+	/* more room than the struct, should a kernel's be longer */
+	union { struct chaos_disp_layer2 l; unsigned char room[1024]; } two;
+	unsigned long g[4] = { 0, (unsigned long)(uintptr_t)&two, 1, 0 };
+	struct chaos_ion_alloc al = { NOTE_W * NOTE_H * 4, 4096, ION_CONTIGUOUS, 0, 0 };
+	struct chaos_ion_fd sh = { 0, -1 };
+	unsigned ch, id;
+	void *m;
+	int ion;
+
+	if (ready >= 0) return ready;
+	ready = 0;
+	if (!fb_layer(&one, &ch, &id)) return note_no("the screen's own layer wasn't found");
+	memset(&two, 0, sizeof two);
+	two.l.channel = ch;
+	two.l.layer_id = id;
+	if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG2, g) < 0 || !dl_same(&one, &two.l))
+		return note_no("the kernel's layers aren't the ones known here");
+	if ((ion = open("/dev/ion", O_RDONLY | O_CLOEXEC)) < 0) return note_no("no /dev/ion");
+	if (ioctl(ion, ION_IOC_ALLOC_, &al) < 0) { close(ion); return note_no("no memory for them"); }
+	sh.handle = al.handle;
+	if (ioctl(ion, ION_IOC_SHARE_, &sh) < 0) sh.fd = -1;
+	ioctl(ion, ION_IOC_FREE_, &al.handle);      /* the shared file keeps it */
+	close(ion);
+	if (sh.fd < 0) return note_no("its memory couldn't be shared");
+	fcntl(sh.fd, F_SETFD, FD_CLOEXEC);
+	m = mmap(NULL, al.len, PROT_READ | PROT_WRITE, MAP_SHARED, sh.fd, 0);
+	if (m == MAP_FAILED) { close(sh.fd); return note_no("its memory couldn't be written"); }
+	note_mem.fd = sh.fd;
+	note_mem.px = m;
+	note_like = two.l;
+	ready = 1;
+	return true;
+}
+
+bool device_note(const void *bgra, int w, int h)
+{
+	static bool said;
+	struct chaos_disp_layer2 l;
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
+	int y;
+
+	if (!bgra) {
+		if (!over.note) return false;
+		memset(&l, 0, sizeof l);
+		l.channel = (unsigned)over.chan;
+		l.layer_id = DL_NOTE;
+		ioctl(disp_fd, DISP_LAYER_SET_CONFIG2, a);
+		over.note = false;
+		return false;
+	}
+	if (!device_note_ready() || w < 8 || h < 8 || w > NOTE_W || h > NOTE_H || !over_find() ||
+	    w > over.width || h > over.height * 9 / 10) return false;
+	/* one already up is taken off first, not written over while it is read */
+	if (over.note) device_note(NULL, 0, 0);
+	if (!over_find()) return false;
+	for (y = 0; y < h; y++) memcpy(note_mem.px + (size_t)y * NOTE_W, (const uint8_t *)bgra + (size_t)y * w * 4, (size_t)w * 4);
+	__sync_synchronize();
+	dl_note(&l, &note_like, over.chan, over.z, over.width, over.height, note_mem.fd, NOTE_W, w, h);
+	if (ioctl(disp_fd, DISP_LAYER_SET_CONFIG2, a) < 0) {
+		if (!said) fprintf(stderr, "port: a popup can't be shown: %s\n", strerror(errno));
+		said = true;
+		return false;
+	}
+	if (!said) fprintf(stderr, "port: a popup, on a layer of its own (channel %d, over %d)\n", over.chan, over.z - 1);
+	over.note = said = true;
+	return true;
+}
+
+/* What a launcher that died left up: plain colours, and a picture on a popup's
+ * own layer that isn't fb0's, are nobody else's */
+static bool sweep_fb(const struct chaos_disp_layer *l)
+{
+	struct fb_fix_screeninfo f;
+	int fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+	bool ours = true;       /* can't tell: left alone */
+
+	if (fd < 0) return true;
+	if (ioctl(fd, FBIOGET_FSCREENINFO, &f) == 0)
+		ours = l->fb.addr[0] >= f.smem_start && l->fb.addr[0] < (unsigned long long)f.smem_start + f.smem_len;
+	close(fd);
+	return ours;
+}
+
+static void bar_sweep(void)
+{
+	struct chaos_disp_layer l;
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
+	unsigned ch, id;
+
+	for (ch = DL_VIDEO; disp_fd >= 0 && ch < DL_CHANNELS; ch++)
+		for (id = 0; id < DL_LAYERS; id++) {
+			memset(&l, 0, sizeof l);
+			l.channel = ch;
+			l.layer_id = id;
+			if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable ||
+			    (id == DL_NOTE ? l.mode != 0 || sweep_fb(&l) : l.mode != 1)) continue;
+			memset(&l, 0, sizeof l);
+			l.channel = ch;
+			l.layer_id = id;
+			ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a);
+		}
 }
 
 /* ChaOS: a port's frame, for MENU + X: the page of fb0 the panel is showing.
@@ -1846,6 +2215,194 @@ SDL_Surface *device_fb_frame(void)
 	return s;
 }
 
+static struct {
+	bool on;
+	struct fb_var_screeninfo var;
+	uint8_t *mem;
+	size_t len;
+} g_fb_was;                                 /* device_fb_native's */
+static struct fb_var_screeninfo g_fb_panel;     /* device_fb_settle's */
+static bool g_fb_noted;
+
+/* fb0 in `v`'s size, at its page */
+static bool fb_mode(int fd, const struct fb_var_screeninfo *v)
+{
+	struct fb_var_screeninfo w = *v;
+	bool ok = ioctl(fd, FBIOPUT_VSCREENINFO, &w) == 0;
+
+	w = *v;
+	return ioctl(fd, FBIOPAN_DISPLAY, &w) == 0 && ok;
+}
+
+/* A page of the panel's size with none of the rows [row, row + rows) in it,
+ * the first there is; -1 without one */
+static int fb_free_page(unsigned row, unsigned rows, size_t len, unsigned stride)
+{
+	unsigned h = g_fb_panel.yres, p;
+
+	for (p = 0; (size_t)(p + 1) * h * stride <= len && (p + 1) * h <= g_fb_panel.yres_virtual; p++)
+		if ((p + 1) * h <= row || p * h >= row + rows) return (int)p;
+	return -1;
+}
+
+/* fb0 is the program's (Deadcast's) while it plays: smaller, enlarged by the
+ * display engine, its lines as long as the panel's (the kernel's driver
+ * changes only which part is shown, at the panel's next refresh). So the size
+ * and the page change together, and a page is written before it is shown,
+ * never while it is: the menu used to come up over the game's memory seen at
+ * the panel's size, for as long as writing it all took (2.9.5-test's draft). */
+bool device_fb_native(bool on)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	SDL_Surface *shown = NULL, *c = NULL, *whole = NULL;
+	uint8_t *m = MAP_FAILED;
+	size_t page;
+	bool ok = false;
+	int fd, y, p;
+
+	if (on ? g_fb_was.on : !g_fb_was.on) return true;
+	if ((fd = open("/dev/fb0", O_RDWR | O_CLOEXEC)) < 0) return false;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) != 0) { close(fd); return false; }
+	if (on && !g_fb_noted) { close(fd); return true; }
+	m = mmap(NULL, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	page = (size_t)g_fb_panel.yres * f.line_length;
+	if (!on) {
+		if (m != MAP_FAILED) {
+			size_t len = g_fb_was.len < f.smem_len ? g_fb_was.len : f.smem_len, at, end;
+
+			/* the menu's page out of the way of the game's */
+			p = fb_free_page(g_fb_was.var.yoffset, g_fb_was.var.yres, len, f.line_length);
+			if (p >= 0 && (unsigned)p * g_fb_panel.yres != v.yoffset && ((size_t)v.yoffset + v.yres) * f.line_length <= len) {
+				memmove(m + p * page, m + (size_t)v.yoffset * f.line_length, page);
+				v.yoffset = (unsigned)p * g_fb_panel.yres;
+				ioctl(fd, FBIOPAN_DISPLAY, &v);
+			}
+			at = p >= 0 ? p * page : 0;
+			end = p >= 0 ? at + page : 0;
+			memcpy(m, g_fb_was.mem, at);
+			memcpy(m + end, g_fb_was.mem + end, len - end);
+			ok = fb_mode(fd, &g_fb_was.var);
+			memcpy(m + at, g_fb_was.mem + at, end - at);
+			munmap(m, f.smem_len);
+		} else {
+			ok = fb_mode(fd, &g_fb_was.var);
+		}
+		free(g_fb_was.mem);
+		memset(&g_fb_was, 0, sizeof g_fb_was);
+		close(fd);
+		return ok;
+	}
+	shown = device_fb_frame();
+	g_fb_was.mem = malloc(f.smem_len);
+	if (m == MAP_FAILED || !g_fb_was.mem) goto out;
+	memcpy(g_fb_was.mem, m, f.smem_len);
+	g_fb_was.len = f.smem_len;
+	g_fb_was.var = v;
+	whole = SDL_CreateRGBSurfaceWithFormat(0, (int)g_fb_panel.xres, (int)g_fb_panel.yres, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!whole) goto out;
+	/* enlarged as the menu's own picture of it is (gm_load_bg) */
+	if (shown && (c = SDL_ConvertSurfaceFormat(shown, SDL_PIXELFORMAT_ARGB8888, 0))) SDL_SoftStretchLinear(c, NULL, whole, NULL);
+	if ((p = fb_free_page(v.yoffset, v.yres, f.smem_len, f.line_length)) < 0) p = 0;
+	for (y = 0; y < whole->h; y++) {
+		uint32_t *d = (uint32_t *)(m + p * page + (size_t)y * f.line_length);
+		const uint32_t *s = (const uint32_t *)((uint8_t *)whole->pixels + (size_t)y * whole->pitch);
+		int x;
+
+		for (x = 0; x < whole->w; x++) d[x] = s[x] | 0xff000000u;
+	}
+	{
+		struct fb_var_screeninfo w = g_fb_panel;
+
+		w.yoffset = (unsigned)p * g_fb_panel.yres;
+		if (!fb_mode(fd, &w)) { memcpy(m, g_fb_was.mem, f.smem_len); fb_mode(fd, &v); goto out; }
+	}
+	g_fb_was.on = ok = true;
+out:
+	if (!ok) { free(g_fb_was.mem); memset(&g_fb_was, 0, sizeof g_fb_was); }
+	if (m != MAP_FAILED) munmap(m, f.smem_len);
+	SDL_FreeSurface(shown);
+	SDL_FreeSurface(c);
+	SDL_FreeSurface(whole);
+	close(fd);
+	return ok;
+}
+
+bool device_fb_aside(bool done, int *row, int *rows)
+{
+	unsigned h = g_fb_panel.yres, page = soft_fb.stride * h, last;
+	int p;
+
+	if (!g_fb_was.on || !soft_fb.mem || !page) return false;
+	last = (unsigned)(soft_fb.len / page);
+	if (last > soft_fb.v.yres_virtual / h) last = soft_fb.v.yres_virtual / h;
+	if (last < 3) return false;
+	/* the game's pages are from fb0's start, or past two of the panel's
+	 * (Deadcast's core/rend/vulkan/panel.cpp) */
+	p = g_fb_was.var.yoffset >= 2 * h ? 0 : (int)last - 1;
+	*row = p * (int)h;
+	*rows = (int)h;
+	if (!done) {
+		if (soft_fb.v.yoffset != (unsigned)p * h) {
+			memcpy(soft_fb.mem + (size_t)p * page, soft_fb.mem + (size_t)(soft_fb.v.yoffset / h) * page, page);
+			soft_fb.v.yoffset = (unsigned)p * h;
+			ioctl(soft_fb.fd, FBIOPAN_DISPLAY, &soft_fb.v);
+		}
+		/* the game's memory as it left it, but for the menu's page */
+		memcpy(soft_fb.mem, g_fb_was.mem, (size_t)p * page);
+		memcpy(soft_fb.mem + (size_t)(p + 1) * page, g_fb_was.mem + (size_t)(p + 1) * page, g_fb_was.len - (size_t)(p + 1) * page);
+		return true;
+	}
+	memcpy(g_fb_was.mem, soft_fb.mem, (size_t)p * page);
+	memcpy(g_fb_was.mem + (size_t)(p + 1) * page, soft_fb.mem + (size_t)(p + 1) * page, g_fb_was.len - (size_t)(p + 1) * page);
+	return true;
+}
+
+void device_fb_settle(bool before, bool keep)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+
+	if (fd < 0) return;
+	if (before) {
+		g_fb_noted = ioctl(fd, FBIOGET_VSCREENINFO, &g_fb_panel) == 0;
+		g_fb_panel.activate = FB_ACTIVATE_NOW;
+		/* what a game that died in it left, from a launcher that died too */
+		if (g_fb_noted && (g_fb_panel.xres != TORTOS_SCREEN_W || g_fb_panel.yres != TORTOS_SCREEN_H) &&
+		    ioctl(fd, FBIOGET_FSCREENINFO, &f) == 0) {
+			g_fb_panel.xres = g_fb_panel.xres_virtual = TORTOS_SCREEN_W;
+			g_fb_panel.yres = TORTOS_SCREEN_H;
+			g_fb_panel.yres_virtual = f.smem_len / (TORTOS_SCREEN_W * 4);
+			g_fb_panel.xoffset = g_fb_panel.yoffset = 0;
+			fb_mode(fd, &g_fb_panel);
+		}
+	} else if (g_fb_noted) {
+		free(g_fb_was.mem);
+		memset(&g_fb_was, 0, sizeof g_fb_was);
+		if (ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && ioctl(fd, FBIOGET_FSCREENINFO, &f) == 0) {
+			uint8_t *m = mmap(NULL, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+
+			if (m != MAP_FAILED) {
+				uint32_t *d = (uint32_t *)m;
+				size_t i, at = 0, end = 0;
+
+				if (keep && v.xres == g_fb_panel.xres && v.yres == g_fb_panel.yres) {
+					at = (size_t)v.yoffset * f.line_length / 4;
+					end = at + (size_t)v.yres * f.line_length / 4;
+				}
+				for (i = 0; i < f.smem_len / 4; i++) if (i < at || i >= end) d[i] = 0xff000000u;
+				munmap(m, f.smem_len);
+			}
+			if (v.xres != g_fb_panel.xres || v.yres != g_fb_panel.yres || v.yres_virtual != g_fb_panel.yres_virtual) {
+				fb_mode(fd, &g_fb_panel);
+				fprintf(stderr, "port: the screen %ux%u again (it was %ux%u)\n", g_fb_panel.xres, g_fb_panel.yres, v.xres, v.yres);
+			}
+		}
+	}
+	close(fd);
+}
+
 void plat_port_opaque(bool on)
 {
 	static struct { unsigned ch, id; unsigned char mode, value; } was;
@@ -1884,8 +2441,14 @@ void plat_port_opaque(bool on)
 
 #else   /* not __linux__ */
 
+bool device_note_ready(void) { return false; }
+bool device_note(const void *bgra, int w, int h) { (void)bgra; (void)w; (void)h; return false; }
+bool device_bar(int val, int max, unsigned rgb, int line, int pad) { (void)val; (void)max; (void)rgb; (void)line; (void)pad; return false; }
 void plat_port_opaque(bool on) { (void)on; }
 SDL_Surface *device_fb_frame(void) { return NULL; }
+bool device_fb_native(bool on) { (void)on; return true; }
+bool device_fb_aside(bool done, int *row, int *rows) { (void)done; (void)row; (void)rows; return false; }
+void device_fb_settle(bool before, bool keep) { (void)before; (void)keep; }
 
 /* The host build exists to look at the shelf while changing how it looks
  * (mk/native.mk). There is no codec and no display engine here, so the
@@ -1907,10 +2470,13 @@ static void apply_brightness(int b) { cur_bright = b; }
 /* No jack on the host, so nothing can be plugged into it. */
 void plat_audio_jack_poll(void) { }
 /* And no switch to flip. */
+static bool mute_want;
+void plat_mute_set(bool on) { mute_want = on; }
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
-bool plat_muted(void) { return false; }
+bool plat_muted(void) { return mute_want; }
 bool plat_has_slider(void) { return false; }
-void plat_slider_lock(bool on) { (void)on; }
+void plat_mute_keys_begin(void) { }
+bool plat_mute_keys(void) { return false; }
 bool plat_slider_down(void) { return false; }
 bool plat_headphones_present(void) { return false; }
 bool plat_usb_audio_present(void) { return false; }
@@ -1997,7 +2563,7 @@ bool plat_battery_lights(void) { return false; }
 /* A level written to /tmp/tortos_fake_batt stands in for the gauge, off the
  * charger, for testing the low and empty battery: written from a shell, so it
  * can change while a game runs, and gone at power-off. "8 plugged" is plugged
- * in and not charging. */
+ * in and not charging, "8 charging" charging. */
 bool plat_battery(int *pct, power_state *pw)
 {
 	FILE *f = fopen("/tmp/tortos_fake_batt", "r");
@@ -2010,7 +2576,7 @@ bool plat_battery(int *pct, power_state *pw)
 		fclose(f);
 		if (v >= 0) {
 			if (pct) *pct = v;
-			if (pw) *pw = strcmp(w, "plugged") ? POWER_BATTERY : POWER_PLUGGED;
+			if (pw) *pw = !strcmp(w, "plugged") ? POWER_PLUGGED : !strcmp(w, "charging") ? POWER_CHARGING : POWER_BATTERY;
 			return true;
 		}
 	}

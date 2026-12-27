@@ -68,6 +68,12 @@ jobs:
             if [ "$new" = "$old" ]; then echo "- the committed plugin is this source's"
             else echo "- the committed plugin is **not** this source's: tools/build-alsafollow.sh"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare with the committed usbrole
+        run: |
+          # ChaOS: plastron's USB-C helper with ChaOS's change (tools/build-usbrole.sh)
+          sh tools/build-usbrole.sh "$RUNNER_TEMP/usbrole"
+          if cmp "$RUNNER_TEMP/usbrole" dist/brick/usbrole; then echo "- the committed usbrole is this source's" | tee -a "$GITHUB_STEP_SUMMARY"
+          else echo "- the committed usbrole is **not** this source's: tools/build-usbrole.sh" | tee -a "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: tortos-elf

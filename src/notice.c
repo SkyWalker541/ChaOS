@@ -66,7 +66,8 @@ static void draw_text(uint8_t *out, int ow, int oh, TTF_Font *f,
 
 /* ChaOS: the menus' accent, for the border; MENU > Menu Color */
 static unsigned g_accent = 0xFF7A2F;
-void notice_set_accent(unsigned rgb) { g_accent = rgb; }
+static double g_accent_k = 1.0;
+void notice_set_accent(unsigned rgb, int a) { g_accent = rgb; g_accent_k = a / 255.0; }
 
 /* How much of pixel x,y is inside a rounded rectangle x0,y0 w x h, radius rad:
  * 0..1, antialiased along the arc */
@@ -99,7 +100,7 @@ static double step_cover(int x, int y, int x0, int y0, int w, int h, int c)
 /* ChaOS: `pic`, when there is one, drawn at the panel's left, as tall as the
  * two lines, its own shape kept - a save slot's frame beside what the note
  * says about it */
-static bool render(const char *heading, const char *body, SDL_Surface *pic, const char *path)
+static uint8_t *render(const char *heading, const char *body, SDL_Surface *pic, int *wide, int *tall)
 {
 	/* The NAME is the line worth reading, so it gets the larger face and the
 	 * brighter ink; "Achievement unlocked" is context and sits above it,
@@ -111,15 +112,14 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	int padx, pady, gap, w, h, x, y, corner, maxw, picw = 0, pich = 0, tx = 0;
 	char headfit[192], bodyfit[192];
 	uint8_t *px;
-	FILE *f;
-	unsigned char hdr[8];
 	/* ChaOS: the menus' look - their panel, its border in the menus' accent,
 	 * and their inks: the heading as a menu's notes, the body as its rows */
 	const SDL_Color WHITE = UI_TEXT;
 	const SDL_Color DIM   = UI_TEXT_DIM;
-	const int bw = UI_PANEL_BORDER / 2;
+	/* half the menus' border, as it always was; Pixel Burst's solid one is six */
+	const int bw = ui_pixel() ? 6 : UI_PANEL_BORDER / 2;
 
-	if (!fb) return false;
+	if (!fb) return NULL;
 	if (!fh) fh = fb;
 
 	/* Tighter than square. A notice sits over someone's game for four
@@ -170,13 +170,13 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	if (picw > 0) w += picw + padx - bw;
 	if (w > NOTICE_MAX_W) w = NOTICE_MAX_W;
 	if (h > NOTICE_MAX_H) h = NOTICE_MAX_H;
-	if (w <= 0 || h <= 0) return false;
+	if (w <= 0 || h <= 0) return NULL;
 
 	px = calloc((size_t)w * (size_t)h, 4);
-	if (!px) return false;
+	if (!px) return NULL;
 
-	/* The menu's panel, as ui_panel draws it: a rounded border in the accent
-	 * round a near-opaque face. (TortOS's notice was a dark slab with a blue
+	/* The menu's panel, as ui_panel draws it: a rounded border in the accent,
+	 * solid at the face and clear at its outer edge, round a near-opaque face. (TortOS's notice was a dark slab with a blue
 	 * heading, the one thing in a game that did not look like the rest.) */
 	corner = 20;
 	for (y = 0; y < h; y++) {
@@ -189,12 +189,30 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 			uint8_t *d = px + ((size_t)y * w + x) * 4;
 
 			if (out <= 0.0) continue;
+			if (!px8) {
+				/* how far past the face this pixel is, round its corners too */
+				int r = corner - bw, x2 = w - bw - r, y2 = h - bw - r;
+				double cx = x + 0.5 < bw + r ? bw + r - x - 0.5 : x + 0.5 > x2 ? x + 0.5 - x2 : 0.0;
+				double cy = y + 0.5 < bw + r ? bw + r - y - 0.5 : y + 0.5 > y2 ? y + 0.5 - y2 : 0.0;
+
+				out = ui_border_at(sqrt(cx * cx + cy * cy) - r, bw) * g_accent_k;
+				/* both at once, and straight alpha, as Diatom reads it: blend
+				 * onto nothing would leave the see-through part dark */
+				{
+					double fa = in * 250.0 / 255.0, al = fa + (1.0 - in) * out;
+					double k = al > 0.0 ? fa / al : 0.0;
+					double ab = g_accent & 255, ag = (g_accent >> 8) & 255, ar = (g_accent >> 16) & 255;
+
+					d[0] = (uint8_t)(ab + (32 - ab) * k + 0.5);
+					d[1] = (uint8_t)(ag + (24 - ag) * k + 0.5);
+					d[2] = (uint8_t)(ar + (22 - ar) * k + 0.5);
+					d[3] = (uint8_t)(al * 255.0 + 0.5);
+				}
+				continue;
+			}
 			blend(d, g_accent & 255, (g_accent >> 8) & 255, (g_accent >> 16) & 255,
 			      (unsigned)(255 * out));
-			if (in > 0.0) {
-				if (px8) blend(d, 0x1C, 0x15, 0x17, 252);   /* ground #17151C */
-				else blend(d, 32, 24, 22, (unsigned)(250 * in));
-			}
+			if (in > 0.0) blend(d, 0x1C, 0x15, 0x17, 252);   /* ground #17151C */
 		}
 	}
 
@@ -227,7 +245,17 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	          tx + (w - tx - ui_text_width(fb, body)) / 2,
 	          pady + ui_font_line(UI_F_MENU) + gap, WHITE);
 
-	f = fopen(path, "wb");
+	*wide = w;
+	*tall = h;
+	return px;
+}
+
+/* To the file Diatom shows */
+static bool put(uint8_t *px, int w, int h, const char *path)
+{
+	FILE *f = px ? fopen(path, "wb") : NULL;
+	unsigned char hdr[8];
+
 	if (!f) { free(px); return false; }
 	memcpy(hdr, "DTOV", 4);
 	hdr[4] = (unsigned char)w;  hdr[5] = (unsigned char)(w >> 8);
@@ -245,15 +273,37 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 
 bool notice_render(const char *heading, const char *body, const char *path)
 {
-	return render(heading, body, NULL, path);
+	int w = 0, h = 0;
+	uint8_t *px = render(heading, body, NULL, &w, &h);
+
+	return put(px, w, h, path);
 }
 
 bool notice_render_pic(const char *heading, const char *body, const char *bmp,
                        const char *path)
 {
 	SDL_Surface *pic = bmp && *bmp ? IMG_Load(bmp) : NULL;
-	bool ok = render(heading, body, pic, path);
+	int w = 0, h = 0;
+	uint8_t *px = render(heading, body, pic, &w, &h);
+	bool ok = put(px, w, h, path);
 
 	if (pic) SDL_FreeSurface(pic);
 	return ok;
+}
+
+unsigned char *notice_pixels(const char *heading, const char *body, int *w, int *h)
+{
+	return render(heading, body, NULL, w, h);
+}
+
+SDL_Texture *notice_texture(SDL_Renderer *r, const char *heading, const char *body)
+{
+	int w = 0, h = 0;
+	uint8_t *px = render(heading, body, NULL, &w, &h);
+	SDL_Texture *t = px ? SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h) : NULL;
+
+	if (t && SDL_UpdateTexture(t, NULL, px, w * 4) != 0) { SDL_DestroyTexture(t); t = NULL; }
+	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+	free(px);
+	return t;
 }

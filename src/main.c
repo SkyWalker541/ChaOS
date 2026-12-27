@@ -26,6 +26,7 @@
 #include "platform.h"
 #include "texload.h"
 #include "artshrink.h"
+#include "picload.h"
 #include "artscrape.h"
 #include "cheats.h"
 #include "overscan.h"
@@ -44,6 +45,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "keyboard.h"
 #include "logpack.h"
 #include "logstamp.h"
+#include "logaddr.h"
 #include "cleanup.h"
 #include "portsys.h"
 #include "logcat.h"
@@ -63,6 +65,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "muselib.h"
 #include "epub.h"
 #include "readpage.h"
+#include "readstyle.h"
 #include "ss.h"
 #include "ssrun.h"
 #include "fits.h"
@@ -70,6 +73,8 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "controls.h"
 #include "cpumode.h"
 #include "padlayout.h"
+#include "portmap.h"
+#include "portkeys.h"
 #include "hwtest.h"
 #include "update.h"
 #include "remap.h"
@@ -81,10 +86,13 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "qrcodegen.h"
 #include "ports.h"
 #include "pico8.h"
+#include "dreamcast.h"
 #include "syncthing.h"
 #include "gamecore.h"
 #include "gbsort.h"
 #include "discset.h"
+#include "drawer.h"
+#include "cdconv.h"
 #include "romm.h"
 #include "rommbak.h"
 #include "resumepick.h"
@@ -172,6 +180,7 @@ typedef struct {
 	char overlay[256];
 	/* ChaOS: index into DMODES, the console's Display Mode */
 	int dmode;
+	bool square;          /* ChaOS: Aspect Shape is Square Pixels (shape_load) */
 	/* Index into SORTS. Zero is by name, which is what every shelf was
 	 * before this existed and what an untouched one still is. On Muse's
 	 * shelf an ml_order instead, whose zero is by artist. */
@@ -251,6 +260,8 @@ static void romm_covers_forget(void);
 static void hb_screen(app *a);
 /* ChaOS: ROM Management > Multi-Disc Games (discset.h) */
 static void ds_screen(app *a);
+static void cv_screen(app *a);
+static void cv_after_cut(app *a);
 static void ds_ask(app *a);
 static bool hb_has_key(void);
 static bool hb_save_key(const char *key, char *who, size_t wn, char *why, size_t yn);
@@ -316,13 +327,19 @@ static void muse_replaylist(sysview *v);
 static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are from */
 /* The pocket lock's gate and MENU's way in, defined with the lock itself. */
 static bool lock_allowed(void);
-static bool g_slider_lock;            /* ChaOS: the slider locks L1/R1 (slider_load) */
-static void slider_toggle(void);
+static bool g_cl_dark;                /* ChaOS: Muse's and Lore's Dark Mode (cl_dark_load) */
+static void cl_dark_toggle(void);
+static bool g_drawer_back;            /* and the game was gone back into, as at power on */
+static bool g_drawer_asked;           /* ChaOS: the game is pausing for the drawer (mini_game) */
+static void drawer_game_tick(void);
+static bool mute_moved(void);
+static void mini_game(app *a, bool from_menu, SDL_Surface *was);
 static void muse_ask_lock(void);
 /* Muse's menu opens it, and the menu is up here. */
 static void album_art_screen(app *a);
 /* Same reason: Over The Hare is a screen up here and the scan is down there. */
 static void rescan_all(app *a);
+static void muse_rescan(app *a);
 /* And again: Play Time can send you to a game's shelf, which is the input
  * loop's job and lives with it. */
 static void enter_system(app *a);
@@ -430,6 +447,54 @@ static int dmode_default(const char *tag)
 	return 0;
 }
 
+/* ChaOS: ASPECT SHAPE (the maintainer, 2026-12-25; a player's request): what
+ * Aspect draws NES and SNES as. TV, the shape a television gave them and what
+ * Aspect always was, or Square Pixels: the picture's own, 256x224 on most games,
+ * 8:7, at the screen's full height where Integer leaves a border. The row is
+ * there for those two alone, and only while the console is at Aspect. The
+ * other consoles have no use for it: a handheld's pixels are square already, and
+ * the rest are near 4:3 or were made for it. Kept as "chaos.shape.<tag>",
+ * only when it is square; Crop Overscan's lines are the shape's too. */
+static const char *const SHAPES[2] = { "TV", "Square Pixels" };
+
+static bool shape_console(const char *tag) { return !strcmp(tag, "NES") || !strcmp(tag, "SFC"); }
+
+static bool shape_shown(const app *a, int i)
+{
+	return shape_console(a->sys.systems[i].tag) && !strcmp(DMODES[a->view[i].dmode].name, "aspect");
+}
+
+/* What Diatom is told: its name for how the console is drawn (its 0.9.35 has
+ * "square") */
+static const char *display_sent(const app *a, int i)
+{
+	return shape_shown(a, i) && a->view[i].square ? "square" : DMODES[a->view[i].dmode].name;
+}
+
+static void shape_key(const app *a, int i, char *key, size_t n)
+{
+	snprintf(key, n, "chaos.shape.%s", a->sys.systems[i].tag);
+}
+
+static void shape_load(app *a, int i)
+{
+	char key[CFG_STR + 32], v[16];
+
+	shape_key(a, i, key, sizeof key);
+	db_get_str(db_dev(), key, v, sizeof v, "");
+	a->view[i].square = shape_console(a->sys.systems[i].tag) && !strcmp(v, "square");
+}
+
+static void shape_toggle(app *a, int i)
+{
+	char key[CFG_STR + 32];
+
+	a->view[i].square = !a->view[i].square;
+	shape_key(a, i, key, sizeof key);
+	if (a->view[i].square) db_set_str(db_dev(), key, "square");
+	else db_del(db_dev(), key);
+}
+
 static void display_load_one(app *a, int i)
 {
 	char key[CFG_STR + 32], name[16];
@@ -440,6 +505,7 @@ static void display_load_one(app *a, int i)
 	db_get_str(db_dev(), key, name, sizeof name, DMODES[def].name);
 	for (k = 0; k < DMODE_COUNT; k++)
 		if (!strcmp(DMODES[k].name, name)) a->view[i].dmode = k;
+	shape_load(a, i);
 	look_size_sync(a, i);
 }
 
@@ -588,7 +654,8 @@ static void overlay_dirs_ensure(const app *a)
 	for (i = 0; i < a->sys.count; i++) {
 		/* ChaOS: PICO-8's too, for overlays of the player's own
 		 * (res/pico8/overlay.c) */
-		if (!a->sys.systems[i].folder[0]) continue;
+		/* not Dreamcast's: Deadcast draws none */
+		if (!a->sys.systems[i].folder[0] || !strcmp(a->sys.systems[i].core, DC_CORE)) continue;
 		overlay_dir(a, i, d, sizeof d);
 		mkdir(d, 0755);
 		if (seed) overlay_seed(a, i, d);
@@ -599,7 +666,8 @@ static void overlay_dirs_ensure(const app *a)
 	snprintf(d, sizeof d, "%s/Cheats", P_CARD);
 	mkdir(d, 0755);
 	for (i = 0; i < a->sys.count; i++) {
-		if (!a->sys.systems[i].folder[0] || !art_collection(a->sys.systems[i].folder, 0)) continue;
+		if (!a->sys.systems[i].folder[0] || !art_collection(a->sys.systems[i].folder, 0) ||
+		    !strcmp(a->sys.systems[i].core, DC_CORE)) continue;
 		snprintf(d, sizeof d, "%s/Cheats/%s", P_CARD, a->sys.systems[i].folder);
 		mkdir(d, 0755);
 	}
@@ -1340,6 +1408,8 @@ static Uint32 g_sn_since;              /* when it came up, 0: not up */
 static int    shot_shelfnote = -1;     /* --shelfnote MS: as it is MS in */
 static int shelf_letter_jump(sysview *v, int dir);
 static char shelf_initial(const char *s);
+static const char *shelf_key(const sysview *v, int i);
+static int  list_page(int sel, int n, int page, int dir);
 static void letter_show(char c);   /* ChaOS: the popup for a letter, any list */
 
 static void pn_speed_load(void)
@@ -1428,14 +1498,7 @@ static int muse_card(const app *a, bool books)
 
 /* SELECT or START inside Muse or Lore: true when either was pressed, and the
  * other kind's button also asks for that kind next. */
-static bool muse_kind_button(const app *a)
-{
-	bool sel = a->in.pressed[IN_SELECT], start = a->in.pressed[IN_START];
-
-	if (!sel && !start) return false;
-	if (g_muse_kind ? sel : start) g_muse_switch = !g_muse_kind;
-	return true;
-}
+static bool muse_kind_button(const app *a);
 
 /* Where book `al`'s place is kept: the settings, under its folder, which for
  * a read-along book is the one its EPUB is in (#102) */
@@ -1473,6 +1536,11 @@ static void tag_put(char *out, size_t n, size_t *k, const char *s)
 	out[*k] = '\0';
 }
 
+/* The books to read (#110) */
+static int g_text_books;             /* how many the card has */
+static unsigned g_text_settled;      /* the library whose books to read are named (text_books_settle) */
+static bool g_text_stopped;          /* not all of them: again when Lore is opened */
+
 /* A read-along book's EPUB on the card (#102), from its first file's path,
  * which runs through it. False for any other album. */
 static bool read_along_epub(int al, char *out, size_t n)
@@ -1480,6 +1548,7 @@ static bool read_along_epub(int al, char *out, size_t n)
 	const ml_album *b = &g_muse.albums[al];
 	const char *p = g_muse.tracks[b->first].path, *end;
 
+	if (b->text) return snprintf(out, n, "%s/%s", g_muse_root, p) < (int)n;   /* a book to read (#110) */
 	if (!b->read_along || !(end = strchr(p + b->folder + 1, '/'))) return false;
 	return snprintf(out, n, "%s/%.*s", g_muse_root, (int)(end - p), p) < (int)n;
 }
@@ -1546,7 +1615,7 @@ static bool book_tags(int al, file_tags *t)
 		bool vorbis = dot && (!strcasecmp(dot, ".flac") || !strcasecmp(dot, ".ogg") ||
 		                      !strcasecmp(dot, ".oga") || !strcasecmp(dot, ".opus"));
 
-		if (b->read_along) read_along_tags(path, t);
+		if (b->read_along || b->text) read_along_tags(path, t);
 		else if (!vorbis) tags_read(path, t);
 	}
 	k = 0;
@@ -1588,7 +1657,9 @@ static void book_names_find(void)
 		int slashes = 0;
 		file_tags t;
 
-		if (!b->book) continue;
+		/* Not a book to read (#110): its EPUB is not opened, nor the card
+		 * asked about it, until Lore is (text_books_settle) */
+		if (!b->book || b->text) continue;
 		books++;
 		if (book_tags(i, &t)) read++;
 		/* Audiobooks/<author>/<book>: filed under its author, whose folder
@@ -1734,6 +1805,12 @@ static int g_sleep_pick;
  * idle_due does; never armed during a game, and called off when one starts */
 static sleepoff g_sleep_off;
 static bool g_game_ticking;     /* inside on_game_tick: a game is running */
+/* ChaOS: a Dreamcast game (dreamcast.h): this process runs it and draws its
+ * menu and the drawer, with the CPU alone. Its emulator finds its own way to
+ * the sound (res/ports/sound.sh); it is only told to be quiet (dc_quiet) */
+static bool g_dc_play;
+static bool dc_quiet(void);
+static bool g_dc_menu_resumed;  /* its menu was left to go on playing */
 static bool g_game_tick;        /* muse_poll from on_game_tick (g_game_ticking is aout_apply's only) */
 static bool g_game_menu_up;     /* the in-game menu (and Muse over it) is up */
 static Uint32 g_sleep_fired;    /* when it powered off: idle_due says so again for 250 ms */
@@ -2109,8 +2186,9 @@ static void states_move(void)
 
 static void preview_path(app *a, int s, const game_entry *g, char *out, size_t n)
 {
-	const char *base = strrchr(g->file, '/');
-	base = base ? base + 1 : g->file;
+	char nb[LIB_PATH];
+	const char *base = ds_state_name(a->sys.systems[s].folder, g->file, nb, sizeof nb);
+
 	snprintf(out, n, "%s/%s/%s.%s.bmp",
 	         states_root(), a->sys.systems[s].folder, base, slot_name(SLOT_AUTO));
 }
@@ -2146,8 +2224,9 @@ static void pause_preview_path(char *out, size_t n)
 static void slot_state_path(app *a, int s, const game_entry *g, int slot,
                             char *out, size_t n)
 {
-	const char *base = strrchr(g->file, '/');
-	base = base ? base + 1 : g->file;
+	char nb[LIB_PATH];
+	const char *base = ds_state_name(a->sys.systems[s].folder, g->file, nb, sizeof nb);
+
 	snprintf(out, n, "%s/%s/%s.%s.state",
 	         states_root(), a->sys.systems[s].folder, base, slot_name(slot));
 }
@@ -2155,8 +2234,9 @@ static void slot_state_path(app *a, int s, const game_entry *g, int slot,
 static void slot_preview_path(app *a, int s, const game_entry *g, int slot,
                               char *out, size_t n)
 {
-	const char *base = strrchr(g->file, '/');
-	base = base ? base + 1 : g->file;
+	char nb[LIB_PATH];
+	const char *base = ds_state_name(a->sys.systems[s].folder, g->file, nb, sizeof nb);
+
 	snprintf(out, n, "%s/%s/%s.%s.bmp",
 	         states_root(), a->sys.systems[s].folder, base, slot_name(slot));
 }
@@ -2265,6 +2345,7 @@ static bool has_box_art(const char *folder, const char *name)
 
 /* Muse's half of the card machinery, defined with the rest of Muse. */
 static void muse_card_want(app *a, int s, int i);
+static unsigned shelf_corner(const sysview *v, int i);
 static bt_state bt_state_of(const radio_bt *r);   /* ChaOS: with BT_STARTING */
 static void cover_shape(SDL_Surface **s, bool whole);
 
@@ -2411,7 +2492,7 @@ static bool texload_drain(app *a)
 			int o = shelf_owner(a, s, i);
 			v->tex[i] = is_muse(&a->sys.systems[s])
 			          ? ui_make_cover(a->r, v->list.items[i].title,
-			                          a->sys.systems[o].accent, &v->tw[i], &v->th[i])
+			                          a->sys.systems[o].accent, shelf_corner(v, i), &v->tw[i], &v->th[i])
 			          : ui_make_card(a->r, v->list.items[i].title,
 			                         a->sys.systems[o].accent,
 			                         &v->tw[i], &v->th[i]);
@@ -3298,6 +3379,8 @@ static void aout_tell_diatom(const aout_state *s, const char *dev, bool force,
 {
 	unsigned gen = plat_resident_generation();
 
+	/* ChaOS: Deadcast follows the headset itself */
+	if (g_dc_play) return;
 	/* Send when the ASKED-FOR device changes, or when the emulator is a new
 	 * one. Never because Diatom ended up somewhere else.
 	 *
@@ -3395,7 +3478,13 @@ static void bt_volume_follow(const char *out, bool fresh)
 				int  have = g_game_ticking && level >= 0 ? level : plat_volume_get();
 
 				want = (hv * plat_volume_max() + 63) / 127;
-				if (!echo && want != have) {
+				/* ChaOS: muted, its buttons bring the sound back, as the
+				 * Brick's do, at the level there was */
+				if (!echo && plat_muted()) {
+					/* only one that was sent 0: a headset says its own level as
+					 * it connects, and that isn't a press */
+					if (want > 0 && sent == 0 && !strcmp(who, sent_to)) { plat_mute_set(false); sent = -1; }
+				} else if (!echo && want != have) {
 					if (g_game_ticking)
 						plat_resident_line("SETLEVEL\tkind=volume\tindex=%d\tcount=%d",
 						                   want, plat_volume_max() + 1);
@@ -3414,6 +3503,8 @@ static void bt_volume_follow(const char *out, bool fresh)
 	if (level < 0) { level = plat_volume_get(); count = plat_volume_max() + 1; }
 	if (level < 0 || count < 2) return;
 	v = (level * 127 + (count - 1) / 2) / (count - 1);
+	/* ChaOS: muted, a headset is silent too: nothing this side cuts reaches it */
+	if (plat_muted()) v = 0;
 	/* And again for a different headset at the same level: with two connected
 	 * the sound can move between them, and a link handle is no help there - it
 	 * is reused. */
@@ -3610,6 +3701,7 @@ static void on_game_tick(void)
 	 * never an fsync: measured on the card, an fsync is 1.56 ms median but
 	 * 16.4 ms at the tail, which is a dropped frame. */
 	stats_tick(plat_now_ms());
+	drawer_game_tick();
 
 	/* The charger, followed rather than sampled once at launch. Plugging in
 	 * mid-game has to stop the countdown and unplugging has to start a fresh
@@ -3818,12 +3910,15 @@ static bool shot_keep(const char *bmp)
  * in-game menu it is the game's, as Take Screenshot there is; Muse or Lore
  * opened over a game is theirs. The PNG is written by a thread of its own:
  * most of half a second on the Brick, which no screen should stop for. */
+static bool        g_port_words;      /* popups can be shown over it (plat_osd_port_words) */
 static bool        g_shot_port;       /* a port or PICO-8 has the screen: g_shots_dir's */
 static bool        g_shot_home;       /* the shelves are what is being shown */
 static bool        g_shot_hb;         /* Get Homebrew is open */
 static SDL_Thread *g_shot_thread;
-static struct { SDL_Surface *s; char dir[LIB_PATH * 2]; } g_shot_job;
+static bool        g_shot_told;       /* whoever asked says so itself (dc_tick) */
+static struct { SDL_Surface *s; char dir[LIB_PATH * 2]; bool told; } g_shot_job;
 static SDL_atomic_t g_shot_busy;
+static SDL_atomic_t g_shot_kept;      /* and whether the last was, for a Dreamcast game's notice */
 
 static int shot_worker(void *arg)
 {
@@ -3840,7 +3935,9 @@ static int shot_worker(void *arg)
 	SDL_FreeSurface(g_shot_job.s);
 	if (ok) sync();
 	fprintf(stderr, "screenshot: %s\n", ok ? "kept" : "could not keep it");
-	if (!g_shot_port) plat_osd_say(ok ? "Screenshot saved" : "Couldn't save the screenshot");
+	/* of a Dreamcast game being played, Deadcast's own notice says it (dc_tick) */
+	if (!g_shot_job.told && (!g_shot_port || g_port_words)) plat_osd_say(ok ? "Screenshot\nSaved" : "Screenshot\nCouldn't save");
+	SDL_AtomicSet(&g_shot_kept, ok);
 	SDL_AtomicSet(&g_shot_busy, 0);
 	return 0;
 }
@@ -3864,6 +3961,7 @@ static bool shot_anywhere(SDL_Surface *s)
 	if (game) snprintf(g_shot_job.dir, sizeof g_shot_job.dir, "%s", g_shots_dir);
 	else if (!shots_place_dir(P_CARD, at, g_shot_job.dir, sizeof g_shot_job.dir)) { SDL_FreeSurface(s); return false; }
 	g_shot_job.s = s;
+	g_shot_job.told = g_shot_told;
 	SDL_AtomicSet(&g_shot_busy, 1);
 	if (!(g_shot_thread = SDL_CreateThread(shot_worker, "chaos-shot", NULL))) (void)shot_worker(NULL);
 	return true;
@@ -3952,12 +4050,12 @@ static void st_pend(char what, bool note, int slot)
  * has always opened (the first empty one, game_menu.h) - and nothing to undo */
 static void st_begin(app *a, int o, const game_entry *g)
 {
-	const char *base = strrchr(g->file, '/');
+	char nb[LIB_PATH];
+	const char *base = ds_state_name(a->sys.systems[o].folder, g->file, nb, sizeof nb);
 	bool have[GM_SLOTS + 1] = { false };
 	char d[CFG_STR * 2];
 	int i, kept;
 
-	base = base ? base + 1 : g->file;
 	st_undo_dir(d, sizeof d);
 	st_undo_forget(&g_st.usave, d);   /* and any a power cut left */
 	memset(&g_st, 0, sizeof g_st);
@@ -4069,6 +4167,16 @@ static void on_hotkey(const char *l)
 static void on_state(const char *l)
 {
 	char what = g_st.pending, body[64];
+
+	/* ChaOS: Deadcast's own, no answer to anything sent */
+	if (!strcmp(l, "NEWERSAVE")) {
+		st_note("Newer save found", "Load > Auto goes back", NULL, 5000);
+		return;
+	}
+	if (!strcmp(l, "NOTRESUMED")) {
+		st_note("Couldn't go back in", "From its beginning instead", NULL, 5000);
+		return;
+	}
 	bool note = g_st.pending_note;
 	int slot = g_st.pending_slot;
 
@@ -4513,6 +4621,10 @@ static bool on_charger(void)
 	return in;
 }
 
+/* Autoread running on a book's page (#110): a reader with nobody touching
+ * the device, as an album playing is a listener */
+static bool g_autoreading;
+
 /* Has the player been away long enough to power the device off?
  *
  * The gathering half; the policy is idle_check, in src/idle.c, where a check
@@ -4576,12 +4688,19 @@ static bool idle_due(app *a)
 	 * counting as input: an album is somebody using the device with nobody
 	 * touching it, and when it stops the countdown starts fresh. */
 	return idle_check(&a->idle, plat_now_ms(), b < IN_COUNT,
-	                  on_charger() || musec_playing());
+	                  on_charger() || musec_playing() || g_autoreading);
 }
 
 /* The keyboard takes callbacks rather than an app - it is deliberately
  * general, and knows nothing about shelves or power policy. */
-static bool idle_due_ctx(void *ctx) { return idle_due((app *)ctx); }
+/* The keyboard's, once a pass. Muse is looked after meanwhile: nothing did
+ * with the keyboard up, so a song that ended there was followed by nothing
+ * until it closed, and then the next began (found 2026-12-26). */
+static bool idle_due_ctx(void *ctx)
+{
+	muse_screen_poll();
+	return idle_due((app *)ctx);
+}
 
 /* The one piece of chrome: a small accent disc, top right, when the battery is
  * low. Drawn with horizontal spans -- SDL has no circle. */
@@ -4592,6 +4711,11 @@ static bool rewind_load(const char *tag);   /* ChaOS: with Button Mapping */
 static int  cpu_mode_get(const char *tag, const char *file);   /* ChaOS: with it */
 static void cpu_mode_set(const char *tag, const char *file, int m);
 static int  pad_layout_get(const char *file);
+static bool port_keys_get(const char *file, bool *offer);   /* Fix Double Buttons */
+static void port_keys_set(const char *file, bool on);
+static bool port_keys_known(const char *file);
+static bool port_map_changed(const char *file);          /* and Button Mapping, both in one screen */
+static void port_map_screen(app *a, const char *file);
 static void pad_layout_set(const char *file, int m);
 static int  menu_shelf_width(app *a);
 static void upd_poll(void);
@@ -4636,6 +4760,31 @@ static unsigned draw_low_battery_chrome(SDL_Renderer *r)
 	redraw_at(now + flip);
 	if ((now / 1000) % 2 == 0) draw_low_battery_dot(r, TORTOS_SCREEN_W - 34, 34);
 	return flip;
+}
+
+/* A lightning bolt `w` by `h`, for a battery that is charging. Its fill alone
+ * said so, turning green, and near empty there was next to none of it to see
+ * (the maintainer, at 20%, 2026-12-26). */
+static void draw_bolt(SDL_Renderer *r, int x, int y, int w, int h, SDL_Color c)
+{
+	/* two slanted halves meeting across the middle, in 1/100ths */
+	static const unsigned char P[6][2] = { { 62, 0 }, { 4, 58 }, { 46, 58 }, { 36, 100 }, { 96, 40 }, { 54, 40 } };
+	SDL_Vertex v[6];
+	static const int I[12] = { 0, 1, 2, 0, 2, 5, 2, 3, 4, 2, 4, 5 };
+
+	if (ui_pixel()) {   /* ChaOS Pixel Burst: steps of square pixels */
+		static const char *const ROWS[7] = { "...##", "..##.", ".##..", "#####", "..##.", ".##..", "##..." };
+		int s = h / 7 > 1 ? h / 7 : 1;
+
+		SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+		for (int j = 0; j < 7; j++)
+			for (int i = 0; i < 5; i++)
+				if (ROWS[j][i] == '#') SDL_RenderFillRect(r, &(SDL_Rect){ x + i * s, y + j * s, s, s });
+		return;
+	}
+	for (int i = 0; i < 6; i++)
+		v[i] = (SDL_Vertex){ { x + w * P[i][0] / 100.0f, y + h * P[i][1] / 100.0f }, c, { 0, 0 } };
+	SDL_RenderGeometry(r, NULL, v, 6, I, 12);
 }
 
 /* The status line in a menu's heading band: the clock from `left`, the battery
@@ -4693,6 +4842,13 @@ static void draw_menu_status(SDL_Renderer *r, int left, int right, int y,
 			}
 			total = tw + gap + iw;
 			if (total > 0 && right - total > head_r) {
+				/* before both, and left out sooner than they are */
+				if (charging) {
+					int lh = bh + 4, lw = lh * 5 / 7;
+
+					if (right - total - bh / 3 - lw > head_r)
+						draw_bolt(r, right - total - bh / 3 - lw, mid - lh / 2, lw, lh, fill);
+				}
 				ix = words ? right - tw - gap : right;
 				if (words) ui_text(r, f, s, right, y, 1, UI_TEXT_DIM);
 				if (icon) {
@@ -5778,15 +5934,29 @@ static void anim_launch(app *a, unsigned ms)
 static bool g_log_kernel = true;   /* Logging > Kernel Log at Off */
 static void log_kernel_at_off(void)
 {
-	char a1[CFG_STR * 2], a2[CFG_STR * 2], cmd[CFG_STR * 3];
+	char a1[CFG_STR * 2], a2[CFG_STR * 2];
 
 	if (!g_log_kernel) return;
 
 	snprintf(a1, sizeof a1, "%s/logs/kernel.log", P_USERDATA);
 	snprintf(a2, sizeof a2, "%s/logs/kernel.log.1", P_USERDATA);
 	rename(a1, a2);
-	snprintf(cmd, sizeof cmd, "dmesg > '%s' 2>/dev/null", a1);
-	if (system(cmd) != 0) fprintf(stderr, "logs: the kernel's log could not be kept\n");
+	/* without the addresses of the Wi-Fi's access point, the headset and
+	 * this Brick (logaddr.h) */
+	{
+		FILE *from = popen("dmesg 2>/dev/null", "r"), *to = from ? fopen(a1, "w") : NULL;
+		static char line[1024];
+		size_t n = 0;
+
+		while (to && fgets(line, sizeof line, from)) {
+			size_t l = strlen(line);
+
+			logaddr_mask(line, l);
+			n += fwrite(line, 1, l, to);
+		}
+		if (from) pclose(from);
+		if (!to || fclose(to) != 0 || !n) fprintf(stderr, "logs: the kernel's log could not be kept\n");
+	}
 }
 
 /* ChaOS: the Brick Pro's speaker amp gate (its kernel's patch 0060): how
@@ -5811,6 +5981,36 @@ static void log_amp_stats(void)
 		snprintf(last, sizeof last, "%s", line);
 		fprintf(stderr, "audio: the speaker's amp gate since boot: %s\n", line);
 	}
+}
+
+/* How much of the time the GPU's power was off, as the kernel counts it, for
+ * the log: the driver cuts it a tenth of a second after the last picture
+ * (tools/deadcast/gpu-km-power.patch). A minute at a time for the first five
+ * looked at, and since the start at power off. */
+static void log_gpu_rest(bool whole)
+{
+	static long long was[2];
+	static int said;
+	static const char *const F[2] = { "active", "suspended" };
+	long long now[2], on, off;
+
+	for (int i = 0; i < 2; i++) {
+		char p[96];
+		FILE *f;
+
+		snprintf(p, sizeof p, "/sys/bus/platform/devices/gpu/power/runtime_%s_time", F[i]);
+		if (!(f = fopen(p, "r"))) return;
+		if (fscanf(f, "%lld", &now[i]) != 1) now[i] = -1;
+		fclose(f);
+		if (now[i] < 0) return;
+	}
+	on = now[0] - (whole ? 0 : was[0]);
+	off = now[1] - (whole ? 0 : was[1]);
+	was[0] = now[0];
+	was[1] = now[1];
+	if (on + off <= 0 || (!whole && ++said > 5)) return;
+	fprintf(stderr, "gpu: its power off %lld%% of the time %s\n", off * 100 / (on + off),
+	        whole || said == 1 ? "since the start" : "since last said");
 }
 
 /* ChaOS: the last thing on the panel, after the animation: what the Brick
@@ -5925,6 +6125,7 @@ static void power_off(app *a)
 	battery_log(access(CHAOS_REBOOT_FLAG, F_OK) == 0 ? "at restart" : "at power off");
 	log_kernel_at_off();
 	log_amp_stats();
+	log_gpu_rest(true);
 	/* ChaOS: a clean power off, however soon after the start, shows the
 	 * kernel works: without this, two quick power-offs (the power button
 	 * turns it off at once) counted as two failed starts and the next boot
@@ -5973,6 +6174,16 @@ static void power_off(app *a)
 static int g_menu_color;
 #define MENU_ACCENT (MENU_COLORS[g_menu_color].rgb)
 static unsigned menu_accent(void) { return MENU_ACCENT; }
+
+/* The color chosen, given to what draws with it: the panels and the notices
+ * over a game */
+static void menu_color_use(void)
+{
+	const menu_color *c = &MENU_COLORS[g_menu_color];
+
+	ui_panel_edge(c->own ? (int)c->rgb : -1, c->edge, c->edge_a);
+	notice_set_accent(c->own ? c->edge : c->rgb, c->own ? c->edge_a : 255);
+}
 
 /* ChaOS: the menu being drawn is a first one, opened straight from the shelf
  * or a game (MENU, or a game's info), rather than one opened from another
@@ -6201,6 +6412,46 @@ static int menu_notes_fit(void)
 static float g_menu_bar;
 static void menu_bar_fill(float f) { g_menu_bar = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f; }
 
+
+/* ChaOS: a menu's glow and panel. Over a Dreamcast game the CPU draws them,
+ * and their soft edges were most of a picture's time: there, kept from the
+ * picture before as they came out over the paused game, for as long as the
+ * panel and that game's picture are the same. `clean`: nothing else has been
+ * drawn over that picture (menu_run_body, gm_backdrop). */
+static bool     g_soft_clean;
+static unsigned g_soft_bg;       /* which picture of the game: gm_load_bg counts */
+
+static void menu_panel(app *a, const SDL_Rect *panel, unsigned accent)
+{
+	static SDL_Texture *kept;
+	static SDL_Rect at, of;
+	static unsigned bg, acc;
+	bool clean = g_dc_play && g_soft_clean;
+	SDL_Surface *s;
+
+	g_soft_clean = false;
+	if (clean && kept && bg == g_soft_bg && acc == accent && !memcmp(&of, panel, sizeof of)) {
+		SDL_RenderCopy(a->r, kept, &at, &at);
+		return;
+	}
+	ui_panel_glow(a->r, panel, accent);
+	ui_panel(a->r, panel, MENU_RADIUS, accent);
+	if (!clean) return;
+	if (kept) SDL_DestroyTexture(kept);
+	kept = NULL;
+	/* what the glow reaches: half as much again as the panel */
+	at = (SDL_Rect){ panel->x - panel->w / 4 - 1, panel->y - panel->h / 4 - 1, panel->w * 3 / 2 + 2, panel->h * 3 / 2 + 2 };
+	SDL_IntersectRect(&at, &(SDL_Rect){ 0, 0, TORTOS_SCREEN_W, TORTOS_SCREEN_H }, &at);
+	if (!(s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888))) return;
+	if (SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0 &&
+	    (kept = SDL_CreateTextureFromSurface(a->r, s))) {
+		SDL_SetTextureBlendMode(kept, SDL_BLENDMODE_NONE);
+		of = *panel;
+		bg = g_soft_bg;
+		acc = accent;
+	}
+	SDL_FreeSurface(s);
+}
 
 static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
                          int n, int sel, int fixed_w, unsigned accent,
@@ -6486,8 +6737,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	 * color without either having been checked against the other. Unified on
 	 * this cyan on 2026-08-28, that being the direction that stays clear of the
 	 * eleven system accents; the mark's old blue sat close to Genesis. */
-	ui_glow(a->r, &panel, accent, 60, 1.5f);
-	ui_panel(a->r, &panel, MENU_RADIUS, accent);
+	menu_panel(a, &panel, accent);
 
 	if (heading) {
 		/* Centered in the band by its ink, on the same reasoning as the rows:
@@ -7441,12 +7691,14 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.overscan = u.fav || u.muse ? NULL : os_label(sc->tag);
 			u.native  = !strcmp(sc->core, PICO8_CORE);
 			u.ports   = !strcmp(sc->core, PORTS_CORE);
+			u.own_menu = !strcmp(sc->core, DC_CORE);
 			u.perf    = cpumode_name(cpu_mode_get(sc->tag, NULL));
 			u.layout  = padlayout_name(pad_layout_get(NULL));
 			u.shader  = look_console_of(sc->tag) == LOOK_NONE ? NULL
 			          : a->view[sys].look.on ? "On" : "Off";
 			u.overlay = u.fav || u.muse ? NULL : overlay_label(a, sys, ovl, sizeof ovl);
 			u.dmode   = DMODES[a->view[sys].dmode].label;
+			u.shape   = shape_shown(a, sys) ? SHAPES[a->view[sys].square] : NULL;
 			u.no_overlays = !u.fav && !u.muse && overlay_none_at_all(a, sys);
 			u.overlay_hint = u.fav || u.muse ? NULL : overlay_hint(a, sys);
 			u.shader_blocked = !u.fav && !u.muse && overlay_blocks_shader(a, sys);
@@ -7460,9 +7712,8 @@ static int menu_build(app *a, screen_id screen, int sys,
 		}
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
-		u.slider = u.muse && plat_has_slider();
-		u.slider_mode = g_slider_lock ? "Lock L1/R1" : "Mute";
 		u.text_size  = TEXT_SIZES[g_text_size].name;
+		u.dark       = g_cl_dark ? "On" : "Off";
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -7958,7 +8209,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		}
 		plat_draw_osd(a->r);
 		plat_present();
-		SDL_Delay(8);
+		if (!g_dc_play) SDL_Delay(8);   /* whose present waits for the screen (soft_present) */
 	}
 	return MENU_LEFT_GONE;
 }
@@ -8731,6 +8982,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 		/* the updater's, PICO-8's, the last port's and each port's own */
 		up_path(p, sizeof p, "update.log");              MORE(p, "update.log");
 		snprintf(p, sizeof p, "%s/pico-8/last.log", P_USERDATA); MORE(p, "pico8-last.log");
+		snprintf(p, sizeof p, "%s/deadcast/last.log", P_USERDATA); MORE(p, "dreamcast-last.log");
 		snprintf(p, sizeof p, "%s/ports/last.log", P_USERDATA);  MORE(p, "port-last.log");
 		snprintf(p, sizeof p, "%s/ports/logs", P_USERDATA);
 		if ((d = opendir(p))) {
@@ -8868,6 +9120,45 @@ static void book_file_follows(const char *folder, const char *from, const char *
 	db_set_str(db_dev(), key, val);
 }
 
+/* ChaOS: songs renamed on the transfer page, for Muse's playlists to follow
+ * (they name songs by their paths, and lost each one renamed). Gathered, and
+ * written once the page's request is done: Tidy names renames an album at once. */
+static pl_move *g_plm;
+static void pl_changed(void);
+static int g_plm_n, g_plm_cap;
+
+static void pl_moved(const char *from, const char *to)
+{
+	if (strncmp(from, "Music/", 6) || !strcmp(from, to)) return;
+	if (g_plm_n == g_plm_cap) {
+		int cap = g_plm_cap ? g_plm_cap * 2 : 32;
+		pl_move *more = realloc(g_plm, (size_t)cap * sizeof *more);
+
+		if (!more) return;
+		g_plm = more;
+		g_plm_cap = cap;
+	}
+	g_plm[g_plm_n].from = strdup(from);
+	g_plm[g_plm_n].to = strdup(to);
+	if (g_plm[g_plm_n].from && g_plm[g_plm_n].to) { g_plm_n++; return; }
+	free(g_plm[g_plm_n].from);
+	free(g_plm[g_plm_n].to);
+}
+
+static void pl_moves_done(void)
+{
+	int i, n;
+
+	if (!g_plm_n) return;
+	n = pl_follow(g_muse_root, g_plm, g_plm_n);
+	if (n) fprintf(stderr, "muse: %d songs in playlists follow their new names\n", n);
+	for (i = 0; i < g_plm_n; i++) { free(g_plm[i].from); free(g_plm[i].to); }
+	free(g_plm);
+	g_plm = NULL;
+	g_plm_n = g_plm_cap = 0;
+	pl_changed();
+}
+
 /* The transfer page renamed a music or audiobook folder or file, by hand or
  * with Tidy names, which may also have renamed the files in the folder: what
  * is kept under the old names follows. An album's cover, from the .media
@@ -8891,6 +9182,7 @@ static void muse_after_rename(const char *from, const char *to, bool tidied)
 	frel = from + card + 1;
 	trel = to + card + 1;
 	fl = strlen(frel);
+	pl_moved(frel, trel);
 	/* before any track's path moves: the old names are what it's over */
 	shared = tidied ? ml_shared_of(&g_muse, frel) : 0;
 	/* A file renamed by hand: its track, and a book's place if it was there */
@@ -8909,6 +9201,18 @@ static void muse_after_rename(const char *from, const char *to, bool tidied)
 		/* A rename names a sibling, so the folder is the same on both */
 		snprintf(cfrom, sizeof cfrom, "%.*s", (int)(fbase - frel), frel);
 		book_file_follows(cfrom, fbase + 1, tbase + 1, 0);
+		/* What is kept under the file's own name: a book to read's place, and
+		 * a cover of its own in .media, a book's in Books or a song's in Singles */
+		if (!strncmp(frel, "Books/", 6) || !strncmp(frel, "Music/" ML_SINGLES "/", sizeof "Music/" ML_SINGLES)) {
+			keys_follow(db_dev(), "book.", frel, trel);
+			keys_follow(db_lib(), "museart.", frel, trel);
+			for (k = 0; k < 2; k++) {
+				snprintf(cfrom, sizeof cfrom, "%.*s/.media/%s.%s", (int)(fbase - from), from, fbase + 1, EXT[k]);
+				if (access(cfrom, F_OK) != 0) continue;
+				snprintf(cto, sizeof cto, "%.*s/.media/%s.%s", (int)(tbase - to), to, tbase + 1, EXT[k]);
+				rename(cfrom, cto);
+			}
+		}
 		fprintf(stderr, "muse: %s is now %s\n", frel, trel);
 		return;
 	}
@@ -9220,6 +9524,7 @@ static void xfer_screen_over(app *a, bool over_cable)
 		/* The launcher's slice of the transfer. Bounded, like everything else
 		 * in a frame - see httpd.h. */
 		busy = hare_poll();
+		pl_moves_done();
 		hare_status(&st);
 		total_in  += st.in;
 		total_out += st.out;
@@ -9721,6 +10026,12 @@ static void gi_gather(app *a, int owner, const game_entry *g, game_info *gi)
 	/* ChaOS: a port's Controls Layout; not PortMaster's card, always Nintendo */
 	if (!strcmp(s->core, PORTS_CORE) && !pm_is_entry(g->file))
 		snprintf(gi->layout, sizeof gi->layout, "%s", padlayout_name(pad_layout_get(g->file)));
+	if (!strcmp(s->core, PORTS_CORE) && !pm_is_entry(g->file)) {
+		bool offer, on = port_keys_get(g->file, &offer);
+
+		if (offer) snprintf(gi->keys, sizeof gi->keys, "%s",
+		                    on != port_keys_known(g->file) || port_map_changed(g->file) ? "Changed" : "Default");
+	}
 
 	/* Loading the set clobbers whatever set is loaded, which is nobody's
 	 * during shelf browsing - no game is running. It stays loaded after this
@@ -10044,14 +10355,39 @@ static void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf);
  * and the next one meanwhile. */
 
 #define PICK_MAX   24
-#define PICK_TMP   "/tmp/chaos-pick-%d"
+/* Each opening's own names (pick_tmp): a picture of the last one may still be
+ * being read as the next opens (picload_abandon) */
+#define PICK_TMP   "/tmp/chaos-pick-%u-%d"
+#define PICK_PX    768            /* as large as one is drawn, and a cover's 512 */
+#define PICK_WAIT_S 30            /* for an original of megabytes; then the smaller one */
+#define PICK_BYTES (24L << 20)    /* /tmp is memory: a larger one isn't had */
+#define PICK_REST_MS 250          /* stayed on: worth dropping another's download */
+static unsigned g_pick_gen;
 
 typedef struct {
 	char label[160];   /* what the caption says: where it is from, and what */
 	char url[256];     /* to download, or "" */
+	char alt[256];     /* a smaller one, when that can't be had or read, or "" */
 	char path[512];    /* on the card, or where the download goes */
 	int  state;        /* 0 not yet, 1 coming, 2 here, -1 couldn't */
+	bool small;        /* `alt` is what is asked for */
+	bool ready;        /* read once: a download is its drawn size since */
 } pick_item;
+
+/* One couldn't be had, or read: its smaller picture is asked for, if there is
+ * one and this wasn't it */
+static void pick_failed(pick_item *p)
+{
+	if (p->url[0]) unlink(p->path);
+	if (p->url[0] && p->alt[0] && !p->small) { p->small = true; p->state = 0; }
+	else p->state = -1;
+}
+
+/* Moved onto one: what couldn't be had before is asked for again */
+static void pick_onto(pick_item *p)
+{
+	if (p->state < 0 && p->url[0]) { p->state = 0; p->small = false; p->ready = false; }
+}
 
 /* The cover the player chose, as the game's box art: decoded and written as
  * a PNG beside the old one and renamed over it once whole, so nothing is
@@ -10225,11 +10561,13 @@ static void pick_frame(app *a, const char *title, pick_item *it, int n, int sel,
 }
 
 /* The picker itself: the index chosen, or -1. Downloads one candidate at a
- * time in the one request slot: the one on screen first, then the next. */
+ * time in the one request slot: the one on screen first, then the next. Each
+ * is read on a thread (picload.h), never in this loop, where the buttons are. */
 static int pick_cover(app *a, const char *title, pick_item *it, int n, unsigned accent)
 {
 	SDL_Texture *tex = NULL;
-	int sel = 0, shown = -1, fetching = -1, tw = 0, th = 0, chosen = -1;
+	int sel = 0, shown = -1, fetching = -1, reading = -1, tw = 0, th = 0, chosen = -1;
+	Uint32 moved = plat_now_ms();
 
 	sync_abandon();
 	plat_input_flush();
@@ -10238,10 +10576,29 @@ static int pick_cover(app *a, const char *title, pick_item *it, int n, unsigned 
 		/* The download in flight */
 		if (fetching >= 0) {
 			int got = net_async_poll();
+			char part[540];
+			struct stat st;
 
 			if (got != 0) {
-				it[fetching].state = got > 0 ? 2 : -1;
-				if (got < 0) unlink(it[fetching].path);
+				if (got > 0) {
+					it[fetching].state = 2;
+				} else {
+					fprintf(stderr, "cover: picture %d of %d%s not had: HTTP %d, curl %d, %d ms\n",
+					        fetching + 1, n, it[fetching].small ? ", the small one," : "",
+					        net_async_http(), net_async_exit(), net_async_ms());
+					pick_failed(&it[fetching]);
+				}
+				fetching = -1;
+			} else if (snprintf(part, sizeof part, "%s.part", it[fetching].path) > 0 &&
+			           stat(part, &st) == 0 && st.st_size > PICK_BYTES) {
+				net_async_abort();
+				fprintf(stderr, "cover: picture %d of %d is too large\n", fetching + 1, n);
+				pick_failed(&it[fetching]);
+				fetching = -1;
+			} else if (fetching != sel && it[sel].state == 0 && plat_now_ms() - moved > PICK_REST_MS) {
+				/* the one looked at doesn't wait for one gone past */
+				net_async_abort();
+				it[fetching].state = 0;
 				fetching = -1;
 			}
 		}
@@ -10253,37 +10610,57 @@ static int pick_cover(app *a, const char *title, pick_item *it, int n, unsigned 
 			else if (sel + 1 < n && it[sel + 1].state == 0) want = sel + 1;
 			if (want >= 0) {
 				if (!it[want].url[0]) it[want].state = 2;
-				else if (net_get_async(it[want].url, it[want].path, 20)) {
+				else if (net_get_async(it[want].small ? it[want].alt : it[want].url, it[want].path, PICK_WAIT_S)) {
 					it[want].state = 1;
 					fetching = want;
 				} else {
-					it[want].state = -1;
+					pick_failed(&it[want]);
 				}
 			}
 		}
-		/* The picture on screen, once it is here */
-		if (shown != sel && it[sel].state == 2) {
-			SDL_Surface *s = IMG_Load(it[sel].path);
+		/* The one read: on screen, if it is still the one looked at */
+		if (reading >= 0) {
+			SDL_Surface *s;
+			int got = picload_poll(&s);
 
-			if (tex) SDL_DestroyTexture(tex);
-			tex = NULL;
-			if (s) {
-				tex = SDL_CreateTextureFromSurface(a->r, s);
-				tw = s->w;
-				th = s->h;
+			if (got != 0) {
+				it[reading].ready = got > 0;
+				if (got < 0) {
+					pick_failed(&it[reading]);
+				} else if (reading == sel) {
+					if (tex) SDL_DestroyTexture(tex);
+					if ((tex = SDL_CreateTextureFromSurface(a->r, s))) {
+						tw = s->w;
+						th = s->h;
+						shown = sel;
+					} else {
+						fprintf(stderr, "cover: a picture couldn't be shown: %s\n", SDL_GetError());
+						pick_failed(&it[sel]);
+					}
+				}
 				SDL_FreeSurface(s);
-			} else {
-				it[sel].state = -1;
+				reading = -1;
 			}
-			shown = sel;
+		}
+		/* The next to read, the same way; one of the card's own only to show */
+		if (reading < 0) {
+			int want = shown != sel && it[sel].state == 2 ? sel
+			         : sel + 1 < n && it[sel + 1].state == 2 && it[sel + 1].url[0] && !it[sel + 1].ready ? sel + 1 : -1;
+
+			if (want >= 0 && picload_start(it[want].path, PICK_PX, it[want].url[0] != '\0')) reading = want;
 		}
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 		if (menu_leaving(a)) break;
-		if (in_repeat(&a->in, IN_LEFT) && sel > 0) { sel--; shown = -1; }
-		if (in_repeat(&a->in, IN_RIGHT) && sel + 1 < n) { sel++; shown = -1; }
+		{
+			const int was = sel;
+
+			if (in_repeat(&a->in, IN_LEFT) && sel > 0) sel--;
+			if (in_repeat(&a->in, IN_RIGHT) && sel + 1 < n) sel++;
+			if (sel != was) { shown = -1; moved = plat_now_ms(); pick_onto(&it[sel]); }
+		}
 		if (shown != sel && tex) { SDL_DestroyTexture(tex); tex = NULL; }
 		if (a->in.pressed[IN_ACCEPT] && it[sel].state == 2 && tex) { chosen = sel; break; }
 		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
@@ -10295,6 +10672,7 @@ static int pick_cover(app *a, const char *title, pick_item *it, int n, unsigned 
 		SDL_Delay(8);
 	}
 	if (fetching >= 0) net_async_abort();
+	if (reading >= 0) picload_abandon();
 	if (tex) SDL_DestroyTexture(tex);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -10441,10 +10819,11 @@ static bool itch_cover_screen(app *a, const char *folder, const char *stem,
 		pick_item it[PICK_MAX];
 
 		memset(it, 0, sizeof it);
+		g_pick_gen++;
 		for (i = 0; i < k; i++) {
 			snprintf(it[i].label, sizeof it[i].label, "itch.io: %s", games[best[i]].title);
 			snprintf(it[i].url, sizeof it[i].url, "%s", games[best[i]].image);
-			snprintf(it[i].path, sizeof it[i].path, PICK_TMP, i);
+			snprintf(it[i].path, sizeof it[i].path, PICK_TMP, g_pick_gen, i);
 		}
 		free(games);
 		i = pick_cover(a, title, it, k, accent);
@@ -10545,6 +10924,66 @@ static menu_result lb_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_DONE;
 }
 
+/* A page of LaunchBox's, fetched beside the screen: B stops it at once, MENU
+ * and power too. It was asked for with nothing read until it answered, 20 s
+ * at the most (the maintainer, 2026-12-26: never lock a player in one) */
+static struct { app *a; const char *say; bool stop; } g_lbw;
+static void lb_wait_over(app *a);
+
+static char *lb_fetch(const char *url, int secs)
+{
+	static const char tmp[] = "/tmp/chaos-launchbox.html";
+	app *a = g_lbw.a;
+	net_req r = { .url = url, .timeout_s = secs, .accept = "text/html" };
+	int st = -1;
+	bool power = false, ended = false;
+	char *page = NULL;
+	pid_t pid;
+
+	if (g_lbw.stop) return NULL;
+	unlink(tmp);
+	if ((pid = net_request_spawn(&r, tmp)) <= 0) return NULL;
+	while (!g_lbw.stop && !want_quit) {
+		menu_row rows[] = { { g_lbw.say, NULL, false }, MENU_RULE, MENU_NOTE("B: stop") };
+		pid_t w = waitpid(pid, &st, WNOHANG);
+
+		if (w == pid || (w < 0 && errno != EINTR)) { ended = true; break; }
+		plat_input_poll(&a->in);
+		muse_screen_poll();
+		if (a->in.quit_requested) { a->running = false; g_lbw.stop = true; }
+		else if (a->in.pressed[IN_POWER] || idle_due(a)) g_lbw.stop = power = true;
+		else if (menu_leaving(a)) g_lbw.stop = true;
+		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
+		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
+		tick_tint(a);
+		draw_shelf(a);
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, "LaunchBox", rows, 3, -1, 0, MENU_ACCENT);
+		plat_draw_osd(a->r);
+		plat_present();
+		SDL_Delay(8);
+	}
+	if (!ended) {
+		kill(pid, SIGKILL);             /* a page half read is nobody's */
+		waitpid(pid, NULL, 0);
+		g_lbw.stop = true;
+		fprintf(stderr, "launchbox: stopped\n");
+	}
+	net_spawn_done(pid);
+	if (ended && WIFEXITED(st) && WEXITSTATUS(st) == 0) page = lbox_page(tmp);
+	unlink(tmp);
+	if (power) power_off(a);
+	return page;
+}
+
+static void lb_wait_over(app *a)
+{
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
 static bool lbox_cover_screen(app *a, const char *folder, const char *tag, const char *stem,
                               const char *title, unsigned accent)
 {
@@ -10567,27 +11006,40 @@ static bool lbox_cover_screen(app *a, const char *folder, const char *tag, const
 	if (kr == KB_POWER) { power_off(a); return false; }
 	if (kr != KB_ACCEPT || !words[0]) return false;
 
-	wait_panel(a, "LaunchBox", "Searching...");
 	memset(&c, 0, sizeof c);
-	c.chose = -1;
+	g_lbw = (typeof(g_lbw)){ .a = a, .say = "Searching..." };
+	lb_wait_over(a);                 /* the keyboard's own press */
+	lbox_fetch_by(lb_fetch);
 	c.n = lbox_search(words, tag, c.g, LB_GAMES);
+	lbox_fetch_by(NULL);
+	lb_wait_over(a);
+	if (g_lbw.stop) return false;
 	if (c.n < 0) { pick_say(a, title, "Couldn't reach LaunchBox", accent); return false; }
 	if (c.n == 0) { pick_say(a, title, "No games found on LaunchBox", accent); return false; }
-	menu_run(a, &(menu_style){ .accent = accent, .fixed_w = lb_width() }, lb_build, lb_key, &c);
-	if (c.chose < 0) return false;
-
-	wait_panel(a, "LaunchBox", "Finding its pictures...");
-	n = lbox_images(c.g[c.chose].id, tag, im, PICK_MAX);
+	/* stopped while its pictures were looked for: the games again */
+	do {
+		c.chose = -1;
+		menu_run(a, &(menu_style){ .accent = accent, .fixed_w = lb_width() }, lb_build, lb_key, &c);
+		if (c.chose < 0 || !a->running) return false;
+		g_lbw = (typeof(g_lbw)){ .a = a, .say = "Finding its pictures..." };
+		lbox_fetch_by(lb_fetch);
+		n = lbox_images(c.g[c.chose].id, tag, im, PICK_MAX);
+		lbox_fetch_by(NULL);
+		lb_wait_over(a);
+		if (g_lbw.stop && (!a->running || g_menu_closing)) return false;
+	} while (g_lbw.stop);
 	if (n < 0) { pick_say(a, title, "Couldn't reach LaunchBox", accent); return false; }
 	if (n == 0) { pick_say(a, title, "No box art for that game", accent); return false; }
 	memset(it, 0, sizeof it);
+	g_pick_gen++;
 	for (i = 0; i < n; i++) {
 		if (im[i].region[0])
 			cut_ok(snprintf(it[i].label, sizeof it[i].label, "LaunchBox: %s (%s)", im[i].kind, im[i].region));
 		else
 			cut_ok(snprintf(it[i].label, sizeof it[i].label, "LaunchBox: %s", im[i].kind));
 		snprintf(it[i].url, sizeof it[i].url, "%s", im[i].url);
-		snprintf(it[i].path, sizeof it[i].path, PICK_TMP, i);
+		snprintf(it[i].alt, sizeof it[i].alt, "%s", im[i].thumb);
+		snprintf(it[i].path, sizeof it[i].path, PICK_TMP, g_pick_gen, i);
 	}
 	i = pick_cover(a, title, it, n, accent);
 	if (i >= 0) picked = cover_save(a, it[i].path, folder, stem);
@@ -10601,7 +11053,42 @@ typedef struct {
 	info_ctx *ic;
 	int       shots;
 	bool      itch;
+	bool      port, cart;          /* Find Automatically is its own picture, no Wi-Fi: a port's, a PICO-8 cart's */
+	char      pic[LIB_PATH * 2];   /* that picture, or "" */
 } boxart_ctx;
+
+static bool port_own_picture(const char *file, char *img, size_t n);
+
+/* A PICO-8 cart's picture: a picture cart is one, by what it is and not
+ * its name (itch.io's are often named .p8), a text one may have its label in it
+ * (the maintainer, 2026-12-26: Find Automatically asked libretro, which has
+ * nothing for PICO-8, and never found one) */
+static bool cart_is_png(const char *file) { return p8_picture(file) == P8_PIC_CART; }
+
+static bool cart_cover(app *a, const char *cart, const char *folder, const char *stem)
+{
+	enum { UP = 4 };                /* its pixels kept square and sharp, near the size covers are kept at */
+	static const char tmp[] = "/tmp/chaos-cart-label.png";
+	uint32_t *px;
+	SDL_Surface *s;
+	bool ok = false;
+
+	if (cart_is_png(cart)) return cover_save(a, cart, folder, stem);
+	if (!(px = malloc(P8_LABEL * P8_LABEL * sizeof *px))) return false;
+	if (p8_label(cart, px) &&
+	    (s = SDL_CreateRGBSurfaceWithFormat(0, P8_LABEL * UP, P8_LABEL * UP, 32, SDL_PIXELFORMAT_ARGB8888))) {
+		for (int y = 0; y < s->h; y++) {
+			uint32_t *to = (uint32_t *)(void *)((uint8_t *)s->pixels + y * s->pitch);
+
+			for (int x = 0; x < s->w; x++) to[x] = px[y / UP * P8_LABEL + x / UP];
+		}
+		ok = IMG_SavePNG(s, tmp) == 0 && cover_save(a, tmp, folder, stem);
+		SDL_FreeSurface(s);
+		unlink(tmp);
+	}
+	free(px);
+	return ok;
+}
 
 enum { BA_AUTO, BA_LBOX, BA_ITCH, BA_SHOT };
 
@@ -10614,7 +11101,13 @@ static int boxart_build(void *ctx, menu_row *rows, int max, const char **heading
 
 	(void)max;
 	*heading = "Box Art";
-	rows[n++] = (menu_row){ "Find Automatically", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_AUTO) };
+	if (c->port || c->cart)
+		rows[n++] = (menu_row){ "Find Automatically",
+		                        c->port ? c->pic[0] ? "port's picture" : "none in port"
+		                                : c->pic[0] ? "cart's picture" : "none in cart", c->pic[0] != '\0',
+		                        .id = MENU_ID(BA_AUTO) };
+	else
+		rows[n++] = (menu_row){ "Find Automatically", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_AUTO) };
 	rows[n++] = (menu_row){ "Search LaunchBox", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_LBOX) };
 	if (c->itch)
 		rows[n++] = (menu_row){ "Search itch.io", net ? NULL : "needs Wi-Fi", true, .id = MENU_ID(BA_ITCH) };
@@ -10635,6 +11128,16 @@ static menu_result boxart_key(app *a, void *ctx, in_button key, int sel)
 	bool done = false;
 
 	if (key != IN_ACCEPT) return MENU_STAY;
+	if (id == BA_AUTO && (c->port || c->cart)) {
+		bool ok;
+
+		if (!c->pic[0]) return MENU_STAY;
+		wait_panel(a, "Box Art", c->port ? "Using the port's picture..." : "Using the cart's picture...");
+		ok = c->cart ? cart_cover(a, c->pic, folder, ic->g->name) : cover_save(a, c->pic, folder, ic->g->name);
+		if (ok) return MENU_DONE;
+		pick_say(a, ic->g->title, c->port ? "Couldn't use the port's picture" : "Couldn't use the cart's picture", accent);
+		return MENU_STAY;
+	}
 	if (id == BA_AUTO) {
 		/* The ordinary scrape, over this one game: nothing deleted first,
 		 * the new cover renamed over the old only once it has arrived whole */
@@ -10667,6 +11170,11 @@ static void boxart_screen(app *a, info_ctx *ic)
 	c.shots = shots_list(dir, names, PICK_MAX);
 	if (c.shots < 0) c.shots = 0;
 	c.itch = itch_slugs(folder) != NULL;
+	c.port = !strcmp(folder, "Ports");
+	if (c.port) port_own_picture(ic->g->file, c.pic, sizeof c.pic);
+	c.cart = !strcmp(a->sys.systems[ic->owner].core, PICO8_CORE);
+	if (c.cart && (!fits(snprintf(c.pic, sizeof c.pic, "%s/%s/%s", P_ROMS, folder, ic->g->file), sizeof c.pic) ||
+	               !(cart_is_png(c.pic) || p8_label(c.pic, NULL)))) c.pic[0] = '\0';
 	menu_run(a, &(menu_style){ .status = true, .accent = a->sys.systems[ic->owner].accent },
 	         boxart_build, boxart_key, &c);
 }
@@ -10699,6 +11207,12 @@ static menu_result info_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 	if (key != IN_ACCEPT || sel >= n || !rows[sel].live) return MENU_STAY;
+
+	if (!strcmp(rows[sel].label, "Button Mapping")) {
+		port_map_screen(a, c->g->file);
+		gi_gather(a, c->owner, c->g, &c->gi);
+		return MENU_STAY;
+	}
 
 	if (!strcmp(rows[sel].label, "Synopsis")) {
 		game_meta m;
@@ -11391,6 +11905,17 @@ static void stick_dpad_save(const char *tag, bool on)
 	db_set_int(db_dev(), k, on ? 1 : 0);
 }
 
+/* ChaOS: Dreamcast's, whose pad has both: on, the two are swapped, the stick
+ * the d-pad alone and the d-pad the stick, by Deadcast's own control (many of
+ * its games read both alike, and with the stick only added to the d-pad the
+ * row seemed to do nothing: the maintainer, 2026-12-25). On a Brick, with no
+ * stick, the d-pad's half. */
+static void dc_sticks(bool on)
+{
+	plat_resident_line("SETSTICKDPAD\ton=%d", on && plat_sticks((int[4]){ 0 }));
+	plat_resident_line("SETDPADSTICK\ton=%d", on ? 1 : 0);
+}
+
 /* ChaOS: Performance (cpumode.h): a console's in "cpu.<tag>", Auto unless
  * set; a game's or port's own in "cpu.<tag>:<file>", none meaning its
  * console's. Keyed by the file, so it stays with the game whatever moves on
@@ -11446,6 +11971,45 @@ static void pad_layout_set(const char *file, int m)
 	else db_set_int(db_dev(), k, m);
 }
 
+/* ChaOS: a port's Fix Double Buttons (portkeys.h): the player's word in
+ * "portkeys:<file>", else on for a port known to need it. `offer`: whether
+ * its script starts the mapper, without which there is nothing to fix. */
+static bool port_keys_get(const char *file, bool *offer)
+{
+	char k[LIB_PATH + 32], script[LIB_PATH * 2];
+	bool mapper, known;
+
+	snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file);
+	portkeys_read(script, &mapper, &known);
+	if (offer) *offer = mapper;
+	if (!mapper) return false;
+	snprintf(k, sizeof k, "portkeys:%s", file);
+	return db_get_int(db_dev(), k, known) != 0;
+}
+
+/* Whether it comes turned on, for a port known to need it */
+static bool port_keys_known(const char *file)
+{
+	char script[LIB_PATH * 2];
+	bool mapper, known;
+
+	snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file);
+	portkeys_read(script, &mapper, &known);
+	return known;
+}
+
+static void port_keys_set(const char *file, bool on)
+{
+	char k[LIB_PATH + 32], script[LIB_PATH * 2];
+	bool mapper, known;
+
+	snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file);
+	portkeys_read(script, &mapper, &known);
+	snprintf(k, sizeof k, "portkeys:%s", file);
+	if (on == known) db_del(db_dev(), k);       /* as it comes */
+	else db_set_int(db_dev(), k, on);
+}
+
 /* What a port plays with: PortMaster's own card Nintendo always, so its
  * menus choose with A as ChaOS's do; a port its own, else the shelf's */
 static int pad_layout_for(const char *file)
@@ -11455,6 +12019,253 @@ static int pad_layout_for(const char *file)
 	if (pm_is_entry(file)) return PAD_NINTENDO;
 	m = pad_layout_get(file);
 	return m == PAD_DEFAULT ? pad_layout_get(NULL) : m;
+}
+
+/* ChaOS: Button Mapping for a port (portmap.h): the key each button sends,
+ * in "portmap:<file>", none meaning all as the port has them. The port's own
+ * list is read to say what they are, and never written. */
+static void port_map_load(const char *file, pm_map *m)
+{
+	char k[LIB_PATH + 32], spec[512];
+
+	snprintf(k, sizeof k, "portmap:%s", file);
+	pm_from_spec(db_get_str(db_dev(), k, spec, sizeof spec, NULL) ? spec : "", m);
+}
+
+static void port_map_save(const char *file, const pm_map *m)
+{
+	char k[LIB_PATH + 32], spec[512];
+
+	snprintf(k, sizeof k, "portmap:%s", file);
+	pm_to_spec(m, spec, sizeof spec);
+	if (spec[0]) db_set_str(db_dev(), k, spec);
+	else db_del(db_dev(), k);
+}
+
+static bool port_map_changed(const char *file)
+{
+	pm_map m;
+
+	port_map_load(file, &m);
+	return pm_changed(&m);
+}
+
+/* The port's own list, PL_ONE, or why not (pm_list_path) */
+static int port_map_list(const char *file, char *out, size_t n, bool *two)
+{
+	char script[LIB_PATH * 2], ports[LIB_PATH * 2];
+
+	*two = false;
+	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
+	if (!fits(snprintf(script, sizeof script, "%s/Ports/%s", P_ROMS, file), sizeof script)) return PL_UNKNOWN;
+	return pm_list_path(script, ports, plat_sticks((int[4]){ 0 }) ? 2 : 0, out, n, two);
+}
+
+/* What the port starts with: its changes in a file for ports/bin/chaos-keys,
+ * and the word that names it, for run.sh. NULL with none, or for a port that
+ * starts no mapper now (an update of it can stop using one). */
+#define PORT_MAP_FILE "/tmp/chaos-port-keys"
+static const char *port_map_env(const char *file)
+{
+	pm_map m;
+	bool offer, two;
+	char list[LIB_PATH * 3];
+	FILE *f;
+	int n;
+
+	unlink(PORT_MAP_FILE);
+	port_keys_get(file, &offer);
+	port_map_load(file, &m);
+	if (!offer || !pm_changed(&m) || port_map_list(file, list, sizeof list, &two) == PL_MANY ||
+	    !(f = fopen(PORT_MAP_FILE, "w"))) return NULL;
+	n = pm_write(&m, pad_layout_for(file) == PAD_NINTENDO, f);
+	if (fclose(f) != 0 || !n) { unlink(PORT_MAP_FILE); return NULL; }
+	return "CHAOS_KEYS_MAP=" PORT_MAP_FILE;
+}
+
+typedef struct {
+	app        *a;
+	const char *file;
+	pm_map      map;
+	pm_own      own;
+	bool        many;                       /* PL_MANY: no keys to choose */
+	int         group;                      /* the four directions' screen: its first slot */
+	char        val[PMR_MAX][24], hint[PMR_MAX][96];
+} pmap_ctx;
+
+/* What a button's row says under the menu */
+static const char *pmap_hint(pmap_ctx *c, int s, char *buf, size_t n)
+{
+	int same = pm_same(&c->map, &c->own, s);
+	char own[32];
+
+	if (c->map.key[s] != PK_OWN && c->own.key[s] != PK_UNKNOWN)
+		snprintf(buf, n, "Changed. The port's own is %s", pm_say_own(&c->own, s, own, sizeof own));
+	else if (c->map.key[s] != PK_OWN) snprintf(buf, n, "Changed from the port's own");
+	else if (same >= 0) snprintf(buf, n, "%s sends the same key", pm_slot_name(same));
+	else if (c->own.key[s] == PK_UNKNOWN) snprintf(buf, n, "As the port sets it");
+	else snprintf(buf, n, "A: choose another key");
+	return buf;
+}
+
+static int pmap_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	pmap_ctx *c = ctx;
+	int ids[PMR_MAX], n, i;
+
+	(void)max;
+	*heading = "Button Mapping";
+	n = pm_rows(plat_sticks((int[4]){ 0 }), !c->many, ids);
+	for (i = 0; i < n; i++) {
+		int id = ids[i];
+
+		if (id == PMR_RULE) { rows[i] = MENU_RULE; continue; }
+		if (id == PMR_MANY) { rows[i] = MENU_NOTE("Its keys change as it runs: not set here"); continue; }
+		if (id == PMR_FIX)
+			rows[i] = (menu_row){ PORTKEYS_TITLE, port_keys_get(c->file, NULL) ? "On" : "Off", true,
+			                      .hint = "For when one press does two things" };
+		else if (id == PMR_RESET)
+			rows[i] = (menu_row){ "Reset to Default", NULL, pm_changed(&c->map),
+			                      .hint = "Every button as the port has it" };
+		else if (PM_IS_DIR(id))
+			rows[i] = (menu_row){ pm_group_name(id), pm_say_group(&c->map, &c->own, id, c->val[i], sizeof c->val[i]),
+			                      true, .opens = true,
+			                      .hint = pm_set_of(&c->map, id) == PS_OWN ? "A: choose its keys"
+			                                                               : "Changed from the port's own" };
+		else
+			rows[i] = (menu_row){ pm_slot_name(id), pm_say(&c->map, &c->own, id, c->val[i], sizeof c->val[i]),
+			                      true, .opens = true, .hint = pmap_hint(c, id, c->hint[i], sizeof c->hint[i]) };
+		rows[i].id = MENU_ID(id);
+	}
+	return n;
+}
+
+static void pmap_backdrop(void *ctx)
+{
+	app *a = ctx;
+
+	draw_shelf(a);
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+	SDL_RenderFillRect(a->r, NULL);
+}
+
+/* One button's key, off the picture of a keyboard */
+static menu_result pmap_pick(app *a, pmap_ctx *c, int s)
+{
+	const char *by[128] = { NULL };
+	char title[64], own[32];
+	int key = pm_now(&c->map, &c->own, s), i;
+	kb_result kr;
+
+	for (i = 0; i < PM_SLOTS; i++) {
+		int k = pm_now(&c->map, &c->own, i);
+
+		/* L3, R3 and the sticks only where there are any */
+		if ((i == PM_L3 || i == PM_R3 || i >= PM_LSTICK) && !plat_sticks((int[4]){ 0 })) continue;
+		if (i != s && k >= 0 && k < (int)(sizeof by / sizeof by[0]) && !by[k]) by[k] = pm_slot_name(i);
+	}
+	snprintf(title, sizeof title, "Key for %s", pm_slot_name(s));
+	kr = kb_pick_key(a->r, &a->in, title, &key, by,
+	                 c->own.key[s] == PK_UNKNOWN ? "as the port sets it" : pm_say_own(&c->own, s, own, sizeof own),
+	                 MENU_ACCENT, pmap_backdrop, idle_due_ctx, a);
+	if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
+	if (kr == KB_ACCEPT) {
+		/* the port's own key chosen again is Default, and follows the port */
+		pm_set(&c->map, &c->own, s, key >= 0 && key == c->own.key[s] && !c->own.mod[s][0] ? PK_OWN : key);
+		port_map_save(c->file, &c->map);
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return MENU_STAY;
+}
+
+enum { PMD_ALL = PM_SLOTS + 1 };
+
+/* A d-pad's or stick's four: all at once, or each its own */
+static int pmdir_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	pmap_ctx *c = ctx;
+	int i;
+
+	(void)max;
+	*heading = pm_group_name(c->group);
+	rows[0] = (menu_row){ "All Four", pm_set_name(pm_set_of(&c->map, c->group)), true, .cycles = true,
+	                      .hint = "Left and right: Arrows, WASD, Keypad, Mouse", .id = MENU_ID(PMD_ALL) };
+	for (i = 0; i < 4; i++) {
+		int s = c->group + i;
+
+		rows[1 + i] = (menu_row){ pm_slot_name(s) + strlen(pm_group_name(s)) + 1,
+		                          pm_say(&c->map, &c->own, s, c->val[i], sizeof c->val[i]), true, .opens = true,
+		                          .hint = pmap_hint(c, s, c->hint[i], sizeof c->hint[i]), .id = MENU_ID(s) };
+	}
+	return 5;
+}
+
+static menu_result pmdir_key(app *a, void *ctx, in_button key, int sel)
+{
+	pmap_ctx *c = ctx;
+	int id = menu_id();
+
+	(void)sel;
+	if (id == PMD_ALL && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		int set = pm_set_of(&c->map, c->group), d = key == IN_LEFT ? -1 : 1;
+
+		/* from a mix, the first or the last */
+		set = set == PS_MIXED ? (d > 0 ? 0 : PS_SETS - 1) : (set + d + PS_SETS) % PS_SETS;
+		pm_set_group(&c->map, c->group, set);
+		port_map_save(c->file, &c->map);
+	} else if (key == IN_ACCEPT && id >= c->group && id < c->group + 4) {
+		return pmap_pick(a, c, id);
+	}
+	return MENU_STAY;
+}
+
+static menu_result pmap_key(app *a, void *ctx, in_button key, int sel)
+{
+	pmap_ctx *c = ctx;
+	int id = menu_id();
+
+	(void)sel;
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (id >= 0 && id < PM_DPAD) return pmap_pick(a, c, id);
+	if (id >= PM_DPAD && id < PM_SLOTS) {
+		pmap_ctx d = *c;
+		menu_style st = { .fixed_w = menu_shelf_width(a), .follow_tint = true, .status = true };
+
+		d.group = PM_GROUP(id);
+		menu_run(a, &st, pmdir_build, pmdir_key, &d);
+		c->map = d.map;
+	} else if (id == PMR_FIX) {
+		/* what it does, said first; off again at once */
+		bool on = port_keys_get(c->file, NULL);
+
+		if (on || confirm_panel(a, PORTKEYS_TITLE, PORTKEYS_SAY, "Turn On")) port_keys_set(c->file, !on);
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+	} else if (id == PMR_RESET && pm_changed(&c->map)) {
+		pm_from_spec("", &c->map);
+		port_map_save(c->file, &c->map);
+	}
+	return MENU_STAY;
+}
+
+static void port_map_screen(app *a, const char *file)
+{
+	pmap_ctx c;
+	menu_style st = { .fixed_w = menu_shelf_width(a), .follow_tint = true, .status = true };
+	char list[LIB_PATH * 3];
+	bool two;
+	int found;
+
+	memset(&c, 0, sizeof c);
+	c.a = a;
+	c.file = file;
+	found = port_map_list(file, list, sizeof list, &two);
+	c.many = found == PL_MANY;
+	pm_own_read(found == PL_ONE ? list : NULL, two, pad_layout_for(file) == PAD_NINTENDO, &c.own);
+	port_map_load(file, &c.map);
+	menu_run(a, &st, pmap_build, pmap_key, &c);
 }
 
 /* What a game or port runs at: its own, else its console's */
@@ -12227,7 +13038,8 @@ static const char *cht_coll_nth(const systems_cfg *sys, int k)
 
 	for (i = 0; i < sys->count; i++)
 		for (c = 0; c < 2; c++) {
-			const char *coll = art_collection(sys->systems[i].folder, c);
+			/* not Dreamcast: Deadcast takes none from ChaOS */
+			const char *coll = strcmp(sys->systems[i].core, DC_CORE) ? art_collection(sys->systems[i].folder, c) : NULL;
 			if (coll && k-- == 0) return coll;
 		}
 	return NULL;
@@ -12374,20 +13186,19 @@ static bool notice_b_hides(const app *a)
 	return a->sys.count > 0 && a->screen == SCREEN_SYSTEMS && !CARD_DIRS[g_dir].both;
 }
 
-/* A pill across the top of the shelf while there is something to say */
+/* A small panel at the top of the shelf while there is something to say */
 static void draw_upd_notice(app *a)
 {
 	Uint32 now = plat_now_ms();
 	TTF_Font *f = ui_font(UI_F_META);
 	unsigned acc = MENU_ACCENT;
-	SDL_Color edge = { (Uint8)(acc >> 16), (Uint8)(acc >> 8), (Uint8)acc, 255 };
 	int w, h;
 
 	unsigned until;
 	const char *say = notices_shown(now, &until);
 	char line[2][240];
 	const char *key = notice_b_hides(a) ? "   B: hide" : "", *nl;
-	int room = TORTOS_SCREEN_W - 2 * MENU_MARGIN - 48, n = 1, i;
+	int room = TORTOS_SCREEN_W - 2 * MENU_MARGIN - 48 - 2 * UI_PANEL_BORDER, n = 1, i;
 
 	if (!say) return;
 	if (until) redraw_at(until);
@@ -12405,14 +13216,14 @@ static void draw_upd_notice(app *a)
 	w = ui_text_width(f, line[0]);
 	if (n == 2 && ui_text_width(f, line[1]) > w) w = ui_text_width(f, line[1]);
 	w += 48;
-	h = ui_font_height(UI_F_META) + 20;
+	h = ui_font_height(UI_F_META) + 20 + (n - 1) * ui_font_line(UI_F_META);
 	{
-		int tall = h + (n - 1) * ui_font_line(UI_F_META);
-		SDL_Rect outer = { (TORTOS_SCREEN_W - w) / 2 - 2, 22, w + 4, tall + 4 };
-		SDL_Rect inner = { (TORTOS_SCREEN_W - w) / 2, 24, w, tall };
+		/* the menus' own panel, as every other popup: it was a pill with a
+		 * solid edge (the maintainer, 2026-12-26) */
+		const int bw = UI_PANEL_BORDER;
+		SDL_Rect q = { (TORTOS_SCREEN_W - w) / 2 - bw, 24 - bw, w + bw * 2, h + bw * 2 };
 
-		ui_round_rect(a->r, &outer, h / 2 + 2, edge);
-		ui_round_rect(a->r, &inner, h / 2, (SDL_Color){ 23, 21, 28, 255 });
+		ui_panel(a->r, &q, 20 + bw, acc);
 	}
 	for (i = 0; i < n; i++)
 		ui_text(a->r, f, line[i], TORTOS_SCREEN_W / 2, 34 + i * ui_font_line(UI_F_META), 0, i ? UI_TEXT_DIM : UI_TEXT);
@@ -12763,6 +13574,7 @@ static void update_after_start(app *a)
  * sits at or above the low one: it is the last of the two. */
 static int g_bw_shot;   /* --battwarn: the page, one frame */
 static int g_np_shot;   /* --notifications N: the page, row N-1 picked */
+static const char *g_osd_shot;    /* --osd <heading\nwords>: a popup over it */
 static const char *g_pill_shot;   /* --pill <words>: the shelf with it up */
 static int g_tz_shot;   /* --tzpick N / -N: the time zone lists, one frame */
 static int g_off_shot;  /* --offnote 1|2|3|4: shutting down, restarting, loading, didn't start */
@@ -13338,7 +14150,7 @@ static int menu_shelf_width(app *a)
 		n = menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
 		if (muse) {
 			sm_muse_row ids[SM_MUSE_ROWS];
-			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), plat_has_slider(), ids);
+			int nn = sys_menu_muse_rows(a->view[i].books, !plat_has_wifi(), ids);
 
 			for (k = 0; k < nn; k++)
 				if (ids[k] == SMM_SORT) srow = k;
@@ -13699,15 +14511,14 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				/* A steps it on too, as Muse's other cycling rows do
 				 * (the separate review: in Classic's Settings A did nothing) */
 				if (key == IN_ACCEPT) d = 1;
-			} else if (id == SMM_SLIDER) {
-				/* ChaOS: Mute or Lock L1/R1, either way round */
-				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) slider_toggle();
-				return MENU_STAY;
 			} else if (id == SMM_TEXT) {
 				/* ChaOS: Small, Medium, Large; the read screen lays its
 				 * chapter out again when the menu closes */
 				if (key == IN_ACCEPT || key == IN_RIGHT) text_size_step(+1);
 				else if (key == IN_LEFT) text_size_step(-1);
+				return MENU_STAY;
+			} else if (id == SMM_DARK) {
+				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) cl_dark_toggle();
 				return MENU_STAY;
 			} else if (id == SMM_LOCK) {
 				/* Closes the menu; the screen underneath locks. */
@@ -13721,7 +14532,11 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				/* Classic's page, not the old shelf behind a panel (the
 				 * maintainer, 2026-12-19: the old Muse showed through) */
 				cl_wait(a, g_muse_kind ? "Lore" : "Muse", "Looking for music and books...");
-				rescan_all(a);
+				/* over a paused game only Muse's own: building every shelf
+				 * again left its shelf on the first game, and what was saved
+				 * next took that game's name (the separate review, 2026-12-26) */
+				if (g_game_menu_up) muse_rescan(a);
+				else rescan_all(a);
 				return MENU_DONE;
 			}
 		}
@@ -13759,6 +14574,10 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				display_save(a, a->sys_cursor);
 				overlay_reload(a, a->sys_cursor);   /* that mode's */
 			}
+			return MENU_STAY;
+		}
+		if (sel == SM_SHAPE) {
+			if ((d || key == IN_ACCEPT) && shape_shown(a, a->sys_cursor)) shape_toggle(a, a->sys_cursor);
 			return MENU_STAY;
 		}
 		if (sel == SM_BUTTONS) {
@@ -13917,7 +14736,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	/* ChaOS: the menus' accent, seen on this very menu as it changes. */
 	if (sel == PM_COLOR && (d || key == IN_ACCEPT)) {
 		g_menu_color = menu_color_step(g_menu_color, d ? d : 1);
-		notice_set_accent(MENU_ACCENT);   /* the in-game notices' border too */
+		menu_color_use();
 		db_set_str(db_dev(), "menu_color", MENU_COLORS[g_menu_color].id);
 		return MENU_STAY;
 	}
@@ -13974,7 +14793,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 
-	/* ChaOS: night volume, on or off. The ladder is remapped at once, so the
+	/* ChaOS: Whisper Mode (night volume), on or off. The ladder is remapped at once, so the
 	 * loudness holds and the level shown is the new one. */
 	if (sel == PM_NIGHT && (d || key == IN_ACCEPT)) {
 		plat_volume_night(!plat_volume_night_get());
@@ -14063,6 +14882,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_SYNC:         sth_screen(a); break;
 	case PM_GBSORT:       gbs_screen(a); break;
 	case PM_DISCSETS:     ds_screen(a); break;
+	case PM_CDCONV:       cv_screen(a); break;
 	case PM_UPDATE:       update_screen(a); break;
 	case PM_ABOUT:        about_screen(a); break;
 	default: break;
@@ -14328,8 +15148,7 @@ static void slot_draw(app *a, const slot_view *sv, int sel)
 	 * color - a 240x160 GBA frame and a 256x224 NES frame are different
 	 * shapes, and neither should be padded out into the same rectangle. */
 	const SDL_Rect area = { (TORTOS_SCREEN_W - 700) / 2, 129, 700, 451 };
-	const int bw = 12;
-	SDL_Rect img = area, frame;
+	SDL_Rect img = area;
 	char slotname[16];
 	int line_menu = ui_font_line(UI_F_MENU), line_meta = ui_font_line(UI_F_META);
 	int i;
@@ -14356,19 +15175,15 @@ static void slot_draw(app *a, const slot_view *sv, int sel)
 	}
 	img.x = area.x + (area.w - img.w) / 2;
 	img.y = area.y + (area.h - img.h) / 2;
-	frame = (SDL_Rect){ img.x - bw, img.y - bw, img.w + bw * 2, img.h + bw * 2 };
 
 	ui_glow(a->r, &img, a->tint, 85, 1.35f);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-	/* Opaque, matching the menu panel's border. At alpha 150 the frame let the
-	 * background through and read as a darker accent than the system's own. The
-	 * thumbnail itself is drawn at full brightness below - it never was
-	 * darkened, only the frame around it.
+	/* ChaOS: the menus' own border (ui_panel_frame), its gradient and width.
+	 * The thumbnail itself is drawn at full brightness below.
 	 *
 	 * Rounded outside, square inside: the corner radius belongs to the chrome,
 	 * and rounding the image would mean clipping the game's own pixels. */
-	ui_round_rect(a->r, &frame, bw, (SDL_Color){
-		(Uint8)(a->tint >> 16), (Uint8)(a->tint >> 8), (Uint8)a->tint, 255 });
+	ui_panel_frame(a->r, &img, a->tint);
 	if (sv->thumb[sel]) {
 		SDL_SetTextureColorMod(sv->thumb[sel], 255, 255, 255);
 		SDL_RenderCopy(a->r, sv->thumb[sel], NULL, &img);
@@ -14599,6 +15414,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 		          : a->view[o].look.on ? "On" : "Off";
 		u.overlay = overlay_label(a, o, ovl, sizeof ovl);
 		u.dmode   = DMODES[a->view[o].dmode].label;
+		u.shape   = SHAPES[a->view[o].square];
 		u.no_overlays = overlay_none_at_all(a, o);
 		u.overlay_hint = overlay_hint(a, o);
 		u.shader_blocked = overlay_blocks_shader(a, o);
@@ -14616,13 +15432,20 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b, int shots, const char *sh
 
 		u.stick = stick_dpad_load(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag) ? "On" : "Off";
 	}
+	u.stick_swaps = g_dc_play;
+	u.dpad_only = !plat_sticks((int[4]){ 0 });
 	u.slot = g_st.base[0] ? g_st.slot : 0;
 	u.disc = NULL;
 	if (g_disc_n > 1) {
 		snprintf(disc, sizeof disc, "Disc %d loaded", g_disc_i + 1);
 		u.disc = disc;
 	}
-	return gm_rows(&u, out, b);
+	{
+		int n = gm_rows(&u, out, b);
+
+		if (g_dc_play) out[GM_DISC].hint = "Change discs, when the game asks for one";
+		return n;
+	}
 }
 
 /* The list itself, over the paused frame. menu_draw already windows a list
@@ -14948,7 +15771,9 @@ static bool cover_file(int al, char *out, size_t n)
 	if (file_nonempty(out)) { c->st = COV_PNG; return true; }
 	/* A read-along book's is in its EPUB, which the daemon does not open,
 	 * and failing that a picture in its folder (#102) */
-	if (g_muse.albums[al].read_along) {
+	/* a book to read's isn't opened for a shelf, only once Lore is */
+	if (g_muse.albums[al].text && g_text_settled != g_muse_gen) return false;
+	if (g_muse.albums[al].read_along || g_muse.albums[al].text) {
 		c->st = read_along_cover(al, base);
 		if (c->st != COV_NONE) {
 			snprintf(out, n, "%s.%s", base, c->st == COV_PNG ? "png" : "jpg");
@@ -15099,8 +15924,9 @@ static void cover_shape(SDL_Surface **ps, bool whole)
 	}
 }
 
-/* A cover as Now Playing draws it. NULL when the file will not decode. */
-static SDL_Texture *load_cover(SDL_Renderer *r, const char *path, bool whole)
+/* A cover as Now Playing draws it, and with `corner` not 0 as Lore's shelf
+ * draws an audiobook's. NULL when the file will not decode. */
+static SDL_Texture *load_cover(SDL_Renderer *r, const char *path, bool whole, unsigned corner)
 {
 	SDL_Surface *raw = IMG_Load(path), *s;
 	SDL_Texture *t;
@@ -15109,6 +15935,7 @@ static SDL_Texture *load_cover(SDL_Renderer *r, const char *path, bool whole)
 	s = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
 	SDL_FreeSurface(raw);
 	if (!s) return NULL;
+	if (corner) ui_audio_corner(s, corner);
 	cover_shape(&s, whole);
 	t = SDL_CreateTextureFromSurface(r, s);
 	SDL_FreeSurface(s);
@@ -15164,7 +15991,7 @@ static void np_cover(app *a, int al)
 	if (cover_file(al, path, sizeof path)) {
 		unsigned t0 = plat_now_ms();
 
-		g_np.tex = load_cover(a->r, path, g_muse.albums[al].book);
+		g_np.tex = load_cover(a->r, path, g_muse.albums[al].book, 0);
 		fprintf(stderr, "muse: cover for %s in %u ms\n", g_muse.albums[al].name,
 		        plat_now_ms() - t0);
 		/* There, and not a picture: the card, as for an album with none. */
@@ -15173,10 +16000,10 @@ static void np_cover(app *a, int al)
 	if (!g_np.tex && g_cov[al].st == COV_NONE) {
 		const ml_book_names *bn = book_names(al);
 
-		g_np.tex = bn ? ui_make_book_cover(a->r, bn->author, bn->title, LORE_ACCENT, &w, &h)
+		g_np.tex = bn ? ui_make_book_cover(a->r, bn->author, bn->title, LORE_ACCENT, 0, &w, &h)
 		              : ui_make_cover(a->r, g_muse.albums[al].name,
 		                              g_muse.albums[al].book ? LORE_ACCENT : MUSE_ACCENT,
-		                              &w, &h);
+		                              0, &w, &h);
 	}
 	g_np.done = g_np.tex != NULL;
 }
@@ -15193,7 +16020,7 @@ static void np_cover_track(app *a, const char *track)
 	if (track && al >= 0 && g_muse.albums[al].singles) {
 		if (strcmp(shown, track) || g_np.album != -2) {
 			if (track_cover_file(track, path, sizeof path)) {
-				SDL_Texture *t = load_cover(a->r, path, false);
+				SDL_Texture *t = load_cover(a->r, path, false, 0);
 
 				if (t) {
 					np_forget();
@@ -15220,6 +16047,19 @@ static void np_cover_track(app *a, const char *track)
 	np_cover(a, al);
 }
 
+/* An audiobook on Lore's shelf, among books to read, wears a corner in Lore's
+ * gold with headphones in it (#110): the color its cover is drawn with, or 0.
+ * ChaOS: only once the card has a book to read; nothing to tell apart before */
+static unsigned shelf_corner(const sysview *v, int i)
+{
+	int al;
+
+	if (!g_text_books || !v->books || !v->album || i < 0 || i >= v->list.count) return 0;
+	al = v->album[i];
+	if (al < 0 || al >= g_muse.nalbums) return 0;
+	return g_muse.albums[al].book && !g_muse.albums[al].text ? LORE_ACCENT : 0;
+}
+
 /* Card `i` on Muse's shelf - game_get_tex's half for Muse. Its album's cover
  * when the card holds one, decoded on the worker like any box art; the
  * generated card when the music carries none; nothing yet while the daemon is
@@ -15228,21 +16068,22 @@ static void muse_card_want(app *a, int s, int i)
 {
 	sysview *v = &a->view[s];
 	char path[LIB_PATH * 2 + 8];
+	unsigned corner = shelf_corner(v, i);
 	int al;
 
 	if (!v->album || i < 0 || i >= v->list.count) return;
 	al = v->album[i];
 	/* ChaOS: a playlist's card, made from its name, in Muse's colour */
 	if (al <= -2) {
-		v->tex[i] = ui_make_cover(a->r, v->list.items[i].title, MUSE_ACCENT, &v->tw[i], &v->th[i]);
+		v->tex[i] = ui_make_cover(a->r, v->list.items[i].title, MUSE_ACCENT, 0, &v->tw[i], &v->th[i]);
 		v->cb[i] = 1.0f;
 		return;
 	}
 	if (al < 0 || al >= g_muse.nalbums) return;
 	if (cover_file(al, path, sizeof path)) {
-		if (texload_want(s, i, path, NULL)) return;
+		if (corner ? texload_want_corner(s, i, path, corner) : texload_want(s, i, path, NULL)) return;
 		/* No worker - a shot - so here, as game_get_tex does without one. */
-		v->tex[i] = load_cover(a->r, path, v->books);
+		v->tex[i] = load_cover(a->r, path, v->books, corner);
 		if (v->tex[i]) {
 			SDL_QueryTexture(v->tex[i], NULL, NULL, &v->tw[i], &v->th[i]);
 			v->cb[i] = 1.0f;
@@ -15250,14 +16091,14 @@ static void muse_card_want(app *a, int s, int i)
 		}
 		g_cov[al].st = COV_NONE;             /* there, and not a picture */
 	}
-	if (g_cov && g_cov[al].st == COV_NONE) {
+	if (g_cov && (g_cov[al].st == COV_NONE || (g_muse.albums[al].text && g_text_settled != g_muse_gen))) {
 		const ml_book_names *bn = book_names(al);
 
 		v->tex[i] = bn ? ui_make_book_cover(a->r, bn->author, bn->title, LORE_ACCENT,
-		                                    &v->tw[i], &v->th[i])
+		                                    corner, &v->tw[i], &v->th[i])
 		               : ui_make_cover(a->r, v->list.items[i].title,
 		                               v->books ? LORE_ACCENT : MUSE_ACCENT,
-		                               &v->tw[i], &v->th[i]);
+		                               corner, &v->tw[i], &v->th[i]);
 		v->cb[i] = 1.0f;
 	}
 }
@@ -15295,16 +16136,258 @@ static const menu_style *g_muse_over;
 static void             *g_muse_over_ctx;
 static bool              g_muse_gone;    /* that rule ended what was underneath */
 
+/* ChaOS: Muse and Lore Classic's colours: white and greys, a dark line for
+ * the words. Here, ahead of Classic, for the read screen's Classic look. */
+/* The colours: white and greys, a dark line for the words; or, with Dark
+ * Mode on in Muse's and Lore's Settings (the maintainer, 2026-12-19), the
+ * same the other way round, graphite and light grey. Every Classic screen,
+ * its keyboard and the read page draw from these. */
+typedef struct { SDL_Color bg, bar, rule, ink, soft, hi, hi_ink, dim; } cl_palette;
+static const cl_palette CL_LIGHT_P = {
+	{ 0xF4, 0xF4, 0xF1, 255 }, { 0xE2, 0xE2, 0xDE, 255 }, { 0xBE, 0xBE, 0xB8, 255 },
+	{ 0x1C, 0x1C, 0x1E, 255 }, { 0x6A, 0x6A, 0x68, 255 }, { 0x9C, 0x9E, 0xA4, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x7C, 0x7C, 0x78, 255 },
+};
+static const cl_palette CL_DARK_P = {
+	{ 0x16, 0x16, 0x19, 255 }, { 0x24, 0x24, 0x29, 255 }, { 0x3C, 0x3C, 0x43, 255 },
+	{ 0xEC, 0xEC, 0xEE, 255 }, { 0x9A, 0x9A, 0xA2, 255 }, { 0x55, 0x5A, 0x66, 255 },
+	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x82, 0x82, 0x8A, 255 },
+};
+#define CL_P       (g_cl_dark ? &CL_DARK_P : &CL_LIGHT_P)
+#define CL_BG      (CL_P->bg)
+#define CL_BAR     (CL_P->bar)
+#define CL_RULE    (CL_P->rule)
+#define CL_INK     (CL_P->ink)
+#define CL_SOFT    (CL_P->soft)
+#define CL_HI      (CL_P->hi)
+#define CL_HI_INK  (CL_P->hi_ink)
+#define CL_DIM     (CL_P->dim)         /* the read page's words not being read */
+
+/* ---- ChaOS: THE DRAWER -----------------------------------------------------
+ *
+ * Muse and Lore over a paused game, slid down by the slider switch and gone when
+ * it goes up (the maintainer, 2026-12-25): the same screens, not a second set.
+ * Each draws a page (cl_page) and shows it (cl_show); with the drawer open the
+ * page is a texture of the drawer's own size, laid in its border over the game,
+ * blurred. So VW and VH are the page's size, and never the screen's, on every
+ * Muse and Lore screen, and the measurements under them have two values.
+ *
+ * It is for choosing what plays and playing it: Settings, the X menus (with
+ * artwork, playlists' changes and the keyboard) and a read-along book's words
+ * are the full screen's (his word, 2026-12-25), so MENU and X do nothing here
+ * (mini_only) and those screens are never drawn this small.
+ *
+ * Nothing but the switch closes it: B goes back inside and stops at the top,
+ * and SELECT and START change between the two. Opening and closing it, and
+ * the game's side, are mini_game. */
+#define MINI_X  50
+#define MINI_Y  28
+#define MINI_OW 924
+#define MINI_OH 370
+#define MINI_W  (MINI_OW - 2 * UI_PANEL_BORDER)
+#define MINI_H  (MINI_OH - 2 * UI_PANEL_BORDER)
+#define MINI_SLIDE_MS 200
+static struct {
+	bool  on;
+	bool  shut, power;        /* the switch went up; power, or nobody there */
+	bool  menu;               /* it went up while the screen was locked: the in-game menu next */
+	float seen;               /* 0 up, 1 all the way down */
+	SDL_Texture *page;        /* what the screens draw */
+	SDL_Texture *game, *blur; /* the game as it was, and blurred */
+	SDL_Surface *sgame, *sblur;   /* the same, the screen's size, where the CPU draws (Dreamcast) */
+	bool  exact;              /* `game` is the panel's own, to go on from */
+} g_mini;
+#define VW (g_mini.on ? MINI_W : TORTOS_SCREEN_W)
+#define VH (g_mini.on ? MINI_H : TORTOS_SCREEN_H)
+
+#define CL_TOP    (g_mini.on ? 46 : 64)                        /* the line along the top */
+#define CL_ROW_H  (g_mini.on ? 60 : 58)
+#define CL_LIST_W (g_mini.on ? 548 : 552)                       /* the list's pane */
+#define CL_ROWS   ((VH - CL_TOP) / CL_ROW_H)
+
+/* Asked by every Muse and Lore loop as it reads the buttons: true closes them
+ * all, the way a power button over a game always has (g_muse_gone) */
+static bool mini_shut(void)
+{
+	if (!g_mini.on) return false;
+	if (!plat_slider_down()) g_mini.shut = true;
+	if (g_mini.shut || g_mini.power) g_muse_gone = true;
+	return g_mini.shut || g_mini.power;
+}
+
+/* MENU and X, as the buttons are read: not the drawer's */
+static void mini_only(in_state *in)
+{
+	if (g_mini.on) in->pressed[IN_MENU] = in->pressed[IN_X] = false;
+}
+
+/* mini_put for Dreamcast, whose screen the CPU draws: the game and its blur
+ * mixed only where the page isn't, and the page copied, blended only in the
+ * rows its round corners are in */
+static void mini_put_soft(SDL_Renderer *r, const SDL_Rect *q, const SDL_Rect *in, float seen)
+{
+	SDL_Surface *s = plat_soft_picture();
+	const int rad = MENU_RADIUS;
+	int y0 = in->y + rad, y1 = in->y + in->h - rad;
+
+	SDL_RenderFlush(r);
+	drawer_between(s->pixels, s->pitch, g_mini.sgame->pixels, g_mini.sblur->pixels, s->w, s->h,
+	               (int)(256 * seen + 0.5f), in->x, y0, in->x + in->w, y1);
+	if (seen > 0.0f) {
+		const int cut[4] = { 0, rad, in->h - rad, in->h };
+		int i;
+
+		SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+		if (ui_pixel()) ui_panel(r, q, MENU_RADIUS, MENU_ACCENT);
+		for (i = 0; i < 3; i++) {
+			SDL_Rect from = { 0, cut[i], in->w, cut[i + 1] - cut[i] };
+			SDL_Rect to = { in->x, in->y + cut[i], from.w, from.h };
+
+			SDL_SetTextureBlendMode(g_mini.page, i == 1 ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
+			SDL_RenderCopy(r, g_mini.page, &from, &to);
+		}
+		SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
+		if (!ui_pixel()) ui_panel_ring(r, q, MENU_RADIUS, MENU_ACCENT);
+		(void)draw_low_battery_chrome(r);
+	}
+	plat_draw_osd(r);
+	plat_present();
+}
+
+/* The drawer `seen` of the way down, over the game, on the screen */
+static void mini_put(app *a, float seen)
+{
+	SDL_Renderer *r = a->r;
+	SDL_Rect q = { MINI_X, MINI_Y - (int)((1.0f - seen) * (MINI_Y + MINI_OH) + 0.5f), MINI_OW, MINI_OH };
+	SDL_Rect in = { q.x + UI_PANEL_BORDER, q.y + UI_PANEL_BORDER, MINI_W, MINI_H };
+
+	SDL_RenderFlush(r);
+	plat_draw_to_screen();
+	if (g_mini.sgame && g_mini.sblur) { mini_put_soft(r, &q, &in, seen); return; }
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+	SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+	SDL_RenderClear(r);
+	if (g_mini.game && (seen < 1.0f || !g_mini.blur)) SDL_RenderCopy(r, g_mini.game, NULL, NULL);
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	if (g_mini.blur) {
+		SDL_SetTextureAlphaMod(g_mini.blur, (Uint8)(255 * seen + 0.5f));
+		SDL_RenderCopy(r, g_mini.blur, NULL, NULL);
+	}
+	if (seen > 0.0f) {
+		/* the border over the page: it rounds the page's corners */
+		if (ui_pixel()) ui_panel(r, &q, MENU_RADIUS, MENU_ACCENT);
+		SDL_RenderCopy(r, g_mini.page, NULL, &in);
+		if (!ui_pixel()) ui_panel_ring(r, &q, MENU_RADIUS, MENU_ACCENT);
+		(void)draw_low_battery_chrome(r);
+	}
+	plat_draw_osd(r);
+	plat_present();
+}
+
+static void mini_slide(app *a, bool down)
+{
+	Uint32 t0 = plat_now_ms();
+
+	for (;;) {
+		float u = (float)(plat_now_ms() - t0) / MINI_SLIDE_MS;
+
+		if (u >= 1.0f || want_quit) break;
+		/* quick to answer the switch, and settling at the end of the way */
+		u = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
+		mini_put(a, down ? u : 1.0f - u);
+		SDL_Delay(1);
+	}
+	g_mini.seen = down ? 1.0f : 0.0f;
+}
+
+/* The button hints' ink: in the drawer, faded most of the way to the page (the
+ * maintainer, 2026-12-25), there to be found and not to be read each time */
+static SDL_Color cl_hint_ink(void)
+{
+	SDL_Color c = CL_SOFT, b = CL_BG;
+
+	if (!g_mini.on) return c;
+	c.r = (Uint8)((c.r * 45 + b.r * 55) / 100);
+	c.g = (Uint8)((c.g * 45 + b.g * 55) / 100);
+	c.b = (Uint8)((c.b * 45 + b.b * 55) / 100);
+	return c;
+}
+
+/* The page's corners cut to the box's own radius, so they are round whatever
+ * the border over them is, none included */
+static void mini_corners(SDL_Renderer *r)
+{
+	const int rad = MENU_RADIUS - UI_PANEL_BORDER;
+	int y;
+
+	if (ui_pixel()) return;
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+	SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+	for (y = 0; y < rad; y++) {
+		double d = rad - y - 0.5;
+		int w = rad - (int)(sqrt(rad * rad - d * d) + 0.5);
+
+		if (w <= 0) continue;
+		SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, w, 1 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ MINI_W - w, y, w, 1 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ 0, MINI_H - 1 - y, w, 1 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ MINI_W - w, MINI_H - 1 - y, w, 1 });
+	}
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+}
+
+/* A Muse or Lore screen's page, cleared to draw on. */
+static void cl_page(SDL_Renderer *r)
+{
+	if (g_mini.on) SDL_SetRenderTarget(r, g_mini.page);
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
+	SDL_RenderClear(r);
+}
+
+/* And shown, with the volume's line over it. The first one slides down. */
+static void cl_show(app *a)
+{
+	if (!g_mini.on) {
+		plat_draw_osd(a->r);
+		plat_present();
+		return;
+	}
+	mini_corners(a->r);
+	if (g_mini.seen < 1.0f) {
+		mini_slide(a, true);
+		if (!g_dc_play) port_cpu_rest(true);   /* down: the game's raised clock can rest (game_menu) */
+	}
+	mini_put(a, 1.0f);
+}
+
 /* The power button or Auto Off, inside Muse. It closes Muse either way; what
  * else it does is up to whatever Muse is open over. */
 static void muse_power(app *a)
 {
+	/* in the drawer the game underneath ends, not the Brick */
+	if (g_mini.on) { g_mini.power = g_muse_gone = true; return; }
 	if (g_muse_over && g_muse_over->on_power) {
 		if (g_muse_over->on_power(a, g_muse_over_ctx) == MENU_DONE)
 			g_muse_gone = true;
 		return;
 	}
 	power_off(a);
+}
+
+static bool muse_kind_button(const app *a)
+{
+	bool sel = a->in.pressed[IN_SELECT], start = a->in.pressed[IN_START];
+
+	if (!sel && !start) return false;
+	/* the drawer's: its own button leaves it open, only the switch closes it */
+	if (g_mini.on) {
+		if (g_muse_kind ? !sel : !start) return false;
+		g_muse_switch = !g_muse_kind;
+		return true;
+	}
+	if (g_muse_kind ? sel : start) g_muse_switch = !g_muse_kind;
+	return true;
 }
 
 /* ---- Muse: Now Playing ---------------------------------------------------- */
@@ -15323,8 +16406,7 @@ static double seek_step(const in_state *in, in_button b)
 	return held < 3000 ? 60 : 300;
 }
 
-/* ChaOS: L1 and R1 on Muse's and Lore's screens, a tap to skip and a hold to
- * seek: src/shoulder.h */
+/* ChaOS: L1 and R1 on Now Playing and a book's words: src/shoulder.h */
 static shoulder_state g_sh[2];
 
 static shoulder_act shoulder(in_state *in, in_button b)
@@ -15333,60 +16415,16 @@ static shoulder_act shoulder(in_state *in, in_button b)
 	                     in->down_since[b], SDL_GetTicks());
 }
 
-/* ChaOS: THE SLIDER AS A LOCK (Muse's Slider row, the maintainer's call,
- * 2026-12-18). Set to Lock L1/R1, the mute switch mutes nothing, anywhere,
- * and while it is down L1 and R1 neither skip nor seek on Muse's and Lore's
- * screens, so a pocket can't move the music on. Everything else works: A, B,
- * the d-pad, SELECT and START, volume, the F1+F2 lock. Read once a frame
- * with the input, as the switch always was; nothing more polls it. */
-#define SLIDER_KEY "muse.slider"
-
-static void slider_load(void)
+/* Now Playing's: L1 and R1 previous and next, on a press's release; Left and
+ * Right seek. NOWHERE ELSE does a button but SELECT, START or a headset's own
+ * touch what is playing (the maintainer, 2026-12-26: L1 and R1 skipped songs,
+ * and started them, from Muse's and Lore's lists and Cover Flow, and Left and
+ * Right moved through the song, with nothing on the screen to say so). A
+ * read-along book's words, opened from Now Playing, have their own, by
+ * sentence. `make check-shoulder` holds the calls to those two screens. */
+static void np_transport(in_state *in)
 {
-	char v[16];
-
-	db_get_str(db_dev(), SLIDER_KEY, v, sizeof v, "mute");
-	g_slider_lock = plat_has_slider() && !strcmp(v, "lock");
-	plat_slider_lock(g_slider_lock);
-}
-
-static void slider_toggle(void)
-{
-	g_slider_lock = !g_slider_lock;
-	db_set_str(db_dev(), SLIDER_KEY, g_slider_lock ? "lock" : "mute");
-	plat_slider_lock(g_slider_lock);
-	fprintf(stderr, "muse: the slider %s\n", g_slider_lock ? "locks L1 and R1" : "mutes");
-}
-
-/* L1 and R1 locked now: set to lock, and the switch down */
-static bool shoulders_locked(void)
-{
-	return g_slider_lock && plat_slider_down();
-}
-
-/* A press that began while L1 and R1 were locked, or met the lock on its way,
- * stays nothing until it is let go, so the switch going up under a finger is
- * neither a skip nor a seek (the separate review) */
-static bool g_sh_held_locked[2];
-
-static shoulder_act shoulder_unlocked(in_state *in, in_button b)
-{
-	int k = b == IN_R1;
-	shoulder_act act = shoulder(in, b);
-
-	if (shoulders_locked() && (in->pressed[b] || in->down[b])) g_sh_held_locked[k] = true;
-	if (g_sh_held_locked[k]) {
-		if (!in->down[b]) g_sh_held_locked[k] = false;
-		return SHO_NONE;
-	}
-	return shoulders_locked() ? SHO_NONE : act;
-}
-
-/* The shoulders on Now Playing and an album's tracks: previous and next, on
- * a press's release; nothing while the slider locks them. */
-static void shoulders_transport(in_state *in)
-{
-	shoulder_act l = shoulder_unlocked(in, IN_L1), r = shoulder_unlocked(in, IN_R1);
+	shoulder_act l = shoulder(in, IN_L1), r = shoulder(in, IN_R1);
 
 	switch (l) {
 	case SHO_TAP:  musec_prev(); break;
@@ -15396,6 +16434,8 @@ static void shoulders_transport(in_state *in)
 	case SHO_TAP:  musec_next(); break;
 	default: break;
 	}
+	if (in_repeat(in, IN_LEFT))  musec_seek_by(-seek_step(in, IN_LEFT));
+	if (in_repeat(in, IN_RIGHT)) musec_seek_by(+seek_step(in, IN_RIGHT));
 }
 
 static void mmss(char *out, size_t n, double sec)
@@ -15429,20 +16469,6 @@ static void chapter_label(int i, char *out, size_t n)
 	if (t[0] && *p) snprintf(out, n, "%s", t);
 	else            snprintf(out, n, "Chapter %d", i + 1);
 }
-
-/* ChaOS: a hint line with L1/R1 said to be locked, when the slider locks
- * them: "L1/R1: track" becomes "L1/R1: locked" (Muse's Slider row) */
-static const char *hint_locked(const char *hint, char *buf, size_t n)
-{
-	const char *at = strstr(hint, "L1/R1: "), *end;
-
-	if (!at || !shoulders_locked()) return hint;
-	end = at + 7;
-	while (*end && *end != ' ') end++;
-	snprintf(buf, n, "%.*sL1/R1: locked%s", (int)(at - hint), hint, end);
-	return buf;
-}
-
 
 /* ---- Muse: the pocket lock ------------------------------------------------
  *
@@ -15518,12 +16544,12 @@ static bool muse_keys(app *a)
 /* Locked, until F1+F2 again or Auto Off; power is locked with the rest, a
  * press passed over, held three seconds an off.
  * Nothing is drawn: the panel is dark and a present would be work for
- * nobody. */
-static void muse_locked(app *a)
+ * nobody. True when it is to turn off, for the caller to do its way. */
+static bool lock_dark(app *a)
 {
 	bool off = false;
 
-	fprintf(stderr, "muse: locked\n");
+	fprintf(stderr, "lock screen: on\n");
 	g_muse_locked_now = true;
 	plat_backlight(false);
 	plat_input_flush();
@@ -15534,13 +16560,13 @@ static void muse_locked(app *a)
 		if (a->in.quit_requested) { a->running = false; break; }
 		/* A power press is passed over: locked, it is a pocket's. Off by
 		 * Auto Off, the Sleep Timer or power held, below */
-		if (a->in.pressed[IN_POWER]) fprintf(stderr, "muse: power pressed while locked, passed over\n");
+		if (a->in.pressed[IN_POWER]) fprintf(stderr, "lock screen: power pressed, passed over\n");
 		/* held three seconds, as in a port: off, cleanly, the place kept,
 		 * for someone who doesn't know F1+F2 (the separate review: else
 		 * only the hardware's own hold, which saves nothing) */
 		if (a->in.down[IN_POWER] && a->in.down_since[IN_POWER] &&
 		    plat_now_ms() - a->in.down_since[IN_POWER] >= LOCK_POWER_HOLD_MS) {
-			fprintf(stderr, "muse: power held while locked: off\n");
+			fprintf(stderr, "lock screen: power held: off\n");
 			off = true;
 			break;
 		}
@@ -15552,9 +16578,18 @@ static void muse_locked(app *a)
 	}
 	g_muse_locked_now = false;
 	plat_backlight(true);
-	/* the light first, so the power-off animation is seen */
-	if (off) muse_power(a);
-	else fprintf(stderr, "muse: unlocked\n");
+	fprintf(stderr, "lock screen: %s\n", off ? "powering off" : "unlocked");
+	return off;
+}
+
+static void muse_locked(app *a)
+{
+	/* lit again by now, so the power-off animation is seen */
+	if (lock_dark(a)) muse_power(a);
+	/* the slider moved up while it was locked: not straight into the game,
+	 * which may be in a pocket still, but its menu, the game paused (the
+	 * maintainer, 2026-12-26) */
+	else if (g_mini.on && !plat_slider_down()) g_mini.menu = true;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -15581,9 +16616,9 @@ static muse_exit muse_menu(app *a)
  * The page turns by itself. The book plays on underneath exactly as it does
  * behind Now Playing; this only watches where it has got to. */
 #define RD_X   72
-#define RD_W   (TORTOS_SCREEN_W - 2 * RD_X)
+#define RD_W   (VW - 2 * RD_X)
 #define RD_TOP 92
-#define RD_BOT (TORTOS_SCREEN_H - 150)
+#define RD_BOT (VH - 150)
 #define RD_PAGE_LINES 24
 
 /* A run of one chapter's pieces read from one audio file, which is how the
@@ -15906,17 +16941,21 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 	SDL_RenderCopy(r, t, &src, &dst);
 }
 
-/* ChaOS: Muse and Lore Classic's colours: white and greys, a dark line for
- * the words. Here, ahead of Classic, for the read screen's Classic look. */
-/* The colours: white and greys, a dark line for the words */
-#define CL_BG      (SDL_Color){ 0xF4, 0xF4, 0xF1, 255 }
-#define CL_BAR     (SDL_Color){ 0xE2, 0xE2, 0xDE, 255 }
-#define CL_RULE    (SDL_Color){ 0xBE, 0xBE, 0xB8, 255 }
-#define CL_INK     (SDL_Color){ 0x1C, 0x1C, 0x1E, 255 }
-#define CL_SOFT    (SDL_Color){ 0x6A, 0x6A, 0x68, 255 }
-#define CL_HI      (SDL_Color){ 0x9C, 0x9E, 0xA4, 255 }
-#define CL_HI_INK  (SDL_Color){ 0xFF, 0xFF, 0xFF, 255 }
 static int cl_top(SDL_Renderer *r, const char *heading);
+
+#define CL_DARK_KEY "muse.dark"
+
+static void cl_dark_load(void)
+{
+	g_cl_dark = db_get_int(db_dev(), CL_DARK_KEY, 0) != 0;
+}
+
+static void cl_dark_toggle(void)
+{
+	g_cl_dark = !g_cl_dark;
+	db_set_int(db_dev(), CL_DARK_KEY, g_cl_dark ? 1 : 0);
+	fprintf(stderr, "muse: dark mode %s\n", g_cl_dark ? "on" : "off");
+}
 
 /* `cur` is the piece being read, -1 for none; `page` -1 when this part of the
  * book has no text. */
@@ -15926,26 +16965,25 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	TTF_Font *fs = ui_font(UI_F_META);
 	SDL_Color acc = { (Uint8)(LORE_ACCENT >> 16), (Uint8)(LORE_ACCENT >> 8), (Uint8)LORE_ACCENT, 255 };
 	bool paused = mn->state != MU_PLAYING;
-	int bar = TORTOS_SCREEN_H - 128, fill, i;
+	int bar = VH - 128, fill, i;
 	char t0[16], t1[20], line[400];
 	/* ChaOS: Lore Classic's read screen, when Style says Classic: the light
 	 * page and the line along the top with the chapter in it; the same
 	 * words, pages and timing */
 	bool cl = true;   /* ChaOS: Classic is Muse's and Lore's one look (2026-12-19) */
-	SDL_Color c_text = cl ? CL_INK : UI_TEXT, c_dim = cl ? (SDL_Color){ 0x7C, 0x7C, 0x78, 255 } : UI_TEXT_DIM;
+	SDL_Color c_text = cl ? CL_INK : UI_TEXT, c_dim = cl ? CL_DIM : UI_TEXT_DIM;
 	SDL_Color c_soft = cl ? CL_SOFT : UI_TEXT_SOFT, c_head = cl ? CL_SOFT : acc;
 	SDL_Color c_head_lit = cl ? CL_INK : (SDL_Color){ 0xF0, 0xDC, 0xB8, 255 };
 
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	if (cl) {
-		SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-		SDL_RenderClear(r);
+		cl_page(r);
 		cl_top(r, page > 0 && g_rd.heading[0] ? g_rd.heading : title);
 		acc = CL_INK;
 	} else {
 		SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
 		SDL_RenderClear(r);
-		ui_glow(r, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 }, LORE_ACCENT, 34, 1.7f);
+		ui_glow(r, &(SDL_Rect){ 0, VH - 240, VW, 480 }, LORE_ACCENT, 34, 1.7f);
 	}
 
 	/* The book and the chapter, over every page but the one the chapter's
@@ -15967,7 +17005,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	if (page < 0) {
 		TTF_Font *f = ui_font(UI_F_LABEL);
 
-		ui_text(r, f, "No text for this part", TORTOS_SCREEN_W / 2,
+		ui_text(r, f, "No text for this part", VW / 2,
 		        (RD_TOP + RD_BOT) / 2 - TTF_FontHeight(f) / 2, 0, c_dim);
 	} else {
 		const epub_mark *m = cur >= 0 ? &g_rd.text.marks[cur] : NULL;
@@ -16016,12 +17054,12 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 		mmss(t1 + 1, sizeof t1 - 1, mn->len > mn->at ? mn->len - mn->at : 0);
 		ui_text(r, fs, t1, RD_X + RD_W, bar + 16, 1, c_soft);
 	}
-	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", TORTOS_SCREEN_W / 2, bar + 16, 0,
+	if (paused) ui_text(r, fs, mn->state == MU_PAUSED ? "Paused" : "Stopped", VW / 2, bar + 16, 0,
 	                    cl ? CL_SOFT : acc);
 	ui_text(r, fs, g_rd.manual ? "Up/Down: page    Y: back to the voice    B: back"
-	        : hint_locked(paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
-	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back", line, sizeof line),
-	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 72, 0, cl ? CL_SOFT : UI_TEXT_DIM);
+	        : paused ? "A: play    L1/R1: sentence    Left/Right: seek    B: back"
+	                      : "A: pause    L1/R1: sentence    Left/Right: seek    B: back",
+	        VW / 2, VH - 72, 0, cl ? CL_SOFT : UI_TEXT_DIM);
 	return draw_low_battery_chrome(r);
 }
 
@@ -16031,7 +17069,7 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
  * Rescan Folder replaced the library, as on Now Playing. */
 static muse_exit lore_read_screen(app *a)
 {
-	struct { mu_state st; int sec, len, index, chapter, cur, page, locked, manual; } shown, drawn;
+	struct { mu_state st; int sec, len, index, chapter, cur, page, manual; } shown, drawn;
 	/* The daemon says where it is once a second, to a tenth, and a word can
 	 * be a quarter of one: between two reports the place is carried forward
 	 * on the clock, at the book's speed. */
@@ -16065,6 +17103,7 @@ static muse_exit lore_read_screen(app *a)
 		muse_screen_poll();
 		mn = musec_now();
 		plat_input_poll(&a->in);
+		touched |= mute_moved();
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		/* X opened the words, so X puts them away too. The row names only B. */
@@ -16133,7 +17172,7 @@ static muse_exit lore_read_screen(app *a)
 			in_button k = b ? IN_R1 : IN_L1;
 			int dir = b ? +1 : -1;
 
-			switch (shoulder_unlocked(&a->in, k)) {   /* the slider */
+			switch (shoulder(&a->in, k)) {
 			case SHO_TAP:
 				if (c >= 0 && g_rd.chapter == c) rd_step(audio, at, dir);
 				else if (dir > 0)                musec_next();
@@ -16177,7 +17216,6 @@ static muse_exit lore_read_screen(app *a)
 		shown.chapter = page < 0 ? -1 : g_rd.chapter;
 		shown.cur = cur;
 		shown.page = page;
-		shown.locked = shoulders_locked();
 		shown.manual = man_page >= 0;
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
@@ -16186,9 +17224,8 @@ static muse_exit lore_read_screen(app *a)
 			unsigned wait = rd_draw(a, mn, bn && bn->title[0] ? bn->title : g_rd.book.title, cur, page);
 			Uint32 osd;
 
-			plat_draw_osd(a->r);
+			cl_show(a);
 			osd = plat_osd_until();
-			plat_present();
 			drawn = shown;
 			due = now + (wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
@@ -16202,6 +17239,1163 @@ static muse_exit lore_read_screen(app *a)
 #undef RD_FOLLOW_MS
 
 	rd_close();
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return how;
+}
+
+/* ---- Lore: a book to read (#110) ------------------------------------------
+ *
+ * A on a book in Books: its words, full screen, in the font, size and colors
+ * chosen for every book (src/readstyle.h). A chapter is one long column, moved
+ * a line with Up and Down and a screenful with Left and Right, which keep the
+ * line that was last in view; going on past a chapter's end goes on into the
+ * next, and L1 and R1 go to a chapter's start. The column always stops with a
+ * line at the top and none cut at the bottom.
+ *
+ * The fonts and the chapter are opened here, when the page is, and let go
+ * when it is left: nothing of it is done at boot or for the shelf.
+ *
+ * THE PLACE is the chapter and where in its words the line at the top
+ * begins, "<chapter>\t<byte>" under the book's key, as an audiobook's is
+ * under its own: a byte and not a line, so a book read in one size opens at
+ * the same words in another. Kept when the page is left and when it has been
+ * still for a few seconds after moving. A book left with its last words on
+ * screen is "finished", as an audiobook played out is; read from anywhere
+ * else and it is a place again. Opened and left without moving, nothing
+ * is kept, so looking into a finished book leaves it finished.
+ *
+ * AUTOREAD, A: the page scrolls up at the speed chosen, the line being read
+ * held halfway down once the reading has come that far. A pauses it; moving by
+ * hand stops it. It goes on into the next chapter and stops at the book's end.
+ * The place is kept every half minute, and Auto Off waits while it runs.
+ *
+ * ChaOS: TortOS 2.4.0's, by Eric Reinsmidt, in Classic's look: Y's options and
+ * the chapters are lists as Muse's and Lore's are, the page showing under the
+ * options as it will be; and the colors follow Dark Mode until others are
+ * chosen. Letters the book's font lacks are drawn as names are (names.c). Not
+ * in the drawer: its words, as a read-along book's, are the full screen's. */
+#define TX_MARGIN_X 56
+#define TX_MARGIN_Y 40
+#define TX_W        (TORTOS_SCREEN_W - 2 * TX_MARGIN_X)
+#define TX_VIEW_H   (TORTOS_SCREEN_H - 2 * TX_MARGIN_Y)
+#define TX_PIECES   16
+#define TX_OPT_TOP  (CL_TOP + TXO_ROWS * CL_ROW_H)   /* the options' list, the page under it */
+#define TX_OPT_FOOT 56
+
+/* Y's options, by what they are */
+typedef enum { TXO_FONT, TXO_SIZE, TXO_COLORS, TXO_SPEED, TXO_CHAPTERS, TXO_ROWS } tx_option;
+
+/* A line's words in one face, made into a texture in white to be tinted */
+typedef struct { SDL_Texture *tex; int x, y, w, h; } tx_piece;
+typedef struct { tx_piece piece[TX_PIECES]; int n; bool made; } tx_row;
+typedef struct { int from, to; bool italic; } tx_run;
+
+static struct {
+	epub      *e;
+	epub_book  book;
+	TTF_Font  *body, *italic, *head, *head_italic;
+	int        line_h, head_h;
+	int        chapter;           /* laid out, -1 for none */
+	/* the first and last chapters with words, once a search past them has
+	 * found none, so pressing on at either end of the book lays nothing out */
+	int        first, last;
+	epub_text  text;
+	rp_pages   lines;
+	tx_row    *row;               /* a line each, made as it comes into view */
+	double     y, to;             /* the column's offset on screen, and where it is going */
+	/* every chapter's size, for the progress line's share of the book, and
+	 * whether one has words, 1 or 0, -1 not yet looked */
+	long long *size, total;
+	signed char *words;
+	bool       moved;             /* anything read since it opened */
+	char       heading[160];      /* the chapter's first heading, for the bars */
+	/* the chapters with words, by their first heading, for the list: read
+	 * the first time the list opens, not with the book */
+	struct { int chapter; char name[100]; } *toc;
+	int        ntoc;
+	/* autoread, over the chapter laid out: its lines' times
+	 * (src/readpage.h), how far into the chapter's reading it is, and where
+	 * the page stood when it started, which it does not scroll back above */
+	bool       auto_on, auto_run;
+	double    *auto_at, auto_clock, auto_from;
+} g_tx = { .chapter = -1, .first = -1, .last = -1 };
+
+static TTF_Font *tx_face(bool heading, bool italic)
+{
+	return heading ? italic ? g_tx.head_italic : g_tx.head : italic ? g_tx.italic : g_tx.body;
+}
+
+static int tx_width(TTF_Font *f, const char *s, int n)
+{
+	char buf[1024];
+
+	if (n <= 0 || !f) return 0;
+	if (n >= (int)sizeof buf) n = sizeof buf - 1;
+	memcpy(buf, s, (size_t)n);
+	buf[n] = '\0';
+	return ui_line_width(f, buf, true);
+}
+
+/* [from, to) of the chapter's text in runs, each upright or italic */
+static int tx_runs(int from, int to, tx_run *out, int max)
+{
+	const epub_span *it = g_tx.text.italics;
+	int lo = 0, hi = g_tx.text.nitalics, n = 0, at = from;
+
+	while (lo < hi) {                     /* the first stretch ending after `from` */
+		int mid = (lo + hi) / 2;
+
+		if (it[mid].to <= from) lo = mid + 1;
+		else                    hi = mid;
+	}
+	while (at < to) {
+		const epub_span *s = lo < g_tx.text.nitalics ? &it[lo] : NULL;
+		int end;
+
+		if (n == max - 1) { out[n++] = (tx_run){ at, to, false }; break; }
+		if (s && s->from <= at) {
+			end = s->to < to ? s->to : to;
+			out[n++] = (tx_run){ at, end, true };
+			lo++;
+		} else {
+			end = s && s->from < to ? s->from : to;
+			out[n++] = (tx_run){ at, end, false };
+		}
+		at = end;
+	}
+	return n;
+}
+
+static int tx_measure_runs(int from, int to, bool heading)
+{
+	tx_run run[TX_PIECES];
+	int k, w = 0, count = tx_runs(from, to, run, TX_PIECES);
+
+	for (k = 0; k < count; k++)
+		w += tx_width(tx_face(heading, run[k].italic), g_tx.text.text + run[k].from,
+		              run[k].to - run[k].from);
+	return w;
+}
+
+/* The line breaker's ruler: each run in its own face.
+ *
+ * It asks about a line again with each word added, and measuring the whole
+ * line each time took 1.45 s for a whole book in one chapter on the Brick. So
+ * a line asked about last is measured again only for the words added, and
+ * those added to what it measured before: an estimate, since a word measured
+ * alone is not quite the width it adds to a line, by up to 9 pixels in every
+ * font and size here on four books. Near the line's end, where the line is
+ * broken, it is measured whole after all, so lines break exactly where
+ * measuring every time broke them: on those four books in every font and
+ * size, not one line differed, with TX_SLACK four times the largest error. */
+#define TX_SLACK 40
+
+static struct { int from, to, w; bool heading; } g_tx_last = { -1, -1, 0, false };
+
+static int tx_measure(void *ctx, const char *s, int n, bool heading)
+{
+	int from = (int)(s - g_tx.text.text), to = from + n, w;
+
+	(void)ctx;
+	if (from == g_tx_last.from && heading == g_tx_last.heading && to >= g_tx_last.to)
+		w = g_tx_last.w + tx_measure_runs(g_tx_last.to, to, heading);
+	else
+		w = -1;
+	if (w < 0 || w > TX_W - TX_SLACK) w = tx_measure_runs(from, to, heading);
+	g_tx_last.from = from;
+	g_tx_last.to = to;
+	g_tx_last.w = w;
+	g_tx_last.heading = heading;
+	return w;
+}
+
+static void tx_row_free(tx_row *r)
+{
+	int k;
+
+	for (k = 0; k < r->n; k++)
+		if (r->piece[k].tex) SDL_DestroyTexture(r->piece[k].tex);
+	memset(r, 0, sizeof *r);
+}
+
+static void tx_chapter_free(void)
+{
+	int i;
+
+	if (g_tx.chapter < 0) return;
+	for (i = 0; g_tx.row && i < g_tx.lines.nlines; i++) tx_row_free(&g_tx.row[i]);
+	free(g_tx.row);
+	g_tx.row = NULL;
+	free(g_tx.auto_at);
+	g_tx.auto_at = NULL;
+	g_tx.auto_on = g_tx.auto_run = false;
+	epub_text_free(&g_tx.text);
+	rp_free(&g_tx.lines);
+	g_tx.chapter = -1;
+}
+
+/* names.c keeps lines by the font they were asked for in: forgotten before one
+ * is closed, whose address the next may have */
+static void tx_fonts_close(void)
+{
+	TTF_Font **all[4] = { &g_tx.body, &g_tx.head, &g_tx.italic, &g_tx.head_italic };
+	int i;
+
+	names_forget();
+	for (i = 0; i < 4; i++)
+		if (*all[i]) { TTF_CloseFont(*all[i]); *all[i] = NULL; }
+}
+
+static void tx_close(void)
+{
+	tx_chapter_free();
+	if (g_tx.e) { epub_book_free(&g_tx.book); epub_close(g_tx.e); }
+	free(g_tx.size);
+	free(g_tx.words);
+	free(g_tx.toc);
+	tx_fonts_close();
+	memset(&g_tx, 0, sizeof g_tx);
+	g_tx.chapter = g_tx.first = g_tx.last = -1;
+}
+
+static int tx_line_h(int i)
+{
+	return g_tx.lines.lines[i].heading ? g_tx.head_h : g_tx.line_h;
+}
+
+/* Paragraph `k`'s words as a name, on one line, cut short on a whole letter */
+static void tx_name(const epub_text *t, int k, char *out, size_t n)
+{
+	int len = t->paras[k].to - t->paras[k].from, i;
+
+	if (len >= (int)n) {
+		len = (int)n - 1;
+		while (len > 0 && ((unsigned char)t->text[t->paras[k].from + len] & 0xC0) == 0x80) len--;
+	}
+	memcpy(out, t->text + t->paras[k].from, (size_t)len);
+	out[len] = '\0';
+	for (i = 0; i < len; i++) if (out[i] == '\n') out[i] = ' ';
+}
+
+/* A chapter as one column, never a second page */
+static rp_box tx_box(void)
+{
+	return (rp_box){ .width = TX_W, .height = 1 << 28, .line_h = g_tx.line_h,
+	                 .head_h = g_tx.head_h, .gap = g_tx.line_h / 3 };
+}
+
+/* Lay out chapter `c`. False, and none laid out, when it has no words: a
+ * cover's page, a picture's, or one that cannot be read. */
+static bool tx_chapter(int c)
+{
+	rp_box box = tx_box();
+	Uint32 t0 = SDL_GetTicks();
+
+	tx_chapter_free();
+	if (c < 0 || c >= g_tx.book.nchapters) return false;
+	if (!epub_text_read(g_tx.e, &g_tx.book.chapters[c], NULL, 0, &g_tx.text)) return false;
+	g_tx_last.from = -1;
+	if (!rp_layout(&g_tx.text, &box, tx_measure, NULL, &g_tx.lines) || g_tx.lines.nlines == 0 ||
+	    !(g_tx.row = calloc((size_t)g_tx.lines.nlines, sizeof *g_tx.row))) {
+		rp_free(&g_tx.lines);
+		epub_text_free(&g_tx.text);
+		return false;
+	}
+	g_tx.chapter = c;
+	g_tx.heading[0] = '\0';
+	{
+		int k;
+
+		for (k = 0; k < g_tx.text.nparas && !g_tx.heading[0]; k++)
+			if (g_tx.text.paras[k].heading) tx_name(&g_tx.text, k, g_tx.heading, sizeof g_tx.heading);
+	}
+	fprintf(stderr, "lore: chapter %d of %d, %d lines, %d italic, laid out in %u ms\n", c + 1,
+	        g_tx.book.nchapters, g_tx.lines.nlines, g_tx.text.nitalics,
+	        (unsigned)(SDL_GetTicks() - t0));
+	return true;
+}
+
+/* The furthest the column goes: the first line from which the rest fits */
+static double tx_last_top(void)
+{
+	const rp_line *last = &g_tx.lines.lines[g_tx.lines.nlines - 1];
+	int bottom = last->y + tx_line_h(g_tx.lines.nlines - 1), i;
+
+	for (i = 0; i < g_tx.lines.nlines; i++)
+		if (bottom - g_tx.lines.lines[i].y <= TX_VIEW_H) return g_tx.lines.lines[i].y;
+	return last->y;
+}
+
+/* The line at the top when the column is at `top` */
+static int tx_top_line(double top)
+{
+	int i;
+
+	for (i = 0; i + 1 < g_tx.lines.nlines; i++)
+		if (g_tx.lines.lines[i].y >= top - 0.5) return i;
+	return g_tx.lines.nlines - 1;
+}
+
+/* The last line wholly in view from `top` */
+static int tx_bottom_line(double top)
+{
+	int i = tx_top_line(top);
+
+	while (i + 1 < g_tx.lines.nlines &&
+	       g_tx.lines.lines[i + 1].y + tx_line_h(i + 1) - top <= TX_VIEW_H)
+		i++;
+	return i;
+}
+
+/* Chapter `c` or the nearest after it in `dir` that has words, at its first
+ * line or its last screenful. False when there is none that way. */
+static bool tx_goto(int c, int dir, bool at_end)
+{
+	for (; c >= 0 && c < g_tx.book.nchapters; c += dir) {
+		if (!tx_chapter(c)) continue;
+		g_tx.y = g_tx.to = at_end ? tx_last_top() : 0;
+		return true;
+	}
+	return false;
+}
+
+/* Where the page goes for a press: a line or a screen, on to the next chapter
+ * past this one's end and back to the last one's before its start */
+static void tx_move(int lines, int screens, int chapters)
+{
+	int c = g_tx.chapter, top = tx_top_line(g_tx.to), i;
+	double last = tx_last_top();
+
+	g_tx.moved = true;
+	if (chapters) {
+		if (c == (chapters > 0 ? g_tx.last : g_tx.first) ||
+		    !tx_goto(c + chapters, chapters, false)) {
+			*(chapters > 0 ? &g_tx.last : &g_tx.first) = c;
+			if (g_tx.chapter != c) tx_chapter(c);
+			g_tx.to = chapters > 0 ? last : 0;
+		}
+		return;
+	}
+	if (lines > 0 || screens > 0) {
+		if (g_tx.to >= last - 0.5) {
+			if (c != g_tx.last && !tx_goto(c + 1, 1, false)) {
+				g_tx.last = c;
+				tx_chapter(c);
+			}
+			return;
+		}
+		i = lines > 0 ? top + 1 : tx_bottom_line(g_tx.to);
+		if (i <= top) i = top + 1;
+		g_tx.to = g_tx.lines.lines[i].y < last ? g_tx.lines.lines[i].y : last;
+	} else {
+		if (g_tx.to <= 0.5) {
+			if (c != g_tx.first && !tx_goto(c - 1, -1, true)) {
+				g_tx.first = c;
+				tx_chapter(c);
+			}
+			return;
+		}
+		if (lines < 0) {
+			i = top - 1;
+		} else {
+			/* the line on top now ends up the last in view */
+			int want = g_tx.lines.lines[top].y + tx_line_h(top) - TX_VIEW_H;
+
+			for (i = 0; i < top && g_tx.lines.lines[i].y < want; i++) {}
+			if (i >= top) i = top - 1;
+		}
+		g_tx.to = i > 0 ? g_tx.lines.lines[i].y : 0;
+	}
+}
+
+/* Whether chapter `c` has words, read once: what lies past a chapter's end
+ * decides whether its end is the book's */
+static bool tx_has_words(int c)
+{
+	epub_text t;
+
+	if (c < 0 || c >= g_tx.book.nchapters) return false;
+	if (c == g_tx.chapter) return true;
+	if (g_tx.words[c] < 0) {
+		g_tx.words[c] = epub_text_read(g_tx.e, &g_tx.book.chapters[c], NULL, 0, &t) && t.nparas > 0;
+		if (g_tx.words[c] >= 0 && t.text) epub_text_free(&t);
+	}
+	return g_tx.words[c] > 0;
+}
+
+/* The book's last words on screen, or on their way there */
+static bool tx_at_end(void)
+{
+	int c;
+
+	if (g_tx.to < tx_last_top() - 0.5) return false;
+	for (c = g_tx.chapter + 1; c < g_tx.book.nchapters; c++)
+		if (tx_has_words(c)) return false;
+	return true;
+}
+
+/* How far into the book the top of the screen is, 0 to 1, each chapter
+ * weighing what its words weigh in the EPUB */
+static double tx_share(void)
+{
+	const rp_line *last = &g_tx.lines.lines[g_tx.lines.nlines - 1];
+	double height = last->y + tx_line_h(g_tx.lines.nlines - 1), before = 0, in;
+	int c;
+
+	if (g_tx.total <= 0) return 0;
+	if (tx_at_end() && g_tx.y >= g_tx.to - 0.5) return 1;
+	for (c = 0; c < g_tx.chapter; c++) before += (double)g_tx.size[c];
+	in = height > TX_VIEW_H ? g_tx.y / (height - TX_VIEW_H) : 1;
+	if (in < 0) in = 0;
+	if (in > 1) in = 1;
+	return (before + in * (double)g_tx.size[g_tx.chapter]) / (double)g_tx.total;
+}
+
+/* The place, or "finished", under `key`, when it is not what was kept last */
+static void tx_save(const char *key, char *kept, size_t n, int al, unsigned gen)
+{
+	char val[48];
+	bool done;
+
+	/* a book opened and left without moving stays as it was: finished, say,
+	 * when it was only looked into */
+	if (g_tx.chapter < 0 || !g_tx.moved) return;
+	done = tx_at_end();
+	if (done) snprintf(val, sizeof val, "finished");
+	else      snprintf(val, sizeof val, "%d\t%d", g_tx.chapter,
+	                   g_tx.lines.lines[tx_top_line(g_tx.to)].from);
+	if (!strcmp(val, kept)) return;
+	db_set_str(db_dev(), key, val);
+	snprintf(kept, n, "%s", val);
+	/* the shelf's Finished, unless a rescan has moved every book since */
+	if (gen == g_muse_gen && g_book_done) g_book_done[al] = done;
+	fprintf(stderr, "lore: %s %s\n", key, done ? "finished" : "place kept");
+}
+
+/* Line `i` made: a texture for each run of it, upright or italic, set on the
+ * line's baseline; one read from the right is one run, at the right edge */
+static void tx_row_make(SDL_Renderer *r, int i)
+{
+	const rp_line *l = &g_tx.lines.lines[i];
+	tx_row *row = &g_tx.row[i];
+	TTF_Font *base = l->heading ? g_tx.head : g_tx.body;
+	tx_run run[TX_PIECES];
+	int n = tx_runs(l->from, l->to, run, TX_PIECES), k, x = 0;
+	char buf[1024];
+	bool rtl;
+
+	row->made = true;
+	snprintf(buf, sizeof buf, "%.*s", l->to - l->from, g_tx.text.text + l->from);
+	if ((rtl = names_rtl(buf))) { run[0] = (tx_run){ l->from, l->to, false }; n = 1; }
+	for (k = 0; k < n; k++) {
+		TTF_Font *f = tx_face(l->heading, run[k].italic);
+		int len = run[k].to - run[k].from, w = tx_width(f, g_tx.text.text + run[k].from, len), dy = 0;
+		SDL_Surface *s;
+
+		if (len >= (int)sizeof buf) len = sizeof buf - 1;
+		memcpy(buf, g_tx.text.text + run[k].from, (size_t)len);
+		buf[len] = '\0';
+		if (len > 0 && (s = ui_line(f, buf, (SDL_Color){ 255, 255, 255, 255 }, true, &dy))) {
+			tx_piece *p = &row->piece[row->n];
+
+			p->tex = SDL_CreateTextureFromSurface(r, s);
+			p->x = rtl ? TX_W - s->w : x;
+			p->y = TTF_FontAscent(base) - TTF_FontAscent(f) + dy;
+			p->w = s->w;
+			p->h = s->h;
+			SDL_FreeSurface(s);
+			if (p->tex) {
+				SDL_SetTextureBlendMode(p->tex, SDL_BLENDMODE_BLEND);
+				row->n++;
+			}
+		}
+		x += w;
+	}
+}
+
+static SDL_Color tx_color(unsigned rgb)
+{
+	return (SDL_Color){ (Uint8)(rgb >> 16), (Uint8)(rgb >> 8), (Uint8)rgb, 255 };
+}
+
+static SDL_Color tx_mix(SDL_Color a, SDL_Color b, float k)
+{
+	return (SDL_Color){ (Uint8)(a.r + (b.r - a.r) * k), (Uint8)(a.g + (b.g - a.g) * k),
+	                    (Uint8)(a.b + (b.b - a.b) * k), 255 };
+}
+
+/* Where in the book, a thread along the bottom edge, always there */
+static void tx_draw_thread(SDL_Renderer *r, SDL_Color page, SDL_Color ink, SDL_Color accent)
+{
+	SDL_Color track = tx_mix(page, ink, 0.10f), fill = tx_mix(page, accent, 0.55f);
+
+	SDL_SetRenderDrawColor(r, track.r, track.g, track.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 3, TORTOS_SCREEN_W, 3 });
+	SDL_SetRenderDrawColor(r, fill.r, fill.g, fill.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 3, (int)(TORTOS_SCREEN_W * tx_share() + 0.5), 3 });
+}
+
+/* The page, its words from `top` down: the whole screen's, or under the options */
+static void tx_draw(app *a, const rs_colors *col, int top)
+{
+	SDL_Renderer *r = a->r;
+	SDL_Color page = tx_color(col->page), ink = tx_color(col->text), accent = tx_color(col->accent);
+	int bottom = tx_bottom_line(g_tx.to), i, k;
+	const int room = TORTOS_SCREEN_H - top - TX_OPT_FOOT;
+	const rp_line *last = &g_tx.lines.lines[bottom];
+	/* only what will be wholly in view once the page stops, so no line is
+	 * cut at the bottom on the way there either; while autoread scrolls the
+	 * page never stops, and lines come in and go out at the edges */
+	SDL_Rect clip = { 0, top, TORTOS_SCREEN_W,
+	                  g_tx.auto_on ? TX_VIEW_H : (int)(last->y + tx_line_h(bottom) - g_tx.to) };
+
+	/* under the options: as many whole lines as there is room for */
+	if (top != TX_MARGIN_Y) {
+		clip.h = 0;
+		for (i = tx_top_line(g_tx.to); i <= bottom; i++) {
+			int foot = (int)(g_tx.lines.lines[i].y + tx_line_h(i) - g_tx.to);
+
+			if (foot > room) break;
+			clip.h = foot;
+		}
+	}
+
+	SDL_SetRenderDrawColor(r, page.r, page.g, page.b, 255);
+	SDL_RenderClear(r);
+	SDL_RenderSetClipRect(r, &clip);
+	for (i = 0; i < g_tx.lines.nlines; i++) {
+		const rp_line *l = &g_tx.lines.lines[i];
+		int y = top + (int)(l->y - g_tx.y + (g_tx.y < 0 ? -0.5 : 0.5));
+		bool near = y + tx_line_h(i) > -TX_VIEW_H && y < TORTOS_SCREEN_H + TX_VIEW_H;
+
+		/* lines more than a screen away let go of their textures */
+		if (!near) { if (g_tx.row[i].made) tx_row_free(&g_tx.row[i]); continue; }
+		if (y + tx_line_h(i) <= clip.y || y >= clip.y + clip.h) continue;
+		/* a line above the top once the page has stopped: its letters' tails
+		 * hang below its line and would show at the top edge */
+		if (g_tx.y == g_tx.to && y < clip.y && (!g_tx.auto_on || top != TX_MARGIN_Y)) continue;
+		if (!g_tx.row[i].made) tx_row_make(r, i);
+		for (k = 0; k < g_tx.row[i].n; k++) {
+			tx_piece *p = &g_tx.row[i].piece[k];
+			SDL_Color c = l->heading ? accent : ink;
+
+			SDL_SetTextureColorMod(p->tex, c.r, c.g, c.b);
+			SDL_RenderCopy(r, p->tex, NULL, &(SDL_Rect){ TX_MARGIN_X + p->x, y + p->y, p->w, p->h });
+		}
+	}
+	SDL_RenderSetClipRect(r, NULL);
+	tx_draw_thread(r, page, ink, accent);
+}
+
+/* Where autoread's page stands: the line being read held halfway down the
+ * screen once the reading has come that far, never above where it started
+ * and never past the chapter's last screenful (Eric, 2026-12-20). `line` is
+ * the line being read. */
+static double tx_auto_top(int *line)
+{
+	rp_box box = tx_box();
+	double y = rp_read_y(&g_tx.lines, &box, g_tx.auto_at, g_tx.auto_clock, line) - TX_VIEW_H / 2.0;
+	double last = tx_last_top();
+
+	if (y < g_tx.auto_from) y = g_tx.auto_from;
+	return y < last ? y : last;
+}
+
+/* Where the book was left: its chapter and the line holding the byte kept,
+ * or its first words when it was finished, never opened, or has changed so
+ * that the chapter kept has none */
+static bool tx_restore(const char *key)
+{
+	char val[48];
+	const char *tab;
+	int c, byte, i;
+
+	db_get_str(db_dev(), key, val, sizeof val, "");
+	if (!(tab = strchr(val, '\t'))) return tx_goto(0, 1, false);
+	c = atoi(val);
+	byte = atoi(tab + 1);
+	if (!tx_goto(c, 1, false)) return tx_goto(0, 1, false);
+	if (g_tx.chapter != c) return true;
+	i = rp_line_of(&g_tx.lines, byte);
+	if (i > 0) {
+		double last = tx_last_top();
+
+		g_tx.y = g_tx.to = g_tx.lines.lines[i].y < last ? g_tx.lines.lines[i].y : last;
+	}
+	return true;
+}
+
+/* The fonts for `rf` at size `k`, the ones open let go. False, with none
+ * open, when its files are not on the card. */
+static bool tx_fonts(const rs_font *rf, int k)
+{
+	char font[CFG_STR * 2];
+
+	tx_fonts_close();
+	snprintf(font, sizeof font, "%s/fonts/%s", P_ROOT, rf->file);
+	g_tx.body = TTF_OpenFont(font, rf->pt[k]);
+	g_tx.head = TTF_OpenFont(font, rf->pt[k] * 13 / 10);
+	snprintf(font, sizeof font, "%s/fonts/%s", P_ROOT, rf->italic);
+	g_tx.italic = TTF_OpenFont(font, rf->pt[k]);
+	g_tx.head_italic = TTF_OpenFont(font, rf->pt[k] * 13 / 10);
+	if (!g_tx.body || !g_tx.head || !g_tx.italic || !g_tx.head_italic) {
+		fprintf(stderr, "lore: no %s in %s/fonts: %s\n", rf->label, P_ROOT, TTF_GetError());
+		tx_fonts_close();
+		return false;
+	}
+	g_tx.line_h = RS_SIZE_LIST[k].x_height * 29 / 10;
+	g_tx.head_h = g_tx.line_h * 3 / 2;
+	return true;
+}
+
+/* The chapter laid out again in the fonts now open, on the same words */
+static void tx_relayout(void)
+{
+	int c = g_tx.chapter, byte = g_tx.lines.lines[tx_top_line(g_tx.to)].from, i;
+	double last;
+
+	if (!tx_chapter(c)) return;
+	i = rp_line_of(&g_tx.lines, byte);
+	last = tx_last_top();
+	g_tx.y = g_tx.to = i > 0 ? (g_tx.lines.lines[i].y < last ? g_tx.lines.lines[i].y : last) : 0;
+}
+
+/* Autoread started over the chapter laid out, from where the page stands
+ * and the reader at line `line`, running or paused */
+static bool tx_auto_start(int line, int speed, bool run)
+{
+	int n = g_tx.lines.nlines, top = tx_top_line(g_tx.to);
+
+	free(g_tx.auto_at);
+	g_tx.auto_at = malloc((size_t)(n + 1) * sizeof *g_tx.auto_at);
+	if (!g_tx.auto_at) {
+		g_tx.auto_on = g_tx.auto_run = false;
+		return false;
+	}
+	rp_line_times(&g_tx.text, &g_tx.lines, speed, g_tx.auto_at);
+	if (line < top) line = top;
+	if (line >= n) line = n - 1;
+	g_tx.auto_clock = g_tx.auto_at[line];
+	g_tx.auto_from = g_tx.lines.lines[top].y;
+	g_tx.auto_on = true;
+	g_tx.auto_run = run;
+	g_tx.moved = true;
+	g_tx.y = g_tx.to = tx_auto_top(NULL);
+	fprintf(stderr, "lore: autoread in chapter %d from line %d at %d words a minute\n",
+	        g_tx.chapter + 1, line + 1, speed);
+	return true;
+}
+
+/* Autoread stopped, the page settling on the first line wholly in view */
+static void tx_auto_stop(void)
+{
+	double last;
+
+	if (!g_tx.auto_on) return;
+	free(g_tx.auto_at);
+	g_tx.auto_at = NULL;
+	g_tx.auto_on = g_tx.auto_run = false;
+	last = tx_last_top();
+	g_tx.to = g_tx.lines.lines[tx_top_line(g_tx.to)].y;
+	if (g_tx.to > last) g_tx.to = last;
+}
+
+/* The chapters with words, each by its first heading or else its first
+ * words, read the first time the list is opened in a book */
+static void tx_toc(void)
+{
+	Uint32 t0 = SDL_GetTicks();
+	int c, k;
+
+	if (g_tx.toc) return;
+	if (!(g_tx.toc = calloc((size_t)(g_tx.book.nchapters ? g_tx.book.nchapters : 1), sizeof *g_tx.toc)))
+		return;
+	for (c = 0; c < g_tx.book.nchapters; c++) {
+		epub_text t;
+
+		if (!epub_text_read(g_tx.e, &g_tx.book.chapters[c], NULL, 0, &t)) { g_tx.words[c] = 0; continue; }
+		g_tx.words[c] = t.nparas > 0;
+		if (t.nparas > 0) {
+			for (k = 0; k < t.nparas && !t.paras[k].heading; k++) {}
+			g_tx.toc[g_tx.ntoc].chapter = c;
+			tx_name(&t, k < t.nparas ? k : 0, g_tx.toc[g_tx.ntoc].name, sizeof g_tx.toc[0].name);
+			g_tx.ntoc++;
+		}
+		epub_text_free(&t);
+	}
+	fprintf(stderr, "lore: %d chapters listed in %u ms\n", g_tx.ntoc, (unsigned)(SDL_GetTicks() - t0));
+}
+
+/* The words from the top of the screen to the chapter's end */
+static int tx_words_left(void)
+{
+	const char *t = g_tx.text.text + g_tx.lines.lines[tx_top_line(g_tx.to)].from;
+
+	return (int)(rp_words(t, (int)strlen(t)) + 0.5);
+}
+
+/* What Y's options are set to, and one of them stepped: that one and no other
+ * (--muse-menu-check). False when it is at its end already. */
+typedef struct { int font, size, colors, speed; } tx_set;
+
+static bool tx_set_step(tx_set *s, tx_option row, int dir)
+{
+	int to;
+
+	switch (row) {
+	case TXO_FONT:   s->font = (s->font + dir + RS_FONT_COUNT) % RS_FONT_COUNT; return true;
+	case TXO_COLORS: s->colors = (s->colors + dir + RS_COLORS_COUNT) % RS_COLORS_COUNT; return true;
+	case TXO_SIZE:
+		to = s->size + dir;
+		if (to < 0 || to >= RS_SIZES) return false;
+		s->size = to;
+		return true;
+	case TXO_SPEED:
+		to = s->speed + dir * RS_SPEED_STEP;
+		if (to < RS_SPEED_MIN || to > RS_SPEED_MAX) return false;
+		s->speed = to;
+		return true;
+	default:         return false;
+	}
+}
+
+typedef enum { TX_READ, TX_BARS, TX_OPTIONS, TX_CHAPTERS } tx_mode;
+
+static void tx_fill(SDL_Renderer *r, SDL_Rect q, SDL_Color c, Uint8 alpha)
+{
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, c.r, c.g, c.b, alpha);
+	SDL_RenderFillRect(r, &q);
+}
+
+/* The colors named `key`: Lore's own, which follow Dark Mode, are made from
+ * Classic's, its gold darker on the light page */
+static const rs_colors *tx_colors(int at)
+{
+	static rs_colors own;
+
+	if (at != RS_COLORS_OWN) return &RS_COLORS_LIST[at];
+#define TX_RGB(c) ((unsigned)(c).r << 16 | (unsigned)(c).g << 8 | (c).b)
+	own = RS_COLORS_LIST[at];
+	own.page = TX_RGB(CL_BG);
+	own.text = TX_RGB(CL_INK);
+	own.dim = TX_RGB(CL_SOFT);
+	own.accent = g_cl_dark ? LORE_ACCENT : 0x8A5A24u;
+#undef TX_RGB
+	return &own;
+}
+
+/* X's bars, in the book's colors */
+static void tx_draw_bars(app *a, const rs_colors *col, const char *title, int speed, bool reading)
+{
+	SDL_Renderer *r = a->r;
+	TTF_Font *fs = ui_font(UI_F_META);
+	SDL_Color page = tx_color(col->page), ink = tx_color(col->text), dim = tx_color(col->dim);
+	SDL_Color accent = tx_color(col->accent), panel = tx_mix(page, ink, 0.08f);
+	int top_h = 64, bar_h = 124, by = TORTOS_SCREEN_H - bar_h + 18, minutes;
+	char line[400], fit[400];
+	double share = tx_share();
+
+	tx_fill(r, (SDL_Rect){ 0, 0, TORTOS_SCREEN_W, top_h }, panel, 255);
+	tx_fill(r, (SDL_Rect){ 0, TORTOS_SCREEN_H - bar_h, TORTOS_SCREEN_W, bar_h }, panel, 255);
+	if (g_tx.heading[0] && strcmp(g_tx.heading, title))
+		cut_ok(snprintf(line, sizeof line, "%s  -  %s", title, g_tx.heading));
+	else
+		snprintf(line, sizeof line, "%s", title);
+	ui_fit_text(fs, line, fit, sizeof fit, TX_W);
+	ui_text(r, fs, fit, TX_MARGIN_X, 14, -1, dim);
+
+	ui_round_rect(r, &(SDL_Rect){ TX_MARGIN_X, by, TX_W, 6 }, 3, tx_mix(page, ink, 0.22f));
+	if (share > 0)
+		ui_round_rect(r, &(SDL_Rect){ TX_MARGIN_X, by, (int)(TX_W * share + 0.5) > 6 ? (int)(TX_W * share + 0.5) : 6, 6 },
+		              3, accent);
+	snprintf(line, sizeof line, "%d%%", (int)(share * 100 + 0.5));
+	ui_text(r, fs, line, TX_MARGIN_X + TX_W, by + 14, 1, ink);
+	minutes = (tx_words_left() + speed - 1) / speed;
+	if (minutes <= 1) snprintf(line, sizeof line, "a minute left in chapter");
+	else              snprintf(line, sizeof line, "%d minutes left in chapter", minutes);
+	ui_text(r, fs, line, TORTOS_SCREEN_W / 2, by + 14, 0, dim);
+	ui_text(r, fs, reading ? "A: pause    Left/Right: page    Y: options    B: back"
+	                       : "A: autoread    Left/Right: page    Y: options    B: back",
+	        TORTOS_SCREEN_W / 2, by + 54, 0, dim);
+}
+
+/* One row of a Classic list across the page */
+static void tx_list_row(SDL_Renderer *r, int y, const char *label, const char *value, bool more, bool hi,
+                        bool here, unsigned phase)
+{
+	TTF_Font *f = ui_font(UI_F_MENU);
+	SDL_Color ink = hi ? CL_HI_INK : CL_INK, soft = hi ? CL_HI_INK : CL_SOFT;
+	int ty = y + (CL_ROW_H - ui_font_height(UI_F_MENU)) / 2, room = VW - 48 - (here ? 90 : 0);
+	char fit[256];
+
+	if (hi) tx_fill(r, (SDL_Rect){ 0, y, VW, CL_ROW_H }, CL_HI, 255);
+	if (hi && !value) {
+		ui_text_marquee(r, f, label, 24, ty, room, phase, ink);
+	} else {
+		ui_fit_text(f, label, fit, sizeof fit, room);
+		ui_text(r, f, fit, 24, ty, -1, ink);
+	}
+	if (value) ui_text(r, f, value, VW - 24, ty, 1, soft);
+	else if (more) ui_text(r, f, ">", VW - 24, ty, 1, soft);
+	else if (here) ui_text(r, f, "Here", VW - 24, ty, 1, soft);
+}
+
+/* Y's options: the list, and under it the page as it will be */
+static void tx_draw_options(app *a, const rs_colors *col, const char *const *value, int row)
+{
+	static const char *const label[TXO_ROWS] = {
+		[TXO_FONT] = "Font", [TXO_SIZE] = "Size", [TXO_COLORS] = "Colors",
+		[TXO_SPEED] = "Autoread Speed", [TXO_CHAPTERS] = "Chapters",
+	};
+	SDL_Renderer *r = a->r;
+	int k;
+
+	tx_draw(a, col, TX_OPT_TOP + 26);
+	tx_fill(r, (SDL_Rect){ 0, 0, VW, TX_OPT_TOP }, CL_BG, 255);
+	cl_top(r, "Reading Options");
+	for (k = 0; k < TXO_ROWS; k++)
+		tx_list_row(r, CL_TOP + k * CL_ROW_H, label[k], k == TXO_CHAPTERS ? NULL : value[k],
+		            k == TXO_CHAPTERS, k == row, false, 0);
+	tx_fill(r, (SDL_Rect){ 0, TX_OPT_TOP, VW, 2 }, CL_RULE, 255);
+	tx_fill(r, (SDL_Rect){ 0, TORTOS_SCREEN_H - TX_OPT_FOOT + 4, VW, TX_OPT_FOOT }, tx_color(col->page), 255);
+	ui_text(r, ui_font(UI_F_META), row == TXO_CHAPTERS ? "A: open    B: done" : "Left/Right: change    B: done",
+	        VW / 2, VH - 46, 0, tx_color(col->dim));
+}
+
+/* The chapters, as long as the book is; the wait until its longest name moves */
+static unsigned tx_draw_chapters(app *a, int pick, int first)
+{
+	int k, y;
+
+	cl_page(a->r);
+	cl_top(a->r, "Chapters");
+	for (k = first, y = CL_TOP; k < g_tx.ntoc && k < first + CL_ROWS; k++, y += CL_ROW_H)
+		tx_list_row(a->r, y, g_tx.toc[k].name, NULL, false, k == pick, g_tx.toc[k].chapter == g_tx.chapter,
+		            mq_phase(MQ_MENU, -8, k));
+	return ui_marquee_wait();
+}
+
+static void pl_say(app *a, const char *heading, const char *msg);
+
+/* MUSE_BACK for B, and for a book that cannot be opened; MUSE_CLOSE for
+ * SELECT and the power button, MUSE_REBUILT when MENU's Rescan Folder
+ * replaced the library, as on Lore's other screens */
+static muse_exit lore_text_screen(app *a, int al)
+{
+	char path[LIB_PATH * 2], val[32], key[LIB_PATH + 8], kept[48] = "", speed_label[32];
+	tx_set set;
+	const rs_colors *col;
+	const ml_book_names *bn = book_names(al);
+	const char *title, *value[TXO_ROWS] = { 0 };
+	int c, row = 0, pick = 0, first = 0;
+	unsigned wait = 1000;
+	Uint32 due = 0;
+	tx_mode mode = TX_READ, under = TX_READ;   /* and what the options were opened over */
+	unsigned gen = g_muse_gen;
+	muse_exit how = MUSE_BACK;
+	bool dirty = true;
+	Uint32 t0 = SDL_GetTicks(), t_fonts, moved = 0, auto_tick = SDL_GetTicks();
+	int auto_drawn = -1;
+	Uint32 auto_saved = SDL_GetTicks();
+
+	tx_close();
+	db_get_str(db_dev(), RS_KEY_FONT, val, sizeof val, "");
+	set.font = rs_font_index(val);
+	db_get_str(db_dev(), RS_KEY_SIZE, val, sizeof val, "");
+	set.size = rs_size_index(val);
+	db_get_str(db_dev(), RS_KEY_COLORS, val, sizeof val, "");
+	set.colors = rs_colors_index(val);
+	col = tx_colors(set.colors);
+
+	db_get_str(db_dev(), RS_KEY_SPEED, val, sizeof val, "");
+	set.speed = rs_speed(val);
+	if (!tx_fonts(&RS_FONT_LIST[set.font], set.size)) {
+		tx_close();
+		pl_say(a, g_muse.albums[al].name, "Its fonts aren't on the card");
+		return MUSE_BACK;
+	}
+	t_fonts = SDL_GetTicks();
+
+	if (!read_along_epub(al, path, sizeof path) || !(g_tx.e = epub_open(path)) ||
+	    !epub_book_read(g_tx.e, &g_tx.book)) {
+		fprintf(stderr, "lore: %s cannot be opened\n", path);
+		if (g_tx.e) { epub_close(g_tx.e); g_tx.e = NULL; }
+		tx_close();
+		pl_say(a, g_muse.albums[al].name, "This book can't be opened");
+		return MUSE_BACK;
+	}
+	if (epub_protected(g_tx.e, &g_tx.book)) {
+		fprintf(stderr, "lore: %s is copy-protected\n", path);
+		tx_close();
+		pl_say(a, g_muse.albums[al].name, "This book is copy-protected");
+		return MUSE_BACK;
+	}
+	g_tx.size = calloc((size_t)g_tx.book.nchapters, sizeof *g_tx.size);
+	g_tx.words = malloc((size_t)(g_tx.book.nchapters ? g_tx.book.nchapters : 1));
+	if (!g_tx.size || !g_tx.words) { tx_close(); return MUSE_BACK; }
+	memset(g_tx.words, -1, (size_t)g_tx.book.nchapters);
+	for (c = 0; c < g_tx.book.nchapters; c++) {
+		long long n = epub_size(g_tx.e, g_tx.book.chapters[c].text);
+
+		g_tx.size[c] = n > 0 ? n : 0;
+		g_tx.total += g_tx.size[c];
+	}
+	book_key(al, key, sizeof key);
+	db_get_str(db_dev(), key, kept, sizeof kept, "");
+	if (!tx_restore(key)) {
+		fprintf(stderr, "lore: %s has no words in it\n", path);
+		tx_close();
+		pl_say(a, g_muse.albums[al].name, "No words to read in this book");
+		return MUSE_BACK;
+	}
+	title = bn && bn->title[0] ? bn->title : g_tx.book.title[0] ? g_tx.book.title : g_muse.albums[al].name;
+	fprintf(stderr, "lore: %s opened in %u ms at chapter %d, line %d (%s %s, %d points, fonts %u ms)\n",
+	        path, (unsigned)(SDL_GetTicks() - t0), g_tx.chapter + 1, tx_top_line(g_tx.to) + 1,
+	        RS_FONT_LIST[set.font].label, RS_SIZE_LIST[set.size].label, RS_FONT_LIST[set.font].pt[set.size], (unsigned)(t_fonts - t0));
+
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!want_quit && a->running) {
+		bool touched = false;
+		int b;
+
+		muse_screen_poll();
+		plat_input_poll(&a->in);
+		touched |= mute_moved();
+		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
+		g_autoreading = g_tx.auto_on && g_tx.auto_run;
+		if (a->in.pressed[IN_POWER] || idle_due(a)) {
+			tx_save(key, kept, sizeof kept, al, gen);   /* before the power goes */
+			muse_power(a);
+			how = MUSE_CLOSE;
+			break;
+		}
+		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
+		if (a->in.pressed[IN_MENU]) {
+			tx_save(key, kept, sizeof kept, al, gen);
+			g_tx.auto_run = false;
+			g_autoreading = false;
+			how = muse_menu(a);
+			if (how != MUSE_BACK) break;
+			col = tx_colors(set.colors);            /* Dark Mode may have changed */
+			dirty = true;                       /* the menu drew over it */
+			continue;
+		}
+		if (muse_keys(a)) {
+			tx_save(key, kept, sizeof kept, al, gen);
+			g_tx.auto_run = false;
+			g_autoreading = false;
+			muse_locked(a);
+			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
+			dirty = true;
+			continue;
+		}
+
+		c = g_tx.chapter;
+		if (mode == TX_CHAPTERS) {
+			/* the list: Up and Down choose, A goes there, B is the options */
+			if (a->in.pressed[IN_BACK]) { mode = TX_OPTIONS; dirty = true; }
+			else if (a->in.pressed[IN_ACCEPT] && g_tx.ntoc > 0) {
+				if (!tx_goto(g_tx.toc[pick].chapter, 1, false)) tx_goto(c, 1, false);
+				g_tx.moved = true;
+				mode = TX_READ;
+				dirty = true;
+			} else {
+				if (in_repeat(&a->in, IN_DOWN) && g_tx.ntoc) { pick = (pick + 1) % g_tx.ntoc; dirty = true; }
+				if (in_repeat(&a->in, IN_UP) && g_tx.ntoc) { pick = (pick + g_tx.ntoc - 1) % g_tx.ntoc; dirty = true; }
+				/* a book's own order, no letters: a screenful on all four */
+				if (in_repeat(&a->in, IN_R1) || in_repeat(&a->in, IN_R2)) { pick = list_page(pick, g_tx.ntoc, CL_ROWS, +1); dirty = true; }
+				if (in_repeat(&a->in, IN_L1) || in_repeat(&a->in, IN_L2)) { pick = list_page(pick, g_tx.ntoc, CL_ROWS, -1); dirty = true; }
+			}
+		} else if (mode == TX_OPTIONS) {
+			/* Up and Down choose a row, Left and Right change it, kept at
+			 * once, one setting for every book; A on Chapters opens the list */
+			int dir = in_repeat(&a->in, IN_RIGHT) ? +1 : in_repeat(&a->in, IN_LEFT) ? -1 : 0;
+
+			if (a->in.pressed[IN_BACK] || a->in.pressed[IN_Y]) { mode = under; dirty = true; }
+			if (in_repeat(&a->in, IN_DOWN)) { row = (row + 1) % TXO_ROWS; dirty = true; }
+			if (in_repeat(&a->in, IN_UP))   { row = (row + TXO_CHAPTERS) % TXO_ROWS; dirty = true; }
+			if (a->in.pressed[IN_ACCEPT]) {
+				if (row == TXO_CHAPTERS) {
+					if (!g_tx.toc && g_tx.book.nchapters > 60) cl_wait(a, "Chapters", "One moment...");
+					tx_toc();
+					for (pick = 0; pick + 1 < g_tx.ntoc && g_tx.toc[pick].chapter < g_tx.chapter; pick++) {}
+					if (g_tx.ntoc > 0) mode = TX_CHAPTERS;
+					dirty = true;
+				} else {
+					dir = +1;
+				}
+			}
+			if (dir && mode == TX_OPTIONS && row != TXO_CHAPTERS) {
+				int was = set.font, reading = -1;
+
+				/* autoread's reader, by the words, to pick up from after */
+				if (g_tx.auto_on) {
+					int line;
+
+					tx_auto_top(&line);
+					reading = g_tx.lines.lines[line].from;
+				}
+
+				if (tx_set_step(&set, (tx_option)row, dir)) {
+					if (row == TXO_FONT) {
+						if (tx_fonts(&RS_FONT_LIST[set.font], set.size))
+							db_set_str(db_dev(), RS_KEY_FONT, RS_FONT_LIST[set.font].key);
+						else if (tx_fonts(&RS_FONT_LIST[was], set.size)) set.font = was;
+						else break;                 /* no fonts at all now */
+						tx_relayout();
+					} else if (row == TXO_SIZE) {
+						if (!tx_fonts(&RS_FONT_LIST[set.font], set.size)) break;
+						db_set_str(db_dev(), RS_KEY_SIZE, RS_SIZE_LIST[set.size].key);
+						tx_relayout();
+					} else if (row == TXO_COLORS) {
+						col = tx_colors(set.colors);
+						db_set_str(db_dev(), RS_KEY_COLORS, col->key);
+					} else if (row == TXO_SPEED) {
+						snprintf(val, sizeof val, "%d", set.speed);
+						db_set_str(db_dev(), RS_KEY_SPEED, val);
+					}
+				}
+				/* paused where the reader was, in the new layout or at the new set.speed */
+				if (reading >= 0 && g_tx.chapter >= 0 && row != TXO_COLORS)
+					tx_auto_start(rp_line_of(&g_tx.lines, reading), set.speed, false);
+				dirty = true;
+			}
+		} else {
+			/* the page, with its bars or without */
+			if (a->in.pressed[IN_BACK]) {
+				if (mode == TX_READ) break;
+				mode = TX_READ;
+				dirty = true;
+			}
+			if (a->in.pressed[IN_X]) { mode = mode == TX_BARS ? TX_READ : TX_BARS; dirty = true; }
+			if (a->in.pressed[IN_Y]) {
+				under = mode;
+				mode = TX_OPTIONS;
+				row = TXO_FONT;
+				g_tx.auto_run = false;
+				dirty = true;
+			}
+			if (mode != TX_OPTIONS && a->in.pressed[IN_ACCEPT]) {
+				if (g_tx.auto_on) {
+					g_tx.auto_run = !g_tx.auto_run;
+					if (!g_tx.auto_run) tx_save(key, kept, sizeof kept, al, gen);
+				} else {
+					tx_auto_start(tx_top_line(g_tx.to), set.speed, true);
+				}
+				dirty = true;
+			}
+			/* moving by hand stops autoread first */
+			if (mode != TX_OPTIONS && g_tx.auto_on &&
+			    (in_repeat(&a->in, IN_DOWN) || in_repeat(&a->in, IN_UP) || in_repeat(&a->in, IN_RIGHT) ||
+			     in_repeat(&a->in, IN_LEFT) || a->in.pressed[IN_R1] || a->in.pressed[IN_L1])) {
+				tx_auto_stop();
+				dirty = true;
+			}
+			if (mode != TX_OPTIONS) {
+				if (in_repeat(&a->in, IN_DOWN))  tx_move(+1, 0, 0);
+				if (in_repeat(&a->in, IN_UP))    tx_move(-1, 0, 0);
+				if (in_repeat(&a->in, IN_RIGHT)) tx_move(0, +1, 0);
+				if (in_repeat(&a->in, IN_LEFT))  tx_move(0, -1, 0);
+				if (a->in.pressed[IN_R1])        tx_move(0, 0, +1);
+				if (a->in.pressed[IN_L1])        tx_move(0, 0, -1);
+			}
+		}
+		if (g_tx.chapter < 0 && !tx_goto(c, 1, false)) break;   /* gone from under it */
+
+		/* Autoread's clock, a tenth of a second a turn at most so a stall does
+		 * not skip lines. The page follows the reading, drawn again whenever it
+		 * has moved a pixel, and the place is kept every half minute; past the
+		 * chapter's last line the next is laid out and read from its first,
+		 * and past the book's it stops there, finished. */
+		{
+			Uint32 now = SDL_GetTicks();
+
+			if (g_tx.auto_on && g_tx.auto_run && mode != TX_OPTIONS && mode != TX_CHAPTERS) {
+				double step = (now - auto_tick) / 1000.0;
+
+				g_tx.auto_clock += step < 0.1 ? step : 0.1;
+				if (g_tx.auto_clock >= g_tx.auto_at[g_tx.lines.nlines]) {
+					int here = g_tx.chapter, next = here + 1;
+
+					while (next < g_tx.book.nchapters && !tx_has_words(next)) next++;
+					if (next < g_tx.book.nchapters && tx_goto(next, 1, false)) {
+						tx_auto_start(0, set.speed, true);
+					} else {
+						if (g_tx.chapter != here) tx_goto(here, 1, false);
+						g_tx.last = here;
+						tx_auto_stop();
+						g_tx.y = g_tx.to = tx_last_top();
+						fprintf(stderr, "lore: autoread came to the book's end\n");
+					}
+					tx_save(key, kept, sizeof kept, al, gen);
+					auto_saved = now;
+					auto_drawn = -1;
+					dirty = true;
+				}
+				if (g_tx.auto_on) {
+					g_tx.y = g_tx.to = tx_auto_top(NULL);
+					if ((int)(g_tx.y + 0.5) != auto_drawn) { auto_drawn = (int)(g_tx.y + 0.5); dirty = true; }
+					if (now - auto_saved > 30000) {
+						tx_save(key, kept, sizeof kept, al, gen);
+						auto_saved = now;
+					}
+				}
+			}
+			auto_tick = now;
+		}
+		for (b = 0; b < IN_COUNT && !touched; b++) touched = a->in.pressed[b] || a->in.down[b];
+		/* kept once it has been still a while after a move, so a flat
+		 * battery loses little */
+		if (touched) moved = SDL_GetTicks();
+		if (moved && g_tx.y == g_tx.to && SDL_GetTicks() - moved > 4000) {
+			tx_save(key, kept, sizeof kept, al, gen);
+			moved = 0;
+		}
+
+		/* Eased toward where it is going: most of the way in a few frames,
+		 * and there when within half a pixel */
+		if (g_tx.y != g_tx.to) {
+			double d = g_tx.to - g_tx.y;
+
+			g_tx.y += fabs(d) < 0.5 ? d : d * 0.35;
+			dirty = true;
+		}
+		if (dirty || touched || (mode != TX_READ && (int)(SDL_GetTicks() - due) >= 0)) {
+			Uint32 osd;
+
+			ui_marquee_wait();
+			wait = 1000;
+			if (mode == TX_CHAPTERS) {
+				if (pick < first) first = pick;
+				if (pick >= first + CL_ROWS) first = pick - CL_ROWS + 1;
+				wait = tx_draw_chapters(a, pick, first);
+			} else if (mode == TX_OPTIONS) {
+				snprintf(speed_label, sizeof speed_label, "%d words a minute", set.speed);
+				value[TXO_FONT] = RS_FONT_LIST[set.font].label;
+				value[TXO_SIZE] = RS_SIZE_LIST[set.size].label;
+				value[TXO_COLORS] = col->label;
+				value[TXO_SPEED] = speed_label;
+				tx_draw_options(a, col, value, row);
+			} else {
+				tx_draw(a, col, TX_MARGIN_Y);
+				if (mode == TX_BARS) tx_draw_bars(a, col, title, set.speed, g_tx.auto_run);
+			}
+			(void)draw_low_battery_chrome(a->r);
+			cl_show(a);
+			osd = plat_osd_until();
+			dirty = osd != UINT32_MAX;
+			due = SDL_GetTicks() + (wait < 1000 ? wait : 1000);
+		} else {
+			SDL_Delay(16);
+		}
+	}
+
+	tx_save(key, kept, sizeof kept, al, gen);
+	tx_close();
+	g_autoreading = false;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	return how;
@@ -16226,7 +18420,7 @@ static muse_exit muse_now_screen(app *a)
 {
 	struct {
 		mu_state st;
-		int at, len, index, count, mode, chapter, speed, locked;
+		int at, len, index, count, mode, chapter, speed;
 		char title[128], artist[128], album[128];
 		SDL_Texture *tex;
 	} shown, drawn;
@@ -16250,6 +18444,9 @@ static muse_exit muse_now_screen(app *a)
 		cover_answers();
 		mn = musec_now();
 		plat_input_poll(&a->in);
+		touched |= mute_moved();
+		if (mini_shut()) { how = MUSE_CLOSE; break; }
+		mini_only(&a->in);
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_BACK]) break;
@@ -16294,9 +18491,7 @@ static muse_exit muse_now_screen(app *a)
 			if (musec_is_book()) book_cycle_speed();
 			else                 muse_cycle_mode();
 		}
-		shoulders_transport(&a->in);
-		if (in_repeat(&a->in, IN_LEFT))     musec_seek_by(-seek_step(&a->in, IN_LEFT));
-		if (in_repeat(&a->in, IN_RIGHT))    musec_seek_by(+seek_step(&a->in, IN_RIGHT));
+		np_transport(&a->in);
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
@@ -16352,7 +18547,6 @@ static muse_exit muse_now_screen(app *a)
 		shown.mode = musec_is_book() ? -1 : (int)musec_mode();
 		shown.chapter = musec_chapter_now();
 		shown.speed = (int)(musec_speed() * 100 + 0.5);
-		shown.locked = shoulders_locked();      /* the hint says so */
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
 		now = plat_now_ms();
@@ -16365,9 +18559,8 @@ static muse_exit muse_now_screen(app *a)
 
 			/* Asked after the draw, which is what retires a line whose
 			 * time is up - asked before, it names a moment already past. */
-			plat_draw_osd(a->r);
+			cl_show(a);
 			osd = plat_osd_until();
-			plat_present();
 			drawn = shown;
 			/* At least once a second whatever happens, which is also how
 			 * often the clock changes. The volume line needs one more frame
@@ -16415,7 +18608,7 @@ static int muse_playing_album(int *row)
  * A plays a track and opens Now Playing; on the track already playing it just
  * opens Now Playing, rather than starting it over. B goes back to the shelf.
  * SELECT closes Muse from here, and MENU is Muse's menu, as everywhere in Muse.
- * L1 and R1 are the previous and next track, left and right seek ten seconds.
+ * On it, L1 and R1 are the previous and next track, left and right seek ten seconds.
  * X and Y are free. Leaving does not stop the music - that is what the daemon
  * is for.
  *
@@ -16567,10 +18760,80 @@ static void muse_restore(bool books)
 	free(paths);
 }
 
+/* THE BOOKS TO READ, NAMED (#110), the first time Lore is opened after a scan
+ * and not in the scan, which runs at every boot: a shelf of ebooks is found
+ * there by its files' names and nothing else. Here each one's EPUB gives its
+ * title and its author, remembered in the card's library as an audiobook's
+ * tags are, so only a book new to the card is opened; and whether it was read
+ * to the end. Lore's shelf is then put in order again by those names, on the
+ * book it was on. */
+static void text_books_settle(app *a)
+{
+	unsigned t0 = plat_now_ms();
+	int i, books = 0, read = 0, lore;
+	unsigned said = 0;
+	bool stop = false;
+
+	if (g_text_settled == g_muse_gen || !g_book_names || !g_book_done) return;
+	g_text_settled = g_muse_gen;
+	if (!g_text_books) return;
+	for (i = 0; i < g_muse.nalbums && !stop; i++) {
+		const ml_album *b = &g_muse.albums[i];
+		const char *first, *p;
+		char key[LIB_PATH + 8], val[16];
+		int slashes = 0;
+		file_tags t;
+
+		if (!b->book || !b->text) continue;
+		books++;
+		if (book_tags(i, &t)) read++;
+		/* new ones, each one's EPUB opened: counted when there are many, and
+		 * B, power or the launcher's end stops it, those read kept; the rest
+		 * go by their files' names until Lore is opened again */
+		if (read && plat_now_ms() - said > 250) {
+			char at[64];
+
+			if (said) {
+				snprintf(at, sizeof at, "Reading your ebooks' names: %d", read);
+				cl_wait(a, "Lore", at);
+			}
+			said = plat_now_ms();
+			plat_input_poll(&a->in);
+			if (a->in.quit_requested) a->running = false;
+			if (a->in.pressed[IN_POWER]) { muse_power(a); stop = true; }
+			if (a->in.pressed[IN_BACK] || want_quit || !a->running) stop = true;
+		}
+		first = g_muse.tracks[b->first].path;
+		for (p = first; p < first + b->folder; p++) if (*p == '/') slashes++;
+		ml_book_name(b->name, slashes >= 2 ? g_muse.artists[muse_artist_of(i)].name : NULL,
+		             &t, b->n, &g_book_names[i]);
+		book_key(i, key, sizeof key);
+		db_get_str(db_dev(), key, val, sizeof val, "");
+		g_book_done[i] = !strcmp(val, "finished");
+	}
+	if (!books) return;
+	if ((lore = muse_card(a, true)) >= 0) {
+		sysview *v = &a->view[lore];
+		char keep[sizeof v->list.items[0].file] = "";
+		int k;
+
+		if (v->cursor >= 0 && v->cursor < v->list.count)
+			snprintf(keep, sizeof keep, "%s", v->list.items[v->cursor].file);
+		muse_order_view(v);
+		free_view_textures(v);
+		for (k = 0; k < v->list.count; k++)
+			if (!strcmp(v->list.items[k].file, keep)) { v->cursor = k; break; }
+	}
+	fprintf(stderr, "lore: %d books to read named, %d read from their EPUBs, in %u ms\n",
+	        books, read, plat_now_ms() - t0);
+	if (stop) g_text_stopped = true;
+}
+
 static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 {
 	HOME_OFF;   /* Muse: F1 and F2 together lock the screen */
 	if (g_muse.ntracks == 0) return false;
+	g_soft_clean = false;       /* Dreamcast's menu, drawn whole again after it */
 	g_muse_over = over;
 	g_muse_over_ctx = ctx;
 	g_muse_gone = false;
@@ -16592,6 +18855,9 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 		bool k = g_muse_switch;
 
 		g_muse_switch = -1;
+		if (k && g_text_stopped) { g_text_stopped = false; g_text_settled = 0; }
+		if (k) text_books_settle(a);
+		if (!a->running || g_muse_gone) break;
 		muse_restore(k);
 		/* ChaOS: Classic, the iPod's menus, Muse's and Lore's one look (the
 		 * maintainer, 2026-12-19: the shelf look gone; Cover Flow is in it) */
@@ -16649,6 +18915,7 @@ static sysview *muse_shelf_refind(app *a, bool books)
 	int muse = muse_card(a, books);
 
 	if (muse < 0 || a->view[muse].list.count <= 0) return NULL;
+	if (books) text_books_settle(a);      /* a rescan's new ones, named */
 	a->sys_cursor = muse;
 	a->screen = SCREEN_GAMES;
 	v = &a->view[muse];
@@ -16688,17 +18955,17 @@ static int muse_card_of(const sysview *v, int album)
  * view's cursor follows the highlighted album, so Cover Flow opens on it and
  * the covers kept are the ones near it). Drawn only when something changes.
  * The buttons are Muse's: A opens or plays, B goes back a level and out at
- * the top, Up and Down move, L1 and R1 skip and seek (src/shoulder.h), Left
- * and Right seek, MENU is Muse's menu, SELECT closes, F1+F2 lock. */
+ * the top, Up and Down move, L1, R1, L2 and R2 jump (cl_jumps), MENU is Muse's menu, SELECT closes, F1+F2 lock. */
 
 /* The levels, and the root's rows by what they are (never by position:
  * Now Playing is there only while something is loaded) */
 typedef enum { CL_ROOT, CL_ARTISTS, CL_ARTIST, CL_ALBUMS, CL_SONGS, CL_TRACKS,
                CL_GENRES, CL_GENRE, CL_COMPOSERS, CL_COMPOSER,
-               CL_BOOKS, CL_AUTHORS, CL_AUTHOR, CL_CHAPTERS, CL_PLAYLISTS, CL_PLAYLIST } cl_level;
+               CL_BOOKS, CL_AUTHORS, CL_AUTHOR, CL_CHAPTERS, CL_PLAYLISTS, CL_PLAYLIST,
+               CL_EBOOKS } cl_level;
 typedef enum { CR_NOW, CR_FLOW, CR_ARTISTS, CR_ALBUMS, CR_SONGS, CR_GENRES, CR_COMPOSERS,
                CR_SHUFFLE, CR_BOOKS, CR_AUTHORS, CR_SLEEP, CR_CHAPTERS, CR_PLAYLISTS,
-               CR_SETTINGS } cl_root;
+               CR_SETTINGS, CR_EBOOKS } cl_root;
 /* ChaOS: the names in Lore Classic's Chapters, kept while the list is shown */
 #define CL_MAX_CHAPTERS 400
 static char (*g_cl_chap)[96];
@@ -16715,10 +18982,6 @@ typedef struct {
 typedef struct { cl_level lv; int arg, sel, first; } cl_place;
 
 #define CL_DEPTH  4
-#define CL_TOP    64                        /* the line along the top */
-#define CL_ROW_H  58
-#define CL_LIST_W 552                       /* the list's pane */
-#define CL_ROWS   ((TORTOS_SCREEN_H - CL_TOP) / CL_ROW_H)
 
 /* The colours: with the read screen's, above (CL_BG and the rest) */
 
@@ -16903,7 +19166,18 @@ static void cl_album_order(int al, int *out)
 		out[i] = b->first + i;
 		if (!e || e->track <= 0) all = false;
 	}
-	if (all && b->n > 1) qsort(out, (size_t)b->n, sizeof *out, ti_track_cmp);
+	if (!all || b->n < 2) return;
+	qsort(out, (size_t)b->n, sizeof *out, ti_track_cmp);
+	/* Two songs of the same number on one disc: two discs in a folder whose
+	 * tags don't say which, played 1, 1, 2, 2. By file name then, as an album
+	 * with a number missing is (TortOS's rule, cb804ab) */
+	for (i = 1; i < b->n; i++) {
+		const ti_entry *x = ti_find(&g_ti, g_muse.tracks[out[i - 1]].path);
+		const ti_entry *y = ti_find(&g_ti, g_muse.tracks[out[i]].path);
+
+		if (x->track == y->track && (x->disc ? x->disc : 1) == (y->disc ? y->disc : 1)) break;
+	}
+	if (i < b->n) for (i = 0; i < b->n; i++) out[i] = b->first + i;
 }
 
 /* Whether track `t` has genre (or composer) `v` */
@@ -17156,6 +19430,72 @@ static int plc_track(int i) { return g_plc.t[i]; }
  * one is made or renamed, so a place in it would point at another */
 static char g_cl_open[PL_NAME];
 
+/* LORE'S AUTHORS: an audiobook's as its folder files it, as always; a book to
+ * read's from its EPUB, for one lying loose in Books has no folder to say. One
+ * row a name, whichever kinds are under it. Made once a library, after the
+ * books to read are named (text_books_settle), and only then put in order. */
+static struct { unsigned gen; bool built; int n, *of; struct { const char *name; int first; bool audio; } *who; } g_clau;
+
+static int clau_cmp(const void *a, const void *b)
+{
+	const int *x = a, *y = b;
+	int c = strcasecmp(g_clau.who[*x].name, g_clau.who[*y].name);
+
+	return c ? c : *x - *y;
+}
+
+static void cl_authors(void)
+{
+	int al, i, *ord, *to;
+
+	if (g_clau.built && g_clau.gen == g_muse_gen) return;
+	free(g_clau.of);
+	free(g_clau.who);
+	memset(&g_clau, 0, sizeof g_clau);
+	g_clau.of = malloc((size_t)(g_muse.nalbums + 1) * sizeof *g_clau.of);
+	g_clau.who = calloc((size_t)g_muse.nalbums + 1, sizeof *g_clau.who);
+	if (!g_clau.of || !g_clau.who) {
+		free(g_clau.of);
+		free(g_clau.who);
+		memset(&g_clau, 0, sizeof g_clau);
+		return;
+	}
+	g_clau.gen = g_muse_gen;
+	g_clau.built = true;
+	for (al = 0; al < g_muse.nalbums; al++) {
+		const ml_book_names *bn = book_names(al);
+		const char *name = g_muse.artists[muse_artist_of(al)].name;
+
+		g_clau.of[al] = -1;
+		if (!g_muse.albums[al].book) continue;
+		if (g_muse.albums[al].text) name = bn && bn->author[0] ? bn->author : "Unknown";
+		for (i = 0; i < g_clau.n && strcasecmp(g_clau.who[i].name, name); i++) { }
+		if (i == g_clau.n) { g_clau.who[i].name = name; g_clau.who[i].first = al; g_clau.n++; }
+		g_clau.of[al] = i;
+		if (!g_muse.albums[al].text) g_clau.who[i].audio = true;
+	}
+	if (!g_text_books || g_clau.n < 2) return;
+	ord = malloc((size_t)g_clau.n * 2 * sizeof *ord);
+	if (!ord) return;
+	to = ord + g_clau.n;
+	for (i = 0; i < g_clau.n; i++) ord[i] = i;
+	qsort(ord, (size_t)g_clau.n, sizeof *ord, clau_cmp);
+	{
+		void *was = malloc((size_t)g_clau.n * sizeof *g_clau.who);
+
+		if (was) {
+			memcpy(was, g_clau.who, (size_t)g_clau.n * sizeof *g_clau.who);
+			for (i = 0; i < g_clau.n; i++) {
+				memcpy(&g_clau.who[i], (char *)was + (size_t)ord[i] * sizeof *g_clau.who, sizeof *g_clau.who);
+				to[ord[i]] = i;
+			}
+			for (al = 0; al < g_muse.nalbums; al++) if (g_clau.of[al] >= 0) g_clau.of[al] = to[g_clau.of[al]];
+			free(was);
+		}
+	}
+	free(ord);
+}
+
 static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 {
 	int n = 0, i, al;
@@ -17175,10 +19515,15 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 			    (musec_chapters() > 1 || g_muse.albums[playing].n > 1))
 				CL_ADD("Chapters", CR_CHAPTERS, playing, true);
 			CL_ADD("Cover Flow", CR_FLOW, v->album && v->list.count && v->album[v->cursor] >= 0 ? v->album[v->cursor] : -1, true);
-			CL_ADD("Books", CR_BOOKS, -1, true);
-			CL_ADD("Authors", CR_AUTHORS, -1, true);
+			/* books to read have a list of their own, and the audiobooks then
+			 * their full name; with none it is as it was. Not in the drawer:
+			 * a page of words is the full screen's */
+			if (!g_text_books) CL_ADD("Books", CR_BOOKS, -1, true);
+			else if (ml_count(&g_muse, true) > g_text_books) CL_ADD("Audiobooks", CR_BOOKS, -1, true);
+			if (g_text_books && !g_mini.on) CL_ADD("Ebooks", CR_EBOOKS, -1, true);
+			if (!g_mini.on || ml_count(&g_muse, true) > g_text_books) CL_ADD("Authors", CR_AUTHORS, -1, true);
 			CL_ADD(sleep_label(), CR_SLEEP, -1, false);
-			CL_ADD("Settings", CR_SETTINGS, -1, true);
+			if (!g_mini.on) CL_ADD("Settings", CR_SETTINGS, -1, true);
 			break;
 		}
 		CL_ADD("Cover Flow", CR_FLOW, v->album && v->list.count && v->album[v->cursor] >= 0 ? v->album[v->cursor] : -1, true);
@@ -17191,7 +19536,7 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 		CL_ADD("Playlists", CR_PLAYLISTS, -1, true);
 		CL_ADD("Shuffle Songs", CR_SHUFFLE, -1, false);
 		CL_ADD(sleep_label(), CR_SLEEP, -1, false);
-		CL_ADD("Settings", CR_SETTINGS, -1, true);
+		if (!g_mini.on) CL_ADD("Settings", CR_SETTINGS, -1, true);
 		break;
 	}
 	case CL_ARTISTS:
@@ -17226,23 +19571,27 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 		}
 		break;
 	case CL_BOOKS:
+	case CL_EBOOKS:
 		/* the shelf's order, which Sort By sets; a book's name as its card has it */
 		for (i = 0; v->album && i < v->list.count; i++) {
 			const ml_book_names *bn = book_names(v->album[i]);
 
+			if (g_muse.albums[v->album[i]].text != (p->lv == CL_EBOOKS)) continue;
 			CL_ADD(bn && bn->title[0] ? bn->title : g_muse.albums[v->album[i]].name,
 			       v->album[i], v->album[i], false);
 		}
 		break;
 	case CL_AUTHORS:
-		for (i = 0; i < g_muse.nartists; i++)
-			if (g_muse.artists[i].book) CL_ADD(g_muse.artists[i].name, i, cl_artist_album(i), true);
+		cl_authors();
+		for (i = 0; i < g_clau.n; i++)
+			if (!g_mini.on || g_clau.who[i].audio) CL_ADD(g_clau.who[i].name, i, g_clau.who[i].first, true);
 		break;
 	case CL_AUTHOR:
-		for (i = 0; i < g_muse.artists[p->arg].n; i++) {
+		cl_authors();
+		for (al = 0; al < g_muse.nalbums; al++) {
 			const ml_book_names *bn;
 
-			al = g_muse.artists[p->arg].first + i;
+			if (!g_clau.of || g_clau.of[al] != p->arg || (g_mini.on && g_muse.albums[al].text)) continue;
 			bn = book_names(al);
 			CL_ADD(bn && bn->title[0] ? bn->title : g_muse.albums[al].name, al, al, false);
 		}
@@ -17310,16 +19659,84 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 	return n;
 }
 
+/* ChaOS: THE GAME LIST'S JUMPS, in every list of Muse's and Lore's (the
+ * maintainer, 2026-12-26): L1 and R1 a screenful, L2 and R2 the letter before
+ * or after. A screenful stops at the list's end, and goes round from it. */
+static int list_page(int sel, int n, int page, int dir)
+{
+	if (n <= 1) return sel;
+	if (dir > 0) return sel >= n - 1 ? 0 : sel + page < n - 1 ? sel + page : n - 1;
+	return sel <= 0 ? n - 1 : sel > page ? sel - page : 0;
+}
+
+/* The letter a row stands under: what its list is in order of, its name or,
+ * for songs and a shelf sorted by it, its artist's. False for a list in an
+ * order of its own (an album's songs, chapters, the first menu). */
+static bool cl_letter(const sysview *v, const cl_place *p, const cl_row *row, char *out)
+{
+	int i;
+
+	switch (p->lv) {
+	case CL_ROOT: case CL_TRACKS: case CL_CHAPTERS: case CL_PLAYLIST:
+		return false;
+	case CL_SONGS: case CL_GENRE: case CL_COMPOSER:
+		if (row->album < 0) return false;
+		*out = shelf_initial(g_muse.artists[muse_artist_of(row->album)].name);
+		return true;
+	case CL_ALBUMS: case CL_BOOKS: case CL_EBOOKS:
+		for (i = 0; v->album && i < v->list.count; i++)
+			if (v->album[i] == row->id) { *out = shelf_initial(shelf_key(v, i)); return true; }
+		return false;
+	default:
+		*out = shelf_initial(row->label ? row->label : "");
+		return true;
+	}
+}
+
+/* As shelf_letter_jump goes: on to the next letter's first row; back to this
+ * one's, then to the first of the one before. A list with no letters is
+ * jumped a screenful. */
+static int cl_jump(const sysview *v, const cl_place *p, const cl_row *rows, int n, int page, int dir)
+{
+	int i, k;
+	char c0, c;
+
+	if (n <= 1) return p->sel;
+	if (!cl_letter(v, p, &rows[p->sel], &c0)) return list_page(p->sel, n, page, dir);
+	if (dir > 0) {
+		for (i = 1; i < n; i++) {
+			k = (p->sel + i) % n;
+			if (cl_letter(v, p, &rows[k], &c) && c != c0) return k;
+		}
+		return p->sel;
+	}
+	for (k = p->sel; k > 0 && cl_letter(v, p, &rows[k - 1], &c) && c == c0; k--) { }
+	if (k != p->sel) return k;
+	k = (k - 1 + n) % n;
+	if (!cl_letter(v, p, &rows[k], &c0) || !cl_letter(v, p, &rows[p->sel], &c) || c0 == c) return p->sel;
+	while (k > 0 && cl_letter(v, p, &rows[k - 1], &c) && c == c0) k--;
+	return k;
+}
+
+static void cl_jumps(in_state *in, const sysview *v, cl_place *p, const cl_row *rows, int n, int page)
+{
+	if (in_repeat(in, IN_L1)) p->sel = list_page(p->sel, n, page, -1);
+	if (in_repeat(in, IN_R1)) p->sel = list_page(p->sel, n, page, +1);
+	if (in_repeat(in, IN_L2)) p->sel = cl_jump(v, p, rows, n, page, -1);
+	if (in_repeat(in, IN_R2)) p->sel = cl_jump(v, p, rows, n, page, +1);
+}
+
 static const char *cl_heading(const cl_place *p)
 {
 	switch (p->lv) {
 	case CL_ROOT:    return g_cl_books ? "Lore" : "Muse";
-	case CL_BOOKS:   return "Books";
+	case CL_BOOKS:   return g_text_books ? "Audiobooks" : "Books";
+	case CL_EBOOKS:  return "Ebooks";
 	case CL_AUTHORS: return "Authors";
 	case CL_CHAPTERS: return "Chapters";
 	case CL_PLAYLISTS: return "Playlists";
 	case CL_PLAYLIST:  return g_cl_open;
-	case CL_AUTHOR:  return g_muse.artists[p->arg].name;
+	case CL_AUTHOR:  return p->arg >= 0 && p->arg < g_clau.n ? g_clau.who[p->arg].name : "";
 	case CL_ARTISTS: return "Artists";
 	case CL_ARTIST:  return g_muse.artists[p->arg].name;
 	case CL_ALBUMS:  return "Albums";
@@ -17363,14 +19780,42 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 	time_t t = time(NULL);
 	struct tm *tm = localtime(&t);
 	char clk[16] = "", pct[16] = "";
-	int x = TORTOS_SCREEN_W - 24, h = ui_font_height(UI_F_META), y, p;
+	int x = VW - 24, h = ui_font_height(UI_F_META), y, p;
 	bool chg;
 
 	SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
-	SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, TORTOS_SCREEN_W, CL_TOP });
+	SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, VW, CL_TOP });
 	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
-	SDL_RenderFillRect(r, &(SDL_Rect){ 0, CL_TOP - 2, TORTOS_SCREEN_W, 2 });
+	SDL_RenderFillRect(r, &(SDL_Rect){ 0, CL_TOP - 2, VW, 2 });
 	y = (CL_TOP - h) / 2;
+	/* the drawer's is narrower: the heading in the small letters, and the
+	 * rest together on the right */
+	if (g_mini.on) {
+		char head[160];
+
+		x = VW - 22;
+		if (battery_state(&p, &chg) && p >= 0) {
+			snprintf(pct, sizeof pct, "%d%%", p);
+			x -= ui_text(r, fm, pct, x, y, 1, CL_SOFT) + 14;
+		}
+		if (tm && g_status_clock) {
+			clock_hhmm(t, g_status_clock24, clk, sizeof clk);
+			x -= ui_text(r, fm, clk, x, y, 1, CL_INK) + 12;
+		}
+		if (mn->state == MU_PLAYING || mn->state == MU_PAUSED) {
+			cl_play_mark(r, x - h * 2 / 3, y + h / 6, h * 2 / 3, mn->state == MU_PAUSED, CL_INK);
+			x -= h * 2 / 3 + 12;
+		}
+		/* in the middle, or clear of what is on the right when it is long */
+		p = 2 * (x - VW / 2);
+		if (ui_text_width(fm, heading) <= p) {
+			ui_text(r, fm, heading, VW / 2, y, 0, CL_INK);
+		} else {
+			ui_fit_text(fm, heading, head, sizeof head, x - 22 - 12);
+			ui_text(r, fm, head, 22, y, -1, CL_INK);
+		}
+		return tm ? tm->tm_min : -1;
+	}
 	/* the shelf's clock, as its settings have it (Show Clock, 12h/24h) */
 	if (tm && g_status_clock) {
 		clock_hhmm(t, g_status_clock24, clk, sizeof clk);
@@ -17379,16 +19824,13 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 	{
 		char head[160];
 
-		ui_fit_text(fl, heading, head, sizeof head, TORTOS_SCREEN_W - 2 * 260);
-		ui_text(r, fl, head, TORTOS_SCREEN_W / 2, (CL_TOP - ui_font_height(UI_F_LABEL)) / 2, 0, CL_INK);
+		ui_fit_text(fl, heading, head, sizeof head, VW - 2 * 260);
+		ui_text(r, fl, head, VW / 2, (CL_TOP - ui_font_height(UI_F_LABEL)) / 2, 0, CL_INK);
 	}
 	/* cached, read every 5 s at most: the gauge is files, not free */
 	if (battery_state(&p, &chg) && p >= 0) {
 		snprintf(pct, sizeof pct, "%d%%", p);
 		x -= ui_text(r, fm, pct, x, y, 1, CL_INK) + 14;
-	}
-	if (shoulders_locked()) {
-		x -= ui_text(r, fm, "L1/R1 locked", x, y, 1, CL_SOFT) + 14;
 	}
 	if (mn->state == MU_PLAYING || mn->state == MU_PAUSED)
 		cl_play_mark(r, x - h * 2 / 3, y + h / 6, h * 2 / 3, mn->state == MU_PAUSED, CL_INK);
@@ -17401,14 +19843,11 @@ static void cl_wait(app *a, const char *heading, const char *msg)
 {
 	SDL_Renderer *r = a->r;
 
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-	SDL_RenderClear(r);
+	cl_page(r);
 	cl_top(r, heading);
-	ui_text(r, ui_font(UI_F_MENU), msg, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - 20, 0, CL_SOFT);
+	ui_text(r, ui_font(UI_F_MENU), msg, VW / 2, VH / 2 - 20, 0, CL_SOFT);
 	(void)draw_low_battery_chrome(r);
-	plat_draw_osd(r);
-	plat_present();
+	cl_show(a);
 }
 
 /* The panel's cover: the album's card on Muse's shelf, from its loader */
@@ -17645,9 +20084,7 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 	SDL_Texture *tex = NULL;
 	unsigned wait = (unsigned)-1;
 
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-	SDL_RenderClear(r);
+	cl_page(r);
 	cl_top(r, cl_heading(p));
 
 	/* the list */
@@ -17676,7 +20113,7 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 		ui_text(r, f, "Nothing here", CL_LIST_W / 2, CL_TOP + CL_ROW_H, 0, CL_SOFT);
 	/* the rule between the panes */
 	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
-	SDL_RenderFillRect(r, &(SDL_Rect){ CL_LIST_W, CL_TOP, 2, TORTOS_SCREEN_H - CL_TOP });
+	SDL_RenderFillRect(r, &(SDL_Rect){ CL_LIST_W, CL_TOP, 2, VH - CL_TOP });
 
 	/* the cover of what is highlighted */
 	if (n > 0 && p->sel < n) {
@@ -17694,16 +20131,16 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 		if (!tex) tex = cl_cover(a, v, cl_panel_album(v, p, hr), &w, &h);
 	}
 	if (tex && w > 0 && h > 0) {
-		int room = TORTOS_SCREEN_W - CL_LIST_W - 2 - 2 * 40, side = room;
-		int ch = TORTOS_SCREEN_H - CL_TOP - 2 * 40;
+		int gap = g_mini.on ? 26 : 40, room = VW - CL_LIST_W - 2 - 2 * gap, side = room;
+		int ch = VH - CL_TOP - 2 * gap;
 		SDL_Rect q;
 
 		if (side > ch) side = ch;
 		/* whole, however tall: a book's or an odd one's */
 		q.w = w >= h ? side : side * w / h;
 		q.h = w >= h ? side * h / w : side;
-		q.x = CL_LIST_W + 2 + (TORTOS_SCREEN_W - CL_LIST_W - 2 - q.w) / 2;
-		q.y = CL_TOP + (TORTOS_SCREEN_H - CL_TOP - q.h) / 2;
+		q.x = CL_LIST_W + 2 + (VW - CL_LIST_W - 2 - q.w) / 2;
+		q.y = CL_TOP + (VH - CL_TOP - q.h) / 2;
 		SDL_RenderCopy(r, tex, NULL, &q);
 		/* a book's is tall on a clear square: a line round the square stood
 		 * off from it (the maintainer, 2026-12-24: what doesn't match) */
@@ -17759,6 +20196,14 @@ static muse_exit cl_play_book(app *a, int al)
 {
 	const mu_now *mn = musec_now();
 	bool loaded = mn->state == MU_PLAYING || mn->state == MU_PAUSED;
+
+	/* a book to read has nothing to play: its page is what opens, on the full
+	 * screen (Cover Flow in the drawer still has its cover) */
+	if (g_muse.albums[al].text) {
+		if (!g_mini.on) return lore_text_screen(a, al);
+		plat_osd_say("Ebook\nNot in the drawer");
+		return MUSE_BACK;
+	}
 
 	if (!loaded || muse_playing_album(NULL) != al) {
 		const ml_album *b = &g_muse.albums[al];
@@ -17848,11 +20293,11 @@ static muse_exit cl_play_album(app *a, int al, int track)
  * its artist and album, the bar with the time gone and left, what plays
  * next, and the buttons. The same data and the same redraw as np_draw;
  * only the look is Classic's. */
-#define NPC_SIDE 420
-#define NPC_X    48
-#define NPC_Y    (CL_TOP + 52)
-#define NPC_TX   (NPC_X + NPC_SIDE + 44)
-#define NPC_TW   (TORTOS_SCREEN_W - NPC_TX - 40)
+#define NPC_SIDE (g_mini.on ? 236 : 420)
+#define NPC_X    (g_mini.on ? 22 : 48)
+#define NPC_Y    (CL_TOP + (g_mini.on ? 14 : 52))
+#define NPC_TX   (NPC_X + NPC_SIDE + (g_mini.on ? 28 : 44))
+#define NPC_TW   (VW - NPC_TX - (g_mini.on ? 24 : 40))
 
 static void npc_line(SDL_Renderer *r, TTF_Font *f, const char *s, int y, unsigned phase,
                      SDL_Color col, unsigned *wait)
@@ -17876,21 +20321,19 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 	 * mode mark (it plays in order), its speed instead, its chapters */
 	int bk = musec_is_book() ? ml_album_of(&g_muse, musec_track(mn->index)) : -1;
 	bool book = musec_is_book();
-	int y, bar, fill, g = book ? -1 : MUSE_MODES[musec_mode()].glyph, th = ui_font_height(UI_F_META);
+	int y, bar, fill, thick, times, g = book ? -1 : MUSE_MODES[musec_mode()].glyph, th = ui_font_height(UI_F_META);
 
 	/* a book played to its end says so, rather than that it stopped */
 	if (mn->state == MU_STOPPED && bk >= 0 && g_book_done && g_book_done[bk]) state = "Finished";
 
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-	SDL_RenderClear(r);
+	cl_page(r);
 	cl_top(r, "Now Playing");
 	if (g_np.tex) SDL_RenderCopy(r, g_np.tex, NULL, &cov);
 	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
 	SDL_RenderDrawRect(r, &cov);
 
 	phase = mq_phase(MQ_NP, mn->index, (int)strlen(mn->title));
-	y = NPC_Y + 8;
+	y = NPC_Y + (g_mini.on ? 0 : 8);
 	{
 		int x = NPC_TX;
 
@@ -17907,7 +20350,7 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 			ui_text(r, fs, line, x, y, -1, CL_INK);
 		}
 	}
-	y += ui_font_line(UI_F_META) + 30;
+	y += ui_font_line(UI_F_META) + (g_mini.on ? 4 : 30);
 	if (bk >= 0 && book_names(bk) && mn->index >= 0 && mn->index < g_muse.albums[bk].n) {
 		/* a book (#103): its title, then where in it, a chapter with a
 		 * name of its own or the file without the title in front */
@@ -17920,12 +20363,20 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 			chapter_label(musec_chapter_now() < 0 ? 0 : musec_chapter_now(), chap, sizeof chap);
 			if (strncmp(chap, "Chapter ", 8) != 0) where = chap;
 		}
+		/* the drawer: where in the book, and the book and who by on a line */
+		if (g_mini.on) {
+			npc_line(r, ui_font(UI_F_LABEL), where, y, phase, CL_INK, &wait);
+			y += ui_font_line(UI_F_LABEL) + 2;
+			snprintf(line, sizeof line, "%.90s%s%.90s", bn->title, bn->author[0] ? " \xC2\xB7 " : "", bn->author);
+			npc_line(r, fs, line, y, phase, CL_SOFT, &wait);
+		} else {
 		npc_line(r, ui_font(UI_F_TITLE), bn->title, y, phase, CL_INK, &wait);
 		y += ui_font_line(UI_F_TITLE) + 12;
 		npc_line(r, ui_font(UI_F_MENU), where, y, phase, CL_SOFT, &wait);
 		if (bn->author[0]) {
 			y += ui_font_line(UI_F_MENU) + 4;
 			npc_line(r, ui_font(UI_F_MENU), bn->author, y, phase, CL_SOFT, &wait);
+		}
 		}
 	} else {
 		char chap[128];
@@ -17935,38 +20386,49 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 			chapter_label(musec_chapter_now() < 0 ? 0 : musec_chapter_now(), chap, sizeof chap);
 			if (strncmp(chap, "Chapter ", 8) != 0) top = chap;
 		}
+		if (g_mini.on) {
+			const char *by = np_artist(mn), *on = np_album(mn);
+
+			npc_line(r, ui_font(UI_F_LABEL), top, y, phase, CL_INK, &wait);
+			y += ui_font_line(UI_F_LABEL) + 2;
+			snprintf(line, sizeof line, "%.90s%s%.90s", by, by[0] && on[0] ? " \xC2\xB7 " : "", on);
+			npc_line(r, fs, line, y, phase, CL_SOFT, &wait);
+		} else {
 		npc_line(r, ui_font(UI_F_TITLE), top, y, phase, CL_INK, &wait);
 		y += ui_font_line(UI_F_TITLE) + 12;
 		npc_line(r, ui_font(UI_F_MENU), np_artist(mn), y, phase, CL_SOFT, &wait);
 		y += ui_font_line(UI_F_MENU) + 4;
 		npc_line(r, ui_font(UI_F_MENU), np_album(mn), y, phase, CL_SOFT, &wait);
+		}
 	}
 
 	/* where in the song: a bar, the time gone, and left */
-	bar = NPC_Y + NPC_SIDE - 120;
+	thick = g_mini.on ? 10 : 14;
+	times = thick + (g_mini.on ? 6 : 12);
+	bar = NPC_Y + NPC_SIDE - (g_mini.on ? 2 * th + 6 + times : 120);
 	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
-	SDL_RenderFillRect(r, &(SDL_Rect){ NPC_TX, bar, NPC_TW, 14 });
+	SDL_RenderFillRect(r, &(SDL_Rect){ NPC_TX, bar, NPC_TW, thick });
 	fill = (int)(NPC_TW * (k < 0 ? 0 : k > 1 ? 1 : k) + 0.5);
 	if (fill > 0) {
 		SDL_Color c = state ? CL_SOFT : CL_INK;
 
 		SDL_SetRenderDrawColor(r, c.r, c.g, c.b, 255);
-		SDL_RenderFillRect(r, &(SDL_Rect){ NPC_TX, bar, fill, 14 });
+		SDL_RenderFillRect(r, &(SDL_Rect){ NPC_TX, bar, fill, thick });
 	}
 	mmss(t0, sizeof t0, mn->at);
-	ui_text_tabular(r, fs, t0, NPC_TX, bar + 26, -1, CL_INK);
+	ui_text_tabular(r, fs, t0, NPC_TX, bar + times, -1, CL_INK);
 	if (mn->len > 0) {
 		t1[0] = '-';
 		mmss(t1 + 1, sizeof t1 - 1, mn->len > mn->at ? mn->len - mn->at : 0);
-		ui_text_tabular(r, fs, t1, NPC_TX + NPC_TW, bar + 26, 1, CL_INK);
+		ui_text_tabular(r, fs, t1, NPC_TX + NPC_TW, bar + times, 1, CL_INK);
 	}
-	if (state) ui_text(r, fs, state, NPC_TX + NPC_TW / 2, bar + 26, 0, CL_SOFT);
+	if (state) ui_text(r, fs, state, NPC_TX + NPC_TW / 2, bar + times, 0, CL_SOFT);
 	if (next && next[0]) {
 		snprintf(line, sizeof line, "Next: %s", next);
 		npc_line(r, fs, line, NPC_Y + NPC_SIDE - th, phase, CL_SOFT, &wait);
 	}
-	ui_text(r, fs, hint_locked(
-	        bk >= 0 && g_muse.albums[bk].read_along
+	ui_text(r, fs, 
+	        !g_mini.on && bk >= 0 && g_muse.albums[bk].read_along
 	        ? (musec_chapters() > 1 ? (state ? "A: play    X: text    L1/R1: chapter    Y: speed"
 	                                         : "A: pause    X: text    L1/R1: chapter    Y: speed")
 	                                : (state ? "A: play    X: text    L1/R1: file    Y: speed"
@@ -17976,10 +20438,12 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 	                                         : "A: pause    L1/R1: chapter    Left/Right: seek    Y: speed")
 	                                : (state ? "A: play    L1/R1: file    Left/Right: seek    Y: speed"
 	                                         : "A: pause    L1/R1: file    Left/Right: seek    Y: speed"))
+	        : g_mini.on
+	        ? (state ? "A: play    L1/R1: track    Left/Right: seek    Y: mode"
+	                 : "A: pause    L1/R1: track    Left/Right: seek    Y: mode")
 	        : (state ? "A: play    X: options    L1/R1: track    Y: mode"
 	                 : "A: pause    X: options    L1/R1: track    Y: mode"),
-	        line, sizeof line),
-	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
+	        VW / 2, VH - (g_mini.on ? th + 8 : 64), 0, cl_hint_ink());
 	{
 		unsigned dot = draw_low_battery_chrome(r);
 
@@ -18059,6 +20523,16 @@ static int pl_menu_run(app *a, pl_menu *m)
 				do sel = (sel + m->n - 1) % m->n; while (!(m->rows[sel].live && m->rows[sel].id > 0));
 			if (in_repeat(&a->in, IN_DOWN))
 				do sel = (sel + 1) % m->n; while (!(m->rows[sel].live && m->rows[sel].id > 0));
+			/* a long list of playlists, a screenful at a time; onto a
+			 * row that can be chosen, the way it was going */
+			if (in_repeat(&a->in, IN_R1) || in_repeat(&a->in, IN_R2)) {
+				sel = list_page(sel, m->n, CL_ROWS, +1);
+				while (!(m->rows[sel].live && m->rows[sel].id > 0)) sel = (sel + 1) % m->n;
+			}
+			if (in_repeat(&a->in, IN_L1) || in_repeat(&a->in, IN_L2)) {
+				sel = list_page(sel, m->n, CL_ROWS, -1);
+				while (!(m->rows[sel].live && m->rows[sel].id > 0)) sel = (sel + m->n - 1) % m->n;
+			}
 			if (a->in.pressed[IN_ACCEPT]) { picked = m->rows[sel].id - 1; break; }
 		}
 		/* the highlight kept in view, and the lines above the first row
@@ -18074,25 +20548,23 @@ static int pl_menu_run(app *a, pl_menu *m)
 			unsigned wait;
 			int y;
 
-			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-			SDL_RenderClear(r);
+			cl_page(r);
 			cl_top(r, m->heading ? m->heading : "");
 			for (i = first, y = CL_TOP; i < m->n && i < first + CL_ROWS; i++, y += CL_ROW_H) {
 				const menu_row *row = &m->rows[i];
 				bool can = row->live && row->id > 0, hi = can && i == sel;
 				SDL_Color ink = hi ? CL_HI_INK : can ? CL_INK : CL_SOFT;
-				int room = TORTOS_SCREEN_W - 48, ty = y + (CL_ROW_H - th) / 2;
+				int room = VW - 48, ty = y + (CL_ROW_H - th) / 2;
 
 				if (hi) {
 					SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
-					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, TORTOS_SCREEN_W, CL_ROW_H });
+					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, VW, CL_ROW_H });
 					ui_text_marquee(r, f, row->label, 24, ty, room, mq_phase(MQ_MENU, -7, i), ink);
 				} else {
 					char fit[256];
 
 					ui_fit_text(f, row->label, fit, sizeof fit, room);
-					ui_text(r, f, fit, can ? 24 : TORTOS_SCREEN_W / 2, ty, can ? -1 : 0, ink);
+					ui_text(r, f, fit, can ? 24 : VW / 2, ty, can ? -1 : 0, ink);
 				}
 			}
 			wait = ui_marquee_wait();
@@ -18101,8 +20573,7 @@ static int pl_menu_run(app *a, pl_menu *m)
 
 				if (dot < wait) wait = dot;
 			}
-			plat_draw_osd(r);
-			plat_present();
+			cl_show(a);
 			drawn = shown;
 			due = plat_now_ms() + (wait < 1000 ? wait : 1000);
 			SDL_Delay(8);
@@ -18150,11 +20621,11 @@ static bool pl_name_entry(app *a, const char *title, char *name, int cap)
 	kb_result kr;
 
 	snprintf(typed, sizeof typed, "%s", name);
-	kb_light(true);   /* Classic's, Muse's one look */
+	kb_light(g_cl_dark ? KB_CLASSIC_DARK : KB_CLASSIC);   /* Classic's, Muse's one look */
 	kr = kb_prompt(a->r, &a->in, title, typed, (int)sizeof typed, MUSE_ACCENT,
 	               pl_kb_backdrop, idle_due_ctx, a);
-	kb_light(false);
-	if (kr == KB_POWER) { power_off(a); return false; }
+	kb_light(KB_USUAL);
+	if (kr == KB_POWER) { muse_power(a); return false; }
 	if (kr != KB_ACCEPT) return false;
 	if (!pl_clean_name(typed, name, cap)) {
 		pl_say(a, title, "That name has nothing a card can keep");
@@ -18419,13 +20890,14 @@ static muse_exit cl_play_playlist(app *a, const cl_row *rows, int n, int start, 
  * in a light Muse, and A left it for a list (the maintainer, 2026-12-24).
  *
  * The covers are the shelf view's still, through its loader and its tween
- * (v->cf), so nothing is decoded twice. L1 and R1 skip tracks here as on every
+ * (v->cf), so nothing is decoded twice. L1, R1, L2 and R2 jump as on every
  * other Classic screen. A book plays from where it was left: its back would be
  * a list of files. Drawn only when something changes. */
-#define FL_PANEL_W 640
-#define FL_ROWS    8
-#define FL_HEAD    84
-#define FL_PANEL   (SDL_Rect){ (TORTOS_SCREEN_W - FL_PANEL_W) / 2, CL_TOP + 40, FL_PANEL_W, FL_HEAD + FL_ROWS * CL_ROW_H }
+#define CL_FLOW    (g_mini.on ? &CF_LAYOUT_DRAWER : &CF_LAYOUT_CLASSIC)
+#define FL_PANEL_W (g_mini.on ? 700 : 640)
+#define FL_ROWS    (g_mini.on ? 4 : 8)
+#define FL_HEAD    (g_mini.on ? 56 : 84)
+#define FL_PANEL   (SDL_Rect){ (VW - FL_PANEL_W) / 2, CL_TOP + (g_mini.on ? 4 : 40), FL_PANEL_W, FL_HEAD + FL_ROWS * CL_ROW_H }
 #define FL_TURN_MS 320
 #define FL_WARM    5          /* covers asked for ahead, either side */
 
@@ -18438,16 +20910,29 @@ typedef struct {
 } fl_state;
 
 /* The tile for a cover still coming, so the row has no holes */
+static SDL_Texture *g_cl_tile;
+
+/* Let go as Muse closes: a port ends the renderer it belongs to, and the next
+ * Cover Flow drew it all the same (the separate review, 2026-12-25) */
+static void cl_blank_drop(void)
+{
+	if (g_cl_tile) SDL_DestroyTexture(g_cl_tile);
+	g_cl_tile = NULL;
+}
+
 static SDL_Texture *cl_blank_tile(SDL_Renderer *r)
 {
-	static SDL_Texture *t;
+	SDL_Texture *t = g_cl_tile;
+	static bool dark;              /* the colours it was made in */
 	SDL_Surface *s;
 
-	if (t) return t;
+	if (t && dark == g_cl_dark) return t;
+	cl_blank_drop();
+	dark = g_cl_dark;
 	if (!(s = SDL_CreateRGBSurfaceWithFormat(0, 64, 64, 32, SDL_PIXELFORMAT_ARGB8888))) return NULL;
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255));
 	SDL_FillRect(s, &(SDL_Rect){ 1, 1, 62, 62 }, SDL_MapRGBA(s->format, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255));
-	t = SDL_CreateTextureFromSurface(r, s);
+	t = g_cl_tile = SDL_CreateTextureFromSurface(r, s);
 	SDL_FreeSurface(s);
 	return t;
 }
@@ -18489,14 +20974,15 @@ static void fl_names(const sysview *v, int k, char *name, size_t nn, char *who, 
  * long. */
 static void fl_caption(SDL_Renderer *r, const char *name, const char *who, unsigned phase)
 {
-	TTF_Font *f = ui_font(UI_F_LABEL), *fs = ui_font(UI_F_META);
-	int room = TORTOS_SCREEN_W - 160, y = TORTOS_SCREEN_H - 148;
+	TTF_Font *f = ui_font(g_mini.on ? UI_F_MENU : UI_F_LABEL), *fs = ui_font(UI_F_META);
+	int room = VW - 160, y = VH - (g_mini.on ? 90 : 148);
+	ui_font_role big = g_mini.on ? UI_F_MENU : UI_F_LABEL;
 	char fit[200];
 
-	if (ui_text_width(f, name) <= room) ui_text(r, f, name, TORTOS_SCREEN_W / 2, y, 0, CL_INK);
+	if (ui_text_width(f, name) <= room) ui_text(r, f, name, VW / 2, y, 0, CL_INK);
 	else ui_text_marquee(r, f, name, 80, y, room, phase, CL_INK);
 	ui_fit_text(fs, who, fit, sizeof fit, room);
-	ui_text(r, fs, fit, TORTOS_SCREEN_W / 2, y + ui_font_line(UI_F_LABEL), 0, CL_SOFT);
+	ui_text(r, fs, fit, VW / 2, y + ui_font_line(big), 0, CL_SOFT);
 }
 
 /* The back of the cover: its name over its songs, at `p` */
@@ -18515,11 +21001,20 @@ static void fl_panel(app *a, const fl_state *f, const SDL_Rect *p)
 	SDL_RenderFillRect(r, p);
 	SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
 	SDL_RenderFillRect(r, &(SDL_Rect){ p->x, p->y, p->w, FL_HEAD });
-	/* the name, and the artist under it when there is one */
+	/* the name, and the artist under it when there is one; the drawer has
+	 * the room for one line, so beside it */
+	if (g_mini.on) {
+		char both[420];
+
+		snprintf(both, sizeof both, "%s%s%s", name, who[0] ? " \xC2\xB7 " : "", who);
+		ui_fit_text(fs, both, fit, sizeof fit, p->w - 48);
+		ui_text(r, fs, fit, p->x + 24, p->y + (FL_HEAD - lh) / 2, -1, CL_INK);
+	} else {
 	ui_fit_text(fs, name, fit, sizeof fit, p->w - 48);
 	ui_text(r, fs, fit, p->x + 24, p->y + (FL_HEAD - (who[0] ? 2 : 1) * lh) / 2, -1, CL_INK);
 	ui_fit_text(fs, who, fit, sizeof fit, p->w - 48);
 	ui_text(r, fs, fit, p->x + 24, p->y + (FL_HEAD - 2 * lh) / 2 + lh, -1, CL_SOFT);
+	}
 	for (i = f->at.first; i < f->n && i < f->at.first + FL_ROWS; i++, y += CL_ROW_H) {
 		const char *label = f->rows[i].label ? f->rows[i].label : cl_title(f->rows[i].id);
 		bool hi = i == f->at.sel;
@@ -18557,15 +21052,13 @@ static unsigned fl_draw(app *a, fl_state *f, float turn, SDL_Texture *face)
 	fl_tex_ctx tc = { a, turn > 0 ? v->cursor : -1 };
 	unsigned wait;
 
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-	SDL_RenderClear(r);
+	cl_page(r);
 	cl_top(r, "Cover Flow");
 	v->cf.anim_ms = 0.0f;                    /* the row's pace, whatever the shelf's is */
 	v->cf.ease = CF_EASE_OUT_CUBIC;
 	v->cf.chase = false;
 	v->cf.glide = (float)CF_WARM_CARDS;
-	(void)cf_draw(&v->cf, r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, n, fl_tex, &tc, &CF_LAYOUT_CLASSIC);
+	(void)cf_draw(&v->cf, r, VW, VH, n, fl_tex, &tc, CL_FLOW);
 	if ((land = cf_landing(&v->cf, n)) >= 0) prime_toward(a, a->sys_cursor, land);
 	if (!cf_cutting(&v->cf)) evict_far(v, TEX_KEEP_NEAR);
 	if (turn >= 1.0f) {
@@ -18578,7 +21071,7 @@ static unsigned fl_draw(app *a, fl_state *f, float turn, SDL_Texture *face)
 		int w, h;
 		SDL_Texture *t = turn < 0.5f ? game_get_tex(a, v->cursor, &w, &h, NULL) : face;
 
-		cf_focus_rect(&CF_LAYOUT_CLASSIC, TORTOS_SCREEN_W, TORTOS_SCREEN_H, &from);
+		cf_focus_rect(CL_FLOW, VW, VH, &from);
 		/* it grows into its back as it comes round */
 		at.w = from.w + (int)((to.w - from.w) * turn);
 		at.h = from.h + (int)((to.h - from.h) * turn);
@@ -18621,8 +21114,7 @@ static void fl_turn(app *a, fl_state *f, bool over)
 		if (u >= 1.0f) break;
 		u = u * u * (3.0f - 2.0f * u);
 		(void)fl_draw(a, f, over ? 0.001f + u * 0.998f : 0.999f - u * 0.998f, face);
-		plat_draw_osd(a->r);
-		plat_present();
+		cl_show(a);
 		SDL_Delay(4);
 	}
 	SDL_DestroyTexture(face);
@@ -18683,6 +21175,9 @@ static muse_exit cl_flow_screen(app *a, bool books)
 		if (cover_answers()) dirty = true;
 		if (texload_drain(a)) dirty = true;      /* a cover for its tile */
 		plat_input_poll(&a->in);
+		touched |= mute_moved();
+		if (mini_shut()) { how = MUSE_CLOSE; break; }
+		mini_only(&a->in);
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		if (muse_kind_button(a)) { how = MUSE_CLOSE; break; }
@@ -18696,7 +21191,6 @@ static muse_exit cl_flow_screen(app *a, bool books)
 		}
 		if (n <= 0) break;
 		if (v->cursor >= n) { v->cursor = n - 1; cf_reset(&v->cf, v->cursor); }
-		shoulders_transport(&a->in);
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
@@ -18719,10 +21213,9 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			if (f.n > 0) {
 				if (in_repeat(&a->in, IN_UP))   f.at.sel = (f.at.sel + f.n - 1) % f.n;
 				if (in_repeat(&a->in, IN_DOWN)) f.at.sel = (f.at.sel + 1) % f.n;
+				cl_jumps(&a->in, v, &f.at, f.rows, f.n, FL_ROWS);
 				(void)fl_rows(&f);               /* the window follows */
 			}
-			if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
-			if (in_repeat(&a->in, IN_RIGHT)) musec_seek_by(+seek_step(&a->in, IN_RIGHT));
 			if (a->in.pressed[IN_BACK]) {
 				fl_turn(a, &f, false);
 				f.back = false;
@@ -18757,6 +21250,10 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			if (in_repeat(&a->in, IN_RIGHT)) { v->cursor = (v->cursor + 1) % n; dir = +1; }
 			if (in_repeat(&a->in, IN_DOWN))  v->cursor = shelf_letter_jump(v, +1);
 			if (in_repeat(&a->in, IN_UP))    v->cursor = shelf_letter_jump(v, -1);
+			if (in_repeat(&a->in, IN_L1))    { v->cursor = ((v->cursor - CF_WINDOW) % n + n) % n; dir = -1; }
+			if (in_repeat(&a->in, IN_R1))    { v->cursor = (v->cursor + CF_WINDOW) % n; dir = +1; }
+			if (in_repeat(&a->in, IN_R2))    { v->cursor = shelf_letter_jump(v, +1); dir = +1; }
+			if (in_repeat(&a->in, IN_L2))    { v->cursor = shelf_letter_jump(v, -1); dir = -1; }
 			cf_set_cursor_dir(&v->cf, v->cursor, n, dir);
 			if (a->in.pressed[IN_BACK]) { how = MUSE_BACK; break; }
 			if (a->in.pressed[IN_X] && v->album) {
@@ -18838,9 +21335,8 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			unsigned wait = fl_draw(a, &f, f.back ? 1.0f : 0.0f, NULL);
 			Uint32 osd;
 
-			plat_draw_osd(a->r);
+			cl_show(a);
 			osd = plat_osd_until();
-			plat_present();
 			dirty = false;
 			due = now + (wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
@@ -18883,15 +21379,12 @@ static void art_page(app *a, const char *heading, const char *line, const char *
 {
 	SDL_Renderer *r = a->r;
 
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-	SDL_RenderClear(r);
+	cl_page(r);
 	cl_top(r, heading);
-	ui_text(r, ui_font(UI_F_MENU), line, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - 20, 0, CL_INK);
-	ui_text(r, ui_font(UI_F_META), hint, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
+	ui_text(r, ui_font(UI_F_MENU), line, VW / 2, VH / 2 - 20, 0, CL_INK);
+	ui_text(r, ui_font(UI_F_META), hint, VW / 2, VH - 64, 0, CL_SOFT);
 	(void)draw_low_battery_chrome(r);
-	plat_draw_osd(r);
-	plat_present();
+	cl_show(a);
 }
 
 /* One pass of a screen that waits: false when the player, power or the
@@ -19080,18 +21573,15 @@ static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool w
 			char foot[64];
 			unsigned wait;
 
-			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-			SDL_RenderClear(r);
+			cl_page(r);
 			cl_top(r, heading);
-			(void)cf_draw(&cf, r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, n, art_tex, ctx, &CF_LAYOUT_CLASSIC);
+			(void)cf_draw(&cf, r, VW, VH, n, art_tex, ctx, CL_FLOW);
 			fl_caption(r, c[sel].it.title, c[sel].tex ? c[sel].it.by : "Loading...", mq_phase(MQ_MENU, 92, sel));
 			snprintf(foot, sizeof foot, "%d of %d    A: use    B: back", sel + 1, n);
-			ui_text(r, ui_font(UI_F_META), foot, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 52, 0, CL_SOFT);
+			ui_text(r, ui_font(UI_F_META), foot, VW / 2, VH - 52, 0, CL_SOFT);
 			wait = ui_marquee_wait();
 			(void)draw_low_battery_chrome(r);
-			plat_draw_osd(r);
-			plat_present();
+			cl_show(a);
 			dirty = false;
 			due = now + (wait < 1000 ? wait : 1000);
 			SDL_Delay(4);
@@ -19292,10 +21782,10 @@ static bool art_from(app *a, int al, int track, int from, const char *heading)
 			/* a name longer than the box begins with what it is called */
 			snprintf(typed, sizeof typed, "%.90s", words[0]);
 			artfind_whole(typed);
-			kb_light(true);
+			kb_light(g_cl_dark ? KB_CLASSIC_DARK : KB_CLASSIC);
 			kr = kb_prompt(a->r, &a->in, book ? "Search for a Book" : "Search for an Album", typed,
 			               (int)sizeof typed, book ? LORE_ACCENT : MUSE_ACCENT, pl_kb_backdrop, idle_due_ctx, a);
-			kb_light(false);
+			kb_light(KB_USUAL);
 			if (kr == KB_POWER) muse_power(a);
 			if (kr != KB_ACCEPT || !typed[0]) { free(it); free(c); return false; }
 			snprintf(words[0], sizeof words[0], "%s", typed);
@@ -19431,6 +21921,7 @@ static muse_exit cl_settings(app *a, bool books)
 
 		muse_screen_poll();
 		plat_input_poll(&a->in);
+		touched |= mute_moved();
 		if (a->in.quit_requested || want_quit) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
@@ -19457,7 +21948,7 @@ static muse_exit cl_settings(app *a, bool books)
 					g_menu_id = -1;
 					a->screen = screen;
 					a->sys_cursor = sys;
-					if (!a->running) { how = MUSE_CLOSE; break; }
+					if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
 					if (g_lock_asked) {           /* Lock Screen */
 						g_lock_asked = false;
 						if (lock_allowed()) muse_locked(a);
@@ -19485,9 +21976,7 @@ static muse_exit cl_settings(app *a, bool books)
 			TTF_Font *f = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
 			int y = CL_TOP, th = ui_font_height(UI_F_MENU);
 
-			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-			SDL_RenderClear(r);
+			cl_page(r);
 			cl_top(r, "Settings");
 			for (i = 0; i < n; i++, y += CL_ROW_H) {
 				bool hi = i == sel && rows[i].live;
@@ -19495,19 +21984,18 @@ static muse_exit cl_settings(app *a, bool books)
 
 				if (hi) {
 					SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
-					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, TORTOS_SCREEN_W, CL_ROW_H });
+					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, VW, CL_ROW_H });
 				}
 				ui_text(r, f, rows[i].label, 24, y + (CL_ROW_H - th) / 2, -1, ink);
 				if (rows[i].value && rows[i].value[0])
-					ui_text(r, f, rows[i].value, TORTOS_SCREEN_W - 24, y + (CL_ROW_H - th) / 2, 1, hi ? CL_HI_INK : CL_SOFT);
+					ui_text(r, f, rows[i].value, VW - 24, y + (CL_ROW_H - th) / 2, 1, hi ? CL_HI_INK : CL_SOFT);
 				else if (rows[i].opens)
-					ui_text(r, f, ">", TORTOS_SCREEN_W - 24, y + (CL_ROW_H - th) / 2, 1, ink);
+					ui_text(r, f, ">", VW - 24, y + (CL_ROW_H - th) / 2, 1, ink);
 			}
 			if (rows[sel].hint)
-				ui_text(r, fs, rows[sel].hint, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
+				ui_text(r, fs, rows[sel].hint, VW / 2, VH - 64, 0, CL_SOFT);
 			(void)draw_low_battery_chrome(r);
-			plat_draw_osd(r);
-			plat_present();
+			cl_show(a);
 			drawn = shown;
 			due = plat_now_ms() + 1000;
 			SDL_Delay(8);
@@ -19530,6 +22018,13 @@ static void cl_under(app *a, void *ctx)
 	(void)cl_draw(a, c->v, c->p, c->rows, c->n, &c->art);
 }
 
+/* Muse or Lore, whichever was open last: which the drawer opens on */
+#define MUSE_KIND_KEY "muse.kind"
+static void muse_kind_keep(bool books)
+{
+	if ((db_get_int(db_dev(), MUSE_KIND_KEY, 0) != 0) != books) db_set_int(db_dev(), MUSE_KIND_KEY, books ? 1 : 0);
+}
+
 static void muse_classic_screen(app *a, bool now, bool books)
 {
 	int prev_screen = a->screen, prev_sys = a->sys_cursor, muse, depth = 0, n, i;
@@ -19539,7 +22034,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 	int cap = 0;
 	sysview *v;
 	bool done = false;
-	struct { cl_level lv; int arg, sel, first, n, minute, locked, pct, playing, sleep; mu_state st;
+	struct { cl_level lv; int arg, sel, first, n, minute, pct, playing, sleep; mu_state st;
 	         SDL_Texture *art; } shown, drawn;
 	int root_id = -1;                   /* the root's row, by its cl_root */
 	/* a song list's highlighted song, kept by what it is across a change
@@ -19551,6 +22046,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 	if (muse < 0 || a->view[muse].list.count <= 0) return;
 	g_muse_kind = books;
 	g_cl_books = books;
+	muse_kind_keep(books);
 	if (prev_sys >= 0 && prev_sys < a->sys.count)
 		snprintf(prev_tag, sizeof prev_tag, "%s", a->sys.systems[prev_sys].tag);
 	a->sys_cursor = muse;
@@ -19626,6 +22122,9 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			continue;
 		}
 		plat_input_poll(&a->in);
+		touched |= mute_moved();
+		if (mini_shut()) break;
+		mini_only(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
 		if (muse_kind_button(a)) break;
@@ -19659,6 +22158,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		if (n > 0) {
 			if (in_repeat(&a->in, IN_UP))   p->sel = (p->sel + n - 1) % n;
 			if (in_repeat(&a->in, IN_DOWN)) p->sel = (p->sel + 1) % n;
+			cl_jumps(&a->in, v, p, rows, n, CL_ROWS);
 		}
 		if (p->lv == CL_ROOT && n > 0) root_id = rows[p->sel].id;
 		song_sel.lv = p->lv;
@@ -19667,9 +22167,6 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		song_sel.done = g_ti_done;
 		if (p->sel < p->first) p->first = p->sel;
 		if (p->sel >= p->first + CL_ROWS) p->first = p->sel - CL_ROWS + 1;
-		if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
-		if (in_repeat(&a->in, IN_RIGHT)) musec_seek_by(+seek_step(&a->in, IN_RIGHT));
-		shoulders_transport(&a->in);
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) break;
@@ -19690,13 +22187,13 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			continue;
 		}
 		if (a->in.pressed[IN_BACK]) {
-			if (depth == 0) break;
+			if (depth == 0) { if (g_mini.on) continue; break; }   /* the drawer: its switch alone */
 			depth--;
 			memset(&drawn, 0xff, sizeof drawn);
 			continue;
 		}
 		/* ChaOS: X on a book: its artwork */
-		if (a->in.pressed[IN_X] && n > 0 && books && (p->lv == CL_BOOKS || p->lv == CL_AUTHOR)) {
+		if (a->in.pressed[IN_X] && n > 0 && books && (p->lv == CL_BOOKS || p->lv == CL_EBOOKS || p->lv == CL_AUTHOR)) {
 			cl_under_ctx uc = { v, p, rows, n, NULL };
 
 			g_plu.fn = cl_under;
@@ -19785,6 +22282,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 				case CR_COMPOSERS: to = CL_COMPOSERS; break;
 				case CR_SHUFFLE: how = cl_play_songs(a, -1, true); break;
 				case CR_BOOKS:   to = CL_BOOKS; break;
+				case CR_EBOOKS:  to = CL_EBOOKS; break;
 				case CR_AUTHORS: to = CL_AUTHORS; break;
 				case CR_SLEEP:   sleep_cycle(); break;
 				case CR_CHAPTERS: to = CL_CHAPTERS; break;
@@ -19803,6 +22301,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			}
 			case CL_TRACKS:  how = cl_play_album(a, p->arg, row->id); break;
 			case CL_BOOKS:
+			case CL_EBOOKS:
 			case CL_AUTHOR:  how = cl_play_book(a, row->id); break;
 			case CL_AUTHORS: to = CL_AUTHOR; arg = row->id; break;
 			case CL_CHAPTERS: how = cl_play_chapter(a, row->id, row->album); break;
@@ -19858,7 +22357,6 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			shown.minute = tm ? tm->tm_min : -1;
 			if (battery_state(&pc, &chg)) shown.pct = pc;
 		}
-		shown.locked = shoulders_locked();
 		shown.st = musec_now()->state;
 		/* the panel's cover as it is now, so one landing is drawn at once */
 		shown.art = NULL;
@@ -19876,9 +22374,8 @@ static void muse_classic_screen(app *a, bool now, bool books)
 
 			ui_marquee_wait();
 			wait = cl_draw(a, v, p, rows, n, &art);
-			plat_draw_osd(a->r);
+			cl_show(a);
 			osd = plat_osd_until();
-			plat_present();
 			drawn = shown;
 			due = nowms + (wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
@@ -19896,6 +22393,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 
 	free(rows);
 	cl_song_forget();
+	cl_blank_drop();
 	evict_far(v, TEX_KEEP_FAR);
 	muse_back_to(a, prev_screen, prev_sys, prev_tag);
 	plat_input_flush();
@@ -20018,9 +22516,23 @@ static int museart_jobs_max(void)
 	return g_muse.nalbums + g_muse.ntracks + 1;
 }
 
+/* Whether album `al`'s folder is still on the card (TortOS's 0a2605c). The
+ * library is read again only when the transfer screen closes, so after a
+ * rename or Tidy names there it has the old name, and a cover fetched for it
+ * made that folder again beside the renamed one. */
+static bool muse_album_there(int al)
+{
+	char dir[LIB_PATH], p[LIB_PATH * 2 + 2];
+	struct stat st;
+
+	muse_album_dir(al, dir, sizeof dir);
+	return dir[0] && snprintf(p, sizeof p, "%s/%s", g_muse_root, dir) < (int)sizeof p &&
+	       stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 static int museart_jobs(museart_job *jobs, int max)
 {
-	int crisp = (int)(TORTOS_SCREEN_H * CF_LAYOUT_ALBUMS.size + 0.5f);
+	int crisp = (int)(VH * CF_LAYOUT_ALBUMS.size + 0.5f);
 	int i, n = 0;
 
 	for (i = 0; i < g_muse.nalbums && n < max; i++) {
@@ -20033,7 +22545,7 @@ static int museart_jobs(museart_job *jobs, int max)
 		 * own file or the picture in its folder. Nor Singles, which is no
 		 * record at all and has its own cover. */
 		if (g_muse.albums[i].n <= 0 || g_muse.albums[i].book ||
-		    g_muse.albums[i].singles) continue;
+		    g_muse.albums[i].singles || !muse_album_there(i)) continue;
 		muse_album_dir(i, dir, sizeof dir);
 		snprintf(key, sizeof key, "museart.%s", dir);
 		ml_cover_base(g_muse_root, &g_muse, i, j->base, sizeof j->base);
@@ -20226,7 +22738,7 @@ static char *album_pick(int id, const char *json, size_t n, size_t *len,
 		snprintf(why, wn, "no such album");
 		return NULL;
 	}
-	if (museart_pick(json, n, g_muse.albums[id].n, rg, sizeof rg) &&
+	if (muse_album_there(id) && museart_pick(json, n, g_muse.albums[id].n, rg, sizeof rg) &&
 	    album_cover_path(id, cover, sizeof cover)) {
 		/* The .media folder, which an album whose files never carried a
 		 * cover does not have: the upload needs it to exist. */
@@ -20278,12 +22790,10 @@ static void album_art_screen(app *a)
 
 	if (!net_online()) {
 		/* ChaOS: Classic's look, Muse's one look */
-		SDL_SetRenderDrawColor(a->r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-		SDL_RenderClear(a->r);
+		cl_page(a->r);
 		cl_top(a->r, "Album Art");
-		ui_text(a->r, ui_font(UI_F_MENU), "Needs Wi-Fi", TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - 30, 0, CL_INK);
-		plat_draw_osd(a->r);
-		plat_present();
+		ui_text(a->r, ui_font(UI_F_MENU), "Needs Wi-Fi", VW / 2, VH / 2 - 30, 0, CL_INK);
+		cl_show(a);
 		SDL_Delay(1600);
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
@@ -20316,7 +22826,7 @@ static void album_art_screen(app *a)
 		            working ? (st.now[0] ? st.now : "starting")
 		            : st.problem[0] ? st.problem
 		            : n == 0 ? "Every album has a crisp cover" : "Done",
-		            fit, sizeof fit, TORTOS_SCREEN_W * 3 / 4);
+		            fit, sizeof fit, VW * 3 / 4);
 		snprintf(where, sizeof where, "%d of %d", st.done, st.n);
 		if (st.failed)
 			snprintf(counts, sizeof counts, "%d found, %d not found, %d failed",
@@ -20332,7 +22842,7 @@ static void album_art_screen(app *a)
 		if (a->in.quit_requested) { museart_cancel(); a->running = false; return; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			museart_cancel();
-			power_off(a);
+			muse_power(a);   /* over a paused game, the game's way: its place kept */
 			return;
 		}
 		if (menu_leaving(a)) done = true;
@@ -20355,14 +22865,12 @@ static void album_art_screen(app *a)
 		} else {
 			SDL_Renderer *r = a->r;
 			TTF_Font *f = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
-			int bx = 60, bw = TORTOS_SCREEN_W - 120, by = 340, i;
+			int bx = 60, bw = VW - 120, by = 340, i;
 
-			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-			SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
-			SDL_RenderClear(r);
+			cl_page(r);
 			cl_top(r, "Album Art");
-			ui_text(r, fs, working ? "Looking up" : "Finished", TORTOS_SCREEN_W / 2, 120, 0, CL_SOFT);
-			ui_text(r, f, fit, TORTOS_SCREEN_W / 2, 160, 0, CL_INK);
+			ui_text(r, fs, working ? "Looking up" : "Finished", VW / 2, 120, 0, CL_SOFT);
+			ui_text(r, f, fit, VW / 2, 160, 0, CL_INK);
 			SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
 			SDL_RenderFillRect(r, &(SDL_Rect){ bx, by, bw, 18 });
 			if (st.n > 0) {
@@ -20376,11 +22884,10 @@ static void album_art_screen(app *a)
 					ui_text(r, f, rows[i].label, bx, y, -1, CL_INK);
 					ui_text(r, f, rows[i].value, bx + bw, y, 1, CL_SOFT);
 				} else {
-					ui_text(r, fs, rows[i].label, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 64, 0, CL_SOFT);
+					ui_text(r, fs, rows[i].label, VW / 2, VH - 64, 0, CL_SOFT);
 				}
 			}
-			plat_draw_osd(r);
-			plat_present();
+			cl_show(a);
 			next_frame = plat_now_ms() + 100;
 			SDL_Delay(10);
 		}
@@ -20623,7 +23130,7 @@ static void shots_draw(app *a, SDL_Texture *tex, int tw, int th, const char *nam
 		} else {
 			shown = 1.0f;            /* straight onto the screen */
 		}
-		ui_panel(a->r, &panel, MENU_RADIUS, MENU_ACCENT);
+		(shown < 1.0f ? ui_panel_layer : ui_panel)(a->r, &panel, MENU_RADIUS, MENU_ACCENT);
 		ui_text(a->r, fm, when, TORTOS_SCREEN_W / 2, panel.y + pad + 2, 0, UI_TEXT);
 		ui_text(a->r, fn, note, TORTOS_SCREEN_W / 2, panel.y + pad + 2 + lm, 0, UI_TEXT_DIM);
 		if (shown < 1.0f) {
@@ -20724,6 +23231,7 @@ typedef struct {
 	bool         shot_ok;
 	bool         cht_shown;    /* ChaOS: Cheats offered for this game (cht_offered) */
 	bool         hide[GM_ROWS];/* ChaOS: rows left out: Cheats, Crop Overscan */
+	SDL_Texture *dim;              /* ChaOS: Dreamcast's, bg dimmed (gm_load_bg) */
 } gm_ctx;
 
 /* The overlay as Diatom draws it: around the game's picture, never over it
@@ -20763,8 +23271,38 @@ static void gm_load_bg(gm_ctx *c)
 
 	if (!pv) pv = plat_resident_last_preview();
 	if (!pv || !*pv || !(sf = IMG_Load(pv))) return;
+	/* ChaOS: Dreamcast's menu is drawn without the GPU: the picture made the
+	 * screen's size once here, not on every frame */
+	if (g_dc_play) {
+		SDL_Surface *in = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ARGB8888, 0);
+		SDL_Surface *big = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32,
+		                                                  SDL_PIXELFORMAT_ARGB8888);
+
+		if (in && big && SDL_SoftStretchLinear(in, NULL, big, NULL) == 0) {
+			SDL_FreeSurface(sf);
+			sf = big;
+			big = NULL;
+		}
+		SDL_FreeSurface(in);
+		SDL_FreeSurface(big);
+	}
 	if (c->bg) SDL_DestroyTexture(c->bg);
 	c->bg = SDL_CreateTextureFromSurface(c->a->r, sf);
+	if (c->dim) SDL_DestroyTexture(c->dim);
+	c->dim = NULL;
+	g_soft_bg++;
+	if (c->bg && g_dc_play) {
+		SDL_SetTextureBlendMode(c->bg, SDL_BLENDMODE_NONE);
+		/* and dimmed as gm_backdrop dims it, once */
+		if (sf->w == TORTOS_SCREEN_W && sf->h == TORTOS_SCREEN_H && sf->format->BytesPerPixel == 4) {
+			for (int y = 0; y < sf->h; y++) {
+				uint8_t *p = (uint8_t *)sf->pixels + (size_t)y * sf->pitch;
+
+				for (int x = 0; x < sf->w * 4; x++) if (x % 4 != 3) p[x] = (uint8_t)(p[x] * 135 / 255);
+			}
+			if ((c->dim = SDL_CreateTextureFromSurface(c->a->r, sf))) SDL_SetTextureBlendMode(c->dim, SDL_BLENDMODE_NONE);
+		}
+	}
 	SDL_FreeSurface(sf);
 }
 
@@ -20880,6 +23418,8 @@ static void notice_shot(app *a, int sys, bool grid)
 	menu_draw(a, heading, rows, n, n - 1, menu_shelf_width(a), a->tint);
 }
 
+static void gm_send_display(gm_ctx *c);
+
 static void gm_cycle_display(gm_ctx *c, int d)
 {
 	app *a = c->a;
@@ -20889,7 +23429,18 @@ static void gm_cycle_display(gm_ctx *c, int d)
 	look_size_sync(a, o);
 	display_save(a, o);
 	overlay_reload(a, o);                  /* that mode's overlay, if any */
-	plat_resident_line("SETDISPLAY\tmode=%s", DMODES[v->dmode].name);
+	gm_send_display(c);
+}
+
+/* How the console is drawn now, to the paused game and the picture behind the
+ * menu */
+static void gm_send_display(gm_ctx *c)
+{
+	app *a = c->a;
+	int o = gm_owner(a);
+	sysview *v = &a->view[o];
+
+	plat_resident_line("SETDISPLAY\tmode=%s", display_sent(a, o));
 	plat_resident_sync_rect(1000);
 	gm_apply_overlay(c);
 	if (look_console_of(a->sys.systems[o].tag) != LOOK_NONE && v->look.on) gm_apply_shader(c);
@@ -20926,6 +23477,8 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 		/* ChaOS: rows this game hasn't - Cheats for a game with none to
 		 * get, Crop Overscan for a console that can't crop - left out;
 		 * gm_key counts past the gaps */
+		/* asked each time: Display Mode, a row up, brings it and takes it away */
+		c->hide[GM_SHAPE] = c->hide[GM_DISPLAY] || !shape_shown(c->a, gm_owner(c->a));
 		return gm_drop_hidden(rows, n, c->hide);
 	}
 }
@@ -20936,6 +23489,14 @@ static void gm_backdrop(app *a, void *ctx)
 {
 	gm_ctx *c = ctx;
 
+	/* ChaOS: Dreamcast's, the whole screen's size and dimmed already
+	 * (gm_load_bg): one copy, where the CPU draws it all */
+	if (c->dim && c->bg) {
+		SDL_RenderCopy(a->r, a->in.down[IN_Y] ? c->bg : c->dim, NULL, NULL);
+		g_soft_clean = !a->in.down[IN_Y];
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		return;
+	}
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
 	SDL_RenderClear(a->r);
 	draw_paused_frame(a, c->bg);
@@ -21440,6 +24001,9 @@ static menu_result disc_key(app *a, void *ctx, in_button key, int sel)
 	if (key != IN_ACCEPT || sel < 0 || sel >= g_disc_n || sel == g_disc_i) return MENU_STAY;
 	u->pick = sel;
 	u->how = 0;
+	/* a Dreamcast game asks for its next disc itself; Deadcast starts only
+	 * from the disc the game was started with */
+	if (g_dc_play) { u->how = 1; return MENU_DONE; }
 	menu_run(a, &u->st, how_build, how_key, u);
 	return u->how ? MENU_DONE : MENU_STAY;
 }
@@ -21476,6 +24040,114 @@ static bool disc_screen(app *a, gm_ctx *g)
 	return true;
 }
 
+/* ---- ChaOS: Dreamcast's Options --------------------------------------------
+ *
+ * Deadcast's own settings, as it lists them (OPTIONS), under ChaOS's names
+ * for none of them: a row each, left and right going round its choices, sent
+ * as it changes and kept by Deadcast for this game. */
+#define DCO_MAX 12
+enum { DCO_CACHE = 100 };
+typedef struct {
+	gm_ctx     *game;
+	plat_option o[DCO_MAX];
+	int         n;
+	char        val[DCO_MAX][40];
+	bool        cleared;
+	menu_style  st;
+} dco_ctx;
+
+/* The `i`th of a `|` list into `out`; false past the end */
+static bool dco_nth(const char *list, int i, char *out, size_t n)
+{
+	while (i-- > 0) {
+		if (!(list = strchr(list, '|'))) return false;
+		list++;
+	}
+	snprintf(out, n, "%.*s", (int)strcspn(list, "|"), list);
+	return true;
+}
+
+static int dco_at(const plat_option *o)
+{
+	char v[16];
+	int i;
+
+	for (i = 0; dco_nth(o->values, i, v, sizeof v); i++) if (atoi(v) == o->value) return i;
+	return -1;
+}
+
+static int dco_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	dco_ctx *c = ctx;
+	int i, n = 0;
+
+	*heading = "Options";
+	for (i = 0; i < c->n && n < max - 2; i++) {
+		if (!dco_nth(c->o[i].labels, dco_at(&c->o[i]), c->val[i], sizeof c->val[i]) || dco_at(&c->o[i]) < 0)
+			snprintf(c->val[i], sizeof c->val[i], "%d", c->o[i].value);
+		rows[n++] = (menu_row){ c->o[i].name, c->val[i], true, .toggle = c->o[i].flag, .cycles = !c->o[i].flag,
+		                        .hint = c->o[i].desc, .id = MENU_ID(i) };
+	}
+	rows[n++] = MENU_RULE;
+	rows[n++] = (menu_row){ "Delete Shader Cache", c->cleared ? "Deleted" : NULL, true, .id = MENU_ID(DCO_CACHE),
+	                        .hint = "This game's. Built again as it plays" };
+	return n;
+}
+
+/* What a changed option does to the game's picture, behind the menu and with
+ * Y held, at once: two frames of the game, unheard and not seen, and the menu
+ * stays up (REDRAW). The picture before stays where there is no room for that. */
+static void dc_redraw(gm_ctx *g)
+{
+	int row, rows;
+	bool fresh;
+
+	if (!device_fb_aside(false, &row, &rows)) return;
+	plat_resident_quiet(dc_quiet());   /* the music may have started in this menu */
+	(void)plat_resident_redraw(row, rows, &fresh, 10000);   /* no late PAUSED left to be read as MENU */
+	device_fb_aside(true, &row, &rows);
+	if (fresh) gm_load_bg(g);
+}
+
+static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
+{
+	dco_ctx *c = ctx;
+	int id = menu_id(), at, k = 0;
+	char v[16];
+
+	(void)a; (void)sel;
+	if (id == DCO_CACHE) {
+		if (key == IN_ACCEPT) c->cleared = plat_resident_line("CLEARSHADERS");
+		return MENU_STAY;
+	}
+	if (id < 0 || id >= c->n || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT)) return MENU_STAY;
+	while (dco_nth(c->o[id].values, k, v, sizeof v)) k++;
+	at = dco_at(&c->o[id]);
+	at = (at + (key == IN_LEFT ? -1 : 1) + k) % k;
+	if (dco_nth(c->o[id].values, at, v, sizeof v)) {
+		c->o[id].value = atoi(v);
+		plat_resident_line("SETOPT\tkey=%s\tvalue=%d", c->o[id].key, c->o[id].value);
+		/* the two that change the picture (Deadcast's core/deadcast/rows.cpp) */
+		if (!strcmp(c->o[id].key, "rend.ShowFPS") || !strcmp(c->o[id].key, "rend.TextureFiltering")) dc_redraw(c->game);
+	}
+	return MENU_STAY;
+}
+
+static void dco_backdrop(app *a, void *ctx) { gm_backdrop(a, ((dco_ctx *)ctx)->game); }
+
+static void dc_options_screen(app *a, gm_ctx *g)
+{
+	static dco_ctx c;
+
+	memset(&c, 0, sizeof c);
+	c.game = g;
+	c.n = plat_resident_options(c.o, DCO_MAX, 1500);
+	c.st = g->st;
+	c.st.root = false;
+	c.st.backdrop = dco_backdrop;
+	menu_run(a, &c.st, dco_build, dco_key, &c);
+}
+
 static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 {
 	gm_ctx *c = ctx;
@@ -21493,6 +24165,12 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	if (sel == GM_DISPLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		gm_cycle_display(c, key == IN_LEFT ? -1 : 1);
 		/* power with its notice up stopped the game: out, as gm_key's end */
+		return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
+	}
+	if (sel == GM_SHAPE && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		if (!shape_shown(a, gm_owner(a))) return MENU_STAY;
+		shape_toggle(a, gm_owner(a));
+		gm_send_display(c);
 		return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
 	}
 	if (sel == GM_OVERSCAN && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
@@ -21517,7 +24195,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		bool on = !stick_dpad_load(tag);
 
 		stick_dpad_save(tag, on);
-		plat_resident_line("SETSTICKDPAD\ton=%d", on ? 1 : 0);
+		if (g_dc_play) dc_sticks(on);
+		else plat_resident_line("SETSTICKDPAD\ton=%d", on ? 1 : 0);
 		return MENU_STAY;
 	}
 	if (sel == GM_OVERLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
@@ -21622,6 +24301,9 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		console_controls_screen(a, gm_owner(a), sv->list.items[sv->cursor].file, c, &c->st);
 		break;
 	}
+	case GM_OPTIONS:
+		dc_options_screen(a, c);
+		break;
 	case GM_CHEATS:
 		cheats_screen(a, c);
 		break;
@@ -21966,13 +24648,132 @@ static void shader_shot(app *a, int group, int sel)
 	menu_draw(a, heading, rows, n, sel, shader_width(a, c.sys, menu_shelf_width(a)), a->tint);
 }
 
+/* When a pause can be taken to have a frame of the game under it; 0 not yet */
+static Uint32 g_game_seen_at;
+
+/* The screen as the game left it, its border and overlay with it: what the
+ * panel is showing, read out of its memory. NULL when it can't be read, or is
+ * one color all over (then it isn't the game's). */
+static SDL_Surface *gm_picture(void)
+{
+	SDL_Surface *f, *s;
+	int i, n;
+	Uint32 t0 = plat_now_ms();
+
+	/* paused as it started, as at power on: it may have shown nothing yet,
+	 * and what is on the panel is the boot's logo or the shelf */
+	if (!g_game_seen_at || (int)(plat_now_ms() - g_game_seen_at) < 0) return NULL;
+	if (!(f = device_fb_frame())) return NULL;
+	s = f->w == TORTOS_SCREEN_W && f->h == TORTOS_SCREEN_H ? SDL_ConvertSurfaceFormat(f, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
+	SDL_FreeSurface(f);
+	if (!s) return NULL;
+	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+	for (i = 0, n = 0; i < 64 * 48 && !n; i++) {
+		const Uint32 *px = (const Uint32 *)(const void *)((const Uint8 *)s->pixels + (i / 64 * 16 + 5) * s->pitch);
+
+		n = ((px[i % 64 * 16 + 5] ^ *(const Uint32 *)s->pixels) & 0xFFFFFF) != 0;
+	}
+	if (!n) { SDL_FreeSurface(s); return NULL; }
+	fprintf(stderr, "game: its picture read in %u ms\n", plat_now_ms() - t0);
+	return s;
+}
+
+/* The last frame drawn here on the panel before the game is told to go on: a
+ * flip still waiting its turn would land after Diatom's first, on a page
+ * Diatom has begun to draw in (2026-12-26). Three refreshes, of a picture
+ * that stands still. */
+#define GM_SETTLE_MS 50
+
+/* The game's own picture into both of the pages this process draws in, for
+ * the game to go on from with nothing seen between (the black that was here was:
+ * the maintainer saw it as the drawer closed, 2026-12-25). It is right round
+ * the game's picture too, where Diatom draws nothing. */
+static bool gm_show_picture(app *a, SDL_Texture *t)
+{
+	int i;
+
+	if (!t) return false;
+	SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+	SDL_SetTextureAlphaMod(t, 255);
+	for (i = 0; i < 2; i++) {
+		SDL_RenderCopy(a->r, t, NULL, NULL);
+		plat_present();
+	}
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	return true;
+}
+
+/* Whether the switch says the drawer: in Diatom's games and Dreamcast's */
+static drawer_slider g_drawer;
+static bool drawer_wanted(void)
+{
+	return plat_has_slider() && drawer_slider_step(&g_drawer, plat_slider_down());
+}
+
+/* The game given back the screen, the level and the go-ahead after its menu or
+ * the drawer, or told to end. `drew`: this has drawn since the game
+ * stopped. */
+static void gm_hand_back(app *a, bool resume, bool drew)
+{
+	/* Asked to quit with the menu open. Leaving here without saying anything
+	 * strands the game: it is paused, waiting on this socket, and the wait
+	 * loop below would go straight back to waiting on IT. Each on the other,
+	 * and neither reachable by a signal. Seen on the device 2026-08-29.
+	 *
+	 * STOP rather than RESUME - the process is going away, and a game that
+	 * ends writes its state on the way out. */
+	if (want_quit && !resume) plat_resident_line("STOP");
+
+	if (resume) {
+		/* What is on the panel stays there until the game's first frame: its
+		 * own last picture, or, when that can't be had, this menu. It was two
+		 * black frames, for the pages this drew in to be clear round the
+		 * game's picture, and they were seen as a flash (the maintainer,
+		 * 2026-12-25 and 26). Diatom clears each page itself, just before it
+		 * first draws in it and never the one on the panel (its
+		 * port/port_pages.h). */
+		if (drew && !g_dc_play) SDL_Delay(GM_SETTLE_MS);
+		/* SELECT in this menu opens Muse, so the music may have started or
+		 * stopped while the game was paused. Said before the game moves, not
+		 * a tick after it. */
+		plat_resident_quiet(g_dc_play ? dc_quiet() : musec_playing());
+		/* And the volume and the mute switch, both of which this menu had.
+		 *
+		 * On RESUME Diatom forgets its volume and reads it back from the
+		 * codec. With the switch down in this menu that read finds the gain
+		 * this side wrote for the cut and takes it for level 0, so putting
+		 * the switch back up in the game brought the sound back at 0: silent
+		 * until a volume key. Sending the level after RESUME, as every RUN
+		 * does, leaves Diatom nothing to guess. The mute goes first, or the
+		 * level would turn the sound back on with the switch still down. */
+		plat_resident_line("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
+		port_cpu_rest(false);   /* ChaOS: its floor back before it runs */
+		plat_resident_line("RESUME");
+		{
+			int vol = plat_volume_get();
+
+			if (vol >= 0)
+				plat_resident_line("SETLEVEL\tkind=volume\tindex=%d\tcount=%d",
+				                   vol, plat_volume_max() + 1);
+		}
+	}
+	g_dc_menu_resumed = resume;
+	g_game_seen_at = (plat_now_ms() + 250) | 1;
+	/* Nothing presents from here: the next frame on screen is the game's. */
+}
+
 static void game_menu(app *a)
 {
 	HOME_OFF;   /* F1 and F2 are the game's here */
 	gm_ctx c = { 0 };
+	SDL_Surface *was;
+	unsigned told;
 
 	c.a = a;
-	port_cpu_rest(true);   /* ChaOS: paused, its raised floor rests */
+	/* ChaOS: paused, its raised floor rests - but not for Dreamcast, whose
+	 * menu the CPU draws alone: at 408 MHz it lagged (the maintainer,
+	 * 2026-12-25) */
+	if (!g_dc_play) port_cpu_rest(true);
 	c.shots = gm_count_shots();
 	{
 		sysview *sv = &a->view[a->sys_cursor];
@@ -22011,14 +24812,23 @@ static void game_menu(app *a)
 		{
 			int raw[4];
 
-			c.hide[GM_STICK] = !plat_sticks(raw);
+			/* (Dreamcast's is there on a Brick too: its d-pad's) */
+			c.hide[GM_STICK] = !plat_sticks(raw) && !g_dc_play;
 			/* ChaOS: the DualShock's ANALOG button: the PlayStation on a
 			 * device with sticks (its pad is then the DualShock), with a
 			 * Diatom that presses it */
 			c.hide[GM_ANALOG] = c.hide[GM_STICK] || plat_resident_proto() < 13 ||
 			                    strcmp(a->sys.systems[gm_owner(a)].tag, "PS");
+			c.hide[GM_OPTIONS] = !g_dc_play;
+			/* Deadcast draws its picture its own way, and has none of these */
+			if (g_dc_play)
+				c.hide[GM_DISPLAY] = c.hide[GM_SHADER] = c.hide[GM_OVERLAY] =
+				c.hide[GM_CHEATS] = c.hide[GM_CHEEVOS] = true;
 		}
 	}
+	/* what to go back to, if nothing done here changes how it looks */
+	was = g_dc_play ? NULL : gm_picture();
+	told = plat_resident_told();
 	/* The frame as the shader drew it, when it did: what the player was
 	 * looking at. And the overlay over it. */
 	gm_load_bg(&c);
@@ -22045,60 +24855,255 @@ static void game_menu(app *a)
 	g_game_menu_up = false;
 
 	if (c.bg) SDL_DestroyTexture(c.bg);
+	if (c.dim) SDL_DestroyTexture(c.dim);
 	if (c.ov) SDL_DestroyTexture(c.ov);
 
-	/* Asked to quit with the menu open. Leaving here without saying anything
-	 * strands the game: it is paused, waiting on this socket, and the wait
-	 * loop below would go straight back to waiting on IT. Each on the other,
-	 * and neither reachable by a signal. Seen on the device 2026-08-29.
-	 *
-	 * STOP rather than RESUME - the process is going away, and a game that
-	 * ends writes its state on the way out. */
-	if (want_quit && !c.resume) plat_resident_line("STOP");
+	/* Diatom told nothing since (a state, a shader, a display mode): the game
+	 * goes on from the very picture it stopped at */
+	if (was && told != plat_resident_told()) { SDL_FreeSurface(was); was = NULL; }
+	/* Back to the game with the slider down: the drawer at once, the game
+	 * paused still. In the menu itself the switch does nothing: the drawer is
+	 * for a game playing, and SELECT and START open Muse and Lore in full
+	 * there (the maintainer, 2026-12-25). */
+	if (c.resume && !want_quit && drawer_wanted()) { mini_game(a, true, was); return; }
+	if (c.resume && was) {
+		SDL_Texture *t = SDL_CreateTextureFromSurface(a->r, was);
 
-	if (c.resume) {
-		/* Hand the pages back the way Diatom expects to find them.
-		 *
-		 * Diatom does not repaint the area outside its picture every frame -
-		 * its pages start opaque black and it writes only the rect - which is
-		 * sound while it owns the framebuffer and false the moment this
-		 * process has drawn a full-screen menu into the same pages. At any
-		 * display mode that does not fill the panel, resuming showed the game
-		 * correctly sized with this menu still surrounding it, and flickering:
-		 * Diatom cycles three pages and only the two this process presents
-		 * into had been dirtied, so the border alternated menu, menu, black at
-		 * the refresh rate.
-		 *
-		 * Twice because this process alternates two pages and one present only
-		 * clears the one it lands on. Before RESUME and never after:
-		 * afterwards Diatom is drawing, and this would be a second presenter. */
-		present_black(a);
-		present_black(a);
-		/* SELECT in this menu opens Muse, so the music may have started or
-		 * stopped while the game was paused. Said before the game moves, not
-		 * a tick after it. */
-		plat_resident_quiet(musec_playing());
-		/* And the volume and the mute switch, both of which this menu had.
-		 *
-		 * On RESUME Diatom forgets its volume and reads it back from the
-		 * codec. With the switch down in this menu that read finds the gain
-		 * this side wrote for the cut and takes it for level 0, so putting
-		 * the switch back up in the game brought the sound back at 0: silent
-		 * until a volume key. Sending the level after RESUME, as every RUN
-		 * does, leaves Diatom nothing to guess. The mute goes first, or the
-		 * level would turn the sound back on with the switch still down. */
-		plat_resident_line("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
-		port_cpu_rest(false);   /* ChaOS: its floor back before it runs */
-		plat_resident_line("RESUME");
-		{
-			int vol = plat_volume_get();
-
-			if (vol >= 0)
-				plat_resident_line("SETLEVEL\tkind=volume\tindex=%d\tcount=%d",
-				                   vol, plat_volume_max() + 1);
-		}
+		gm_show_picture(a, t);
+		if (t) SDL_DestroyTexture(t);
 	}
-	/* Nothing presents from here: the next frame on screen is the game's. */
+	SDL_FreeSurface(was);
+	gm_hand_back(a, c.resume, true);
+}
+
+/* ---- ChaOS: the drawer over a game ------------------------------------------
+ *
+ * The slider down pauses the game and slides Muse or Lore down over it; up, and
+ * the game goes on from the picture it stopped at. In Diatom's games and
+ * Dreamcast's: music doesn't play in a port or PICO-8 (src/drawer.h, mini_*). */
+static bool mini_has(app *a, bool books)
+{
+	int card = muse_card(a, books);
+
+	return card >= 0 && a->view[card].list.count > 0;
+}
+
+/* No music, or no books: said, for as long as the switch is down */
+static void mini_empty(app *a, bool books)
+{
+	Uint32 due = 0;
+
+	g_muse_kind = g_cl_books = books;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!want_quit && a->running) {
+		muse_screen_poll();
+		plat_input_poll(&a->in);
+		(void)mute_moved();
+		if (mini_shut()) break;
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
+		if (muse_kind_button(a)) break;
+		(void)muse_keys(a);
+		if ((int)(plat_now_ms() - due) >= 0) {
+			cl_page(a->r);
+			cl_top(a->r, books ? "Lore" : "Muse");
+			ui_text(a->r, ui_font(UI_F_MENU), books ? "No books on this card" : "No music on this card",
+			        VW / 2, VH / 2 - 20, 0, CL_INK);
+			ui_text(a->r, ui_font(UI_F_META), books ? "SELECT: Muse" : "START: Lore", VW / 2, VH - 48, 0, cl_hint_ink());
+			cl_show(a);
+			due = plat_now_ms() + 100;
+		}
+		SDL_Delay(16);
+	}
+}
+
+/* The game's picture (`s`, taken here), and the same blurred, as textures;
+ * with none, as the in-game menu would draw it */
+static void mini_behind(app *a, SDL_Surface *s)
+{
+	const int div = 4, w = TORTOS_SCREEN_W / div, h = TORTOS_SCREEN_H / div;
+	Uint32 *px;
+
+	g_mini.exact = s != NULL;
+	if (!s) {
+		gm_ctx c = { 0 };
+
+		c.a = a;
+		gm_load_bg(&c);
+		gm_load_overlay(&c);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+		SDL_RenderClear(a->r);
+		draw_paused_frame(a, c.bg);
+		if (c.ov && c.ov_over) SDL_RenderCopy(a->r, c.ov, NULL, NULL);
+		else if (c.ov) draw_overlay_around(a, c.ov);
+		if ((s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888)) &&
+		    SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) != 0) {
+			SDL_FreeSurface(s);
+			s = NULL;
+		}
+		if (c.bg) SDL_DestroyTexture(c.bg);
+		if (c.dim) SDL_DestroyTexture(c.dim);
+		if (c.ov) SDL_DestroyTexture(c.ov);
+	}
+	if (!s) return;
+	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+	if (g_dc_play && plat_soft_picture() && s->pitch == s->w * 4 &&
+	    (px = malloc((size_t)w * h * sizeof *px))) {
+		SDL_Surface *b = SDL_CreateRGBSurfaceWithFormatFrom(px, w, h, 32, w * 4, SDL_PIXELFORMAT_ARGB8888);
+
+		if (b && (g_mini.sblur = SDL_CreateRGBSurfaceWithFormat(0, s->w, s->h, 32, SDL_PIXELFORMAT_ARGB8888)) &&
+		    g_mini.sblur->pitch == s->w * 4 && drawer_blur(s->pixels, s->pitch, s->w, s->h, div, 3, 160, px) &&
+		    SDL_SoftStretchLinear(b, NULL, g_mini.sblur, NULL) == 0) {
+			g_mini.sgame = s;
+			SDL_FreeSurface(b);
+			free(px);
+			return;
+		}
+		SDL_FreeSurface(b);
+		SDL_FreeSurface(g_mini.sblur);
+		g_mini.sblur = NULL;
+		free(px);
+	}
+	if ((g_mini.game = SDL_CreateTextureFromSurface(a->r, s))) SDL_SetTextureBlendMode(g_mini.game, SDL_BLENDMODE_NONE);
+	if ((px = malloc((size_t)w * h * sizeof *px)) &&
+	    drawer_blur(s->pixels, s->pitch, s->w, s->h, div, 3, 160, px) &&
+	    (g_mini.blur = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h))) {
+		SDL_UpdateTexture(g_mini.blur, NULL, px, w * (int)sizeof *px);
+		SDL_SetTextureBlendMode(g_mini.blur, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(g_mini.blur, SDL_ScaleModeLinear);
+	}
+	free(px);
+	SDL_FreeSurface(s);
+}
+
+/* The game has paused for the drawer: until the switch goes up. From its menu,
+ * `was` is the picture that opened over, or NULL when it no longer looks so. */
+static void mini_game(app *a, bool from_menu, SDL_Surface *was)
+{
+	HOME_OFF;   /* F1 and F2 together lock the screen, as in Muse */
+	Uint32 t0 = plat_now_ms();
+	const mu_now *mn = musec_now();
+	bool resume, kind;
+
+	g_drawer_asked = false;
+	/* power pressed as it was asked for: the game is already ending */
+	if (plat_run_power_pressed()) { SDL_FreeSurface(was); return; }
+	memset(&g_mini, 0, sizeof g_mini);
+	/* gone back into at power on, and the slider moved up as it loaded: then
+	 * it is the menu, as with the slider up all along */
+	if (g_drawer_back && !from_menu && !plat_slider_down()) {
+		g_drawer_back = false;
+		game_menu(a);
+		return;
+	}
+	g_drawer_back = false;
+	/* up again already, or no memory for it: on, with nothing drawn */
+	if (!plat_slider_down() ||
+	    !(g_mini.page = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MINI_W, MINI_H))) {
+		if (plat_slider_down()) {
+			drawer_slider_failed(&g_drawer);
+			fprintf(stderr, "drawer: couldn't be drawn: %s\n", SDL_GetError());
+		}
+		SDL_FreeSurface(was);
+		gm_hand_back(a, !want_quit, from_menu);
+		return;
+	}
+	SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
+	mini_behind(a, from_menu ? was : g_dc_play ? NULL : gm_picture());
+	g_game_menu_up = true;      /* the Sleep Timer pauses, as in the game's menu */
+	sleepoff_cancel(&g_sleep_off);
+	g_mini.on = true;
+	g_muse_gone = false;
+	/* on what is playing or paused; else on whichever was open last */
+	kind = mn->state == MU_PLAYING || mn->state == MU_PAUSED ? musec_is_book()
+	                                                         : db_get_int(db_dev(), MUSE_KIND_KEY, 0) != 0;
+	/* their cards, when Appearance has them off the row (muse_open_kind) */
+	g_muse_attach = !g_muse_shelf && g_muse.ntracks > 0;
+	g_lore_attach = !g_lore_shelf && g_muse.ntracks > 0;
+	g_muse_visit = true;
+	if (g_lore_attach) muse_shelf_attach(a, true);
+	if (g_muse_attach) muse_shelf_attach(a, false);
+	fprintf(stderr, "drawer: open, the game paused, %u ms\n", plat_now_ms() - t0);
+	while (!mini_shut() && !want_quit && a->running) {
+		g_muse_switch = -1;
+		if (mini_has(a, kind)) {
+			muse_restore(kind);
+			mn = musec_now();
+			muse_classic_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED, kind);
+		} else {
+			mini_empty(a, kind);
+		}
+		if (g_muse_switch >= 0) kind = g_muse_switch != 0;
+	}
+	g_muse_switch = -1;
+	g_muse_visit = false;
+	if (g_muse_attach) muse_shelf_detach(a, false);
+	if (g_lore_attach) muse_shelf_detach(a, true);
+	g_muse_attach = g_lore_attach = false;
+	g_menu_closing = false;
+	resume = !g_mini.power && !want_quit && a->running;
+	if (resume) {
+		port_cpu_rest(false);
+		/* the music paused: its headset asked back for the game now, which
+		 * goes on in a moment */
+		if (g_dc_play && !musec_heard()) aout_apply(false);
+		if (g_mini.seen > 0.0f) mini_slide(a, false);
+		/* its own last picture; or one near it, the drawer gone from it */
+		if (!g_mini.exact || !gm_show_picture(a, g_mini.game)) mini_put(a, 0.0f);
+	}
+	g_mini.on = false;
+	g_muse_gone = false;
+	g_game_menu_up = false;
+	plat_draw_to_screen();
+	SDL_DestroyTexture(g_mini.page);
+	if (g_mini.game) SDL_DestroyTexture(g_mini.game);
+	if (g_mini.blur) SDL_DestroyTexture(g_mini.blur);
+	SDL_FreeSurface(g_mini.sgame);
+	SDL_FreeSurface(g_mini.sblur);
+	g_mini.sgame = g_mini.sblur = NULL;
+	fprintf(stderr, "drawer: closed%s\n", g_mini.power ? ", power off" : "");
+	if (g_mini.power) (void)gm_power(a, NULL);
+	plat_input_flush();
+	{
+		bool quit = a->in.quit_requested;
+
+		memset(&a->in, 0, sizeof a->in);
+		a->in.quit_requested = quit;
+	}
+	if (resume && g_mini.menu) {
+		fprintf(stderr, "drawer: the slider went up while locked: the game's menu\n");
+		game_menu(a);
+		return;
+	}
+	gm_hand_back(a, resume, true);
+}
+
+/* Mute turned over by its two keys since last asked: said with the volume's
+ * line, so a screen that draws only on a change draws */
+static bool mute_moved(void)
+{
+	static int was = -1;
+	bool yes = was >= 0 && was != plat_muted();
+
+	was = plat_muted();
+	return yes;
+}
+
+/* Ten times a second in a game: the same said over it */
+static void drawer_game_tick(void)
+{
+	static int was = -1;
+
+	if (was >= 0 && was != plat_muted() && !g_drawer_asked) st_note("Mute", plat_muted() ? "On" : "Off", NULL, 1000);
+	was = plat_muted();
+}
+
+/* Asked ten times a second while a game runs: true pauses it, once */
+static bool drawer_ask(void)
+{
+	if (g_drawer_asked || !drawer_wanted()) return false;
+	return g_drawer_asked = true;
 }
 
 /* Bring the resident emulator back.
@@ -22144,6 +25149,8 @@ static void respawn_resident(app *a)
 }
 
 static void launch_game(app *a);
+static bool g_dc_go;   /* a Dreamcast game is next (dc_launch) */
+#define DC_STOP_MS 15000   /* a state to write, on a slow card */
 
 /* ChaOS: a game first. Nothing of ChaOS's own runs while one does - an
  * update's download stops and its unpacking freezes, covers still to resize
@@ -22155,7 +25162,11 @@ static void launch(app *a)
 	sleepoff_cancel(&g_sleep_off);   /* a game or port: someone is there */
 	upd_hold(true);
 	art_shrink_hold(true);
+	picload_stop();   /* a cover left while it was being read */
 	launch_game(a);
+	/* a Dreamcast game starts after this process's end: an update's work,
+	 * let go on here, went on through it (the review, 2026-12-24) */
+	if (g_dc_go) { upd_let_go(); return; }
 	art_shrink_hold(false);
 	upd_hold(false);
 }
@@ -22367,6 +25378,7 @@ static int port_power_prompt(void *ctx)
 		if (in_repeat(&in, IN_UP)) sel = (sel + 2) % 3;
 		if (in_repeat(&in, IN_VOLUP)) plat_volume_nudge(+1);
 		if (in_repeat(&in, IN_VOLDN)) plat_volume_nudge(-1);
+		if (plat_mute_poll(true) && plat_port_volume_hook) plat_port_volume_hook();   /* its two keys here too */
 		if (in.pressed[IN_BACK]) { said = 0; break; }
 		/* Resume 0, Close Port 2, Power Off 1 */
 		if (in.pressed[IN_ACCEPT]) { said = sel == 0 ? 0 : sel == 1 ? 2 : 1; break; }
@@ -22784,7 +25796,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	const system_cfg *s = &a->sys.systems[o];
 	char script[LIB_PATH * 2], runner[CFG_STR * 2], why[96], ud[LIB_PATH + 32];
 	char *argv[4];
-	const char *envkv[6];
+	const char *envkv[12];
 	bool music;
 	int how = PORT_ENDED, rc;
 	/* ChaOS: the Ports shelf's first card is PortMaster's own app, run by
@@ -22828,6 +25840,14 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		}
 		/* ChaOS: Controls Layout (padlayout.h), for run.sh's CHAOS_PAD */
 		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
+		/* and Fix Double Buttons, for its mod_ChaOS.txt */
+		if (!gui && port_keys_get(romfile, NULL)) envkv[k++] = "CHAOS_KEYS_ONLY=1";
+		/* and its Button Mapping, never PortMaster's own app's */
+		{
+			const char *pk = gui ? NULL : port_map_env(romfile);
+
+			if (pk) envkv[k++] = pk;
+		}
 		/* ChaOS: where the port's sound goes (port_sink_env), and whether it
 		 * may move to a headset that connects (port_follow_env) */
 		{
@@ -22852,6 +25872,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	anim_launch(a, 190);
 	free_all_textures(a);
 	texload_fonts(false);
+	g_port_words = plat_osd_port_words();
 	ui_quit();
 	plat_input_quit();
 	plat_video_quit();
@@ -22992,6 +26013,11 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 		return;
 	}
 	snprintf(cart, sizeof cart, "%s/%s/%s", P_ROMS, s->folder, file);
+	/* PICO-8 opens one as an empty cart and says nothing */
+	if (p8_picture(cart) == P8_PIC_OTHER) {
+		pick_say(a, title, "This file is a picture, not a game.\nPlease download it again.", s->accent);
+		return;
+	}
 
 	remember_place(a);
 	snprintf(ud, sizeof ud, "CHAOS_USERDATA=%s", P_USERDATA);
@@ -23059,6 +26085,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	anim_launch(a, 190);
 	free_all_textures(a);
 	texload_fonts(false);
+	g_port_words = plat_osd_port_words();
 	ui_quit();
 	plat_input_quit();
 	plat_video_quit();
@@ -23107,6 +26134,501 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	if (how == PORT_ENDED && rc != 0 && (unsigned long)time(NULL) - t0 < 3)
 		pick_say(a, title, "PICO-8 didn't start. Its log is\n.userdata/brick/pico-8/last.log", s->accent);
 	render(a);
+}
+
+/* ---- ChaOS: Dreamcast (dreamcast.h) ----------------------------------------
+ *
+ * In the launcher: what the game needs looked at, then the request left and
+ * the launcher ended the way a restart ends it; main becomes --dreamcast. */
+
+static void dc_after(const char *line)
+{
+	FILE *f = fopen(DC_AFTER, "a");
+
+	if (f) { fprintf(f, "%s\n", line); fclose(f); }
+}
+
+/* The music and the Sleep Timer, from one of the two processes to the other:
+ * what plays pauses here, its sound device let go, and plays on there */
+static void dc_music_leave(void)
+{
+	if (musec_heard()) {
+		dc_after(musec_is_book() ? "book" : "music");
+		musec_pause_let_go(2500);   /* as a port's, above */
+	}
+	place_keep(true);
+	if (g_sleep_at) {
+		int left = (int)(g_sleep_at - plat_now_ms());
+		char line[48];
+
+		snprintf(line, sizeof line, "sleep %d %d", left > 1 ? left : 1, (int)g_sleep_pick);
+		dc_after(line);
+	}
+}
+
+/* One line of DC_AFTER, when it is one of those */
+static bool dc_music_line(const char *line, bool *music, bool *book)
+{
+	int left, pick;
+
+	if (!strcmp(line, "music")) *music = true;
+	else if (!strcmp(line, "book")) *music = *book = true;
+	else if (sscanf(line, "sleep %d %d", &left, &pick) == 2) {
+		if (left > 0 && pick > 0 && pick < SLEEP_N) {
+			g_sleep_at = (plat_now_ms() + (Uint32)left) | 1;
+			g_sleep_pick = pick;
+		}
+	} else return false;
+	return true;
+}
+
+/* Muse and Lore beside the game: their library, and what was playing on */
+static void dc_music_on(app *a, bool music, bool book)
+{
+	if (!music && !plat_has_slider()) return;
+	build_muse_shelf(a);
+	(void)texload_start();
+	if (!music) return;
+	muse_restore(book);
+	if (musec_now()->state == MU_PAUSED) musec_toggle();
+}
+
+/* Whether the game is to be quiet: while Muse is heard, and on a Bluetooth
+ * headset, which is one player's at a time, until Muse has let it go */
+static bool dc_quiet(void)
+{
+	return musec_heard() || !musec_sink_settled() || !strncmp(musec_sink_now(), "bt_", 3);
+}
+
+static void dc_launch(app *a, int o, const char *file, const char *title)
+{
+	const system_cfg *s = &a->sys.systems[o];
+
+	if (access(DC_DIR "/deadcast", X_OK) != 0 || access(DC_GPU_DIR "/pvrsrvkm.ko", R_OK) != 0) {
+		pick_say(a, title, "Dreamcast needs ChaOS's full update", s->accent);
+		return;
+	}
+	if (!dc_bios_there(P_CARD)) {
+		pick_say(a, title, "Dreamcast needs its BIOS:\ncopy dc_boot.bin into Bios", s->accent);
+		return;
+	}
+	if (!dc_request_write(DC_REQUEST, file, title, a->resume_menu)) {
+		pick_say(a, title, "It couldn't be started", s->accent);
+		return;
+	}
+	a->resume_menu = false;
+	unlink(DC_AFTER);
+	dc_music_leave();
+	gbs_cancel();                    /* the Game Boy look, tried again later */
+	wait_panel(a, title, "Loading...");
+	remember_place(a);
+	place_keep(true);
+	plat_resident_end();             /* it has the GPU open too */
+	fprintf(stderr, "dreamcast %s: the launcher makes way\n", file);
+	g_dc_go = true;
+	a->running = false;
+}
+
+/* gpu.sh, waited for: its lines are the log's */
+static bool dc_gpu(const char *how)
+{
+	int st = -1;
+	pid_t pid;
+
+	fflush(stderr);
+	if ((pid = fork()) == 0) {
+		dup2(2, 1);
+		execl("/bin/sh", "sh", DC_DIR "/gpu.sh", how, (char *)NULL);
+		_exit(127);
+	}
+	if (pid < 0) return false;
+	/* 45 s: gpu.sh gives up on its own well before, unless the kernel has it */
+	for (int i = 0; i < 900; i++) {
+		pid_t r = waitpid(pid, &st, WNOHANG);
+
+		if (r == pid) return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+		if (r < 0 && errno != EINTR) return false;
+		usleep(50 * 1000);
+	}
+	fprintf(stderr, "dreamcast: gpu.sh %s is stuck\n", how);
+	kill(pid, SIGKILL);
+	return false;
+}
+
+/* The system's driver back: `how` is gpu.sh's "old", or "recover". False for
+ * a restart asked for, which brings it back whatever the matter is: without
+ * it there is no launcher to see. `off`: the player, or an empty battery,
+ * wants the Brick off, so it goes off, not round again. */
+static bool dc_gpu_back(const char *how, bool off)
+{
+	FILE *f;
+
+	if (dc_gpu(how)) return true;
+	fprintf(stderr, "dreamcast: the screen's driver didn't come back; %s\n",
+	        off ? "powering off" : "restarting");
+	if (!off && (f = fopen(CHAOS_REBOOT_FLAG, "w"))) fclose(f);
+	sync();
+	plat_request_poweroff();
+	return false;
+}
+
+/* A launcher that died with the other driver in: put right before anything
+ * looks at the screen, whatever still has the GPU open ended first (the
+ * game itself, and the emulator launch.sh has just started). Nothing at any
+ * other start but an access(). False: this start is over, a restart asked for */
+static bool dc_recover(void)
+{
+	if (access("/tmp/chaos-gpu-new", F_OK) != 0) return true;
+	fprintf(stderr, "dreamcast: the last game's driver was never changed back; now\n");
+	device_fb_settle(true, false);
+	return dc_gpu_back("recover", false);
+}
+
+/* What is said while it starts and ends, on the panel, with no shelf behind */
+static void dc_say(app *a, const char *title, const char *msg)
+{
+	menu_row row = { msg, NULL, false };
+
+	if (!plat_soft_show(true)) return;
+	g_menu_root = true;
+	for (int i = 0; i < 2; i++) {   /* both pages */
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+		SDL_RenderClear(a->r);
+		menu_draw(a, title, &row, 1, -1, 0, MENU_ACCENT);
+		plat_present();
+	}
+	g_menu_root = false;
+	plat_soft_show(false);
+}
+
+/* Beside the running game, some twenty times a second (plat_resident_on_tick):
+ * what Diatom does itself and Deadcast doesn't, the volume and brightness keys
+ * and MENU + X, and what on_game_tick does for the rest */
+static int      g_dc_pid;
+static unsigned g_dc_stop_at;      /* the menu stopped the game: when, or 0 */
+
+static bool     g_dc_keys_new;     /* the menu was up since the last tick */
+
+static void dc_tick(void)
+{
+	static in_state in;
+	static bool warned, shot;
+	static unsigned routed;
+	bool up, dn;
+
+	/* the menu read whatever was let go of in it: nothing is held from before */
+	if (g_dc_keys_new) { memset(&in, 0, sizeof in); g_dc_keys_new = false; }
+	plat_child_input(&in);
+	up = in_repeat(&in, IN_VOLUP);
+	dn = in_repeat(&in, IN_VOLDN);
+	if (up) plat_volume_nudge(+1);
+	if (dn) plat_volume_nudge(-1);
+	if ((up || dn) && plat_port_volume_hook) plat_port_volume_hook();   /* a headset's too */
+	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+	plat_osd_port();
+	if (plat_shot_take() && plat_shot_hook) {
+		SDL_Surface *s;
+
+		/* held still for the copy, as a port is */
+		kill(-g_dc_pid, SIGSTOP);
+		usleep(4 * 1000);
+		s = device_fb_frame();
+		kill(-g_dc_pid, SIGCONT);
+		g_shot_told = true;
+		if (s) shot = plat_shot_hook(s);
+		g_shot_told = false;
+	}
+	if (shot && !SDL_AtomicGet(&g_shot_busy)) {
+		shot = false;
+		st_note("Screenshot", SDL_AtomicGet(&g_shot_kept) ? "Saved" : "Couldn't save", NULL, 1200);
+	}
+	drawer_game_tick();
+	/* the music plays on, and the game is quiet with it (on_game_tick) */
+	g_game_tick = true;
+	muse_poll();
+	g_game_tick = false;
+	if (plat_now_ms() - routed >= 100) {
+		routed = plat_now_ms();
+		aout_apply(false);
+	}
+	plat_resident_quiet(dc_quiet());
+	stats_tick(plat_now_ms());
+	if (port_battery() != PORT_BATT_LOW) warned = false;
+	else if (!warned) {
+		warned = true;
+		st_note("Battery almost empty", "Save soon", NULL, 4000);
+	}
+	if (g_idle_secs > 0 && on_charger() != g_idle_charging) {
+		g_idle_charging = !g_idle_charging;
+		plat_resident_line("SETIDLE\tms=%d", g_idle_charging ? 0 : g_idle_secs * 1000);
+	}
+	/* stopped from the menu and still there: the wait has no clock of its own
+	 * for that, only for the power button's */
+	if (g_dc_stop_at && plat_now_ms() - g_dc_stop_at > DC_STOP_MS) {
+		fprintf(stderr, "dreamcast: it doesn't end; ended\n");
+		g_dc_stop_at = 0;
+		kill(-g_dc_pid, SIGKILL);
+	}
+}
+
+/* The in-game menu, or the drawer, over the paused game. Deadcast holds still, and its
+ * picture's size and pages are put back, before SCREEN says they are its own */
+static void dc_menu(app *a, const char *title)
+{
+	unsigned t0 = plat_now_ms(), f0 = plat_soft_frames();
+	clock_t cpu = clock();
+	bool ends, drawer = g_drawer_asked;
+	bool shown;
+
+	plat_osd_port_end();
+	shown = device_fb_native(true) && plat_soft_show(true);
+
+	if (shown) {
+		plat_child_grab(true);
+		if (drawer) mini_game(a, false, NULL);
+		else game_menu(a);
+		plat_child_grab(false);
+		g_dc_keys_new = true;
+		if (plat_port_volume_hook) plat_port_volume_hook();   /* mute or the level changed there, for a headset */
+	} else {
+		fprintf(stderr, "dreamcast: the menu can't be drawn; the game goes on\n");
+		if (drawer) drawer_slider_failed(&g_drawer);
+		g_drawer_asked = false;
+		plat_resident_line("RESUME");
+	}
+	plat_soft_show(false);
+	ends = plat_run_power_pressed() || (shown && !g_dc_menu_resumed);
+	if (ends) g_dc_stop_at = plat_now_ms() | 1;
+	/* ending, it shows nothing more: the game isn't seen again on the way out */
+	if (shown && ends) dc_say(a, title, "Saving...");
+	else device_fb_native(false);
+	plat_resident_line("SCREEN");
+	{
+		unsigned ms = plat_now_ms() - t0, n = plat_soft_frames() - f0;
+
+		/* the Brick's screen has 60 a second */
+		fprintf(stderr, "dreamcast: the %s was up %u ms, %u pictures, %.1f ms of CPU each\n", drawer ? "drawer" : "menu", ms, n,
+		        n ? (double)(clock() - cpu) * 1000 / CLOCKS_PER_SEC / n : 0.0);
+	}
+}
+
+/* Deadcast lets the Brick Pro's speaker amplifier go sooner while a game first
+ * loads in silence (its core/audio/audiostream.cpp) and puts that back itself;
+ * here as well, for one that was killed. A Brick's kernel has none. */
+static void dc_amp_hold(bool before)
+{
+	static const char path[] = "/sys/module/sun50iw10_codec/parameters/amp_hold_ms";
+	static int hold = -1;
+	FILE *f = fopen(path, before ? "r" : "w");
+
+	if (!f) return;
+	if (before) { if (fscanf(f, "%d", &hold) != 1) hold = -1; }
+	else if (hold >= 0) fprintf(f, "%d", hold);
+	fclose(f);
+}
+
+/* --dreamcast: the game between two launchers, and its in-game menu. Nothing
+ * here opens the GPU. What there is to say waits for the next launcher
+ * (DC_AFTER). */
+static int dc_run(app *a)
+{
+	char file[LIB_PATH], title[LIB_NAME], rom[LIB_PATH * 3];
+	char ud[LIB_PATH + 32], card[LIB_PATH + 32], root[CFG_STR + 32], pv[LIB_PATH + 32], pvenv[LIB_PATH + 64];
+	char st[LIB_PATH * 2], rs[LIB_PATH * 2 + 32], xs[LIB_PATH * 2 + 32], spec[512];
+	char *argv[4];
+	const char *envkv[13];
+	static game_entry game;
+	const char *tag, *why = "";
+	int o, k = 0, rc, r = RES_DEAD;
+	bool menu, off, connected = false, music = false, book = false;
+	unsigned t0;
+
+	if (!dc_request_take(DC_REQUEST, file, sizeof file, title, sizeof title, &menu)) return 0;
+	for (o = 0; o < a->sys.count; o++) if (!strcmp(a->sys.systems[o].core, DC_CORE)) break;
+	if (o == a->sys.count) return 0;
+	tag = a->sys.systems[o].tag;
+	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[o].folder, file);
+
+	/* a shelf of the one game, which is all the in-game menu looks at */
+	snprintf(game.file, sizeof game.file, "%s", file);
+	snprintf(game.title, sizeof game.title, "%s", title);
+	snprintf(game.name, sizeof game.name, "%s", title);
+	a->view[o].list.items = &game;
+	a->view[o].list.count = 1;
+	a->view[o].cursor = 0;
+	a->sys_cursor = o;
+	a->screen = SCREEN_GAMES;
+	a->tint = a->sys.systems[o].accent;
+	a->running = g_dc_play = true;
+
+	plat_input_init();
+	plat_settings_init();
+	device_fb_settle(true, false);
+	if (!plat_soft_begin()) return 0;
+	a->r = plat_renderer();
+	if (!ui_init(a->r, P_FONT)) fprintf(stderr, "font init failed\n");
+	ui_set_pixel(CARDS_PIXEL_UI(g_cards));
+	a->menu_w = 0;
+	dc_say(a, title, "Loading...");
+	if (!dc_gpu("new")) {
+		dc_after("say The screen's driver couldn't be changed.|Try again, or restart the Brick");
+		if (access("/tmp/chaos-gpu-new", F_OK) == 0) dc_gpu_back("old", false);
+		return 0;
+	}
+	(void)plat_osd_port_words();     /* mute said over the game */
+	dc_say(a, title, "Loading...");
+	{
+		char line[64];
+		FILE *f = fopen(DC_AFTER, "r");
+
+		while (f && fgets(line, sizeof line, f)) {
+			line[strcspn(line, "\n")] = '\0';
+			(void)dc_music_line(line, &music, &book);
+		}
+		if (f) fclose(f);
+		unlink(DC_AFTER);
+	}
+
+	persist_dir_ensure(a, o);
+	state_path(a, o, &game, st, sizeof st);
+	pause_preview_path(pv, sizeof pv);
+	snprintf(ud, sizeof ud, "CHAOS_USERDATA=%s", P_USERDATA);
+	snprintf(card, sizeof card, "CHAOS_CARD=%s", P_CARD);
+	snprintf(root, sizeof root, "CHAOS_ROOT=%s", P_ROOT);
+	snprintf(pvenv, sizeof pvenv, "CHAOS_PREVIEW=%s", pv);
+	snprintf(rs, sizeof rs, "CHAOS_RESUME=%s", st);
+	snprintf(xs, sizeof xs, "CHAOS_EXIT_STATE=%s", st);
+	envkv[k++] = ud;
+	envkv[k++] = card;
+	envkv[k++] = root;
+	envkv[k++] = "CHAOS_SOCKET=" DC_SOCKET;
+	envkv[k++] = pvenv;
+	envkv[k++] = rs;
+	envkv[k++] = xs;
+	if (music) envkv[k++] = "CHAOS_QUIET=1";   /* from its first sound */
+	{
+		static char sk[160];
+		const char *map = plat_port_sticks(true), *se = port_sink_env(), *fe = port_follow_env();
+
+		if (map) { snprintf(sk, sizeof sk, "CHAOS_STICKS=%s", map); envkv[k++] = sk; }
+		if (se) envkv[k++] = se;
+		if (fe) envkv[k++] = fe;
+	}
+	envkv[k] = NULL;
+	argv[0] = (char *)"/bin/sh";
+	argv[1] = (char *)DC_DIR "/run.sh";
+	argv[2] = rom;
+	argv[3] = NULL;
+
+	fprintf(stderr, "dreamcast %s: starting\n", file);
+	stats_begin(tag, file, plat_now_ms());
+	port_cpu_begin(cpu_mode_for(tag, file), true);
+	port_sink_begin();
+	plat_port_opaque(true);
+	shots_dir(P_CARD, a->sys.systems[o].folder, file, g_shots_dir, sizeof g_shots_dir);
+	g_shot_port = true;
+	unlink(DC_SOCKET);
+	plat_resident_other(DC_SOCKET, DC_STOP_MS);
+	plat_resident_on_tick(dc_tick);
+	dc_amp_hold(true);
+	g_dc_pid = plat_group_start(argv, envkv);
+	dc_music_on(a, music, book);     /* as it loads */
+	texload_fonts(true);
+	radio_start();                   /* Wi-Fi's word, for Muse's artwork: asked only by a screen that shows it */
+	/* it listens before it looks at the game; the card may be slow */
+	for (t0 = plat_now_ms(); g_dc_pid > 0 && plat_group_runs(g_dc_pid) && plat_now_ms() - t0 < 15000; usleep(20 * 1000)) {
+		muse_poll();
+		if ((connected = plat_resident_ready())) break;
+	}
+	if (connected) {
+		plat_resident_line("SETMAP\tmap=%s", remap_spec(tag, file, spec, sizeof spec));
+		dc_sticks(stick_dpad_load(tag));
+		g_idle_secs = a->auto_off;
+		g_idle_charging = on_charger();
+		plat_resident_line("SETIDLE\tms=%d", g_idle_secs > 0 && !g_idle_charging ? g_idle_secs * 1000 : 0);
+		/* the switch says what is over it as it starts, as in Diatom's */
+		g_drawer_asked = plat_has_slider() && plat_slider_down();
+		g_drawer_back = menu;
+		if (menu || g_drawer_asked) plat_resident_line("PAUSE");
+		st_begin(a, o, &game);
+		while ((r = plat_resident_wait()) == RES_PAUSED) dc_menu(a, title);
+		/* it leaves the screen alone from here: the launcher's until the
+		 * driver is changed, with no picture of either's from before */
+		plat_osd_port_end();
+		if (r == RES_EXIT && device_fb_native(true)) dc_say(a, title, "Saving...");
+		st_end();
+		why = plat_resident_error();
+	} else {
+		fprintf(stderr, "dreamcast: Deadcast never answered\n");
+	}
+	plat_osd_port_end();
+	rc = plat_group_finish(g_dc_pid, r == RES_EXIT ? 8000 : 3000);
+	dc_amp_hold(false);
+	off = plat_run_power_pressed();
+	dc_music_leave();
+	radio_stop();
+	texload_stop();
+	shot_finish();
+	g_shot_port = false;
+	plat_port_opaque(false);
+	port_sink_end();
+	port_cpu_end();
+	plat_port_sticks(false);
+	stats_tick(plat_now_ms());
+	stats_end(NULL, plat_now_ms());
+	fprintf(stderr, "dreamcast %s exited %d (%s)\n", file, rc,
+	        off ? "powering off" : r == RES_EXIT ? "its place kept, or it never had one" : "by itself");
+	perf_port(title);
+	if (r == RES_EXIT) {
+		/* the Auto slot's picture, with the state it belongs to */
+		char ap[LIB_PATH * 2];
+
+		preview_path(a, o, &game, ap, sizeof ap);
+		copy_file(plat_resident_last_preview(), ap);
+	}
+	/* off in the middle of a game: back into it at the next start, once */
+	if (off && r == RES_EXIT) playing_set(a);
+	else playing_clear();
+	sync();
+	device_fb_settle(false, r == RES_EXIT);
+	if (off) dc_after("off");
+	else if (r != RES_EXIT) {
+		char say[200];
+
+		if (why[0]) snprintf(say, sizeof say, "say The game didn't start:|%.100s", why);
+		else        snprintf(say, sizeof say, "say The game ended by itself. Its log is|.userdata/brick/deadcast/last.log");
+		dc_after(say);
+	}
+	dc_gpu_back("old", off);
+	return 0;
+}
+
+/* In the launcher after it, at its first frame */
+static void dc_afterwards(app *a)
+{
+	char line[256];
+	bool off = false, music = false, book = false;
+	char say[256] = "";
+	FILE *f = fopen(DC_AFTER, "r");
+
+	if (!f) return;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\n")] = '\0';
+		if (!strcmp(line, "off")) off = true;
+		else if (dc_music_line(line, &music, &book)) continue;
+		else if (!strncmp(line, "say ", 4)) snprintf(say, sizeof say, "%s", line + 4);
+	}
+	for (char *c = say; *c; c++) if (*c == '|') *c = '\n';
+	fclose(f);
+	unlink(DC_AFTER);
+	if (off) { power_off(a); return; }
+	/* a new process, with nothing to resume: cued at its place, then on */
+	if (music) {
+		muse_restore(book);
+		if (musec_now()->state == MU_PAUSED) musec_toggle();
+	}
+	if (say[0]) pick_say(a, "Dreamcast", say, a->tint);
 }
 
 /* ---- ChaOS: PortMaster's helpers -----------------------------------------
@@ -23293,6 +26815,97 @@ static void pm_runtime_name(const char *file, char *out, size_t n)
 }
 
 /* Its screenshot as its box art on the Ports shelf */
+/* A port's port.json, whole: from malloc, or NULL */
+static char *port_json(const char *dir, size_t *len_out)
+{
+	char pj[LIB_PATH * 2];
+	FILE *f;
+	char *buf;
+	long len;
+
+	if (!fits(snprintf(pj, sizeof pj, "%s/port.json", dir), sizeof pj) || !(f = fopen(pj, "rb"))) return NULL;
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	rewind(f);
+	if (len <= 0 || len > 512 * 1024 || !(buf = malloc((size_t)len + 1))) { fclose(f); return NULL; }
+	*len_out = fread(buf, 1, (size_t)len, f);
+	fclose(f);
+	buf[*len_out] = '\0';
+	return buf;
+}
+
+/* The picture a port keeps in its folder: the one its port.json names (a
+ * cover, else the screenshot), never a name that leaves the folder; else a
+ * cover or screenshot beside it, as PortMaster's own ports have. `buf` NULL
+ * without a port.json. */
+static bool port_dir_picture(const char *dir, char *buf, size_t len, char *img, size_t n)
+{
+	static const char *const TRY[] = { "cover.png", "cover.jpg", "screenshot.png", "screenshot.jpg" };
+	jsv root, attr, image, covers, cit = { 0 }, v;
+	char pick[LIB_NAME] = "";
+	size_t k;
+
+	if (buf) {
+		root = js_root(buf, len);
+		if (js_member(root, "attr", &attr) && js_member(attr, "image", &image) &&
+		    !(js_member(image, "covers", &covers) && js_next(covers, &cit, &v) && js_str(v, pick, sizeof pick)) &&
+		    !(js_member(image, "screenshot", &v) && js_str(v, pick, sizeof pick)))
+			pick[0] = '\0';
+	}
+	if (pick[0] && !strchr(pick, '/') && !strstr(pick, "..") &&
+	    fits(snprintf(img, n, "%s/%s", dir, pick), n) && access(img, R_OK) == 0) return true;
+	for (k = 0; k < sizeof TRY / sizeof TRY[0]; k++)
+		if (fits(snprintf(img, n, "%s/%s", dir, TRY[k]), n) && access(img, R_OK) == 0) return true;
+	img[0] = '\0';
+	return false;
+}
+
+/* A shelf script's own picture, for Box Art's Find Automatically (the
+ * maintainer, 2026-12-26: it looked on libretro, which has nothing for a
+ * port, and never found one): from the folder whose port.json lists the
+ * script, else the one the script itself says it runs in. */
+static bool port_own_picture(const char *file, char *img, size_t n)
+{
+	char ports[LIB_PATH], dir[LIB_PATH * 2], name[LIB_NAME];
+	DIR *d;
+	struct dirent *e;
+	bool found = false;
+
+	img[0] = '\0';
+	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
+	if ((d = opendir(ports))) {
+		while (!found && (e = readdir(d))) {
+			jsv items, it = { 0 }, v;
+			size_t len;
+			char *buf;
+
+			if (e->d_name[0] == '.' || !strcmp(e->d_name, "PortMaster")) continue;
+			if (!fits(snprintf(dir, sizeof dir, "%s/%s", ports, e->d_name), sizeof dir)) continue;
+			if (!(buf = port_json(dir, &len))) continue;
+			if (js_member(js_root(buf, len), "items", &items))
+				while (!found && js_next(items, &it, &v))
+					if (js_str(v, name, sizeof name) && !strcasecmp(name, file))
+						found = port_dir_picture(dir, buf, len, img, n);
+			free(buf);
+		}
+		closedir(d);
+	}
+	if (!found && fits(snprintf(name, sizeof name, "%s", file), sizeof name)) {
+		char script[LIB_PATH * 2];
+		const char *last;
+
+		if (fits(snprintf(script, sizeof script, "%s/%s", ports, file), sizeof script) &&
+		    port_game_dir(script, dir, sizeof dir) && (last = strrchr(dir, '/')) && last[1] && last[1] != '.') {
+			size_t len = 0;
+			char *buf = port_json(dir, &len);
+
+			found = port_dir_picture(dir, buf, len, img, n);
+			free(buf);
+		}
+	}
+	return found;
+}
+
 /* ChaOS: box art for the ports PortMaster's own app installed. Each port
  * keeps its picture beside it, named in its port.json (attr.image: a cover,
  * else the screenshot), and its scripts in "items". A script on the Ports
@@ -23301,51 +26914,22 @@ static void pm_runtime_name(const char *file, char *out, size_t n)
 static bool g_pm_art_shot;   /* --pm-gui-art: run it, for the check */
 static void pm_gui_art(app *a)
 {
-	char ports[LIB_PATH], pj[LIB_PATH * 2], img[LIB_PATH * 2];
+	char ports[LIB_PATH], dir[LIB_PATH * 2], img[LIB_PATH * 2], media[LIB_PATH * 2];
 	DIR *d;
 	struct dirent *e;
 
 	snprintf(ports, sizeof ports, "%s/Ports", P_ROMS);
 	if (!(d = opendir(ports))) return;
 	while ((e = readdir(d))) {
-		FILE *f;
+		jsv items, it = { 0 }, v;
+		char name[LIB_NAME];
+		size_t len;
 		char *buf;
-		long len;
-		jsv root, attr, image, items, it = { 0 }, v, pic;
-		char name[LIB_NAME], pick[LIB_NAME] = "";
 
 		if (e->d_name[0] == '.' || !strcmp(e->d_name, "PortMaster")) continue;
-		snprintf(pj, sizeof pj, "%s/%s/port.json", ports, e->d_name);
-		if (!(f = fopen(pj, "rb"))) continue;
-		fseek(f, 0, SEEK_END);
-		len = ftell(f);
-		rewind(f);
-		if (len <= 0 || len > 512 * 1024 || !(buf = malloc((size_t)len + 1))) { fclose(f); continue; }
-		len = (long)fread(buf, 1, (size_t)len, f);
-		fclose(f);
-		buf[len] = '\0';
-		root = js_root(buf, (size_t)len);
-		if (js_member(root, "attr", &attr) && js_member(attr, "image", &image)) {
-			jsv covers, cit = { 0 }, c0;
-
-			if (js_member(image, "covers", &covers) && js_next(covers, &cit, &c0) && js_str(c0, name, sizeof name))
-				snprintf(pick, sizeof pick, "%s", name);
-			else if (js_member(image, "screenshot", &pic) && js_str(pic, name, sizeof name))
-				snprintf(pick, sizeof pick, "%s", name);
-		}
-		/* a picture named nowhere but there, as PortMaster's own ports have */
-		if (!pick[0] || strchr(pick, '/') || strstr(pick, "..")) {
-			static const char *const TRY[] = { "cover.png", "cover.jpg", "screenshot.png", "screenshot.jpg" };
-			size_t k;
-
-			pick[0] = '\0';
-			for (k = 0; k < sizeof TRY / sizeof TRY[0]; k++) {
-				snprintf(img, sizeof img, "%s/%s/%s", ports, e->d_name, TRY[k]);
-				if (access(img, R_OK) == 0) { snprintf(pick, sizeof pick, "%s", TRY[k]); break; }
-			}
-		}
-		snprintf(img, sizeof img, "%s/%s/%s", ports, e->d_name, pick);
-		if (pick[0] && access(img, R_OK) == 0 && js_member(root, "items", &items)) {
+		if (!fits(snprintf(dir, sizeof dir, "%s/%s", ports, e->d_name), sizeof dir)) continue;
+		if (!(buf = port_json(dir, &len))) continue;
+		if (port_dir_picture(dir, buf, len, img, sizeof img) && js_member(js_root(buf, len), "items", &items)) {
 			while (js_next(items, &it, &v)) {
 				size_t l;
 
@@ -23354,12 +26938,8 @@ static void pm_gui_art(app *a)
 				if (l <= 3 || strcasecmp(name + l - 3, ".sh") || strchr(name, '/')) continue;
 				name[l - 3] = '\0';
 				if (has_box_art("Ports", name)) continue;
-				{
-					char media[LIB_PATH];
-
-					if (fits(snprintf(media, sizeof media, "%s/.media", ports), sizeof media))
-						mkdir(media, 0755);
-				}
+				if (fits(snprintf(media, sizeof media, "%s/.media", ports), sizeof media))
+					mkdir(media, 0755);
 				if (cover_save(a, img, "Ports", name))
 					fprintf(stderr, "ports: art for %s from its own picture\n", name);
 			}
@@ -23659,7 +27239,7 @@ static void pm_frame_begin(app *a, unsigned accent, const char *heading, const c
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 150);
 	SDL_RenderFillRect(a->r, NULL);
-	ui_glow(a->r, &panel, accent, 60, 1.5f);
+	ui_panel_glow(a->r, &panel, accent);
 	ui_panel(a->r, &panel, MENU_RADIUS, accent);
 	ui_fit_text(fh, heading, fit, sizeof fit, panel.w - 360);
 	/* centred on the letters, not the line: the descent down (the panel's
@@ -24524,11 +28104,13 @@ static void sth_screen(app *a)
 #define GBS_EVERY (7L * 24 * 3600)
 /* ChaOS 2.8.5-test: the Neo Geo Pockets too, looked at once soon after the
  * update that brings them, as the Game Boys were (gbsort_pairs below 2) */
-#define GBS_PAIRS_LOOKED 2
+#define GBS_PAIRS_LOOKED 3   /* 3: discs to make .chd (2.9.5) */
 #define GBS_RESULT "/tmp/chaos-gbsort.txt"
 
 #define DS_RESULT "/tmp/chaos-discsets.txt"
 static void ds_look(const char *path);
+#define CV_RESULT "/tmp/chaos-cdconv.txt"
+static void cv_look(const char *path);
 
 static pid_t g_gbs_pid = -1;   /* g_gbs_due, above: a look wanted once the shelf is quiet */
 
@@ -24567,6 +28149,7 @@ static void gbs_start(void)
 	if (g_gbs_pid > 0) return;
 	unlink(GBS_RESULT);
 	unlink(DS_RESULT);
+	unlink(CV_RESULT);
 	pid = fork();
 	if (pid == 0) {
 		static gbs_move mv[GBS_MAX];
@@ -24585,6 +28168,7 @@ static void gbs_start(void)
 		}
 		/* ChaOS: and multi-disc games with no playlist (discset.h) */
 		ds_look(DS_RESULT);
+		cv_look(CV_RESULT);
 		_exit(0);
 	}
 	if (pid > 0) { g_gbs_pid = pid; g_gbs_due = false; }
@@ -24721,7 +28305,7 @@ static void gbs_records(const gbs_move *m)
  * Multi-Disc Games makes any of them a playlist whenever it's chosen. */
 
 /* The consoles whose shelves take an .m3u */
-static const char *const DS_FOLDERS[] = { "PlayStation", "TurboGrafx-16", NULL };
+static const char *const DS_FOLDERS[] = { "PlayStation", "Dreamcast", "TurboGrafx-16", NULL };
 
 static void ds_declined_path(char *out, size_t n) { snprintf(out, n, "%s/discsets.declined", P_USERDATA); }
 
@@ -24968,6 +28552,352 @@ static void ds_screen(app *a)
 	free(c);
 }
 
+/* ---- ChaOS: disc games made .chd (cdconv.h) ---------------------------------
+ *
+ * As the multi-disc games are: looked for with the Game Boy look, asked about
+ * once each, and MENU > ROM Management > Convert Discs to CHD does any of them
+ * whenever it's chosen. The work is a process of its own, minutes long for a
+ * big disc, with this drawing how far it is; B stops it, and so does a battery
+ * about to run out, with the original as it was. */
+
+static void cv_declined_path(char *out, size_t n) { snprintf(out, n, "%s/cdconv.declined", P_USERDATA); }
+
+static void cv_look(const char *path)
+{
+	static cv_item it[CV_MAX];
+	char tmp[128];
+	FILE *f;
+	int k, i, n;
+
+	snprintf(tmp, sizeof tmp, "%s.new", path);
+	if (!(f = fopen(tmp, "w"))) return;
+	for (k = 0; CV_FOLDERS[k]; k++) {
+		n = cv_scan(P_ROMS, CV_FOLDERS[k], it, CV_MAX);
+		for (i = 0; i < n; i++)
+			if (!it[i].clash && it[i].kind != CV_ELSEWHERE) fprintf(f, "%s\t%s\n", it[i].folder, it[i].file);
+	}
+	if (fclose(f) == 0) rename(tmp, path);
+}
+
+/* What goes by the file's name on the shelf, to its new one: what ds_records
+ * moves, its states, and its own mapping, speed and save slot */
+static void cv_records(app *a, const char *folder, const char *was, const char *now)
+{
+	static ds_set s;
+	const char *tag = ds_tag(a, folder);
+	char fk[3][CFG_STR + LIB_PATH * 2 + 24], tk[3][CFG_STR + LIB_PATH * 2 + 24], v[600];
+	int i;
+
+	memset(&s, 0, sizeof s);
+	snprintf(s.folder, sizeof s.folder, "%s", folder);
+	if (!fits(snprintf(s.was, sizeof s.was, "%s", was), sizeof s.was) ||
+	    !fits(snprintf(s.now, sizeof s.now, "%s", now), sizeof s.now))
+		return;
+	was = s.was;
+	now = s.now;
+	ds_records(a, &s);
+	ds_move_states(P_CARD, &s);
+	if (!tag[0]) return;
+	remap_key(fk[0], sizeof fk[0], tag, was);
+	remap_key(tk[0], sizeof tk[0], tag, now);
+	snprintf(fk[1], sizeof fk[1], "cpu.%s:%s", tag, was);
+	snprintf(tk[1], sizeof tk[1], "cpu.%s:%s", tag, now);
+	snprintf(fk[2], sizeof fk[2], "stslot:%s/%s", folder, ds_state_name(folder, was, v, sizeof v));
+	snprintf(tk[2], sizeof tk[2], "stslot:%s/%s", folder, ds_state_name(folder, now, v, sizeof v));
+	for (i = 0; i < 3; i++) {
+		db *at = i == 2 ? db_lib() : db_dev();
+
+		if (db_get_str(at, fk[i], v, sizeof v, NULL) && db_set_str(at, tk[i], v)) db_del(at, fk[i]);
+	}
+	{
+		char d[LIB_PATH + 32];
+		int id;
+
+		romm_dir(d, sizeof d);
+		if ((id = romm_map_find(d, folder, was)) > 0) romm_map_add(d, id, folder, now);
+	}
+}
+
+/* At start-up: a conversion a power cut stopped is finished or cleared */
+static void cv_after_cut(app *a)
+{
+	char was[600], now[600];
+	int k;
+
+	for (k = 0; CV_FOLDERS[k]; k++) {
+		int r = cv_recover(P_ROMS, CV_FOLDERS[k], was, now, sizeof was);
+
+		if (r < 0) {
+			fprintf(stderr, "cdconv: %s: one a power cut stopped can't be finished yet\n", CV_FOLDERS[k]);
+			continue;
+		}
+		if (r) {
+			cv_records(a, CV_FOLDERS[k], was, now);
+			fprintf(stderr, "cdconv: %s: one a power cut stopped, finished\n", CV_FOLDERS[k]);
+		}
+		cv_clean(P_ROMS, CV_FOLDERS[k]);
+	}
+}
+
+static const char *cv_why(int e)
+{
+	return e == CV_FULL ? "The card hasn't the room" : e == CV_UNZIP ? "The .zip is damaged" :
+	       e == CV_NODISC ? "There's no disc in it" : e == CV_CHECK ? "It didn't check out" :
+	       e == CV_PUT ? "It couldn't be saved" : e == CV_MIXED ? "The .zip holds other files too" :
+	       e == CV_KIND ? "Its .chd wouldn't play" : "It couldn't be read";
+}
+
+/* The items of `it` that can be, one after another. How many were; *why the
+ * last that wasn't, and *stopped when the player or the battery said so. */
+static int cv_do(app *a, const cv_item *it, int n, int *why, bool *stopped)
+{
+	static const char *const STEP[] = { "Unzipping", "Converting", "Checking" };
+	char chdman[CFG_STR + 16];
+	int i, done = 0, all = 0, at = 0;
+
+	*why = CV_OK;
+	*stopped = false;
+	snprintf(chdman, sizeof chdman, "%s/chdman", P_ROOT);
+	for (i = 0; i < n; i++) if (!it[i].clash && it[i].kind != CV_ELSEWHERE) all++;
+	sth_hold(true);           /* its folder is Syncthing's too */
+	plat_input_flush();
+	for (i = 0; i < n && !*stopped; i++) {
+		char title[600], note[160], buf[2048];
+		size_t have = 0;
+		int p[2], step = -1, pct = 0, res = -1, st;
+		pid_t pid;
+		unsigned t0 = plat_now_ms();
+		const char *b = strrchr(it[i].file, '/');
+
+		if (it[i].clash || it[i].kind == CV_ELSEWHERE) continue;
+		at++;
+		if (pipe(p) != 0) break;
+		fflush(NULL);
+		if ((pid = fork()) == 0) {
+			setpgid(0, 0);
+			signal(SIGTERM, SIG_DFL);   /* the launcher's own only makes a note of it */
+			close(p[0]);
+			(void)cv_work(P_ROMS, &it[i], chdman, p[1]);
+			_exit(0);
+		}
+		close(p[1]);
+		if (pid < 0) { close(p[0]); break; }
+		setpgid(pid, pid);
+		fcntl(p[0], F_SETFL, O_NONBLOCK);
+		fcntl(p[0], F_SETFD, FD_CLOEXEC);
+		snprintf(title, sizeof title, "%s", b ? b + 1 : it[i].file);
+		if (strrchr(title, '.')) *strrchr(title, '.') = '\0';
+		memset(&a->in, 0, sizeof a->in);
+		for (;;) {
+			ssize_t got = read(p[0], buf + have, sizeof buf - 1 - have);
+			char *nl;
+
+			if (got == 0) break;           /* it has ended */
+			if (got > 0) {
+				have += (size_t)got;
+				buf[have] = '\0';
+				while ((nl = strchr(buf, '\n'))) {
+					char *tab;
+
+					*nl = '\0';
+					if (buf[0] == 'P') sscanf(buf + 1, "%d %d", &step, &pct);
+					else if (buf[0] == 'E') res = atoi(buf + 1);
+					else if (buf[0] == 'D' && (tab = strchr(buf, '\t'))) {
+						*tab = '\0';
+						cv_records(a, it[i].folder, buf + 1, tab + 1);
+					}
+					have -= (size_t)(nl + 1 - buf);
+					memmove(buf, nl + 1, have + 1);
+				}
+				if (have >= sizeof buf - 1) have = 0;
+			}
+			plat_input_poll(&a->in);
+			if (a->in.pressed[IN_BACK] || a->in.pressed[IN_POWER] || a->in.quit_requested || want_quit || battery_empty()) {
+				/* it may be in its last second, which it finishes */
+				if (!*stopped) kill(-pid, SIGTERM);
+				*stopped = true;
+			}
+			if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+			if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+			if (*stopped) snprintf(note, sizeof note, "Stopping...");
+			else if (step < 0) snprintf(note, sizeof note, "%d of %d: starting. B stops", at, all);
+			else snprintf(note, sizeof note, "%d of %d: %s, %d%%. B stops", at, all, STEP[step > 2 ? 2 : step], pct);
+			pick_frame(a, title, NULL, 0, 0, NULL, 0, 0, note, MENU_ACCENT);
+			SDL_Delay(60);
+		}
+		close(p[0]);
+		waitpid(pid, &st, 0);
+		kill(-pid, SIGKILL);     /* chdman, if it is still there */
+		cv_clean(P_ROMS, it[i].folder);
+		if (res == CV_OK) done++;
+		else if (!*stopped) *why = res > 0 ? res : CV_CONVERT;
+		/* no names: which game it was is the player's */
+		fprintf(stderr, "cdconv: %s, %llu MB: %s, %u s\n", it[i].folder, it[i].bytes >> 20,
+		        res == CV_OK ? "a .chd now" : *stopped ? "stopped" : cv_why(res), (plat_now_ms() - t0) / 1000);
+	}
+	sth_hold(false);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	if (done) rescan_all(a);
+	return done;
+}
+
+/* Asked, and enough battery for it; then done, and said how it went */
+static void cv_run(app *a, const cv_item *it, int n)
+{
+	unsigned long long all = 0;
+	char msg[240], why_batt[48];
+	int i, k = 0, made, why;
+	bool stopped;
+
+	for (i = 0; i < n; i++) if (!it[i].clash && it[i].kind != CV_ELSEWHERE) { k++; all += it[i].bytes; }
+	if (!k) return;
+	if (!upd_battery_ok(why_batt, sizeof why_batt)) {
+		snprintf(msg, sizeof msg, "This takes a while:\n%s first", why_batt);
+		pick_say(a, "Convert Discs", msg, MENU_ACCENT);
+		return;
+	}
+	snprintf(msg, sizeof msg, "%d game%s, %.1f GB.\nMinutes for each. The original\ngoes once its .chd is checked.",
+	         k, k == 1 ? "" : "s", (double)all / 1e9);
+	if (!confirm_panel_ex(a, "Convert Discs", msg, "Convert", "Not Now")) return;
+	made = cv_do(a, it, n, &why, &stopped);
+	if (stopped && plat_run_power_pressed()) return;
+	if (stopped) snprintf(msg, sizeof msg, "Stopped. %d converted,\nthe rest are as they were", made);
+	else if (why) snprintf(msg, sizeof msg, "%d of %d converted.\n%s:\nthe original is as it was", made, k, cv_why(why));
+	else snprintf(msg, sizeof msg, "%d game%s converted", made, made == 1 ? "" : "s");
+	pick_say(a, "Convert Discs", msg, MENU_ACCENT);
+}
+
+/* On the shelf, when a look has come back: once about each */
+static void cv_ask(app *a)
+{
+	static cv_item it[CV_MAX], some[CV_MAX];
+	char line[700], p[LIB_PATH + 32], msg[240];
+	int k, i, n, m = 0;
+	FILE *f = fopen(CV_RESULT, "r"), *d;
+	bool any = f && fgets(line, sizeof line, f);
+
+	if (f) fclose(f);
+	unlink(CV_RESULT);
+	if (!any) return;
+	cv_declined_path(p, sizeof p);
+	for (k = 0; CV_FOLDERS[k]; k++) {
+		n = cv_scan(P_ROMS, CV_FOLDERS[k], it, CV_MAX);
+		for (i = 0; i < n && m < CV_MAX; i++) {
+			char want[700];
+			bool asked = false;
+
+			if (it[i].clash || it[i].kind == CV_ELSEWHERE) continue;
+			snprintf(want, sizeof want, "%.63s\t%.519s", it[i].folder, it[i].file);
+			if ((d = fopen(p, "r"))) {
+				while (!asked && fgets(line, sizeof line, d)) {
+					line[strcspn(line, "\r\n")] = '\0';
+					asked = !strcmp(line, want);
+				}
+				fclose(d);
+			}
+			if (!asked) some[m++] = it[i];
+		}
+	}
+	fprintf(stderr, "cdconv: %d to ask about\n", m);
+	if (!m) return;
+	/* asked once, whatever is said: ROM Management has them after */
+	if ((d = fopen(p, "a"))) {
+		for (i = 0; i < m; i++) fprintf(d, "%s\t%s\n", some[i].folder, some[i].file);
+		fclose(d);
+	}
+	snprintf(msg, sizeof msg, "%d disc game%s could be %s\nsmaller, faster .chd file%s.\nZipped ones can be played then.",
+	         m, m == 1 ? "" : "s", m == 1 ? "a" : "made", m == 1 ? "" : "s");
+	if (!confirm_panel_ex(a, "Convert Discs", msg, "Convert", "Not Now")) {
+		pick_say(a, "Convert Discs", "Left as they are.\nConvert them any time in\nROM Management", MENU_ACCENT);
+		return;
+	}
+	cv_run(a, some, m);
+}
+
+/* MENU > ROM Management > Convert Discs to CHD. A row's id is its place in
+ * `it`, the array both its build and its keys index. */
+enum { CVR_ALL = CV_MAX };
+typedef struct {
+	cv_item it[CV_MAX];
+	int  n;
+	char names[MENU_RUN_ROWS][LIB_NAME], vals[MENU_RUN_ROWS][24], all[24];
+} cv_ctx;
+
+static void cv_refresh(cv_ctx *c)
+{
+	int k;
+
+	c->n = 0;
+	for (k = 0; CV_FOLDERS[k]; k++) {
+		c->n += cv_scan(P_ROMS, CV_FOLDERS[k], c->it + c->n, CV_MAX - c->n);
+	}
+}
+
+static int cv_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	cv_ctx *c = ctx;
+	int n = 0, i, k = 0;
+
+	*heading = "Convert Discs to CHD";
+	for (i = 0; i < c->n; i++) if (!c->it[i].clash && c->it[i].kind != CV_ELSEWHERE) k++;
+	if (!c->n) {
+		rows[n++] = MENU_NOTE("No discs to convert");
+		rows[n++] = MENU_NOTE("in PlayStation or Dreamcast");
+		return n;
+	}
+	if (k) {
+		snprintf(c->all, sizeof c->all, "%d", k);
+		rows[n++] = (menu_row){ "Convert All", c->all, true, .opens = true, .id = MENU_ID(CVR_ALL),
+		                        .hint = "Smaller files that load faster, one after another" };
+		rows[n++] = MENU_RULE;
+	}
+	for (i = 0; i < c->n && n < max; i++) {
+		const cv_item *t = &c->it[i];
+		const char *b = strrchr(t->file, '/');
+		bool ok = !t->clash && t->kind != CV_ELSEWHERE;
+
+		snprintf(c->names[n], sizeof c->names[n], "%s", b ? b + 1 : t->file);
+		if (ok) snprintf(c->vals[n], sizeof c->vals[n], "%llu MB", (t->bytes + 500000) / 1000000);
+		else snprintf(c->vals[n], sizeof c->vals[n], "%s", t->clash ? "Done already" : "Not here");
+		rows[n] = (menu_row){ c->names[n], c->vals[n], true, .id = MENU_ID(i),
+		                      .hint = ok ? "A: convert this one" : t->clash ? "Its .chd is beside it: this can be deleted"
+		                                                                    : "Unzip it on a computer first" };
+		n++;
+	}
+	return n;
+}
+
+static menu_result cv_key(app *a, void *ctx, in_button key, int sel)
+{
+	cv_ctx *c = ctx;
+	int id = menu_id();
+
+	(void)sel;
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (id == CVR_ALL) cv_run(a, c->it, c->n);
+	else if (id >= 0 && id < c->n && !c->it[id].clash && c->it[id].kind != CV_ELSEWHERE) cv_run(a, &c->it[id], 1);
+	else return MENU_STAY;
+	if (plat_run_power_pressed()) return MENU_DONE;
+	cv_refresh(c);
+	return MENU_STAY;
+}
+
+static void cv_screen(app *a)
+{
+	cv_ctx *c = calloc(1, sizeof *c);
+	menu_style st = { 0 };
+
+	if (!c) return;
+	pick_frame(a, "Convert Discs to CHD", NULL, 0, 0, NULL, 0, 0, "Looking for discs...", MENU_ACCENT);
+	cv_refresh(c);
+	st.accent = MENU_ACCENT;
+	st.fixed_w = menu_std_width(a);
+	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
+	menu_run(a, &st, cv_build, cv_key, c);
+	free(c);
+}
+
 /* The moves, each with its files and records; how many went */
 static int gbs_do(app *a, const gbs_move *m, int n)
 {
@@ -25048,6 +28978,7 @@ static void gbs_poll(app *a)
 			fprintf(stderr, "gbsort: %d in the other folder\n", n);
 			if (n > 0) gbs_ask(a, mv, n);
 			ds_ask(a);
+			cv_ask(a);
 		}
 		return;
 	}
@@ -25371,7 +29302,7 @@ static bool romm_fetch(app *a, const char *title, const char *what, const char *
 
 /* The first file in `dir` with one of `exts` (a disc's .m3u or .cue) */
 /* what a multi-file game starts from, in its folder */
-static const char *const romm_firsts[] = { "m3u", "cue", "ccd", "chd", "toc", NULL };
+static const char *const romm_firsts[] = { "m3u", "gdi", "cue", "ccd", "chd", "toc", NULL };
 
 static bool romm_first_of(const char *dir, const char *const *exts, char *out, size_t n)
 {
@@ -25977,7 +29908,11 @@ static bool romm_scan_one(int rom_id, const char *folder, const char *file, void
 	sc->games[sc->ng].rom_id = rom_id;
 	snprintf(sc->games[sc->ng].stem, LIB_NAME, "%s", stem);
 	/* ChaOS 2.7.3: its states are Saves/States/<folder>/<file>.<slot>.state */
-	snprintf(sc->games[sc->ng].base, LIB_NAME, "%s", base ? base + 1 : file);
+	{
+		char nb[LIB_PATH];
+
+		snprintf(sc->games[sc->ng].base, LIB_NAME, "%s", ds_state_name(folder ? folder : "", file, nb, sizeof nb));
+	}
 	snprintf(sc->games[sc->ng].folder, CFG_STR, "%s", folder ? folder : "");
 	sc->ng++;
 	snprintf(path, sizeof path, "%s/Saves/%s.srm", P_CARD, stem);
@@ -28299,6 +32234,12 @@ static bool hb_download(app *a, int sys, const itch_game *g, const char *cover)
 		}
 		itchdl_sniff(tmp, fo, sizeof fo, ex, sizeof ex);
 	}
+	/* a cover its page calls a cart */
+	if (!strcmp(s->core, PICO8_CORE) && p8_picture(tmp) == P8_PIC_OTHER) {
+		unlink(tmp);
+		pick_say(a, g->title, "That file is a picture,\nnot the game", MENU_ACCENT);
+		return false;
+	}
 	/* where it goes: the console its bytes say, when ChaOS has that shelf
 	 * (a Color game from the Game Boy list goes to Game Boy Color, as Sort
 	 * Game Boy Games would put it); else the console it was chosen from */
@@ -30313,6 +34254,11 @@ static void launch_game(app *a)
 		p8_launch(a, o, v->list.items[v->cursor].file, v->list.items[v->cursor].title);
 		return;
 	}
+	/* ChaOS: Dreamcast, on Deadcast */
+	if (!strcmp(s->core, DC_CORE)) {
+		dc_launch(a, o, v->list.items[v->cursor].file, v->list.items[v->cursor].title);
+		return;
+	}
 
 	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, s->core);
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
@@ -30475,7 +34421,7 @@ static void launch_game(app *a)
 
 			look_files(a, o, &lcfg, &ldtov, &ldx, &ldy, &lover);
 			plat_resident_set_look(lcfg, ldtov, ldx, ldy, lover);
-			plat_resident_set_display(DMODES[a->view[o].dmode].name);
+			plat_resident_set_display(display_sent(a, o));
 			{
 				char tz[64];
 
@@ -30540,7 +34486,13 @@ static void launch_game(app *a)
 			 * first after RUN, so nothing here (a first play's achievement
 			 * hash is local work on the whole ROM) lets the game run frames
 			 * before it; Diatom keeps the frame before it quiet (0.9.29). */
-			if (want_menu) plat_resident_line("PAUSE");
+			/* ChaOS: and with the slider down it is the drawer that is up,
+			 * now and for a game just started: the switch says (drawer.h).
+			 * Asked as the last game ended, it was never answered. */
+			g_drawer_asked = plat_has_slider() && plat_slider_down();
+			g_drawer_back = want_menu;
+			g_game_seen_at = want_menu || g_drawer_asked ? 0 : plat_now_ms() + 2500;
+			if (want_menu || g_drawer_asked) plat_resident_line("PAUSE");
 
 			/* The list Diatom was just handed, for an early answer to trim. */
 			if (active[0]) {
@@ -30604,7 +34556,7 @@ static void launch_game(app *a)
 			 * shelf simply holds until the game's first frame replaces it. */
 			for (;;) {
 				r = plat_resident_wait();
-				if (r == RES_PAUSED) { game_menu(a); continue; }
+				if (r == RES_PAUSED) { if (g_drawer_asked) mini_game(a, false, NULL); else game_menu(a); continue; }
 				break;
 			}
 			st_end();
@@ -30715,7 +34667,7 @@ static void launch_game(app *a)
 		argv[n++] = (char *)"--save";            argv[n++] = save;
 		argv[n++] = (char *)"--system";          argv[n++] = bios;
 		argv[n++] = (char *)"--display";
-		argv[n++] = (char *)DMODES[a->view[o].dmode].name;   /* ChaOS: the console's */
+		argv[n++] = (char *)display_sent(a, o);   /* ChaOS: the console's */
 		/* The channels too: this path is rare, but a player who hears with
 		 * one ear should not lose half a game to it. It plays on the codec,
 		 * so the cable decides between headphones and the speaker. */
@@ -30960,7 +34912,7 @@ static void seq_card(app *a)
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 
 		chv_backdrop(a, NULL, true);
-		ui_glow(a->r, &panel, MENU_ACCENT, 60, 1.5f);
+		ui_panel_glow(a->r, &panel, MENU_ACCENT);
 		ui_panel(a->r, &panel, MENU_RADIUS, MENU_ACCENT);
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		/* ChaOS's logo, faint behind the text, the panel's width */
@@ -31232,7 +35184,7 @@ static void draw_letter_popup(app *a)
 			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 0);
 			SDL_RenderClear(a->r);
 			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-			ui_panel(a->r, &q, 28, menu_accent());
+			ui_panel_layer(a->r, &q, 28, menu_accent());
 			{
 				TTF_Font *bf = ui_pixel() && big_px ? big_px : big;
 			if (bf) {
@@ -31541,7 +35493,7 @@ static void draw_shelf_note(app *a)
 			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 0);
 			SDL_RenderClear(a->r);
 			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-			ui_panel(a->r, &q, 28, sy->accent);
+			ui_panel_layer(a->r, &q, 28, sy->accent);
 			SDL_RenderCopy(a->r, tt, NULL, &d);
 			SDL_SetRenderTarget(a->r, was);
 			{
@@ -31570,7 +35522,7 @@ static int shelf_maker_rank(const char *tag)
 	static const char *const order[] = {
 		"PCE",                                  /* NEC */
 		"NES", "SFC", "GB", "GBC", "GBA",       /* Nintendo */
-		"SMS", "MD", "GG",                      /* Sega */
+		"SMS", "MD", "DC", "GG",                /* Sega */
 		"NGP", "NGPC",                          /* SNK */
 		"PS",                                   /* Sony */
 		"PICO8",                                /* Lexaloffle */
@@ -32426,6 +36378,7 @@ static void build_muse_shelf(app *a)
 	ml_free(&g_muse);
 	free(g_cov);
 	g_cov = NULL;
+	g_text_books = 0;
 	free(g_book_done);
 	g_book_done = NULL;
 	free(g_book_names);
@@ -32445,11 +36398,12 @@ static void build_muse_shelf(app *a)
 	g_cov = calloc((size_t)g_muse.nalbums, sizeof *g_cov);
 	g_book_done = calloc((size_t)g_muse.nalbums, sizeof *g_book_done);
 	if (!g_book_done) { ml_free(&g_muse); return; }
+	for (g_text_books = i = 0; i < g_muse.nalbums; i++) g_text_books += g_muse.albums[i].text;
 	flat_albums_find();
 	for (i = 0; i < g_muse.nalbums; i++) {
 		char key[LIB_PATH + 8], val[16];
 
-		if (!g_muse.albums[i].book) continue;
+		if (!g_muse.albums[i].book || g_muse.albums[i].text) continue;
 		book_key(i, key, sizeof key);
 		db_get_str(db_dev(), key, val, sizeof val, "");
 		g_book_done[i] = !strcmp(val, "finished");
@@ -32545,6 +36499,16 @@ static void muse_shelf_detach(app *a, bool books)
 		a->screen = SCREEN_SYSTEMS;
 	}
 	cf_reset(&a->cf_sys, a->sys_cursor);
+}
+
+/* The music and the books read again, and no other shelf touched: over a
+ * paused game, which its shelf's place names */
+static void muse_rescan(app *a)
+{
+	texload_bump();
+	muse_shelf_detach(a, false);
+	muse_shelf_detach(a, true);
+	build_muse_shelf(a);            /* and their cards back, where there were any */
 }
 
 /* ChaOS: Show Muse or Show Lore flipped: the cards on or off the row, at once */
@@ -32839,6 +36803,7 @@ static int shot_screen = -1;
 static int shot_menu, shot_menu_sel;
 static int shot_gbask, shot_gbsort;   /* ChaOS: --gbask N, --gbsort [row] */
 static bool shot_ngpask;              /* ChaOS: --ngpask N, the Neo Geo Pocket's question */
+static int shot_cv = -1;              /* ChaOS: --cv [row], 100 for the work */
 static int shot_dsask, shot_ds = -1;  /* ChaOS: --dsask N, --ds [row] */
 static int shot_gmenu = -1;           /* ChaOS: --gmenu ROW, the in-game menu */
 static int shot_cheats = -1;          /* ChaOS: --cheats ROW FILE.cht, the Cheats screen */
@@ -32858,6 +36823,7 @@ static int shot_romm_a, shot_romm_b;
 static const char *shot_hb;
 static int shot_hb_a, shot_hb_b;
 static bool shot_clock;                    /* ChaOS: --datetime [row] */
+static const char *shot_port_pic;          /* ChaOS: --port-picture SCRIPT, its own picture named (check-pm-gui-art) */
 static const char *shot_pick;              /* ChaOS: --pick IMAGE, the cover picker */
 static const char *shot_pick_note;         /* ChaOS: --pick-note TEXT, its message alone */
 /* --shader [group [row]]: the shader's page, -1, or a group's (ChaOS). */
@@ -33055,7 +37021,8 @@ static void muse_covers_settle(void)
 		if (file_nonempty(p)) continue;
 		snprintf(p, sizeof p, "%s.png", base);
 		if (file_nonempty(p)) continue;
-		if (g_muse.albums[i].read_along && (g_cov[i].st = read_along_cover(i, base)) != COV_NONE)
+		if ((g_muse.albums[i].read_along || g_muse.albums[i].text) &&
+		    (g_cov[i].st = read_along_cover(i, base)) != COV_NONE)
 			continue;
 		g_cov[i].st = ml_folder_image(g_muse_root, &g_muse, i, p, sizeof p)
 		            ? COV_FOLDER : COV_NONE;
@@ -33594,6 +37561,87 @@ static int display_check(app *a)
 		look_load_one(a, i);
 	}
 
+	/* ChaOS: Aspect Shape (2026-12-25): there for NES and SNES, at Aspect and
+	 * nowhere else; pressed on the shelf's menu and in a game's, by its id, it
+	 * moves itself alone, and no row beside it moves it; kept, whatever the
+	 * mode does meanwhile; and Diatom is told "square" only then. */
+	for (i = 0; i < a->sys.count; i++) {
+		const char *tag = a->sys.systems[i].tag;
+		bool has = !strcmp(tag, "NES") || !strcmp(tag, "SFC");
+		int was_sys = a->sys_cursor, was_screen = a->screen, in_game;
+		char skey[CFG_STR + 32];
+
+		if (dmode_default(tag) != 1 && strcmp(tag, "GB")) continue;
+		shape_key(a, i, skey, sizeof skey);
+		a->sys_cursor = i;
+		a->screen = SCREEN_GAMES;
+		for (int m = 0; m < DMODE_COUNT; m++)
+			for (in_game = 0; in_game <= 1; in_game++) {
+				static gm_ctx g;
+				menu_row rows[MENU_MAX_ROWS];
+				menu_bufs bufs;
+				const char *heading;
+				int r, n, at = -1;
+
+				db_del(db_dev(), skey);
+				shape_load(a, i);
+				a->view[i].dmode = m;
+				memset(&g, 0, sizeof g);
+				g.a = a;
+				n = in_game ? gm_menu_build(&g, rows, MENU_MAX_ROWS, &heading)
+				            : menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
+				for (r = 0; r < n; r++)
+					if (rows[r].label && !strcmp(rows[r].label, "Aspect Shape")) at = r;
+#define SHC(c, what) do { if (!(c)) { printf("FAIL %s at %s, %s: %s\n", tag, DMODES[m].name, \
+	in_game ? "in a game" : "its shelf", what); bad++; } } while (0)
+				SHC((at >= 0) == (has && m == 1), "Aspect Shape there, or not");
+				SHC(!strcmp(display_sent(a, i), DMODES[m].name), "Diatom told the mode as it was");
+				for (r = 0; r < n; r++) {
+					const char *lab = rows[r].label;
+					bool sq = a->view[i].square, shape = r == at;
+					int id = rows[r].id - 1, dm = a->view[i].dmode;
+
+					if (!lab || !rows[r].live || (strcmp(lab, "Display Mode") && strcmp(lab, "Overlay") &&
+					    strcmp(lab, "Crop Overscan") && strcmp(lab, "Rewind") && !shape)) continue;
+					g_menu_id = id;
+					if (in_game) gm_key(a, &g, IN_RIGHT, r);
+					else         sysmenu_key(a, NULL, IN_RIGHT, r);
+					g_menu_id = -1;
+					SHC((a->view[i].square != sq) == shape, lab);
+					SHC((a->view[i].dmode != dm) == !strcmp(lab, "Display Mode"), lab);
+					if (shape) {
+						SHC(!strcmp(display_sent(a, i), "square"), "Diatom told square");
+						a->view[i].square = false;
+						shape_load(a, i);
+						SHC(a->view[i].square, "kept");
+					}
+					a->view[i].dmode = dm;
+				}
+			}
+		/* through the other modes and back */
+		if (has) {
+			for (int m = 0; m <= DMODE_COUNT; m++) {
+				a->view[i].dmode = (1 + m) % DMODE_COUNT;
+				if (!a->view[i].square) shape_toggle(a, i);
+				display_save(a, i);
+				display_load_one(a, i);
+				if (!a->view[i].square || strcmp(display_sent(a, i), a->view[i].dmode == 1 ? "square" : DMODES[a->view[i].dmode].name)) {
+					printf("FAIL %s: Square Pixels not kept through %s\n", tag, DMODES[a->view[i].dmode].name);
+					bad++;
+				}
+			}
+			shape_toggle(a, i);
+			if (db_get_str(db_dev(), skey, got, sizeof got, NULL)) { printf("FAIL %s: TV is stored\n", tag); bad++; }
+		}
+#undef SHC
+		db_del(db_dev(), skey);
+		snprintf(key, sizeof key, "chaos.display.%s", tag);
+		db_del(db_dev(), key);
+		display_load_one(a, i);
+		a->sys_cursor = was_sys;
+		a->screen = was_screen;
+	}
+
 	/* ChaOS: a notice draws the screen it came from once, as it opens
 	 * (notice_snapshot): over a Game Boy's Shader page, the picture is
 	 * drawn - not left black. */
@@ -33846,13 +37894,11 @@ static int menu_ids_check(app *a)
 }
 
 /* ChaOS --muse-menu-check: Muse's MENU and Lore's, every row pressed as the
- * runner presses one (its id set, then the handler), with the slider there
- * (TORTOS_SLIDER_GPIO standing in for the pin) or not: Slider moves the
- * slider and nothing else, Style the style and nothing else, Sort By the
- * order and nothing else, the count nothing at all; each row's value says
- * what it now is. The row rule (CLAUDE.md): Slider and Style are rows shown
- * only sometimes, and every row after them must still do its own thing. On
- * a card with music and books (make check-muse-menu). */
+ * runner presses one (its id set, then the handler): each moves its own setting
+ * and nothing else, the count nothing at all, and its value says what it now
+ * is (the row rule, CLAUDE.md). Neither Slider, whose switch is the
+ * drawer's now, nor Style is a row. On a card with music and books (make
+ * check-muse-menu). */
 static bool g_muse_menu_check;
 
 static int muse_menu_check(app *a)
@@ -33866,7 +37912,6 @@ static int muse_menu_check(app *a)
 		menu_row rows[MENU_MAX_ROWS];
 		menu_bufs bufs;
 		const char *heading;
-		bool has_slider = plat_has_slider();
 
 		MMC(card >= 0, "%s's card", books ? "Lore" : "Muse");
 		if (card < 0) continue;
@@ -33880,12 +37925,11 @@ static int muse_menu_check(app *a)
 				if (rows[i].label && !strcmp(rows[i].label, "Slider")) sl = true;
 				if (rows[i].label && !strcmp(rows[i].label, "Style")) st = true;
 			}
-			MMC(sl == has_slider, "%s: Slider %s, the switch %s", books ? "Lore" : "Muse",
-			    sl ? "shown" : "not shown", has_slider ? "there" : "not there");
+			MMC(!sl, "%s: no Slider row (the switch is the drawer's)", books ? "Lore" : "Muse");
 			MMC(!st, "%s: no Style row (Classic is the one look)", books ? "Lore" : "Muse");
 		}
 		for (i = 0; i < n; i++) {
-			bool sl0 = g_slider_lock;
+			bool dk0 = g_cl_dark;
 			int so0 = a->view[card].sort, j, n2, rs0 = g_text_size;
 			const char *lab = rows[i].label;
 			menu_row after[MENU_MAX_ROWS];
@@ -33901,18 +37945,18 @@ static int muse_menu_check(app *a)
 			g_menu_id = rows[i].id - 1;
 			sysmenu_key(a, NULL, key, i);
 			g_menu_id = -1;
-			if (!strcmp(lab, "Slider"))
-				MMC(g_slider_lock != sl0 && a->view[card].sort == so0,
-				    "%s: Slider moved the slider, and only it", books ? "Lore" : "Muse");
-			else if (!strcmp(lab, "Sort By"))
-				MMC(a->view[card].sort != so0 && g_slider_lock == sl0 &&
+			MMC((g_cl_dark != dk0) == !strcmp(lab, "Dark Mode"),
+			    "%s: %s %s Dark Mode", books ? "Lore" : "Muse", lab,
+			    !strcmp(lab, "Dark Mode") ? "moved" : "left");
+			if (!strcmp(lab, "Sort By"))
+				MMC(a->view[card].sort != so0 &&
 				    g_text_size == rs0,
 				    "%s: Sort By moved the order, and only it", books ? "Lore" : "Muse");
 			else if (!strcmp(lab, "Reading Size"))
-				MMC(books && g_text_size != rs0 && a->view[card].sort == so0 && g_slider_lock == sl0,
+				MMC(books && g_text_size != rs0 && a->view[card].sort == so0,
 				    "%s: Reading Size moved the size, and only it", books ? "Lore" : "Muse");
 			else
-				MMC(a->view[card].sort == so0 && g_slider_lock == sl0 &&
+				MMC(a->view[card].sort == so0 &&
 				    g_text_size == rs0,
 				    "%s: %s moved nothing", books ? "Lore" : "Muse", lab);
 			/* and its value says what it is now */
@@ -33921,15 +37965,81 @@ static int muse_menu_check(app *a)
 			n2 = menu_build(a, SCREEN_GAMES, card, after, &bufs, &heading);
 			for (j = 0; j < n2; j++) {
 				if (!after[j].label || strcmp(after[j].label, lab)) continue;
-				if (!strcmp(lab, "Slider"))
-					MMC(!strcmp(after[j].value, g_slider_lock ? "Lock L1/R1" : "Mute"),
-					    "Slider says %s", after[j].value);
+				if (!strcmp(lab, "Dark Mode"))
+					MMC(!strcmp(after[j].value, g_cl_dark ? "On" : "Off") &&
+					    db_get_int(db_dev(), CL_DARK_KEY, 0) == g_cl_dark,
+					    "Dark Mode says %s, and is kept", after[j].value);
 				if (!strcmp(lab, "Reading Size"))
 					MMC(!strcmp(after[j].value, TEXT_SIZES[g_text_size].name),
 					    "Reading Size says %s", after[j].value);
 			}
 			n = menu_build(a, SCREEN_GAMES, card, rows, &bufs, &heading);
 		}
+	}
+	/* Y's options on an ebook's page: each row steps its own and no other */
+	{
+		static const char *const name[] = { "Font", "Size", "Colors", "Speed", "Chapters" };
+		int k;
+
+		for (k = 0; k < TXO_ROWS; k++) {
+			tx_set was = { 1, 1, 1, 300 }, now = was;
+			int moved;
+
+			(void)tx_set_step(&now, (tx_option)k, +1);
+			moved = (now.font != was.font) | (now.size != was.size) << 1 | (now.colors != was.colors) << 2 |
+			        (now.speed != was.speed) << 3;
+			MMC(moved == (k == TXO_CHAPTERS ? 0 : 1 << k), "an ebook's %s moves only itself", name[k]);
+		}
+	}
+	/* Lore's menu with ebooks, without, and with nothing else: each row opens
+	 * what it says */
+	{
+		int card = muse_card(a, true), total = ml_count(&g_muse, true), had = g_text_books, k, i, n;
+		bool kind = g_cl_books;
+		cl_place p = { CL_ROOT, 0, 0, 0 };
+		cl_row r[16];
+
+		g_cl_books = true;
+		for (k = 0; card >= 0 && k < 3; k++) {
+			bool books = false, audio = false, text = false, ok = true;
+
+			g_text_books = k == 0 ? 0 : k == 1 ? 1 : total;
+			n = cl_build(&a->view[card], &p, r, 16);
+			for (i = 0; i < n; i++) {
+				if (!strcmp(r[i].label, "Books")) { books = true; ok &= r[i].id == CR_BOOKS; }
+				if (!strcmp(r[i].label, "Audiobooks")) { audio = true; ok &= r[i].id == CR_BOOKS; }
+				if (!strcmp(r[i].label, "Ebooks")) { text = true; ok &= r[i].id == CR_EBOOKS; }
+				if (!strcmp(r[i].label, "Authors")) ok &= r[i].id == CR_AUTHORS;
+				if (!strcmp(r[i].label, "Settings")) ok &= r[i].id == CR_SETTINGS;
+			}
+			MMC(ok && books == (k == 0) && text == (k > 0) && audio == (k > 0 && total > g_text_books),
+			    "Lore's menu with %s", k == 0 ? "no ebooks" : k == 1 ? "both" : "only ebooks");
+		}
+		g_text_books = had;
+		g_cl_books = kind;
+	}
+	/* L1, R1, L2 and R2 through a list as through the game list, moving the
+	 * list and nothing else: the maintainer, 2026-12-26 */
+	{
+		static const char *const NAME[] = { "Abba", "Air", "Beck", "Blur", "Can", "Cher", "10cc" };
+		cl_row r[7];
+		cl_place p = { CL_GENRES, 0, 0, 0 };
+		in_state in;
+		int k;
+#define PRESS(b) (memset(&in, 0, sizeof in), in.pressed[b] = in.down[b] = true, cl_jumps(&in, NULL, &p, r, 7, 3), p.sel)
+
+		for (k = 0; k < 7; k++) r[k] = (cl_row){ NAME[k], k, -1, true };
+		MMC(PRESS(IN_R2) == 2 && PRESS(IN_R2) == 4 && PRESS(IN_R2) == 6 && PRESS(IN_R2) == 0,
+		    "R2 to each next letter, and round");
+		p.sel = 5;
+		MMC(PRESS(IN_L2) == 4 && PRESS(IN_L2) == 2 && PRESS(IN_L2) == 0 && PRESS(IN_L2) == 6,
+		    "L2 to this letter's first, then the ones before, and round");
+		p.sel = 0;
+		MMC(PRESS(IN_R1) == 3 && PRESS(IN_R1) == 6 && PRESS(IN_R1) == 0 && PRESS(IN_L1) == 6 && PRESS(IN_L1) == 3,
+		    "L1 and R1 a screenful, stopping at the ends");
+		p = (cl_place){ CL_TRACKS, 0, 0, 0 };
+		MMC(PRESS(IN_R2) == 3 && PRESS(IN_L2) == 0, "an album's songs, in their own order: a screenful");
+#undef PRESS
 	}
 #undef MMC
 	return bad ? 1 : 0;
@@ -34253,6 +38363,25 @@ static void take_shot(app *a)
 	if (shot_port_power >= 0) port_power_draw(a, shot_port_power);
 	if (shot_romm) romm_shot(a);
 	if (shot_hb) hb_shot(a);
+	if (shot_cv >= 0) {
+		static cv_ctx c;
+		menu_row rows[MENU_RUN_ROWS];
+		const char *heading;
+		int q;
+
+		if (shot_cv == 100) {
+			pick_frame(a, "Demo Disc (USA)", NULL, 0, 0, NULL, 0, 0, "1 of 3: Converting, 42%. B stops", MENU_ACCENT);
+		} else {
+			cv_refresh(&c);
+			q = cv_build(&c, rows, MENU_RUN_ROWS, &heading);
+			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+			SDL_RenderFillRect(a->r, NULL);
+			g_menu_status = true;
+			menu_draw(a, heading, rows, q, shot_cv, menu_std_width(a), MENU_ACCENT);
+			g_menu_status = false;
+		}
+	}
 	if (shot_dsask || shot_ds >= 0) {
 		menu_row rows[40];
 		int q = 0;
@@ -34378,6 +38507,7 @@ static void take_shot(app *a)
 		pick_frame(a, "Addams Family, The (Europe)", NULL, 0, 0, NULL, 0, 0,
 		           "Couldn't start it:\nits zip is packed a way ChaOS can't read yet (method 12)", MENU_ACCENT);
 	} else if (g_off_shot) draw_off_note(a, g_off_shot == 2);
+	if (g_osd_shot) { plat_osd_say(g_osd_shot); plat_draw_osd(a->r); }
 	if (g_pill_shot) { notices_say(NT_FAILED, g_pill_shot, 5000); draw_upd_notice(a); }
 	if (g_np_shot) {
 		menu_row rows[24];
@@ -34400,6 +38530,12 @@ static void take_shot(app *a)
 		menu_draw(a, heading, rows, n, g_bw_shot - 1, 0, MENU_ACCENT);
 	}
 	if (g_pm_art_shot) { pm_gui_art(a); pm_retire_img(a); }
+	if (shot_port_pic) {
+		char img[LIB_PATH * 2];
+
+		printf("port picture: %s: %s\n", shot_port_pic, port_own_picture(shot_port_pic, img, sizeof img) ? img : "none");
+		fflush(stdout);
+	}
 	if (g_log_shot) {
 		menu_row rows[16];
 		const char *heading;
@@ -34532,6 +38668,7 @@ static void take_shot(app *a)
 
 			hide[GM_DISC] = g_disc_n < 2;
 			hide[GM_OVERSCAN] = !os_for(a->sys.systems[gm_owner(a)].tag);
+			hide[GM_SHAPE] = !shape_shown(a, gm_owner(a));
 			hide[GM_STICK] = hide[GM_ANALOG] = !shot_gmstick;
 			hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = !shot_gmundo;
 			gn = gm_drop_hidden(rows, gn, hide);
@@ -34895,9 +39032,11 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
 		else if (!strcmp(argv[i], "--battwarn") && i + 1 < argc) g_bw_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--notifications") && i + 1 < argc) g_np_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--osd") && i + 1 < argc) g_osd_shot = argv[++i];
 		else if (!strcmp(argv[i], "--pill") && i + 1 < argc) g_pill_shot = argv[++i];
 		else if (!strcmp(argv[i], "--logging") && i + 1 < argc) g_log_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--pm-gui-art")) g_pm_art_shot = true;   /* check-ports */
+		else if (!strcmp(argv[i], "--port-picture") && i + 1 < argc) shot_port_pic = argv[++i];
 		else if (!strcmp(argv[i], "--offnote") && i + 1 < argc) g_off_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--tzpick") && i + 1 < argc) g_tz_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--romm") && i + 1 < argc) {
@@ -34928,6 +39067,7 @@ int main(int argc, char *argv[])
 		 * main menu */
 		else if (!strcmp(argv[i], "--gbask") && i + 1 < argc) shot_gbask = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--ngpask") && i + 1 < argc) { shot_gbask = atoi(argv[++i]); shot_ngpask = true; }
+		else if (!strcmp(argv[i], "--cv") && i + 1 < argc) shot_cv = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--dsask") && i + 1 < argc) shot_dsask = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--ds")) {
 			shot_ds = 0;
@@ -35384,6 +39524,7 @@ int main(int argc, char *argv[])
 	paths_init();
 	port_cpu_recover();   /* ChaOS: a clock a crash left raised */
 	portsys_recover();    /* and a port's swap */
+	if (!shot_path && !dc_recover()) return 0;   /* and the GPU's driver */
 	/* ChaOS: what older releases left behind, once per version (cleanup.h) */
 	cleanup_run(P_ROOT, P_USERDATA, P_ROMS, CHAOS_VERSION);
 	battery_log_boot();
@@ -35470,6 +39611,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_hotkey(on_hotkey);
 		plat_resident_on_state(on_state);
 		plat_resident_on_tick(on_game_tick);
+		plat_resident_on_ask_pause(drawer_ask);
 		plat_resident_on_battery_empty(battery_empty);
 		plat_port_battery_hook = port_battery;
 		plat_port_rest_hook = port_cpu_rest;
@@ -35545,10 +39687,8 @@ int main(int argc, char *argv[])
 				if (!strcmp(m, MUSE_MODES[k].key)) musec_set_mode((muq_mode)k);
 		}
 	}
-	/* ChaOS: what the slider does, Muse's Slider row: everywhere, music or
-	 * not, since a slider set to lock mutes nothing */
-	slider_load();
 	text_size_load();    /* ChaOS: Lore's Reading Size */
+	cl_dark_load();      /* ChaOS: Muse's and Lore's Dark Mode */
 	t_mark("muse+accounts");
 
 	/* Scan every system now, not when one is opened: it is three directory
@@ -35587,6 +39727,19 @@ int main(int argc, char *argv[])
 		upd_set_testing(g_test_updates);
 		if (g_status_batt < 0 || g_status_batt >= STATUS_BATT_COUNT) g_status_batt = STATUS_BATT_ICON;
 	}
+	if (argc == 2 && !strcmp(argv[1], "--dreamcast")) {
+		char mc[CFG_STR];
+		int rc;
+
+		db_get_str(db_dev(), "menu_color", mc, sizeof mc, "chaos");
+		g_menu_color = menu_color_index(mc);
+		menu_color_use();
+		db_get_str(db_dev(), "cards", mc, sizeof mc, CARDS_DEFAULT);
+		g_cards = cards_index(mc);      /* a pixel theme's font */
+		rc = dc_run(&a);
+		db_shutdown();
+		return rc;
+	}
 	states_move();          /* ChaOS 2.7.3: before anything can load a state */
 	if (!db_get_int(db_dev(), "states.flat", 0)) {
 		int up = ds_states_flatten(states_root());
@@ -35594,6 +39747,7 @@ int main(int argc, char *argv[])
 		if (up) fprintf(stderr, "states: %d of combined games put back where they are looked for\n", up);
 		db_set_int(db_dev(), "states.flat", 1);
 	}
+	if (!shot_path) cv_after_cut(&a);   /* before the scan: which file is there */
 	order_systems(&a);      /* ChaOS: Shelf Order, before the scan */
 	scan_all(&a);
 	t_mark("library scan");
@@ -35616,7 +39770,7 @@ int main(int argc, char *argv[])
 		g_dir = cards_dir_fit(g_cards, cards_dir_index(set));
 		db_get_str(db_dev(), "menu_color", set, sizeof set, "chaos");
 		g_menu_color = menu_color_index(set);
-		notice_set_accent(MENU_ACCENT);
+		menu_color_use();
 		pn_speed_load();
 		db_get_str(db_dev(), "game_view", set, sizeof set, "normal");
 		for (g_list_view = GLV_COUNT - 1; g_list_view > 0; g_list_view--)
@@ -35865,11 +40019,13 @@ int main(int argc, char *argv[])
 
 	/* What the updater said, if it ran since the last start */
 	update_after_start(&a);
+	if (!shot_path) dc_afterwards(&a);
 	Uint32 last_pass = 0, last_render = 0;
 
 	while (a.running) {
 		ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* ChaOS Pixel Burst */
 		plat_input_poll(&a.in);
+		if (mute_moved()) redraw_now();   /* ChaOS: its two keys, said on a shelf at rest too */
 		if (a.in.quit_requested || want_quit) break;
 
 		/* Followed here as well as during a game. Diatom is resident and takes
@@ -36020,6 +40176,7 @@ int main(int argc, char *argv[])
 					if (plat_now_ms() - last_amp >= 60000u) {
 						last_amp = plat_now_ms();
 						log_amp_stats();
+						log_gpu_rest(false);
 					}
 				}
 			} else {
@@ -36038,6 +40195,7 @@ done:
 	 * same IMG_Quit - it is in IMG_Load and IMG_SavePNG. */
 	texload_stop();
 	art_shrink_stop();
+	picload_stop();
 	plat_shot_hook = NULL;
 	shot_finish();                /* in IMG_SavePNG: a restart left half of one on the card */
 	/* Told, not waited for - see ra_flush_stop. */
@@ -36072,5 +40230,15 @@ done:
 	 *
 	 * A battery pull still leaves a WAL, which is what WAL recovery is for. */
 	db_shutdown();
+	/* ChaOS: a Dreamcast game: this process becomes the one that runs it
+	 * (dreamcast.h), its descriptors all closed but the log's */
+	if (g_dc_go && access(TORTOS_POWEROFF_FLAG, F_OK) != 0) {
+		char self[CFG_STR * 2];
+		int fd;
+
+		snprintf(self, sizeof self, "%s/tortos.elf", P_ROOT);
+		for (fd = 3; fd < 1024; fd++) close(fd);
+		execl(self, self, "--dreamcast", (char *)NULL);
+	}
 	return 0;
 }

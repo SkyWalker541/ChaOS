@@ -6,6 +6,7 @@
  * and the Diatom transport is in resident.c. */
 #include "db.h"
 #include "device.h"
+#include "notice.h"
 #include "platform.h"
 
 #include "ui.h"   /* the settings line shares the rail's weight and palette */
@@ -362,6 +363,11 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 /* ChaOS: power held this long during a port powers off (a press pauses) */
 #define PORT_POWER_HOLD_MS 3000
 
+/* ChaOS: what the kernel counted for the last port, when it was reaped
+ * (Logging > Performance); zeroed when one starts */
+static struct rusage g_port_ru;
+static unsigned      g_port_ms;
+
 static void port_group_end(pid_t pid, int *status)
 {
 	int waited;
@@ -377,15 +383,62 @@ static void port_group_end(pid_t pid, int *status)
 	waitpid(pid, status, 0);
 }
 
+int plat_group_start(char *const argv[], const char *const envkv[])
+{
+	pid_t pid;
+	char **env = child_environ(envkv);
+	size_t alen = strlen(argv[0]);
+
+	if (!env) return -1;
+	memset(&g_port_ru, 0, sizeof g_port_ru);
+	g_port_ms = plat_now_ms();
+	pid = fork();
+	if (pid == 0) {
+		ssize_t w;
+
+		setpgid(0, 0);
+		execve(argv[0], argv, env);
+		w = write(2, "execve ", 7);
+		w = write(2, argv[0], alen);
+		w = write(2, ": failed\n", 9);
+		(void)w;
+		_exit(127);
+	}
+	free(env);
+	if (pid > 0) setpgid(pid, pid);
+	return (int)pid;
+}
+
+bool plat_group_runs(int pid)
+{
+	siginfo_t si;
+
+	/* looked at, not reaped: plat_group_finish wants its exit code */
+	memset(&si, 0, sizeof si);
+	return pid > 0 && waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 && si.si_pid == 0;
+}
+
+int plat_group_finish(int pid, unsigned grace_ms)
+{
+	unsigned t0 = plat_now_ms();
+	int status = 0;
+
+	if (pid <= 0) return -1;
+	while (plat_group_runs(pid) && plat_now_ms() - t0 < grace_ms) usleep(20 * 1000);
+	if (plat_group_runs(pid)) {
+		kill(-pid, SIGTERM);
+		for (t0 = plat_now_ms(); plat_group_runs(pid) && plat_now_ms() - t0 < 3000; ) usleep(50 * 1000);
+	}
+	kill(-pid, SIGKILL);   /* and whatever it left running */
+	if (wait4(pid, &status, 0, &g_port_ru) < 0) return -1;
+	g_port_ms = plat_now_ms() - g_port_ms;
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 void plat_child_input(in_state *st) { device_child_poll(st); }
 void plat_child_grab(bool on) { device_child_grab(on); }
 bool plat_power_event(bool *down) { return device_power_event(down); }
 bool plat_child_held(void) { return device_child_held(); }
-
-/* ChaOS: what the kernel counted for the last port, when it was reaped
- * (Logging > Performance); zeroed when one starts */
-static struct rusage g_port_ru;
-static unsigned      g_port_ms;
 
 bool plat_port_usage(long *maxrss_kb, int *cpu_pct, unsigned *secs)
 {
@@ -398,6 +451,9 @@ bool plat_port_usage(long *maxrss_kb, int *cpu_pct, unsigned *secs)
 	*secs = g_port_ms / 1000;
 	return true;
 }
+
+/* ChaOS: popups can be shown over a port (plat_osd_port_words) */
+static bool port_notes;
 
 void (*plat_port_volume_hook)(void);
 int (*plat_port_battery_hook)(void);
@@ -451,9 +507,13 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			int batt;
 
 			if (r == pid) break;
-			if (r < 0) return -1;
+			if (r < 0) { plat_osd_port_end(); return -1; }
 			usleep(50 * 1000);
 			device_child_poll(&in);
+			/* ChaOS: mute's two keys: the level is this side's here, a
+			 * headset's too. Without it mute did nothing in a port, and one
+			 * muted before stayed so (the separate review, 2026-12-25) */
+			if (plat_mute_poll(true) && plat_port_volume_hook) plat_port_volume_hook();
 			/* Before anything else, frozen with its screen off too: the
 			 * battery runs down all the same */
 			batt = plat_port_battery_hook ? plat_port_battery_hook() : PORT_BATT_OK;
@@ -462,6 +522,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				*how = PORT_BATTERY;
 				kill(-pid, SIGCONT);
 				plat_backlight(true);
+				plat_osd_port_end();
 				port_group_end(pid, &status);
 				break;
 			}
@@ -482,6 +543,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				*how = PORT_POWER;
 				kill(-pid, SIGCONT);
 				plat_backlight(true);
+				plat_osd_port_end();
 				port_group_end(pid, &status);
 				break;
 			}
@@ -497,6 +559,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				int said;
 
 				warned = warned || batt == PORT_BATT_LOW;
+				plat_osd_port_end();         /* the popup draws its own */
 				kill(-pid, SIGSTOP);
 				PORT_REST(true);
 				plat_port_battery_asks = !press;
@@ -509,6 +572,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				if (said >= 1 && said <= 3) {
 					*how = said == 1 ? PORT_POWER : said == 2 ? PORT_QUIT : PORT_BATTERY;
 					kill(-pid, SIGCONT);
+					plat_osd_port_end();
 					port_group_end(pid, &status);
 					break;
 				}
@@ -529,10 +593,11 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			/* ChaOS: MENU and the volume keys, brightness, in ports too */
 			if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 			if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+			plat_osd_port();
 			/* ChaOS: MENU + X, a screenshot. The port held still for the copy,
 			 * a few hundredths of a second, so the page on show isn't drawn on
-			 * meanwhile; nothing can be written over a port's screen, so the
-			 * light blinks once, a camera's, when there is a picture. */
+			 * meanwhile; its popup says when it is kept, and where none can
+			 * be shown the light blinks once, a camera's. */
 			if (plat_shot_take() && plat_shot_hook) {
 				SDL_Surface *s;
 
@@ -540,7 +605,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				usleep(4 * 1000);
 				s = device_fb_frame();
 				kill(-pid, SIGCONT);
-				if (s && plat_shot_hook(s)) {
+				if (s && plat_shot_hook(s) && !port_notes) {
 					plat_backlight(false);
 					usleep(60 * 1000);
 					plat_backlight(true);
@@ -549,10 +614,12 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			/* Select+Start: out to ChaOS, at once */
 			if (in.down[IN_SELECT] && in.down[IN_START]) {
 				*how = PORT_QUIT;
+				plat_osd_port_end();
 				port_group_end(pid, &status);
 				break;
 			}
 		}
+		plat_osd_port_end();
 		/* Whatever the script left running behind it */
 		kill(-pid, SIGKILL);
 	}
@@ -640,25 +707,42 @@ static Uint32 osd_shown_at = 0;
 static void  *osd_said;                     /* a const char *, by SDL_Atomic* */
 static const char *osd_words;
 static Uint32 osd_words_at;
+static SDL_Texture  *osd_note;              /* them, drawn as a game's popup is */
+static SDL_Renderer *osd_note_r;
 #define OSD_WORDS_MS 1300
 
 void plat_osd_say(const char *words) { SDL_AtomicSetPtr(&osd_said, (void *)(uintptr_t)words); }
 
+/* The renderer is going, and its textures with it */
+void plat_osd_forget(void) { osd_note = NULL; osd_words = NULL; }
+
+/* The very popup a game shows (notice.c), where Diatom puts it: it was a flat
+ * black box of its own (the maintainer, 2026-12-26) */
 static void osd_draw_words(SDL_Renderer *r)
 {
-	const char *w = SDL_AtomicSetPtr(&osd_said, NULL);
-	TTF_Font *f;
-	int tw, h;
+	const char *w = SDL_AtomicSetPtr(&osd_said, NULL), *nl;
+	char head[64];
+	int tw, th;
 
-	if (w) { osd_words = w; osd_words_at = SDL_GetTicks(); }
-	if (!osd_words) return;
-	if (SDL_GetTicks() - osd_words_at > OSD_WORDS_MS || !(f = ui_font(UI_F_META))) { osd_words = NULL; return; }
-	tw = ui_text_width(f, osd_words);
-	h = ui_font_height(UI_F_META);
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, 0, 0, 0, 235);
-	SDL_RenderFillRect(r, &(SDL_Rect){ (TORTOS_SCREEN_W - tw) / 2 - 24, TORTOS_SCREEN_H - h - 44, tw + 48, h + 20 });
-	ui_text(r, f, osd_words, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - h - 34, 0, UI_TEXT);
+	if (osd_note && osd_note_r != r) osd_note = NULL;   /* went with the other one */
+	if (w) {
+		osd_words = w;
+		osd_words_at = SDL_GetTicks();
+		if (osd_note) SDL_DestroyTexture(osd_note);
+		nl = strchr(w, '\n');
+		snprintf(head, sizeof head, "%.*s", nl ? (int)(nl - w) : 0, w);
+		osd_note = notice_texture(r, head, nl ? nl + 1 : w);
+		osd_note_r = r;
+	}
+	if (osd_words && (!osd_note || SDL_GetTicks() - osd_words_at > OSD_WORDS_MS)) osd_words = NULL;
+	if (!osd_words) {
+		if (osd_note) SDL_DestroyTexture(osd_note);
+		osd_note = NULL;
+		return;
+	}
+	SDL_QueryTexture(osd_note, NULL, NULL, &tw, &th);
+	SDL_RenderCopy(r, osd_note, NULL, &(SDL_Rect){ (TORTOS_SCREEN_W - tw) / 2,
+	               TORTOS_SCREEN_H - th - TORTOS_SCREEN_H / 24, tw, th });
 }
 
 /* ---- ChaOS: MENU + X, a screenshot (platform.h) ---- */
@@ -722,6 +806,98 @@ Uint32 plat_osd_until(void)
 	return bar < words ? bar : words;
 }
 
+
+/* ChaOS: the line over a port, PICO-8 and Dreamcast, which draw the screen
+ * themselves: the display engine draws it (displayer.h). Asked at each look at
+ * the keys; it does something only as the line comes, changes and goes. Mute
+ * has no words there: an empty line, and the level's again after. */
+static int  port_kind, port_val;
+static bool port_muted, port_seen;
+
+/* What may be said over a port, drawn as popups before it starts: the words
+ * are compared, not the pointers */
+static const char *const PORT_WORDS[] = { "Mute\nOn", "Mute\nOff", "Screenshot\nSaved", "Screenshot\nCouldn't save" };
+#define PORT_NWORDS (int)(sizeof PORT_WORDS / sizeof PORT_WORDS[0])
+static struct { unsigned char *px; int w, h; } port_note[PORT_NWORDS];
+static Uint32 port_note_at;                 /* one is up, since; 0 for none */
+
+bool plat_osd_port_words(void)
+{
+	int i;
+
+	port_notes = device_note_ready();
+	for (i = 0; port_notes && i < PORT_NWORDS; i++) {
+		const char *nl = strchr(PORT_WORDS[i], '\n');
+		char head[64];
+
+		/* anew each time: the look may have changed */
+		free(port_note[i].px);
+		snprintf(head, sizeof head, "%.*s", (int)(nl - PORT_WORDS[i]), PORT_WORDS[i]);
+		port_note[i].px = notice_pixels(head, nl + 1, &port_note[i].w, &port_note[i].h);
+	}
+	return port_notes;
+}
+
+/* The words waiting, shown; whether they are up. Where they can't be they are
+ * let go of: said on the shelf afterwards, "Mute On" would be old news. */
+static bool port_say(void)
+{
+	const char *w;
+	int i;
+
+	if (port_note_at && SDL_GetTicks() - port_note_at > OSD_WORDS_MS) {
+		device_note(NULL, 0, 0);
+		port_note_at = 0;
+	}
+	if (!(w = SDL_AtomicSetPtr(&osd_said, NULL)) || !port_notes) return false;
+	for (i = 0; i < PORT_NWORDS && strcmp(w, PORT_WORDS[i]); i++) ;
+	if (i == PORT_NWORDS || !port_note[i].px) return false;
+	/* the volume line makes way: mute's first key raised it, and what the
+	 * display engine shows between two layers of one channel isn't known */
+	device_bar(0, 0, 0, 0, 0);
+	osd_kind = port_kind = 0;
+	if (!device_note(port_note[i].px, port_note[i].w, port_note[i].h)) {
+		port_notes = false;        /* so a screenshot blinks from now on */
+		return false;
+	}
+	port_note_at = SDL_GetTicks();
+	if (!port_note_at) port_note_at = 1;
+	return true;
+}
+
+void plat_osd_port(void)
+{
+	bool muted = plat_muted(), said = port_say();
+
+	/* mute empties the volume line where no popup says it */
+	if (port_seen && muted != port_muted && !said) plat_osd_show(2, muted ? 0 : plat_volume_get(), plat_volume_max());
+	port_muted = muted;
+	port_seen = true;
+	if (osd_kind && SDL_GetTicks() - osd_shown_at > OSD_WINDOW_MS) osd_kind = 0;
+	if (osd_kind == port_kind && (!osd_kind || osd_val == port_val)) return;
+	port_kind = osd_kind;
+	port_val = osd_val;
+	if (osd_kind && port_note_at) {      /* and a popup for the line, as above */
+		device_note(NULL, 0, 0);
+		port_note_at = 0;
+	}
+	if (osd_kind) {
+		SDL_Color c = osd_kind == 1 ? UI_OSD_BRIGHT : UI_OSD_VOLUME;
+
+		device_bar(osd_val, osd_max, (unsigned)c.r << 16 | (unsigned)c.g << 8 | c.b, OSD_LINE_H, OSD_PAD);
+	} else {
+		device_bar(0, 0, 0, 0, 0);
+	}
+}
+
+void plat_osd_port_end(void)
+{
+	device_bar(0, 0, 0, 0, 0);
+	if (port_note_at) device_note(NULL, 0, 0);
+	port_note_at = 0;
+	port_kind = 0;
+	port_seen = false;
+}
 
 void plat_draw_osd(SDL_Renderer *r)
 {

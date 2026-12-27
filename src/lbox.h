@@ -78,6 +78,11 @@ bool lbox_same_title(const char *a, const char *b);
  * find listed together, none twice: two games can differ by that alone (the
  * maintainer, 2026-12-23). The title alone is asked for only when nothing at
  * all was found. */
+/* Who fetches a page for these two on this thread's behalf, from malloc, or
+ * NULL for the plain way; the launcher's reads the buttons meanwhile, and
+ * answers NULL to stop. Set just before, and back to NULL after. */
+void  lbox_fetch_by(char *(*fn)(const char *url, int secs_most));
+char *lbox_page(const char *path);      /* a page it put in a file, as they want it */
 int lbox_search(const char *words, const char *tag, lbox_game *out, int max);
 int lbox_images(int id, const char *tag, lbox_image *out, int max);
 

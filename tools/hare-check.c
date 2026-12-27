@@ -238,6 +238,61 @@ static void mkfile(const char *path, const char *text)
 	if (f) { fputs(text, f); fclose(f); }
 }
 
+/* An MP3 with an ID3v2.3 tag: its title, album, track and disc, any of them
+ * NULL to leave out, then a little of something that stands for audio */
+/* With who it is by: the artist (TPE1) and the album artist (TPE2) */
+static void mktagged_by(const char *path, const char *title, const char *album,
+                        const char *track, const char *disc, const char *artist, const char *album_artist)
+{
+	const char *ids[6] = { "TIT2", "TALB", "TRCK", "TPOS", "TPE1", "TPE2" };
+	const char *vals[6] = { title, album, track, disc, artist, album_artist };
+	unsigned char tag[1024];
+	size_t n = 10, k, len;
+	FILE *f;
+
+	memcpy(tag, "ID3\3\0\0", 6);
+	for (k = 0; k < 6; k++) {
+		if (!vals[k]) continue;
+		len = strlen(vals[k]) + 1;
+		memcpy(tag + n, ids[k], 4);
+		tag[n + 4] = 0; tag[n + 5] = 0; tag[n + 6] = (unsigned char)(len >> 8); tag[n + 7] = (unsigned char)len;
+		tag[n + 8] = 0; tag[n + 9] = 0; tag[n + 10] = 0;
+		memcpy(tag + n + 11, vals[k], len - 1);
+		n += 10 + len;
+	}
+	tag[6] = 0; tag[7] = 0; tag[8] = (unsigned char)((n - 10) >> 7); tag[9] = (unsigned char)((n - 10) & 127);
+	if (!(f = fopen(path, "wb"))) return;
+	fwrite(tag, 1, n, f);
+	for (k = 0; k < 64; k++) fputc(0xff, f);
+	fclose(f);
+}
+
+static void mktagged(const char *path, const char *title, const char *album,
+                     const char *track, const char *disc)
+{
+	mktagged_by(path, title, album, track, disc, NULL, NULL);
+}
+
+/* What Tidy names told the launcher, as it would be told */
+static int  g_renames;
+static char g_last_from[512], g_last_to[512];
+static void renamed(const char *from, const char *to, bool tidied)
+{
+	(void)tidied;
+	g_renames++;
+	snprintf(g_last_from, sizeof g_last_from, "%s", from);
+	snprintf(g_last_to, sizeof g_last_to, "%s", to);
+}
+
+static bool exists(const char *fmt, const char *a, const char *b)
+{
+	char p[768];
+	struct stat st;
+
+	snprintf(p, sizeof p, fmt, a, b);
+	return stat(p, &st) == 0;
+}
+
 static void build_tree(void)
 {
 	char p[256];
@@ -721,6 +776,310 @@ int main(void)
 		CHECK(stat(p, &st) == 0, "a refused folder lost files");
 	}
 
+	printf("  Tidy names, from the tracks' tags:\n");
+	{
+		char p[512], body[16384];
+		const char *c = g_card;
+
+		hare_set_after_rename(renamed);
+		snprintf(p, sizeof p, "%s/Music/Band", c);                                    mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/band-the_album-web-2020-grp", c);        mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/band-the_album-web-2020-grp/01-band-first_song-grp.mp3", c);
+		mktagged(p, "First Song", "The Album", "1", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/band-the_album-web-2020-grp/02-band-dont_stop-grp.mp3", c);
+		mktagged(p, "Don't Stop", "The Album", "2/10", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/band-the_album-web-2020-grp/03.No.Tags.mp3", c);
+		mkfile(p, "no tag");
+		snprintf(p, sizeof p, "%s/Music/Band/band-the_album-web-2020-grp/cover.jpg", c);
+		mkfile(p, "picture");
+
+		CHECK(req("GET", "/api/tidy?p=music/Band/band-the_album-web-2020-grp", g_cookie, NULL, 0,
+		          body, sizeof body) == 200 && json_ok(body), "the preview: %s", body);
+		CHECK(strstr(body, "\"from\":\"01-band-first_song-grp.mp3\",\"to\":\"01 - First Song.mp3\""),
+		      "a track named from its tags: %s", body);
+		CHECK(strstr(body, "\"to\":\"02 - Don't Stop.mp3\""), "with what a file name loses: %s", body);
+		CHECK(strstr(body, "\"from\":\"03.No.Tags.mp3\",\"to\":\"03 No Tags.mp3\""),
+		      "one with no tags by the shelf's rules: %s", body);
+		CHECK(strstr(body, "\"to\":\"The Album\",\"folder\":true"), "the folder from the album: %s", body);
+		CHECK(!strstr(body, "cover.jpg"), "a picture is not a track: %s", body);
+		CHECK(exists("%s/Music/Band/%s", c, "band-the_album-web-2020-grp"), "a preview changed nothing");
+
+		g_renames = 0;
+		CHECK(req("POST", "/api/tidy?p=music/Band/band-the_album-web-2020-grp", g_cookie, NULL, 0,
+		          body, sizeof body) == 200 && strstr(body, "\"renamed\":4") &&
+		      strstr(body, "\"folder\":\"The Album\""), "the tidy: %s", body);
+		CHECK(exists("%s/Music/Band/The Album/%s", c, "01 - First Song.mp3") &&
+		      exists("%s/Music/Band/The Album/%s", c, "02 - Don't Stop.mp3") &&
+		      exists("%s/Music/Band/The Album/%s", c, "03 No Tags.mp3"), "every track under its new name");
+		CHECK(g_renames == 4 && strstr(g_last_to, "/Music/Band/The Album") && !strstr(g_last_to, ".mp3"),
+		      "the launcher told of each rename, the folder last: %d, %s", g_renames, g_last_to);
+
+		/* An album on two discs, its tracks numbered 101, 201 */
+		snprintf(p, sizeof p, "%s/Music/Band/two", c);                   mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/two/101-band-one.mp3", c);  mktagged(p, "One", "Two Discs", "1", "1/2");
+		snprintf(p, sizeof p, "%s/Music/Band/two/201-band-two.mp3", c);  mktagged(p, "Two", "Two Discs", "1", "2/2");
+		CHECK(req("POST", "/api/tidy?p=music/Band/two", g_cookie, NULL, 0, body, sizeof body) == 200,
+		      "two discs: %s", body);
+		CHECK(exists("%s/Music/Band/Two Discs/%s", c, "1-01 - One.mp3") &&
+		      exists("%s/Music/Band/Two Discs/%s", c, "2-01 - Two.mp3"), "each disc in the names");
+
+		/* Discs in folders of their own, "CD1" and "CD2", no disc in their tags, which
+		 * Muse would show as two albums */
+		snprintf(p, sizeof p, "%s/Music/Band/box", c);                   mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/box/CD1", c);               mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/box/CD2", c);               mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/box/CD1/01. A.mp3", c);     mktagged(p, "A", "The Box", "1", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/box/CD2/01. B.mp3", c);     mktagged(p, "B", "The Box", "1", NULL);
+		CHECK(req("POST", "/api/tidy?p=music/Band/box", g_cookie, NULL, 0, body, sizeof body) == 200,
+		      "a box: %s", body);
+		CHECK(exists("%s/Music/Band/The Box/%s", c, "1-01 - A.mp3") &&
+		      exists("%s/Music/Band/The Box/%s", c, "2-01 - B.mp3"), "its discs' tracks up in the album's folder");
+		CHECK(!exists("%s/Music/Band/The Box/%s", c, "CD1") && !exists("%s/Music/Band/The Box/%s", c, "CD2"),
+		      "the emptied CD1 and CD2 are gone");
+
+		/* A name already there is skipped; capitals alone are not a clash */
+		snprintf(p, sizeof p, "%s/Music/Band/clash", c);                 mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/clash/a.mp3", c);           mktagged(p, "Taken", "Clash", "1", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/clash/01 - Taken.mp3", c);  mkfile(p, "someone else's");
+		snprintf(p, sizeof p, "%s/Music/Band/clash/02 - dreams.mp3", c); mktagged(p, "Dreams", "Clash", "2", NULL);
+		CHECK(req("GET", "/api/tidy?p=music/Band/clash", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"from\":\"a.mp3\",\"to\":\"01 - Taken.mp3\",\"folder\":false,\"skip\":true"),
+		      "a name already there is skipped: %s", body);
+		CHECK(strstr(body, "\"to\":\"02 - Dreams.mp3\",\"folder\":false,\"skip\":false"),
+		      "a change of capitals is not: %s", body);
+		CHECK(req("POST", "/api/tidy?p=music/Band/clash", g_cookie, NULL, 0, body, sizeof body) == 200,
+		      "the tidy with a clash: %s", body);
+		snprintf(p, sizeof p, "%s/Music/Band/Clash/01 - Taken.mp3", c);
+		{
+			FILE *f = fopen(p, "r");
+			char got[32] = "";
+
+			if (f) { if (!fgets(got, sizeof got, f)) got[0] = 0; fclose(f); }
+			CHECK(!strcmp(got, "someone else's"), "the file already there is untouched: \"%s\"", got);
+		}
+		CHECK(exists("%s/Music/Band/Clash/%s", c, "a.mp3"), "the clashing track kept its name");
+
+		/* What isn't music goes, and the release's own picture is the cover */
+		snprintf(p, sizeof p, "%s/Music/Band/junk", c);                              mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/junk/01-x-a.mp3", c);                   mktagged(p, "A", "Junk", "1", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/junk/00-x-junk-web-2020.nfo", c);       mkfile(p, "nfo");
+		snprintf(p, sizeof p, "%s/Music/Band/junk/00-x-junk-web-2020.m3u", c);       mkfile(p, "m3u");
+		snprintf(p, sizeof p, "%s/Music/Band/junk/00-x-junk-web-2020-proof.jpg", c); mkfile(p, "proof");
+		snprintf(p, sizeof p, "%s/Music/Band/junk/00-x-junk-web-2020.log.jpg", c);   mkfile(p, "log");
+		snprintf(p, sizeof p, "%s/Music/Band/junk/00-x-junk-web-2020.JPG", c);       mkfile(p, "cover");
+		snprintf(p, sizeof p, "%s/Music/Band/junk/Booklet.jpg", c);                  mkfile(p, "booklet");
+		snprintf(p, sizeof p, "%s/Music/Band/junk/notes.txt", c);                    mkfile(p, "notes");
+		snprintf(p, sizeof p, "%s/Music/Band/junk/Catalog.jpg", c);                  mkfile(p, "a catalog");
+		CHECK(req("GET", "/api/tidy?p=music/Band/junk", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      json_ok(body), "the preview with what isn't music: %s", body);
+		CHECK(strstr(body, "\"from\":\"00-x-junk-web-2020.nfo\",\"to\":\"\",\"folder\":false,\"skip\":false,\"remove\":true") &&
+		      strstr(body, "\"from\":\"00-x-junk-web-2020.m3u\",\"to\":\"\"") &&
+		      strstr(body, "\"from\":\"00-x-junk-web-2020-proof.jpg\",\"to\":\"\"") &&
+		      strstr(body, "\"from\":\"00-x-junk-web-2020.log.jpg\",\"to\":\"\""),
+		      "notes, a playlist and photos of the disc and its log go: %s", body);
+		CHECK(strstr(body, "\"from\":\"00-x-junk-web-2020.JPG\",\"to\":\"cover.jpg\""),
+		      "the release's picture is the cover: %s", body);
+		CHECK(!strstr(body, "Booklet") && !strstr(body, "notes.txt") && !strstr(body, "Catalog"),
+		      "a booklet, notes and any other picture stay: %s", body);
+		CHECK(req("POST", "/api/tidy?p=music/Band/junk", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"removed\":4"), "the tidy removed four: %s", body);
+		CHECK(!exists("%s/Music/Band/Junk/%s", c, "00-x-junk-web-2020.nfo") &&
+		      !exists("%s/Music/Band/Junk/%s", c, "00-x-junk-web-2020-proof.jpg") &&
+		      exists("%s/Music/Band/Junk/%s", c, "cover.jpg") && exists("%s/Music/Band/Junk/%s", c, "Booklet.jpg") &&
+		      exists("%s/Music/Band/Junk/%s", c, "notes.txt") && exists("%s/Music/Band/Junk/%s", c, "01 - A.mp3"),
+		      "gone and kept as listed");
+
+		/* A download's web page goes, and a folder with nothing in it; one
+		 * with anything at all in it stays, a hidden file included */
+		snprintf(p, sizeof p, "%s/Music/Band/web", c);                          mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/web/01 - A.mp3", c);               mktagged(p, "A", "Web", "1", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/web/Newsletter.htm", c);           mkfile(p, "<html>");
+		snprintf(p, sizeof p, "%s/Music/Band/web/[Complete 10F]", c);           mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/web/Scans", c);                    mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/web/Scans/back.jpg", c);           mkfile(p, "back");
+		snprintf(p, sizeof p, "%s/Music/Band/web/Hidden", c);                   mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/web/Hidden/.DS_Store", c);         mkfile(p, "finder");
+		CHECK(req("GET", "/api/tidy?p=music/Band/web", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"from\":\"Newsletter.htm\",\"to\":\"\",\"folder\":false,\"skip\":false,\"remove\":true") &&
+		      strstr(body, "\"from\":\"[Complete 10F]/\",\"to\":\"\",\"folder\":false,\"skip\":false,\"remove\":true") &&
+		      !strstr(body, "Scans") && !strstr(body, "Hidden"),
+		      "a web page and an empty folder go, folders with something in them stay: %s", body);
+		CHECK(req("POST", "/api/tidy?p=music/Band/web", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"removed\":2") && !exists("%s/Music/Band/Web/%s", c, "[Complete 10F]") &&
+		      !exists("%s/Music/Band/Web/%s", c, "Newsletter.htm") && exists("%s/Music/Band/Web/%s", c, "Scans") &&
+		      exists("%s/Music/Band/Web/%s", c, "Hidden"), "and the tidy removed them: %s", body);
+
+		/* A cover already there stays the cover; a disc's folder empties of its notes */
+		snprintf(p, sizeof p, "%s/Music/Band/kept", c);                  mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/kept/cover.png", c);        mkfile(p, "the cover");
+		snprintf(p, sizeof p, "%s/Music/Band/kept/front.jpg", c);        mkfile(p, "another");
+		snprintf(p, sizeof p, "%s/Music/Band/kept/CD1", c);              mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/kept/CD2", c);              mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/kept/CD1/01 a.mp3", c);     mktagged(p, "A", "Kept", "1", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/kept/CD2/01 b.mp3", c);     mktagged(p, "B", "Kept", "1", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/kept/CD2/rip.sfv", c);      mkfile(p, "crc");
+		CHECK(req("GET", "/api/tidy?p=music/Band/kept", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      !strstr(body, "\"to\":\"cover.jpg\"") && strstr(body, "\"from\":\"CD2/rip.sfv\""),
+		      "a cover there already, and a disc folder's checksums: %s", body);
+		CHECK(req("POST", "/api/tidy?p=music/Band/kept", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      !exists("%s/Music/Band/Kept/%s", c, "CD2") && exists("%s/Music/Band/Kept/%s", c, "front.jpg"),
+		      "the disc's folder emptied and went, the other picture stayed: %s", body);
+
+		/* A folder with no music and no folder in it is left alone, its name too */
+		snprintf(p, sizeof p, "%s/Music/Some_Download-xpost", c);          mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Some_Download-xpost/part.01", c);  mkfile(p, "part");
+		CHECK(req("GET", "/api/tidy?p=music/Some_Download-xpost", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      !strcmp(body, "{\"tracks\":0,\"folders\":0,\"keep_order\":false,\"items\":[]}"), "nothing to tidy where there is no music: %s", body);
+
+		/* An artist's folder holds albums, not tracks */
+		CHECK(req("GET", "/api/tidy?p=music/Band", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"tracks\":0,\"folders\":"), "an artist's folder says so: %s", body);
+
+		/* An artist's folder named for a download takes the artist its
+		 * albums agree on, the album artist before the artist; one whose
+		 * albums disagree, or say nothing, keeps its name */
+		snprintf(p, sizeof p, "%s/Music/Artist-An.Album-FLAC-2020-GRP", c);                       mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Artist-An.Album-FLAC-2020-GRP/An Album", c);              mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Artist-An.Album-FLAC-2020-GRP/An Album/01 a.mp3", c);
+		mktagged_by(p, "A", "An Album", "1", NULL, "The Artist & Friend", "The Artist");
+		snprintf(p, sizeof p, "%s/Music/Artist-An.Album-FLAC-2020-GRP/An Album/02 b.mp3", c);
+		mktagged_by(p, "B", "An Album", "2", NULL, "The Artist & Friend", "The Artist");
+		CHECK(req("GET", "/api/tidy?p=music/Artist-An.Album-FLAC-2020-GRP", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"to\":\"The Artist\",\"folder\":true"), "an artist's folder named for its artist: %s", body);
+		snprintf(p, sizeof p, "%s/Music/Two-Artists-WEB", c);                                     mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Two-Artists-WEB/One", c);                                 mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Two-Artists-WEB/One/01 a.mp3", c);
+		mktagged_by(p, "A", "One", "1", NULL, "First", NULL);
+		snprintf(p, sizeof p, "%s/Music/Two-Artists-WEB/Two", c);                                 mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Two-Artists-WEB/Two/01 a.mp3", c);
+		mktagged_by(p, "A", "Two", "1", NULL, "Second", NULL);
+		CHECK(req("GET", "/api/tidy?p=music/Two-Artists-WEB", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      !strstr(body, "\"folder\":true"), "albums by two artists leave the folder's name: %s", body);
+		snprintf(p, sizeof p, "%s/Music/Two-Artists-WEB/Two/01 a.mp3", c);
+		mktagged_by(p, "A", "Two", "1", NULL, "First", NULL);
+		snprintf(p, sizeof p, "%s/Music/Two-Artists-WEB/Untagged", c);                            mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Two-Artists-WEB/Untagged/01 a.mp3", c);                   mkfile(p, "a");
+		CHECK(req("GET", "/api/tidy?p=music/Two-Artists-WEB", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      !strstr(body, "\"folder\":true"), "and so does an album that says nothing: %s", body);
+
+		/* A book's one file is named for the book, as Lore names it */
+		snprintf(p, sizeof p, "%s/Audiobooks", c);                       mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/Book", c);                  mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/Book/Book.Part.01.mp3", c); mktagged(p, "The Book", "The Book", "1", NULL);
+		CHECK(req("GET", "/api/tidy?p=books/Book", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"from\":\"Book.Part.01.mp3\",\"to\":\"The Book.mp3\"") &&
+		      strstr(body, "\"to\":\"The Book\",\"folder\":true"),
+		      "a book's lone file and its folder named for the book: %s", body);
+
+		/* What isn't part of a book goes as it does from an album, and its
+		 * cover is named for Lore to find */
+		snprintf(p, sizeof p, "%s/Audiobooks/Junk Book", c);                         mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/Junk Book/Junk Book - 01.mp3", c);      mkfile(p, "a");
+		snprintf(p, sizeof p, "%s/Audiobooks/Junk Book/Junk Book - 02.mp3", c);      mkfile(p, "b");
+		snprintf(p, sizeof p, "%s/Audiobooks/Junk Book/Junk Book.nzb", c);           mkfile(p, "nzb");
+		snprintf(p, sizeof p, "%s/Audiobooks/Junk Book/Junk Book.nfo", c);           mkfile(p, "nfo");
+		snprintf(p, sizeof p, "%s/Audiobooks/Junk Book/Junk Book-Cover.jpg", c);     mkfile(p, "cover");
+		snprintf(p, sizeof p, "%s/Audiobooks/Junk Book/Junk Book.jpg", c);           mkfile(p, "another");
+		CHECK(req("GET", "/api/tidy?p=books/Junk%20Book", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"from\":\"Junk Book.nzb\",\"to\":\"\",\"folder\":false,\"skip\":false,\"remove\":true") &&
+		      strstr(body, "\"from\":\"Junk Book.nfo\",\"to\":\"\"") &&
+		      strstr(body, "\"from\":\"Junk Book-Cover.jpg\",\"to\":\"cover.jpg\"") &&
+		      !strstr(body, "\"from\":\"Junk Book.jpg\"") && !strstr(body, "Junk Book - 01.mp3\",\"to"),
+		      "a book's notes go, its cover named, its tidy files left: %s", body);
+
+		/* A book's folder is named as Lore names the book, its series kept */
+		snprintf(p, sizeof p, "%s/Audiobooks/NMR- Writer - 'Saga', Bk 2 - Second  (NMR", c);    mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/NMR- Writer - 'Saga', Bk 2 - Second  (NMR/01.mp3", c);
+		mktagged(p, "Part 1", "The Second", "1", NULL);
+		CHECK(req("GET", "/api/tidy?p=books/NMR-%20Writer%20-%20'Saga'%2C%20Bk%202%20-%20Second%20%20(NMR", g_cookie,
+		          NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"to\":\"Writer - Saga, Bk 2 - The Second\",\"folder\":true"),
+		      "a book's folder from its tags, its series kept: %s", body);
+		snprintf(p, sizeof p, "%s/Audiobooks/Writer - 11-22-63  (32 kbps) NMR", c);              mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/Writer - 11-22-63  (32 kbps) NMR/a.mp3", c);        mkfile(p, "a");
+		CHECK(req("GET", "/api/tidy?p=books/Writer%20-%2011-22-63%20%20(32%20kbps)%20NMR", g_cookie, NULL, 0,
+		          body, sizeof body) == 200 && strstr(body, "\"to\":\"Writer - 11-22-63\",\"folder\":true"),
+		      "one with no tags from its folder, less the download's bracket: %s", body);
+		snprintf(p, sizeof p, "%s/Audiobooks/Writer_-_Third_Book__2015__MP3", c);                mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/Writer_-_Third_Book__2015__MP3/a.mp3", c);          mkfile(p, "a");
+		CHECK(req("GET", "/api/tidy?p=books/Writer_-_Third_Book__2015__MP3", g_cookie, NULL, 0,
+		          body, sizeof body) == 200 && strstr(body, "\"to\":\"Writer - Third Book\",\"folder\":true"),
+		      "and its dots and underscores gone: %s", body);
+		snprintf(p, sizeof p, "%s/Audiobooks/Writer", c);                                         mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/Writer/fourth_book-2016-grp", c);                    mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/Writer/fourth_book-2016-grp/01.mp3", c);
+		mktagged(p, "Part 1", "The Fourth Book", "1", NULL);
+		CHECK(req("GET", "/api/tidy?p=books/Writer/fourth_book-2016-grp", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"to\":\"The Fourth Book\",\"folder\":true"),
+		      "in an author's folder, the title alone: %s", body);
+
+		/* A book's files are numbered in the order it plays now, whatever
+		 * their names: "D01-22" plays first, before "D01.01-20", and stays
+		 * first; and a book tidied once is tidy */
+		snprintf(p, sizeof p, "%s/Audiobooks/Order", c);                        mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Audiobooks/Order/X - D01-22.mp3", c);         mkfile(p, "first");
+		snprintf(p, sizeof p, "%s/Audiobooks/Order/X - D01.01-20.mp3", c);      mkfile(p, "second");
+		snprintf(p, sizeof p, "%s/Audiobooks/Order/X - D01.02-20.mp3", c);      mkfile(p, "third");
+		snprintf(p, sizeof p, "%s/Audiobooks/Order/notes.nfo", c);              mkfile(p, "nfo");
+		CHECK(req("GET", "/api/tidy?p=books/Order", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"from\":\"X - D01-22.mp3\",\"to\":\"Order - 01.mp3\"") &&
+		      strstr(body, "\"from\":\"X - D01.01-20.mp3\",\"to\":\"Order - 02.mp3\"") &&
+		      strstr(body, "\"from\":\"X - D01.02-20.mp3\",\"to\":\"Order - 03.mp3\""),
+		      "a book's files numbered in the order it plays: %s", body);
+		CHECK(req("POST", "/api/tidy?p=books/Order", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"renamed\":3"), "the book tidied: %s", body);
+		{
+			FILE *f;
+			char got[16] = "";
+
+			snprintf(p, sizeof p, "%s/Audiobooks/Order/Order - 01.mp3", c);
+			if ((f = fopen(p, "r"))) { if (!fgets(got, sizeof got, f)) got[0] = 0; fclose(f); }
+			CHECK(!strcmp(got, "first"), "the file that played first is still first: \"%s\"", got);
+		}
+		CHECK(req("GET", "/api/tidy?p=books/Order", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"items\":[]"), "a tidied book is tidy: %s", body);
+
+		/* An album with no numbers in its tags plays by name too; one whose
+		 * tags number every track plays by them, whatever the names */
+		snprintf(p, sizeof p, "%s/Music/Band/order", c);                        mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/order/a.mp3", c);                  mktagged(p, "Zebra", "Order", NULL, NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/order/b.mp3", c);                  mktagged(p, "Apple", "Order", NULL, NULL);
+		CHECK(req("GET", "/api/tidy?p=music/Band/order", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"keep_order\":true") && !strstr(body, "Zebra.mp3") &&
+		      strstr(body, "\"to\":\"Order\",\"folder\":true"),
+		      "an album played by name keeps its order, its folder still named: %s", body);
+		snprintf(p, sizeof p, "%s/Music/Band/numbered", c);                     mkdir(p, 0777);
+		snprintf(p, sizeof p, "%s/Music/Band/numbered/a.mp3", c);               mktagged(p, "Zebra", "Numbered", "2", NULL);
+		snprintf(p, sizeof p, "%s/Music/Band/numbered/b.mp3", c);               mktagged(p, "Apple", "Numbered", "1", NULL);
+		CHECK(req("GET", "/api/tidy?p=music/Band/numbered", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+		      strstr(body, "\"keep_order\":false") && strstr(body, "\"to\":\"02 - Zebra.mp3\"") &&
+		      strstr(body, "\"to\":\"01 - Apple.mp3\""),
+		      "an album its tags number is renamed: %s", body);
+
+		/* A book is tidied whole or not at all: past the limit, refused */
+		snprintf(p, sizeof p, "%s/Audiobooks/Long", c);                         mkdir(p, 0777);
+		{
+			int i;
+
+			for (i = 1; i <= 2001; i++) {
+				snprintf(p, sizeof p, "%s/Audiobooks/Long/Long.Book.%04d.mp3", c, i);
+				mkfile(p, "");
+			}
+			CHECK(req("GET", "/api/tidy?p=books/Long", g_cookie, NULL, 0, body, sizeof body) == 413,
+			      "a book past the limit was offered a tidy: %s", body);
+			CHECK(req("POST", "/api/tidy?p=books/Long", g_cookie, NULL, 0, body, sizeof body) == 413 &&
+			      exists("%s/Audiobooks/Long/%s", c, "Long.Book.0001.mp3") &&
+			      exists("%s/Audiobooks/Long/%s", c, "Long.Book.2001.mp3"), "a refused book lost names");
+			snprintf(p, sizeof p, "%s/Audiobooks/Long/Long.Book.2001.mp3", c);
+			unlink(p);
+			CHECK(req("POST", "/api/tidy?p=books/Long", g_cookie, NULL, 0, body, sizeof body) == 200 &&
+			      strstr(body, "\"renamed\":2000") && exists("%s/Audiobooks/Long/%s", c, "Long - 2000.mp3") &&
+		      exists("%s/Audiobooks/Long/%s", c, "Long - 0001.mp3"),
+			      "a book at the limit tidied whole: %.200s", body);
+		}
+		hare_set_after_rename(NULL);
+	}
+
 	printf("  updates over Down To The Wire:\n");
 	{
 		static const char sha[] =
@@ -867,28 +1226,73 @@ int main(void)
 		CHECK(get("/api/update", g_cookie) == 404, "updates still answered once unset");
 	}
 
-	/* A folder is tidied whole or not at all, and never into another order:
-	 * a book past 400 files was renamed in part and played out of order, and
-	 * "D01-22" fell behind "D01 01" once its dots were spaces (TortOS's
-	 * dc105f0) */
-	printf("  Tidy names keeps a book's order:\n");
+	printf("  Tidy names, Singles and Muse's playlists:\n");
 	{
-		char dir[300], f[400], *body = malloc(1 << 20);
-		int i;
+		/* ChaOS: Singles is no album (Tidy names called it one, and would have
+		 * named the folder after whichever album had most songs in it), and
+		 * Muse's playlists are .m3u files, which Tidy names takes away */
+		char dir[600], f[700], *body = malloc(1 << 20);
 
-		snprintf(dir, sizeof dir, "%s/Audiobooks", g_card); mkdir(dir, 0755);
-		snprintf(dir, sizeof dir, "%s/Audiobooks/Long", g_card); mkdir(dir, 0755);
-		for (i = 1; i <= 450; i++) {
-			snprintf(f, sizeof f, "%s/%03d.part_%c.mp3", dir, i, 'a' + i % 26);
-			mkfile(f, "x");
+		snprintf(dir, sizeof dir, "%s/Music", g_card); mkdir(dir, 0755);
+		snprintf(dir, sizeof dir, "%s/Music/Singles", g_card); mkdir(dir, 0755);
+		snprintf(f, sizeof f, "%s/03-one.mp3", dir); mktagged_by(f, "All Rise", "Hits 1", "3", NULL, "Blue", NULL);
+		snprintf(f, sizeof f, "%s/two.mp3", dir); mktagged_by(f, "One Love", "Hits 1", "4", "2", "Blue", NULL);
+		snprintf(f, sizeof f, "%s/front.jpg", dir); mkfile(f, "x");
+		CHECK(body && req("POST", "/api/tidy?p=music/Singles", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+		      strstr(body, "\"renamed\":2") && strstr(body, "\"folder\":\"Singles\""),
+		      "Singles' songs named, its folder left: %.200s", body);
+		snprintf(f, sizeof f, "%s/Blue - All Rise.mp3", dir);
+		CHECK(access(f, F_OK) == 0, "a single by its artist and title, no other album's number");
+		snprintf(f, sizeof f, "%s/front.jpg", dir);
+		CHECK(access(f, F_OK) == 0, "and a picture there is no album's cover");
+		/* covers with "log" and "proof" in their names, which went for good;
+		 * and a real photo of a rip's log beside a cover, which still does */
+		{
+			static const char *const keep[][2] = {
+				{ "The Log from the Sea of Cortez", "The Log from the Sea of Cortez.jpg" },
+				{ "Waterproof", "Waterproof.png" }, { "Proof", "BTS - Proof.jpg" },
+				{ "Trek", "Captain's Log.jpg" }, { "Death", "Death Proof OST front.jpg" },
+			};
+			size_t q;
+
+			for (q = 0; q < sizeof keep / sizeof keep[0]; q++) {
+				char u[300], *o = u;
+				const char *h;
+
+				snprintf(dir, sizeof dir, "%s/Audiobooks/%s", g_card, keep[q][0]); mkdir(dir, 0755);
+				snprintf(f, sizeof f, "%s/01.mp3", dir); mkfile(f, "x");
+				snprintf(f, sizeof f, "%s/%s", dir, keep[q][1]); mkfile(f, "x");
+				if (q == 0 || q == 4) {
+					snprintf(f, sizeof f, "%s/map.jpg", dir); mkfile(f, "x");
+				}
+				o += sprintf(o, "/api/tidy?p=books/");
+				for (h = keep[q][0]; *h; h++) o += *h == ' ' ? sprintf(o, "%%20") : sprintf(o, "%c", *h);
+				CHECK(req("GET", u, g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+				      !strstr(body, "\"remove\":true"), "%s kept: %.300s", keep[q][1], body);
+			}
+			snprintf(dir, sizeof dir, "%s/Music/Rip", g_card); mkdir(dir, 0755);
+			snprintf(f, sizeof f, "%s/1.mp3", dir); mktagged(f, "One", "Rip", "1", NULL);
+			snprintf(f, sizeof f, "%s/00-rip-log.jpg", dir); mkfile(f, "x");
+			snprintf(f, sizeof f, "%s/00-front.jpg", dir); mkfile(f, "x");
+			CHECK(req("GET", "/api/tidy?p=music/Rip", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+			      strstr(body, "cover.jpg"), "the cover found: %.300s", body);
+			/* two discs, both tagged disc 1: up together, none left behind */
+			snprintf(dir, sizeof dir, "%s/Music/Two", g_card); mkdir(dir, 0755);
+			for (q = 1; q <= 2; q++) {
+				snprintf(dir, sizeof dir, "%s/Music/Two/Disc %d", g_card, (int)q); mkdir(dir, 0755);
+				snprintf(f, sizeof f, "%s/a.mp3", dir); mktagged(f, "Intro", "Two", "1", "1");
+				snprintf(f, sizeof f, "%s/b.mp3", dir); mktagged(f, q == 1 ? "Song" : "Other", "Two", "2", "1");
+			}
+			CHECK(req("POST", "/api/tidy?p=music/Two", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+			      strstr(body, "\"renamed\":4") && strstr(body, "\"skipped\":0"), "both discs up: %.300s", body);
+			snprintf(f, sizeof f, "%s/Music/Two/2-01 - Intro.mp3", g_card);
+			CHECK(access(f, F_OK) == 0, "disc 2's by its folder");
 		}
-		CHECK(body && req("POST", "/api/tidy?p=books/Long", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
-		      strstr(body, "\"renamed\":450"), "450 files tidied whole: %.80s", body);
-		snprintf(dir, sizeof dir, "%s/Audiobooks/Odd", g_card); mkdir(dir, 0755);
-		snprintf(f, sizeof f, "%s/D01-22.mp3", dir); mkfile(f, "x");
-		snprintf(f, sizeof f, "%s/D01.01.mp3", dir); mkfile(f, "x");
-		CHECK(body && req("POST", "/api/tidy?p=books/Odd", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
-		      strstr(body, "\"renamed\":0"), "names that would change the order are kept: %.80s", body);
+		snprintf(dir, sizeof dir, "%s/Music/Playlists", g_card); mkdir(dir, 0755);
+		snprintf(f, sizeof f, "%s/Mine.m3u", dir); mkfile(f, "#EXTM3U\n");
+		snprintf(dir, sizeof dir, "%s/Music/Playlists/Old", g_card); mkdir(dir, 0755);
+		CHECK(req("POST", "/api/tidy?p=music/Playlists", g_cookie, NULL, 0, body, 1 << 20) == 400 &&
+		      access(f, F_OK) == 0, "Muse's playlists are refused, and still there: %.80s", body);
 		free(body);
 	}
 

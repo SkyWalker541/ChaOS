@@ -142,6 +142,7 @@ void upd_cancel(void);
 /* ChaOS: true while a game runs - a download stops, keeping what it has, and
  * unpacking freezes - and false after, when both carry on. */
 void upd_hold(bool hold);               /* a download or unpack in progress */
+void upd_let_go(void);                  /* held, and this process is ending: ended */
 bool upd_remove(void);               /* a finished download, unwanted */
 /* The boot partition told to install it at the next boot. The caller then
  * restarts the device (launch.sh's /tmp/chaos_reboot). */

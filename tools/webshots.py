@@ -42,6 +42,8 @@ SHOTS = {
     "home-vertical":     ({**PJ, "cards_dir": "vertical"}, ["--sys", MS]),
     "home-cubic":        ({**PJ, "cards_dir": "both"}, ["--sys", MS]),
     "ps-shelf":          (FP, ["--sys", PS]),
+    # dc-shelf is taken by hand: the stage has no Dreamcast games (--sys, on a
+    # stage with some in Roms/Dreamcast)
     "pico8-shelf":       (FP, ["--sys", "12"]),
     # a shelf of games
     "games-fancy":       (FP, ["--sys", GB, "--screen", "games"]),

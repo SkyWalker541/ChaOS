@@ -205,6 +205,28 @@ int main(void)
 	ck(pl_clean_name("Caf\xC3\xA9", out, 5) && !strcmp(out, "Caf"), "not cut mid-character");
 	ck(pl_clean_name("Caf\xC3\xA9", out, 6) && !strcmp(out, "Caf\xC3\xA9"), "whole when it fits");
 
+	/* songs renamed on the transfer page: the playlist follows, its other
+	 * lines as they were (it lost each one renamed, until 2026-12-26) */
+	{
+		char f1[1100], got[2000] = "";
+		pl_move mv[] = {
+			{ "Music/Singles/x.mp3", "Music/Singles/Blur - Song 2.mp3" },
+			{ "Music/old_album/03.used.mp3", "Music/old_album/03 - Used.mp3" },
+			{ "Music/old_album", "Music/New Album" },
+		};
+		FILE *f;
+
+		snprintf(f1, sizeof f1, "%s/Music/Playlists/Follow.m3u", card);
+		put(f1, "#EXTM3U\n#EXTINF:12,Used\n..\\old_album\\03.used.mp3\nMusic/Singles/x.mp3\n"
+		        "../old_album 2/03.used.mp3\n../old_album/04.mp3\n");
+		ck(pl_follow(card, mv, 3) == 3, "three songs follow");
+		if ((f = fopen(f1, "r"))) { got[fread(got, 1, sizeof got - 1, f)] = 0; fclose(f); }
+		ck(!strcmp(got, "#EXTM3U\n#EXTINF:12,Used\n../New Album/03 - Used.mp3\n../Singles/Blur - Song 2.mp3\n"
+		                "../old_album 2/03.used.mp3\n../New Album/04.mp3\n"), "and nothing else changed");
+		ck(pl_follow(card, mv, 3) == 0, "once");
+		pl_delete(card, "Follow");
+	}
+
 	/* an .m3u and an .m3u8 of one name: renamed and deleted together
 	 * (the separate review: the other came back) */
 	{

@@ -180,6 +180,13 @@ bool epub_where(epub *e, const char *name, long long *at, long long *size, bool 
 	return true;
 }
 
+long long epub_size(epub *e, const char *name)
+{
+	const entry *x = find(e, name);
+
+	return x ? (long long)x->size : -1;
+}
+
 bool epub_extract(epub *e, const char *name, const char *out_path)
 {
 	const entry *x = find(e, name);
@@ -216,6 +223,7 @@ bool epub_extract(epub *e, const char *name, const char *out_path)
 			r = inflate(&s, Z_NO_FLUSH);
 			if (r != Z_OK && r != Z_STREAM_END && r != Z_BUF_ERROR) goto done;
 			got = sizeof out - s.avail_out;
+			if (total + got > x->size) goto done;     /* more than it says it is */
 			if (fwrite(out, 1, got, o) != got) goto done;
 			crc = (uint32_t)crc32(crc, out, (uInt)got);
 			total += (uint32_t)got;
@@ -694,9 +702,23 @@ static bool is_block(const xtok *t)
 	return false;
 }
 
+/* What a book sets in italics by its own tags (#110); a style sheet's
+ * italics are not read */
+static bool is_italic(const xtok *t)
+{
+	return is(t, "em") || is(t, "i") || is(t, "cite");
+}
+
 static bool is_heading(const xtok *t)
 {
 	return is(t, "h1") || is(t, "h2") || is(t, "h3") || is(t, "h4") || is(t, "h5") || is(t, "h6");
+}
+
+/* A heading in parts, such as a chapter's number and then its name: one
+ * heading paragraph, its parts joined (#110) */
+static bool is_group(const xtok *t)
+{
+	return is(t, "hgroup");
 }
 
 typedef struct {
@@ -704,10 +726,17 @@ typedef struct {
 	epub_para *paras;
 	int nparas, para_from;
 	bool heading;
+	int group;         /* the <hgroup> open around what comes next */
+	bool join;         /* a heading group's next part owes its joining first */
 	epub_mark *marks;
 	bool *waiting;     /* a mark whose first character has not come yet */
 	int *wait;         /* which ones those are, and maybe some that no longer wait */
 	int nwait, wait_room;
+	int italic;        /* the <em>, <i> and <cite> open around what comes next */
+	bool in_italic;    /* an italic stretch started and not yet ended */
+	int italic_from;
+	epub_span *italics;
+	int nitalics;
 } words;
 
 /* A chapter's pairs by id, so an element finds its own without reading them
@@ -754,16 +783,46 @@ static bool wait_for(words *w, int pair)
 	return true;
 }
 
-/* One character, or the bytes of one: the owed space first, then any marks
- * waiting for their start begin here */
+/* The italic stretch going on, ended here: at the close of its last tag, or
+ * at the end of a line, so that none runs across one; it starts again on the
+ * next line's first character if its tag is still open */
+static bool italic_end(words *w)
+{
+	epub_span *more;
+
+	if (!w->in_italic) return true;
+	w->in_italic = false;
+	if ((int)w->g.n <= w->italic_from) return true;
+	if (!(more = realloc(w->italics, (size_t)(w->nitalics + 1) * sizeof *more))) return false;
+	w->italics = more;
+	w->italics[w->nitalics++] = (epub_span){ w->italic_from, (int)w->g.n };
+	return true;
+}
+
+/* One character, or the bytes of one: the owed space first, or the owed
+ * joining of a heading group's parts, ": " or after a part's own stop a
+ * space, then any marks waiting for their start begin here, and an italic
+ * stretch if one is due, after the space, which is not set in italics */
 static bool put_char(words *w, const char *b, size_t n)
 {
 	int i;
 
-	if (!grow(&w->g, n + 1)) return false;
-	if (w->g.space && !w->g.fresh) w->g.s[w->g.n++] = ' ';
+	if (!grow(&w->g, n + 2)) return false;
+	if (w->join && !w->g.fresh) {
+		char last = w->g.s[w->g.n - 1];
+
+		if (!strchr(".:;!?", last)) w->g.s[w->g.n++] = ':';
+		w->g.s[w->g.n++] = ' ';
+	} else if (w->g.space && !w->g.fresh) {
+		w->g.s[w->g.n++] = ' ';
+	}
+	w->join = false;
 	w->g.space = false;
 	w->g.fresh = false;
+	if (w->italic > 0 && !w->in_italic) {
+		w->in_italic = true;
+		w->italic_from = (int)w->g.n;
+	}
 	for (i = 0; i < w->nwait; i++) {
 		int m = w->wait[i];
 
@@ -777,6 +836,7 @@ static bool put_char(words *w, const char *b, size_t n)
 
 static bool end_para(words *w)
 {
+	if (!italic_end(w)) return false;
 	if (w->g.n > (size_t)w->para_from) {
 		epub_para *p = realloc(w->paras, (size_t)(w->nparas + 1) * sizeof *p);
 
@@ -788,6 +848,7 @@ static bool end_para(words *w)
 	w->para_from = (int)w->g.n;
 	w->g.space = false;
 	w->g.fresh = true;
+	w->join = false;
 	return true;
 }
 
@@ -819,7 +880,7 @@ static bool put_text(words *w, const char *s, int n, bool raw)
 bool epub_text_read(epub *e, const epub_chapter *c, const epub_pair *pairs, int npairs, epub_text *out)
 {
 	/* the open elements, each with the first of the marks its id starts */
-	struct { const char *name; int nlen; int mark; } stack[256];
+	struct { const char *name; int nlen; int mark; bool italic; } stack[256];
 	char *html, id[64];
 	const char *p;
 	words w;
@@ -853,7 +914,7 @@ bool epub_text_read(epub *e, const epub_chapter *c, const epub_pair *pairs, int 
 		}
 		if (skip) continue;
 		if (t.kind == X_OPEN && is(&t, "br")) {
-			if (!grow(&w.g, 1)) goto fail;
+			if (!italic_end(&w) || !grow(&w.g, 1)) goto fail;
 			if (!w.g.fresh) w.g.s[w.g.n++] = '\n';
 			w.g.space = false;
 			w.g.fresh = true;
@@ -862,10 +923,17 @@ bool epub_text_read(epub *e, const epub_chapter *c, const epub_pair *pairs, int 
 		if (t.kind == X_OPEN) {
 			int first = -1;
 
-			if (is_block(&t)) {
-				if (!end_para(&w)) goto fail;
+			if (is_group(&t) && !t.empty) {
+				if (!w.group && !end_para(&w)) goto fail;
+				w.group++;
+				w.heading = true;
+			} else if (is_block(&t)) {
 				if (is_heading(&t) && !t.empty) headings++;
-				w.heading = headings > 0;
+				if (w.group) w.join = true;      /* the parts of a group are one heading */
+				else {
+					if (!end_para(&w)) goto fail;
+					w.heading = headings > 0;
+				}
 			}
 			if (t.empty) continue;
 			/* every pair naming this element's id, in this chapter */
@@ -880,6 +948,8 @@ bool epub_text_read(epub *e, const epub_chapter *c, const epub_pair *pairs, int 
 				stack[depth].name = t.name;
 				stack[depth].nlen = t.nlen;
 				stack[depth].mark = first;
+				stack[depth].italic = is_italic(&t);
+				w.italic += stack[depth].italic;
 				depth++;
 			}
 			continue;
@@ -896,6 +966,8 @@ bool epub_text_read(epub *e, const epub_chapter *c, const epub_pair *pairs, int 
 
 				int n, at;
 
+				/* an italic tag closing, and one left open inside it with it */
+				if (stack[depth - 1].italic && --w.italic == 0 && !italic_end(&w)) goto fail;
 				if (m < 0) continue;
 				at = by_id_find(ids, nids, pairs[m].id, &n);
 				for (k = at; k < at + n; k++) {
@@ -906,10 +978,18 @@ bool epub_text_read(epub *e, const epub_chapter *c, const epub_pair *pairs, int 
 				}
 			}
 		}
-		if (is_block(&t)) {
-			if (!end_para(&w)) goto fail;
+		if (is_group(&t) && w.group) {
+			if (--w.group == 0) {
+				if (!end_para(&w)) goto fail;
+				w.heading = headings > 0;
+			}
+		} else if (is_block(&t)) {
 			if (is_heading(&t) && headings) headings--;
-			w.heading = headings > 0;
+			if (w.group) w.join = true;
+			else {
+				if (!end_para(&w)) goto fail;
+				w.heading = headings > 0;
+			}
 		}
 	}
 	if (!end_para(&w)) goto fail;
@@ -922,12 +1002,15 @@ bool epub_text_read(epub *e, const epub_chapter *c, const epub_pair *pairs, int 
 	out->paras = w.paras;
 	out->nparas = w.nparas;
 	out->marks = w.marks;
+	out->italics = w.italics;
+	out->nitalics = w.nitalics;
 	return true;
 fail:
 	free(html);
 	free(w.g.s);
 	free(w.paras);
 	free(w.marks);
+	free(w.italics);
 	free(w.waiting);
 	free(w.wait);
 	free(ids);
@@ -939,5 +1022,19 @@ void epub_text_free(epub_text *t)
 	free(t->text);
 	free(t->paras);
 	free(t->marks);
+	free(t->italics);
 	memset(t, 0, sizeof *t);
+}
+
+bool epub_protected(epub *e, const epub_book *b)
+{
+	char *x = epub_read(e, "META-INF/encryption.xml", NULL);
+	bool yes = false;
+	int c;
+
+	/* fonts alone may be named there, which locks no words */
+	for (c = 0; x && c < b->nchapters && !yes; c++)
+		yes = b->chapters[c].text[0] && strstr(x, b->chapters[c].text);
+	free(x);
+	return yes;
 }

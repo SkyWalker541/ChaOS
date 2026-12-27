@@ -2,6 +2,7 @@
 #ifndef TORTOS_NOTICE_H
 #define TORTOS_NOTICE_H
 
+#include <SDL.h>
 #include <stdbool.h>
 
 /* A line of text, rendered to the file Diatom composites over a running game.
@@ -29,7 +30,14 @@ bool notice_render(const char *heading, const char *body, const char *path);
 bool notice_render_pic(const char *heading, const char *body, const char *bmp,
                        const char *path);
 
+/* ChaOS: the same picture for the launcher's own screens, so a popup there is
+ * the one a game has; NULL without a font. The caller's to destroy. */
+/* And as pixels, w x h of straight-alpha BGRA, malloc'd; NULL without a font */
+unsigned char *notice_pixels(const char *heading, const char *body, int *w, int *h);
+
+SDL_Texture *notice_texture(SDL_Renderer *r, const char *heading, const char *body);
+
 /* ChaOS: the border's color, the menus' accent (0xRRGGBB). */
-void notice_set_accent(unsigned rgb);
+void notice_set_accent(unsigned rgb, int a);   /* and how much of it, 0 to 255 */
 
 #endif

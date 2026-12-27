@@ -35,6 +35,7 @@ static const struct { const char *folder; int id; } SYS[] = {
 	{ "Neo Geo Pocket Color", 82 },
 	{ "Game Boy Advance",     12 },
 	{ "PlayStation",          57 },
+	{ "Dreamcast",            23 },
 };
 
 int ss_system_id(const char *folder)

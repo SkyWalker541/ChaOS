@@ -33,8 +33,10 @@ DIATOM_ELF=${DIATOM_ELF:-$ROOT/../diatom/build/$DEVICE/diatom}
 [ -f "$VENDOR_DIR/cores/fceumm_libretro.so" ] || { echo "run mk/fetch-vendor.sh first"; exit 1; }
 
 rm -rf "$OUT"
+# Books with the rest, as the README says to put ebooks there; nothing makes
+# it at boot, and only the transfer screens otherwise do
 mkdir -p "$P/cards" "$P/cores" "$P/res/web" \
-         "$OUT/Roms" "$OUT/Music" "$OUT/Audiobooks" "$OUT/Bios" "$OUT/Saves"
+         "$OUT/Roms" "$OUT/Music" "$OUT/Audiobooks" "$OUT/Books" "$OUT/Bios" "$OUT/Saves"
 
 cp "$TORTOS_ELF" "$P/tortos.elf"
 cp "$MUSE_ELF" "$P/muse"                  # the audio player's engine; Muse cannot play without it
@@ -61,6 +63,10 @@ cp "$ROOT/res/fonts/menu.ttf" "$P/"       # the UI face, and the in-game menu's
 cp "$ROOT/res/fonts/menu-more.ttf" "$P/"  # ChaOS: its fallback for letters it lacks, Cyrillic (Jost, OFL)
 # ChaOS Pixel Burst's two pixel fonts, beside it (res/fonts/PIXEL-FONTS.md)
 cp "$ROOT/res/fonts/pixel.ttf" "$ROOT/res/fonts/pixel-head.ttf" "$P/"
+# Lore's faces for a book to read (#110), regular and italic, opened when a
+# book's page is (src/readstyle.h)
+mkdir -p "$P/fonts"
+cp "$ROOT/res/fonts/reading/"*.ttf "$P/fonts/"
 cp "$ROOT/res/singles.png" "$P/"          # Muse's cover for Singles, the loose songs
 cp -R "$ROOT/res/overlays" "$P/overlays"  # ChaOS: SkyWalker541's overlays, put in Overlays/ at boot
 # Over The Hare's page. The launcher serves these off the card at P_WEB, so a
@@ -88,6 +94,12 @@ cp "$ROOT/THIRD-PARTY-LICENSES.md" "$OUT/Licenses/TortOS.md"
 cp "$ROOT/res/fonts/PIXEL-FONTS.md" "$OUT/Licenses/Pixel-fonts.md"
 cp "$ROOT/res/fonts/OFL-pixel-galmuri.txt" "$ROOT/res/fonts/OFL-pixel-tiny5.txt" "$OUT/Licenses/"
 cp "$ROOT/res/fonts/OFL-jost.txt" "$OUT/Licenses/"
+# and beside them the license each font came with: Josefin Sans, the menus'
+# face, and each of Lore's reading faces
+cp "$ROOT/res/fonts/OFL.txt" "$OUT/Licenses/JosefinSans-OFL.txt"
+for ofl in "$ROOT/res/fonts/reading/"*-OFL.txt; do
+	cp "$ofl" "$OUT/Licenses/$(basename "$ofl")"
+done
 cp "$DIATOM_ELF" "$P/diatom"
 cp "$VENDOR_DIR/cores/"*.so "$P/cores/"
 
@@ -102,6 +114,7 @@ missing=
 for core in $(awk -F'|' '$1=="sys"{gsub(/^[ \t]+|[ \t]+$/,"",$4); print $4}' \
               "$ROOT/config/systems.cfg" | sort -u); do
 	[ "$core" = port ] && continue   # ChaOS: the Ports shelf (src/ports.h)
+	[ "$core" = deadcast ] && continue   # ChaOS: Dreamcast, in the root (src/dreamcast.h)
 	[ -f "$P/cores/${core}_libretro.so" ] || missing="$missing $core"
 done
 if [ -n "$missing" ]; then

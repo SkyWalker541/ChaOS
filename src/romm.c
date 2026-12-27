@@ -533,6 +533,7 @@ static const struct { const char *slug, *tag; } g_map[] = {
 	{ "neo-geo-pocket", "NGP" }, { "ngp", "NGP" },
 	{ "neo-geo-pocket-color", "NGPC" }, { "ngpc", "NGPC" },
 	{ "ps", "PS" }, { "psx", "PS" }, { "playstation", "PS" },
+	{ "dc", "DC" }, { "dreamcast", "DC" },
 };
 
 const char *romm_tag_for(const char *slug, const char *fs_slug)

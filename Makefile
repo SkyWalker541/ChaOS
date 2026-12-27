@@ -9,7 +9,7 @@
         check check-cheevos check-hare check-httpd check-idle check-battlog check-power check-portbatt check-battery check-ovlfit check-rahash \
         check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-radio check-notices check-ss check-update check-asan \
-        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-menu-hints check-config
+        check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-menu-hints check-config
 
 all: check
 
@@ -20,9 +20,9 @@ all: check
 CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-rasession check-wificonf check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
-         check-muselib check-tags check-epub check-readpage check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
+         check-muselib check-tags check-epub check-readpage check-readstyle check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-displayer
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -90,12 +90,12 @@ check-hare: build-native/hare-check
 	@./build-native/hare-check
 
 build-native/hare-check: tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c FORCE
+                         src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c src/tags.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -DTORTOS_VERSION='"check"' -DUPDATE_IMAGE_PREFIX='"TortOS"' \
 	      -o $@ tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c \
-	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c -lz
+	      src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c src/tags.c -lz
 
 # Hare's transport, driven by a real client over a real socket. An HTTP parser
 # is where "looks right" and "is right" part company: every browser sends the
@@ -183,7 +183,7 @@ check-menu-keys: native
 # src/main.c), on a card with music and books.
 check-shelf-switch: native
 	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/ud "$$t/card/Music/An Artist/An Album" \
-		"$$t/card/Audiobooks/An Author/A Book" && cp config/systems.cfg $$t/root/ && \
+		"$$t/card/Audiobooks/An Author/A Book" "$$t/card/Audiobooks/An Author/B Book" && : > "$$t/card/Audiobooks/An Author/B Book/B 01.mp3" && cp config/systems.cfg $$t/root/ && \
 	for i in 01 02; do : > "$$t/card/Music/An Artist/An Album/$$i Song.mp3"; \
 		: > "$$t/card/Audiobooks/An Author/A Book/A Book $$i.mp3"; done && \
 	grep '^sys|' config/systems.cfg | while IFS='|' read -r _ _ dir _ _ _ _ ext; do \
@@ -268,6 +268,23 @@ build-native/update-check: tools/update-check.c src/update.c src/update.h src/ne
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      '-DNET_CHECK_CURL="/tmp/chaos-update-check-curl"' \
 	      -o $@ tools/update-check.c src/update.c src/net.c
+
+# Muse's and Lore's drawer: when the slider opens it, the blur, mute's keys
+# (tools/drawer-check.c)
+check-drawer: FORCE
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -Isrc -o build-native/drawer-check tools/drawer-check.c src/drawer.c
+	@./build-native/drawer-check
+	@$(CC) -std=gnu11 -w -O1 -Isrc -D_GNU_SOURCE $(shell pkg-config --cflags sdl2) -o build-native/mutekeys-check tools/mutekeys-check.c src/drawer.c $(shell pkg-config --libs sdl2) -lm -fno-pie -no-pie -Wl,--unresolved-symbols=ignore-all
+	@./build-native/mutekeys-check
+
+# usbrole, ChaOS's (tools/build-usbrole.sh): a USB headset's microphone isn't
+# played in its own earphones (tools/usbrole-check.c says what broke)
+check-usbrole: FORCE
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function -g -O1 -fsanitize=address,undefined -fno-sanitize-recover \
+		-Itools -o build-native/usbrole-check tools/usbrole-check.c
+	@./build-native/usbrole-check
 
 # ChaOS: every Pre-Release carries Pro Detect and the Brick Pro's boot files
 # (the maintainer's rule, 2026-11-25): tools/pro-detect-check.sh says why.
@@ -359,11 +376,21 @@ build-native/xfer-check: tools/xfer-check.c src/xfer.c src/xfer.h FORCE
 # held shoulder used to skip eleven tracks a second (src/shoulder.h)
 check-shoulder: build-native/shoulder-check
 	@./build-native/shoulder-check
+	@sh tools/transport-check.sh
 
 build-native/shoulder-check: tools/shoulder-check.c src/shoulder.c src/shoulder.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/shoulder-check.c src/shoulder.c
+
+# The volume line over a port, on the display engine's layers; and no address
+# in a log
+check-displayer: build-native/displayer-check
+	@./build-native/displayer-check
+
+build-native/displayer-check: tools/displayer-check.c src/logstamp.c src/displayer.h src/logaddr.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -o $@ tools/displayer-check.c src/logstamp.c -lpthread
 
 # ChaOS: the Sleep Timer's power off (src/sleepoff.h)
 check-sleepoff: build-native/sleepoff-check
@@ -519,7 +546,7 @@ check-chaos-names: FORCE
 	      src/net.c src/atomic.c
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' -Isrc \
 	      -o $(CHAOS_NAMES)/hare-check $(CHAOS_NAMES)/hare-check.c src/hare.c src/httpd.c src/xfer.c \
-	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c -lz
+	      src/muselib.c src/epub.c src/release.c src/rajson.c src/net.c src/atomic.c src/update.c src/tags.c -lz
 	@./$(CHAOS_NAMES)/release-check
 	@./$(CHAOS_NAMES)/hare-check
 
@@ -537,11 +564,11 @@ build-native/discset-check: tools/discset-check.c src/discset.c src/discset.h FO
 check-itchdl: build-native/itchdl-check
 	@./build-native/itchdl-check
 
-build-native/itchdl-check: tools/itchdl-check.c src/itchdl.c src/itchdl.h src/net.c src/rajson.c \
+build-native/itchdl-check: tools/itchdl-check.c src/itchdl.c src/itchdl.h src/pico8.c src/pico8.h src/net.c src/rajson.c \
                            src/urlenc.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' \
-	      -DCHAOS_VERSION='"check"' -Isrc -o $@ tools/itchdl-check.c src/itchdl.c src/net.c \
+	      -DCHAOS_VERSION='"check"' -Isrc -o $@ tools/itchdl-check.c src/itchdl.c src/pico8.c src/net.c \
 	      src/rajson.c src/urlenc.c
 
 # ChaOS: itch.io's feeds read, titles matched and the card's list kept, from a
@@ -589,6 +616,16 @@ check-portset:
 # ChaOS: what ports are told the device has: sticks (res/ports/mod_ChaOS.txt)
 check-portenv:
 	@sh tools/portenv-check.sh
+
+# Button Mapping for ports: the lists read, the screen's rows, and a port
+# started with changed keys, PortMaster's files untouched
+check-portmap: build-native/portmap-check
+	@./build-native/portmap-check
+	@sh tools/portmap-check.sh
+
+build-native/portmap-check: tools/portmap-check.c src/portmap.c src/portmap.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -o $@ tools/portmap-check.c src/portmap.c
 
 # old ports' scripts on a card without links (res/ports/run.sh, bin/ln)
 check-portold:
@@ -663,6 +700,23 @@ check-pico8stick: FORCE
 # back, not a new one (tools/pcsx-card-check.c), under qemu-user
 check-pcsxcard: FORCE
 	@sh tools/pcsx-card-check.sh
+
+# ChaOS: Dreamcast (src/dreamcast.h, res/deadcast)
+# ChaOS: disc games made .chd files (src/cdconv.h), what is left of them when
+# it goes wrong included; with chdman itself where this machine can run it
+.PHONY: check-cdconv
+check-cdconv:
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -Isrc -o build-native/cdconv-check tools/cdconv-check.c src/cdconv.c -lz
+	@./build-native/cdconv-check $(CHDMAN)
+
+.PHONY: check-dreamcast
+check-dreamcast:
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -Isrc -o build-native/dreamcast-check tools/dreamcast-check.c src/library.c src/pico8.c
+	@./build-native/dreamcast-check
+	@sh tools/dreamcast-check.sh
+	@sh tools/launcher-check.sh
 
 check-pico8:
 	@mkdir -p build-native
@@ -775,6 +829,12 @@ check-sevenz: build-native/7z.o
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -Ilib/7z -o build-native/sevenz-check tools/sevenz-check.c build-native/7z.o -lz
 	@build-native/sevenz-check
+
+# ChaOS: a cover read on a thread, at the size it is drawn (src/picload.h)
+check-picload:
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc $$(pkg-config --cflags SDL2_image) -o build-native/picload-check tools/picload-check.c src/picload.c src/artshrink.c $$(pkg-config --libs SDL2_image)
+	@build-native/picload-check
 
 # ChaOS: LaunchBox's pages read for box art (src/lbox.h), against saved copies
 check-lbox:
@@ -973,6 +1033,15 @@ build-native/epub-check: tools/epub-check.c src/epub.c src/epub.h FORCE
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/epub-check.c src/epub.c -lz
 
+# How a book to read looks (#110): each font's sizes against its table
+check-readstyle: build-native/readstyle-check
+	@./build-native/readstyle-check
+
+build-native/readstyle-check: tools/readstyle-check.c src/readstyle.c src/readstyle.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(shell pkg-config --cflags sdl2 SDL2_ttf) \
+	      -o $@ tools/readstyle-check.c src/readstyle.c $(shell pkg-config --libs sdl2 SDL2_ttf)
+
 # Lore's reading pages (#102): a chapter's words broken into lines and pages
 check-readpage: build-native/readpage-check
 	@./build-native/readpage-check
@@ -1083,6 +1152,10 @@ check-btloop: FORCE
 	@# and in the card's shell, busybox ash, where there is one (checks.yml installs it)
 	@if command -v busybox > /dev/null; then SH="busybox sh" sh tools/btloop-check.sh $(CURDIR)/build-native/btloop-ash; \
 	 else echo "btloop-check: no busybox here, run in sh only"; fi
+
+check-bluetooth-state: FORCE
+	@sh tools/bluetooth-check.sh | grep -v '^ok' || true
+	@sh tools/bluetooth-check.sh > /dev/null && echo "bluetooth-check: ok"
 
 check-datapart: FORCE
 	@sh tools/datapart-check.sh $(CURDIR)/build-native/datapart

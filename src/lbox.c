@@ -249,7 +249,7 @@ const char *lbox_platform(const char *tag)
 		{ "md", "Sega Genesis" }, { "sms", "Sega Master System" }, { "gg", "Sega Game Gear" },
 		{ "pce", "NEC TurboGrafx-16" }, { "ngp", "SNK Neo Geo Pocket" },
 		{ "ngpc", "SNK Neo Geo Pocket Color" }, { "ps", "Sony Playstation" },
-		{ "psx", "Sony Playstation" }, { "pico8", "PICO-8" }, { "p8", "PICO-8" },
+		{ "psx", "Sony Playstation" }, { "dc", "Sega Dreamcast" }, { "pico8", "PICO-8" }, { "p8", "PICO-8" },
 		{ NULL, NULL }
 	};
 	int i;
@@ -370,8 +370,24 @@ static long secs(void)
 	return (long)t.tv_sec;
 }
 
+static _Thread_local char *(*g_fetch_by)(const char *url, int secs_most);
+void lbox_fetch_by(char *(*fn)(const char *url, int secs_most)) { g_fetch_by = fn; }
+
+char *lbox_page(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	char *buf = f ? malloc(LBOX_PAGE) : NULL;
+	size_t n = buf ? fread(buf, 1, LBOX_PAGE - 1, f) : 0;
+
+	if (f) fclose(f);
+	if (!n) { free(buf); return NULL; }
+	buf[n] = '\0';
+	return buf;
+}
+
 static char *fetch(const char *url, int secs_most)
 {
+	if (g_fetch_by) return g_fetch_by(url, secs_most);
 	char *buf = malloc(LBOX_PAGE);
 	net_req r = { 0 };
 	int http = 0;

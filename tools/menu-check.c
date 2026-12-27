@@ -9,14 +9,18 @@
  * If this file ever needs SDL to link, the menu design has failed. Do not add
  * it - reopen the design instead.
  */
+#include "../src/portkeys.h"
 #include "../src/wifi_menu.h"
 #include "../src/sys_menu.h"
 #include "../src/cards.h"
 #include "../src/game_menu.h"
 #include "../src/controls.h"
 #include "../src/look.h"
+#include "../src/theme.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -68,6 +72,52 @@ static int gm_rows_ck(const gm_ui *u, menu_row *out, gm_bufs *b)
 static void ck(int cond, const char *what)
 {
 	if (!cond) { printf("  FAIL %s\n", what); fails++; }
+}
+
+/* Fix Double Buttons: offered by what a port's script does, and on by itself
+ * for the one port known to need it (2026-12-26) */
+static void portkeys_one(const char *text, bool mapper, bool known, const char *what)
+{
+	char p[] = "/tmp/chaos-portkeys-XXXXXX";
+	/* as every port's script does but a few (mod_ChaOS.txt) */
+	static const char mod[] = "[ -f \"${controlfolder}/mod_${CFW_NAME}.txt\" ] && source \"${controlfolder}/mod_${CFW_NAME}.txt\"\n";
+	int fd = mkstemp(p);
+	bool m, k;
+
+	if (fd < 0 || (what[0] != '!' && write(fd, mod, sizeof mod - 1) < 0) ||
+	    write(fd, text, strlen(text)) != (ssize_t)strlen(text)) { ck(0, "a script to read"); return; }
+	close(fd);
+	portkeys_read(p, &m, &k);
+	unlink(p);
+	ck(m == mapper && k == known, what);
+}
+
+static void portkeys_ck(void)
+{
+	bool m, k;
+
+	printf("Fix Double Buttons, by the port's script:\n");
+	portkeys_one("GAMEDIR=/$directory/ports/nfs2se\n$GPTOKEYB \"nfs2se\" -c \"./nfs2se.gptk\" &\n", true, true, "Need For Speed II SE: on by itself");
+	portkeys_one("GAMEDIR=\"/$directory/ports/nfs2se\"\n${GPTOKEYB} x -c y\n", true, true, "written another way");
+	portkeys_one("GAMEDIR=/$directory/ports/nfs2se2\n$GPTOKEYB2 x -c y\n", true, false, "a port of a longer name isn't it");
+	portkeys_one("GAMEDIR=/$directory/ports/am2r\n\t$GPTOKEYB x -c y\n", true, false, "another port: offered, off");
+	portkeys_one("GAMEDIR=/$directory/ports/xash\n$GPTOKEYB \"xash3d\" &\n", false, false, "one that has it only to quit by: not offered");
+	portkeys_one("GAMEDIR=/$directory/ports/nfs2se\n# $GPTOKEYB x -c y\n", false, false, "no mapper started: nothing to fix");
+	portkeys_one("GAMEDIR=/$directory/ports/a\n$GPTOKEYB \"a#b\" & #-c a.gptk\n", false, false, "a -c in the comment at a line's end is none");
+	portkeys_one("GAMEDIR=/$directory/ports/a\n$GPTOKEYB \"a #b\" -c a.gptk &\n", true, false, "a # in quotes is no comment");
+	portkeys_one("GAMEDIR=/$directory/ports/nfs2se\n$GPTOKEYB x -c y\n", false, false, "!a script that never reads mod_ChaOS.txt can't be reached");
+	{
+		char big[2200];
+
+		memset(big, 'x', sizeof big);
+		big[0] = '#';
+		snprintf(big + 1020, sizeof big - 1020, "$GPTOKEYB x -c y\n");
+		portkeys_one(big, false, false, "a long comment's end is still the comment");
+		big[0] = 'x';
+		portkeys_one(big, true, false, "and a long line is read whole");
+	}
+	portkeys_read("/nonexistent/port.sh", &m, &k);
+	ck(!m && !k, "no script");
 }
 
 static int live_count(const menu_row *r, int n)
@@ -224,9 +274,9 @@ static bool has_label(const menu_row *rows, int n, const char *label);
  * Shelf Order, Arrange Shelves and the four shelf switches (Lore's, 2.3.0) */
 #define SHELF_ROWS 8
 /* ChaOS: and the ROM Management page's two, RomM and Syncthing */
-#define ROM_ROWS 5
+#define ROM_ROWS 6
 /* ChaOS: and the Wi-Fi & Bluetooth page's two, and System Settings' eight
- * (Audio Output, Audio Channels, Night Mode, Date & Time, Show Clock, Show
+ * (Audio Output, Audio Channels, Whisper Mode, Date & Time, Show Clock, Show
  * Battery, Update Available Dot, Auto Off) */
 #define NET_ROWS 2
 #define SYS_ROWS 10   /* ChaOS: with Button Test, Screen Test and Notifications (Update Available Dot and Battery Warnings are on its page), on every device */
@@ -283,7 +333,7 @@ static void tortos_menu_offline(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(n == ROM_ROWS && !strcmp(heading, "ROM Management") && has_label(rows, n, "RomM") &&
 	   has_label(rows, n, "Syncthing") && !strcmp(val(by_id(&u, rows, n, PM_SYNC)), "Off") &&
-	   has_label(rows, n, "Mono and Color Games") && has_label(rows, n, "Get Homebrew"),
+	   has_label(rows, n, "Mono and Color Games") && has_label(rows, n, "Get Homebrew") && has_label(rows, n, "Convert Discs to CHD"),
 	   "the ROM Management page holds RomM, Get Homebrew, Syncthing and Mono and Color Games, under its own heading");
 	u.rom_page = false;
 	n = sys_menu_build(&u, rows, &b, &heading);
@@ -490,20 +540,20 @@ static void tortos_menu_online(void)
 	ck(!strcmp(heading, "Shelves") && n == SHELF_ROWS, "and opened from there, it is Shelves");
 	u.shelf_page = u.appearance = false;
 	u.recent = u.fav_shelf = u.muse_shelf = NULL;
-	/* Night Mode: a switch on a device with a night ladder, gone without one */
+	/* Whisper Mode: a switch on a device with a night ladder, gone without one */
 	u.night = "On";
 	u.sys_page = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
 	u.sys_page = false;
 	{
 		int k, at = -1;
-		for (k = 0; k < n; k++) if (!strcmp(rows[k].label, "Night Mode")) at = k;
-		ck(at >= 0 && rows[at].toggle && !strcmp(val(&rows[at]), "On"), "Night Mode is a switch that says On");
+		for (k = 0; k < n; k++) if (!strcmp(rows[k].label, "Whisper Mode")) at = k;
+		ck(at >= 0 && rows[at].toggle && !strcmp(val(&rows[at]), "On"), "Whisper Mode is a switch that says On");
 	}
 	u.night_ok = false;
 	u.sys_page = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
-	ck(!has_label(rows, n, "Night Mode") && n == SYS_ROWS - 1, "no Night Mode row where there is no night ladder");
+	ck(!has_label(rows, n, "Whisper Mode") && n == SYS_ROWS - 1, "no Whisper Mode row where there is no night ladder");
 	u.sys_page = false;
 	u.night_ok = true;
 	u.night = NULL;
@@ -640,6 +690,7 @@ static void system_menu(void)
 	u.shader = "On";
 	u.overlay = "Clean Frame";
 	u.overscan = "Top & Bottom";
+	u.shape = "TV";      /* ChaOS: Aspect Shape, so every row is where its id is */
 	n = sys_menu_build(&u, rows, &b, &heading);
 
 	printf("system menu:\n");
@@ -710,7 +761,7 @@ static void system_menu(void)
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
 		/* ChaOS: no Style row (2026-12-19): Classic is the one look */
-		ck(mn == 5, "five rows with only music");
+		ck(mn == 6, "six rows with only music");
 		ck(!strcmp(mrows[0].label, "Albums") && !strcmp(val(&mrows[0]), "7"),
 		   "how many albums");
 		ck(!strcmp(mrows[1].label, "Sort By") && mrows[1].live &&
@@ -719,9 +770,11 @@ static void system_menu(void)
 		ck(!strcmp(mrows[2].label, "Lock Screen") && !mrows[2].live &&
 		   !strcmp(val(&mrows[2]), "while playing"),
 		   "Lock Screen, dead and saying why with nothing playing");
-		ck(!strcmp(mrows[3].label, "Album Art") && mrows[3].live,
+		ck(!strcmp(mrows[3].label, "Dark Mode") && mrows[3].live && mrows[3].toggle &&
+		   !strcmp(val(&mrows[3]), "Off"), "Dark Mode, off to begin with");
+		ck(!strcmp(mrows[4].label, "Album Art") && mrows[4].live,
 		   "covers to fetch, on a network");
-		ck(!strcmp(mrows[4].label, "Rescan Folder") && mrows[4].live,
+		ck(!strcmp(mrows[5].label, "Rescan Folder") && mrows[5].live,
 		   "and a rescan that works");
 		m.muse_playing = true;
 		sys_menu_build(&m, mrows, &mb, &mhead);
@@ -731,9 +784,9 @@ static void system_menu(void)
 		m.wifi = WIFI_OFF;
 		sys_menu_build(&m, mrows, &mb, &mhead);
 		ck(!strcmp(val(&mrows[1]), "Album"), "the order it is in");
-		ck(!mrows[3].live && !strcmp(val(&mrows[3]), "needs Wi-Fi"),
+		ck(!mrows[4].live && !strcmp(val(&mrows[4]), "needs Wi-Fi"),
 		   "Album Art says why it cannot, off the network");
-		ck(mrows[1].live && mrows[4].live,
+		ck(mrows[1].live && mrows[5].live,
 		   "and neither Sort By nor Rescan Folder needs one");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Core") != 0, "no Core: it has none");
@@ -751,15 +804,16 @@ static void system_menu(void)
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		/* and Reading Size, the read-along page's words, Lore's alone; no
 		 * Style (2026-12-19) */
-		ck(mn == 5, "five rows on Lore's card");
+		ck(mn == 6, "six rows on Lore's card");
 		ck(!strcmp(mrows[0].label, "Books") && !strcmp(val(&mrows[0]), "2"),
 		   "how many books");
 		ck(!strcmp(mrows[1].label, "Sort By") && !strcmp(val(&mrows[1]), "Author"),
 		   "by author when nothing says otherwise");
 		ck(!strcmp(mrows[2].label, "Lock Screen") &&
 		   !strcmp(mrows[3].label, "Reading Size") && !strcmp(val(&mrows[3]), "Medium") &&
-		   !strcmp(mrows[4].label, "Rescan Folder"),
-		   "then Lock Screen, Reading Size (Medium) and Rescan Folder");
+		   !strcmp(mrows[4].label, "Dark Mode") && !strcmp(val(&mrows[4]), "Off") && mrows[4].toggle &&
+		   !strcmp(mrows[5].label, "Rescan Folder"),
+		   "then Lock Screen, Reading Size (Medium), Dark Mode (Off) and Rescan Folder");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Album Art") != 0,
 			   "no Album Art on books: MusicBrainz knows records");
@@ -768,24 +822,16 @@ static void system_menu(void)
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, false, false, ids) == 5 && ids[1] == SMM_SORT &&
-			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_RESCAN,
-			   "books: the count, Sort By, Lock Screen, Reading Size and Rescan Folder");
-			ck(sys_menu_muse_rows(true, false, true, ids) <= SM_MUSE_ROWS,
-			   "books with the slider: no more rows than SM_MUSE_ROWS");
-			ck(sys_menu_muse_rows(false, false, true, ids) == SM_MUSE_ROWS,
-			   "music with the slider: every row, Album Art included");
-			ck(sys_menu_muse_rows(false, false, false, ids) == SM_MUSE_ROWS - 1,
-			   "music with no slider: every row but Slider");
+			ck(sys_menu_muse_rows(true, false, ids) == 6 && ids[1] == SMM_SORT &&
+			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_DARK && ids[5] == SMM_RESCAN,
+			   "books: the count, Sort By, Lock Screen, Reading Size, Dark Mode and Rescan Folder");
+			ck(sys_menu_muse_rows(false, false, ids) == SM_MUSE_ROWS, "music: every row, Album Art included");
 		}
-		/* ChaOS: the Slider row (2026-12-18), on a device with the switch:
-		 * after Lock Screen, every row after it by its own id, in each of
-		 * the four menus it can be in (music or books, the network or none) */
+		/* ChaOS: no Slider row (2026-12-25: its switch is the drawer's),
+		 * and in each of the four menus it can be, each row what its id says */
 		{
 			int books, nw;
 
-			m.slider = true;
-			m.slider_mode = "Lock L1/R1";
 			for (books = 0; books <= 1; books++)
 				for (nw = 0; nw <= 1; nw++) {
 					sm_muse_row ids[SM_MUSE_ROWS];
@@ -794,23 +840,15 @@ static void system_menu(void)
 					m.muse_books = books;
 					m.no_wifi = nw;
 					mn = sys_menu_build(&m, mrows, &mb, &mhead);
-					nn = sys_menu_muse_rows(books, nw, true, ids);
+					nn = sys_menu_muse_rows(books, nw, ids);
 					ck(mn == nn, "the build and the ids agree on how many rows");
-					for (j = 0; j < nn && j < mn; j++)
+					for (j = 0; j < nn && j < mn; j++) {
 						ck(mrows[j].id == MENU_ID(ids[j]), "each row is what its id says");
-					ck(nn > 3 && ids[3] == SMM_SLIDER && !strcmp(mrows[3].label, "Slider") &&
-					   !strcmp(val(&mrows[3]), "Lock L1/R1") && mrows[3].live && mrows[3].cycles,
-					   "Slider after Lock Screen, saying what it does, live");
+						ck(strcmp(mrows[j].label, "Slider") != 0, "no Slider row");
+					}
 					ck(!strcmp(mrows[mn - 1].label, "Rescan Folder") && ids[nn - 1] == SMM_RESCAN,
-					   "and Rescan Folder still last, by its id");
+					   "and Rescan Folder last, by its id");
 				}
-			m.slider = false;
-			m.slider_mode = NULL;
-			m.no_wifi = false;
-			m.muse_books = true;
-			mn = sys_menu_build(&m, mrows, &mb, &mhead);
-			for (k = 0; k < mn; k++)
-				ck(strcmp(mrows[k].label, "Slider") != 0, "no Slider row on a device without the switch");
 		}
 	}
 }
@@ -910,7 +948,7 @@ static void cursor_reaches(void)
 	ck(reaches(rows, got, k, "Display Mode") && !strcmp(val(&rows[SM_DISPLAY]), "Integer"),
 	   "Display Mode, Integer when nothing says otherwise");
 	ck(!reaches(rows, got, k, "Shader"), "no Shader: nothing is made for the NES yet");
-	ck(n == SM_ROWS - 4 && !strcmp(rows[SM_SHADER].label, "Overlay"),
+	ck(n == SM_ROWS - 5 && !strcmp(rows[SM_SHAPE].label, "Overlay"),
 	   "and Overlay moves up into its place");
 	ck(!reaches(rows, got, k, "Crop Overscan"), "no Crop Overscan where nothing can crop");
 	/* Live since sorting stopped being alphabetical-only. It was a
@@ -942,6 +980,21 @@ static void cursor_reaches(void)
 		k = reachable(rows, n, got, MENU_MAX_ROWS);
 	}
 
+	/* ChaOS: Dreamcast, whose emulator draws the picture its own way: the
+	 * shelf's rows, box art, Controls and the CPU's speed */
+	{
+		sys_ui d = u;
+
+		d.sys_name = "Dreamcast"; d.sys_core = "deadcast"; d.own_menu = true;
+		d.shader = NULL; d.overscan = NULL;
+		n = sys_menu_build(&d, rows, &b, &heading);
+		k = reachable(rows, n, got, MENU_MAX_ROWS);
+		ck(reaches(rows, got, k, "Sort By") && reaches(rows, got, k, "Performance") &&
+		   reaches(rows, got, k, "Rescan Folder") && !reaches(rows, got, k, "Display Mode") &&
+		   !reaches(rows, got, k, "Overlay") && reaches(rows, got, k, "Controls") &&
+		   !reaches(rows, got, k, "Rewind") && !reaches(rows, got, k, "Shader"),
+		   "Dreamcast: Controls and Performance, and no row about the picture or rewind");
+	}
 	/* ChaOS: PICO-8, which runs outside the emulator */
 	u.sys_name = "PICO-8"; u.sys_core = "pico8"; u.native = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
@@ -1102,7 +1155,7 @@ static void radio_less(void)
 		if (pm[i] == PM_THEME || pm[i] == PM_DIR || pm[i] == PM_SPEED ||
 		    pm[i] == PM_LISTVIEW || pm[i] == PM_COLOR || pm[i] == PM_SHELF_FAV ||
 		    pm[i] == PM_RECENT || pm[i] == PM_SHELF_MUSE || pm[i] == PM_SHELF_LORE || pm[i] == PM_SHELF_ORDER || pm[i] == PM_SHELF_ARRANGE || pm[i] == PM_SHELF_NAME || pm[i] == PM_ROMM || pm[i] == PM_HOMEBREW ||
-		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_WIFI ||
+		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_CDCONV || pm[i] == PM_WIFI ||
 		    pm[i] == PM_BT || pm[i] == PM_AUDIO || pm[i] == PM_CHANNELS ||
 		    pm[i] == PM_NIGHT || pm[i] == PM_CLOCK || pm[i] == PM_SHOWCLOCK ||
 		    pm[i] == PM_SHOWBATT || pm[i] == PM_NOTICES || pm[i] == PM_SLEEP) ok = false;
@@ -1110,6 +1163,7 @@ static void radio_less(void)
 	 * and Appearance in their place */
 	ck(k == TOP_ROWS && ok, "every TortOS row, in the enum's order");
 	u.overscan = "Off";
+	u.shape = "TV";      /* ChaOS: Aspect Shape, NES and SNES at Aspect */
 	k = sys_menu_system_rows(&u, sm);
 	for (i = 0, ok = true; i < k; i++) if (sm[i] != (sm_row)i) ok = false;
 	ck(k == SM_ROWS - 2 && ok, "every system row, in the enum's order (Controls Layout is Ports', Left Stick as D-Pad PICO-8's)");
@@ -1179,7 +1233,7 @@ static void radio_less(void)
 	u.games = true;
 	u.no_wifi = true;
 	u.sys_name = "NES"; u.sys_core = "nestopia";
-	u.game_count = 3; u.shader = "Off"; u.overscan = "All Sides";
+	u.game_count = 3; u.shader = "Off"; u.overscan = "All Sides"; u.shape = "Square Pixels";
 	n = sys_menu_build(&u, rows, &b, &heading);
 	k = sys_menu_system_rows(&u, sm);
 	printf("system menu, no radio at all:\n");
@@ -1187,8 +1241,25 @@ static void radio_less(void)
 	ck(!has_label(rows, n, "Box Art"), "no Box Art");
 	ck(sm[n - 1] == SM_RESCAN && !strcmp(rows[n - 1].label, "Rescan Folder"),
 	   "Rescan Folder moves up into its place");
+	/* ChaOS: Aspect Shape there and not: the row under Display Mode, saying
+	 * its choice, and every other row the same by its id */
+	ck(sm[SM_SHAPE] == SM_SHAPE && !strcmp(rows[SM_SHAPE].label, "Aspect Shape") &&
+	   !strcmp(val(&rows[SM_SHAPE]), "Square Pixels") && rows[SM_SHAPE].cycles &&
+	   sm[SM_SHAPE - 1] == SM_DISPLAY, "Aspect Shape under Display Mode, saying Square Pixels");
+	u.shape = NULL;
+	{
+		menu_row rows2[MENU_MAX_ROWS];
+		int j, n2 = sys_menu_build(&u, rows2, &b, &heading);
 
-	k = sys_menu_muse_rows(false, true, false, mu);
+		for (i = j = 0, ok = n2 == n - 1; ok && i < n; i++) {
+			if (rows[i].id == MENU_ID(SM_SHAPE)) continue;
+			if (rows2[j].id != rows[i].id || strcmp(rows2[j].label, rows[i].label)) ok = false;
+			j++;
+		}
+		ck(ok && !has_label(rows2, n2, "Aspect Shape"), "without it, every other row as it was, by its id");
+	}
+
+	k = sys_menu_muse_rows(false, true, mu);
 	for (i = 0, ok = true; i < k; i++) if (mu[i] == SMM_ART) ok = false;
 	ck(ok, "Muse loses Album Art too");
 }
@@ -1362,8 +1433,14 @@ static void info_rows(void)
 	/* and a port's Controls Layout under it (a port's screen: the most rows) */
 	snprintf(gi.layout, sizeof gi.layout, "Default");
 	n = gi_rows(rows, &gi, true);
+	ck(n == GI_MAX - 1, "a port that starts no mapper has no Button Mapping");
+	for (k = 0; k < n; k++) if (rows[k].label) ck(strcmp(rows[k].label, "Button Mapping"), "nor anywhere else");
+	snprintf(gi.keys, sizeof gi.keys, "Default");
+	n = gi_rows(rows, &gi, true);
 	printf("game info, scraped with a year, a genre and prose:\n");
-	ck(n == GI_MAX, "three rows more than an unscraped game, Performance and Controls Layout");
+	ck(n == GI_MAX, "three rows more than an unscraped game, Performance, Controls Layout and Button Mapping");
+	ck(!strcmp(rows[7].label, "Button Mapping") && !strcmp(val(&rows[7]), "Default") && rows[7].live && rows[7].opens && !rows[7].cycles,
+	   "Button Mapping last, Default, and A opens it");
 	ck(!strcmp(rows[6].label, "Controls Layout") && !strcmp(val(&rows[6]), "Default") && rows[6].cycles,
 	   "Controls Layout under Performance, Default, left and right going round");
 	ck(!strcmp(rows[5].label, "Performance") && !strcmp(val(&rows[5]), "Default") && rows[5].cycles,
@@ -1378,7 +1455,8 @@ static void info_rows(void)
 	   "then what there is to shoot for, which is worth seeing before starting");
 	ck(!strcmp(rows[4].label, "Replace Box Art"), "and the action last");
 	k = reachable(rows, n, got, GI_MAX);
-	ck(k == 5, "five stops: the synopsis, the set, the action, Performance and Controls Layout");
+	ck(k == 6, "six stops: the synopsis, the set, the action, Performance, Controls Layout and Button Mapping");
+	portkeys_ck();
 
 	gi.has_synopsis = false;
 	n = gi_rows(rows, &gi, true);
@@ -1474,9 +1552,9 @@ static void ingame_undo_rows(void)
 {
 	static const char *const want[GM_ROWS] = {
 		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc",
-		"Take Screenshot", "Screenshots", "Display Mode", "Shader", "Overlay",
+		"Take Screenshot", "Screenshots", "Display Mode", "Aspect Shape", "Shader", "Overlay",
 		"Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
-		"Cheats", "RetroAchievements", "Reset", "Quit"
+		"Options", "Cheats", "RetroAchievements", "Reset", "Quit"
 	};
 	gm_ui u;
 	gm_bufs b;
@@ -1490,7 +1568,7 @@ static void ingame_undo_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(val(&rows[GM_SAVE]), "Slot 3") && !strcmp(val(&rows[GM_LOAD]), "Slot 3"),
 	   "Save and Load show the current slot, the chords' slot");
-	for (st = 0; st < 64; st++) {
+	for (st = 0; st < 256; st++) {
 		bool hide[GM_ROWS] = { false };
 		int shown = 0;
 
@@ -1503,6 +1581,18 @@ static void ingame_undo_rows(void)
 		/* ChaOS: the ANALOG button, the PlayStation's on a Brick Pro only,
 		 * so shown with the stick row or not at all (2026-12-10) */
 		hide[GM_ANALOG]    = (st & 16) || (st & 32);
+		/* ChaOS: Dreamcast's, and what its game never has (2026-12-24). Its
+		 * one stick row is on a Brick too, by the d-pad's name (2026-12-25:
+		 * two rows said much the same) */
+		hide[GM_OPTIONS] = !(st & 64);
+		/* ChaOS: Aspect Shape, NES and SNES at Aspect alone (2026-12-25) */
+		hide[GM_SHAPE] = !(st & 128);
+		u.stick_swaps = st & 64;
+		u.dpad_only = st & 16;
+		if (st & 64) hide[GM_STICK] = false;
+		if (st & 64)
+			hide[GM_DISPLAY] = hide[GM_SHADER] = hide[GM_OVERLAY] = hide[GM_CHEATS] =
+			hide[GM_CHEEVOS] = hide[GM_OVERSCAN] = hide[GM_ANALOG] = true;
 		n = gm_rows(&u, rows, &b);
 		n = gm_drop_hidden(rows, n, hide);
 		for (i = 0; i < n; i++) {
@@ -1511,7 +1601,8 @@ static void ingame_undo_rows(void)
 			if (!rows[i].label || ROW_IS_NOTE(rows[i]) || !rows[i].id) continue;
 			id = rows[i].id - 1;      /* MENU_ID's */
 			shown++;
-			if (id < 0 || id >= GM_ROWS || hide[id] || strcmp(rows[i].label, want[id])) {
+			if (id < 0 || id >= GM_ROWS || hide[id] ||
+			    strcmp(rows[i].label, id == GM_STICK && u.stick_swaps && u.dpad_only ? "D-Pad as Stick" : want[id])) {
 				printf("  state %d: row %d \"%s\" presses %d\n", st, i, rows[i].label, id);
 				all_right = false;
 			}
@@ -1522,7 +1613,7 @@ static void ingame_undo_rows(void)
 			if (shown != expect) counts_right = false;
 		}
 	}
-	ck(all_right, "in all 64 states, every row pressed is the row it says");
+	ck(all_right, "in all 128 states, every row pressed is the row it says");
 	ck(counts_right, "and every row not hidden is there, once");
 	ck(GM_UNDO_LOAD == GM_LOAD + 1 && GM_UNDO_SAVE == GM_LOAD + 2,
 	   "the Undo rows sit under Load");
@@ -1795,8 +1886,9 @@ static void look_rows(void)
 	   "a Genesis starts flat, the rest the shader's own defaults");
 	n = look_group_rows(&st, LS_CRT, LG_PAGE, ps);
 	for (i = 0, ok = true; i < n; i++)
-		if (look_params[ps[i]].shader != LS_CRT || ps[i] == LP_CRT_CORNER || ps[i] == LP_CRT_TRINITRON) ok = false;
-	ck(n == 6 && ok, "flat: six rows, no corner or Trinitron, nothing of PT's");
+		if (look_params[ps[i]].shader != LS_CRT || ps[i] == LP_CRT_TRINITRON) ok = false;
+	ck(n == 7 && ok && ps[6] == LP_CRT_CORNER,
+	   "flat: seven rows, the corner one of them (hidden until 2026-12-26), no Trinitron, nothing of PT's");
 	st.v[LP_CRT_CURVATURE] = 0.02f;
 	ck(look_group_rows(&st, LS_CRT, LG_PAGE, ps) == 8, "curved: all eight");
 	st.v[LP_CRT_MASK] = 0;
@@ -2070,8 +2162,31 @@ static void heavy_looks(void)
 	ck(!look_heavy(LOOK_PS, NULL), "no settings is heavy");
 }
 
+/* ChaOS: Menu Color: what a card has stored finds its color wherever the list
+ * has it now, and every one can be told from the panel (22,24,32) it marks */
+static void menu_colors(void)
+{
+	static const char *const old[] = { "chaos", "cyan", "cream", "tortos", "lime", "gold", "red", "pink", "purple", "blue" };
+	int i, j;
+
+	printf("menu colors:\n");
+	for (i = 0; i < (int)(sizeof old / sizeof *old); i++)
+		ck(!strcmp(MENU_COLORS[menu_color_index(old[i])].id, old[i]), old[i]);
+	ck(menu_color_index("nothing") == 0 && menu_color_index("") == 0, "one not known is ChaOS Orange");
+	for (i = 0; i < MENU_COLOR_COUNT; i++) {
+		const menu_color *c = &MENU_COLORS[i];
+		int light = (int)((c->rgb >> 16) * 3 + (c->rgb >> 8 & 255) * 6 + (c->rgb & 255)) / 10;
+
+		ck(menu_color_index(c->id) == i, "each id once");
+		for (j = 0; j < i; j++) ck(strcmp(MENU_COLORS[j].name, c->name) && MENU_COLORS[j].rgb != c->rgb, "each its own");
+		ck(light > 90, c->name);
+	}
+	ck(menu_color_step(MENU_COLOR_COUNT - 1, 1) == 0 && menu_color_step(0, -1) == MENU_COLOR_COUNT - 1, "and round");
+}
+
 int main(void)
 {
+	menu_colors();
 	heavy_looks();
 	scan_settles_on_networks();
 	wifi_cursor_follows();

@@ -119,6 +119,13 @@ enum { PORT_ENDED, PORT_POWER, PORT_QUIT, PORT_BATTERY };
 /* For on_power, which runs while the port is frozen and the launcher has no
  * window: the buttons, read without SDL, and the power key's presses */
 void plat_child_input(in_state *st);
+/* ChaOS: a program run beside the launcher rather than waited on: a process
+ * group of its own, started (its pid, or -1), looked at (true while it runs),
+ * and ended: up to grace_ms to end by itself, then as a port is. Its exit
+ * code, -1 for none. */
+int  plat_group_start(char *const argv[], const char *const envkv[]);
+bool plat_group_runs(int pid);
+int  plat_group_finish(int pid, unsigned grace_ms);
 void plat_child_grab(bool on);   /* the buttons kept from the port while it asks */
 bool plat_power_event(bool *down);
 bool plat_child_held(void);      /* any button down now */
@@ -177,6 +184,18 @@ const char *plat_resident_socket(void);
 bool plat_resident_ready(void);
 /* ChaOS: end an idle resident emulator, for a port (src/ports.h) */
 void plat_resident_end(void);
+/* ChaOS: another program that speaks Diatom's protocol (Deadcast), at a
+ * socket of its own, for the rest of this process: nothing it says is of a
+ * game before it, and its STOP may take stop_ms (a state to write). */
+void plat_resident_other(const char *socket, unsigned stop_ms);
+/* ChaOS: its options (OPTIONS): the choices, `|` between, and which is set */
+typedef struct {
+	char key[48], name[40], desc[80], values[96], labels[160];
+	int  value;
+	bool flag;
+} plat_option;
+bool plat_resident_redraw(int row, int rows, bool *fresh, int timeout_ms);
+int  plat_resident_options(plat_option *out, int max, int timeout_ms);
 /* plat_resident_ready, waiting up to max_ms for a Diatom that is running but
  * not answering yet (still starting); false at once when none is running. */
 bool plat_resident_await(unsigned max_ms, unsigned *waited_ms);
@@ -217,6 +236,9 @@ void plat_resident_on_rewind(void (*fn)(void));
  * control that always has to work stops working for as long as anything here
  * takes. NULL to stop. */
 void plat_resident_on_tick(void (*fn)(void));
+/* ChaOS: asked as often: true pauses the game (PAUSED comes back as for MENU):
+ * the slider, for Muse's and Lore's drawer */
+void plat_resident_on_ask_pause(bool (*fn)(void));
 /* ChaOS: the state chords - HOTKEY lines - and every answer to SAVE, LOAD and
  * UNDOLOAD (SAVED, LOADED, UNDONE, or their ERROR), each line whole; and the
  * protocol number Diatom's READY gave */
@@ -230,6 +252,7 @@ int  plat_resident_proto(void);
 void plat_resident_on_battery_empty(bool (*fn)(void));
 /* Diatom only: one protocol line (RESUME, STOP, SAVE\tpath=...), newline added. */
 bool plat_resident_line(const char *fmt, ...);
+unsigned plat_resident_told(void);       /* ChaOS: how many lines it has been sent */
 /* Whether the game should be heard - Diatom's QUIET. Sent when it changes, and
  * before every RUN whether it changed or not, so it is safe to call as often
  * as the answer might have moved. */
@@ -396,18 +419,20 @@ void plat_backlight(bool on);
  * A no-op on the host. */
 void plat_audio_jack_poll(void);
 
-/* The hardware mute switch. plat_mute_poll reads it and returns true on the
- * frame it CHANGED, so a caller can tell a running game; plat_muted answers
- * the current position. Muting the launcher's own audio is handled inside. */
+/* Mute. ChaOS: the player's, not the switch's (src/device/brick.c): set here,
+ * and by Volume Up and Down together on every screen. plat_mute_poll applies a
+ * change, and returns true on the frame it did, so a caller can tell a running
+ * game. */
 /* `own_volume` is false while a game is running: Diatom owns the level then,
  * so only the speaker switch may be touched and never the gain. */
 bool plat_mute_poll(bool own_volume);
 bool plat_muted(void);
-/* ChaOS: the slider as a lock instead (Muse's Slider row): whether the device
- * has the switch, set it to lock (true) or mute (false), and whether it is
- * down now, read from the pin whatever it is set to. Locked, it mutes nothing. */
+void plat_mute_set(bool on);
+void plat_mute_keys_begin(void);  /* the keys as they are held now, nothing older */
+bool plat_mute_keys(void);      /* the two keys, while a game runs on Diatom */
+/* ChaOS: the slider switch, which opens Muse's and Lore's drawer in a game: whether the device has
+ * one, and whether it is down now, read from its pin. */
 bool plat_has_slider(void);
-void plat_slider_lock(bool on);
 bool plat_slider_down(void);
 
 /* Is a cable in the headphone jack? SW_HEADPHONE_INSERT on the codec's input
@@ -458,13 +483,53 @@ bool plat_shot_take(void);                       /* asked, and not yet taken */
 void plat_shot_frame(SDL_Renderer *r);           /* plat_present calls it first */
 extern bool (*plat_shot_hook)(SDL_Surface *s);   /* false: not taken, one is being written */
 SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NULL if it can't be read */
+/* ChaOS: the volume line over a port, by the display engine (displayer.h);
+ * max 0 takes it away. Whether it is there */
+bool device_bar(int val, int max, unsigned rgb, int line, int pad);
+/* and a popup, w x h of straight-alpha BGRA; NULL takes it away. Whether it is
+ * there. Ready: whether this device can show one at all */
+bool device_note(const void *bgra, int w, int h);
+bool device_note_ready(void);
+/* ChaOS: fb0 in the panel's own size, for the power menu over a program that
+ * has it smaller (Deadcast draws at 640x480, and the display engine enlarges
+ * it). true: its size, page and memory noted, then the panel's size with the
+ * frame on show; false: all of it back as it was. Either way what is on the
+ * screen is never a page being written. False when it can't. */
+bool device_fb_native(bool on);
+/* With that menu up, room for the program to draw a frame without it being
+ * seen: the menu's picture moved to the page the program's own overlap least,
+ * whose rows are given (false: no room, or no menu up); then, with `done`,
+ * what the program drew kept as its memory. */
+bool device_fb_aside(bool done, int *row, int *rows);
+/* ChaOS: the launcher's own screens with no GPU (Dreamcast, whose driver
+ * SDL can't draw with): begin makes plat_renderer's renderer SDL's software
+ * one, a picture in memory, for as long as the process lives. Shown (on, over
+ * a game that is held still), plat_present puts that picture on the panel, on
+ * the page not on show; off, drawing reaches no screen. False when it can't. */
+bool plat_soft_begin(void);
+bool plat_soft_show(bool on);
+SDL_Surface *plat_soft_picture(void);   /* what it draws in, ARGB8888; NULL before plat_soft_begin */
+unsigned plat_soft_frames(void);   /* pictures shown so since the start */
+/* And around such a program: true before it starts notes the panel's size;
+ * false after, however it ended, puts it back, the screen black - or, `keep`,
+ * with the launcher's own page left on it */
+void device_fb_settle(bool before, bool keep);
 /* A few words over whatever is drawn, for a moment, from the next frame. From
  * any thread; `words` is kept, not copied. */
-void plat_osd_say(const char *words);
+void plat_osd_say(const char *words);   /* "Mute\nOn": a heading over them */
+void plat_osd_forget(void);             /* the renderer is about to go */
 
 /* kind: 1 = brightness, 2 = volume */
 void plat_osd_show(int kind, int val, int max);
 void plat_draw_osd(SDL_Renderer *r);
+/* ChaOS: the same line while a port, PICO-8 or Dreamcast has the screen: looked
+ * at with the keys, and taken away before the launcher draws again */
+void plat_osd_port(void);
+/* And what plat_osd_say says meanwhile, as the popup it is anywhere else. The
+ * launcher's fonts are closed while a port runs, so the words it may say then
+ * are drawn before it starts. False when none can be shown there. */
+bool plat_osd_port_words(void);
+void plat_osd_port_end(void);
 /* When the volume or brightness line will next change on its own - the moment
  * it is due to disappear - or UINT32_MAX while none is showing.
  *

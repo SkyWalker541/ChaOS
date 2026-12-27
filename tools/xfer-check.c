@@ -74,29 +74,32 @@ int main(void)
 	printf("xfer: what the browser can reach\n");
 
 	printf("  the roots:\n");
-	CHECK(xfer_root_count() == 10, "expected 10 roots, got %d", xfer_root_count());
+	CHECK(xfer_root_count() == 11, "expected 11 roots, got %d", xfer_root_count());
 	CHECK(xfer_root_at(0) && !strcmp(xfer_root_at(0)->path, "/mnt/SDCARD/Roms"),
 	      "roms root wrong: %s", xfer_root_at(0) ? xfer_root_at(0)->path : "(none)");
 	CHECK(xfer_root_at(1) && !strcmp(xfer_root_at(1)->path, "/mnt/SDCARD/Music"),
 	      "music root wrong: %s", xfer_root_at(1) ? xfer_root_at(1)->path : "(none)");
 	CHECK(xfer_root_at(2) && !strcmp(xfer_root_at(2)->path, "/mnt/SDCARD/Audiobooks"),
 	      "books root wrong: %s", xfer_root_at(2) ? xfer_root_at(2)->path : "(none)");
-	CHECK(xfer_root_at(3) && !strcmp(xfer_root_at(3)->path, "/mnt/SDCARD/Bios"),
-	      "bios root wrong: %s", xfer_root_at(3) ? xfer_root_at(3)->path : "(none)");
-	CHECK(xfer_root_at(4) && !strcmp(xfer_root_at(4)->path, "/mnt/SDCARD/Saves"),
-	      "saves root wrong: %s", xfer_root_at(4) ? xfer_root_at(4)->path : "(none)");
-	CHECK(xfer_root_at(5) &&
-	      !strcmp(xfer_root_at(5)->path, "/mnt/SDCARD/Saves/States"),
-	      "states root wrong: %s", xfer_root_at(5) ? xfer_root_at(5)->path : "(none)");
-	CHECK(xfer_root_at(6) && !strcmp(xfer_root_at(6)->path, "/mnt/SDCARD/Overlays"),
-	      "overlays root wrong: %s", xfer_root_at(6) ? xfer_root_at(6)->path : "(none)");
-	CHECK(xfer_root_at(7) && !strcmp(xfer_root_at(7)->path, "/mnt/SDCARD/Screenshots"),
-	      "screenshots root wrong: %s", xfer_root_at(7) ? xfer_root_at(7)->path : "(none)");
-	CHECK(xfer_root_at(8) && !strcmp(xfer_root_at(8)->path, "/mnt/SDCARD/Cheats"),
-	      "cheats root wrong: %s", xfer_root_at(8) ? xfer_root_at(8)->path : "(none)");
-	CHECK(xfer_root_at(9) && !strcmp(xfer_root_at(9)->path, "/mnt/SDCARD/PICO-8"),
-	      "pico8 root wrong: %s", xfer_root_at(9) ? xfer_root_at(9)->path : "(none)");
-	CHECK(xfer_root_at(10) == NULL, "an eleventh root appeared");
+	CHECK(xfer_root_at(3) && !strcmp(xfer_root_at(3)->path, "/mnt/SDCARD/Books") &&
+	      !strcmp(xfer_root_at(3)->name, "reading") && !strcmp(xfer_root_at(3)->label, "Books"),
+	      "reading root wrong: %s", xfer_root_at(3) ? xfer_root_at(3)->path : "(none)");
+	CHECK(xfer_root_at(4) && !strcmp(xfer_root_at(4)->path, "/mnt/SDCARD/Bios"),
+	      "bios root wrong: %s", xfer_root_at(4) ? xfer_root_at(4)->path : "(none)");
+	CHECK(xfer_root_at(5) && !strcmp(xfer_root_at(5)->path, "/mnt/SDCARD/Saves"),
+	      "saves root wrong: %s", xfer_root_at(5) ? xfer_root_at(5)->path : "(none)");
+	CHECK(xfer_root_at(6) &&
+	      !strcmp(xfer_root_at(6)->path, "/mnt/SDCARD/Saves/States"),
+	      "states root wrong: %s", xfer_root_at(6) ? xfer_root_at(6)->path : "(none)");
+	CHECK(xfer_root_at(7) && !strcmp(xfer_root_at(7)->path, "/mnt/SDCARD/Overlays"),
+	      "overlays root wrong: %s", xfer_root_at(7) ? xfer_root_at(7)->path : "(none)");
+	CHECK(xfer_root_at(8) && !strcmp(xfer_root_at(8)->path, "/mnt/SDCARD/Screenshots"),
+	      "screenshots root wrong: %s", xfer_root_at(8) ? xfer_root_at(8)->path : "(none)");
+	CHECK(xfer_root_at(9) && !strcmp(xfer_root_at(9)->path, "/mnt/SDCARD/Cheats"),
+	      "cheats root wrong: %s", xfer_root_at(9) ? xfer_root_at(9)->path : "(none)");
+	CHECK(xfer_root_at(10) && !strcmp(xfer_root_at(10)->path, "/mnt/SDCARD/PICO-8"),
+	      "pico8 root wrong: %s", xfer_root_at(10) ? xfer_root_at(10)->path : "(none)");
+	CHECK(xfer_root_at(11) == NULL, "a twelfth root appeared");
 
 	/* ChaOS: what ChaOS keeps, which the page neither lists nor changes */
 	/* ChaOS: what ChaOS relies on, which the page warns about */
@@ -125,6 +128,8 @@ int main(void)
 	allow("music/Radiohead/The%20Bends/01%20Planet%20Telex.mp3",
 	      "/mnt/SDCARD/Music/Radiohead/The Bends/01 Planet Telex.mp3");
 	allow("books/Some%20Book/01.m4b", "/mnt/SDCARD/Audiobooks/Some Book/01.m4b");
+	allow("reading/Kenneth%20Grahame/The%20Wind%20in%20the%20Willows.epub",
+	      "/mnt/SDCARD/Books/Kenneth Grahame/The Wind in the Willows.epub");
 	allow("bios", "/mnt/SDCARD/Bios");
 	allow("saves/NES/Contra.srm", "/mnt/SDCARD/Saves/NES/Contra.srm");
 	/* Box art lives in a dot directory, so dot-leading names are ordinary
@@ -149,6 +154,7 @@ int main(void)
 			{ "/mnt/SDCARD/Roms",                             XFER_DEL_NO },
 			{ "/mnt/SDCARD/Music",                            XFER_DEL_NO },
 			{ "/mnt/SDCARD/Audiobooks",                       XFER_DEL_NO },
+			{ "/mnt/SDCARD/Books",                            XFER_DEL_NO },
 			{ "/mnt/SDCARD/Bios",                             XFER_DEL_NO },
 			{ "/mnt/SDCARD/Saves/States",         XFER_DEL_NO },
 			{ "/mnt/SDCARD/Roms/NES",                         XFER_DEL_EMPTY },
@@ -157,6 +163,7 @@ int main(void)
 			{ "/mnt/SDCARD/Music/Radiohead",                  XFER_DEL_ALL },
 			{ "/mnt/SDCARD/Music/Radiohead/The Bends",        XFER_DEL_ALL },
 			{ "/mnt/SDCARD/Audiobooks/Some Book",             XFER_DEL_ALL },
+			{ "/mnt/SDCARD/Books/Kenneth Grahame",            XFER_DEL_ALL },
 			{ "/mnt/SDCARD/Saves/NES",                        XFER_DEL_EMPTY },
 			{ "/mnt/SDCARD/Bios/sub",                         XFER_DEL_EMPTY },
 			{ "/mnt/SDCARD/Saves/States/NES",     XFER_DEL_EMPTY },
