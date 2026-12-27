@@ -1931,7 +1931,15 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   2026-12-26, 17:17: "To keep Pre-release ahead of Public ... more popular
   shaders, that would work well for the Brick, cover shader areas that we
   haven't covered ... optimized like the rest ... appropriate for the console").
-  After test image 14: a list with pictures and costs first.
+  Looked at (libretro's glsl-shaders, rendered on a drawn scene, sent to him):
+  every console but Dreamcast has a shader; TV ones crt-lottes-fast and
+  Scanlines, handhelds PT and lcd3x. Proposed: TV: zfast-crt (GPL-2+),
+  crt-easymode (GPL), Sharp Pixels (sharp-bilinear, public domain), Smooth
+  (MMPX at 2x, MIT). Handhelds: lcd1x (GPL-2+), Dot (public domain), Sharp
+  Pixels. Dreamcast: TV scanlines and a grille in Deadcast's last pass
+  (core/rend/vulkan, DrawFrame's quad), on the GPU, its cost unmeasured. Left
+  out: crt-1tap (much like Scanlines), hyllian-fast (its colors came out
+  tinted here), crt-geom, crt-royale (too heavy). Not approved yet.
 - **TortOS 2.4.0: taken** (his word, 2026-12-26), as above. Not taken: his
   album order (ours has it), his Lore shelf.
 - **Button Mapping for ports: BUILT on `wip/next-2.9.6`** (the maintainer,
