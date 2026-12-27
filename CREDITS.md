@@ -23,6 +23,17 @@ work. Licence: **GNU General Public License, version 3 or later**. TortOS
 releases up to v1.6.0 were MIT. This fork stays under GPL-3.0-or-later, so its
 full source is published with every build that is shared.
 
+From TortOS 2.4.0: Lore's ebooks and autoread, and Tidy names from the tags.
+
+**The fonts an ebook is read in**, unchanged, each under the SIL Open Font
+License 1.1 (`Licenses/*-OFL.txt` on the card):
+- **Literata** by TypeTogether - https://github.com/googlefonts/literata
+- **Crimson Pro** by Jacques Le Bailly - https://github.com/googlefonts/CrimsonPro
+- **Atkinson Hyperlegible Next** by the Braille Institute, Applied Design Works,
+  Elliott Scott, Megan Eiswerth and Letters From Sweden -
+  https://github.com/googlefonts/atkinson-hyperlegible-next
+- **Inter** by Rasmus Andersson - https://github.com/googlefonts/inter
+
 **Diatom** by **Eric Reinsmidt** - https://github.com/ericreinsmidt/diatom
 
 The libretro frontend games run in. Licence: **Mozilla Public License 2.0**

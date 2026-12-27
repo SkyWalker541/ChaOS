@@ -1245,6 +1245,49 @@ int main(void)
 		CHECK(access(f, F_OK) == 0, "a single by its artist and title, no other album's number");
 		snprintf(f, sizeof f, "%s/front.jpg", dir);
 		CHECK(access(f, F_OK) == 0, "and a picture there is no album's cover");
+		/* covers with "log" and "proof" in their names, which went for good;
+		 * and a real photo of a rip's log beside a cover, which still does */
+		{
+			static const char *const keep[][2] = {
+				{ "The Log from the Sea of Cortez", "The Log from the Sea of Cortez.jpg" },
+				{ "Waterproof", "Waterproof.png" }, { "Proof", "BTS - Proof.jpg" },
+				{ "Trek", "Captain's Log.jpg" }, { "Death", "Death Proof OST front.jpg" },
+			};
+			size_t q;
+
+			for (q = 0; q < sizeof keep / sizeof keep[0]; q++) {
+				char u[300], *o = u;
+				const char *h;
+
+				snprintf(dir, sizeof dir, "%s/Audiobooks/%s", g_card, keep[q][0]); mkdir(dir, 0755);
+				snprintf(f, sizeof f, "%s/01.mp3", dir); mkfile(f, "x");
+				snprintf(f, sizeof f, "%s/%s", dir, keep[q][1]); mkfile(f, "x");
+				if (q == 0 || q == 4) {
+					snprintf(f, sizeof f, "%s/map.jpg", dir); mkfile(f, "x");
+				}
+				o += sprintf(o, "/api/tidy?p=books/");
+				for (h = keep[q][0]; *h; h++) o += *h == ' ' ? sprintf(o, "%%20") : sprintf(o, "%c", *h);
+				CHECK(req("GET", u, g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+				      !strstr(body, "\"remove\":true"), "%s kept: %.300s", keep[q][1], body);
+			}
+			snprintf(dir, sizeof dir, "%s/Music/Rip", g_card); mkdir(dir, 0755);
+			snprintf(f, sizeof f, "%s/1.mp3", dir); mktagged(f, "One", "Rip", "1", NULL);
+			snprintf(f, sizeof f, "%s/00-rip-log.jpg", dir); mkfile(f, "x");
+			snprintf(f, sizeof f, "%s/00-front.jpg", dir); mkfile(f, "x");
+			CHECK(req("GET", "/api/tidy?p=music/Rip", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+			      strstr(body, "cover.jpg"), "the cover found: %.300s", body);
+			/* two discs, both tagged disc 1: up together, none left behind */
+			snprintf(dir, sizeof dir, "%s/Music/Two", g_card); mkdir(dir, 0755);
+			for (q = 1; q <= 2; q++) {
+				snprintf(dir, sizeof dir, "%s/Music/Two/Disc %d", g_card, (int)q); mkdir(dir, 0755);
+				snprintf(f, sizeof f, "%s/a.mp3", dir); mktagged(f, "Intro", "Two", "1", "1");
+				snprintf(f, sizeof f, "%s/b.mp3", dir); mktagged(f, q == 1 ? "Song" : "Other", "Two", "2", "1");
+			}
+			CHECK(req("POST", "/api/tidy?p=music/Two", g_cookie, NULL, 0, body, 1 << 20) == 200 &&
+			      strstr(body, "\"renamed\":4") && strstr(body, "\"skipped\":0"), "both discs up: %.300s", body);
+			snprintf(f, sizeof f, "%s/Music/Two/2-01 - Intro.mp3", g_card);
+			CHECK(access(f, F_OK) == 0, "disc 2's by its folder");
+		}
 		snprintf(dir, sizeof dir, "%s/Music/Playlists", g_card); mkdir(dir, 0755);
 		snprintf(f, sizeof f, "%s/Mine.m3u", dir); mkfile(f, "#EXTM3U\n");
 		snprintf(dir, sizeof dir, "%s/Music/Playlists/Old", g_card); mkdir(dir, 0755);

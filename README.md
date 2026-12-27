@@ -78,6 +78,8 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 
 Everything since 2.7.7, now built on TortOS 2.3.0. Over Wi-Fi, MENU > Updates downloads the whole system and installs it, keeping your games, saves and settings; ChaOS Installer works too.
 
+- **Ebooks** in Lore: EPUBs in a `Books` folder, with four fonts, five color
+  schemes, chapters, and autoread, which scrolls the page at your speed.
 - **Lore**, an audiobook player of its own: START opens it as SELECT opens Muse, and the other button switches between them. Books are named by author and title, covers show whole, and **read-along books** (an EPUB 3 with its narration) show their words with X.
 - **Back where you left off**: SELECT opens the last song and START the last book, paused there, even after turning off.
 - **Save states from the game**: MENU+R1 saves to the current slot, MENU+L1 loads it, MENU+Left/Right picks the slot, and **Undo Load** and **Undo Save** take them back.

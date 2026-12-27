@@ -223,6 +223,7 @@ bool epub_extract(epub *e, const char *name, const char *out_path)
 			r = inflate(&s, Z_NO_FLUSH);
 			if (r != Z_OK && r != Z_STREAM_END && r != Z_BUF_ERROR) goto done;
 			got = sizeof out - s.avail_out;
+			if (total + got > x->size) goto done;     /* more than it says it is */
 			if (fwrite(out, 1, got, o) != got) goto done;
 			crc = (uint32_t)crc32(crc, out, (uInt)got);
 			total += (uint32_t)got;
@@ -1023,4 +1024,17 @@ void epub_text_free(epub_text *t)
 	free(t->marks);
 	free(t->italics);
 	memset(t, 0, sizeof *t);
+}
+
+bool epub_protected(epub *e, const epub_book *b)
+{
+	char *x = epub_read(e, "META-INF/encryption.xml", NULL);
+	bool yes = false;
+	int c;
+
+	/* fonts alone may be named there, which locks no words */
+	for (c = 0; x && c < b->nchapters && !yes; c++)
+		yes = b->chapters[c].text[0] && strstr(x, b->chapters[c].text);
+	free(x);
+	return yes;
 }

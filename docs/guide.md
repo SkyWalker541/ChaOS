@@ -608,8 +608,8 @@ stays on.
 
 **Lore** is the same: **Now Playing** while a book is loaded, **Chapters**
 (the chapters of the file playing when it has them, else the book's files,
-when there is more than one), **Cover Flow**, **Books**, **Authors** and their
-books, the Sleep Timer and Settings. A on a book plays it from where it was
+when there is more than one), **Cover Flow**, **Books** (**Audiobooks** and
+**Ebooks** once there is an ebook on the card), **Authors** and their books, the Sleep Timer and Settings. A on a book plays it from where it was
 left; A on a chapter goes to its start. A read-along book's page is drawn in
 the same style, light or dark, and **Reading Size** makes its words Small, Medium or
 Large.
@@ -679,19 +679,53 @@ made by [Storyteller](https://storyteller-platform.dev/) at its default
 setting, which marks the text sentence by sentence and stores the audio as it
 is.
 
-**Tidy names** puts the names the shelf shows on the card itself. It is a
-button on ChaOS Transfer's and ChaOS Wire's page, in any folder inside
-`Music/` or `Audiobooks/`. Dots and underscores between words become spaces,
-so `03.Used.To.Be.mp3` becomes `03 Used To Be.mp3`. A start every file in the
-folder shares and that ends in a dash, like `Artist - Album - ` in front of
-each title, comes off too, on the shelf and in the rename, unless a name would
-be left with only its number. The folder's own name
-loses an artist's name at its front, a release year and anything after it,
-and words like FLAC, WEB or 320kbps. Every rename is listed first, the old name
-above the new, and nothing changes until you press Rename all. A name that
-would land on one already there is skipped, never overwritten. An album keeps
-its cover and a book its place. It doesn't shorten a long name: one too long
-for the screen scrolls there instead.
+**Ebooks** go in `Books/`: every `.epub` in it is a book to read. A folder at
+the top of `Books/` is the author's, with the EPUBs in it or in folders inside
+it, two deep; an EPUB straight in `Books/` is fine too. Each book's title,
+author and cover are read from inside it the first time Lore opens. They are in
+Lore's **Ebooks**, and with the audiobooks in **Authors** and **Cover Flow**,
+where an audiobook then has a gold corner with headphones in it, so the two are
+told apart. A on one opens its page, where you left it:
+
+| | |
+|---|---|
+| **Up/Down**, **Left/Right** | a line, a page; past a chapter's end goes on into the next |
+| **L1/R1** | the chapter before or after |
+| **A** | **autoread**: the page scrolls by itself, the line being read held halfway down. A again pauses it; moving the page by hand stops it |
+| **X** | how far through the book you are and the minutes left in the chapter |
+| **Y** | the options, for every book: **Font** (Literata, Crimson Pro, Atkinson Hyperlegible, Inter), **Size**, **Colors** (Match Lore, which follows Dark Mode, Night, Dusk, Amber, Sepia), **Autoread Speed** (200 to 600 words a minute) and **Chapters** |
+| **B** | back to Lore |
+
+The place is kept as you read, and when you leave or the Brick turns off. A book
+left at its last words is finished, and opens at its start. Auto Off waits
+while autoread runs, and music plays on under a book. Pictures and tables aren't
+shown, and a book with copy protection can't be opened. Ebooks aren't in the
+drawer over a game, which is too small for a page.
+
+**Tidy names** names an album's or a book's files from their tags and clears out
+what isn't music. It is a button on ChaOS Transfer's and ChaOS Wire's page, in
+any folder inside `Music/` or `Audiobooks/` but Muse's playlists. Everything it
+would do is listed first, and nothing changes until you press the button under
+the list.
+
+- **An album**: each track by its number and title, `01 - Planet Telex.mp3`,
+  with the disc in front on an album of more than one, `2-01 - Title.mp3`, and
+  tracks in a `Disc 1` or `CD2` folder brought up into the album's. The folder
+  takes the album's name, and a picture of the cover becomes `cover.jpg`.
+- **What isn't music is deleted for good**: playlists and release or download
+  notes inside the album's folder, photos of the disc or its rip log, and empty
+  folders. Booklets, scans and anything else stay.
+- **An artist's folder** takes the artist's name when every album in it agrees.
+- **A book**: the folder as Lore names it, `Author - Title`, and its files after
+  it in the order they play, `The Hydrogen Sonata - 001.mp3`.
+- **Singles**: each song as `Artist - Title.mp3`. The folder and its pictures
+  are left as they are.
+
+A track with no title in its tags goes by the rules the shelf has: dots and
+underscores become spaces, and a start every file shares comes off. Names that
+would change the order a folder plays in aren't given, a name already there is
+never overwritten, and a folder of more than 2000 tracks is left alone. Covers,
+a book's place and the songs in Muse's playlists follow the new names.
 
 **Lock Screen**, for the Brick in a pocket: hold **F1+F2** together for a
 second anywhere in Muse or Lore while something is playing - the two front

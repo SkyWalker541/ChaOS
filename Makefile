@@ -183,7 +183,7 @@ check-menu-keys: native
 # src/main.c), on a card with music and books.
 check-shelf-switch: native
 	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/ud "$$t/card/Music/An Artist/An Album" \
-		"$$t/card/Audiobooks/An Author/A Book" && cp config/systems.cfg $$t/root/ && \
+		"$$t/card/Audiobooks/An Author/A Book" "$$t/card/Audiobooks/An Author/B Book" && : > "$$t/card/Audiobooks/An Author/B Book/B 01.mp3" && cp config/systems.cfg $$t/root/ && \
 	for i in 01 02; do : > "$$t/card/Music/An Artist/An Album/$$i Song.mp3"; \
 		: > "$$t/card/Audiobooks/An Author/A Book/A Book $$i.mp3"; done && \
 	grep '^sys|' config/systems.cfg | while IFS='|' read -r _ _ dir _ _ _ _ ext; do \
@@ -1032,7 +1032,6 @@ build-native/epub-check: tools/epub-check.c src/epub.c src/epub.h FORCE
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/epub-check.c src/epub.c -lz
 
-# Lore's reading pages (#102): a chapter's words broken into lines and pages
 # How a book to read looks (#110): each font's sizes against its table
 check-readstyle: build-native/readstyle-check
 	@./build-native/readstyle-check
@@ -1042,6 +1041,7 @@ build-native/readstyle-check: tools/readstyle-check.c src/readstyle.c src/readst
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(shell pkg-config --cflags sdl2 SDL2_ttf) \
 	      -o $@ tools/readstyle-check.c src/readstyle.c $(shell pkg-config --libs sdl2 SDL2_ttf)
 
+# Lore's reading pages (#102): a chapter's words broken into lines and pages
 check-readpage: build-native/readpage-check
 	@./build-native/readpage-check
 

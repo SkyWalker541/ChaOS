@@ -234,6 +234,7 @@ bool plat_video_init(void)
 
 void plat_video_quit(void)
 {
+	plat_osd_forget();
 	if (screen_tex) { SDL_DestroyTexture(screen_tex); screen_tex = NULL; }
 	if (ren) { SDL_DestroyRenderer(ren); ren = NULL; }
 	if (win) { SDL_DestroyWindow(win); win = NULL; }

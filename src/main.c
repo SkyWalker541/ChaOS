@@ -1534,6 +1534,11 @@ static void tag_put(char *out, size_t n, size_t *k, const char *s)
 	out[*k] = '\0';
 }
 
+/* The books to read (#110) */
+static int g_text_books;             /* how many the card has */
+static unsigned g_text_settled;      /* the library whose books to read are named (text_books_settle) */
+static bool g_text_stopped;          /* not all of them: again when Lore is opened */
+
 /* A read-along book's EPUB on the card (#102), from its first file's path,
  * which runs through it. False for any other album. */
 static bool read_along_epub(int al, char *out, size_t n)
@@ -15753,6 +15758,8 @@ static bool cover_file(int al, char *out, size_t n)
 	if (file_nonempty(out)) { c->st = COV_PNG; return true; }
 	/* A read-along book's is in its EPUB, which the daemon does not open,
 	 * and failing that a picture in its folder (#102) */
+	/* a book to read's isn't opened for a shelf, only once Lore is */
+	if (g_muse.albums[al].text && g_text_settled != g_muse_gen) return false;
 	if (g_muse.albums[al].read_along || g_muse.albums[al].text) {
 		c->st = read_along_cover(al, base);
 		if (c->st != COV_NONE) {
@@ -16030,7 +16037,6 @@ static void np_cover_track(app *a, const char *track)
 /* An audiobook on Lore's shelf, among books to read, wears a corner in Lore's
  * gold with headphones in it (#110): the color its cover is drawn with, or 0.
  * ChaOS: only once the card has a book to read; nothing to tell apart before */
-static int g_text_books;             /* how many the card has */
 static unsigned shelf_corner(const sysview *v, int i)
 {
 	int al;
@@ -16072,7 +16078,7 @@ static void muse_card_want(app *a, int s, int i)
 		}
 		g_cov[al].st = COV_NONE;             /* there, and not a picture */
 	}
-	if (g_cov && g_cov[al].st == COV_NONE) {
+	if (g_cov && (g_cov[al].st == COV_NONE || (g_muse.albums[al].text && g_text_settled != g_muse_gen))) {
 		const ml_book_names *bn = book_names(al);
 
 		v->tex[i] = bn ? ui_make_book_cover(a->r, bn->author, bn->title, LORE_ACCENT,
@@ -17417,7 +17423,7 @@ static void tx_fonts_close(void)
 	TTF_Font **all[4] = { &g_tx.body, &g_tx.head, &g_tx.italic, &g_tx.head_italic };
 	int i;
 
-	names_quit();
+	names_forget();
 	for (i = 0; i < 4; i++)
 		if (*all[i]) { TTF_CloseFont(*all[i]); *all[i] = NULL; }
 }
@@ -17905,17 +17911,34 @@ static void tx_toc(void)
 /* The words from the top of the screen to the chapter's end */
 static int tx_words_left(void)
 {
-	const char *s = g_tx.text.text + g_tx.lines.lines[tx_top_line(g_tx.to)].from;
-	bool in = false;
-	int n = 0;
+	const char *t = g_tx.text.text + g_tx.lines.lines[tx_top_line(g_tx.to)].from;
 
-	for (; *s; s++) {
-		bool space = *s == ' ' || *s == '\n';
+	return (int)(rp_words(t, (int)strlen(t)) + 0.5);
+}
 
-		if (!space && !in) n++;
-		in = !space;
+/* What Y's options are set to, and one of them stepped: that one and no other
+ * (--muse-menu-check). False when it is at its end already. */
+typedef struct { int font, size, colors, speed; } tx_set;
+
+static bool tx_set_step(tx_set *s, tx_option row, int dir)
+{
+	int to;
+
+	switch (row) {
+	case TXO_FONT:   s->font = (s->font + dir + RS_FONT_COUNT) % RS_FONT_COUNT; return true;
+	case TXO_COLORS: s->colors = (s->colors + dir + RS_COLORS_COUNT) % RS_COLORS_COUNT; return true;
+	case TXO_SIZE:
+		to = s->size + dir;
+		if (to < 0 || to >= RS_SIZES) return false;
+		s->size = to;
+		return true;
+	case TXO_SPEED:
+		to = s->speed + dir * RS_SPEED_STEP;
+		if (to < RS_SPEED_MIN || to > RS_SPEED_MAX) return false;
+		s->speed = to;
+		return true;
+	default:         return false;
 	}
-	return n;
 }
 
 typedef enum { TX_READ, TX_BARS, TX_OPTIONS, TX_CHAPTERS } tx_mode;
@@ -18043,11 +18066,11 @@ static void pl_say(app *a, const char *heading, const char *msg);
 static muse_exit lore_text_screen(app *a, int al)
 {
 	char path[LIB_PATH * 2], val[32], key[LIB_PATH + 8], kept[48] = "", speed_label[32];
-	const rs_font *rf;
+	tx_set set;
 	const rs_colors *col;
 	const ml_book_names *bn = book_names(al);
 	const char *title, *value[TXO_ROWS] = { 0 };
-	int size, colors, c, speed, row = 0, pick = 0, first = 0;
+	int c, row = 0, pick = 0, first = 0;
 	unsigned wait = 1000;
 	Uint32 due = 0;
 	tx_mode mode = TX_READ, under = TX_READ;   /* and what the options were opened over */
@@ -18060,16 +18083,16 @@ static muse_exit lore_text_screen(app *a, int al)
 
 	tx_close();
 	db_get_str(db_dev(), RS_KEY_FONT, val, sizeof val, "");
-	rf = &RS_FONT_LIST[rs_font_index(val)];
+	set.font = rs_font_index(val);
 	db_get_str(db_dev(), RS_KEY_SIZE, val, sizeof val, "");
-	size = rs_size_index(val);
+	set.size = rs_size_index(val);
 	db_get_str(db_dev(), RS_KEY_COLORS, val, sizeof val, "");
-	colors = rs_colors_index(val);
-	col = tx_colors(colors);
+	set.colors = rs_colors_index(val);
+	col = tx_colors(set.colors);
 
 	db_get_str(db_dev(), RS_KEY_SPEED, val, sizeof val, "");
-	speed = rs_speed(val);
-	if (!tx_fonts(rf, size)) {
+	set.speed = rs_speed(val);
+	if (!tx_fonts(&RS_FONT_LIST[set.font], set.size)) {
 		tx_close();
 		pl_say(a, g_muse.albums[al].name, "Its fonts aren't on the card");
 		return MUSE_BACK;
@@ -18082,6 +18105,12 @@ static muse_exit lore_text_screen(app *a, int al)
 		if (g_tx.e) { epub_close(g_tx.e); g_tx.e = NULL; }
 		tx_close();
 		pl_say(a, g_muse.albums[al].name, "This book can't be opened");
+		return MUSE_BACK;
+	}
+	if (epub_protected(g_tx.e, &g_tx.book)) {
+		fprintf(stderr, "lore: %s is copy-protected\n", path);
+		tx_close();
+		pl_say(a, g_muse.albums[al].name, "This book is copy-protected");
 		return MUSE_BACK;
 	}
 	g_tx.size = calloc((size_t)g_tx.book.nchapters, sizeof *g_tx.size);
@@ -18105,7 +18134,7 @@ static muse_exit lore_text_screen(app *a, int al)
 	title = bn && bn->title[0] ? bn->title : g_tx.book.title[0] ? g_tx.book.title : g_muse.albums[al].name;
 	fprintf(stderr, "lore: %s opened in %u ms at chapter %d, line %d (%s %s, %d points, fonts %u ms)\n",
 	        path, (unsigned)(SDL_GetTicks() - t0), g_tx.chapter + 1, tx_top_line(g_tx.to) + 1,
-	        rf->label, RS_SIZE_LIST[size].label, rf->pt[size], (unsigned)(t_fonts - t0));
+	        RS_FONT_LIST[set.font].label, RS_SIZE_LIST[set.size].label, RS_FONT_LIST[set.font].pt[set.size], (unsigned)(t_fonts - t0));
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -18131,7 +18160,7 @@ static muse_exit lore_text_screen(app *a, int al)
 			g_autoreading = false;
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
-			col = tx_colors(colors);            /* Dark Mode may have changed */
+			col = tx_colors(set.colors);            /* Dark Mode may have changed */
 			dirty = true;                       /* the menu drew over it */
 			continue;
 		}
@@ -18168,6 +18197,7 @@ static muse_exit lore_text_screen(app *a, int al)
 			if (in_repeat(&a->in, IN_UP))   { row = (row + TXO_CHAPTERS) % TXO_ROWS; dirty = true; }
 			if (a->in.pressed[IN_ACCEPT]) {
 				if (row == TXO_CHAPTERS) {
+					if (!g_tx.toc && g_tx.book.nchapters > 60) cl_wait(a, "Chapters", "One moment...");
 					tx_toc();
 					for (pick = 0; pick + 1 < g_tx.ntoc && g_tx.toc[pick].chapter < g_tx.chapter; pick++) {}
 					if (g_tx.ntoc > 0) mode = TX_CHAPTERS;
@@ -18177,7 +18207,7 @@ static muse_exit lore_text_screen(app *a, int al)
 				}
 			}
 			if (dir && mode == TX_OPTIONS && row != TXO_CHAPTERS) {
-				int f = (int)(rf - RS_FONT_LIST), reading = -1;
+				int was = set.font, reading = -1;
 
 				/* autoread's reader, by the words, to pick up from after */
 				if (g_tx.auto_on) {
@@ -18187,35 +18217,28 @@ static muse_exit lore_text_screen(app *a, int al)
 					reading = g_tx.lines.lines[line].from;
 				}
 
-				if (row == TXO_FONT) {
-					const rs_font *was = rf;
-
-					rf = &RS_FONT_LIST[(f + dir + RS_FONT_COUNT) % RS_FONT_COUNT];
-					if (tx_fonts(rf, size)) db_set_str(db_dev(), RS_KEY_FONT, rf->key);
-					else if (tx_fonts(rf = was, size)) {}
-					else break;                 /* no fonts at all now */
-					tx_relayout();
-				} else if (row == TXO_SIZE && size + dir >= 0 && size + dir < RS_SIZES) {
-					size += dir;
-					if (!tx_fonts(rf, size)) break;
-					db_set_str(db_dev(), RS_KEY_SIZE, RS_SIZE_LIST[size].key);
-					tx_relayout();
-				} else if (row == TXO_COLORS) {
-					colors = (colors + dir + RS_COLORS_COUNT) % RS_COLORS_COUNT;
-					col = tx_colors(colors);
-					db_set_str(db_dev(), RS_KEY_COLORS, col->key);
-				} else if (row == TXO_SPEED) {
-					int to = speed + dir * RS_SPEED_STEP;
-
-					if (to >= RS_SPEED_MIN && to <= RS_SPEED_MAX) {
-						speed = to;
-						snprintf(val, sizeof val, "%d", speed);
+				if (tx_set_step(&set, (tx_option)row, dir)) {
+					if (row == TXO_FONT) {
+						if (tx_fonts(&RS_FONT_LIST[set.font], set.size))
+							db_set_str(db_dev(), RS_KEY_FONT, RS_FONT_LIST[set.font].key);
+						else if (tx_fonts(&RS_FONT_LIST[was], set.size)) set.font = was;
+						else break;                 /* no fonts at all now */
+						tx_relayout();
+					} else if (row == TXO_SIZE) {
+						if (!tx_fonts(&RS_FONT_LIST[set.font], set.size)) break;
+						db_set_str(db_dev(), RS_KEY_SIZE, RS_SIZE_LIST[set.size].key);
+						tx_relayout();
+					} else if (row == TXO_COLORS) {
+						col = tx_colors(set.colors);
+						db_set_str(db_dev(), RS_KEY_COLORS, col->key);
+					} else if (row == TXO_SPEED) {
+						snprintf(val, sizeof val, "%d", set.speed);
 						db_set_str(db_dev(), RS_KEY_SPEED, val);
 					}
 				}
-				/* paused where the reader was, in the new layout or at the new speed */
+				/* paused where the reader was, in the new layout or at the new set.speed */
 				if (reading >= 0 && g_tx.chapter >= 0 && row != TXO_COLORS)
-					tx_auto_start(rp_line_of(&g_tx.lines, reading), speed, false);
+					tx_auto_start(rp_line_of(&g_tx.lines, reading), set.speed, false);
 				dirty = true;
 			}
 		} else {
@@ -18238,7 +18261,7 @@ static muse_exit lore_text_screen(app *a, int al)
 					g_tx.auto_run = !g_tx.auto_run;
 					if (!g_tx.auto_run) tx_save(key, kept, sizeof kept, al, gen);
 				} else {
-					tx_auto_start(tx_top_line(g_tx.to), speed, true);
+					tx_auto_start(tx_top_line(g_tx.to), set.speed, true);
 				}
 				dirty = true;
 			}
@@ -18277,7 +18300,7 @@ static muse_exit lore_text_screen(app *a, int al)
 
 					while (next < g_tx.book.nchapters && !tx_has_words(next)) next++;
 					if (next < g_tx.book.nchapters && tx_goto(next, 1, false)) {
-						tx_auto_start(0, speed, true);
+						tx_auto_start(0, set.speed, true);
 					} else {
 						if (g_tx.chapter != here) tx_goto(here, 1, false);
 						g_tx.last = here;
@@ -18328,15 +18351,15 @@ static muse_exit lore_text_screen(app *a, int al)
 				if (pick >= first + CL_ROWS) first = pick - CL_ROWS + 1;
 				wait = tx_draw_chapters(a, pick, first);
 			} else if (mode == TX_OPTIONS) {
-				snprintf(speed_label, sizeof speed_label, "%d words a minute", speed);
-				value[TXO_FONT] = rf->label;
-				value[TXO_SIZE] = RS_SIZE_LIST[size].label;
+				snprintf(speed_label, sizeof speed_label, "%d words a minute", set.speed);
+				value[TXO_FONT] = RS_FONT_LIST[set.font].label;
+				value[TXO_SIZE] = RS_SIZE_LIST[set.size].label;
 				value[TXO_COLORS] = col->label;
 				value[TXO_SPEED] = speed_label;
 				tx_draw_options(a, col, value, row);
 			} else {
 				tx_draw(a, col, TX_MARGIN_Y);
-				if (mode == TX_BARS) tx_draw_bars(a, col, title, speed, g_tx.auto_run);
+				if (mode == TX_BARS) tx_draw_bars(a, col, title, set.speed, g_tx.auto_run);
 			}
 			(void)draw_low_battery_chrome(a->r);
 			cl_show(a);
@@ -18726,14 +18749,15 @@ static void muse_restore(bool books)
  * book it was on. */
 static void text_books_settle(app *a)
 {
-	static unsigned settled_gen;
 	unsigned t0 = plat_now_ms();
 	int i, books = 0, read = 0, lore;
+	unsigned said = 0;
+	bool stop = false;
 
-	if (settled_gen == g_muse_gen || !g_book_names || !g_book_done) return;
-	settled_gen = g_muse_gen;
+	if (g_text_settled == g_muse_gen || !g_book_names || !g_book_done) return;
+	g_text_settled = g_muse_gen;
 	if (!g_text_books) return;
-	for (i = 0; i < g_muse.nalbums; i++) {
+	for (i = 0; i < g_muse.nalbums && !stop; i++) {
 		const ml_album *b = &g_muse.albums[i];
 		const char *first, *p;
 		char key[LIB_PATH + 8], val[16];
@@ -18742,9 +18766,23 @@ static void text_books_settle(app *a)
 
 		if (!b->book || !b->text) continue;
 		books++;
-		/* a few new ones: said, not a still screen (their EPUBs are opened) */
-		if (read == 4 && !g_mini.on) cl_wait(a, "Lore", "Reading your books' names...");
 		if (book_tags(i, &t)) read++;
+		/* new ones, each one's EPUB opened: counted when there are many, and
+		 * B, power or the launcher's end stops it, those read kept; the rest
+		 * go by their files' names until Lore is opened again */
+		if (read && plat_now_ms() - said > 250) {
+			char at[64];
+
+			if (said) {
+				snprintf(at, sizeof at, "Reading your ebooks' names: %d", read);
+				cl_wait(a, "Lore", at);
+			}
+			said = plat_now_ms();
+			plat_input_poll(&a->in);
+			if (a->in.quit_requested) a->running = false;
+			if (a->in.pressed[IN_POWER]) { muse_power(a); stop = true; }
+			if (a->in.pressed[IN_BACK] || want_quit || !a->running) stop = true;
+		}
 		first = g_muse.tracks[b->first].path;
 		for (p = first; p < first + b->folder; p++) if (*p == '/') slashes++;
 		ml_book_name(b->name, slashes >= 2 ? g_muse.artists[muse_artist_of(i)].name : NULL,
@@ -18768,6 +18806,7 @@ static void text_books_settle(app *a)
 	}
 	fprintf(stderr, "lore: %d books to read named, %d read from their EPUBs, in %u ms\n",
 	        books, read, plat_now_ms() - t0);
+	if (stop) g_text_stopped = true;
 }
 
 static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
@@ -18796,7 +18835,9 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 		bool k = g_muse_switch;
 
 		g_muse_switch = -1;
+		if (k && g_text_stopped) { g_text_stopped = false; g_text_settled = 0; }
 		if (k) text_books_settle(a);
+		if (!a->running || g_muse_gone) break;
 		muse_restore(k);
 		/* ChaOS: Classic, the iPod's menus, Muse's and Lore's one look (the
 		 * maintainer, 2026-12-19: the shelf look gone; Cover Flow is in it) */
@@ -19461,7 +19502,7 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 			if (!g_text_books) CL_ADD("Books", CR_BOOKS, -1, true);
 			else if (ml_count(&g_muse, true) > g_text_books) CL_ADD("Audiobooks", CR_BOOKS, -1, true);
 			if (g_text_books && !g_mini.on) CL_ADD("Ebooks", CR_EBOOKS, -1, true);
-			CL_ADD("Authors", CR_AUTHORS, -1, true);
+			if (!g_mini.on || ml_count(&g_muse, true) > g_text_books) CL_ADD("Authors", CR_AUTHORS, -1, true);
 			CL_ADD(sleep_label(), CR_SLEEP, -1, false);
 			if (!g_mini.on) CL_ADD("Settings", CR_SETTINGS, -1, true);
 			break;
@@ -37833,6 +37874,48 @@ static int muse_menu_check(app *a)
 			}
 			n = menu_build(a, SCREEN_GAMES, card, rows, &bufs, &heading);
 		}
+	}
+	/* Y's options on an ebook's page: each row steps its own and no other */
+	{
+		static const char *const name[] = { "Font", "Size", "Colors", "Speed", "Chapters" };
+		int k;
+
+		for (k = 0; k < TXO_ROWS; k++) {
+			tx_set was = { 1, 1, 1, 300 }, now = was;
+			int moved;
+
+			(void)tx_set_step(&now, (tx_option)k, +1);
+			moved = (now.font != was.font) | (now.size != was.size) << 1 | (now.colors != was.colors) << 2 |
+			        (now.speed != was.speed) << 3;
+			MMC(moved == (k == TXO_CHAPTERS ? 0 : 1 << k), "an ebook's %s moves only itself", name[k]);
+		}
+	}
+	/* Lore's menu with ebooks, without, and with nothing else: each row opens
+	 * what it says */
+	{
+		int card = muse_card(a, true), total = ml_count(&g_muse, true), had = g_text_books, k, i, n;
+		bool kind = g_cl_books;
+		cl_place p = { CL_ROOT, 0, 0, 0 };
+		cl_row r[16];
+
+		g_cl_books = true;
+		for (k = 0; card >= 0 && k < 3; k++) {
+			bool books = false, audio = false, text = false, ok = true;
+
+			g_text_books = k == 0 ? 0 : k == 1 ? 1 : total;
+			n = cl_build(&a->view[card], &p, r, 16);
+			for (i = 0; i < n; i++) {
+				if (!strcmp(r[i].label, "Books")) { books = true; ok &= r[i].id == CR_BOOKS; }
+				if (!strcmp(r[i].label, "Audiobooks")) { audio = true; ok &= r[i].id == CR_BOOKS; }
+				if (!strcmp(r[i].label, "Ebooks")) { text = true; ok &= r[i].id == CR_EBOOKS; }
+				if (!strcmp(r[i].label, "Authors")) ok &= r[i].id == CR_AUTHORS;
+				if (!strcmp(r[i].label, "Settings")) ok &= r[i].id == CR_SETTINGS;
+			}
+			MMC(ok && books == (k == 0) && text == (k > 0) && audio == (k > 0 && total > g_text_books),
+			    "Lore's menu with %s", k == 0 ? "no ebooks" : k == 1 ? "both" : "only ebooks");
+		}
+		g_text_books = had;
+		g_cl_books = kind;
 	}
 #undef MMC
 	return bad ? 1 : 0;

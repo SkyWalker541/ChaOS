@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "readpage.h"
+
+#include <stdint.h>
 #include "uniline.h"
 
 #include <stdlib.h>
@@ -132,13 +134,31 @@ void rp_sentences(const epub_text *t, int n, bool *starts)
 
 /* ---- autoread (#110) ---------------------------------------------------- */
 
-static int words_in(const char *s, int from, int to)
+/* Words as read: between spaces, and in Japanese and Chinese, which have
+ * none, about two characters each (ChaOS: a whole line counted as one) */
+double rp_words(const char *s, int n)
 {
-	int n = 1, i;
+	double w = 0;
+	bool in = false;
+	int i = 0;
 
-	for (i = from; i < to; i++) if (s[i] == ' ') n++;
-	return n;
+	while (i < n && s[i]) {
+		unsigned char c = (unsigned char)s[i];
+		int len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4, k;
+		uint32_t u = c < 0x80 ? c : c & (0x7F >> len);
+
+		for (k = 1; k < len && i + k < n && s[i + k]; k++) u = u << 6 | ((unsigned char)s[i + k] & 0x3F);
+		i += len;
+		if (u == ' ' || u == '\n') in = false;
+		else if ((u >= 0x3040 && u <= 0x30FF) || (u >= 0x3400 && u <= 0x9FFF) ||
+		         (u >= 0xF900 && u <= 0xFAFF) || (u >= 0x20000 && u <= 0x3FFFF)) { w += 0.5; in = false; }
+		else if (u >= 0x3000 && u <= 0x303F) in = false;      /* their stops */
+		else if (!in) { w++; in = true; }
+	}
+	return w;
 }
+
+static double words_in(const char *s, int from, int to) { return rp_words(s + from, to - from); }
 
 void rp_line_times(const epub_text *t, const rp_pages *p, int wpm, double *at)
 {

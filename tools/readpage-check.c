@@ -249,6 +249,9 @@ int main(void)
 		drop(&t);
 	}
 
+	/* ChaOS: Japanese and Chinese have no spaces: a line was one word */
+	CHECK(rp_words("one two  three", 14) == 3 && rp_words("\xe9\x9b\xaa\xe3\x81\xae\xe6\x9c\x9d\xe3\x81\xa8 x", 14) == 3,
+	      "words in both");
 	if (failed) { printf("readpage: %d failed\n", failed); return 1; }
 	printf("ok: reading pages break at spaces, never cut a line, and lose no words; sentences are found; autoread's reading moves evenly through every line's time\n");
 	return 0;

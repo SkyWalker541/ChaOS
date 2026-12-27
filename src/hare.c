@@ -439,14 +439,8 @@ static bool tidy_junk(const char *name)
 {
 	static const char *const exts[] = { "nfo", "m3u", "m3u8", "pls", "sfv", "srr", "srs", "nzb",
 	                                    "par2", "md5", "sha1", "accurip", "url", "log", "htm", "html" };
-	const char *p;
 
-	if (ext_in(name, exts, sizeof exts / sizeof exts[0])) return true;
-	if (!is_picture(name)) return false;
-	if (strcasestr(name, "proof") || strcasestr(name, "tracklist")) return true;
-	for (p = name; (p = strcasestr(p, "log")); p += 3)
-		if (p > name && strchr("-_. ", p[-1]) && p[3] && strchr("-_. ", p[3])) return true;
-	return false;
+	return ext_in(name, exts, sizeof exts / sizeof exts[0]);
 }
 
 /* Letters and digits alone, in small letters, for telling a picture named
@@ -458,6 +452,43 @@ static void squash(const char *s, char *out, size_t n)
 	for (; *s && k + 1 < n; s++)
 		if (isalnum((unsigned char)*s)) out[k++] = (char)tolower((unsigned char)*s);
 	out[k] = '\0';
+}
+
+/* A word on its own in a name, capitals aside */
+static bool has_word(const char *s, const char *word)
+{
+	const char *p;
+	size_t n = strlen(word);
+
+	for (p = s; (p = strcasestr(p, word)); p++)
+		if ((p == s || !isalnum((unsigned char)p[-1])) && !isalnum((unsigned char)p[n])) return true;
+	return false;
+}
+
+/* A release's photo of its disc or of the rip's log. ChaOS: any picture with
+ * "proof" anywhere in its name, or "log" as a word, went, and it can't be got
+ * back: "The Log from the Sea of Cortez.jpg", "Death Proof OST front.jpg"
+ * (the separate review, 2026-12-26). So the words are whole ones, and a picture
+ * is kept when it is the only one, is called a cover, or is named after the
+ * album or its folder (but for a release's own, which starts "00"), or when either
+ * has the word in its own name. */
+static bool tidy_photo(const char *name, int pictures, const char *album, const char *base,
+                       const char *sq_album, const char *sq_base)
+{
+	static const char *const words[] = { "proof", "tracklist", "log" };
+	char sq[XFER_NAME_MAX + 1];
+	bool release;
+	size_t k;
+
+	if (!is_picture(name) || pictures < 2) return false;
+	if (strcasestr(name, "cover") || strcasestr(name, "folder") || strcasestr(name, "front")) return false;
+	/* a release numbers its own files 00, and puts the album's name in them */
+	release = !strncmp(name, "00", 2);
+	squash(name, sq, sizeof sq);
+	if (!release && ((sq_album[0] && strstr(sq, sq_album)) || (sq_base[0] && strstr(sq, sq_base)))) return false;
+	for (k = 0; k < sizeof words / sizeof words[0]; k++)
+		if (has_word(name, words[k]) && !has_word(album, words[k]) && !has_word(base, words[k])) return true;
+	return false;
 }
 
 /* A track found for the plan: where it is in the folder, and what its tags
@@ -701,7 +732,7 @@ static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int ma
 			if (e->d_name[0] == '.') continue;
 			if (!ml_is_audio(e->d_name)) {
 				/* what isn't music in a disc's folder, so it can empty */
-				if (nother < 64 && tidy_junk(e->d_name) &&
+				if (nother < 64 && (tidy_junk(e->d_name) || is_picture(e->d_name)) &&
 				    snprintf(other[nother], sizeof other[0], "%s/%s", sub[k], e->d_name) <
 				    (int)sizeof other[0])
 					nother++;
@@ -739,6 +770,9 @@ static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int ma
 			}
 		}
 		if (!tr[i].track) tr[i].track = num;
+		/* ChaOS: from more than one disc's folder, the folder says which: discs
+		 * all tagged 1 had some of their tracks left behind */
+		if (tr[i].in_disc && nsub > 1) tr[i].disc = tr[i].in_disc;
 		if (!tr[i].disc) tr[i].disc = tr[i].in_disc ? tr[i].in_disc : disc;
 		if (tr[i].tagged && tr[i].disc > 0 && tr[i].disc < 100 && !discs[tr[i].disc]++) ndiscs++;
 	}
@@ -824,6 +858,13 @@ static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int ma
 		for (k = 0; k < i && !it[i].skip; k++)
 			if (!it[k].skip && !strcasecmp(it[k].to, it[i].to)) it[i].skip = true;
 	}
+	/* ChaOS: a disc's folder comes up whole or not at all: with one of its
+	 * tracks unable to, none does */
+	for (i = 0; i < n && !(it[i].skip && strchr(it[i].from, '/')); i++) { }
+	if (i < n) {
+		for (i = k = 0; i < n; i++) if (!strchr(it[i].from, '/')) it[k++] = it[i];
+		n = k;
+	}
 	/* Names that would change the order the folder plays in aren't given */
 	if (n && !singles && plays_by_name(tr, nt, music) && tidy_reorders(it, n, tr, nt)) {
 		n = 0;
@@ -847,15 +888,16 @@ static int tidy_plan(const char *abs, const xfer_root *rt, tidy_item *it, int ma
 	 * ("00-..."), else one named after the album or the folder */
 	{
 		char want[XFER_NAME_MAX + 1], sq[XFER_NAME_MAX + 1], sa[XFER_NAME_MAX + 1], sb[XFER_NAME_MAX + 1];
-		int pick = -1, rank = 0;
+		int pick = -1, rank = 0, pictures = 0;
 		bool has_cover = false;
 
 		squash(album, sa, sizeof sa);
 		squash(base, sb, sizeof sb);
+		for (i = 0; i < nother; i++) pictures += is_picture(other[i]);
 		for (i = 0; i < nother && n < max - 2; i++) {
 			const char *nm = other[i];
 
-			if (tidy_junk(nm)) {
+			if (tidy_junk(nm) || tidy_photo(nm, pictures, album, base, sa, sb)) {
 				memcpy(it[n].from, nm, sizeof it[n].from);          /* the same size */
 				it[n].to[0] = '\0';
 				it[n].folder = it[n].skip = false;

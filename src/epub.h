@@ -70,6 +70,10 @@ typedef struct {
 bool epub_book_read(epub *e, epub_book *out);
 void epub_book_free(epub_book *b);
 
+/* ChaOS: whether the book's own words are locked (its encryption.xml names a
+ * chapter): they come out as noise */
+bool epub_protected(epub *e, const epub_book *b);
+
 /* A chapter's overlay: its pairs in the order they are read, a seq inside a
  * seq flattened. A pair with no audio is left out. `to` is -1 when the pair
  * runs to the end of its audio. The count, or -1 when the chapter has no

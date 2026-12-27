@@ -79,4 +79,7 @@ void rp_line_times(const epub_text *t, const rp_pages *p, int wpm, double *at);
  * not NULL, is the line being read: the last whose time has come. */
 double rp_read_y(const rp_pages *p, const rp_box *box, const double *at, double clock, int *line);
 
+/* How many words `n` bytes of text are to a reader */
+double rp_words(const char *s, int n);
+
 #endif

@@ -19,11 +19,21 @@ new features after. Kept short and true: change it as each step is done.
 
 **Now (2026-12-25): the next Pre-Release, 2.9.6-test (his word), on branch
 `wip/next-2.9.6`** (which is `wip/pre-2.9.5`, 2.9.5-test and the credits).
-**Test image 13 made (2026-12-26), not tried yet:** the volume and brightness
-line in ports, PICO-8 and Dreamcast, and no device's address in the card's logs.
-To look at on the Brick: the line comes and goes with no blink or stutter,
-looks as it does in a game, is gone at the power menu and after quitting, and
-headphones too. The log says "the volume line, on layers of its own" once.
+**Test image 13 tried (2026-12-26, 16:46): "This all looks good for the tests."**
+He then asked for all of this in 2.9.6: popups that don't match, ebooks in Lore
+with autoread and TortOS's Tidy names "to work with our current Muse/Lore setup",
+the three small fixes, and crt-lottes-fast's round corners.
+**Test image 14: those.** Mute's and a screenshot's popup, and the shelf's
+notice, in the menus' look; Corner Round shown on a flat screen; an album of
+repeated numbers by file name, MusicBrainz asked again, no cover into a renamed
+album's old folder; ebooks (`Books/`, `lore_text_screen`, src/readstyle.*,
+res/fonts/reading); Tidy names from tags (src/hare.c), with playlists following
+renames (`pl_follow`). Clashes settled here, told to him: Singles is no album to
+Tidy names, Music/Playlists is refused, ebooks aren't in the drawer, his gold
+corner only once there is an ebook. To look at on a Brick: reading speed and
+smoothness of autoread, a long book's opening time, Tidy names on a copy of an
+album, a shader corner in a game. ChaOS Installer's count
+of what is on a card leaves out Books (cards.rs): for its next version.
 Then, on his word, 2.9.6-test's draft.
 
 **Test image 12 tried (2026-12-26, 14:41): "it works"**, on his Brick Pro:
@@ -1917,17 +1927,13 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   `device_bar`): no picture in memory, nothing drawn in fb0, the game never
   stopped. The struct is held to the kernel's header; how it looks and that
   nothing blinks only a Brick can show.
-- **TortOS 2.4.0 against ours** (2026-12-26, read feature by feature, for the
-  maintainer to choose from; nothing taken without his word). His, and not ours:
-  ebooks in Lore (a Books folder, the page, autoread, about 4.4 MB of faces;
-  a trial merge conflicts in 42 files, so ported by hand: its page and
-  chapters are modules of their own, the shelf's half has to be made anew for
-  Classic's lists); Tidy names from the tags, with cover.jpg and leftovers
-  removed for good. Ours already, and more: tags of every format (genre,
-  composer, year, pictures), Classic's lists, playlists, album order.
-  Small, and ours lacks them: MusicBrainz asked again when busy (ours stops
-  the whole run), a cover saved into a folder renamed during the visit, and an album whose track numbers repeat (two
-  discs, no disc tags) kept in name order: ours mixes the discs.
+- **More shaders, for every console, Dreamcast included** (the maintainer,
+  2026-12-26, 17:17: "To keep Pre-release ahead of Public ... more popular
+  shaders, that would work well for the Brick, cover shader areas that we
+  haven't covered ... optimized like the rest ... appropriate for the console").
+  After test image 14: a list with pictures and costs first.
+- **TortOS 2.4.0: taken** (his word, 2026-12-26), as above. Not taken: his
+  album order (ours has it), his Lore shelf.
 - **Button Mapping for ports: BUILT on `wip/next-2.9.6`** (the maintainer,
   2026-12-26, 12:51: "Yes, build the key screen"; "make sure that none of the
   ports work will mess up portmaster ... and its own updates"). src/portmap.*,
