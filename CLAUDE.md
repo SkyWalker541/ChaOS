@@ -191,6 +191,12 @@ to be tested.
   doesn't.
 - Full `make check`; build `dist/brick/tortos.elf` clean for the new version.
 - Release notes in the release commit's body, plain and short.
+- **Release notes, the website's list and Discord notes leave out what may
+  scare players off** (the maintainer, 2026-12-26): nothing like "may use more
+  battery" or "may run slow". What a player must do or know to keep their
+  games and saves safe still goes in. Known limits are told to the maintainer.
+- **Discord: one note for Public and Pre-Release together, 400 characters at
+  most** (the maintainer, 2026-12-26).
 
 ## Sessions and work branches
 

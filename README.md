@@ -41,9 +41,42 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[A look of its own](https://skywalker541.github.io/ChaOS/#shelves)** | Pixel Names, Pixel Cards, Pixel Burst and Physical Media themes, Game List View (cards, a list, or a list beside the game's art), letter scrubbing, menu colors, shelves in your order (release date, A to Z, by maker or your own) and the other d-pad direction to change shelf |
 | **[Rewind, mapping, screenshots](https://skywalker541.github.io/ChaOS/#playing)** | Hold F1 to rewind, F2 for fast forward, MENU+R1 and MENU+L1 to save and load a state (with Undo in the in-game menu), MENU+SELECT to save and quit, alongside TortOS's instant start, resume, turbo and RetroAchievements |
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
+| **[Dreamcast](https://skywalker541.github.io/ChaOS/#dreamcast)** | On Deadcast by tyrannotorus, with your own BIOS and ChaOS's in-game menu; **Convert Discs to CHD** makes PlayStation and Dreamcast games smaller |
 | **[Brick Pro](https://skywalker541.github.io/ChaOS/#brickpro)** | Both sticks, the left one through every menu; Left Stick as D-Pad per console; the PlayStation's ANALOG button; Calibrate Sticks and Button Test |
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
+
+## New in 2.9.4
+
+- **Dreamcast**, on its own shelf, through [Deadcast](https://github.com/tyrannotorus/emulator-dreamcast-deadcast) by tyrannotorus, with your own BIOS. **Convert Discs to CHD**, in ROM Management, makes PlayStation and Dreamcast games smaller.
+- **The slider switch opens Muse or Lore over a paused game**: down for the music, up for the game. Mute is now Volume Up and Volume Down pressed together, anywhere.
+- **Muse and Lore**: ebooks with autoread, Dark Mode, Tidy names from your music's tags, and lists that jump with L1 and R1, and by letter with L2 and R2.
+- **Ports**: Button Mapping in a port's X menu, and Fix Double Buttons where one press does two things.
+- **Volume, brightness, mute and screenshots** show over ports, PICO-8 and Dreamcast.
+- **Aspect Shape**: NES and SNES in a TV's shape or square pixels. More menu colors, and a gradient border.
+- **PICO-8**'s own menu is on START and SELECT, so MENU + X takes a screenshot there too.
+- **Fixed**: headphones that wouldn't pair on some cards; a USB-C headset's microphone heard in its own earphones; choosing a cover could freeze ChaOS; and more in the release's notes.
+
+## New in 2.9.3
+
+- **A whole-system update**: 2.9.3 changes the card's boot files too, so **Update** in MENU > Updates downloads the whole system over Wi-Fi and installs it at the restart. Your games, saves and settings stay. A card from before 2.8.5 updates with [ChaOS Installer](https://github.com/SkyWalker541/ChaOS-Installer/releases/latest).
+- **Muse and Lore** look and work like an iPod Classic: Cover Flow, playlists, songs grouped by their tags, a Sleep Timer, and **Change Artwork** on X for albums, songs and books.
+- **Ports**: about 150 libraries ports count on are in the system now, so many that wouldn't start do. Older ports start and keep their saves, and small windows fill the screen. **32-bit ports are experimental**: they show in PortMaster, but some will be slow or won't run.
+- **RomM**: covers show, big collections list every console, **Remote Install** sends a game to the Brick from RomM's page (RomM 5.4 or later), and Sync does only what there is to do.
+- **PT** draws at Aspect and Stretch too, and quicker than before.
+- **Names in every language**: Japanese, Chinese, Korean, Ukrainian, Greek, Arabic, Hebrew, Thai and more, on shelves, in Muse and Lore and everywhere else.
+- **Screenshots anywhere**: MENU + X in menus, Muse, Lore and ports too, sorted into folders.
+- **Physical Media** has new cartridges and discs.
+- **Fixed**: coins at different loudness and flattened crescendos on the speaker and headphones; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save; a multi-disc game made one game in ROM Management lost its save states (they come back); some Game Boy Advance achievements never came; a save the card refused could replace the good one; audiobooks showed the wrong names for some authors and chapters.
+
+## New in 2.9.0
+
+- **Pre-Release users: you can come back to Public Release now.** 2.9.0 has everything Pre-Release had, and is newer than every Pre-Release so far. Set About ChaOS > Update Channels to **Public Release**, then update.
+- **A whole-system update**: 2.9.0 changes the card's boot files too, so **Update** in MENU > Updates downloads the whole system over Wi-Fi and installs it at the restart. Your games, saves and settings stay. A card from before 2.8.5 updates with [ChaOS Installer](https://github.com/SkyWalker541/ChaOS-Installer/releases/latest).
+- **Brick Pro**: the speaker's hiss and squelch are gone from menus, PortMaster, a port loading and pauses. Its amplifier is on only while there's sound, and never switches between notes, sentences or a game's sounds. Less board noise under quiet sound too, on the speaker and wired headphones, at the same loudness.
+- **A safety net**: if the device fails to start twice in a row, it starts with the previous system kernel.
+- **Pixel Burst**'s text is in Galmuri11: every letter and number reads right, with Japanese, Chinese and Korean, Greek, Cyrillic and Vietnamese.
+- **Fixed**: a system file that didn't load right at start could be started anyway; a Bluetooth headset's address no longer appears in the launcher's log lines.
 
 ## New in 2.8.13
 
