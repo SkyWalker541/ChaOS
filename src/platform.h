@@ -512,7 +512,8 @@ unsigned plat_soft_frames(void);   /* pictures shown so since the start */
 void device_fb_settle(bool before, bool keep);
 /* A few words over whatever is drawn, for a moment, from the next frame. From
  * any thread; `words` is kept, not copied. */
-void plat_osd_say(const char *words);
+void plat_osd_say(const char *words);   /* "Mute\nOn": a heading over them */
+void plat_osd_forget(void);             /* the renderer is about to go */
 
 /* kind: 1 = brightness, 2 = volume */
 void plat_osd_show(int kind, int val, int max);

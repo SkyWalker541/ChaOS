@@ -427,8 +427,9 @@ bool look_param_shown(const look_settings *s, look_param p)
 		return light;
 	case LP_SHEEN_RIPPLE_SIZE:  return light && s->v[LP_SHEEN_RIPPLE] > 0.005f;
 	case LP_CRT_MASK_INTENSITY: return choice(s, LP_CRT_MASK) != 0;
-	case LP_CRT_TRINITRON:
-	case LP_CRT_CORNER:         return s->v[LP_CRT_CURVATURE] > 0.005f;
+	/* the corners are rounded on a flat screen too: the row was hidden there,
+	 * and flat is how it starts (the maintainer, 2026-12-26) */
+	case LP_CRT_TRINITRON:      return s->v[LP_CRT_CURVATURE] > 0.005f;
 	default:                    return true;
 	}
 }

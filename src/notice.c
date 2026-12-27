@@ -100,7 +100,7 @@ static double step_cover(int x, int y, int x0, int y0, int w, int h, int c)
 /* ChaOS: `pic`, when there is one, drawn at the panel's left, as tall as the
  * two lines, its own shape kept - a save slot's frame beside what the note
  * says about it */
-static bool render(const char *heading, const char *body, SDL_Surface *pic, const char *path)
+static uint8_t *render(const char *heading, const char *body, SDL_Surface *pic, int *wide, int *tall)
 {
 	/* The NAME is the line worth reading, so it gets the larger face and the
 	 * brighter ink; "Achievement unlocked" is context and sits above it,
@@ -112,8 +112,6 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	int padx, pady, gap, w, h, x, y, corner, maxw, picw = 0, pich = 0, tx = 0;
 	char headfit[192], bodyfit[192];
 	uint8_t *px;
-	FILE *f;
-	unsigned char hdr[8];
 	/* ChaOS: the menus' look - their panel, its border in the menus' accent,
 	 * and their inks: the heading as a menu's notes, the body as its rows */
 	const SDL_Color WHITE = UI_TEXT;
@@ -121,7 +119,7 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	/* half the menus' border, as it always was; Pixel Burst's solid one is six */
 	const int bw = ui_pixel() ? 6 : UI_PANEL_BORDER / 2;
 
-	if (!fb) return false;
+	if (!fb) return NULL;
 	if (!fh) fh = fb;
 
 	/* Tighter than square. A notice sits over someone's game for four
@@ -172,10 +170,10 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	if (picw > 0) w += picw + padx - bw;
 	if (w > NOTICE_MAX_W) w = NOTICE_MAX_W;
 	if (h > NOTICE_MAX_H) h = NOTICE_MAX_H;
-	if (w <= 0 || h <= 0) return false;
+	if (w <= 0 || h <= 0) return NULL;
 
 	px = calloc((size_t)w * (size_t)h, 4);
-	if (!px) return false;
+	if (!px) return NULL;
 
 	/* The menu's panel, as ui_panel draws it: a rounded border in the accent,
 	 * solid at the face and clear at its outer edge, round a near-opaque face. (TortOS's notice was a dark slab with a blue
@@ -247,7 +245,17 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 	          tx + (w - tx - ui_text_width(fb, body)) / 2,
 	          pady + ui_font_line(UI_F_MENU) + gap, WHITE);
 
-	f = fopen(path, "wb");
+	*wide = w;
+	*tall = h;
+	return px;
+}
+
+/* To the file Diatom shows */
+static bool put(uint8_t *px, int w, int h, const char *path)
+{
+	FILE *f = px ? fopen(path, "wb") : NULL;
+	unsigned char hdr[8];
+
 	if (!f) { free(px); return false; }
 	memcpy(hdr, "DTOV", 4);
 	hdr[4] = (unsigned char)w;  hdr[5] = (unsigned char)(w >> 8);
@@ -265,15 +273,32 @@ static bool render(const char *heading, const char *body, SDL_Surface *pic, cons
 
 bool notice_render(const char *heading, const char *body, const char *path)
 {
-	return render(heading, body, NULL, path);
+	int w = 0, h = 0;
+	uint8_t *px = render(heading, body, NULL, &w, &h);
+
+	return put(px, w, h, path);
 }
 
 bool notice_render_pic(const char *heading, const char *body, const char *bmp,
                        const char *path)
 {
 	SDL_Surface *pic = bmp && *bmp ? IMG_Load(bmp) : NULL;
-	bool ok = render(heading, body, pic, path);
+	int w = 0, h = 0;
+	uint8_t *px = render(heading, body, pic, &w, &h);
+	bool ok = put(px, w, h, path);
 
 	if (pic) SDL_FreeSurface(pic);
 	return ok;
+}
+
+SDL_Texture *notice_texture(SDL_Renderer *r, const char *heading, const char *body)
+{
+	int w = 0, h = 0;
+	uint8_t *px = render(heading, body, NULL, &w, &h);
+	SDL_Texture *t = px ? SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h) : NULL;
+
+	if (t && SDL_UpdateTexture(t, NULL, px, w * 4) != 0) { SDL_DestroyTexture(t); t = NULL; }
+	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+	free(px);
+	return t;
 }

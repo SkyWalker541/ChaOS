@@ -345,6 +345,7 @@ bool plat_video_init(void)
 
 void plat_video_quit(void)
 {
+	plat_osd_forget();
 	if (ren) { SDL_DestroyRenderer(ren); ren = NULL; }
 	if (win) { SDL_DestroyWindow(win); win = NULL; }
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -864,7 +865,7 @@ static void mute_chord(in_state *st, bool say)
 			before = -1;
 			alone = false;
 			plat_mute_set(!plat_muted());
-			if (say) plat_osd_say(plat_muted() ? "Mute on" : "Mute off");
+			if (say) plat_osd_say(plat_muted() ? "Mute\nOn" : "Mute\nOff");
 			st->pressed[IN_VOLUP] = st->pressed[IN_VOLDN] = false;
 			st->down[IN_VOLUP] = st->down[IN_VOLDN] = false;
 		} else {
@@ -874,7 +875,7 @@ static void mute_chord(in_state *st, bool say)
 	} else if (alone && !up && !dn) {
 		alone = false;
 		plat_mute_set(false);
-		if (say) plat_osd_say("Mute off");
+		if (say) plat_osd_say("Mute\nOff");
 	}
 	if (!up && !dn) before = -1;     /* never a level from an earlier press */
 }

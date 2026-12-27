@@ -6,6 +6,7 @@
  * and the Diatom transport is in resident.c. */
 #include "db.h"
 #include "device.h"
+#include "notice.h"
 #include "platform.h"
 
 #include "ui.h"   /* the settings line shares the rail's weight and palette */
@@ -703,25 +704,42 @@ static Uint32 osd_shown_at = 0;
 static void  *osd_said;                     /* a const char *, by SDL_Atomic* */
 static const char *osd_words;
 static Uint32 osd_words_at;
+static SDL_Texture  *osd_note;              /* them, drawn as a game's popup is */
+static SDL_Renderer *osd_note_r;
 #define OSD_WORDS_MS 1300
 
 void plat_osd_say(const char *words) { SDL_AtomicSetPtr(&osd_said, (void *)(uintptr_t)words); }
 
+/* The renderer is going, and its textures with it */
+void plat_osd_forget(void) { osd_note = NULL; osd_words = NULL; }
+
+/* The very popup a game shows (notice.c), where Diatom puts it: it was a flat
+ * black box of its own (the maintainer, 2026-12-26) */
 static void osd_draw_words(SDL_Renderer *r)
 {
-	const char *w = SDL_AtomicSetPtr(&osd_said, NULL);
-	TTF_Font *f;
-	int tw, h;
+	const char *w = SDL_AtomicSetPtr(&osd_said, NULL), *nl;
+	char head[64];
+	int tw, th;
 
-	if (w) { osd_words = w; osd_words_at = SDL_GetTicks(); }
-	if (!osd_words) return;
-	if (SDL_GetTicks() - osd_words_at > OSD_WORDS_MS || !(f = ui_font(UI_F_META))) { osd_words = NULL; return; }
-	tw = ui_text_width(f, osd_words);
-	h = ui_font_height(UI_F_META);
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, 0, 0, 0, 235);
-	SDL_RenderFillRect(r, &(SDL_Rect){ (TORTOS_SCREEN_W - tw) / 2 - 24, TORTOS_SCREEN_H - h - 44, tw + 48, h + 20 });
-	ui_text(r, f, osd_words, TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - h - 34, 0, UI_TEXT);
+	if (osd_note && osd_note_r != r) osd_note = NULL;   /* went with the other one */
+	if (w) {
+		osd_words = w;
+		osd_words_at = SDL_GetTicks();
+		if (osd_note) SDL_DestroyTexture(osd_note);
+		nl = strchr(w, '\n');
+		snprintf(head, sizeof head, "%.*s", nl ? (int)(nl - w) : 0, w);
+		osd_note = notice_texture(r, head, nl ? nl + 1 : w);
+		osd_note_r = r;
+	}
+	if (osd_words && (!osd_note || SDL_GetTicks() - osd_words_at > OSD_WORDS_MS)) osd_words = NULL;
+	if (!osd_words) {
+		if (osd_note) SDL_DestroyTexture(osd_note);
+		osd_note = NULL;
+		return;
+	}
+	SDL_QueryTexture(osd_note, NULL, NULL, &tw, &th);
+	SDL_RenderCopy(r, osd_note, NULL, &(SDL_Rect){ (TORTOS_SCREEN_W - tw) / 2,
+	               TORTOS_SCREEN_H - th - TORTOS_SCREEN_H / 24, tw, th });
 }
 
 /* ---- ChaOS: MENU + X, a screenshot (platform.h) ---- */

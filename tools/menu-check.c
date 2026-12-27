@@ -1886,8 +1886,9 @@ static void look_rows(void)
 	   "a Genesis starts flat, the rest the shader's own defaults");
 	n = look_group_rows(&st, LS_CRT, LG_PAGE, ps);
 	for (i = 0, ok = true; i < n; i++)
-		if (look_params[ps[i]].shader != LS_CRT || ps[i] == LP_CRT_CORNER || ps[i] == LP_CRT_TRINITRON) ok = false;
-	ck(n == 6 && ok, "flat: six rows, no corner or Trinitron, nothing of PT's");
+		if (look_params[ps[i]].shader != LS_CRT || ps[i] == LP_CRT_TRINITRON) ok = false;
+	ck(n == 7 && ok && ps[6] == LP_CRT_CORNER,
+	   "flat: seven rows, the corner one of them (hidden until 2026-12-26), no Trinitron, nothing of PT's");
 	st.v[LP_CRT_CURVATURE] = 0.02f;
 	ck(look_group_rows(&st, LS_CRT, LG_PAGE, ps) == 8, "curved: all eight");
 	st.v[LP_CRT_MASK] = 0;

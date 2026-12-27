@@ -3921,7 +3921,7 @@ static int shot_worker(void *arg)
 	SDL_FreeSurface(g_shot_job.s);
 	if (ok) sync();
 	fprintf(stderr, "screenshot: %s\n", ok ? "kept" : "could not keep it");
-	if (!g_shot_port) plat_osd_say(ok ? "Screenshot saved" : "Couldn't save the screenshot");
+	if (!g_shot_port) plat_osd_say(ok ? "Screenshot\nSaved" : "Screenshot\nCouldn't save");
 	SDL_AtomicSet(&g_shot_kept, ok);
 	SDL_AtomicSet(&g_shot_busy, 0);
 	return 0;
@@ -13106,20 +13106,19 @@ static bool notice_b_hides(const app *a)
 	return a->sys.count > 0 && a->screen == SCREEN_SYSTEMS && !CARD_DIRS[g_dir].both;
 }
 
-/* A pill across the top of the shelf while there is something to say */
+/* A small panel at the top of the shelf while there is something to say */
 static void draw_upd_notice(app *a)
 {
 	Uint32 now = plat_now_ms();
 	TTF_Font *f = ui_font(UI_F_META);
 	unsigned acc = MENU_ACCENT;
-	SDL_Color edge = { (Uint8)(acc >> 16), (Uint8)(acc >> 8), (Uint8)acc, 255 };
 	int w, h;
 
 	unsigned until;
 	const char *say = notices_shown(now, &until);
 	char line[2][240];
 	const char *key = notice_b_hides(a) ? "   B: hide" : "", *nl;
-	int room = TORTOS_SCREEN_W - 2 * MENU_MARGIN - 48, n = 1, i;
+	int room = TORTOS_SCREEN_W - 2 * MENU_MARGIN - 48 - 2 * UI_PANEL_BORDER, n = 1, i;
 
 	if (!say) return;
 	if (until) redraw_at(until);
@@ -13137,14 +13136,14 @@ static void draw_upd_notice(app *a)
 	w = ui_text_width(f, line[0]);
 	if (n == 2 && ui_text_width(f, line[1]) > w) w = ui_text_width(f, line[1]);
 	w += 48;
-	h = ui_font_height(UI_F_META) + 20;
+	h = ui_font_height(UI_F_META) + 20 + (n - 1) * ui_font_line(UI_F_META);
 	{
-		int tall = h + (n - 1) * ui_font_line(UI_F_META);
-		SDL_Rect outer = { (TORTOS_SCREEN_W - w) / 2 - 2, 22, w + 4, tall + 4 };
-		SDL_Rect inner = { (TORTOS_SCREEN_W - w) / 2, 24, w, tall };
+		/* the menus' own panel, as every other popup: it was a pill with a
+		 * solid edge (the maintainer, 2026-12-26) */
+		const int bw = UI_PANEL_BORDER;
+		SDL_Rect q = { (TORTOS_SCREEN_W - w) / 2 - bw, 24 - bw, w + bw * 2, h + bw * 2 };
 
-		ui_round_rect(a->r, &outer, h / 2 + 2, edge);
-		ui_round_rect(a->r, &inner, h / 2, (SDL_Color){ 23, 21, 28, 255 });
+		ui_panel(a->r, &q, 20 + bw, acc);
 	}
 	for (i = 0; i < n; i++)
 		ui_text(a->r, f, line[i], TORTOS_SCREEN_W / 2, 34 + i * ui_font_line(UI_F_META), 0, i ? UI_TEXT_DIM : UI_TEXT);
@@ -13495,6 +13494,7 @@ static void update_after_start(app *a)
  * sits at or above the low one: it is the last of the two. */
 static int g_bw_shot;   /* --battwarn: the page, one frame */
 static int g_np_shot;   /* --notifications N: the page, row N-1 picked */
+static const char *g_osd_shot;    /* --osd <heading\nwords>: a popup over it */
 static const char *g_pill_shot;   /* --pill <words>: the shelf with it up */
 static int g_tz_shot;   /* --tzpick N / -N: the time zone lists, one frame */
 static int g_off_shot;  /* --offnote 1|2|3|4: shutting down, restarting, loading, didn't start */
@@ -17834,7 +17834,18 @@ static void cl_album_order(int al, int *out)
 		out[i] = b->first + i;
 		if (!e || e->track <= 0) all = false;
 	}
-	if (all && b->n > 1) qsort(out, (size_t)b->n, sizeof *out, ti_track_cmp);
+	if (!all || b->n < 2) return;
+	qsort(out, (size_t)b->n, sizeof *out, ti_track_cmp);
+	/* Two songs of the same number on one disc: two discs in a folder whose
+	 * tags don't say which, played 1, 1, 2, 2. By file name then, as an album
+	 * with a number missing is (TortOS's rule, cb804ab) */
+	for (i = 1; i < b->n; i++) {
+		const ti_entry *x = ti_find(&g_ti, g_muse.tracks[out[i - 1]].path);
+		const ti_entry *y = ti_find(&g_ti, g_muse.tracks[out[i]].path);
+
+		if (x->track == y->track && (x->disc ? x->disc : 1) == (y->disc ? y->disc : 1)) break;
+	}
+	if (i < b->n) for (i = 0; i < b->n; i++) out[i] = b->first + i;
 }
 
 /* Whether track `t` has genre (or composer) `v` */
@@ -21010,6 +21021,20 @@ static int museart_jobs_max(void)
 	return g_muse.nalbums + g_muse.ntracks + 1;
 }
 
+/* Whether album `al`'s folder is still on the card (TortOS's 0a2605c). The
+ * library is read again only when the transfer screen closes, so after a
+ * rename or Tidy names there it has the old name, and a cover fetched for it
+ * made that folder again beside the renamed one. */
+static bool muse_album_there(int al)
+{
+	char dir[LIB_PATH], p[LIB_PATH * 2 + 2];
+	struct stat st;
+
+	muse_album_dir(al, dir, sizeof dir);
+	return dir[0] && snprintf(p, sizeof p, "%s/%s", g_muse_root, dir) < (int)sizeof p &&
+	       stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 static int museart_jobs(museart_job *jobs, int max)
 {
 	int crisp = (int)(VH * CF_LAYOUT_ALBUMS.size + 0.5f);
@@ -21025,7 +21050,7 @@ static int museart_jobs(museart_job *jobs, int max)
 		 * own file or the picture in its folder. Nor Singles, which is no
 		 * record at all and has its own cover. */
 		if (g_muse.albums[i].n <= 0 || g_muse.albums[i].book ||
-		    g_muse.albums[i].singles) continue;
+		    g_muse.albums[i].singles || !muse_album_there(i)) continue;
 		muse_album_dir(i, dir, sizeof dir);
 		snprintf(key, sizeof key, "museart.%s", dir);
 		ml_cover_base(g_muse_root, &g_muse, i, j->base, sizeof j->base);
@@ -21218,7 +21243,7 @@ static char *album_pick(int id, const char *json, size_t n, size_t *len,
 		snprintf(why, wn, "no such album");
 		return NULL;
 	}
-	if (museart_pick(json, n, g_muse.albums[id].n, rg, sizeof rg) &&
+	if (muse_album_there(id) && museart_pick(json, n, g_muse.albums[id].n, rg, sizeof rg) &&
 	    album_cover_path(id, cover, sizeof cover)) {
 		/* The .media folder, which an album whose files never carried a
 		 * cover does not have: the upload needs it to exist. */
@@ -36914,6 +36939,7 @@ static void take_shot(app *a)
 		pick_frame(a, "Addams Family, The (Europe)", NULL, 0, 0, NULL, 0, 0,
 		           "Couldn't start it:\nits zip is packed a way ChaOS can't read yet (method 12)", MENU_ACCENT);
 	} else if (g_off_shot) draw_off_note(a, g_off_shot == 2);
+	if (g_osd_shot) { plat_osd_say(g_osd_shot); plat_draw_osd(a->r); }
 	if (g_pill_shot) { notices_say(NT_FAILED, g_pill_shot, 5000); draw_upd_notice(a); }
 	if (g_np_shot) {
 		menu_row rows[24];
@@ -37438,6 +37464,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--display-check")) g_display_check = true;
 		else if (!strcmp(argv[i], "--battwarn") && i + 1 < argc) g_bw_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--notifications") && i + 1 < argc) g_np_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--osd") && i + 1 < argc) g_osd_shot = argv[++i];
 		else if (!strcmp(argv[i], "--pill") && i + 1 < argc) g_pill_shot = argv[++i];
 		else if (!strcmp(argv[i], "--logging") && i + 1 < argc) g_log_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--pm-gui-art")) g_pm_art_shot = true;   /* check-ports */

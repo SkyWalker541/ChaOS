@@ -1194,14 +1194,21 @@ async function getArt(n, fails, notes) {
  * a second at most, so searches are spaced out. */
 const CAA = 'https://coverartarchive.org/release-group/';
 let mbLast = 0;
+/* It answers that it is busy often, and drops it seconds later: asked again
+ * after these, and only then is it given up on (TortOS's 0c56b61) */
+const MB_BUSY_WAITS = [3000, 6000, 12000];
 
 async function musicbrainz(url) {
-	const wait = mbLast + 1100 - Date.now();
-	if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
-	mbLast = Date.now();
-	const r = await fetch(url, { headers: { Accept: 'application/json' } });
-	if (r.status === 503) throw new Error('MusicBrainz is busy. Try again in a minute.');
-	return r.ok ? r.text() : null;
+	for (let busy = 0; ; busy++) {
+		const wait = mbLast + 1100 - Date.now();
+		if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
+		mbLast = Date.now();
+		const r = await fetch(url, { headers: { Accept: 'application/json' } });
+		if (r.status !== 503) return r.ok ? r.text() : null;
+		if (busy === MB_BUSY_WAITS.length) throw new Error('MusicBrainz is busy. Try again in a minute.');
+		say('MusicBrainz is busy, asking again in ' + MB_BUSY_WAITS[busy] / 1000 + ' seconds');
+		await new Promise((ok) => setTimeout(ok, MB_BUSY_WAITS[busy]));
+	}
 }
 
 async function getAlbums(n, fails) {
