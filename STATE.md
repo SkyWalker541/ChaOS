@@ -17,7 +17,20 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-26, 20:00): both drafts are on GitHub, on his word (19:04): Pre-Release
+**Now (2026-12-26, 20:45): 2.9.6-test and Public 2.9.4 are out (20:16).** He
+found two bugs in 2.9.6-test on his Brick Pro, fixed on `wip/after-2.9.6`,
+**2.9.7-test, test image 1 with him**:
+- Dreamcast's Shader row went round by itself and couldn't be left on Off: the
+  Pro's sticks overflowed the pad's queue while the game was drawn again, and
+  the d-pad's letting go was lost. Any slow launcher screen on a Pro could do
+  it. **Public 2.9.4 has it too**, on Dreamcast's Show FPS and Texture Filter:
+  whether Public gets a 2.9.5 for it is his to say.
+- Dreamcast's plain Scanlines drew no lines at 480 rows, only dimmed.
+- Found by the review: Muse's settings card could hold a direction on, on any
+  Brick. Fixed.
+- Next: his word on image 1, then 2.9.7-test's draft on his OK.
+
+**Was (2026-12-26, 20:00): both drafts are on GitHub, on his word (19:04): Pre-Release
 2.9.6-test (`testing`, from `wip/shaders`) and Public 2.9.4 (`main`, from
 `wip/public-2.9.4`).** He tries them and publishes, Pre-Release first. Test
 image 15 was never made: the drafts take its place.
