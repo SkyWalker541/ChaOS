@@ -2043,7 +2043,7 @@ new file mode 100644
 index 0000000..4d3b9a6
 --- /dev/null
 +++ b/core/rend/vulkan/shaders/quad_tv.frag
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,33 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ChaOS, 2026: the finished frame as a television showed it, instead of quad.frag as it is copied to the screen.
 +// Compiled to SPIR-V by the build once for each GRILLE (0, 1).
@@ -2065,8 +2065,9 @@ index 0000000..4d3b9a6
 +void main()
 +{
 +	vec3 c = pushConstants.color.rgb * texture(tex, inUV).rgb;
-+	// 0 in a line's middle, 1 halfway to the next
-+	float gap = abs(fract(inUV.y * 240.0) * 2.0 - 1.0);
++	// 0 on a line, 1 halfway to the next. The quarter puts them on the rows of the Brick's 480-row page: without it
++	// both of a line's two rows fell halfway down the slope, every row was as dark, and no line showed
++	float gap = abs(fract(inUV.y * 240.0 + 0.25) * 2.0 - 1.0);
 +	gap = gap * gap * (3.0 - 2.0 * gap);
 +	float bright = max(c.r, max(c.g, c.b));
 +	c *= 1.14 - gap * (0.62 - 0.34 * bright);
