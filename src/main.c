@@ -1408,6 +1408,8 @@ static Uint32 g_sn_since;              /* when it came up, 0: not up */
 static int    shot_shelfnote = -1;     /* --shelfnote MS: as it is MS in */
 static int shelf_letter_jump(sysview *v, int dir);
 static char shelf_initial(const char *s);
+static const char *shelf_key(const sysview *v, int i);
+static int  list_page(int sel, int n, int page, int dir);
 static void letter_show(char c);   /* ChaOS: the popup for a letter, any list */
 
 static void pn_speed_load(void)
@@ -4687,7 +4689,14 @@ static bool idle_due(app *a)
 
 /* The keyboard takes callbacks rather than an app - it is deliberately
  * general, and knows nothing about shelves or power policy. */
-static bool idle_due_ctx(void *ctx) { return idle_due((app *)ctx); }
+/* The keyboard's, once a pass. Muse is looked after meanwhile: nothing did
+ * with the keyboard up, so a song that ended there was followed by nothing
+ * until it closed, and then the next began (found 2026-12-26). */
+static bool idle_due_ctx(void *ctx)
+{
+	muse_screen_poll();
+	return idle_due((app *)ctx);
+}
 
 /* The one piece of chrome: a small accent disc, top right, when the battery is
  * low. Drawn with horizontal spans -- SDL has no circle. */
@@ -16393,8 +16402,7 @@ static double seek_step(const in_state *in, in_button b)
 	return held < 3000 ? 60 : 300;
 }
 
-/* ChaOS: L1 and R1 on Muse's and Lore's screens, a tap to skip and a hold to
- * seek: src/shoulder.h */
+/* ChaOS: L1 and R1 on Now Playing and a book's words: src/shoulder.h */
 static shoulder_state g_sh[2];
 
 static shoulder_act shoulder(in_state *in, in_button b)
@@ -16403,9 +16411,14 @@ static shoulder_act shoulder(in_state *in, in_button b)
 	                     in->down_since[b], SDL_GetTicks());
 }
 
-/* The shoulders on Now Playing and an album's tracks: previous and next, on
- * a press's release. */
-static void shoulders_transport(in_state *in)
+/* Now Playing's: L1 and R1 previous and next, on a press's release; Left and
+ * Right seek. NOWHERE ELSE does a button but SELECT, START or a headset's own
+ * touch what is playing (the maintainer, 2026-12-26: L1 and R1 skipped songs,
+ * and started them, from Muse's and Lore's lists and Cover Flow, and Left and
+ * Right moved through the song, with nothing on the screen to say so). A
+ * read-along book's words, opened from Now Playing, have their own, by
+ * sentence. `make check-shoulder` holds the calls to those two screens. */
+static void np_transport(in_state *in)
 {
 	shoulder_act l = shoulder(in, IN_L1), r = shoulder(in, IN_R1);
 
@@ -16417,6 +16430,8 @@ static void shoulders_transport(in_state *in)
 	case SHO_TAP:  musec_next(); break;
 	default: break;
 	}
+	if (in_repeat(in, IN_LEFT))  musec_seek_by(-seek_step(in, IN_LEFT));
+	if (in_repeat(in, IN_RIGHT)) musec_seek_by(+seek_step(in, IN_RIGHT));
 }
 
 static void mmss(char *out, size_t n, double sec)
@@ -18186,6 +18201,9 @@ static muse_exit lore_text_screen(app *a, int al)
 			} else {
 				if (in_repeat(&a->in, IN_DOWN) && g_tx.ntoc) { pick = (pick + 1) % g_tx.ntoc; dirty = true; }
 				if (in_repeat(&a->in, IN_UP) && g_tx.ntoc) { pick = (pick + g_tx.ntoc - 1) % g_tx.ntoc; dirty = true; }
+				/* a book's own order, no letters: a screenful on all four */
+				if (in_repeat(&a->in, IN_R1) || in_repeat(&a->in, IN_R2)) { pick = list_page(pick, g_tx.ntoc, CL_ROWS, +1); dirty = true; }
+				if (in_repeat(&a->in, IN_L1) || in_repeat(&a->in, IN_L2)) { pick = list_page(pick, g_tx.ntoc, CL_ROWS, -1); dirty = true; }
 			}
 		} else if (mode == TX_OPTIONS) {
 			/* Up and Down choose a row, Left and Right change it, kept at
@@ -18469,9 +18487,7 @@ static muse_exit muse_now_screen(app *a)
 			if (musec_is_book()) book_cycle_speed();
 			else                 muse_cycle_mode();
 		}
-		shoulders_transport(&a->in);
-		if (in_repeat(&a->in, IN_LEFT))     musec_seek_by(-seek_step(&a->in, IN_LEFT));
-		if (in_repeat(&a->in, IN_RIGHT))    musec_seek_by(+seek_step(&a->in, IN_RIGHT));
+		np_transport(&a->in);
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
@@ -19640,6 +19656,73 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 	return n;
 }
 
+/* ChaOS: THE GAME LIST'S JUMPS, in every list of Muse's and Lore's (the
+ * maintainer, 2026-12-26): L1 and R1 a screenful, L2 and R2 the letter before
+ * or after. A screenful stops at the list's end, and goes round from it. */
+static int list_page(int sel, int n, int page, int dir)
+{
+	if (n <= 1) return sel;
+	if (dir > 0) return sel >= n - 1 ? 0 : sel + page < n - 1 ? sel + page : n - 1;
+	return sel <= 0 ? n - 1 : sel > page ? sel - page : 0;
+}
+
+/* The letter a row stands under: what its list is in order of, its name or,
+ * for songs and a shelf sorted by it, its artist's. False for a list in an
+ * order of its own (an album's songs, chapters, the first menu). */
+static bool cl_letter(const sysview *v, const cl_place *p, const cl_row *row, char *out)
+{
+	int i;
+
+	switch (p->lv) {
+	case CL_ROOT: case CL_TRACKS: case CL_CHAPTERS: case CL_PLAYLIST:
+		return false;
+	case CL_SONGS: case CL_GENRE: case CL_COMPOSER:
+		if (row->album < 0) return false;
+		*out = shelf_initial(g_muse.artists[muse_artist_of(row->album)].name);
+		return true;
+	case CL_ALBUMS: case CL_BOOKS: case CL_EBOOKS:
+		for (i = 0; v->album && i < v->list.count; i++)
+			if (v->album[i] == row->id) { *out = shelf_initial(shelf_key(v, i)); return true; }
+		return false;
+	default:
+		*out = shelf_initial(row->label ? row->label : "");
+		return true;
+	}
+}
+
+/* As shelf_letter_jump goes: on to the next letter's first row; back to this
+ * one's, then to the first of the one before. A list with no letters is
+ * jumped a screenful. */
+static int cl_jump(const sysview *v, const cl_place *p, const cl_row *rows, int n, int page, int dir)
+{
+	int i, k;
+	char c0, c;
+
+	if (n <= 1) return p->sel;
+	if (!cl_letter(v, p, &rows[p->sel], &c0)) return list_page(p->sel, n, page, dir);
+	if (dir > 0) {
+		for (i = 1; i < n; i++) {
+			k = (p->sel + i) % n;
+			if (cl_letter(v, p, &rows[k], &c) && c != c0) return k;
+		}
+		return p->sel;
+	}
+	for (k = p->sel; k > 0 && cl_letter(v, p, &rows[k - 1], &c) && c == c0; k--) { }
+	if (k != p->sel) return k;
+	k = (k - 1 + n) % n;
+	if (!cl_letter(v, p, &rows[k], &c0) || !cl_letter(v, p, &rows[p->sel], &c) || c0 == c) return p->sel;
+	while (k > 0 && cl_letter(v, p, &rows[k - 1], &c) && c == c0) k--;
+	return k;
+}
+
+static void cl_jumps(in_state *in, const sysview *v, cl_place *p, const cl_row *rows, int n, int page)
+{
+	if (in_repeat(in, IN_L1)) p->sel = list_page(p->sel, n, page, -1);
+	if (in_repeat(in, IN_R1)) p->sel = list_page(p->sel, n, page, +1);
+	if (in_repeat(in, IN_L2)) p->sel = cl_jump(v, p, rows, n, page, -1);
+	if (in_repeat(in, IN_R2)) p->sel = cl_jump(v, p, rows, n, page, +1);
+}
+
 static const char *cl_heading(const cl_place *p)
 {
 	switch (p->lv) {
@@ -20437,6 +20520,16 @@ static int pl_menu_run(app *a, pl_menu *m)
 				do sel = (sel + m->n - 1) % m->n; while (!(m->rows[sel].live && m->rows[sel].id > 0));
 			if (in_repeat(&a->in, IN_DOWN))
 				do sel = (sel + 1) % m->n; while (!(m->rows[sel].live && m->rows[sel].id > 0));
+			/* a long list of playlists, a screenful at a time; onto a
+			 * row that can be chosen, the way it was going */
+			if (in_repeat(&a->in, IN_R1) || in_repeat(&a->in, IN_R2)) {
+				sel = list_page(sel, m->n, CL_ROWS, +1);
+				while (!(m->rows[sel].live && m->rows[sel].id > 0)) sel = (sel + 1) % m->n;
+			}
+			if (in_repeat(&a->in, IN_L1) || in_repeat(&a->in, IN_L2)) {
+				sel = list_page(sel, m->n, CL_ROWS, -1);
+				while (!(m->rows[sel].live && m->rows[sel].id > 0)) sel = (sel + m->n - 1) % m->n;
+			}
 			if (a->in.pressed[IN_ACCEPT]) { picked = m->rows[sel].id - 1; break; }
 		}
 		/* the highlight kept in view, and the lines above the first row
@@ -21095,7 +21188,6 @@ static muse_exit cl_flow_screen(app *a, bool books)
 		}
 		if (n <= 0) break;
 		if (v->cursor >= n) { v->cursor = n - 1; cf_reset(&v->cf, v->cursor); }
-		shoulders_transport(&a->in);
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
@@ -21118,10 +21210,9 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			if (f.n > 0) {
 				if (in_repeat(&a->in, IN_UP))   f.at.sel = (f.at.sel + f.n - 1) % f.n;
 				if (in_repeat(&a->in, IN_DOWN)) f.at.sel = (f.at.sel + 1) % f.n;
+				cl_jumps(&a->in, v, &f.at, f.rows, f.n, FL_ROWS);
 				(void)fl_rows(&f);               /* the window follows */
 			}
-			if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
-			if (in_repeat(&a->in, IN_RIGHT)) musec_seek_by(+seek_step(&a->in, IN_RIGHT));
 			if (a->in.pressed[IN_BACK]) {
 				fl_turn(a, &f, false);
 				f.back = false;
@@ -21156,6 +21247,10 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			if (in_repeat(&a->in, IN_RIGHT)) { v->cursor = (v->cursor + 1) % n; dir = +1; }
 			if (in_repeat(&a->in, IN_DOWN))  v->cursor = shelf_letter_jump(v, +1);
 			if (in_repeat(&a->in, IN_UP))    v->cursor = shelf_letter_jump(v, -1);
+			if (in_repeat(&a->in, IN_L1))    { v->cursor = ((v->cursor - CF_WINDOW) % n + n) % n; dir = -1; }
+			if (in_repeat(&a->in, IN_R1))    { v->cursor = (v->cursor + CF_WINDOW) % n; dir = +1; }
+			if (in_repeat(&a->in, IN_R2))    { v->cursor = shelf_letter_jump(v, +1); dir = +1; }
+			if (in_repeat(&a->in, IN_L2))    { v->cursor = shelf_letter_jump(v, -1); dir = -1; }
 			cf_set_cursor_dir(&v->cf, v->cursor, n, dir);
 			if (a->in.pressed[IN_BACK]) { how = MUSE_BACK; break; }
 			if (a->in.pressed[IN_X] && v->album) {
@@ -22060,6 +22155,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		if (n > 0) {
 			if (in_repeat(&a->in, IN_UP))   p->sel = (p->sel + n - 1) % n;
 			if (in_repeat(&a->in, IN_DOWN)) p->sel = (p->sel + 1) % n;
+			cl_jumps(&a->in, v, p, rows, n, CL_ROWS);
 		}
 		if (p->lv == CL_ROOT && n > 0) root_id = rows[p->sel].id;
 		song_sel.lv = p->lv;
@@ -22068,9 +22164,6 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		song_sel.done = g_ti_done;
 		if (p->sel < p->first) p->first = p->sel;
 		if (p->sel >= p->first + CL_ROWS) p->first = p->sel - CL_ROWS + 1;
-		if (in_repeat(&a->in, IN_LEFT))  musec_seek_by(-seek_step(&a->in, IN_LEFT));
-		if (in_repeat(&a->in, IN_RIGHT)) musec_seek_by(+seek_step(&a->in, IN_RIGHT));
-		shoulders_transport(&a->in);
 		if (muse_keys(a)) {
 			muse_locked(a);
 			if (!a->running || g_muse_gone) break;
@@ -37916,6 +38009,29 @@ static int muse_menu_check(app *a)
 		}
 		g_text_books = had;
 		g_cl_books = kind;
+	}
+	/* L1, R1, L2 and R2 through a list as through the game list, moving the
+	 * list and nothing else: the maintainer, 2026-12-26 */
+	{
+		static const char *const NAME[] = { "Abba", "Air", "Beck", "Blur", "Can", "Cher", "10cc" };
+		cl_row r[7];
+		cl_place p = { CL_GENRES, 0, 0, 0 };
+		in_state in;
+		int k;
+#define PRESS(b) (memset(&in, 0, sizeof in), in.pressed[b] = in.down[b] = true, cl_jumps(&in, NULL, &p, r, 7, 3), p.sel)
+
+		for (k = 0; k < 7; k++) r[k] = (cl_row){ NAME[k], k, -1, true };
+		MMC(PRESS(IN_R2) == 2 && PRESS(IN_R2) == 4 && PRESS(IN_R2) == 6 && PRESS(IN_R2) == 0,
+		    "R2 to each next letter, and round");
+		p.sel = 5;
+		MMC(PRESS(IN_L2) == 4 && PRESS(IN_L2) == 2 && PRESS(IN_L2) == 0 && PRESS(IN_L2) == 6,
+		    "L2 to this letter's first, then the ones before, and round");
+		p.sel = 0;
+		MMC(PRESS(IN_R1) == 3 && PRESS(IN_R1) == 6 && PRESS(IN_R1) == 0 && PRESS(IN_L1) == 6 && PRESS(IN_L1) == 3,
+		    "L1 and R1 a screenful, stopping at the ends");
+		p = (cl_place){ CL_TRACKS, 0, 0, 0 };
+		MMC(PRESS(IN_R2) == 3 && PRESS(IN_L2) == 0, "an album's songs, in their own order: a screenful");
+#undef PRESS
 	}
 #undef MMC
 	return bad ? 1 : 0;

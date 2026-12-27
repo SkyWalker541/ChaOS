@@ -167,7 +167,6 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 
 		ui_round_rect(r, &edge, 22, L->edge);
 		ui_round_rect(r, &panel, 20, L->bg);
-		accent = 0x1C1C1E;             /* the caret, in the ink */
 	} else {
 		ui_panel_glow(r, &panel, accent);
 		ui_panel(r, &panel, 20, accent);
@@ -220,8 +219,11 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		 * A pixel in from the text's own box, so it reads as a cursor rather
 		 * than a rule. */
 		caret = f.x + 12 + pre - shift;
-		SDL_SetRenderDrawColor(r, (Uint8)(accent >> 16), (Uint8)(accent >> 8),
-		                       (Uint8)accent, 255);
+		/* In the letters' own ink, so it shows wherever they do: it was
+		 * the light set's near-black in Muse's Dark Mode too, on a black
+		 * field (the maintainer, 2026-12-26), and elsewhere the shelf's
+		 * color, which can be as dark as the field. */
+		SDL_SetRenderDrawColor(r, L->ink.r, L->ink.g, L->ink.b, 255);
 		SDL_RenderFillRect(r, &(SDL_Rect){ caret, f.y + fpad + 1, 2, fh - 2 });
 	}
 

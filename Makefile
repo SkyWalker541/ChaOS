@@ -376,6 +376,7 @@ build-native/xfer-check: tools/xfer-check.c src/xfer.c src/xfer.h FORCE
 # held shoulder used to skip eleven tracks a second (src/shoulder.h)
 check-shoulder: build-native/shoulder-check
 	@./build-native/shoulder-check
+	@sh tools/transport-check.sh
 
 build-native/shoulder-check: tools/shoulder-check.c src/shoulder.c src/shoulder.h FORCE
 	@mkdir -p build-native

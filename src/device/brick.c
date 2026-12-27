@@ -939,6 +939,10 @@ static in_button map_key(SDL_Keycode k)
 	case SDLK_TAB: return IN_SELECT;
 	/* ChaOS: the face and menu buttons too, so a host build can drive the
 	 * screens that need them (X's playlists, the keyboard's START) */
+	case SDLK_LEFTBRACKET: return IN_L1;
+	case SDLK_SEMICOLON: return IN_L2;
+	case SDLK_QUOTE: return IN_R2;
+	case SDLK_RIGHTBRACKET: return IN_R1;
 	case SDLK_x: return IN_X;
 	case SDLK_y: return IN_Y;
 	case SDLK_s: return IN_START;

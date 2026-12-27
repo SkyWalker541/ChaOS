@@ -556,8 +556,12 @@ or the picture Album Art found for it.
 Right move along them, Up and Down jump by initial, and the album's name and
 artist are under the middle one. A turns the cover over to its songs: Up and
 Down choose, A plays, and B turns it back. A playlist's cover turns over the
-same way; a book in Lore plays from where it was left. L1 and R1 skip tracks,
-as everywhere in Muse.
+same way; a book in Lore plays from where it was left.
+
+**In every list and in Cover Flow**, L1 and R1 jump a screenful and L2 and R2 a
+letter, as in a game list (a screenful where a list has its own order, like an
+album's songs). They, and Left and Right, change what is playing only on Now
+Playing.
 
 **Change Artwork** is on X, for an album, a song or a book: **Find Artwork
 Online** looks it up by its name and artist, **Search by Name** lets you type
@@ -669,7 +673,7 @@ other: its name, author and cover come from the EPUB, it plays where it sits
 without being unpacked, and it keeps its place. On its Now Playing, **X** opens
 the text of the chapter being read, with the words being spoken bright and the
 rest dim, turning the page as the reading goes on, at any speed. There, L1 and
-R1 move by sentence (held, they seek), and past a chapter's first or last one into the chapter or
+R1 move by sentence, and past a chapter's first or last one into the chapter or
 file before or after; Left and Right seek; A pauses; Up and Down turn the page by hand while the
 book reads on, and Y, or five seconds without a turn, goes back to where the
 voice is; B, or X again, goes back to Now Playing. A part of the book with no text, such as a spoken introduction,
