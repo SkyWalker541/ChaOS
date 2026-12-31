@@ -39,18 +39,23 @@ read the same day; "not known" means not looked into yet. First of all: his word
 - [8, 9] **A USB-C DAC works in the bottom port, not the top** (a player; it did
   in the top one on NextUI Redux, he says). Which controller the top port is on, and
   whether plastron's tree makes it a host, isn't known.
+- [16] **The website's Buttons section is out of date** (his, 15:48): fix with the
+  next releases, Public and Pre-Release. Go through every tab against the code,
+  not only the guide. Seen missing: mute, F1 + F2's lock under Anywhere,
+  PICO-8 (START and SELECT) and Dreamcast's buttons (L1/L2, R1/R2, the stick). The
+  Brick's own MENU > Controls page is to say the same, and the guide. Public
+  2.9.5 keeps the slider as the drawer, so its table does too; it changes with [4].
 
 *Changes, easiest first*
-- [12] **MENU + F2: save and close.** MENU + SELECT does this in Diatom's games
-  already (src/main.c there); F2 steps the speed there even with MENU held, so
-  that has to give way. Ask: does MENU + SELECT stay too?
+- [12] **Dropped (his, 15:48):** MENU + F2 isn't needed, MENU + SELECT saves and
+  closes already.
 - [1] **Dreamcast's in-game menu the same as the other consoles'**: only what is
   Deadcast's own stays in Options. game_menu hides Display, Shader, Overlay,
   Cheats and Achievements for it; Shader (now in Options) comes out to its own
   row and page. Overlay and Display only if Deadcast can do them.
 - [7] **"Dark Mode" becomes "Colors" for Muse and Lore**, with the reader's
   (Night, Dusk, Amber, Sepia: RS_COLORS_LIST) beside the light one and ours,
-  which gets a name that says what it is (suggested: Charcoal). The reader
+  which gets a name that says what it is (**Charcoal**, his yes, 15:48). The reader
   keeps its own choice, "Match Lore" first. A saved Dark Mode carries over.
   Every screen of Muse and Lore, the drawer and the locked screen in each.
 - [4] **The slider is mute again, as TortOS had it; the mini player (the drawer)
@@ -58,8 +63,11 @@ read the same day; "not known" means not looked into yet. First of all: his word
   muted Brick after the update, so say it on screen and in the notes; F1
   rewinds in a game, so MENU + F1 must not; F1+F2 still locks in Muse; it
   stays out of ports and PICO-8. The slider's place is truth at start-up, wake
-  and after a game. Ask: does Volume Up + Down still mute as well? (If both,
-  which wins when they differ.) Guide, website, README and tutorial text name
+  and after a game. **His answers (15:48):** the volume still goes down to zero as
+  it does; with the slider on mute, raising the volume shows a popup saying the
+  mute switch is on, turn it off first (in games, Muse, ports, PICO-8 and
+  Dreamcast too). Read as: only the slider mutes, Volume Up + Down no longer
+  does; confirm it with him. Guide, website, README and tutorial text name
   the slider. Undoes part of 2.9.4 and 2.9.6-test.
 - [11a] **Dead zone for each stick, its own setting beside Calibrate Sticks**
   (Brick Pro only). Today the games' is a fixed eighth (Diatom port/brick.c)
@@ -91,7 +99,7 @@ read the same day; "not known" means not looked into yet. First of all: his word
   Breathing, lights that follow the stick. brick-pad doesn't report it by any
   name we know: find its pin first. After [14].
 
-Suggested as releases: 2.9.8-test the four bugs, [12], [1], [7], [4] and [11a];
+Suggested as releases: 2.9.8-test the bugs, [1], [7], [4] and [11a];
 then the shaders and overlays, [2], [3], [6]; then [15], [14], [13].
 
 Say this at the start of a chat, and come back to it when the talk wanders
