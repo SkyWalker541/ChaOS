@@ -711,12 +711,13 @@ check-cdconv:
 	@./build-native/cdconv-check $(CHDMAN)
 
 .PHONY: check-dreamcast
-check-dreamcast:
+check-dreamcast: native
 	@mkdir -p build-native
 	@$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -Isrc -o build-native/dreamcast-check tools/dreamcast-check.c src/library.c src/pico8.c
 	@./build-native/dreamcast-check
 	@sh tools/dreamcast-check.sh
 	@sh tools/launcher-check.sh
+	@sh tools/dcoff-check.sh
 
 check-pico8:
 	@mkdir -p build-native
