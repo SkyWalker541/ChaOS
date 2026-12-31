@@ -13,6 +13,87 @@ is true now, not a history (the log keeps that).
 
 ## On track
 
+**THE MAINTAINER'S LIST (2026-12-31, 15:39), for the next chats.** His rules
+for it: bugs first, then easiest to hardest; LEDs and the new shaders and
+overlays are asked for a lot. His numbers kept in [ ]. What the code says was
+read the same day; "not known" means not looked into yet. First of all: his word on
+2.9.7-test's image 2, then its draft, and Public 2.9.5's if he says so.
+
+*Bugs*
+- [11b] **Calibrate Sticks moves on while the stick is still held** (sticks_screen,
+  main.c): a push held 0.6 s moves to the next step, which sees the same stick
+  still pushed. He wants a button press for every step, and the same in
+  anything like it. (The code's note: a thumb on a stick has none spare for A;
+  the other hand's d-pad side, or let go and then A, are ways.)
+- [10] **The charging light comes on with a USB-C headphone adapter in**: only
+  charging should light it. docs/guide.md (Audio) says it as a fact today
+  ("lights green while one is in"): change it with the fix. Likely the power
+  chip seeing the 5 V the Brick itself gives the adapter: not shown. Look too
+  at whether the battery reads as charging then.
+- [5] **A Logitech G Astro A50 Gen 5 over Bluetooth: mute does nothing, volume
+  stuck at full** (a player; his Buds 4 Pro are right). Both go only to the
+  headset's own absolute volume (bt_volume_follow, btvol_set): one that
+  doesn't take it hears no change. Needs a level of our own in the sound for
+  such a headset, in games, Muse, ports and Dreamcast, never two in series.
+  Ask for the player's log: whether `audio: ... volume` lines are there.
+- [8, 9] **A USB-C DAC works in the bottom port, not the top** (a player; it did
+  in the top one on NextUI Redux, he says). Which controller the top port is on, and
+  whether plastron's tree makes it a host, isn't known.
+
+*Changes, easiest first*
+- [12] **MENU + F2: save and close.** MENU + SELECT does this in Diatom's games
+  already (src/main.c there); F2 steps the speed there even with MENU held, so
+  that has to give way. Ask: does MENU + SELECT stay too?
+- [1] **Dreamcast's in-game menu the same as the other consoles'**: only what is
+  Deadcast's own stays in Options. game_menu hides Display, Shader, Overlay,
+  Cheats and Achievements for it; Shader (now in Options) comes out to its own
+  row and page. Overlay and Display only if Deadcast can do them.
+- [7] **"Dark Mode" becomes "Colors" for Muse and Lore**, with the reader's
+  (Night, Dusk, Amber, Sepia: RS_COLORS_LIST) beside the light one and ours,
+  which gets a name that says what it is (suggested: Charcoal). The reader
+  keeps its own choice, "Match Lore" first. A saved Dark Mode carries over.
+  Every screen of Muse and Lore, the drawer and the locked screen in each.
+- [4] **The slider is mute again, as TortOS had it; the mini player (the drawer)
+  opens and closes with MENU + F1.** Told to him: a slider left down is a
+  muted Brick after the update, so say it on screen and in the notes; F1
+  rewinds in a game, so MENU + F1 must not; F1+F2 still locks in Muse; it
+  stays out of ports and PICO-8. The slider's place is truth at start-up, wake
+  and after a game. Ask: does Volume Up + Down still mute as well? (If both,
+  which wins when they differ.) Guide, website, README and tutorial text name
+  the slider. Undoes part of 2.9.4 and 2.9.6-test.
+- [11a] **Dead zone for each stick, its own setting beside Calibrate Sticks**
+  (Brick Pro only). Today the games' is a fixed eighth (Diatom port/brick.c)
+  and the menus' is half; ports and Dreamcast take theirs from sticks.cfg's
+  ranges. One setting for all of them.
+- [2] **Dreamcast: the strength of Scanlines and of the Grille, to set.**
+- [3] **Every shader made for the Bricks: 1024 x 768, the PowerVR GPU, the same
+  in all three.** Go through each one there is, and each new one. Each looked
+  at at the size it is really drawn at (Dreamcast's Scanlines drew nothing at
+  its 480 rows, and pictures made at 768 hid it), at every console's own
+  height, with its cost on a Brick. Credit, licence, and whether ChaOS changed
+  it, for each (CREDITS.md, the website, the file itself). Diatom loads two
+  cores that aren't for commercial use: no GPL shader in it.
+- [6] **Shaders and overlays by Electrical_Ride7461 (Reddit), with permission to
+  use and change them, credited.** He sends the original files. Then as [3].
+  Record what the permission covers, and check whether any file is built on
+  someone else's.
+- [15] **Button Test and Calibrate Sticks as good-looking as the rest.** With
+  [13]'s: only the buttons this device has (already so for L3 and R3, on the
+  Pro alone), and the Pro's Home button added. His: this one is what keeps
+  Pre-Release ahead of Public. Ask: do 2.9.6-test's new shaders go to Public then?
+- [14] **LEDs: a control center that looks very good.** spruce has given
+  permission to build on theirs for the Brick. See "LED control" under
+  Proposed for what the lights are on plastron; GitHub issue 9 asks for it.
+  Nothing runs during a game is the rule: Breathing or following a stick needs
+  the kernel to do it, or his word for an exception.
+- [13] **The Brick Pro's Home button** (below the volume keys; the other Bricks
+  have none): ideas only, to talk about. His first: quick stick LED colours,
+  Breathing, lights that follow the stick. brick-pad doesn't report it by any
+  name we know: find its pin first. After [14].
+
+Suggested as releases: 2.9.8-test the four bugs, [12], [1], [7], [4] and [11a];
+then the shaders and overlays, [2], [3], [6]; then [15], [14], [13].
+
 Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
