@@ -64,7 +64,7 @@ read the same day; "not known" means not looked into yet. First of all: his word
   rewinds in a game, so MENU + F1 must not; F1+F2 still locks in Muse; it
   stays out of ports and PICO-8. The slider's place is truth at start-up, wake
   and after a game. **His answers (15:48):** the volume still goes down to zero as
-  it does; with the slider on mute, raising the volume shows a popup saying the
+  it does; with the slider on mute, any volume press shows a popup saying the
   mute switch is on, turn it off first (in games, Muse, ports, PICO-8 and
   Dreamcast too). Read as: only the slider mutes, Volume Up + Down no longer
   does; confirm it with him. Guide, website, README and tutorial text name
