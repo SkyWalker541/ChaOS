@@ -26468,13 +26468,17 @@ static int dc_run(app *a)
 	plat_input_init();
 	plat_settings_init();
 	device_fb_settle(true, false);
-	if (!plat_soft_begin()) return 0;
+	/* A game that can't be started isn't gone back into: its mark kept, the
+	 * next launcher started it again, and again, and what went wrong was never
+	 * said (the separate review) */
+	if (!plat_soft_begin()) { playing_clear(); return 0; }
 	a->r = plat_renderer();
 	if (!ui_init(a->r, P_FONT)) fprintf(stderr, "font init failed\n");
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));
 	a->menu_w = 0;
 	dc_say(a, title, "Loading...");
 	if (!dc_gpu("new")) {
+		playing_clear();
 		dc_after("say The screen's driver couldn't be changed.|Try again, or restart the Brick");
 		if (access("/tmp/chaos-gpu-new", F_OK) == 0) dc_gpu_back("old", false);
 		return 0;
@@ -26605,6 +26609,22 @@ static int dc_run(app *a)
 	}
 	dc_gpu_back("old", off);
 	return 0;
+}
+
+/* Whether the game before this launcher ended for the Brick to turn off. Asked
+ * before a game is gone back into: that one marked itself for the next start,
+ * and was started again here instead, its menu up, with the word to turn off
+ * thrown away (dc_launch; the maintainer, 2.9.6-test) */
+static bool dc_after_off(void)
+{
+	char line[256];
+	bool off = false;
+	FILE *f = fopen(DC_AFTER, "r");
+
+	if (!f) return false;
+	while (fgets(line, sizeof line, f)) if (!strcmp(line, "off\n")) off = true;
+	fclose(f);
+	return off;
 }
 
 /* In the launcher after it, at its first frame */
@@ -39927,7 +39947,7 @@ int main(int argc, char *argv[])
 	 * this says what was actually being played. Before the card priming
 	 * below, because that loads textures for whatever the cursor is on, and
 	 * a fallback to the shelf should find the right ones there. */
-	a.resume_menu = playing_restore(&a);
+	a.resume_menu = playing_restore(&a) && !dc_after_off();
 	cf_reset(&a.cf_sys, a.sys_cursor);
 	a.tint = a.sys.systems[a.sys_cursor].accent;
 	t_mark("restore place");
