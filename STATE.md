@@ -1976,6 +1976,10 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **Dreamcast saves faster** (he asked why they are slow, 2026-12-31). A state is
+  about 26 MB of memory, packed with zlib's usual level (Deadcast's
+  `archive/rzip.cpp`, `compress()`): level 1 should take much less time for a
+  somewhat bigger file, read by the same code. Measure on a Brick first.
 - **The volume and brightness line in ports, PICO-8 and Dreamcast: BUILT on
   `wip/next-2.9.6`** (the maintainer, 2026-12-26: "add the volume/brightness bar
   into both"; before it, "without it causing issues"). Three plain-colour
