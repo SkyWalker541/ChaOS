@@ -17,9 +17,9 @@ Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-26, 20:45): 2.9.6-test and Public 2.9.4 are out (20:16).** He
+**Now (2026-12-31, 14:10): 2.9.6-test and Public 2.9.4 are out (20:16).** He
 found two bugs in 2.9.6-test on his Brick Pro, fixed on `wip/after-2.9.6`,
-**2.9.7-test, test image 1 with him**:
+**2.9.7-test, test image 2 with him** (it takes image 1's place):
 - Dreamcast's Shader row went round by itself and couldn't be left on Off: the
   Pro's sticks overflowed the pad's queue while the game was drawn again, and
   the d-pad's letting go was lost. Any slow launcher screen on a Pro could do
@@ -28,7 +28,15 @@ found two bugs in 2.9.6-test on his Brick Pro, fixed on `wip/after-2.9.6`,
 - Dreamcast's plain Scanlines drew no lines at 480 rows, only dimmed.
 - Found by the review: Muse's settings card could hold a direction on, on any
   Brick. Fixed.
-- Next: his word on image 1, then 2.9.7-test's draft on his OK.
+- Power in a Dreamcast game didn't turn the Brick off: it went back into the
+  game with its menu up (his, 21:39). Every Brick, 2.9.5-test on and **Public
+  2.9.4 too**; Auto Off and an empty battery the same. Fixed, with a check
+  (`tools/dcoff-check.sh`). Beside it: a Dreamcast game that can't start was
+  tried again at every start. Fixed.
+- Left, small: a Dreamcast game killed as it quits on power isn't gone back
+  into; power in its first seconds, before Deadcast answers, isn't heard.
+- Next: his word on image 2, then 2.9.7-test's draft, and Public 2.9.5's if he
+  wants it, on his OK.
 
 **Was (2026-12-26, 20:00): both drafts are on GitHub, on his word (19:04): Pre-Release
 2.9.6-test (`testing`, from `wip/shaders`) and Public 2.9.4 (`main`, from
