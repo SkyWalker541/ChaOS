@@ -16724,12 +16724,14 @@ static bool              g_muse_gone;    /* that rule ended what was underneath 
  * Classic screen, its keyboard and the read page draw from these. */
 typedef struct { SDL_Color bg, bar, rule, ink, soft, hi, hi_ink, dim; } cl_palette;
 /* Their Colors, or Glass's own while it is on (Appearance > Glass) */
-static int cl_look_id(void) { return ui_glass() ? CL_LOOKS + ui_glass() : g_cl_look; }
+static const cl_look *g_tx_look;    /* an open book's own, while it is drawn (tx_look) */
+static int cl_look_id(void) { return g_tx_look ? 100 + (int)(g_tx_look - CL_LOOK_LIST) : ui_glass() ? CL_LOOKS + ui_glass() : g_cl_look; }
 static const cl_look *cl_look_now(void)
 {
 	static cl_look l;
 	static int made;
 
+	if (g_tx_look) return g_tx_look;
 	if (!ui_glass()) return &CL_LOOK_LIST[g_cl_look];
 	if (made != ui_glass()) { made = ui_glass(); glass_look(made, &l); }
 	return &l;
@@ -16995,7 +16997,7 @@ static void cl_page(app *a)
 {
 	SDL_Renderer *r = a->r;
 
-	ui_set_glass(g_glass);
+	ui_set_glass(g_tx_look ? 0 : g_glass);
 	if (g_mini.on) SDL_SetRenderTarget(r, g_mini.page);
 	if (!ui_glass()) g_cl_art.tex = NULL;
 	else {
@@ -17610,7 +17612,6 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 }
 
 static int cl_top(SDL_Renderer *r, const char *heading);
-static int cl_top_over(SDL_Renderer *r, const char *heading, int end);
 
 #define CL_LOOK_KEY "muse.colors"
 #define CL_DARK_KEY "muse.dark"   /* until 2.9.7-test: Dark Mode, on or off */
@@ -17956,7 +17957,7 @@ static muse_exit lore_read_screen(app *a)
 #define TX_W        (TORTOS_SCREEN_W - 2 * TX_MARGIN_X)
 #define TX_VIEW_H   (TORTOS_SCREEN_H - 2 * TX_MARGIN_Y)
 #define TX_PIECES   16
-#define TX_OPT_TOP  (CL_Y0 + TXO_ROWS * CL_ROW_H + (ui_glass() ? 22 : 0))   /* the options' list, the page under it */
+#define TX_OPT_TOP  (CL_Y0 + TXO_ROWS * CL_ROW_H)   /* the options' list, the page under it */
 #define TX_OPT_FOOT 56
 
 /* Y's options, by what they are */
@@ -18645,21 +18646,32 @@ static void tx_fill(SDL_Renderer *r, SDL_Rect q, SDL_Color c, Uint8 alpha)
 	SDL_RenderFillRect(r, &q);
 }
 
-/* The colors named `key`: Lore's own, which follow Dark Mode, are made from
- * Classic's, its gold darker on the light page */
+/* The colors named `key`: Lore's own are Muse's and Lore's Colors, never
+ * Glass's (the maintainer, 2027-01-01: an open book is an e-reader) */
 static const rs_colors *tx_colors(int at)
 {
 	static rs_colors own;
+	const cl_look *l = &CL_LOOK_LIST[g_cl_look];
 
 	if (at != RS_COLORS_OWN) return &RS_COLORS_LIST[at];
-#define TX_RGB(c) ((unsigned)(c).r << 16 | (unsigned)(c).g << 8 | (c).b)
 	own = RS_COLORS_LIST[at];
-	own.page = TX_RGB(CL_BG);
-	own.text = TX_RGB(CL_INK);
-	own.dim = TX_RGB(CL_SOFT);
-	own.accent = cl_look_now()->gold;
-#undef TX_RGB
+	own.page = l->bg;
+	own.text = l->ink;
+	own.dim = l->soft;
+	own.accent = l->gold;
 	return &own;
+}
+
+/* An open book's pages, its options and its chapters are flat and in the
+ * book's colors, whatever the launcher's look: from here to tx_look(NULL), as
+ * the book is left or another screen opens over it. Not put back each frame:
+ * that would let go of every drawn word as autoread scrolls. */
+static void tx_look(const rs_colors *col)
+{
+	int i = col ? cl_look_index(col->key) : -1;
+
+	g_tx_look = !col ? NULL : &CL_LOOK_LIST[i >= 0 ? i : g_cl_look];
+	ui_set_glass(col ? 0 : g_glass);
 }
 
 /* X's bars, in the book's colors */
@@ -18730,11 +18742,11 @@ static void tx_draw_options(app *a, const rs_colors *col, const char *const *val
 
 	tx_draw(a, col, TX_OPT_TOP + 26);
 	tx_fill(r, (SDL_Rect){ 0, 0, VW, TX_OPT_TOP }, CL_BG, 255);
-	cl_top_over(r, "Reading Options", TX_OPT_TOP);       /* (the book's page is under it, not in it) */
+	cl_top(r, "Reading Options");
 	for (k = 0; k < TXO_ROWS; k++)
 		tx_list_row(r, CL_Y0 + k * CL_ROW_H, label[k], k == TXO_CHAPTERS ? NULL : value[k],
 		            k == TXO_CHAPTERS, k == row, false, 0);
-	if (!cl_glass()) tx_fill(r, (SDL_Rect){ 0, TX_OPT_TOP, VW, 2 }, CL_RULE, 255);
+	tx_fill(r, (SDL_Rect){ 0, TX_OPT_TOP, VW, 2 }, CL_RULE, 255);
 	tx_fill(r, (SDL_Rect){ 0, TORTOS_SCREEN_H - TX_OPT_FOOT + 4, VW, TX_OPT_FOOT }, tx_color(col->page), 255);
 	ui_text(r, ui_font(UI_F_META), row == TXO_CHAPTERS ? "A: open    B: done" : "Left/Right: change    B: done",
 	        VW / 2, VH - 46, 0, tx_color(col->dim));
@@ -18844,6 +18856,7 @@ static muse_exit lore_text_screen(app *a, int al)
 		g_autoreading = g_tx.auto_on && g_tx.auto_run;
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			tx_save(key, kept, sizeof kept, al, gen);   /* before the power goes */
+			tx_look(NULL);
 			muse_power(a);
 			how = MUSE_CLOSE;
 			break;
@@ -18853,6 +18866,7 @@ static muse_exit lore_text_screen(app *a, int al)
 			tx_save(key, kept, sizeof kept, al, gen);
 			g_tx.auto_run = false;
 			g_autoreading = false;
+			tx_look(NULL);                      /* Settings are Lore's, not the book's */
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
 			col = tx_colors(set.colors);            /* Colors may have changed */
@@ -18863,6 +18877,7 @@ static muse_exit lore_text_screen(app *a, int al)
 			tx_save(key, kept, sizeof kept, al, gen);
 			g_tx.auto_run = false;
 			g_autoreading = false;
+			tx_look(NULL);
 			muse_locked(a);
 			if (!a->running || g_muse_gone) { how = MUSE_CLOSE; break; }
 			dirty = true;
@@ -19044,6 +19059,7 @@ static muse_exit lore_text_screen(app *a, int al)
 
 			ui_marquee_wait();
 			wait = 1000;
+			tx_look(col);
 			if (mode == TX_CHAPTERS) {
 				if (pick < first) first = pick;
 				if (pick >= first + CL_ROWS) first = pick - CL_ROWS + 1;
@@ -19063,12 +19079,13 @@ static muse_exit lore_text_screen(app *a, int al)
 			cl_show(a);
 			osd = plat_osd_until();
 			dirty = osd != UINT32_MAX;
-			due = SDL_GetTicks() + cl_ground_wait(wait < 1000 ? wait : 1000);
+			due = SDL_GetTicks() + (wait < 1000 ? wait : 1000);
 		} else {
 			SDL_Delay(16);
 		}
 	}
 
+	tx_look(NULL);
 	tx_save(key, kept, sizeof kept, al, gen);
 	tx_close();
 	g_autoreading = false;
@@ -20521,9 +20538,8 @@ static void cl_play_mark(SDL_Renderer *r, int x, int y, int h, bool paused, SDL_
 
 /* The line along the top: where you are in the middle, the time on the
  * left, what plays, the shoulders' lock and the battery on the right.
- * `end` is where the page under it ends, and its window with Glass.
  * Returns the minute it shows, for the redraw. */
-static int cl_top_over(SDL_Renderer *r, const char *heading, int end)
+static int cl_top(SDL_Renderer *r, const char *heading)
 {
 	TTF_Font *fm = ui_font(UI_F_META), *fl = ui_font(UI_F_LABEL);
 	const mu_now *mn = musec_now();
@@ -20533,7 +20549,7 @@ static int cl_top_over(SDL_Renderer *r, const char *heading, int end)
 	int x = VW - CL_IN, h = ui_font_height(UI_F_META), y, p;
 	bool chg;
 
-	if (cl_glass()) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, end - 14 }, 18, MENU_ACCENT);   /* the page's one window */
+	if (cl_glass()) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, VH - 14 }, 18, MENU_ACCENT);   /* the page's one window */
 	if (!ui_glass()) {
 		SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
 		SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, VW, CL_TOP });
@@ -20589,8 +20605,6 @@ static int cl_top_over(SDL_Renderer *r, const char *heading, int end)
 		cl_play_mark(r, x - h * 2 / 3, y + h / 6, h * 2 / 3, mn->state == MU_PAUSED, CL_INK);
 	return tm ? tm->tm_min : -1;
 }
-
-static int cl_top(SDL_Renderer *r, const char *heading) { return cl_top_over(r, heading, VH); }
 
 /* ChaOS: a Classic page saying what it is doing, drawn once, for work that
  * holds the screen a moment (Rescan Folder) */
@@ -39046,7 +39060,7 @@ static const char *shot_notice_pic;   /* ChaOS: --notice-pic <bmp>, the note wit
 static int shot_jump;               /* letter-jumps to apply before drawing */
 static int shot_sys = -1;           /* ChaOS: --sys N */
 /* --nowplaying ALBUM [TRACK [SECONDS]], and --paused with it. */
-static const char *shot_cl;       /* ChaOS: --cl BOOKS,LEVEL,ARG,SEL,DRAWER: a page of Muse's or Lore's lists, by its cl_level; 90 is Cover Flow, 91 its back, 92 a text book's options (no book under them) */
+static const char *shot_cl;       /* ChaOS: --cl BOOKS,LEVEL,ARG,SEL,DRAWER: a page of Muse's or Lore's lists, by its cl_level; 90 is Cover Flow, 91 its back, 92 a text book's options in the ARGth colors (no book under them) */
 static int   shot_np = -1, shot_np_track, shot_np_paused;
 static bool  shot_rd;              /* ChaOS: --readalong, with --nowplaying */
 static float shot_np_at = 83.0f;
@@ -39208,7 +39222,9 @@ static void cl_shot(app *a)
 		if (!g_tx.lines.lines || !g_tx.row) return;
 		g_tx.lines.nlines = 1;
 		g_tx.row[0].made = true;
-		tx_draw_options(a, tx_colors(RS_COLORS_OWN), v, sel);
+		tx_look(tx_colors(arg));
+		tx_draw_options(a, tx_colors(arg), v, sel);
+		tx_look(NULL);
 	} else if (lv >= 90) {
 		fl_state f = { .v = v };
 

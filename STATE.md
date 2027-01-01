@@ -45,6 +45,8 @@ Brick: Glass is the next Pre-Release's item, and Lights moves to Public.** Neith
   late` and the same for no glass, and `glass: what is behind a menu, ready in N ms`.
 - **Test image 10 (13:22, his):** image 9 had Muse and Lore in separate panes, the art in none, and Now Playing small: each page is **one
   window** now, its parts marked off by thin lines, and Now Playing's cover is larger and in the middle (with Glass only).
+  **An open ebook is an e-reader (13:29):** its page, Y options and Chapters are flat and in the reader's Colors, never Glass; "Match Muse & Lore"
+  is their Colors setting. Lists, audiobooks and a read-along book's words keep Glass.
 - **Test image 9 (12:02 to 12:37, his):** Glass in Muse and Lore and a pixel cut of it for Pixel Burst; the List's title in the
   List's letters; Show Game Count (Appearance > Shelves); every arrow and word inside its bubble and on its middle (check-bubbles);
   **Lights in Appearance**; the Controls page brought up to date, and kept so with each test and release, as the website is (CLAUDE.md, all three).
