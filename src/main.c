@@ -28513,11 +28513,11 @@ static int lights_build(void *ctx, menu_row *rows, int max, const char **heading
 		ROW(LT_EFFECT, "Effect", lights_effect_name(z->effect), lights_effect_hint(z->effect), .cycles = true);
 		if (lights_one_color(z->effect)) {
 			u->hues[n] = 1; u->hue[n][0] = picked ? z->a : s[k].a;
-			ROW(LT_A, lights_two_colors(z->effect) ? "First Color" : "Color", "", picked ? "A to pick one" : "Picking one sets Colors to The Style's", .opens = true);
+			ROW(LT_A, z->effect == LFX_LEAN ? "Push Color" : lights_two_colors(z->effect) ? "First Color" : "Color", "", picked ? "A to pick one" : "Picking one sets Colors to The Style's", .opens = true);
 		}
 		if (lights_two_colors(z->effect)) {
 			u->hues[n] = 1; u->hue[n][0] = picked ? z->b : s[k].b;
-			ROW(LT_B, "Second Color", "", picked ? "A to pick one" : "Picking one sets Colors to The Style's", .opens = true);
+			ROW(LT_B, z->effect == LFX_LEAN ? "Ring Color" : "Second Color", "", picked ? "A to pick one" : "Picking one sets Colors to The Style's", .opens = true);
 		}
 		if (lights_has_speed(z->effect)) {
 			snprintf(u->val[n], sizeof u->val[n], "%d", z->speed);
@@ -28698,7 +28698,7 @@ static void lights_pages(app *a, int page, int zone, bool second)
 	lights_ui u = { .page = page, .zone = zone };
 	menu_row rows[10];
 	const char *heading = "";
-	lfx_in in = { 0 };
+	lfx_in in = { .lean = { { g_lights_shot / 10 == 8 ? 256 : 0, 0 }, { 0, 0 } } };      /* (--lights 80: pushed right) */
 	int sel = 0, n = 0, raw[4], k, col = 0, row = 0, part = 0, hsv[3] = { 0 }, at = 0;
 	bool fine = false, shot = g_lights_shot > 0, redraw = false;
 	char only[64] = "";
@@ -28739,8 +28739,11 @@ static void lights_pages(app *a, int page, int zone, bool second)
 				plat_stick_cal cal[4];
 
 				plat_sticks_cal(cal);
-				for (k = 0; k < 2; k++)
-					in.push[k] = lfx_push((int)(256 * plat_stick_axis(&cal[k * 2], raw)), (int)(256 * plat_stick_axis(&cal[k * 2 + 1], raw)));
+				for (k = 0; k < 2; k++) {
+					in.lean[k][0] = (int)(256 * plat_stick_axis(&cal[k * 2], raw));
+					in.lean[k][1] = (int)(256 * plat_stick_axis(&cal[k * 2 + 1], raw));
+					in.push[k] = lfx_push(in.lean[k][0], in.lean[k][1]);
+				}
 			}
 			if (a->in.quit_requested) { a->running = false; break; }
 			if (a->in.pressed[IN_POWER] || idle_due(a)) { if (page == LP_COLOR) g_lights = as_was; lights_save(); power_off(a); break; }
@@ -28789,7 +28792,7 @@ static void lights_pages(app *a, int page, int zone, bool second)
 				g_lights.from = LIGHTS_FROM_STYLE;
 				lights_poll();
 			}
-			heading = second ? "Second Color" : "Color";
+			heading = lights_part(&u)->effect == LFX_LEAN ? (second ? "Ring Color" : "Push Color") : second ? "Second Color" : "Color";
 		} else if (page == LP_TEST) {
 			if (!shot) {
 				if (a->in.pressed[IN_BACK]) break;
@@ -28879,11 +28882,17 @@ static void lights_pages(app *a, int page, int zone, bool second)
 static void lights_screen(app *a)
 {
 	if (g_lights_shot > 0) {
-		static const struct { int page, zone; } AT[] = { { LP_MAIN, 0 }, { LP_PARTS, 0 }, { LP_PART, LFX_BAR }, { LP_COLOR, LFX_BAR }, { LP_TELLS, 0 }, { LP_TEST, 0 }, { LP_PART, LFX_ZONES } };
+		static const struct { int page, zone; } AT[] = { { LP_MAIN, 0 }, { LP_PARTS, 0 }, { LP_PART, LFX_BAR }, { LP_COLOR, LFX_BAR }, { LP_TELLS, 0 }, { LP_TEST, 0 }, { LP_PART, LFX_ZONES }, { LP_PART, LFX_LEFT } };
 		const int k = g_lights_shot / 10 - 1;
 
 		g_lights.on = true;
 		if (getenv("TORTOS_LIGHTS_STYLE")) g_lights.style = atoi(getenv("TORTOS_LIGHTS_STYLE"));
+		if (k == 7) {      /* Direction, its stick pushed right */
+			const lights_zone z = { LFX_LEAN, 5, 100, 0xFF7A2F, 0x0050FF };
+
+			lights_set_zone(&g_lights, LFX_LEFT, &z, g_lights_pro);
+			lights_set_zone(&g_lights, LFX_RIGHT, &z, g_lights_pro);
+		}
 		if (k >= 0 && k < (int)(sizeof AT / sizeof *AT)) lights_pages(a, AT[k].page, AT[k].zone, false);
 		return;
 	}
@@ -28908,9 +28917,10 @@ static int lights_page_check(app *a)
 
 		g_lights_pro = pro;
 		if (page == LP_PART && zone < LFX_ZONES && !lights_zone_name(zone, pro)) continue;
-		for (e = 0; e <= (page == LP_PART ? LFX_LEVEL : 0); e++) {
+		for (e = 0; e < (page == LP_PART ? LFX_EFFECTS : 1); e++) {
 			lights_cfg base = keep, now;
 
+			if (e == LFX_CHARGE || e == LFX_ONE) continue;      /* (no one's to choose) */
 			base.style = style;
 			if (page == LP_PART) {       /* with each effect, as each shows other rows */
 				lights_zone z = *lights_zone_of(&base, zone == LFX_ZONES ? LFX_BAR : zone);
@@ -29004,7 +29014,7 @@ static const struct { short x, y, w, h; char shape; } HWT_AT[HWT_COUNT] = {
 	[HWT_L1]     = { -132, -12,  68,  52, HWS_TAB },   [HWT_L2]    = {  -58, -12,  68,  52, HWS_TAB },
 	[HWT_R2]     = {   58, -12,  68,  52, HWS_TAB },   [HWT_R1]    = {  132, -12,  68,  52, HWS_TAB },
 	[HWT_VOLUP]  = { -HWT_W / 2 - 4,  66, 16, 42, HWS_EDGE }, [HWT_VOLDN] = { -HWT_W / 2 - 4, 114, 16, 42, HWS_EDGE },
-	[HWT_HOME]   = { -HWT_W / 2 - 4, 180, 16, 42, HWS_EDGE }, [HWT_POWER] = {  HWT_W / 2 + 4, 138, 16, 42, HWS_EDGE },
+	[HWT_HOME]   = { -HWT_W / 2 - 4, 180, 16, 42, HWS_EDGE }, [HWT_POWER] = {  HWT_W / 2 + 4, 114, 16, 42, HWS_EDGE },
 	[HWT_F1]     = {  -42, 212,  74,  34, HWS_PILL },  [HWT_F2]    = {   42, 212,  74,  34, HWS_PILL },
 	[HWT_UP]     = { -106, 254,  38,  38, HWS_ARM },   [HWT_DOWN]  = { -106, 330,  38,  38, HWS_ARM },
 	[HWT_LEFT]   = { -144, 292,  38,  38, HWS_ARM },   [HWT_RIGHT] = {  -68, 292,  38,  38, HWS_ARM },
@@ -29026,13 +29036,23 @@ static void btntest_key(SDL_Renderer *r, SDL_Rect t, int rad, bool seen, bool do
 	ui_round_rect(r, &t, rad, down ? on : seen ? (SDL_Color){ 52, 128, 82, 255 } : (SDL_Color){ 50, 54, 66, 255 });
 }
 
+/* From a line's top to the middle of its capitals: a name on a button is in the
+ * middle by what is seen of it, where a line has room under it for a tail */
+static int btntest_mid(TTF_Font *f)
+{
+	int top = 0;
+
+	if (!f || TTF_GlyphMetrics(f, 'H', NULL, NULL, NULL, &top, NULL) != 0) return f ? TTF_FontHeight(f) / 2 : 0;
+	return TTF_FontAscent(f) - top / 2;
+}
+
 /* `last`: the button pressed last, on the drawn screen, or -1 */
 static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT_COUNT], bool sticks,
                          const plat_stick_cal *cal, const int raw[4], int last, float leave)
 {
 	const SDL_Rect panel = PM_PANEL;
 	TTF_Font *fs = ui_font(UI_F_META), *ft = ui_font(UI_F_TITLE);
-	const int ls = ui_font_line(UI_F_META), mx = panel.x + panel.w / 2, y0 = panel.y + 134;
+	const int ls = ui_font_line(UI_F_META), mid = btntest_mid(fs), mx = panel.x + panel.w / 2, y0 = panel.y + 134;
 	const SDL_Rect body = { mx - HWT_W / 2, y0, HWT_W, HWT_H }, glass = { mx - 144, y0 + 20, 288, 162 };
 	const SDL_Color on = accent_ink(), name = { 16, 18, 26, 255 };
 	int b, pass, total = hwtest_total(sticks), got = 0;
@@ -29054,10 +29074,10 @@ static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT
 		} else {
 			/* the slider, which is a switch and no button: lit while it mutes, and not counted */
 			const bool m = g_btntest_shot < 0 && plat_muted();
-			const int cy = y0 + 76;
+			const int cy = y0 + HWT_AT[HWT_VOLUP].y;      /* across from Vol +, as Power is from Vol - */
 
-			btntest_key(a->r, (SDL_Rect){ body.x + body.w - 4, cy - 25, 16, 50 }, 5, false, m);
-			ui_text(a->r, fs, "Mute", body.x + body.w + 30, cy - ls / 2, -1, m ? UI_TEXT : UI_TEXT_DIM);
+			btntest_key(a->r, (SDL_Rect){ body.x + body.w - 4, cy - 21, 16, 42 }, 5, false, m);
+			ui_text(a->r, fs, "Mute", body.x + body.w + 30, cy - mid, -1, m ? UI_TEXT : UI_TEXT_DIM);
 		}
 		for (b = 0; b < HWT_COUNT; b++) {
 			const int shape = HWT_AT[b].shape, w = HWT_AT[b].w, h = HWT_AT[b].h, cx = mx + HWT_AT[b].x;
@@ -29077,7 +29097,7 @@ static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT
 				ui_round_rect(a->r, &(SDL_Rect){ cx - 35, cy - 35, 70, 70 }, 35, (SDL_Color){ 16, 18, 25, 255 });
 				k = (SDL_Rect){ cx - 24 + (int)(x * 10), cy - 24 + (int)(y * 10), 48, 48 };
 				btntest_key(a->r, k, 24, seen[b], down[b]);
-				ui_text(a->r, fs, HWT_NAME[b], k.x + 24, k.y + 24 - ls / 2, 0, ink);
+				ui_text(a->r, fs, HWT_NAME[b], k.x + 24, k.y + 24 - mid, 0, ink);
 				continue;
 			}
 			btntest_key(a->r, t, shape == HWS_ARM ? 7 : shape == HWS_EDGE ? 5 : shape == HWS_TAB ? 14 : h / 2, seen[b], down[b]);
@@ -29092,18 +29112,18 @@ static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT
 					else    SDL_RenderDrawLine(a->r, cx - k, py, cx + k, py);
 				}
 			} else if (shape == HWS_EDGE) {
-				ui_text(a->r, fs, HWT_NAME[b], HWT_AT[b].x < 0 ? body.x - 30 : body.x + body.w + 30, cy - ls / 2, HWT_AT[b].x < 0 ? 1 : -1, by);
+				ui_text(a->r, fs, HWT_NAME[b], HWT_AT[b].x < 0 ? body.x - 30 : body.x + body.w + 30, cy - mid, HWT_AT[b].x < 0 ? 1 : -1, by);
 			} else if (shape == HWS_BAR) {
 				ui_text(a->r, fs, HWT_NAME[b], cx, cy + 10, 0, by);
 			} else {
-				ui_text(a->r, fs, HWT_NAME[b], cx, shape == HWS_TAB ? t.y + 20 - ls / 2 : cy - ls / 2, 0, ink);
+				ui_text(a->r, fs, HWT_NAME[b], cx, (shape == HWS_TAB ? t.y + 18 : cy) - mid, 0, ink);
 			}
 		}
 	}
 
 	/* the drawn screen has the last one pressed, large */
-	if (last >= 0) ui_text(a->r, ft, HWT_NAME[last], mx, glass.y + (glass.h - ui_font_line(UI_F_TITLE)) / 2, 0, down[last] ? on : UI_TEXT);
-	else ui_text(a->r, fs, "Press a button", mx, glass.y + (glass.h - ls) / 2, 0, UI_TEXT_DIM);
+	if (last >= 0) ui_text(a->r, ft, HWT_NAME[last], mx, glass.y + glass.h / 2 - btntest_mid(ft), 0, down[last] ? on : UI_TEXT);
+	else ui_text(a->r, fs, "Press a button", mx, glass.y + glass.h / 2 - mid, 0, UI_TEXT_DIM);
 	if (leave > 0) {
 		const int bw = 216, by = glass.y + glass.h - 26;
 

@@ -66,14 +66,47 @@ int main(void)
 
 	/* what each part is offered */
 	for (pro = 0; pro < 2; pro++) for (k = 0; k < LFX_ZONES; k++) {
-		int n = lights_effects(k, pro, e), push = 0;
+		int n = lights_effects(k, pro, e), push = 0, lean = 0;
 
 		for (i = 0; i < n; i++) {
 			push |= e[i] == LFX_PUSH;
+			lean |= e[i] == LFX_LEAN;
 			CK(lights_effect_name(e[i])[0] && lights_effect_hint(e[i])[0], "effect %d has no words", e[i]);
 			CK(e[i] != LFX_ONE && e[i] != LFX_CHARGE, "the test's effect is offered");
 		}
+		CK(lean == (pro && (k == LFX_LEFT || k == LFX_RIGHT)), "Direction offered where there is no ring: %d on %d", k, pro);
 		CK(push == pro, "Stick offered on a %s: %d", pro ? "Pro" : "Brick", push);
+	}
+
+	/* Direction: the side a stick is pushed to, and no other; both at a corner;
+	 * a ring at rest all its own color. Kept as it was picked, and a part with
+	 * no ring has the ring's color */
+	{
+		static const struct { int x, y; const char *lit; } TO[] = {
+			{ 0, 0, "...." }, { 12, -15, "...." }, { 0, -256, "#..." }, { 256, 0, ".#.." }, { 0, 256, "..#." }, { -256, 0, "...#" },
+			{ 181, -181, "##.." }, { -181, 181, "..##" },
+		};
+		const lfx_set r = { LFX_LEAN, 5, 255, 0, 0xFF0000, 0x0000FF };
+		char b2[64];
+		lights_zone got;
+		size_t t;
+
+		for (t = 0; t < sizeof TO / sizeof *TO; t++) for (k = LFX_LEFT; k <= LFX_RIGHT; k++) {
+			lfx_in in = { 0 };
+
+			in.lean[k == LFX_RIGHT][0] = TO[t].x; in.lean[k == LFX_RIGHT][1] = TO[t].y;
+			for (i = 0; i < 4; i++) {
+				const unsigned got4 = lfx_color(&r, k, i, &in);
+
+				CK(got4 == (TO[t].lit[i] == '#' ? 0xFF0000u : 0x0000FFu), "stick %d at %d, %d: light %d is %06X", k, TO[t].x, TO[t].y, i, got4);
+				CK(lfx_color(&r, k == LFX_LEFT ? LFX_RIGHT : LFX_LEFT, i, &in) == 0x0000FF, "and the other stick's ring answered");
+			}
+		}
+		z = (lights_zone){ LFX_LEAN, 5, 50, 0xFF0000, 0x0000FF };
+		lights_zone_write(&z, b2, sizeof b2);
+		CK(lights_zone_read(b2, &got) && !memcmp(&got, &z, sizeof z), "Direction isn't kept: %s", b2);
+		lights_set_zone(&c, LFX_ZONES, &z, true);
+		CK(c.own[LFX_LEFT].effect == LFX_LEAN && c.own[LFX_RIGHT].effect == LFX_LEAN && c.own[LFX_BAR].effect == LFX_SOLID && c.own[LFX_BAR].a == 0x0000FF, "copied to all");
 	}
 
 	/* whose colors */

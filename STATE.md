@@ -150,6 +150,8 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   In Games, Alerts, Light Test. src/lights.c has the settings, src/lightfx.h the effects, shared with our own
   kernel module (dist/brick/plastron/source/brick-leds.c, built by tools/build-brick-leds.sh: again whenever
   either of its two sources changes, check-brickleds says so). None of spruce's or TrimUI's code.
+  **Direction** (his, 2027-01-01, as CRKD's): a stick's ring in one color, the side it is pushed to in another.
+  It needs the ring's four lights to be top, right, bottom, left, as read from TrimUI's kernel: Light Test shows it.
   A still light costs nothing; a moving one some 10 us, 30 times a second, in the kernel, in games too
   unless In Games is Off: **to tell him.** GitHub issue 9 asks for it.
 - [13] **The Brick Pro's Home button** (below the volume keys; the other Bricks

@@ -278,6 +278,20 @@ int main(void)
 		hearing->event(heard, EV_ABS, ABS_X, 2040);
 		wait(60);
 		CK(seen(10) == 0, "%s: let go it is %06X", who, seen(10));
+		/* Direction: right is the axis going down on this Pro, as is down */
+		ask("3 16 FF0000 0000FF 5 255 0\n");
+		wait(1000);
+		CK(seen(10) == 0x6E && seen(11) == 0x6E && seen(12) == 0x6E && seen(13) == 0x6E, "%s: a ring at rest %06X", who, seen(11));
+		hearing->event(heard, EV_ABS, ABS_X, 1290);
+		wait(60);
+		CK(seen(11) == 0x6E0000 && seen(10) == 0x6E && seen(12) == 0x6E && seen(13) == 0x6E, "%s: pushed right: %06X %06X %06X %06X", who, seen(10), seen(11), seen(12), seen(13));
+		hearing->event(heard, EV_ABS, ABS_X, 2005);
+		hearing->event(heard, EV_ABS, ABS_Y, 2890);
+		wait(60);
+		CK(seen(10) == 0x6E0000 && seen(11) == 0x6E && seen(12) == 0x6E, "%s: pushed up: %06X %06X %06X %06X", who, seen(10), seen(11), seen(12), seen(13));
+		hearing->event(heard, EV_ABS, ABS_Y, 2111);
+		ask("3 12 FF0000 000000 5 255 0\n");
+		wait(1000);
 		heard->private = NULL;         /* a pad of someone's, its sticks at 128 of 255 */
 		hearing->event(heard, EV_ABS, ABS_X, 128);
 		wait(60);

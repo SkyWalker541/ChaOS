@@ -160,13 +160,16 @@ static void power(bool on)
 		usleep_range(2000, 4000);	/* for the 5 V to be there */
 }
 
-/* 256ths of the way to its end an axis is */
+/* 256ths of the way to its end an axis is, less than nothing to the first of
+ * the two, which is left or up */
 static int along(int i)
 {
 	const int from = READ_ONCE(axis[which[i]]) - rest[i], a = ends[i][0] - rest[i], b = ends[i][1] - rest[i];
 	const int way = (from >= 0) == (a >= 0) ? a : b;	/* (never 0, and of either sign) */
 
-	return clamp(from * 256 / way, 0, 256);
+	const int far = clamp(from * 256 / way, 0, 256);
+
+	return way == a ? -far : far;
 }
 
 static int pushed(int s)
@@ -179,7 +182,8 @@ static void draw(void)
 {
 	const unsigned int now = jiffies_to_msecs(jiffies);
 	const lfx_set *s;
-	lfx_in in = { .now = now, .pressed = READ_ONCE(pressed), .any = READ_ONCE(any), .push = { pushed(0), pushed(1) } };
+	lfx_in in = { .now = now, .pressed = READ_ONCE(pressed), .any = READ_ONCE(any), .push = { pushed(0), pushed(1) },
+		      .lean = { { along(0), along(1) }, { along(2), along(3) } } };
 	bool again = false, any_lit = false, same = true;
 	int z, i, w = 256;
 
@@ -348,7 +352,7 @@ static void changed(void)
 
 	for (z = 0; z < LFX_ZONES; z++) {
 		hear |= scene[z].bright && lfx_listens(scene[z].effect);
-		push |= scene[z].bright && scene[z].effect == LFX_PUSH;
+		push |= scene[z].bright && lfx_sticks(scene[z].effect);
 	}
 	WRITE_ONCE(stick, push);
 	listen(hear);

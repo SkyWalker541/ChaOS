@@ -34,6 +34,8 @@ enum {
 	LFX_LEVEL,       /* as much of the zone as `level`, in the first */
 	LFX_CHARGE,      /* the same, and filling the rest over and over */
 	LFX_ONE,         /* light `level` of the zone alone: the Light Test */
+	LFX_LEAN,        /* a stick's ring in the second, the side it is pushed to in the first
+	                  * (last, as an effect is kept by its number) */
 	LFX_EFFECTS
 };
 
@@ -51,6 +53,7 @@ typedef struct {
 	unsigned pressed;
 	int      any;           /* whether anything was ever pressed */
 	int      push[2];       /* how far each stick is, 0 to 256 */
+	int      lean[2][2];      /* and which way, right and down, each -256 to 256 */
 } lfx_in;
 
 static const struct { unsigned char at, n; } LFX_AT[LFX_ZONES] = {
@@ -66,7 +69,8 @@ static const unsigned char LFX_X[LFX_COUNT] = {
 
 /* Whether an effect moves by itself, or answers to the buttons or a stick */
 static inline int lfx_moves(int e)   { return (e >= LFX_BREATHE && e <= LFX_EMBER) || e == LFX_CHARGE; }
-static inline int lfx_listens(int e) { return e == LFX_PRESS || e == LFX_PUSH; }
+static inline int lfx_listens(int e) { return e == LFX_PRESS || e == LFX_PUSH || e == LFX_LEAN; }
+static inline int lfx_sticks(int e)  { return e == LFX_PUSH || e == LFX_LEAN; }
 
 /* `w` of 256 from a to b */
 static inline unsigned lfx_mix(unsigned a, unsigned b, int w)
@@ -167,6 +171,12 @@ static inline unsigned lfx_color(const lfx_set *s, int z, int i, const lfx_in *i
 	case LFX_PUSH:     /* (a zone with no stick of its own goes by whichever is pushed further) */
 		d = z == LFX_LEFT ? in->push[0] : z == LFX_RIGHT ? in->push[1] : in->push[0] > in->push[1] ? in->push[0] : in->push[1];
 		return lfx_mix(s->b, s->a, d < 0 ? 0 : d > 256 ? 256 : d);
+	case LFX_LEAN: {   /* the ring's four are its top, right, bottom and left; between two, both */
+		const int *v = in->lean[z == LFX_RIGHT], to = i == 0 ? -v[1] : i == 1 ? v[0] : i == 2 ? v[1] : -v[0];
+
+		d = (to - 20) * 256 / 160;      /* (181 each way is all of it, at a corner) */
+		return z != LFX_LEFT && z != LFX_RIGHT ? s->b : lfx_mix(s->b, s->a, d < 0 ? 0 : d > 256 ? 256 : d);
+	}
 	case LFX_LEVEL:
 	case LFX_CHARGE:   /* in hundredths of a light; a zone of one says it by how bright it is */
 		d = (int)s->level * n - i * 100;

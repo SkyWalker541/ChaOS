@@ -494,6 +494,7 @@ doing.
 | Comet, Sparkle, Ember | The first color over the second: running along, in glints, as a fire |
 | On Press | Lights up with every button you press but Power |
 | Stick | On the Brick Pro: brightens as the stick is pushed |
+| Direction | On the Brick Pro, for a stick's own ring: the ring in one color, and the side you push to in another |
 | Battery | As much of it lit as there is charge |
 
 In a color, **X** is for fine tuning: its hue, how strong it is and how light.

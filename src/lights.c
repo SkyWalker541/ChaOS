@@ -56,6 +56,7 @@ static const struct { const char *name, *hint; bool a, b, speed; } EFFECT[LFX_EF
 	[LFX_EMBER]    = { "Ember",       "A fire between the two colors",                true,  true,  true },
 	[LFX_PRESS]    = { "On Press",    "The first color at each press, then the second", true, true, true },
 	[LFX_PUSH]     = { "Stick",       "Goes to the first color as it is pushed",      true,  true,  false },
+	[LFX_LEAN]     = { "Direction",   "The side you push it to lights up",           true,  true,  false },
 	[LFX_LEVEL]    = { "Battery",     "As much of it lit as there is charge",         true,  false, false },
 	[LFX_CHARGE]   = { "Charging",    "",                                             true,  false, true },
 	[LFX_ONE]      = { "Test",        "",                                             true,  false, false },
@@ -69,6 +70,7 @@ bool lights_has_speed(int e)  { return e >= 0 && e < LFX_EFFECTS && EFFECT[e].sp
 
 static bool offered(int zone, bool pro, int e)
 {
+	if (e == LFX_LEAN) return pro && (zone == LFX_LEFT || zone == LFX_RIGHT);      /* a ring of its own */
 	if (e < 0 || e > LFX_LEVEL) return false;
 	/* one light has nowhere for a gradient to go */
 	if ((zone == LFX_F1 || zone == LFX_F2) && e == LFX_GRADIENT) return false;
@@ -80,7 +82,10 @@ int lights_effects(int zone, bool pro, int out[LFX_EFFECTS])
 {
 	int e, n = 0;
 
-	for (e = 0; e < LFX_EFFECTS; e++) if (offered(zone, pro, e)) out[n++] = e;
+	for (e = 0; e <= LFX_LEVEL; e++) {
+		if (offered(zone, pro, e)) out[n++] = e;
+		if (e == LFX_PUSH && offered(zone, pro, LFX_LEAN)) out[n++] = LFX_LEAN;      /* beside the other one */
+	}
 	return n;
 }
 
@@ -157,7 +162,9 @@ void lights_set_zone(lights_cfg *c, int zone, const lights_zone *z, bool pro)
 	for (k = 0; k < LFX_ZONES; k++) {
 		if (zone != LFX_ZONES && k != zone) continue;
 		c->own[k] = *z;
-		if (!offered(k, pro, z->effect)) c->own[k].effect = LFX_SOLID;
+		if (offered(k, pro, z->effect)) continue;
+		c->own[k].effect = LFX_SOLID;
+		if (z->effect == LFX_LEAN) c->own[k].a = z->b;      /* what such a ring is, most of the time */
 	}
 }
 
@@ -172,7 +179,7 @@ bool lights_zone_read(const char *s, lights_zone *z)
 	unsigned a, b;
 
 	if (!s || sscanf(s, "%d %x %x %d %d", &e, &a, &b, &sp, &br) != 5) return false;
-	if (e < 0 || e > LFX_LEVEL || a > 0xFFFFFF || b > 0xFFFFFF || sp < 1 || sp > 10 || br < 5 || br > 100) return false;
+	if (e < 0 || (e > LFX_LEVEL && e != LFX_LEAN) || a > 0xFFFFFF || b > 0xFFFFFF || sp < 1 || sp > 10 || br < 5 || br > 100) return false;
 	*z = (lights_zone){ (unsigned char)e, (unsigned char)sp, (unsigned char)br, a, b };
 	return true;
 }
@@ -216,7 +223,7 @@ void lights_scene(const lights_cfg *c, const lights_now *now, bool pro, lfx_set 
 		o->speed = 5;
 		if (!lights_zone_name(k, pro)) continue;
 		*o = (lfx_set){ z->effect, z->speed, (unsigned char)(z->bright * all * 255 / 10000), 0, z->a, z->b };
-		if (!offered(k, pro, o->effect)) o->effect = LFX_SOLID;
+		if (!offered(k, pro, o->effect)) { if (o->effect == LFX_LEAN) o->a = o->b; o->effect = LFX_SOLID; }
 		if (c->from != LIGHTS_FROM_STYLE) {
 			o->a = as_light(c->from == LIGHTS_FROM_MENU ? now->menu : now->console);
 			o->b = beside(o->a);
