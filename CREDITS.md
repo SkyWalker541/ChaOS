@@ -59,7 +59,7 @@ because the Brick's screen and Wi-Fi don't work without them.
   `libGLESv2`, `libGLESv1_CM`, `libsrv_um`, `libusc`, `libglslcompiler` and
   those beside them) and the GPU's firmware (`rgx.fw.22.102.54.38`). The
   driver's kernel part, `pvrsrvkm`, is open: MIT or GPL-2.0.
-  Since 2.9.4 the whole system runs the same driver's newer version, with
+  Since 2.9.6-test the whole system runs the same driver's newer version, with
   Vulkan (DDK 1.19; in 2.9.5-test, Dreamcast games alone): those libraries,
   `libVK_IMG`, `libvulkan`, `libufwriter` and its firmware, as TrimUI's own
   firmware has them, from https://github.com/knulli-cfw/ge8300-drivers. TortOS
@@ -110,6 +110,25 @@ Sine Absolute Value"** by **RiskyJumps**, from libretro's glsl-shaders
 choice, ported the same way (ChaOS-diatom, `shaders/scan/`). Licence:
 **public domain**, as its header says.
 
+**Soft CRT**, **Bright CRT** and Dreamcast's **Scanlines + Grille** are ChaOS's
+own, and **LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
+color stripes (ChaOS-diatom, `shaders/tv/` and `shaders/lcd/`).
+
+**Smooth**: **MMPX** by **Morgan McGuire** and **Mara Gagiu**
+(https://casual-effects.com/research/McGuire2021PixelArt/), adapted for GLSL by
+**hunterk**, ported the same way (ChaOS-diatom, `shaders/mmpx/`). Licence:
+**MIT**, Copyright 2020 Morgan McGuire & Mara Gagiu; its text is beside the
+port, as below.
+
+**Dot** by **Themaister**, from libretro's glsl-shaders
+(`handheld/shaders/dot.glsl`), ported the same way (ChaOS-diatom,
+`shaders/dot/`). Licence: **public domain**.
+
+**Sharp Pixels**: **sharp-bilinear-simple** by **rsn8887**, after
+**Themaister**, from libretro's glsl-shaders
+(`interpolation/shaders/sharp-bilinear-simple.glsl`), ported the same way
+(ChaOS-diatom, `shaders/cpu_shader.c`). Licence: **public domain**.
+
 ---
 
 ## Boot animation
@@ -154,8 +173,8 @@ its authors' work.
 | mGBA | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba |
 | Snes9x 2010 | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 |
 | Genesis Plus GX | Genesis, Master System, Game Gear | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX |
-| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
-| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
+| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast, on Pre-Release (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
+| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD, on Pre-Release (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
 
 **Snes9x 2010 and Genesis Plus GX forbid commercial use.** This OS may not be
 sold, put behind a paywall, or shipped with a device that is sold.
@@ -277,6 +296,9 @@ website credits is in this file, which goes on every card (`make check-credits`)
 - **crt-lottes-fast**: https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes-fast.glsl
 - **lcd3x**: https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/lcd3x.glsl
 - **Resolution-Independent Scanlines**: https://github.com/libretro/glsl-shaders/blob/master/scanlines/shaders/res-independent-scanlines.glsl
+- **MMPX**: https://casual-effects.com/research/McGuire2021PixelArt/
+- **Dot**: https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/dot.glsl
+- **sharp-bilinear-simple**: https://github.com/libretro/glsl-shaders/blob/master/interpolation/shaders/sharp-bilinear-simple.glsl
 - **Themaister**: https://github.com/Themaister
 - **libretro**: https://www.libretro.com
 - **Evan Amos**: https://commons.wikimedia.org/wiki/User:Evan-Amos
@@ -298,7 +320,7 @@ website credits is in this file, which goes on every card (`make check-credits`)
 - **FriBidi**: https://github.com/fribidi/fribidi
 - **rsync**: https://rsync.samba.org
 - **Ubuntu**: https://ubuntu.com
-- **MAME (chdman)**: https://www.mamedev.org
+- **MAME (chdman, on Pre-Release)**: https://www.mamedev.org
 
 ---
 

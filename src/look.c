@@ -29,8 +29,36 @@ static const char *const W_DIR[] = { "Up right", "Up left", "Down right", "Down 
  * dims one channel in three, the grille lights one, the shadow mask is a
  * grille shifted every row */
 static const char *const W_MASK[] = { "Off", "Grille Lite", "Grille", "Shadow Mask", NULL };
-static const char *const W_CRT_STYLE[] = { "crt-lottes-fast", "Scanlines", NULL };
-static const char *const W_PT_STYLE[] = { "PT SkyWalker541", "lcd3x", NULL };
+/* ChaOS: THE STYLES a console may be drawn with, by the kind of screen it
+ * had. A style is kept by its number here, so a new one goes at the end of
+ * its list. `style` is what Diatom calls it (ChaOS-diatom, src/shading.c). */
+typedef struct { const char *style; look_shader shader; const char *hint; } style_info;
+#define MAX_STYLES 6
+static const char *const W_CRT_STYLE[] = { "crt-lottes-fast", "Scanlines", "Soft CRT", "Bright CRT",
+                                           "Smooth", "Sharp Pixels", NULL };
+static const style_info CRT_STYLES[MAX_STYLES] = {
+	{ "crt",       LS_CRT,    "A CRT: phosphors, scanlines, curved glass" },
+	{ "scanlines", LS_CRT,    "Scanlines only, light on speed" },
+	{ "softcrt",   LS_SOFT,   "A gentle CRT, light on speed" },
+	{ "brightcrt", LS_BRIGHT, "A crisp, bright CRT, light on speed" },
+	{ "smooth",    LS_SMOOTH, "Rounds off jagged edges. Best for 2D games" },
+	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
+};
+static const char *const W_PT_STYLE[] = { "PT SkyWalker541", "lcd3x", "LCD Grid", "Dot", "Sharp Pixels", NULL };
+static const style_info PT_STYLES[MAX_STYLES] = {
+	{ "pt",        LS_PT,     "A Game Boy LCD: backing, shadows and light" },
+	{ "lcd3x",     LS_LCD,    "A plain LCD grid with color stripes" },
+	{ "lcdgrid",   LS_GRID,   "A plain LCD grid, light on speed" },
+	{ "dot",       LS_DOT,    "Each pixel a round dot" },
+	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
+};
+static const char *const W_LCD_STYLE[] = { "lcd3x", "LCD Grid", "Dot", "Sharp Pixels", NULL };
+static const style_info LCD_STYLES[MAX_STYLES] = {
+	{ "lcd3x",     LS_LCD,    "A plain LCD grid with color stripes" },
+	{ "lcdgrid",   LS_GRID,   "A plain LCD grid, light on speed" },
+	{ "dot",       LS_DOT,    "Each pixel a round dot" },
+	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
+};
 
 /* The shader's parameter list (PT_SkyWalker541.glsl, and pt_shader.c in
  * ChaOS-diatom, which match): name, default, range and step are its own. */
@@ -87,15 +115,59 @@ const look_param_info look_params[LP_COUNT] = {
 	 * amplitude, which past 100% brightens between the lines, and how light
 	 * the lines are; Diatom keeps the rest at their defaults, with Automatic
 	 * Scale on (one line a game row). */
-	[LP_CRT_STYLE]              = { "style", "Style", 0, 0, 1, 1, LG_PAGE, F_WORDS, W_CRT_STYLE, LS_CRT },
+	[LP_CRT_STYLE]              = { "style", "Style", 0, 0, 5, 1, LG_PAGE, F_WORDS, W_CRT_STYLE, LS_CRT },
 	[LP_SCAN_AMP]               = { "amp", "Brightness", 1.25f, 0, 2, 0.05f, LG_PAGE, F_PCT, NULL, LS_CRT },
 	[LP_SCAN_LINES_BLACK]       = { "lines_black", "Line Brightness", 0, 0, 1, 0.05f, LG_PAGE, F_PCT, NULL, LS_CRT },
 	/* A Game Boy console's Style, written to Diatom as `style = lcd3x`:
 	 * lcd3x's grid, which, unlike PT's, looks the same at any size */
-	[LP_PT_STYLE]               = { "pt_style", "Style", 0, 0, 1, 1, LG_COUNT, F_WORDS, W_PT_STYLE, LS_PT },
+	[LP_PT_STYLE]               = { "pt_style", "Style", 0, 0, 4, 1, LG_COUNT, F_WORDS, W_PT_STYLE, LS_PT },
+	[LP_LCD_STYLE]              = { "lcd_style", "Style", 0, 0, 3, 1, LG_COUNT, F_WORDS, W_LCD_STYLE, LS_LCD },
+	/* Soft CRT's and Bright CRT's (ChaOS-diatom, shaders/tv) */
+	[LP_SOFT_BRIGHT]            = { "soft_brightness", "Brightness", 1.10f, 0.5f, 2, 0.05f, LG_PAGE, F_PCT, NULL, LS_SOFT },
+	[LP_SOFT_LINES]             = { "soft_lines", "Scanline Intensity", 0.45f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_SOFT },
+	[LP_SOFT_GLOW]              = { "soft_glow", "Glow", 0.60f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_SOFT },
+	[LP_SOFT_MASK]              = { "soft_mask", "Mask Intensity", 0.20f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_SOFT },
+	[LP_SOFT_BLUR]              = { "soft_blur", "Softness", 1.00f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_SOFT },
+	[LP_BRIGHT_BRIGHT]          = { "bright_brightness", "Brightness", 1.80f, 0.5f, 2, 0.05f, LG_PAGE, F_PCT, NULL, LS_BRIGHT },
+	[LP_BRIGHT_LINES]           = { "bright_lines", "Scanline Intensity", 0.95f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_BRIGHT },
+	[LP_BRIGHT_GLOW]            = { "bright_glow", "Glow", 0.70f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_BRIGHT },
+	[LP_BRIGHT_MASK]            = { "bright_mask", "Mask Intensity", 0.30f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_BRIGHT },
+	[LP_BRIGHT_BLUR]            = { "bright_blur", "Softness", 0.20f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_BRIGHT },
+	/* LCD Grid's: more is brighter, so fainter lines, as lcd3x's */
+	[LP_GRID_ROWS]              = { "grid_rows", "Fade Rows", 10, 1, 32, 0.5f, LG_PAGE, F_NUM1, NULL, LS_GRID },
+	[LP_GRID_COLS]              = { "grid_columns", "Fade Columns", 5, 1, 32, 0.5f, LG_PAGE, F_NUM1, NULL, LS_GRID },
+	/* dot.glsl's */
+	[LP_DOT_GAMMA]              = { "gamma", "Dot Contrast", 2.4f, 0, 5, 0.05f, LG_PAGE, F_NUM2, NULL, LS_DOT },
+	[LP_DOT_BLEND]              = { "blend", "Dot Glow", 0.65f, 0, 1, 0.01f, LG_PAGE, F_PCT_OFF, NULL, LS_DOT },
 };
 
-/* A CRT console's parameter that belongs to the other Style */
+look_param look_style_param(look_console c)
+{
+	switch (look_shader_of(c)) {
+	case LS_CRT: return LP_CRT_STYLE;
+	case LS_PT:  return LP_PT_STYLE;
+	case LS_LCD: return LP_LCD_STYLE;
+	default:     return LP_COUNT;
+	}
+}
+
+static const style_info *style_list(look_param p)
+{
+	return p == LP_CRT_STYLE ? CRT_STYLES : p == LP_PT_STYLE ? PT_STYLES : LCD_STYLES;
+}
+
+/* A Style's row of its list; p is a Style parameter. A number past the list's
+ * end, from a newer ChaOS's card, is the first. */
+static const style_info *style_of(const look_settings *s, look_param p)
+{
+	const style_info *t = style_list(p);
+	int k = (int)floorf(s->v[p] + 0.5f);
+
+	return &t[k >= 0 && k <= (int)look_params[p].max ? k : 0];
+}
+
+/* crt-lottes-fast and Scanlines are both LS_CRT's: a parameter that belongs
+ * to the one that isn't drawn */
 static bool other_style(const look_settings *s, look_param p)
 {
 	bool scan = (int)floorf(s->v[LP_CRT_STYLE] + 0.5f) == 1;
@@ -113,9 +185,10 @@ static bool other_style(const look_settings *s, look_param p)
 
 const char *look_style_name(look_console c, const look_settings *s)
 {
-	look_shader sh = look_shader_of(c);
-	if (sh == LS_CRT && (int)floorf(s->v[LP_CRT_STYLE] + 0.5f) == 1) return "Scanlines";
-	return look_shader_name(look_active_shader(c, s));
+	look_param p = look_style_param(c);
+
+	if (p == LP_COUNT) return "";
+	return look_params[p].words[style_of(s, p) - style_list(p)];
 }
 
 bool look_heavy(look_console c, const look_settings *s)
@@ -126,12 +199,12 @@ bool look_heavy(look_console c, const look_settings *s)
 
 look_shader look_active_shader(look_console c, const look_settings *s)
 {
-	look_shader sh = look_shader_of(c);
-	if (sh == LS_PT && (int)floorf(s->v[LP_PT_STYLE] + 0.5f) == 1) return LS_LCD;
+	look_param p = look_style_param(c);
+
 	/* ChaOS: PT at every Display Mode (2026-12-19, Diatom 0.9.32 draws its
 	 * Grid and LCD Dot at any scale); lcd3x stood in for it at Aspect and
 	 * Stretch until then */
-	return sh;
+	return p == LP_COUNT ? LS_NONE : style_of(s, p)->shader;
 }
 
 bool look_param_is_switch(look_param p)
@@ -141,9 +214,16 @@ bool look_param_is_switch(look_param p)
 
 bool look_param_kept(look_console c, look_param p)
 {
-	look_shader sh = look_shader_of(c);
-	if (p < 0 || p >= LP_COUNT || sh == LS_NONE) return false;
-	return look_params[p].shader == sh || (sh == LS_PT && look_params[p].shader == LS_LCD);
+	const look_param st = look_style_param(c);
+	const style_info *t;
+	int k;
+
+	if (p < 0 || p >= LP_COUNT || st == LP_COUNT) return false;
+	if (p == LP_CRT_STYLE || p == LP_PT_STYLE || p == LP_LCD_STYLE) return p == st;
+	t = style_list(st);
+	for (k = 0; k <= (int)look_params[st].max; k++)
+		if (t[k].shader == look_params[p].shader) return true;
+	return false;
 }
 
 static const char *const GROUP_LABEL[LG_COUNT] = {
@@ -199,6 +279,20 @@ static const char *const PARAM_HINT[LP_COUNT] = {
 	[LP_LCD_STRIPES]            = "Higher fades the color stripes in each pixel",
 	[LP_SCAN_AMP]               = "How bright the picture is",
 	[LP_SCAN_LINES_BLACK]       = "How bright the dark lines are. 0% is black",
+	[LP_SOFT_BRIGHT]               = "How bright the picture is",
+	[LP_SOFT_LINES]                = "How dark the gaps between the lines are",
+	[LP_SOFT_GLOW]                 = "How much bright colors close the gaps",
+	[LP_SOFT_MASK]                 = "How strongly the phosphor pattern shows",
+	[LP_SOFT_BLUR]                 = "How soft the picture is, side to side",
+	[LP_BRIGHT_BRIGHT]             = "How bright the picture is",
+	[LP_BRIGHT_LINES]              = "How dark the gaps between the lines are",
+	[LP_BRIGHT_GLOW]               = "How much bright colors close the gaps",
+	[LP_BRIGHT_MASK]               = "How strongly the phosphor pattern shows",
+	[LP_BRIGHT_BLUR]               = "How soft the picture is, side to side",
+	[LP_GRID_ROWS]              = "Higher fades the dark lines between rows",
+	[LP_GRID_COLS]              = "Higher fades the dark lines between columns",
+	[LP_DOT_GAMMA]              = "Higher makes the dots smaller and darker",
+	[LP_DOT_BLEND]              = "Higher fills the gaps between dots with light",
 };
 
 const char *look_param_hint(const look_settings *s, look_param p)
@@ -242,12 +336,8 @@ const char *look_param_hint(const look_settings *s, look_param p)
 	case LP_PIXEL_EFFECT:
 		return v ? "Lines between the pixels, like the real LCD"
 		         : "Plain pixels, no lines between them";
-	case LP_PT_STYLE:
-		return v ? "lcd3x: a plain LCD grid, light on speed"
-		         : "A Game Boy LCD: backing, shadows and light";
-	case LP_CRT_STYLE:
-		return v ? "Scanlines only, light on speed"
-		         : "A CRT: phosphors, scanlines, curved glass";
+	case LP_PT_STYLE: case LP_CRT_STYLE: case LP_LCD_STYLE:
+		return s ? style_of(s, p)->hint : "";
 	default:
 		return PARAM_HINT[p] ? PARAM_HINT[p] : "";
 	}
@@ -308,6 +398,12 @@ const char *look_shader_name(look_shader s)
 	case LS_PT:  return "PT SkyWalker541";
 	case LS_CRT: return "crt-lottes-fast";
 	case LS_LCD: return "lcd3x";
+	case LS_SOFT:   return "Soft CRT";
+	case LS_BRIGHT: return "Bright CRT";
+	case LS_GRID:   return "LCD Grid";
+	case LS_SMOOTH: return "Smooth";
+	case LS_DOT:    return "Dot";
+	case LS_SHARP:  return "Sharp Pixels";
 	default:     return "";
 	}
 }
@@ -418,7 +514,8 @@ bool look_param_shown(const look_settings *s, look_param p)
 	case LP_DOT_SOFTNESS:
 	case LP_DOT_GAP_OPACITY:
 	case LP_DOT_MIN_BRIGHTNESS: return false;     /* LCD Dot is gone */
-	case LP_PT_STYLE:           return false;     /* its own row, on the shader's page */
+	case LP_PT_STYLE: case LP_LCD_STYLE:
+		return false;     /* its own row, on the shader's page */
 	case LP_SHADOW_DISTANCE:
 	case LP_SHADOW_DIRECTION:   return s->v[LP_SHADOW_OPACITY] > 0.005f;
 	case LP_GLARE_STRENGTH: case LP_GLARE_SPREAD: case LP_SHEEN_STRENGTH:
@@ -449,6 +546,9 @@ static const look_param ORDER[] = {
 	LP_CRT_GAMMA, LP_CRT_CURVATURE, LP_CRT_TRINITRON, LP_CRT_CORNER,
 	LP_LCD_SCANLINES, LP_LCD_STRIPES,
 	LP_SCAN_AMP, LP_SCAN_LINES_BLACK,
+	LP_SOFT_BRIGHT, LP_SOFT_LINES, LP_SOFT_GLOW, LP_SOFT_MASK, LP_SOFT_BLUR,
+	LP_BRIGHT_BRIGHT, LP_BRIGHT_LINES, LP_BRIGHT_GLOW, LP_BRIGHT_MASK, LP_BRIGHT_BLUR,
+	LP_GRID_ROWS, LP_GRID_COLS, LP_DOT_GAMMA, LP_DOT_BLEND,
 };
 
 int look_group_rows(const look_settings *s, look_shader sh, look_group g, look_param *out)
@@ -465,19 +565,17 @@ int look_group_rows(const look_settings *s, look_shader sh, look_group g, look_p
 
 bool look_write_cfg(const char *path, look_console c, const look_settings *s)
 {
-	look_shader sh = look_shader_of(c), act = look_active_shader(c, s);
+	look_shader act = look_active_shader(c, s);
 	FILE *f;
 	int i;
 
-	if (sh == LS_NONE || !(f = fopen(path, "w"))) return false;
+	if (act == LS_NONE || !(f = fopen(path, "w"))) return false;
 	fprintf(f, "# Written by ChaOS for Diatom's SETSHADER: %s\n", look_style_name(c, s));
 	fprintf(f, "console = %s\nenabled = %d\n", look_console_name(c), s->on ? 1 : 0);
-	if (sh == LS_CRT)
-		fprintf(f, "style = %s\n", choice(s, LP_CRT_STYLE) == 1 ? "scanlines" : "crt");
-	if (sh == LS_PT)
-		fprintf(f, "style = %s\n", act == LS_LCD ? "lcd3x" : "pt");
+	fprintf(f, "style = %s\n", style_of(s, look_style_param(c))->style);
 	for (i = 0; i < LP_COUNT; i++)
 		if (look_params[i].shader == act && i != LP_CRT_STYLE && i != LP_PT_STYLE &&
+		    i != LP_LCD_STYLE &&
 		    !other_style(s, (look_param)i))
 			fprintf(f, "%s = %g\n", look_params[i].name, (double)s->v[i]);
 	return fclose(f) == 0;

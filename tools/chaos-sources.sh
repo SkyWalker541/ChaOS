@@ -64,7 +64,8 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
 
   ChaOS-diatom-source.tar.gz
       ChaOS-diatom, the emulator (diatom), with rewind and its shaders: PT
-      SkyWalker541 (MIT), crt-lottes-fast and lcd3x (public domain).
+      SkyWalker541 and Smooth (MIT), crt-lottes-fast, lcd3x, Scanlines, Dot
+      and Sharp Pixels (public domain).
       MPL-2.0. https://github.com/SkyWalker541/ChaOS-diatom
 
   bash-source.tar.xz

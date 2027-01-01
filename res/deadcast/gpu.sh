@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # ChaOS: the GPU's driver for Dreamcast games (src/dreamcast.h). Since
-# 2.9.4 the whole system runs DDK 1.19 (tools/gpu119-all.sh) and this
+# 2.9.6-test the whole system runs DDK 1.19 (tools/gpu119-all.sh) and this
 # changes nothing but its mark. Without usr/lib/chaos-gpu/all, as in 2.9.5-test:
 # Deadcast draws with Vulkan, which TortOS's PowerVR driver (DDK 1.11) hasn't
 # got; 1.19 has, and needs its own kernel module and firmware, so 1.19 is there
