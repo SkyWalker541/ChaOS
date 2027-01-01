@@ -332,7 +332,7 @@ static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are 
 static bool lock_allowed(void);
 static int g_cl_look;                 /* ChaOS: Muse's and Lore's Colors (cl_look_load) */
 static void cl_look_step(int d);
-static bool g_drawer_back;            /* and the game was gone back into, as at power on */
+static bool g_drawer_want;            /* ChaOS: MENU + F1 was pressed in the game */
 static bool g_drawer_asked;           /* ChaOS: the game is pausing for the drawer (mini_game) */
 static void drawer_game_tick(void);
 static bool mute_moved(void);
@@ -1414,6 +1414,7 @@ static char shelf_initial(const char *s);
 static const char *shelf_key(const sysview *v, int i);
 static int  list_page(int sel, int n, int page, int dir);
 static void letter_show(char c);   /* ChaOS: the popup for a letter, any list */
+static bool letter_up(void);
 
 static void pn_speed_load(void)
 {
@@ -3421,6 +3422,16 @@ static void aout_tell_diatom(const aout_state *s, const char *dev, bool force,
 	        muse_has_it ? " (Muse has the headset)" : "");
 }
 
+/* ChaOS: a volume press with the slider on mute, said over whatever is up: a
+ * game's own notice there, the popup anywhere else */
+static bool g_game_ticking, g_game_tick;
+static void st_note(const char *head, const char *body, const char *pic, unsigned ms);
+static void muted_said(void)
+{
+	if (g_game_ticking || g_game_tick) st_note("Mute switch is on", "Turn it off first", NULL, 1800);
+	else plat_osd_say(PLAT_MUTED_SAY);
+}
+
 /* The headset's own volume, kept at the Brick's level while sound goes to one.
  *
  * The volume keys move the codec, which a Bluetooth route bypasses, so on a
@@ -3544,12 +3555,15 @@ static void bt_volume_follow(const char *out, bool fresh)
 				int  have = g_game_ticking && level >= 0 ? level : plat_volume_get();
 
 				want = vol_from_bt(hv, plat_volume_max(), PLAT_VOL_MAX, have);
-				/* ChaOS: muted, its buttons bring the sound back, as the
-				 * Brick's do, at the level there was */
+				/* ChaOS: muted, its buttons move nothing, as the Brick's
+				 * don't: silence is sent again, and why is said. Only to
+				 * one that was sent it: a headset says its own level as it
+				 * connects, and that isn't a press */
 				if (!echo && plat_muted()) {
-					/* only one that was sent 0: a headset says its own level as
-					 * it connects, and that isn't a press */
-					if (want > 0 && sent == 0 && !strcmp(who, sent_to)) { plat_mute_set(false); sent = -1; }
+					if (want > 0 && sent == 0 && !strcmp(who, sent_to)) {
+						sent = -1;
+						muted_said();
+					}
 				} else if (!echo && want != have) {
 					if (g_game_ticking)
 						plat_resident_line("SETLEVEL\tkind=volume\tindex=%d\tcount=%d",
@@ -4190,8 +4204,11 @@ static void on_hotkey(const char *l)
 	char sp[LIB_PATH * 2 + 16], pv[LIB_PATH * 2 + 16], body[64], age[32];
 	struct stat st;
 
-	if (!k || !g_st.base[0]) return;
+	if (!k) return;
 	k += 4;
+	if (!strncmp(k, "muted", 5)) { st_note("Mute switch is on", "Turn it off first", NULL, 1800); return; }
+	if (!strncmp(k, "player", 6)) { g_drawer_want = true; return; }   /* MENU + F1 */
+	if (!g_st.base[0]) return;
 	if (strstr(l, "states=0")) {
 		st_note("Save State", "This game can't save states", NULL, 1500);
 		return;
@@ -16255,8 +16272,8 @@ static const cl_palette *cl_pal(void)
 
 /* ---- ChaOS: THE DRAWER -----------------------------------------------------
  *
- * Muse and Lore over a paused game, slid down by the slider switch and gone when
- * it goes up (the maintainer, 2026-12-25): the same screens, not a second set.
+ * Muse and Lore over a paused game, slid down by MENU + F1 and gone at the next
+ * (the maintainer, 2026-12-25 and 31): the same screens, not a second set.
  * Each draws a page (cl_page) and shows it (cl_show); with the drawer open the
  * page is a texture of the drawer's own size, laid in its border over the game,
  * blurred. So VW and VH are the page's size, and never the screen's, on every
@@ -16267,7 +16284,7 @@ static const cl_palette *cl_pal(void)
  * are the full screen's (his word, 2026-12-25), so MENU and X do nothing here
  * (mini_only) and those screens are never drawn this small.
  *
- * Nothing but the switch closes it: B goes back inside and stops at the top,
+ * Nothing but MENU + F1 closes it: B goes back inside and stops at the top,
  * and SELECT and START change between the two. Opening and closing it, and
  * the game's side, are mini_game. */
 #define MINI_X  50
@@ -16279,8 +16296,7 @@ static const cl_palette *cl_pal(void)
 #define MINI_SLIDE_MS 200
 static struct {
 	bool  on;
-	bool  shut, power;        /* the switch went up; power, or nobody there */
-	bool  menu;               /* it went up while the screen was locked: the in-game menu next */
+	bool  shut, power;        /* MENU + F1 again; power, or nobody there */
 	float seen;               /* 0 up, 1 all the way down */
 	SDL_Texture *page;        /* what the screens draw */
 	SDL_Texture *game, *blur; /* the game as it was, and blurred */
@@ -16297,10 +16313,10 @@ static struct {
 
 /* Asked by every Muse and Lore loop as it reads the buttons: true closes them
  * all, the way a power button over a game always has (g_muse_gone) */
-static bool mini_shut(void)
+static bool mini_shut(const in_state *in)
 {
 	if (!g_mini.on) return false;
-	if (!plat_slider_down()) g_mini.shut = true;
+	if (in->pressed[IN_F1] && plat_menu_held()) g_mini.shut = true;
 	if (g_mini.shut || g_mini.power) g_muse_gone = true;
 	return g_mini.shut || g_mini.power;
 }
@@ -16438,6 +16454,7 @@ static void cl_page(SDL_Renderer *r)
 /* And shown, with the volume's line over it. The first one slides down. */
 static void cl_show(app *a)
 {
+	draw_letter_popup(a);      /* in the drawer, in the drawer's own page */
 	if (!g_mini.on) {
 		plat_draw_osd(a->r);
 		plat_present();
@@ -16470,7 +16487,7 @@ static bool muse_kind_button(const app *a)
 	bool sel = a->in.pressed[IN_SELECT], start = a->in.pressed[IN_START];
 
 	if (!sel && !start) return false;
-	/* the drawer's: its own button leaves it open, only the switch closes it */
+	/* the drawer's: its own button leaves it open, only MENU + F1 closes it */
 	if (g_mini.on) {
 		if (g_muse_kind ? !sel : !start) return false;
 		g_muse_switch = !g_muse_kind;
@@ -16676,10 +16693,6 @@ static void muse_locked(app *a)
 {
 	/* lit again by now, so the power-off animation is seen */
 	if (lock_dark(a)) muse_power(a);
-	/* the slider moved up while it was locked: not straight into the game,
-	 * which may be in a pocket still, but its menu, the game paused (the
-	 * maintainer, 2026-12-26) */
-	else if (g_mini.on && !plat_slider_down()) g_mini.menu = true;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -18542,7 +18555,7 @@ static muse_exit muse_now_screen(app *a)
 		mn = musec_now();
 		plat_input_poll(&a->in);
 		touched |= mute_moved();
-		if (mini_shut()) { how = MUSE_CLOSE; break; }
+		if (mini_shut(&a->in)) { how = MUSE_CLOSE; break; }
 		mini_only(&a->in);
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
@@ -19346,6 +19359,57 @@ static const char *cl_title(int t)
 	return ti_title(t);
 }
 
+/* SONGS, BY TITLE (the maintainer, 2026-12-31): places in g_clo.seq in the
+ * alphabet's order, for that one list. g_clo itself stays as it is: an album's
+ * tracks, what plays after a song, shuffle and the return after a power-off
+ * all read it. Worked out again only with g_clo. */
+typedef struct { const char *name; int at; } cl_named;
+static struct { bool built; unsigned gen, done; int n, *t; } g_cla;
+
+/* By the letters the jumps go by (shelf_initial): a name with no letter or
+ * digit first, then from its first letter or digit on, so "(Intro)" is under I */
+static const char *cl_sort_from(const char *s)
+{
+	const char *p = s;
+
+	while (*p && !isalnum((unsigned char)*p)) p++;
+	return *p ? p : s;
+}
+
+static int cl_named_cmp(const void *x, const void *y)
+{
+	const cl_named *a = x, *b = y;
+	char ca = shelf_initial(a->name), cb = shelf_initial(b->name);
+	int c;
+
+	if (ca != cb) return ca < cb ? -1 : 1;
+	c = strcasecmp(cl_sort_from(a->name), cl_sort_from(b->name));
+	return c ? c : a->at - b->at;
+}
+
+static int cl_by_title(const int **out)
+{
+	int i;
+
+	cl_order();
+	if (!g_cla.built || g_cla.gen != g_clo.gen || g_cla.done != g_clo.done) {
+		cl_named *nm = malloc((size_t)(g_clo.n + 1) * sizeof *nm);
+
+		free(g_cla.t);
+		g_cla.t = malloc((size_t)(g_clo.n + 1) * sizeof *g_cla.t);
+		g_cla.built = nm && g_cla.t && g_clo.built;
+		g_cla.gen = g_clo.gen;
+		g_cla.done = g_clo.done;
+		g_cla.n = g_cla.built ? g_clo.n : 0;
+		for (i = 0; i < g_cla.n; i++) nm[i] = (cl_named){ cl_title(g_clo.seq[i]), i };
+		if (g_cla.n) qsort(nm, (size_t)g_cla.n, sizeof *nm, cl_named_cmp);
+		for (i = 0; i < g_cla.n; i++) g_cla.t[i] = nm[i].at;
+		free(nm);
+	}
+	*out = g_cla.t;
+	return g_cla.n;
+}
+
 /* the track at place `k` of Classic's order */
 static int cl_seq_track(int k)
 {
@@ -19652,12 +19716,14 @@ static int cl_build(const sysview *v, const cl_place *p, cl_row *rows, int max)
 			if (v->album[i] >= 0)       /* a playlist's card is in Playlists */
 				CL_ADD(g_muse.albums[v->album[i]].name, v->album[i], v->album[i], true);
 		break;
-	case CL_SONGS:
-		/* cl_songs' order, which a song's place in it is played by */
-		cl_order();
+	case CL_SONGS: {
+		const int *ts;
+		int nt = cl_by_title(&ts);
+
 		/* a song's label NULL: its title looked up only when it is drawn */
-		for (i = 0; i < g_clo.n; i++) CL_ADD(NULL, g_clo.seq[i], g_clo.alb[i], false);
+		for (i = 0; i < nt; i++) CL_ADD(NULL, g_clo.seq[ts[i]], g_clo.alb[ts[i]], false);
 		break;
+	}
 	case CL_TRACKS:
 		cl_order();
 		if (!g_clo.at || g_clo.at[p->arg] < 0) break;
@@ -19767,7 +19833,7 @@ static int list_page(int sel, int n, int page, int dir)
 }
 
 /* The letter a row stands under: what its list is in order of, its name or,
- * for songs and a shelf sorted by it, its artist's. False for a list in an
+ * for a genre's songs and a shelf sorted by it, its artist's. False for a list in an
  * order of its own (an album's songs, chapters, the first menu). */
 static bool cl_letter(const sysview *v, const cl_place *p, const cl_row *row, char *out)
 {
@@ -19776,7 +19842,10 @@ static bool cl_letter(const sysview *v, const cl_place *p, const cl_row *row, ch
 	switch (p->lv) {
 	case CL_ROOT: case CL_TRACKS: case CL_CHAPTERS: case CL_PLAYLIST:
 		return false;
-	case CL_SONGS: case CL_GENRE: case CL_COMPOSER:
+	case CL_SONGS:
+		*out = shelf_initial(cl_title(row->id));
+		return true;
+	case CL_GENRE: case CL_COMPOSER:
 		if (row->album < 0) return false;
 		*out = shelf_initial(g_muse.artists[muse_artist_of(row->album)].name);
 		return true;
@@ -19821,6 +19890,19 @@ static void cl_jumps(in_state *in, const sysview *v, cl_place *p, const cl_row *
 	if (in_repeat(in, IN_R1)) p->sel = list_page(p->sel, n, page, +1);
 	if (in_repeat(in, IN_L2)) p->sel = cl_jump(v, p, rows, n, page, -1);
 	if (in_repeat(in, IN_R2)) p->sel = cl_jump(v, p, rows, n, page, +1);
+	/* the game lists' popup, as they show it: at each jump, and going by once
+	 * Up, Down, L1 or R1 is held (the maintainer, 2026-12-31). None in a list
+	 * with an order of its own, where a letter would say nothing. */
+	if (p->sel >= 0 && p->sel < n) {
+		static Uint32 held;
+		bool jump = in->pressed[IN_L2] || in->pressed[IN_R2] || in->down[IN_L2] || in->down[IN_R2];
+		bool going = in->down[IN_UP] || in->down[IN_DOWN] || in->down[IN_L1] || in->down[IN_R1];
+		char c;
+
+		if (!going) held = 0;
+		else if (!held) held = plat_now_ms();
+		if ((jump || (going && plat_now_ms() - held >= 2000)) && cl_letter(v, p, &rows[p->sel], &c)) letter_show(c);
+	}
 }
 
 static const char *cl_heading(const cl_place *p)
@@ -21273,7 +21355,7 @@ static muse_exit cl_flow_screen(app *a, bool books)
 		if (texload_drain(a)) dirty = true;      /* a cover for its tile */
 		plat_input_poll(&a->in);
 		touched |= mute_moved();
-		if (mini_shut()) { how = MUSE_CLOSE; break; }
+		if (mini_shut(&a->in)) { how = MUSE_CLOSE; break; }
 		mini_only(&a->in);
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
@@ -21351,6 +21433,8 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			if (in_repeat(&a->in, IN_R1))    { v->cursor = (v->cursor + CF_WINDOW) % n; dir = +1; }
 			if (in_repeat(&a->in, IN_R2))    { v->cursor = shelf_letter_jump(v, +1); dir = +1; }
 			if (in_repeat(&a->in, IN_L2))    { v->cursor = shelf_letter_jump(v, -1); dir = -1; }
+			if (in_repeat(&a->in, IN_DOWN) || in_repeat(&a->in, IN_UP) || a->in.down[IN_L2] || a->in.down[IN_R2])
+				letter_show(shelf_initial(shelf_key(v, v->cursor)));
 			cf_set_cursor_dir(&v->cf, v->cursor, n, dir);
 			if (a->in.pressed[IN_BACK]) { how = MUSE_BACK; break; }
 			if (a->in.pressed[IN_X] && v->album) {
@@ -21428,7 +21512,7 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			if (tm && tm->tm_min != minute) { minute = tm->tm_min; dirty = true; }
 		}
 		playing = muse_playing_album(NULL);
-		if (dirty || touched || v->cf.active || texload_ready() || (int)(now - due) >= 0) {
+		if (dirty || touched || letter_up() || v->cf.active || texload_ready() || (int)(now - due) >= 0) {
 			unsigned wait = fl_draw(a, &f, f.back ? 1.0f : 0.0f, NULL);
 			Uint32 osd;
 
@@ -22222,7 +22306,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		}
 		plat_input_poll(&a->in);
 		touched |= mute_moved();
-		if (mini_shut()) break;
+		if (mini_shut(&a->in)) break;
 		mini_only(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
@@ -22286,7 +22370,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			continue;
 		}
 		if (a->in.pressed[IN_BACK]) {
-			if (depth == 0) { if (g_mini.on) continue; break; }   /* the drawer: its switch alone */
+			if (depth == 0) { if (g_mini.on) continue; break; }   /* the drawer: MENU + F1 alone */
 			depth--;
 			memset(&drawn, 0xff, sizeof drawn);
 			continue;
@@ -22394,8 +22478,11 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			case CL_ARTIST:
 			case CL_ALBUMS:  to = CL_TRACKS; arg = row->id; break;
 			case CL_SONGS: {
-				/* its place among every song: the list is cl_songs' order */
-				how = cl_play_songs(a, p->sel, false);
+				/* its place among every song, which is what plays on from it */
+				const int *ts;
+				int nt = cl_by_title(&ts);
+
+				if (p->sel < nt) how = cl_play_songs(a, ts[p->sel], false);
 				break;
 			}
 			case CL_TRACKS:  how = cl_play_album(a, p->arg, row->id); break;
@@ -22466,7 +22553,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		}
 		shown.playing = muse_playing_album(NULL);
 		shown.sleep = sleep_left_min();
-		if (touched || memcmp(&shown, &drawn, sizeof shown) || texload_ready() ||
+		if (touched || letter_up() || memcmp(&shown, &drawn, sizeof shown) || texload_ready() ||
 		    (int)(nowms - due) >= 0) {
 			unsigned wait;
 			Uint32 osd;
@@ -24850,13 +24937,6 @@ static bool gm_show_picture(app *a, SDL_Texture *t)
 	return true;
 }
 
-/* Whether the switch says the drawer: in Diatom's games and Dreamcast's */
-static drawer_slider g_drawer;
-static bool drawer_wanted(void)
-{
-	return plat_has_slider() && drawer_slider_step(&g_drawer, plat_slider_down());
-}
-
 /* The game given back the screen, the level and the go-ahead after its menu or
  * the drawer, or told to end. `drew`: this has drawn since the game
  * stopped. */
@@ -25013,11 +25093,6 @@ static void game_menu(app *a)
 	/* Diatom told nothing since (a state, a shader, a display mode): the game
 	 * goes on from the very picture it stopped at */
 	if (was && told != plat_resident_told()) { SDL_FreeSurface(was); was = NULL; }
-	/* Back to the game with the slider down: the drawer at once, the game
-	 * paused still. In the menu itself the switch does nothing: the drawer is
-	 * for a game playing, and SELECT and START open Muse and Lore in full
-	 * there (the maintainer, 2026-12-25). */
-	if (c.resume && !want_quit && drawer_wanted()) { mini_game(a, true, was); return; }
 	if (c.resume && was) {
 		SDL_Texture *t = SDL_CreateTextureFromSurface(a->r, was);
 
@@ -25030,7 +25105,7 @@ static void game_menu(app *a)
 
 /* ---- ChaOS: the drawer over a game ------------------------------------------
  *
- * The slider down pauses the game and slides Muse or Lore down over it; up, and
+ * MENU + F1 pauses the game and slides Muse or Lore down over it; again, and
  * the game goes on from the picture it stopped at. In Diatom's games and
  * Dreamcast's: music doesn't play in a port or PICO-8 (src/drawer.h, mini_*). */
 static bool mini_has(app *a, bool books)
@@ -25040,7 +25115,7 @@ static bool mini_has(app *a, bool books)
 	return card >= 0 && a->view[card].list.count > 0;
 }
 
-/* No music, or no books: said, for as long as the switch is down */
+/* No music, or no books: said, until it is closed */
 static void mini_empty(app *a, bool books)
 {
 	Uint32 due = 0;
@@ -25052,7 +25127,7 @@ static void mini_empty(app *a, bool books)
 		muse_screen_poll();
 		plat_input_poll(&a->in);
 		(void)mute_moved();
-		if (mini_shut()) break;
+		if (mini_shut(&a->in)) break;
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
 		if (muse_kind_button(a)) break;
@@ -25129,7 +25204,7 @@ static void mini_behind(app *a, SDL_Surface *s)
 	SDL_FreeSurface(s);
 }
 
-/* The game has paused for the drawer: until the switch goes up. From its menu,
+/* The game has paused for the drawer, until MENU + F1 again. From its menu,
  * `was` is the picture that opened over, or NULL when it no longer looks so. */
 static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 {
@@ -25142,21 +25217,9 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	/* power pressed as it was asked for: the game is already ending */
 	if (plat_run_power_pressed()) { SDL_FreeSurface(was); return; }
 	memset(&g_mini, 0, sizeof g_mini);
-	/* gone back into at power on, and the slider moved up as it loaded: then
-	 * it is the menu, as with the slider up all along */
-	if (g_drawer_back && !from_menu && !plat_slider_down()) {
-		g_drawer_back = false;
-		game_menu(a);
-		return;
-	}
-	g_drawer_back = false;
-	/* up again already, or no memory for it: on, with nothing drawn */
-	if (!plat_slider_down() ||
-	    !(g_mini.page = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MINI_W, MINI_H))) {
-		if (plat_slider_down()) {
-			drawer_slider_failed(&g_drawer);
-			fprintf(stderr, "drawer: couldn't be drawn: %s\n", SDL_GetError());
-		}
+	/* no memory for it: on, with nothing drawn */
+	if (!(g_mini.page = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MINI_W, MINI_H))) {
+		fprintf(stderr, "drawer: couldn't be drawn: %s\n", SDL_GetError());
 		SDL_FreeSurface(was);
 		gm_hand_back(a, !want_quit, from_menu);
 		return;
@@ -25177,7 +25240,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	if (g_lore_attach) muse_shelf_attach(a, true);
 	if (g_muse_attach) muse_shelf_attach(a, false);
 	fprintf(stderr, "drawer: open, the game paused, %u ms\n", plat_now_ms() - t0);
-	while (!mini_shut() && !want_quit && a->running) {
+	while (!mini_shut(&a->in) && !want_quit && a->running) {
 		g_muse_switch = -1;
 		if (mini_has(a, kind)) {
 			muse_restore(kind);
@@ -25223,11 +25286,6 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		memset(&a->in, 0, sizeof a->in);
 		a->in.quit_requested = quit;
 	}
-	if (resume && g_mini.menu) {
-		fprintf(stderr, "drawer: the slider went up while locked: the game's menu\n");
-		game_menu(a);
-		return;
-	}
 	gm_hand_back(a, resume, true);
 }
 
@@ -25254,7 +25312,8 @@ static void drawer_game_tick(void)
 /* Asked ten times a second while a game runs: true pauses it, once */
 static bool drawer_ask(void)
 {
-	if (g_drawer_asked || !drawer_wanted()) return false;
+	if (g_drawer_asked || !g_drawer_want) return false;
+	g_drawer_want = false;
 	return g_drawer_asked = true;
 }
 
@@ -26337,7 +26396,6 @@ static bool dc_music_line(const char *line, bool *music, bool *book)
 /* Muse and Lore beside the game: their library, and what was playing on */
 static void dc_music_on(app *a, bool music, bool book)
 {
-	if (!music && !plat_has_slider()) return;
 	build_muse_shelf(a);
 	(void)texload_start();
 	if (!music) return;
@@ -26476,6 +26534,7 @@ static void dc_tick(void)
 	if (up) plat_volume_nudge(+1);
 	if (dn) plat_volume_nudge(-1);
 	if ((up || dn) && plat_port_volume_hook) plat_port_volume_hook();   /* a headset's too */
+	if (in.pressed[IN_F1] && plat_menu_held()) g_drawer_want = true;    /* MENU + F1 */
 	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 	plat_osd_port();
@@ -26553,7 +26612,6 @@ static void dc_menu(app *a, const char *title)
 		if (plat_port_volume_hook) plat_port_volume_hook();   /* mute or the level changed there, for a headset */
 	} else {
 		fprintf(stderr, "dreamcast: the menu can't be drawn; the game goes on\n");
-		if (drawer) drawer_slider_failed(&g_drawer);
 		g_drawer_asked = false;
 		plat_resident_line("RESUME");
 	}
@@ -26711,10 +26769,8 @@ static int dc_run(app *a)
 		g_idle_secs = a->auto_off;
 		g_idle_charging = on_charger();
 		plat_resident_line("SETIDLE\tms=%d", g_idle_secs > 0 && !g_idle_charging ? g_idle_secs * 1000 : 0);
-		/* the switch says what is over it as it starts, as in Diatom's */
-		g_drawer_asked = plat_has_slider() && plat_slider_down();
-		g_drawer_back = menu;
-		if (menu || g_drawer_asked) plat_resident_line("PAUSE");
+		g_drawer_asked = g_drawer_want = false;
+		if (menu) plat_resident_line("PAUSE");
 		st_begin(a, o, &game);
 		while ((r = plat_resident_wait()) == RES_PAUSED) dc_menu(a, title);
 		/* it leaves the screen alone from here: the launcher's until the
@@ -34600,13 +34656,9 @@ static void launch_game(app *a)
 			 * first after RUN, so nothing here (a first play's achievement
 			 * hash is local work on the whole ROM) lets the game run frames
 			 * before it; Diatom keeps the frame before it quiet (0.9.29). */
-			/* ChaOS: and with the slider down it is the drawer that is up,
-			 * now and for a game just started: the switch says (drawer.h).
-			 * Asked as the last game ended, it was never answered. */
-			g_drawer_asked = plat_has_slider() && plat_slider_down();
-			g_drawer_back = want_menu;
-			g_game_seen_at = want_menu || g_drawer_asked ? 0 : plat_now_ms() + 2500;
-			if (want_menu || g_drawer_asked) plat_resident_line("PAUSE");
+			g_drawer_asked = g_drawer_want = false;   /* asked as the last game ended */
+			g_game_seen_at = want_menu ? 0 : plat_now_ms() + 2500;
+			if (want_menu) plat_resident_line("PAUSE");
 
 			/* The list Diatom was just handed, for an early answer to trim. */
 			if (active[0]) {
@@ -35248,6 +35300,9 @@ static void letter_hold(sysview *v, bool held)
 	if (!g_lp_held) g_lp_held = now;
 	if (now - g_lp_held >= 2000) letter_note(v);
 }
+
+/* Whether it is up, for the screens that draw only when something changed */
+static bool letter_up(void) { return g_lp_last != 0; }
 
 static void draw_letter_popup(app *a)
 {
@@ -38193,8 +38248,8 @@ static int menu_ids_check(app *a)
 /* ChaOS --muse-menu-check: Muse's MENU and Lore's, every row pressed as the
  * runner presses one (its id set, then the handler): each moves its own setting
  * and nothing else, the count nothing at all, and its value says what it now
- * is (the row rule, CLAUDE.md). Neither Slider, whose switch is the
- * drawer's now, nor Style is a row. On a card with music and books (make
+ * is (the row rule, CLAUDE.md). Neither Slider, whose switch is mute
+ * again, nor Style is a row. On a card with music and books (make
  * check-muse-menu). */
 static bool g_muse_menu_check;
 
@@ -38222,7 +38277,7 @@ static int muse_menu_check(app *a)
 				if (rows[i].label && !strcmp(rows[i].label, "Slider")) sl = true;
 				if (rows[i].label && !strcmp(rows[i].label, "Style")) st = true;
 			}
-			MMC(!sl, "%s: no Slider row (the switch is the drawer's)", books ? "Lore" : "Muse");
+			MMC(!sl, "%s: no Slider row (the switch is mute)", books ? "Lore" : "Muse");
 			MMC(!st, "%s: no Style row (Classic is the one look)", books ? "Lore" : "Muse");
 		}
 		for (i = 0; i < n; i++) {
@@ -38341,6 +38396,40 @@ static int muse_menu_check(app *a)
 		p = (cl_place){ CL_TRACKS, 0, 0, 0 };
 		MMC(PRESS(IN_R2) == 3 && PRESS(IN_L2) == 0, "an album's songs, in their own order: a screenful");
 #undef PRESS
+		/* the popup comes with a jump by letter, and not in an album */
+		g_lp_last = 0;
+		memset(&in, 0, sizeof in);
+		in.pressed[IN_R2] = in.down[IN_R2] = true;
+		cl_jumps(&in, NULL, &p, r, 7, 3);
+		MMC(!letter_up(), "no letter over an album's songs");
+		p = (cl_place){ CL_GENRES, 0, 0, 0 };
+		cl_jumps(&in, NULL, &p, r, 7, 3);
+		MMC(letter_up() && g_lp_letter == 'B', "the letter over a list in the alphabet's order");
+		g_lp_last = 0;
+	}
+	/* Songs by title, every one once, and what plays left in its own order */
+	{
+		static const char *const T[] = { "Zebra", "10 Years", "apple", "(Intro)", "Beta", "...", "Iris", "Apple" };
+		static const int WANT[] = { 5, 1, 2, 7, 4, 3, 6, 0 };
+		cl_named nm[8];
+		const int *ts;
+		int k, nt = cl_by_title(&ts), *seen = calloc((size_t)nt + 1, sizeof *seen);
+		bool ok = true;
+
+		for (k = 0; k < 8; k++) nm[k] = (cl_named){ T[k], k };
+		qsort(nm, 8, sizeof *nm, cl_named_cmp);
+		for (k = 0; k < 8; k++) ok &= nm[k].at == WANT[k];
+		MMC(ok, "titles in the alphabet's order, capitals or not, ties as they were");
+		ok = nt == cl_songs(NULL) && nt > 0;
+		for (k = 0; seen && ok && k < nt; k++) ok &= ts[k] >= 0 && ts[k] < nt && !seen[ts[k]]++;
+		MMC(ok, "every song in Songs once");
+		for (k = 1, ok = true; k < nt; k++) {
+			cl_named x = { cl_title(g_clo.seq[ts[k - 1]]), ts[k - 1] }, y = { cl_title(g_clo.seq[ts[k]]), ts[k] };
+
+			ok &= cl_named_cmp(&x, &y) < 0;
+		}
+		MMC(ok, "Songs is in order");
+		free(seen);
 	}
 #undef MMC
 	return bad ? 1 : 0;

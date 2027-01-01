@@ -75,6 +75,10 @@ that adds a feature and breaks another is not done.
 
 ## Names we use
 
+- **The card's volume is called ChaOS** on a computer (`/Volumes/ChaOS` on a
+  Mac), never TORTOS: that is TortOS's name for it, and only a card not yet
+  started on ChaOS still has it (the maintainer, 2026-12-31). The maintainer
+  tests with two cards: ask which one a report is about.
 - **Pro Detect**: the boot loader's check that tells a Brick Pro from a
   Brick (`dist/brick/plastron`, `source/0011-chaos-brick-pro-detect.patch`:
   the Pro's sticks answering on TWI3 leave "PRO!", else "BRIC"), and

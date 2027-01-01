@@ -63,6 +63,9 @@ static int cc_shortcuts(const ctl_console *cc, menu_row *out)
 	out[n++] = (menu_row){ "F2",          "Fast forward",      false };
 	if (cc->rewind)
 		out[n++] = (menu_row){ "F1",      "Rewind, held",      false };
+	/* the mini player; the Pixel 2 has no F1 */
+	if (!fn_volume)
+		out[n++] = (menu_row){ "MENU+F1", "Muse or Lore",      false };
 	out[n++] = (menu_row){ "MENU+X",      "Screenshot",        false };
 	/* ChaOS: the state chords (2.8.5-test), to and from the slot the in-game
 	 * menu's Save and Load show */
@@ -277,7 +280,9 @@ static int anywhere(menu_row *out)
 	 * wherever you are: the settings for whatever is in front of you. In a
 	 * game it is a different menu, and that page says so. */
 	out[n++] = (menu_row){ "MENU",          "Settings",   false };
-	out[n++] = (menu_row){ "Volume rocker", "Sound",      false };
+	/* the slider mutes, where there is one; one row for the two */
+	if (fn_volume) out[n++] = (menu_row){ "Volume rocker", "Sound",      false };
+	else           out[n++] = (menu_row){ "Volume/Slider", "Sound/Mute", false };
 	out[n++] = (menu_row){ fn_volume ? "FN+Vol" : "MENU+Vol", "Brightness", false };
 	out[n++] = (menu_row){ "POWER",         "Turn off",   false };
 	return n;

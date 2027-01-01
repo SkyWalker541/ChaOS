@@ -73,6 +73,19 @@ mkinit test 2.8.12;    mkseed 2.8.14-test 2.8.12 three
 ck "a test image over a card numbered far above it" "$(boot test)" "build 2.8.14-test three"
 mkinit release 2.8.13; mkseed 2.8.14-test 2.8.13
 ck "and the real release over that" "$(boot release)" "build 2.8.14-test "
+# The player's own files, over every kind of update: byte for byte, none gone
+# (the maintainer, 2026-12-31: his Saves, States, Favorites and Recently Played
+# looked lost after one; this is where the image itself is ruled out)
+player() { (cd "$W/card" && find Saves .userdata Bios Roms Music -type f -exec md5sum {} + | sort -k2); }
+mkdir -p "$W/card/Saves/States/NES" "$W/card/.userdata/shared/.tortos" "$W/card/.userdata/brick" "$W/card/Bios" "$W/card/Roms/NES" "$W/card/Music"
+for f in "Saves/A Game.srm" "Saves/States/NES/A Game.1.state" "Saves/States/NES/A Game.auto.state" .userdata/shared/.tortos/library.db \
+         .userdata/shared/.tortos/library.db-wal .userdata/brick/tortos.db Bios/a.bin "Roms/NES/A Game.nes" Music/a.mp3; do echo "the player's $f" > "$W/card/$f"; done
+had=$(player)
+mkdir_seed() { mkdir -p "$W/seed/Saves" "$W/seed/Bios" "$W/seed/Roms/NES"; }   # the image's empty folders
+mkinit test 2.8.12; mkseed 2.8.14-test 2.8.12 four; mkdir_seed; boot test > /dev/null
+ck "a test image leaves every file of the player's" "$(player)" "$had"
+mkinit release 2.8.13; mkseed 2.8.14-test 2.8.13; mkdir_seed; boot release > /dev/null
+ck "and so does a release" "$(player)" "$had"
 # A release is as before: not over a higher card, a test image's leftover
 # TESTIMAGE file on the card notwithstanding
 mkinit release 2.8.11; mkseed 2.8.12-test 2.8.11

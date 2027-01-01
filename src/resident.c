@@ -1026,14 +1026,12 @@ static int diatom_wait(void)
 	int autostop_s = getenv("TORTOS_AUTOSTOP_S") ? atoi(getenv("TORTOS_AUTOSTOP_S")) : 0;
 
 	device_power_pressed();          /* drain stale presses */
-	plat_mute_keys_begin();
 
 	for (;;) {
 		char *l;
 
 		if (dsock < 0) return RES_DEAD;
-		/* MUTE IS READ DURING A GAME TOO (ChaOS: its two keys, not the switch,
-		 * which is Muse's and Lore's drawer's), and this is the half
+		/* THE SWITCH IS READ DURING A GAME TOO, and this is the half
 		 * that matters: a player reaching for it is almost always reaching
 		 * for it because a game is loud. plat_input_poll is not called from
 		 * here, so without this it does nothing for as long as
@@ -1046,7 +1044,6 @@ static int diatom_wait(void)
 		 * The cut reaches the game's audio because HpSpeaker Switch sits
 		 * below the mixer: measured 2026-09-16 by muting a tone played from a
 		 * second process while Diatom held the dmix slave. */
-		if (!d_other[0]) plat_mute_keys();   /* Dreamcast's tick reads them itself */
 		{
 			/* Dreamcast's level is the launcher's, not Deadcast's, which
 			 * knows no SETMUTE: this side puts the level back too */

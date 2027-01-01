@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* ChaOS: mute's two keys during a game, through src/device/brick.c itself with
- * pipes for its input devices. What broke: the first build read them from
- * "sunxi-keyboard", which declares the volume keys and never sends them; they
- * come from the gamepad, so mute was deaf in every game. And a key let go of
- * in a menu, read there, was thought held in the game after it. */
+/* ChaOS: the slider switch is mute, and the pad's queue, through
+ * src/device/brick.c itself with a file for the switch and pipes for its input
+ * devices. What broke before: a key let go of in a gap in the queue went on
+ * being held (2.9.6-test). */
 #include <linux/input.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -22,13 +21,16 @@ static int pad_ioctl(int fd, unsigned long req, void *p)
 #include "../src/device/brick.c"
 #undef ioctl
 
-static int fails, stored = -1;
+static int fails;
+static const char *said;
 #define ck(c, w) do { if (!(c)) { fails++; printf("  FAIL %s\n", w); } } while (0)
 
 db  *db_dev(void) { return NULL; }
-bool db_set_int(db *d, const char *k, int v) { (void)d; if (!strcmp(k, "volume.mute")) stored = v; return true; }
+bool db_set_int(db *d, const char *k, int v) { (void)d; (void)k; (void)v; return true; }
 
 /* platform.c's, which isn't linked here */
+void plat_osd_say(const char *words) { said = words; }
+bool plat_resident_tell(const char *fmt, ...) { (void)fmt; return true; }
 void plat_set_btn(in_state *st, in_button b, bool down)
 {
 	if (b == IN_NONE) return;
@@ -47,39 +49,68 @@ static void key(int fd, int code, int v)
 	if (write(fd, e, sizeof e) != (ssize_t)sizeof e) fails++;
 }
 
+static char pin[] = "/tmp/chaos-mutecheck.XXXXXX";
+static void slide(char c) { int f = open(pin, O_WRONLY); if (pwrite(f, &c, 1, 0) != 1) fails++; close(f); }
+
+static in_state st;
+/* a key pressed and read, and let go of on the next read */
+static void press(int code)
+{
+	if (code) key(in[1], code, 1);
+	memset(st.pressed, 0, sizeof st.pressed);
+	said = NULL;
+	menu_tap_end(&st);
+	poll_fd(fd_pad, &st);
+	mute_keys_said(&st);
+	if (code) key(in[1], code, 0);
+}
+
 int main(void)
 {
-	int i;
+	int i, f = mkstemp(pin);
+
+	if (f < 0) return 1;
+	close(f);
+	setenv("TORTOS_SLIDER_GPIO", pin, 1);
 
 	if (pipe2(in, O_NONBLOCK) || pipe2(old, O_NONBLOCK)) return 1;
 	fd_pad = in[0];
 	fd_keys = old[0];
-	plat_mute_keys_begin();
-	key(in[1], KEY_VOLUMEUP, 1); key(in[1], KEY_VOLUMEDOWN, 1);
-	ck(plat_mute_keys() && plat_muted() && stored == 1, "both on the gamepad: muted, and kept");
-	key(in[1], KEY_VOLUMEUP, 0); key(in[1], KEY_VOLUMEDOWN, 0);
-	ck(!plat_mute_keys() && plat_muted(), "let go of: still muted");
-	for (i = 0; i < 300; i++) key(in[1], i & 1 ? BTN_SOUTH : BTN_EAST, i & 2 ? 1 : 0);
-	ck(!plat_mute_keys() && plat_muted(), "the game's own buttons do nothing");
-	key(in[1], BTN_MODE, 1); key(in[1], KEY_VOLUMEUP, 1); key(in[1], KEY_VOLUMEUP, 0); key(in[1], BTN_MODE, 0);
-	ck(!plat_mute_keys() && plat_muted(), "MENU and Volume Up is brightness: still muted");
-	key(in[1], KEY_VOLUMEUP, 1); key(in[1], KEY_VOLUMEUP, 0);
-	ck(plat_mute_keys() && !plat_muted() && stored == 0, "Volume Up alone: the sound back");
-	key(in[1], KEY_VOLUMEUP, 1);
-	plat_mute_keys();
-	plat_mute_keys_begin();          /* let go of in the menu meanwhile */
-	key(in[1], KEY_VOLUMEDOWN, 1); key(in[1], KEY_VOLUMEDOWN, 0);
-	ck(!plat_mute_keys() && !plat_muted(), "a key held as the last game ended isn't half of the chord");
-	{
-		/* a press after a gap in the queue is not half of a chord begun
-		 * before it: these pipes say nothing is held now */
-		struct input_event d = { .type = EV_SYN, .code = SYN_DROPPED };
-
-		key(in[1], KEY_VOLUMEUP, 1);
-		if (write(in[1], &d, sizeof d) != (ssize_t)sizeof d) fails++;
-		key(in[1], KEY_VOLUMEDOWN, 1);
-		ck(!plat_mute_keys() && !plat_muted(), "after a gap, a press isn't the chord");
+	slide('0');
+	muted = -1;
+	plat_mute_poll(false);
+	mute_keys_said(&st);
+	ck(!plat_muted() && !said, "the slider up: sound, and nothing said");
+	press(KEY_VOLUMEUP);
+	ck(st.pressed[IN_VOLUP] && !said, "a volume key is one");
+	slide('1');
+	ck(plat_mute_poll(false) && plat_muted(), "down: muted, and told once");
+	ck(!plat_mute_poll(false), "not told again");
+	press(0);
+	ck(said && !strcmp(said, "Mute\nOn"), "and said");
+	for (i = 0; i < 2; i++) {
+		press(i ? KEY_VOLUMEUP : KEY_VOLUMEDOWN);
+		ck(!st.pressed[IN_VOLUP] && !st.pressed[IN_VOLDN] && !st.down[IN_VOLUP] && !st.down[IN_VOLDN], "a volume key moves nothing");
+		ck(said && !strcmp(said, PLAT_MUTED_SAY) && plat_muted(), "says the switch is on, and it is still muted");
 	}
+	key(in[1], BTN_MODE, 1); key(in[1], KEY_VOLUMEUP, 1);
+	press(0);
+	ck(st.pressed[IN_BRIGHTUP] && !said, "with MENU it is brightness, as ever");
+	key(in[1], KEY_VOLUMEUP, 0); key(in[1], BTN_MODE, 0);
+	press(0);
+	slide('0');
+	ck(plat_mute_poll(false) && !plat_muted(), "up: the sound back");
+	press(0);
+	ck(said && !strcmp(said, "Mute\nOff"), "and said");
+	press(KEY_VOLUMEDOWN);
+	ck(st.pressed[IN_VOLDN] && !said, "and the volume keys are theirs again");
+	/* MENU + F1, the player: F1 with MENU held, and no tap of MENU after */
+	key(in[1], BTN_MODE, 1); key(in[1], BTN_THUMBL, 1);
+	press(0);
+	ck(st.pressed[IN_F1] && plat_menu_held(), "MENU + F1 is seen");
+	key(in[1], BTN_THUMBL, 0); key(in[1], BTN_MODE, 0);
+	press(0);
+	ck(!st.pressed[IN_MENU] && !plat_menu_held(), "and letting go of MENU opens nothing");
 	{
 		/* What broke (2.9.6-test, a Brick Pro): the queue ran over while a
 		 * screen was slow, the letting go was in what was lost, and the
@@ -94,7 +125,6 @@ int main(void)
 
 		for (i = 0; i < (int)(sizeof codes / sizeof codes[0]); i++) {
 			memset(&st, 0, sizeof st);
-			plat_mute_keys_begin();
 			g_pad_dirs = 0;
 			key(in[1], codes[i], 1);
 			poll_fd(fd_pad, &st);
@@ -149,7 +179,8 @@ int main(void)
 		poll_fd(fd_pad, &st);
 		ck(st.pressed[IN_MENU], "and the next tap is one");
 	}
+	unlink(pin);
 	if (fails) { printf("mute's keys: %d failed\n", fails); return 1; }
-	printf("ok: mute's two keys work in a game, from the gamepad; a gap in its queue leaves nothing held\n");
+	printf("ok: the slider mutes and a volume key says so; a gap in the pad's queue leaves nothing held\n");
 	return 0;
 }

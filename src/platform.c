@@ -510,7 +510,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			if (r < 0) { plat_osd_port_end(); return -1; }
 			usleep(50 * 1000);
 			device_child_poll(&in);
-			/* ChaOS: mute's two keys: the level is this side's here, a
+			/* ChaOS: the slider's mute: the level is this side's here, a
 			 * headset's too. Without it mute did nothing in a port, and one
 			 * muted before stayed so (the separate review, 2026-12-25) */
 			if (plat_mute_poll(true) && plat_port_volume_hook) plat_port_volume_hook();
@@ -816,7 +816,7 @@ static bool port_muted, port_seen;
 
 /* What may be said over a port, drawn as popups before it starts: the words
  * are compared, not the pointers */
-static const char *const PORT_WORDS[] = { "Mute\nOn", "Mute\nOff", "Screenshot\nSaved", "Screenshot\nCouldn't save" };
+static const char *const PORT_WORDS[] = { "Mute\nOn", "Mute\nOff", PLAT_MUTED_SAY, "Screenshot\nSaved", "Screenshot\nCouldn't save" };
 #define PORT_NWORDS (int)(sizeof PORT_WORDS / sizeof PORT_WORDS[0])
 static struct { unsigned char *px; int w, h; } port_note[PORT_NWORDS];
 static Uint32 port_note_at;                 /* one is up, since; 0 for none */

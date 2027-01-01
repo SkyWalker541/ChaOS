@@ -422,21 +422,19 @@ void plat_backlight(bool on);
  * A no-op on the host. */
 void plat_audio_jack_poll(void);
 
-/* Mute. ChaOS: the player's, not the switch's (src/device/brick.c): set here,
- * and by Volume Up and Down together on every screen. plat_mute_poll applies a
- * change, and returns true on the frame it did, so a caller can tell a running
- * game. */
+/* Mute is the slider switch, where a device has one (the maintainer,
+ * 2026-12-31; TortOS's way, and ChaOS's until 2.9.4): where it is says whether
+ * the sound is cut, at start and at wake too, and nothing else does.
+ * plat_mute_poll reads it, and returns true on the frame it changed, so a
+ * caller can tell a running game. A volume key while it is down moves nothing
+ * and says so (PLAT_MUTED_SAY). */
+#define PLAT_MUTED_SAY "Mute switch is on\nTurn it off first"
 /* `own_volume` is false while a game is running: Diatom owns the level then,
  * so only the speaker switch may be touched and never the gain. */
 bool plat_mute_poll(bool own_volume);
 bool plat_muted(void);
-void plat_mute_set(bool on);
-void plat_mute_keys_begin(void);  /* the keys as they are held now, nothing older */
-bool plat_mute_keys(void);      /* the two keys, while a game runs on Diatom */
-/* ChaOS: the slider switch, which opens Muse's and Lore's drawer in a game: whether the device has
- * one, and whether it is down now, read from its pin. */
-bool plat_has_slider(void);
-bool plat_slider_down(void);
+/* ChaOS: MENU is held now: a button pressed with it is a chord's */
+bool plat_menu_held(void);
 
 /* Is a cable in the headphone jack? SW_HEADPHONE_INSERT on the codec's input
  * node, the same switch the volume ladder above already follows.

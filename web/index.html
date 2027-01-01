@@ -132,19 +132,22 @@
     <button role="tab" aria-selected="true" data-tab="b-any">Anywhere</button>
     <button role="tab" aria-selected="false" data-tab="b-shelf">Shelves</button>
     <button role="tab" aria-selected="false" data-tab="b-game">In a game</button>
-    <button role="tab" aria-selected="false" data-tab="b-port">In a port</button>
+    <button role="tab" aria-selected="false" data-tab="b-dc">On Dreamcast</button>
+    <button role="tab" aria-selected="false" data-tab="b-port">Ports and PICO-8</button>
     <button role="tab" aria-selected="false" data-tab="b-muse">In Muse and Lore</button>
   </div>
   <div class="panel" id="b-any" role="tabpanel">
     <table class="keys">
       <tr><td><kbd>Volume</kbd></td><td>Volume, in games too</td></tr>
+      <tr><td>Slider switch</td><td>Mute: down, the sound is off; up, it's back</td></tr>
       <tr><td><kbd>MENU</kbd>+<kbd>Volume</kbd></td><td>Brightness, in games too</td></tr>
       <tr><td><kbd>F1</kbd> or <kbd>F2</kbd></td><td>Home: out of every menu, back to the shelves (not in a game, Muse or Lore)</td></tr>
       <tr><td><kbd>SELECT</kbd></td><td>Open or close Muse, the music player (everywhere but a running game; the in-game menu counts)</td></tr>
-      <tr><td>Slider switch, in a game</td><td>Down: Muse or Lore over the game, paused. Up: back to the game</td></tr>
       <tr><td><kbd>START</kbd></td><td>Open or close Lore, the audiobook player, the same way. Inside either, the other button switches to the other</td></tr>
       <tr><td><kbd>MENU</kbd></td><td>Settings for what you're looking at. Inside a menu, closes the whole menu at once</td></tr>
       <tr><td><kbd>B</kbd></td><td>Back one screen</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot, on any screen</td></tr>
+      <tr><td><kbd>F1</kbd> + <kbd>F2</kbd> (hold)</td><td>While Muse or Lore is open and playing: lock the screen, and unlock it</td></tr>
       <tr><td><kbd>POWER</kbd></td><td>Save and turn off</td></tr>
       <tr><td><kbd>←</kbd> <kbd>→</kbd> in menus</td><td>Change a setting; hold to keep changing it. <kbd>A</kbd> opens a row marked ›</td></tr>
     </table>
@@ -168,6 +171,7 @@
       <tr><td><kbd>MENU</kbd> + <kbd>←</kbd> <kbd>→</kbd></td><td>Change the current slot</td></tr>
       <tr><td><kbd>F2</kbd></td><td>Fast forward: 2×, 3×, 4×, then normal</td></tr>
       <tr><td><kbd>F1</kbd> (hold)</td><td>Rewind, when it's on for the console</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>F1</kbd></td><td>The mini player: Muse or Lore over the game, paused. Again: back to the game</td></tr>
       <tr><td><kbd>MENU</kbd> + <kbd>SELECT</kbd></td><td>Save and quit, back to the shelf</td></tr>
       <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot, on any screen</td></tr>
       <tr><td><kbd>X</kbd> <kbd>Y</kbd></td><td>Turbo A and turbo B, on consoles with two face buttons</td></tr>
@@ -176,10 +180,23 @@
       <tr><td><kbd>POWER</kbd></td><td>Save the game and turn off</td></tr>
     </table>
   </div>
+  <div class="panel" id="b-dc" role="tabpanel" hidden>
+    <table class="keys">
+      <tr><td><kbd>A</kbd> <kbd>B</kbd> <kbd>X</kbd> <kbd>Y</kbd></td><td>The pad's buttons by place: the bottom one is the Dreamcast's A</td></tr>
+      <tr><td><kbd>L1</kbd> or <kbd>L2</kbd></td><td>The left trigger</td></tr>
+      <tr><td><kbd>R1</kbd> or <kbd>R2</kbd></td><td>The right trigger</td></tr>
+      <tr><td><kbd>START</kbd></td><td>Start. <kbd>SELECT</kbd> does nothing, as the Dreamcast's pad has none</td></tr>
+      <tr><td>D-pad and left stick</td><td>Each itself. On a Brick Pro, <b>Left Stick as D-Pad</b> swaps the two; a Brick has <b>D-Pad as Stick</b></td></tr>
+      <tr><td><kbd>MENU</kbd> and its pairs, <kbd>F2</kbd></td><td>As in every game: the menu, saving and loading, the mini player, fast forward. No rewind</td></tr>
+    </table>
+  </div>
   <div class="panel" id="b-port" role="tabpanel" hidden>
     <table class="keys">
-      <tr><td><kbd>SELECT</kbd> + <kbd>START</kbd></td><td>Quit the port</td></tr>
-      <tr><td><kbd>POWER</kbd></td><td>Freeze it and ask: Resume, Close Port or Power Off</td></tr>
+      <tr><td><kbd>SELECT</kbd> + <kbd>START</kbd></td><td>Quit, in both. Hold them in PICO-8</td></tr>
+      <tr><td><kbd>START</kbd> or <kbd>SELECT</kbd></td><td>In PICO-8: its own pause menu</td></tr>
+      <tr><td><kbd>B</kbd> and <kbd>A</kbd></td><td>In PICO-8: its O and its X. <kbd>X</kbd> and <kbd>Y</kbd> are the same two again, and so are <kbd>R1</kbd> and <kbd>L1</kbd></td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot</td></tr>
+      <tr><td><kbd>POWER</kbd></td><td>Freeze it and ask: Resume, close it or Power Off</td></tr>
     </table>
   </div>
   <div class="panel" id="b-muse" role="tabpanel" hidden>
@@ -689,7 +706,7 @@
     <div class="feature-text">
       <h3>Muse and Lore: music and audiobooks</h3>
       <ul>
-        <li><b>Muse</b> plays your music, <b>Lore</b> your audiobooks, each with its own card on the shelf. <kbd>SELECT</kbd> opens Muse and <kbd>START</kbd> opens Lore from anywhere but a running game (the in-game menu counts), and <b>the slider switch</b> <span class="tag">ChaOS</span> slides them down over a game; the same button closes it, and the other switches between the two. Music and books keep playing everywhere; a game goes quiet while they play and comes back when you pause.</li>
+        <li><b>Muse</b> plays your music, <b>Lore</b> your audiobooks, each with its own card on the shelf. <kbd>SELECT</kbd> opens Muse and <kbd>START</kbd> opens Lore from anywhere but a running game (the in-game menu counts), and <kbd>MENU</kbd> + <kbd>F1</kbd> <span class="tag">ChaOS</span> slides them down over a game; the same button closes it, and the other switches between the two. Music and books keep playing everywhere; a game goes quiet while they play and comes back when you pause.</li>
         <li><b>Back where you left off</b>, even after turning off: <kbd>SELECT</kbd> opens the last song and <kbd>START</kbd> the last book, paused where they stopped. <kbd>A</kbd> plays on.</li>
         <li><b>Music</b> in <code>Music/&lt;artist&gt;/&lt;album&gt;/</code>. Loose album folders are filed by their tags; loose songs go to <b>Singles</b>. A start every track shares, like <code>Artist - Album - </code>, is left off the names.</li>
         <li><b>Audiobooks</b> in <code>Audiobooks/</code>, one M4B or a folder of files per book, in an author's folder or on their own. Each book is named by its author and title, from its tags, with its cover shown whole. A book keeps its place and its own speed (0.75× to 2×), and says Finished at the end.</li>
@@ -709,7 +726,7 @@
   <div class="cards3" id="sound">
     <div class="mini"><h4>Bluetooth headphones</h4><p><b>MENU &gt; Wi-Fi &amp; Bluetooth &gt; Bluetooth</b>, <kbd>Y</kbd> to search, <kbd>A</kbd> to pair, <kbd>X</kbd> to forget. They reconnect by themselves, even mid-game, and play games, Muse, Lore, ports and PICO-8. The volume buttons reach them, and their play, pause and skip buttons control Muse and Lore. Bluetooth sound always arrives a moment after the picture, most noticeably in PICO-8 and ports: for sound right on time, use wired headphones or the speaker.</p></div>
     <div class="mini"><h4>USB-C and wired headphones</h4><p>A <b>USB-C headphone adapter</b> works the moment it's plugged in, in games, Muse and Lore, with the volume keys and mute. Wired headphones get their own volume range, so plugging in never jumps loud. <b>Audio Output</b> (<b>MENU &gt; System Settings</b>): Auto (USB-C, then wired, then Bluetooth, then the speaker) or Speaker.</p></div>
-    <div class="mini"><h4>Channels and Whisper Mode</h4><p><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear. <b>Whisper Mode</b> <span class="tag">ChaOS</span>: eight volume steps below the quietest, for playing in bed. Turning it on or off keeps the loudness you have.</p></div>
+    <div class="mini"><h4>Channels and quiet listening</h4><p><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear. The volume has 28 steps <span class="tag">ChaOS</span>, the lowest eight for playing in bed.</p></div>
   </div>
 
   <!-- Look & settings -->

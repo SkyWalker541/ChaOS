@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* ChaOS: Muse's and Lore's drawer, the parts with no screen (src/drawer.c):
- * when the slider opens it, the blur behind it, and mute's two keys. */
+ * the blur behind it and the mix of two pictures. */
 #include <stdio.h>
 #include <string.h>
 
@@ -11,16 +11,8 @@ static int fails;
 
 int main(void)
 {
-	drawer_slider s = { false };
 	static uint32_t px[64 * 48], out[16 * 12];
 	int i, x, y, up = 1;
-
-	ck(!drawer_slider_step(&s, false), "up: shut");
-	ck(drawer_slider_step(&s, true), "down: open");
-	ck(drawer_slider_step(&s, true), "for as long as it is down");
-	drawer_slider_failed(&s);
-	ck(!drawer_slider_step(&s, true), "it couldn't be: not asked over and over");
-	ck(!drawer_slider_step(&s, false) && drawer_slider_step(&s, true), "until the switch has been up");
 
 	/* one color stays that color, darkened, its edges too */
 	for (i = 0; i < 64 * 48; i++) px[i] = 0x00804020u;
@@ -61,20 +53,7 @@ int main(void)
 		ck(o[70 * 2] == b[64 * 2], "a page part way in from above");
 	}
 
-	{
-		mute_keys k = { 0 };
-
-		ck(mute_key(&k, MUTEK_UP, true, false) == MUTEK_NONE && mute_key(&k, MUTEK_DOWN, true, false) == MUTEK_TURN,
-		   "both volume keys: mute");
-		ck(!mute_key(&k, MUTEK_UP, false, true) && !mute_key(&k, MUTEK_DOWN, false, true), "letting go of them leaves it");
-		ck(!mute_key(&k, MUTEK_DOWN, true, true) && mute_key(&k, MUTEK_DOWN, false, true) == MUTEK_OFF, "one alone: the sound back");
-		ck(!mute_key(&k, MUTEK_DOWN, true, false) && !mute_key(&k, MUTEK_DOWN, false, false), "and nothing when it wasn't muted");
-		/* MENU and a volume key are brightness: that turned the sound on */
-		mute_key(&k, MUTEK_MENU, true, true);
-		ck(!mute_key(&k, MUTEK_UP, true, true) && !mute_key(&k, MUTEK_DOWN, true, true) &&
-		   !mute_key(&k, MUTEK_UP, false, true) && !mute_key(&k, MUTEK_DOWN, false, true), "with MENU, brightness: still muted");
-	}
 	if (fails) { printf("drawer: %d failed\n", fails); return 1; }
-	printf("ok: the drawer opens when it should, the blur is true, and mute's keys work\n");
+	printf("ok: the drawer's blur is true, and its mix\n");
 	return 0;
 }

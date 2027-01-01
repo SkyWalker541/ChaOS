@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
          check-muselib check-tags check-epub check-readpage check-readstyle check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-displayer
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-displayer
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -194,21 +194,19 @@ check-shelf-switch: native
 	grep FAIL $$t/out; rm -rf $$t; \
 	if [ $$r -ne 0 ]; then echo "shelf switches: FAILED" >&2; exit 1; fi; echo "ok: Show Lore and Show Muse each move their own card"
 
-# ChaOS: Muse's and Lore's MENU, every setting row pressed, with the slider
-# there and not: each moves its own setting and nothing else (the row rule;
-# Slider and Style are shown only sometimes)
+# ChaOS: Muse's and Lore's MENU, every setting row pressed: each moves
+# its own setting and nothing else (the row rule; Style is shown only sometimes)
 check-muse-menu: native
-	@for sl in 0 1; do t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/ud "$$t/card/Music/An Artist/An Album" \
+	@t=$$(mktemp -d) && mkdir -p $$t/root $$t/roms $$t/ud "$$t/card/Music/An Artist/An Album" \
 		"$$t/card/Audiobooks/An Author/A Book" && cp config/systems.cfg $$t/root/ && \
 	for i in 01 02; do : > "$$t/card/Music/An Artist/An Album/$$i Song.mp3"; \
 		: > "$$t/card/Audiobooks/An Author/A Book/A Book $$i.mp3"; done && \
-	echo 0 > $$t/pin; g=""; [ $$sl = 1 ] && g=$$t/pin; \
-	TORTOS_SLIDER_GPIO=$$g TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
+	TORTOS_ROOT=$$t/root TORTOS_ROMS=$$t/roms TORTOS_CARD=$$t/card TORTOS_USERDATA=$$t/ud \
 	TORTOS_SHARED=$$t/root TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen \
 	./build-native/tortos --shot $$t/x.png --muse-menu-check 2>/dev/null > $$t/out; r=$$?; \
 	grep FAIL $$t/out; n=$$(grep -c ' ok  ' $$t/out); rm -rf $$t; \
-	if [ $$r -ne 0 ]; then echo "muse menu: FAILED (slider $$sl)" >&2; exit 1; fi; \
-	echo "ok: Muse's and Lore's MENU, each row its own setting ($$n, the slider $$([ $$sl = 1 ] && echo there || echo absent))"; done
+	if [ $$r -ne 0 ]; then echo "muse menu: FAILED" >&2; exit 1; fi; \
+	echo "ok: Muse's and Lore's MENU, each row its own setting ($$n)"
 
 # Each shelf's MENU over its game List, the List as long as the MENU: the
 # MENU's highlight on its row, not pulled toward the List's (src/main.c,
@@ -269,13 +267,13 @@ build-native/update-check: tools/update-check.c src/update.c src/update.h src/ne
 	      '-DNET_CHECK_CURL="/tmp/chaos-update-check-curl"' \
 	      -o $@ tools/update-check.c src/update.c src/net.c
 
-# Muse's and Lore's drawer: when the slider opens it, the blur, mute's keys
-# (tools/drawer-check.c)
+# Muse's and Lore's drawer's blur (tools/drawer-check.c); the slider as mute and
+# the pad's queue (tools/mutekeys-check.c)
 check-drawer: FORCE
 	@mkdir -p build-native
 	@$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -Isrc -o build-native/drawer-check tools/drawer-check.c src/drawer.c
 	@./build-native/drawer-check
-	@$(CC) -std=gnu11 -w -O1 -Isrc -D_GNU_SOURCE $(shell pkg-config --cflags sdl2) -o build-native/mutekeys-check tools/mutekeys-check.c src/drawer.c $(shell pkg-config --libs sdl2) -lm -fno-pie -no-pie -Wl,--unresolved-symbols=ignore-all
+	@$(CC) -std=gnu11 -w -O1 -Isrc -D_GNU_SOURCE $(shell pkg-config --cflags sdl2) -o build-native/mutekeys-check tools/mutekeys-check.c $(shell pkg-config --libs sdl2) -lm -fno-pie -no-pie -Wl,--unresolved-symbols=ignore-all
 	@./build-native/mutekeys-check
 
 # usbrole, ChaOS's (tools/build-usbrole.sh): a USB headset's microphone isn't
@@ -1192,6 +1190,10 @@ check-wifilock: FORCE
 
 # ChaOS: a test image's boot rule (tools/testimage-rule.sh), in the boot's
 # own start(), in sh and in the card's busybox ash where there is one
+# ChaOS: Favorites, Recently Played, saves and states over a new version's starts
+check-keep: native
+	@sh tools/keep-check.sh
+
 check-testimage: FORCE
 	@sh tools/testimage-check.sh
 	@if command -v busybox > /dev/null; then BOOT_SH="busybox sh" sh tools/testimage-check.sh > build-native/testimage-ash.log 2>&1 || \

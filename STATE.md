@@ -61,6 +61,16 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   Brick's own MENU > Controls page is to say the same, and the guide. Public
   2.9.5 keeps the slider as the drawer, so its table does too; it changes with [4].
 
+- [19] **Saves, States, Favorites and Recently Played looked gone after 2.9.7-test
+  image 2** (his, 16:34): **nothing was lost on the card seen, and nothing found that
+  could.** His Brick Pro's card, read 2026-12-31: made new 2026-12-26, no favorite in its
+  database nor a trace of a deleted one, its states all from that day, its ports' saves of
+  2026-12-26 to 28 still there. He thinks he had the other card in mind (16:41); that one
+  not seen. New checks keep it so: check-testimage (the image's copy onto a card) and
+  check-keep (the launcher's starts, ended or cut off).
+- [20] **DONE here, not on a Brick.** **Muse's Songs list isn't alphabetical** (his, 16:30). Only that list
+  changes: playing order, albums and playlists stay as they are.
+
 *Changes, easiest first*
 - [12] **Dropped (his, 15:48):** MENU + F2 isn't needed, MENU + SELECT saves and
   closes already.
@@ -73,6 +83,8 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   which gets a name that says what it is (**Charcoal**, his yes, 15:48). The reader
   keeps its own choice, "Match Lore" first. A saved Dark Mode carries over.
   Every screen of Muse and Lore, the drawer and the locked screen in each.
+- [21] **DONE here, not on a Brick.** **The letter popup of the game lists in every Muse and Lore list** where
+  it makes sense (his, 16:30): lists in alphabetical order, not an album's tracks or a queue.
 - [4] **The slider is mute again, as TortOS had it; the mini player (the drawer)
   opens and closes with MENU + F1.** Told to him: a slider left down is a
   muted Brick after the update, so say it on screen and in the notes; F1

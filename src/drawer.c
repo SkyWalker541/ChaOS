@@ -4,14 +4,6 @@
 
 #include "drawer.h"
 
-void drawer_slider_failed(drawer_slider *s) { s->wait_up = true; }
-
-bool drawer_slider_step(drawer_slider *s, bool down)
-{
-	if (!down) { s->wait_up = false; return false; }
-	return !s->wait_up;
-}
-
 /* One pass of a box blur along `n` pixels `step` apart, the ends held */
 static void box(const uint32_t *in, uint32_t *out, int n, int step, int radius)
 {
@@ -98,21 +90,4 @@ void drawer_between(uint32_t *out, int pitch, const uint32_t *a, const uint32_t 
 			else between(out + from[k], a + from[k], b + from[k], n, (uint32_t)t);
 		}
 	}
-}
-
-int mute_key(mute_keys *k, int key, bool down, bool muted)
-{
-	bool *at = key == MUTEK_UP ? &k->up : &k->dn;
-
-	if (key == MUTEK_MENU) { k->menu = down; return MUTEK_NONE; }
-	if (down && k->menu) { *at = k->alone = false; return MUTEK_NONE; }
-	*at = down;
-	if (down) {
-		if (k->up && k->dn) { k->alone = false; return MUTEK_TURN; }
-		k->alone = muted;
-	} else if (k->alone && !k->up && !k->dn) {
-		k->alone = false;
-		return MUTEK_OFF;
-	}
-	return MUTEK_NONE;
 }
