@@ -43,6 +43,7 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
 | **[Dreamcast](https://skywalker541.github.io/ChaOS/#dreamcast)** | On Deadcast by tyrannotorus, with your own BIOS and ChaOS's in-game menu; **Convert Discs to CHD** makes PlayStation and Dreamcast games smaller |
 | **[Brick Pro](https://skywalker541.github.io/ChaOS/#brickpro)** | Both sticks, the left one through every menu; Left Stick as D-Pad per console; the PlayStation's ANALOG button; Calibrate Sticks and Button Test |
+| **[Lights](https://skywalker541.github.io/ChaOS/#prerelease)** | The top bar, F1, F2, the shoulders and the Brick Pro's sticks: twelve styles, or each light your own way, with low battery, charging and achievements shown. In Pre-Release from 2.9.7-test |
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 

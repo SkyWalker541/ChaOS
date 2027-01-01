@@ -9,9 +9,27 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-26.*
+*Updated 2026-12-31, 21:50.*
 
 ## On track
+
+**Where it is (2026-12-31, 21:50): the list below is done but [13], on `wip/after-2.9.6`
+(Diatom 0.9.39 on `wip/after-0.9.38`), as 2.9.7-test's image 5, with him to test.** Nothing of
+it is on `testing` or `main`. Next: his word on image 5, then the drafts.
+- **To ask him:** what Public 2.9.5 has (read from his words: the bugs, and 2.9.6-test's shaders, as
+  fast as they are now; the slider stays the mini player there); Reflective LCD, in the image and
+  **out of the drafts** until its authors answer or he says so.
+- **First on a Brick, in this order:** Light Test (the order, the colors and the 5 V are read from
+  TrimUI's kernel, never seen lit); lights in a game, in Dreamcast, charging, off again; a GBA game with
+  Reflective LCD (`shade: Reflective LCD ... ms`, about 6 wanted, it was 11.7 to 17.8) and its Shadow
+  Direction; the CRT with Curvature; other ports and Dreamcast since image 4; how the sticks' start
+  feels; Songs by title.
+- **Only a Brick can say** whether plat_port_opaque_keep can undo a page flip the GPU had already
+  queued (a port stopped for 4 ms, once a reset): a port that flashes an old picture as it starts.
+- **Known, left:** PT SkyWalker541's settings have no range in the file (a number of a billion
+  written by hand overflows); Smooth on a 480-line PlayStation picture is about a frame's 10 ms at worst.
+- GitHub's check-armhf failed once (ceae0b9): its sound check ran dry on a busy machine, in every
+  go; passed on the next two commits.
 
 **THE MAINTAINER'S LIST (2026-12-31, 15:39), for the next chats.** His rules
 for it: bugs first, then easiest to hardest; LEDs and the new shaders and
@@ -103,7 +121,7 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   and the menus' is half; ports and Dreamcast take theirs from sticks.cfg's
   ranges. One setting for all of them.
 - [2] **DONE here, not on a Brick.** **Dreamcast: the strength of Scanlines and of the Grille, to set.**
-- [3] **Every shader made for the Bricks: 1024 x 768, the PowerVR GPU, the same
+- [3] **DONE here, not on a Brick** (2026-12-31: every one faster, the same picture to the bit where it was ours before, check-shaders-same and check-crts-same; PT's only its settings). **Every shader made for the Bricks: 1024 x 768, the PowerVR GPU, the same
   in all three.** Go through each one there is, and each new one. Each looked
   at at the size it is really drawn at (Dreamcast's Scanlines drew nothing at
   its 480 rows, and pictures made at 768 hid it), at every console's own
@@ -123,16 +141,18 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   **Before a release, the maintainer's word:** his shaders were read to match them, and the colors
   and response numbers are theirs, rounded; slot (Prashant Vaibhav) and Harlequin are
   GPL-3.0. His word (18:41): ask them both; drafts given to him, 18:45. Until they answer it stays out of the drafts.
-  To read on a Brick: `shade: Reflective LCD ... ms`, GBA at Integer: about twice lcd3x's here.
+  His log (19:47): 11.7 to 17.8 ms on GBA, a game at 51.9 of 59.7: made over, 2.2 times less work. Shadow Direction added (his, 19:51).
 - [15] **DONE here, not on a Brick.** **Button Test and Calibrate Sticks as good-looking as the rest.** With
   [13]'s: only the buttons this device has (already so for L3 and R3, on the
   Pro alone), and the Pro's Home button added. His: this one is what keeps
   Pre-Release ahead of Public. Ask: do 2.9.6-test's new shaders go to Public then?
-- [14] **LEDs: a control center that looks very good.** spruce has given
-  permission to build on theirs for the Brick. See "LED control" under
-  Proposed for what the lights are on plastron; GitHub issue 9 asks for it.
-  Nothing runs during a game is the rule: Breathing or following a stick needs
-  the kernel to do it, or his word for an exception.
+- [14] **DONE here, not on a Brick.** **Lights** (System Settings > Lights, **off to begin with**): twelve
+  styles, each part its own effect, colors, speed and brightness, Colors from the menu or the shelf's console,
+  In Games, Alerts, Light Test. src/lights.c has the settings, src/lightfx.h the effects, shared with our own
+  kernel module (dist/brick/plastron/source/brick-leds.c, built by tools/build-brick-leds.sh: again whenever
+  either of its two sources changes, check-brickleds says so). None of spruce's or TrimUI's code.
+  A still light costs nothing; a moving one some 10 us, 30 times a second, in the kernel, in games too
+  unless In Games is Off: **to tell him.** GitHub issue 9 asks for it.
 - [13] **The Brick Pro's Home button** (below the volume keys; the other Bricks
   have none): ideas only, to talk about. His first: quick stick LED colours,
   Breathing, lights that follow the stick. Its pin is found (PH18, in TrimUI's trimui_inputd; patch 0063)
@@ -144,10 +164,10 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
 - [18] **DONE here, not on a Brick.** **Screenshots with the game's shader and overlay** (his, 16:20; not if it
   causes trouble): find which way of taking one strips them.
 
-- [22] **The website refreshed** (his, 17:58): a general area for every Brick and a
-  Brick Pro area for what only it does; sections as pages, far less scrolling; modern,
-  easy to find things in, and still familiar; every fact checked against the releases;
-  a page on the current Pre-Release. With [16]'s website check.
+- [22] **DONE here, not live** (the site is `main`'s): pages instead of one long scroll, a Brick Pro
+  page, a Pre-Release page for 2.9.7-test, a page a feature, older releases folded; every old link
+  still opens its place, and with no script it is the one page it was. Its text is Public 2.9.5's.
+  To do with the draft: 2.9.5's line in Updates, and the Pre-Release page if that changes.
 
 *Known and left (separate reviews, 2026-12-31):* MENU held over 0.4 s as the player opens in
 Dreamcast: the next MENU tap may do nothing, the one after does. A stale /tmp/chaos-btvol word;
