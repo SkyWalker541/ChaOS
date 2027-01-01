@@ -1,0 +1,101 @@
+From: SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>
+Subject: [PATCH] ChaOS: the Brick's second USB-C port is a host when asked:
+ Allwinner's EHCI1 and OHCI1, whose nodes ChaOS's device trees now have
+ (TrimUI's own: 5 V on PL8), built into the same modules as port 0's. They
+ wait to be asked (ehci_enable, ohci_enable), as port 0's do, so a DAC in the
+ other port doesn't power this one; and a port's 5 V is counted for its two
+ controllers, as with one yes or no for both, the second to stop left its hold
+ on the supply and the port stayed powered
+
+Modules only (sunxi_hci, ehci-hcd, ohci-hcd): the kernel itself is unchanged.
+---
+diff --git a/arch/arm64/configs/brick_defconfig b/arch/arm64/configs/brick_defconfig
+index 8c31005..0e9628e 100644
+--- a/arch/arm64/configs/brick_defconfig
++++ b/arch/arm64/configs/brick_defconfig
+@@ -213,7 +213,9 @@ CONFIG_USB_OHCI_HCD=m
+ CONFIG_USB_SUNXI_HCD=m
+ CONFIG_USB_SUNXI_HCI=m
+ CONFIG_USB_SUNXI_EHCI0=m
++CONFIG_USB_SUNXI_EHCI1=m
+ CONFIG_USB_SUNXI_OHCI0=m
++CONFIG_USB_SUNXI_OHCI1=m
+ CONFIG_USB_GADGET=y
+ CONFIG_USB_SUNXI_UDC0=y
+ CONFIG_USB_CONFIGFS=y
+diff --git a/drivers/usb/host/ehci_sunxi.c b/drivers/usb/host/ehci_sunxi.c
+index e257116..5f24aec 100644
+--- a/drivers/usb/host/ehci_sunxi.c
++++ b/drivers/usb/host/ehci_sunxi.c
+@@ -624,11 +624,16 @@ int sunxi_insmod_ehci(struct platform_device *pdev)
+ 	sunxi_ehci->ehci_reg_length	= SUNXI_USB_EHCI_LEN;
+ 
+ 	/* not init ehci, when driver probe */
+-	if (sunxi_ehci->usbc_no == HCI0_USBC_NO) {
++	/* ChaOS: nor port 1's, the Brick's second USB-C port: its 5 V is a
++	 * switch of its own with nothing to say that a plug is in, so it is
++	 * on only when asked for (ehci_enable), not as a DAC in the other port
++	 * loads this */
++	if (sunxi_ehci->usbc_no == HCI0_USBC_NO ||
++	    sunxi_ehci->usbc_no == HCI1_USBC_NO) {
+ 		if (sunxi_ehci->port_type != USB_PORT_TYPE_HOST) {
+ 			if (ehci_first_probe[sunxi_ehci->usbc_no]) {
+ 				ehci_first_probe[sunxi_ehci->usbc_no] = 0;
+-				DMSG_INFO("[%s%d]: Not init ehci0\n",
++				DMSG_INFO("[%s%d]: Not init\n",
+ 					  ehci_name, sunxi_ehci->usbc_no);
+ 				return 0;
+ 			}
+diff --git a/drivers/usb/host/ohci_sunxi.c b/drivers/usb/host/ohci_sunxi.c
+index a24989d..0cadbfd 100644
+--- a/drivers/usb/host/ohci_sunxi.c
++++ b/drivers/usb/host/ohci_sunxi.c
+@@ -294,11 +294,16 @@ static int sunxi_insmod_ohci(struct platform_device *pdev)
+ 	sunxi_ohci->ohci_reg_length = SUNXI_USB_OHCI_LEN;
+ 
+ 	/* not init ohci, when driver probe */
+-	if (sunxi_ohci->usbc_no == HCI0_USBC_NO) {
++	/* ChaOS: nor port 1's, the Brick's second USB-C port: its 5 V is a
++	 * switch of its own with nothing to say that a plug is in, so it is
++	 * on only when asked for (ohci_enable), not as a DAC in the other port
++	 * loads this */
++	if (sunxi_ohci->usbc_no == HCI0_USBC_NO ||
++	    sunxi_ohci->usbc_no == HCI1_USBC_NO) {
+ 		if (sunxi_ohci->port_type != USB_PORT_TYPE_HOST) {
+ 			if (ohci_first_probe[sunxi_ohci->usbc_no]) {
+ 				ohci_first_probe[sunxi_ohci->usbc_no] = 0;
+-				DMSG_INFO("[%s%d]: Not init ohci0\n",
++				DMSG_INFO("[%s%d]: Not init\n",
+ 					  ohci_name, sunxi_ohci->usbc_no);
+ 				return 0;
+ 			}
+diff --git a/drivers/usb/host/sunxi_hci.c b/drivers/usb/host/sunxi_hci.c
+index 47d1e90..3307b69 100644
+--- a/drivers/usb/host/sunxi_hci.c
++++ b/drivers/usb/host/sunxi_hci.c
+@@ -1028,8 +1028,11 @@ void sunxi_set_host_vbus(struct sunxi_hci_hcd *sunxi_hci, int is_on)
+ EXPORT_SYMBOL(sunxi_set_host_vbus);
+ 
+ #if defined(CONFIG_SUNXI_REGULATOR_DT)
+-/* Whether each port's VBUS supply came on when it was last asked to */
+-static bool hci_vbus_supplied[4];
++/* How many of each port's controllers have its VBUS supply on. ChaOS: a count,
++ * where this was one yes or no for both: the second to stop found it "off"
++ * and left its own hold on the supply, so port 1's 5 V would have stayed on
++ * for good (port 0's is cut by the power chip's driver as well) */
++static int hci_vbus_supplied[4];
+ #endif
+ 
+ static void __sunxi_set_vbus(struct sunxi_hci_hcd *sunxi_hci, int is_on)
+@@ -1098,9 +1101,9 @@ static void __sunxi_set_vbus(struct sunxi_hci_hcd *sunxi_hci, int is_on)
+ 				DMSG_PANIC("ERR: %s regulator enable failed\n",
+ 					sunxi_hci->hci_name);
+ 			else
+-				hci_vbus_supplied[sunxi_hci->usbc_no & 3] = true;
++				hci_vbus_supplied[sunxi_hci->usbc_no & 3]++;
+ 		} else if (hci_vbus_supplied[sunxi_hci->usbc_no & 3]) {
+-			hci_vbus_supplied[sunxi_hci->usbc_no & 3] = false;
++			hci_vbus_supplied[sunxi_hci->usbc_no & 3]--;
+ 			ret = regulator_disable(sunxi_hci->supply);
+ 			if (ret)
+ 				DMSG_PANIC("ERR: %s regulator force disable failed\n",

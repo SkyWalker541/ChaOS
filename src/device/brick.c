@@ -1689,6 +1689,35 @@ bool plat_usb_audio_present(void)
 	return access("/proc/asound/card1/usbid", F_OK) == 0;
 }
 
+/* The top port is usbrole's to switch (tools/usbrole, top_follow): told what is
+ * wanted, and woken by the kernel announcing the extcon again */
+bool plat_top_usb_ok(void)
+{
+	return access("/sys/devices/platform/soc/5200000.ehci1-controller", F_OK) == 0;
+}
+
+void plat_top_usb(bool on)
+{
+	DIR *d;
+	struct dirent *e;
+	FILE *f;
+
+	if (!plat_top_usb_ok() || !(f = fopen("/tmp/chaos-top-usb", "w"))) return;
+	fputs(on ? "1" : "0", f);
+	fclose(f);
+	fprintf(stderr, "usb: the top port asked %s\n", on ? "on" : "off");
+	if (!(d = opendir("/sys/class/extcon"))) return;
+	while ((e = readdir(d))) {
+		char p[320];
+
+		if (e->d_name[0] == '.' || snprintf(p, sizeof p, "/sys/class/extcon/%s/uevent", e->d_name) >= (int)sizeof p ||
+		    !(f = fopen(p, "w"))) continue;
+		fputs("change", f);
+		fclose(f);
+	}
+	closedir(d);
+}
+
 /* Files over the USB cable while a computer has the Brick on it, Down To The
  * Wire as on the Pixel 2, and over Wi-Fi by Over The Hare otherwise. A
  * computer is one that has brought up the cable's network link (its carrier):
@@ -2520,6 +2549,8 @@ bool plat_cable_link(char *addr, size_t n)
 }
 void plat_cable_reconnect(void) { }
 void plat_cable_slow_charge(bool on) { (void)on; }
+bool plat_top_usb_ok(void) { return getenv("TORTOS_TOPUSB") != NULL; }   /* a desktop shot of the row */
+void plat_top_usb(bool on) { (void)on; }
 bool plat_update_handoff(void) { return false; }
 static void jack_forget(void) { }
 static void mute_forget(void) { }

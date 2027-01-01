@@ -24,6 +24,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 
 #define BT_MAC_MAX   18      /* AA:BB:CC:DD:EE:FF plus NUL */
 #define BT_NAME_MAX  64
@@ -34,7 +35,17 @@ typedef struct {
 	char name[BT_NAME_MAX];
 	bool bonded;         /* trusted and keyed, so it reconnects on its own at boot */
 	bool connected;
+	bool volfix;         /* ChaOS: Volume Fix is on for it (bt_screen's) */
 } bt_device;
+
+/* ChaOS: the name of its sound in .asoundrc (bt-alsa.sh): bt_AA_BB_... */
+static inline void bt_pcm_name(const char *mac, char *out, size_t n)
+{
+	size_t i;
+
+	snprintf(out, n, "bt_%s", mac);
+	for (i = 0; out[i]; i++) if (out[i] == ':') out[i] = '_';
+}
 
 /* BT_STOPPED: the stack isn't running (Bluetooth was off at boot, or turned
  * off since), so the kernel shows no hci0. Every device ChaOS runs on - the

@@ -3435,6 +3435,65 @@ static void aout_tell_diatom(const aout_state *s, const char *dev, bool force,
  * and not this level. A send that fails - no control yet, right after a
  * connect - waits two seconds before the next, because each is a mixer open. */
 
+/* ChaOS: Volume Fix, the player's own word that this headset's volume does
+ * nothing (Bluetooth, R1): kept by the headset's PCM name */
+static bool bt_fix_get(const char *pcm)
+{
+	char k[96];
+
+	snprintf(k, sizeof k, "bt.volfix.%s", pcm);
+	return db_get_int(db_dev(), k, 0) != 0;
+}
+
+static unsigned g_bt_fix_gen = 1;   /* a new choice: looked at again at once */
+
+static void bt_fix_set(const char *pcm, bool on)
+{
+	char k[96];
+
+	snprintf(k, sizeof k, "bt.volfix.%s", pcm);
+	db_set_int(db_dev(), k, on);
+	g_bt_fix_gen++;
+}
+
+/* ChaOS: who turns this headset down, itself or bluealsa (btvol.h): asked
+ * again for each connection until it is known, then left alone. True while it
+ * is bluealsa. `*moved`: it has just changed hands, so the level is sent anew. */
+static bool bt_volume_hands(const char *out, bool fresh, bool *moved)
+{
+	static char     who[64];
+	static int      mode = -1;       /* what was last set for `who`, -1 nothing yet */
+	static unsigned looked, gen;
+	unsigned now = plat_now_ms();
+	char p[96], word[8] = "";
+	FILE *f;
+	int want;
+
+	*moved = false;
+	if (fresh || strcmp(who, out) || gen != g_bt_fix_gen) {
+		if (fresh || strcmp(who, out)) mode = -1;
+		snprintf(who, sizeof who, "%s", out);
+		gen = g_bt_fix_gen;
+		looked = now - 1000;
+	} else if (mode >= 0) {
+		return mode == 1;
+	}
+	if (now - looked < 1000) return mode == 1;
+	looked = now;
+	snprintf(p, sizeof p, "/tmp/chaos-btvol.%s", out);
+	if ((f = fopen(p, "r"))) {
+		if (!fgets(word, sizeof word, f)) word[0] = '\0';
+		fclose(f);
+	}
+	want = btvol_mode(bt_fix_get(out), word);
+	if (want < 0 || want == mode) return mode == 1;
+	if (!btvol_soft(out, want == 1)) return mode == 1;   /* no control yet: in a second */
+	mode = want;
+	*moved = true;
+	fprintf(stderr, "audio: %s is turned down by %s\n", out, want ? "ChaOS: it takes no volume, or Volume Fix is on" : "itself");
+	return mode == 1;
+}
+
 static void bt_volume_follow(const char *out, bool fresh)
 {
 	static int      sent = -1;
@@ -3445,8 +3504,11 @@ static void bt_volume_follow(const char *out, bool fresh)
 	int count = 0, level = plat_resident_volume(&count), v;
 	unsigned now = plat_now_ms();
 	struct stat st;
+	bool soft, moved;
 
 	if (!out[0]) { sent = -1; sent_to[0] = '\0'; return; }
+	soft = bt_volume_hands(out, fresh, &moved);
+	if (moved) fresh = true;
 
 	/* The other way first: the headset's OWN buttons, which btplayer passes on
 	 * as `<PCM name> <0..127> <stamp>` (tools/btplayer.c). Adopted as the Brick's
@@ -3474,7 +3536,8 @@ static void bt_volume_follow(const char *out, bool fresh)
 
 			seen = stamp;
 			primed = true;
-			if (fresh_report && !strcmp(who, out) && hv >= 0 && hv <= 127) {
+			/* turned down by ChaOS: its own level is nothing of the Brick's */
+			if (fresh_report && !soft && !strcmp(who, out) && hv >= 0 && hv <= 127) {
 				bool echo = !strcmp(who, sent_to) && now - sent_at < 1000;
 				int  have = g_game_ticking && level >= 0 ? level : plat_volume_get();
 
@@ -7738,6 +7801,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.lore_shelf = g_lore_shelf ? "On" : "Off";
 		u.shelf_name = g_shelf_name ? "On" : "Off";
 		u.shelf_order = SHELF_ORDER_LABEL[g_shelf_order];
+		u.top_usb   = plat_top_usb_ok() ? (db_get_int(db_dev(), "usb.top", 0) ? "On" : "Off") : NULL;
 		u.night     = plat_volume_night_get() ? "On" : "Off";
 		u.night_ok  = plat_volume_night_ok();
 		u.appearance = g_appearance_page;
@@ -11329,10 +11393,8 @@ static void bt_await_route(const char *mac)
 {
 	char want[32];
 	unsigned until = plat_now_ms() + 5000;
-	int i;
 
-	snprintf(want, sizeof want, "bt_%s", mac);
-	for (i = 3; want[i]; i++) if (want[i] == ':') want[i] = '_';
+	bt_pcm_name(mac, want, sizeof want);
 	while ((int)(until - plat_now_ms()) > 0) {
 		muse_poll();
 		aout_apply(false);
@@ -11387,7 +11449,13 @@ static void bt_screen(app *a)
 			u.n = u.state == BT_READY ? got.n : 0;
 			memcpy(u.dev, got.dev, sizeof u.dev);
 			for (i = 0; i < u.n; i++)
+			{
+				char pcm[64];
+
 				bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
+				bt_pcm_name(u.dev[i].mac, pcm, sizeof pcm);
+				u.dev[i].volfix = u.dev[i].connected && bt_fix_get(pcm);
+			}
 			bt_menu_follow(&u, was, BT_VISIBLE);
 		}
 		if (scan_until && now >= scan_until) scan_until = 0;
@@ -11436,6 +11504,21 @@ static void bt_screen(app *a)
 			scan_until = now + BT_SCAN_S * 1000;
 			u.note[0] = '\0';
 			note_until = 0;
+		}
+
+		/* ChaOS: Volume Fix, for a headset whose volume does nothing and
+		 * that btplayer couldn't tell of */
+		if (a->in.pressed[IN_R1] && !u.asking && u.cursor >= 0 && u.cursor < u.n && u.dev[u.cursor].connected) {
+			char pcm[64];
+			bool on;
+
+			bt_pcm_name(u.dev[u.cursor].mac, pcm, sizeof pcm);
+			on = !bt_fix_get(pcm);
+			bt_fix_set(pcm, on);
+			u.dev[u.cursor].volfix = on;
+			snprintf(u.note, sizeof u.note, "%s", on ? "Volume Fix on: ChaOS turns it down itself"
+			                                         : "Volume Fix off: the headset's own volume");
+			note_until = now + 4000;
 		}
 
 		if (a->in.pressed[IN_ACCEPT] && !u.asking) {
@@ -14798,6 +14881,15 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	 * loudness holds and the level shown is the new one. */
 	if (sel == PM_NIGHT && (d || key == IN_ACCEPT)) {
 		plat_volume_night(!plat_volume_night_get());
+		return MENU_STAY;
+	}
+
+	/* ChaOS: the top USB-C port, powered or not */
+	if (sel == PM_TOPUSB && (d || key == IN_ACCEPT)) {
+		bool on = !db_get_int(db_dev(), "usb.top", 0);
+
+		db_set_int(db_dev(), "usb.top", on);
+		plat_top_usb(on);
 		return MENU_STAY;
 	}
 
@@ -39723,6 +39815,7 @@ int main(int argc, char *argv[])
 		 * device has no trust store of its own - res/ssl/README.md. */
 		a.auto_off = auto_off_load();
 		g_aout_policy = aout_load();
+		if (!shot_path && db_get_int(db_dev(), "usb.top", 0)) plat_top_usb(true);
 		g_channels = channels_load();
 
 		snprintf(cp, sizeof cp, "%s/cacert.pem", P_ROOT);

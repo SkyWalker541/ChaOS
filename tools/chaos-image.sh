@@ -83,6 +83,11 @@ install -m 755 "$DIATOM" "$C/TortOS/diatom"
 # from 2.7.9 on; its source is src/muse/
 [ -f "$C/TortOS/muse" ] || { echo "no muse in this image's card folder" >&2; exit 1; }
 install -m 755 "$ROOT/dist/brick/muse" "$C/TortOS/muse"
+# ChaOS: btplayer, TortOS's with a headset that takes no volume told of
+# (tools/build-btplayer.sh), only over the one it was made from
+[ "$(sha256sum < "$C/TortOS/btplayer" | cut -d' ' -f1)" = 7905b5f3765b17fed475aecc8477a156e5b9fd686f25c19a2b94381961fd3b80 ] ||
+	{ echo "TortOS's btplayer isn't 2.3.0's: bring its changes to tools/btplayer.c" >&2; exit 1; }
+install -m 755 "$ROOT/dist/brick/btplayer" "$C/TortOS/btplayer"
 
 # ChaOS's plastron (github.com/SkyWalker541/plastron, Eric Reinsmidt's with
 # ChaOS's changes for the Brick Pro: dist/brick/plastron/README.md): its boot
@@ -100,11 +105,21 @@ install -m 755 "$ROOT/dist/brick/muse" "$C/TortOS/muse"
 # Only where PLASTRON_REV says this release carries them (from 2.6.0)
 if [ -f "$ROOT/PLASTRON_REV" ]; then
 	P=$ROOT/dist/brick/plastron
-	for f in boot.scr brick.dtb brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4; do
+	for f in boot.scr brick.dtb brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4 sunxi_hci.ko ehci-hcd.ko ohci-hcd.ko; do
 		[ -f "$P/$f" ] || { echo "no $f in dist/brick/plastron" >&2; exit 1; }
 	done
 	[ -f "$W/root/usr/lib/brick/brick-pad.ko" ] || { echo "no brick-pad.ko in the root: check plastron" >&2; exit 1; }
 	install -m 644 "$P/brick-pad.ko" "$W/root/usr/lib/brick/brick-pad.ko"
+	# The USB ports' host side, with the second port's (patch 0062): only over
+	# the modules it was made from
+	for m in sunxi_hci:0bd45e18d3aa732bda3f7d0ab5127fa2ca92902667b40a6d76270333f1dee914 \
+	         ehci-hcd:292eb23028fda5fdbe43074114641eb0640b9c2e9091b2d4825209b64a136cbb \
+	         ohci-hcd:562f162549b2f57f27bdc129b23117420d49c86181cc4e8aba2ee0b27362f0f0; do
+		k=${m%%:*}.ko
+		[ "$(sha256sum < "$W/root/usr/lib/brick/$k" | cut -d' ' -f1)" = "${m#*:}" ] ||
+			{ echo "TortOS's $k isn't 2.3.0's: build ChaOS's from its source (dist/brick/plastron/README.md)" >&2; exit 1; }
+		install -m 644 "$P/$k" "$W/root/usr/lib/brick/$k"
+	done
 	set -- $(python3 - "$W/card.img" <<-'EOF'
 	import struct, sys
 	f = open(sys.argv[1], 'rb'); f.seek(512); h = f.read(92)

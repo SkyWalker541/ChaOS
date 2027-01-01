@@ -48,6 +48,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 		/* ChaOS: the shelf's name is for the cards; the List says it */
 		if (r == PM_SHELF_NAME && (!u->list_view || strcmp(u->list_view, "Normal"))) continue;
 		if (!u->night_ok && r == PM_NIGHT) continue;
+		if (!u->top_usb && r == PM_TOPUSB) continue;
 		if (!u->sticks && r == PM_STICKS) continue;
 		/* ChaOS: the Wi-Fi & Bluetooth page only where there is a radio */
 		if (r == PM_NETPAGE && u->no_wifi && u->no_bt) continue;
@@ -64,7 +65,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			bool roms = r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC || r == PM_GBSORT ||
 			            r == PM_DISCSETS || r == PM_CDCONV;
 			bool net  = r == PM_WIFI || r == PM_BT;
-			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_NIGHT ||
+			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_TOPUSB || r == PM_NIGHT ||
 			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_NOTICES ||
 			            r == PM_SLEEP || r == PM_STICKS || r == PM_BTNTEST || r == PM_SCRTEST;
 			int page = look ? 1 : roms ? 2 : net ? 3 : sys ? 4 : shelf ? 5 : 0;
@@ -319,6 +320,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	/* Whisper Mode (Night Mode until 2.9.6-test; its setting is still
 	 * volume.night): eight rungs quieter at the bottom of the volume ladder,
 	 * for playing at night. Only where the device has the ladder to give. */
+	full[PM_TOPUSB]       = (menu_row){ "Top USB-C Port", u->top_usb, true };
+	full[PM_TOPUSB].toggle = true;
 	full[PM_NIGHT]        = (menu_row){ "Whisper Mode", u->night, true };
 	full[PM_NIGHT].toggle = true;
 	/* Files onto and off the device over Wi-Fi: a small web server on the LAN
@@ -413,6 +416,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_BT].hint           = "Pair headphones or a speaker";
 	full[PM_AUDIO].hint        = "Speaker, headphones or Bluetooth";
 	full[PM_CHANNELS].hint     = "Stereo, or mono for one ear";
+	full[PM_TOPUSB].hint       = "Power it, for a headphone adapter in that port";
 	full[PM_NIGHT].hint        = "Extra-quiet volume steps, for playing at night";
 	full[PM_XFER].hint         = u->cable_xfer ? "Copy games and music over the USB cable"
 	                                           : "Copy games and music from a phone or computer";

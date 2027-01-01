@@ -952,6 +952,8 @@ void plat_cable_reconnect(void)
  * Brick's trouble while charging, though it hasn't been tried charging hard
  * from low either. */
 void plat_cable_slow_charge(bool on) { (void)on; }
+bool plat_top_usb_ok(void) { return false; }   /* one port */
+void plat_top_usb(bool on) { (void)on; }
 
 /* No mute switch on this device. */
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }

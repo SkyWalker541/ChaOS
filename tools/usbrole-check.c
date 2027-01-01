@@ -36,7 +36,10 @@ struct device {
 static struct device *dev;
 static int looks, naps;
 static char klog[256];
-enum { FD_CTL = 1000, FD_CONFIG, FD_DESC, FD_MIXER, FD_KMSG, FD_NAME, FD_CHIP, FD_HOST, FD_SWITCH };
+enum { FD_CTL = 1000, FD_CONFIG, FD_DESC, FD_MIXER, FD_KMSG, FD_NAME, FD_CHIP, FD_HOST, FD_SWITCH, FD_WANTED, FD_TOPE, FD_TOPO };
+/* the other port: what is wanted, and its two controllers */
+static const char *top_wanted;
+static int top_there, top_e, top_o, top_writes;
 /* the Brick's power chip: its light's register, and whether the port feeds */
 static unsigned char chgled;
 static int chip_bus, chip_writes, chip_ours;
@@ -52,6 +55,8 @@ static int fake_open(const char *path, int flags, ...)
 	if (!strncmp(path, "/sys/bus/i2c/devices/", 21)) return atoi(path + 21) == chip_bus ? FD_NAME : -1;
 	if (!strncmp(path, "/dev/i2c-", 9)) return atoi(path + 9) == chip_bus ? FD_CHIP : -1;
 	if (!strcmp(path, "a port")) return FD_HOST;
+	if (!strcmp(path, "/tmp/chaos-top-usb")) return top_wanted ? FD_WANTED : -1;
+	if (strstr(path, "5200000.") && strstr(path, "hci_enable")) return strstr(path, "ehci") ? FD_TOPE : FD_TOPO;
 	if (strstr(path, "hci_enable")) return FD_SWITCH;
 	if (!strcmp(path, "/sys/class/sound/card1/device/../descriptors") && dev->desc) {
 		desc_at = 0;
@@ -83,6 +88,8 @@ static ssize_t give(const void *from, size_t n, size_t *at, void *to, size_t roo
 
 static ssize_t fake_read(int fd, void *to, size_t n)
 {
+	if (fd == FD_WANTED) return snprintf(to, n, "%s", top_wanted);
+	if (fd == FD_TOPE) return snprintf(to, n, "ehci:1, probe:%d\n", top_e);
 	if (fd == FD_NAME) return snprintf(to, n, "axp2202\n");
 	if (fd == FD_HOST) return snprintf(to, n, "%s\n", host_says);
 	if (fd == FD_CONFIG) return snprintf(to, n, "%d\n", dev->config);
@@ -91,8 +98,18 @@ static ssize_t fake_read(int fd, void *to, size_t n)
 	return -1;
 }
 
+static int fake_access(const char *path, int mode)
+{
+	(void)mode;
+	return strstr(path, "5200000.ehci1-controller") && top_there ? 0 : -1;
+}
+
 static ssize_t fake_write(int fd, const void *from, size_t n)
 {
+	if (fd == FD_TOPE || fd == FD_TOPO) {
+		*(fd == FD_TOPE ? &top_e : &top_o) = *(const char *)from == '1';
+		top_writes++;
+	}
 	if (fd == FD_KMSG && n < sizeof klog) { memcpy(klog, from, n); klog[n] = '\0'; }
 	return (ssize_t)n;
 }
@@ -157,6 +174,7 @@ static int fake_ioctl(int fd, unsigned long what, void *arg)
 #define close fake_close
 #define ioctl(fd, what, arg) fake_ioctl(fd, what, arg)
 #define nanosleep fake_nap
+#define access(path, mode) fake_access(path, mode)
 #define main usbrole_main
 #include "usbrole/usbrole.c"
 #undef main
@@ -166,6 +184,7 @@ static int fake_ioctl(int fd, unsigned long what, void *arg)
 #undef close
 #undef ioctl
 #undef nanosleep
+#undef access
 
 #define SW(n, i, u)    { n " Playback Switch", i, 1, u, 0, { 7, 7 } }
 #define VOL(n, i, c, u) { n " Playback Volume", i, c, u, 1, { 7, 7 } }
@@ -239,6 +258,22 @@ int main(void)
 	chip_bus = 99; light_fd = -1; light_find();   /* no such chip: nothing, and no harm */
 	host_says = "1"; chip_writes = 0; follow_pin();
 	LIGHT(light_fd < 0 && !chip_writes, "a chip that isn't there");
+	/* The top port (a player's DAC worked in the bottom one alone): powered
+	 * only as asked, both controllers, and the other port left to itself */
+#define TOP(c, m) do { if (!(c)) { printf("top port: %s (ehci %d, ohci %d, %d writes)\n", m, top_e, top_o, top_writes); bad = 1; } } while (0)
+	host_says = "0";
+	top_wanted = "1"; follow_pin();
+	TOP(!top_writes, "touched where there is none");
+	top_there = 1; top_wanted = NULL; follow_pin();
+	TOP(!top_writes, "on with nobody having asked");
+	top_wanted = "0"; follow_pin();
+	TOP(!top_writes, "on when asked off");
+	top_wanted = "1"; follow_pin(); follow_pin();
+	TOP(top_e && top_o && top_writes == 2, "not on when asked, or asked twice");
+	host_says = "1"; follow_pin(); host_says = "0"; follow_pin();
+	TOP(top_e && top_o && top_writes == 2, "the other port's plug moved it");
+	top_wanted = "0"; follow_pin(); follow_pin();
+	TOP(!top_e && !top_o && top_writes == 4, "not off when asked");
 	/* descriptors cut short, or wrong, anywhere: read without going past them */
 	for (size_t cut = 0; cut <= sizeof earpods; cut++)
 		for (int wrong = 0; wrong < 256; wrong += 5) {

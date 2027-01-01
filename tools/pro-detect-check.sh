@@ -79,6 +79,21 @@ for t in brick.dtb brickpro.dtb; do
 		{ fail "$t: the codec's dacdrc_cfg can't be read"; continue; }
 	[ "$v" = 0x0 ] || fail "$t turns the codec's DAC compressor on (dacdrc_cfg $v)"
 done
+# The second USB-C port, in both trees and in the modules, from p9: a USB-C
+# DAC played in the one port alone (a player, 2026-12-31). And its 5 V off
+# until asked for, never from the boot on
+for t in brick.dtb brickpro.dtb; do
+	for n in ehci1-controller@0x05200000 ohci1-controller@0x05200400; do
+		[ "$(python3 "$ROOT/tools/dtbprop.py" "$P/$t" "/soc@03000000/$n" hci_ctrl_no 2>/dev/null)" = 0x1 ] ||
+			fail "$t has no $n (the second USB-C port)"
+	done
+	python3 "$ROOT/tools/dtbprop.py" "$P/$t" /usb1-vbus regulator-boot-on > /dev/null 2>&1 &&
+		fail "$t powers the second USB-C port from the boot"
+done
+for m in ehci ohci; do
+	grep -qa "allwinner,sunxi-${m}1" "$P/$m-hcd.ko" 2>/dev/null || fail "$m-hcd.ko has no second port (patch 0062)"
+done
+[ -s "$P/source/0062-ChaOS-the-Brick-s-second-USB-C-port-is-a-host-when-asked.patch" ] || fail "no patch 0062"
 grep -q '"$P/brick.dtb"' "$ROOT/tools/chaos-image.sh" || fail "chaos-image.sh doesn't put ChaOS's brick.dtb on the card"
 grep -q '^/include/ "sun50iw10p1-trimui-brick-chaos.dts"$' "$P/source/sun50iw10p1-trimui-brickpro.dts" ||
 	fail "the Pro's tree doesn't include ChaOS's Brick tree"
