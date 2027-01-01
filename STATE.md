@@ -43,6 +43,8 @@ Brick: Glass is the next Pre-Release's item, and Lights moves to Public.** Neith
   2.3, were 1.8. Off, 72 screens are the same to the pixel as before it.
 - **Only a Brick can say it is smooth.** Once Glass has been on, the log has `frames: glass, a menu: 60.0 a second, N of 1200
   late` and the same for no glass, and `glass: what is behind a menu, ready in N ms`.
+- **Test image 10 (13:22, his):** image 9 had Muse and Lore in separate panes, the art in none, and Now Playing small: each page is **one
+  window** now, its parts marked off by thin lines, and Now Playing's cover is larger and in the middle (with Glass only).
 - **Test image 9 (12:02 to 12:37, his):** Glass in Muse and Lore and a pixel cut of it for Pixel Burst; the List's title in the
   List's letters; Show Game Count (Appearance > Shelves); every arrow and word inside its bubble and on its middle (check-bubbles);
   **Lights in Appearance**; the Controls page brought up to date, and kept so with each test and release, as the website is (CLAUDE.md, all three).

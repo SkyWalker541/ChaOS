@@ -16797,7 +16797,7 @@ static struct {
 #define VH (g_mini.on ? MINI_H : TORTOS_SCREEN_H)
 
 #define CL_TOP    (g_mini.on ? 46 : 64)                        /* the line along the top */
-#define CL_ROW_H  (g_mini.on ? 60 : ui_glass() ? 57 : 58)
+#define CL_ROW_H  (g_mini.on ? 60 : ui_glass() ? 56 : 58)
 #define CL_Y0     (CL_TOP + (ui_glass() && !g_mini.on ? 8 : 0))  /* the first row: clear of a pane's edge */
 #define CL_LIST_W (g_mini.on ? 548 : 552)                       /* the list's pane */
 #define CL_ROWS   ((VH - CL_TOP) / CL_ROW_H)
@@ -16918,7 +16918,7 @@ static SDL_Color cl_hint_ink(void)
 {
 	SDL_Color c = CL_SOFT, b = CL_BG;
 
-	if (!g_mini.on) return cl_glass() ? CL_INK : c;      /* (on the ground itself there) */
+	if (!g_mini.on) return c;
 	c.r = (Uint8)((c.r * 45 + b.r * 55) / 100);
 	c.g = (Uint8)((c.g * 45 + b.g * 55) / 100);
 	c.b = (Uint8)((c.b * 45 + b.b * 55) / 100);
@@ -16968,10 +16968,16 @@ static unsigned cl_ground_wait(unsigned wait)
 	return cl_glass() && g_ground_wait < wait ? g_ground_wait : wait;
 }
 
-/* A part of the page, the page's own measures: the pane is a little inside them */
-static void cl_pane(SDL_Renderer *r, int x, int y, int w, int h)
+/* With Glass a page is one window, its parts marked off by thin lines inside
+ * it, as a menu is and as the drawer's page is (the maintainer, 2027-01-01:
+ * a pane for the title, one for the list and none for the art "looks strange") */
+#define CL_EDGE   (cl_glass() ? (ui_pixel() ? 16 : 9) : 0)     /* the page's sides, inside the window's own line */
+
+/* What is drawn next keeps inside the window: a row of covers moving */
+static void cl_inside(SDL_Renderer *r, bool on)
 {
-	if (cl_glass()) ui_panel(r, &(SDL_Rect){ x + 8, y + 2, w - 16, h - 10 }, 18, MENU_ACCENT);
+	if (cl_glass())
+		SDL_RenderSetClipRect(r, on ? &(SDL_Rect){ CL_EDGE, CL_TOP, VW - 2 * CL_EDGE, VH - CL_TOP - CL_EDGE } : NULL);
 }
 
 /* The chosen row's own */
@@ -17604,6 +17610,7 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 }
 
 static int cl_top(SDL_Renderer *r, const char *heading);
+static int cl_top_over(SDL_Renderer *r, const char *heading, int end);
 
 #define CL_LOOK_KEY "muse.colors"
 #define CL_DARK_KEY "muse.dark"   /* until 2.9.7-test: Dark Mode, on or off */
@@ -17648,7 +17655,6 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 	if (cl) {
 		cl_page(a);
 		cl_top(r, page > 0 && g_rd.heading[0] ? g_rd.heading : title);
-		cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 		acc = CL_INK;
 	} else {
 		SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
@@ -17950,7 +17956,7 @@ static muse_exit lore_read_screen(app *a)
 #define TX_W        (TORTOS_SCREEN_W - 2 * TX_MARGIN_X)
 #define TX_VIEW_H   (TORTOS_SCREEN_H - 2 * TX_MARGIN_Y)
 #define TX_PIECES   16
-#define TX_OPT_TOP  (CL_Y0 + TXO_ROWS * CL_ROW_H + (ui_glass() ? 10 : 0))   /* the options' list, the page under it */
+#define TX_OPT_TOP  (CL_Y0 + TXO_ROWS * CL_ROW_H + (ui_glass() ? 22 : 0))   /* the options' list, the page under it */
 #define TX_OPT_FOOT 56
 
 /* Y's options, by what they are */
@@ -18724,11 +18730,11 @@ static void tx_draw_options(app *a, const rs_colors *col, const char *const *val
 
 	tx_draw(a, col, TX_OPT_TOP + 26);
 	tx_fill(r, (SDL_Rect){ 0, 0, VW, TX_OPT_TOP }, CL_BG, 255);
-	cl_top(r, "Reading Options");
+	cl_top_over(r, "Reading Options", TX_OPT_TOP);       /* (the book's page is under it, not in it) */
 	for (k = 0; k < TXO_ROWS; k++)
 		tx_list_row(r, CL_Y0 + k * CL_ROW_H, label[k], k == TXO_CHAPTERS ? NULL : value[k],
 		            k == TXO_CHAPTERS, k == row, false, 0);
-	tx_fill(r, (SDL_Rect){ 0, TX_OPT_TOP, VW, 2 }, CL_RULE, 255);
+	if (!cl_glass()) tx_fill(r, (SDL_Rect){ 0, TX_OPT_TOP, VW, 2 }, CL_RULE, 255);
 	tx_fill(r, (SDL_Rect){ 0, TORTOS_SCREEN_H - TX_OPT_FOOT + 4, VW, TX_OPT_FOOT }, tx_color(col->page), 255);
 	ui_text(r, ui_font(UI_F_META), row == TXO_CHAPTERS ? "A: open    B: done" : "Left/Right: change    B: done",
 	        VW / 2, VH - 46, 0, tx_color(col->dim));
@@ -18741,7 +18747,6 @@ static unsigned tx_draw_chapters(app *a, int pick, int first)
 
 	cl_page(a);
 	cl_top(a->r, "Chapters");
-	cl_pane(a->r, 0, CL_TOP, VW, VH - CL_TOP);
 	for (k = first, y = CL_Y0; k < g_tx.ntoc && k < first + CL_ROWS; k++, y += CL_ROW_H)
 		tx_list_row(a->r, y, g_tx.toc[k].name, NULL, false, k == pick, g_tx.toc[k].chapter == g_tx.chapter,
 		            mq_phase(MQ_MENU, -8, k));
@@ -20516,8 +20521,9 @@ static void cl_play_mark(SDL_Renderer *r, int x, int y, int h, bool paused, SDL_
 
 /* The line along the top: where you are in the middle, the time on the
  * left, what plays, the shoulders' lock and the battery on the right.
+ * `end` is where the page under it ends, and its window with Glass.
  * Returns the minute it shows, for the redraw. */
-static int cl_top(SDL_Renderer *r, const char *heading)
+static int cl_top_over(SDL_Renderer *r, const char *heading, int end)
 {
 	TTF_Font *fm = ui_font(UI_F_META), *fl = ui_font(UI_F_LABEL);
 	const mu_now *mn = musec_now();
@@ -20527,15 +20533,13 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 	int x = VW - CL_IN, h = ui_font_height(UI_F_META), y, p;
 	bool chg;
 
-	if (cl_glass()) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, CL_TOP - 12 }, 16, MENU_ACCENT);
-	else {
-		if (!ui_glass()) {
-			SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
-			SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, VW, CL_TOP });
-		}
-		SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
-		SDL_RenderFillRect(r, &(SDL_Rect){ 0, CL_TOP - 2, VW, 2 });
+	if (cl_glass()) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, end - 14 }, 18, MENU_ACCENT);   /* the page's one window */
+	if (!ui_glass()) {
+		SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
+		SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, VW, CL_TOP });
 	}
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ CL_EDGE, CL_TOP - 2, VW - 2 * CL_EDGE, 2 });
 	y = CL_TOP / 2 - ui_font_mid(UI_F_META);
 	/* the drawer's is narrower: the heading in the small letters, and the
 	 * rest together on the right */
@@ -20586,6 +20590,8 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 	return tm ? tm->tm_min : -1;
 }
 
+static int cl_top(SDL_Renderer *r, const char *heading) { return cl_top_over(r, heading, VH); }
+
 /* ChaOS: a Classic page saying what it is doing, drawn once, for work that
  * holds the screen a moment (Rescan Folder) */
 static void cl_wait(app *a, const char *heading, const char *msg)
@@ -20594,7 +20600,6 @@ static void cl_wait(app *a, const char *heading, const char *msg)
 
 	cl_page(a);
 	cl_top(r, heading);
-	cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 	ui_text(r, ui_font(UI_F_MENU), msg, VW / 2, VH / 2 - 20, 0, CL_SOFT);
 	(void)draw_low_battery_chrome(r);
 	cl_show(a);
@@ -20853,7 +20858,6 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 	cl_art(tex, n > 0 && p->sel < n ? rows[p->sel].album : -1);
 	cl_page(a);
 	cl_top(r, cl_heading(p));
-	cl_pane(r, 0, CL_TOP, CL_LIST_W, VH - CL_TOP);
 
 	/* the list */
 	for (i = p->first, y = CL_Y0; i < n && i < p->first + CL_ROWS; i++, y += CL_ROW_H) {
@@ -20879,10 +20883,8 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 	if (n == 0)
 		ui_text(r, f, "Nothing here", CL_LIST_W / 2, CL_TOP + CL_ROW_H, 0, CL_SOFT);
 	/* the rule between the panes */
-	if (!cl_glass()) {
-		SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
-		SDL_RenderFillRect(r, &(SDL_Rect){ CL_LIST_W, CL_TOP, 2, VH - CL_TOP });
-	}
+	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ CL_LIST_W, CL_TOP, 2, VH - CL_TOP - CL_EDGE });
 
 	if (tex && w > 0 && h > 0) {
 		int gap = g_mini.on ? 26 : 40, room = VW - CL_LIST_W - 2 - 2 * gap, side = room;
@@ -20893,8 +20895,8 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 		/* whole, however tall: a book's or an odd one's */
 		q.w = w >= h ? side : side * w / h;
 		q.h = w >= h ? side * h / w : side;
-		q.x = CL_LIST_W + 2 + (VW - CL_LIST_W - 2 - q.w) / 2;
-		q.y = CL_TOP + (VH - CL_TOP - q.h) / 2;
+		q.x = CL_LIST_W + 2 + (VW - CL_EDGE - CL_LIST_W - 2 - q.w) / 2;
+		q.y = CL_TOP + (VH - CL_EDGE - CL_TOP - q.h) / 2;
 		SDL_RenderCopy(r, tex, NULL, &q);
 		/* a book's is tall on a clear square: a line round the square stood
 		 * off from it (the maintainer, 2026-12-24: what doesn't match) */
@@ -21047,10 +21049,11 @@ static muse_exit cl_play_album(app *a, int al, int track)
  * its artist and album, the bar with the time gone and left, what plays
  * next, and the buttons. The same data and the same redraw as np_draw;
  * only the look is Classic's. */
-#define NPC_SIDE (g_mini.on ? 236 : 420)
-#define NPC_X    (g_mini.on ? 22 : 48)
-#define NPC_Y    (CL_TOP + (g_mini.on ? 14 : 52))
-#define NPC_TX   (NPC_X + NPC_SIDE + (g_mini.on ? 28 : 44))
+/* (with Glass the cover is larger, in the middle of its window) */
+#define NPC_SIDE (g_mini.on ? 236 : ui_glass() ? 488 : 420)
+#define NPC_X    (g_mini.on ? 22 : ui_glass() ? 40 : 48)
+#define NPC_Y    (CL_TOP + (g_mini.on ? 14 : ui_glass() ? 74 : 52))
+#define NPC_TX   (NPC_X + NPC_SIDE + (g_mini.on ? 28 : ui_glass() ? 36 : 44))
 #define NPC_TW   (VW - NPC_TX - (g_mini.on ? 24 : 40))
 
 static void npc_line(SDL_Renderer *r, TTF_Font *f, const char *s, int y, unsigned phase,
@@ -21083,7 +21086,6 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 	cl_art(g_np.tex, mn->index);
 	cl_page(a);
 	cl_top(r, "Now Playing");
-	cl_pane(r, NPC_TX - 30, CL_TOP, VW - NPC_TX + 30, NPC_Y + NPC_SIDE + 24 - CL_TOP);
 	if (g_np.tex) SDL_RenderCopy(r, g_np.tex, NULL, &cov);
 	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
 	SDL_RenderDrawRect(r, &cov);
@@ -21311,7 +21313,6 @@ static int pl_menu_run(app *a, pl_menu *m)
 
 			cl_page(a);
 			cl_top(r, m->heading ? m->heading : "");
-			cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 			for (i = first, y = CL_Y0; i < m->n && i < first + CL_ROWS; i++, y += CL_ROW_H) {
 				const menu_row *row = &m->rows[i];
 				bool can = row->live && row->id > 0, hi = can && i == sel;
@@ -21743,7 +21744,7 @@ static void fl_caption(SDL_Renderer *r, const char *name, const char *who, unsig
 	if (ui_text_width(f, name) <= room) ui_text(r, f, name, VW / 2, y, 0, CL_INK);
 	else ui_text_marquee(r, f, name, 80, y, room, phase, CL_INK);
 	ui_fit_text(fs, who, fit, sizeof fit, room);
-	ui_text(r, fs, fit, VW / 2, y + ui_font_line(big), 0, cl_glass() ? CL_INK : CL_SOFT);
+	ui_text(r, fs, fit, VW / 2, y + ui_font_line(big), 0, CL_SOFT);
 }
 
 /* The back of the cover: its name over its songs, at `p` */
@@ -21819,7 +21820,9 @@ static unsigned fl_draw(app *a, fl_state *f, float turn, SDL_Texture *face)
 	v->cf.ease = CF_EASE_OUT_CUBIC;
 	v->cf.chase = false;
 	v->cf.glide = (float)CF_WARM_CARDS;
+	cl_inside(r, true);
 	(void)cf_draw(&v->cf, r, VW, VH, n, fl_tex, &tc, CL_FLOW);
+	cl_inside(r, false);
 	if ((land = cf_landing(&v->cf, n)) >= 0) prime_toward(a, a->sys_cursor, land);
 	if (!cf_cutting(&v->cf)) evict_far(v, TEX_KEEP_NEAR);
 	if (turn >= 1.0f) {
@@ -22149,7 +22152,6 @@ static void art_page(app *a, const char *heading, const char *line, const char *
 
 	cl_page(a);
 	cl_top(r, heading);
-	cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 	ui_text(r, ui_font(UI_F_MENU), line, VW / 2, VH / 2 - 20, 0, CL_INK);
 	ui_text(r, ui_font(UI_F_META), hint, VW / 2, VH - 64, 0, CL_SOFT);
 	(void)draw_low_battery_chrome(r);
@@ -22344,7 +22346,9 @@ static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool w
 
 			cl_page(a);
 			cl_top(r, heading);
+			cl_inside(r, true);
 			(void)cf_draw(&cf, r, VW, VH, n, art_tex, ctx, CL_FLOW);
+			cl_inside(r, false);
 			fl_caption(r, c[sel].it.title, c[sel].tex ? c[sel].it.by : "Loading...", mq_phase(MQ_MENU, 92, sel));
 			snprintf(foot, sizeof foot, "%d of %d    A: use    B: back", sel + 1, n);
 			ui_text(r, ui_font(UI_F_META), foot, VW / 2, VH - 52, 0, CL_SOFT);
@@ -22750,7 +22754,6 @@ static muse_exit cl_settings(app *a, bool books)
 
 			cl_page(a);
 			cl_top(r, "Settings");
-			cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 			for (i = 0; i < n; i++, y += CL_ROW_H) {
 				bool hi = i == sel && rows[i].live;
 				SDL_Color ink = hi ? CL_HI_INK : rows[i].live ? CL_INK : CL_SOFT;
@@ -23567,7 +23570,6 @@ static void album_art_screen(app *a)
 		/* ChaOS: Classic's look, Muse's one look */
 		cl_page(a);
 		cl_top(a->r, "Album Art");
-		cl_pane(a->r, 0, CL_TOP, VW, VH - CL_TOP);
 		ui_text(a->r, ui_font(UI_F_MENU), "Needs Wi-Fi", VW / 2, VH / 2 - 30, 0, CL_INK);
 		cl_show(a);
 		SDL_Delay(1600);
@@ -23645,7 +23647,6 @@ static void album_art_screen(app *a)
 
 			cl_page(a);
 			cl_top(r, "Album Art");
-			cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 			ui_text(r, fs, working ? "Looking up" : "Finished", VW / 2, 120, 0, CL_SOFT);
 			ui_text(r, f, fit, VW / 2, 160, 0, CL_INK);
 			SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
@@ -39045,7 +39046,7 @@ static const char *shot_notice_pic;   /* ChaOS: --notice-pic <bmp>, the note wit
 static int shot_jump;               /* letter-jumps to apply before drawing */
 static int shot_sys = -1;           /* ChaOS: --sys N */
 /* --nowplaying ALBUM [TRACK [SECONDS]], and --paused with it. */
-static const char *shot_cl;       /* ChaOS: --cl BOOKS,LEVEL,ARG,SEL,DRAWER: a page of Muse's or Lore's lists, by its cl_level; 90 is Cover Flow, 91 its back */
+static const char *shot_cl;       /* ChaOS: --cl BOOKS,LEVEL,ARG,SEL,DRAWER: a page of Muse's or Lore's lists, by its cl_level; 90 is Cover Flow, 91 its back, 92 a text book's options (no book under them) */
 static int   shot_np = -1, shot_np_track, shot_np_paused;
 static bool  shot_rd;              /* ChaOS: --readalong, with --nowplaying */
 static float shot_np_at = 83.0f;
@@ -39198,7 +39199,17 @@ static void cl_shot(app *a)
 		g_mini.seen = 1.0f;
 	}
 	if (shot_np >= 0) np_shot(a);
-	else if (lv >= 90) {
+	else if (lv == 92) {
+		static const char *const v[TXO_ROWS] = { "Literata", "Medium", "Classic", "250 words a minute", NULL };
+
+		/* one empty line: the page is never drawn with no book */
+		g_tx.lines.lines = calloc(1, sizeof *g_tx.lines.lines);
+		g_tx.row = calloc(1, sizeof *g_tx.row);
+		if (!g_tx.lines.lines || !g_tx.row) return;
+		g_tx.lines.nlines = 1;
+		g_tx.row[0].made = true;
+		tx_draw_options(a, tx_colors(RS_COLORS_OWN), v, sel);
+	} else if (lv >= 90) {
 		fl_state f = { .v = v };
 
 		v->cursor = sel;
