@@ -157,7 +157,7 @@ a hub that also charges reads as battery (power_from); the mixer names "EXT=mode
 - [23] **BIOMASS: Growth** (his, 18:33; PortMaster has it, 32-bit, GameMaker on the old gmloader):
   runs here through tools/gl32 with the files off his card (title, intro, walking, jumping), and on his Pro
   drew and had sound 20 s in, closed by him. Image 3 (his, 19:08): the HUD, text and sound, the rest black, though his screenshot had the whole room.
-  **A bug of ours, every port's, fixed here, not on a Brick (image 4):** the display blends fb0 by its alpha, the
+  **A bug of ours, every port's, fixed, and seen right on his Brick Pro with image 4 (19:33; other ports and Dreamcast still to try):** the display blends fb0 by its alpha, the
   screenshot leaves alpha out. The launcher makes the layer opaque before a port (plat_port_opaque), and
   ChaOS's SDL then lights the screen (FBIOBLANK, res/ports/sdl2/0006), which has the kernel put the layer back as it
   was made. So no port had it opaque. plat_port_opaque_keep sets it again as the port runs, Dreamcast too;
