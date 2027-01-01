@@ -166,7 +166,7 @@ KrutzOtrem, in `res/overlays/LICENSE-KrutzOtrem.txt`.
 **Brick overlays** by **Electrical_Ride7461** - https://www.reddit.com/user/Electrical_Ride7461.
 The seven of their TrimUI Brick LCD 1.2.1 for Game Boy, Game Boy Color and
 Game Boy Advance, named "Electrical_Ride7461 - <design>" in the menu, pictures
-unchanged; which file is which is in `res/overlays/SOURCE.md`. Used and
+unchanged; which file is which is in `res/overlays/SOURCE.md`. In Pre-Release, from 2.9.7-test. Used and
 changeable with their permission (2026-12-31).
 
 ## Names and logos

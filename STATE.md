@@ -9,15 +9,20 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-31, 21:50.*
+*Updated 2027-01-01.*
 
 ## On track
 
-**Where it is (2026-12-31, 21:50): the list below is done but [13], on `wip/after-2.9.6`
-(Diatom 0.9.39 on `wip/after-0.9.38`), as 2.9.7-test's image 6, with him to test.** Nothing of
-it is on `testing` or `main`. Next: his word on image 6, then the drafts.
-- **To ask him:** what Public 2.9.5 has (read from his words: the bugs, and 2.9.6-test's shaders, as
-  fast as they are now; the slider stays the mini player there). Reflective LCD ships (his, 2027-01-01).
+**Where it is (2027-01-01, 05:30): both drafts made on his word (04:46): Pre-Release 2.9.7-test
+(`testing`, from `wip/after-2.9.6`) and Public 2.9.5 (`main`, from `wip/public-2.9.5`). Nothing is
+published, and nothing is until he says: he tests them first.** Anything wrong: new drafts.
+- **Public 2.9.5 is 2.9.4 with:** 2.9.6-test's shader styles and every shader's faster code (Diatom 0.9.39);
+  the held button, Power in Dreamcast, Calibrate Sticks by button, the charging light, the top USB-C port, Volume
+  Fix, the ports' black screen; the new website, which goes live when it is published. **Not in it:** the slider
+  as mute, Lights, the stick pages and Button Test, Colors, the longer volume, Songs by title, Reflective LCD,
+  the new overlays. Its boot files are new (PLASTRON_REV p9): to be started on a Brick as well as a Pro.
+- **A card with test image 6 or 2.9.6-test won't take Public 2.9.5's files** (each counts as 2.9.5 too): try it on
+  a card with a Public release, or a fresh one. 2.9.7-test goes over all of them.
 - **First on a Brick, in this order:** Light Test (the order, the colors and the 5 V are read from
   TrimUI's kernel, never seen lit); lights in a game, in Dreamcast, charging, off again; a GBA game with
   Reflective LCD (`shade: Reflective LCD ... ms`, about 6 wanted, it was 11.7 to 17.8) and its Shadow

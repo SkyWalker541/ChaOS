@@ -47,6 +47,12 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 
+## New in 2.9.5
+
+- **More shaders**, on the Style row of a console's Shader page: Soft CRT, Bright CRT, Smooth and Sharp Pixels for the TV consoles, LCD Grid, Dot and Sharp Pixels for the handhelds, and Scanlines for Dreamcast. The shaders you had look the same and run faster.
+- **Headphones**: **Top USB-C Port**, in System Settings, lets the top port take a USB-C headphone adapter too. **Volume Fix**, R1 on a headset in Bluetooth, is for one that ignores the volume.
+- **Fixed**: a button could stay held after you let go of it; Power in a Dreamcast game didn't turn the Brick off; some ports showed a mostly black screen; a headphone adapter lit the charging light; Calibrate Sticks moved on by itself, and now waits for a button at each step.
+
 ## New in 2.9.4
 
 - **Dreamcast**, on its own shelf, through [Deadcast](https://github.com/tyrannotorus/emulator-dreamcast-deadcast) by tyrannotorus, with your own BIOS. **Convert Discs to CHD**, in ROM Management, makes PlayStation and Dreamcast games smaller.
