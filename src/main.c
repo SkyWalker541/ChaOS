@@ -1498,6 +1498,7 @@ static const char *shelf_key(const sysview *v, int i);
 static int  list_page(int sel, int n, int page, int dir);
 static void letter_show(char c);   /* ChaOS: the popup for a letter, any list */
 static bool letter_up(void);
+static SDL_Rect g_lp_in;             /* the list it is over, on the page; no width: the whole page */
 
 static void pn_speed_load(void)
 {
@@ -16396,6 +16397,7 @@ static struct {
 #define CL_ROW_H  (g_mini.on ? 60 : 58)
 #define CL_LIST_W (g_mini.on ? 548 : 552)                       /* the list's pane */
 #define CL_ROWS   ((VH - CL_TOP) / CL_ROW_H)
+#define CL_LIST   ((SDL_Rect){ 0, CL_TOP, CL_LIST_W, VH - CL_TOP })
 
 /* Asked by every Muse and Lore loop as it reads the buttons: true closes them
  * all, the way a power button over a game always has (g_muse_gone) */
@@ -19970,7 +19972,8 @@ static int cl_jump(const sysview *v, const cl_place *p, const cl_row *rows, int 
 	return k;
 }
 
-static void cl_jumps(in_state *in, const sysview *v, cl_place *p, const cl_row *rows, int n, int page)
+/* `over`: where the list is on the page, for the letter to come up in its middle */
+static void cl_jumps(in_state *in, const sysview *v, cl_place *p, const cl_row *rows, int n, int page, SDL_Rect over)
 {
 	if (in_repeat(in, IN_L1)) p->sel = list_page(p->sel, n, page, -1);
 	if (in_repeat(in, IN_R1)) p->sel = list_page(p->sel, n, page, +1);
@@ -19987,7 +19990,10 @@ static void cl_jumps(in_state *in, const sysview *v, cl_place *p, const cl_row *
 
 		if (!going) held = 0;
 		else if (!held) held = plat_now_ms();
-		if ((jump || (going && plat_now_ms() - held >= 2000)) && cl_letter(v, p, &rows[p->sel], &c)) letter_show(c);
+		if ((jump || (going && plat_now_ms() - held >= 2000)) && cl_letter(v, p, &rows[p->sel], &c)) {
+			letter_show(c);
+			g_lp_in = over;
+		}
 	}
 }
 
@@ -21478,7 +21484,12 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			if (f.n > 0) {
 				if (in_repeat(&a->in, IN_UP))   f.at.sel = (f.at.sel + f.n - 1) % f.n;
 				if (in_repeat(&a->in, IN_DOWN)) f.at.sel = (f.at.sel + 1) % f.n;
-				cl_jumps(&a->in, v, &f.at, f.rows, f.n, FL_ROWS);
+				{
+					SDL_Rect q = FL_PANEL;
+
+					q.y += FL_HEAD; q.h -= FL_HEAD;
+					cl_jumps(&a->in, v, &f.at, f.rows, f.n, FL_ROWS, q);
+				}
 				(void)fl_rows(&f);               /* the window follows */
 			}
 			if (a->in.pressed[IN_BACK]) {
@@ -22427,7 +22438,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		if (n > 0) {
 			if (in_repeat(&a->in, IN_UP))   p->sel = (p->sel + n - 1) % n;
 			if (in_repeat(&a->in, IN_DOWN)) p->sel = (p->sel + 1) % n;
-			cl_jumps(&a->in, v, p, rows, n, CL_ROWS);
+			cl_jumps(&a->in, v, p, rows, n, CL_ROWS, CL_LIST);
 		}
 		if (p->lv == CL_ROOT && n > 0) root_id = rows[p->sel].id;
 		song_sel.lv = p->lv;
@@ -35809,6 +35820,8 @@ static char   g_lp_letter;
 static Uint32 g_lp_last;           /* the last time it was asked for */
 static Uint32 g_lp_since;          /* when it came up from nothing */
 static Uint32 g_lp_held;           /* when the current hold began, or 0 */
+static bool   g_lp_mini;           /* asked for in the drawer */
+#define LP_SIDE 220
 
 static void letter_note(sysview *v)
 {
@@ -35821,6 +35834,8 @@ static void letter_note(sysview *v)
 	g_lp_letter = c ? c : '#';
 	if (!g_lp_last || now - g_lp_last > 1100) g_lp_since = now;
 	g_lp_last = now;
+	g_lp_in = (SDL_Rect){ 0 };
+	g_lp_mini = g_mini.on;
 }
 
 /* The same for a list that isn't a shelf (PortMaster's) */
@@ -35831,6 +35846,20 @@ static void letter_show(char c)
 	g_lp_letter = c ? c : '#';
 	if (!g_lp_last || now - g_lp_last > 1100) g_lp_since = now;
 	g_lp_last = now;
+	g_lp_in = (SDL_Rect){ 0 };
+	g_lp_mini = g_mini.on;
+}
+
+/* Where it goes: the middle of its list, or of the page. In the drawer, whose
+ * page is half the screen's height, half the size. What broke: it was the
+ * screen's size and in the screen's middle there too, so it hung off the
+ * drawer's bottom (the maintainer, 2026-12-31). */
+static SDL_Rect letter_place(void)
+{
+	const int s = g_mini.on ? LP_SIDE / 2 : LP_SIDE;
+	const SDL_Rect in = g_lp_in.w > 0 ? g_lp_in : (SDL_Rect){ 0, 0, VW, VH };
+
+	return (SDL_Rect){ in.x + (in.w - s) / 2, in.y + (in.h - s) / 2, s, s };
 }
 
 /* Called each pass with whether moving is held: two seconds of it shows the
@@ -35852,11 +35881,13 @@ static void draw_letter_popup(app *a)
 	static TTF_Font *big, *big_px;
 	static char drawn;
 	static bool drawn_px;
-	const int S = 220;
+	const int S = LP_SIDE;
 	Uint32 now = plat_now_ms(), el;
 	float al;
 
 	if (!g_lp_last) return;
+	/* the drawer opened or closed since: that list is gone */
+	if (g_lp_mini != g_mini.on) { g_lp_last = 0; return; }
 	el = now - g_lp_last;
 	/* up while it is being asked for and 0.7 s after, then out over 0.4 s;
 	 * in over 0.12 s from nothing */
@@ -35883,6 +35914,7 @@ static void draw_letter_popup(app *a)
 		layer = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, S, S);
 		if (!layer) return;
 		SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(layer, SDL_ScaleModeLinear);   /* halved in the drawer: four pixels to one, even */
 		drawn = 0;
 	}
 	if (drawn != g_lp_letter) {
@@ -35917,7 +35949,7 @@ static void draw_letter_popup(app *a)
 		SDL_SetRenderTarget(a->r, was);
 	}
 	{
-		SDL_Rect d = { (TORTOS_SCREEN_W - S) / 2, (TORTOS_SCREEN_H - S) / 2, S, S };
+		SDL_Rect d = letter_place();
 		SDL_SetTextureAlphaMod(layer, (Uint8)(al * 255));
 		SDL_RenderCopy(a->r, layer, NULL, &d);
 	}
@@ -39051,7 +39083,7 @@ static int muse_menu_check(app *a)
 		cl_place p = { CL_GENRES, 0, 0, 0 };
 		in_state in;
 		int k;
-#define PRESS(b) (memset(&in, 0, sizeof in), in.pressed[b] = in.down[b] = true, cl_jumps(&in, NULL, &p, r, 7, 3), p.sel)
+#define PRESS(b) (memset(&in, 0, sizeof in), in.pressed[b] = in.down[b] = true, cl_jumps(&in, NULL, &p, r, 7, 3, CL_LIST), p.sel)
 
 		for (k = 0; k < 7; k++) r[k] = (cl_row){ NAME[k], k, -1, true };
 		MMC(PRESS(IN_R2) == 2 && PRESS(IN_R2) == 4 && PRESS(IN_R2) == 6 && PRESS(IN_R2) == 0,
@@ -39069,11 +39101,28 @@ static int muse_menu_check(app *a)
 		g_lp_last = 0;
 		memset(&in, 0, sizeof in);
 		in.pressed[IN_R2] = in.down[IN_R2] = true;
-		cl_jumps(&in, NULL, &p, r, 7, 3);
+		cl_jumps(&in, NULL, &p, r, 7, 3, CL_LIST);
 		MMC(!letter_up(), "no letter over an album's songs");
 		p = (cl_place){ CL_GENRES, 0, 0, 0 };
-		cl_jumps(&in, NULL, &p, r, 7, 3);
+		cl_jumps(&in, NULL, &p, r, 7, 3, CL_LIST);
 		MMC(letter_up() && g_lp_letter == 'B', "the letter over a list in the alphabet's order");
+		/* in the middle of that list and inside it, on the full screen and
+		 * in the drawer, where it is half the size; Cover Flow's in the page's */
+		for (k = 0; k < 2; k++) {
+			const bool had = g_mini.on;
+			SDL_Rect l, q;
+
+			g_mini.on = k == 1;
+			cl_jumps(&in, NULL, &p, r, 7, 3, CL_LIST);
+			l = CL_LIST; q = letter_place();
+			MMC(abs(2 * q.x + q.w - 2 * l.x - l.w) <= 1 && abs(2 * q.y + q.h - 2 * l.y - l.h) <= 1 &&
+			    q.y >= l.y && q.y + q.h <= l.y + l.h && q.w == (k ? 110 : 220), "the letter in its list's middle, %s", k ? "in the drawer" : "full screen");
+			letter_show('C');
+			q = letter_place();
+			MMC(abs(2 * q.x + q.w - VW) <= 1 && abs(2 * q.y + q.h - VH) <= 1 && q.y >= 0 && q.y + q.h <= VH,
+			    "and in the page's with no list, %s", k ? "in the drawer" : "full screen");
+			g_mini.on = had;
+		}
 		g_lp_last = 0;
 	}
 	/* Songs by title, every one once, and what plays left in its own order */

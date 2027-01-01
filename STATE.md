@@ -85,6 +85,8 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   Every screen of Muse and Lore, the drawer and the locked screen in each.
 - [21] **DONE here, not on a Brick.** **The letter popup of the game lists in every Muse and Lore list** where
   it makes sense (his, 16:30): lists in alphabetical order, not an album's tracks or a queue.
+  On image 3 it was the full screen's size in the mini player and off its middle (his, 19:03): half the size
+  there, and in the middle of its own list everywhere. Goes in image 4.
 - [4] **DONE here, not on a Brick.** **The slider is mute again, as TortOS had it; the mini player (the drawer)
   opens and closes with MENU + F1.** Told to him: a slider left down is a
   muted Brick after the update, so say it on screen and in the notes; F1
