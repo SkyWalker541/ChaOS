@@ -202,6 +202,15 @@ static ssize_t ask(const char *s) { return scene_store(&k0, &scene_at, s, strlen
 static ssize_t flash(const char *s) { return flash_store(&k0, &flash_at, s, strlen(s)); }
 /* a light's color as it is on the wire, whichever order that one takes */
 static u32 seen(int i) { const u32 w = wire[i]; return i < 18 ? w : (w >> 8 & 255) << 16 | (w >> 16) << 8 | (w & 255); }
+/* the left ring: red at the two lights that way, its own blue at the others */
+static bool ring_lit(int x, int y)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+		if (seen(10 + i) != (LFX_RING[0][i][0] * x + LFX_RING[0][i][1] * y > 0 ? 0x6E0000u : 0x6Eu)) return false;
+	return true;
+}
 static bool all_dark(void) { int i; for (i = 0; i < 22; i++) if (wire[i]) return false; return true; }
 
 int main(void)
@@ -292,11 +301,11 @@ int main(void)
 		CK(seen(10) == 0x6E && seen(11) == 0x6E && seen(12) == 0x6E && seen(13) == 0x6E, "%s: a ring at rest %06X", who, seen(11));
 		hearing->event(heard, EV_ABS, ABS_X, 1290);
 		wait(60);
-		CK(seen(11) == 0x6E0000 && seen(10) == 0x6E && seen(12) == 0x6E && seen(13) == 0x6E, "%s: pushed right: %06X %06X %06X %06X", who, seen(10), seen(11), seen(12), seen(13));
+		CK(ring_lit(1, 0), "%s: pushed right: %06X %06X %06X %06X", who, seen(10), seen(11), seen(12), seen(13));
 		hearing->event(heard, EV_ABS, ABS_X, 2005);
 		hearing->event(heard, EV_ABS, ABS_Y, 2890);
 		wait(60);
-		CK(seen(10) == 0x6E0000 && seen(11) == 0x6E && seen(12) == 0x6E, "%s: pushed up: %06X %06X %06X %06X", who, seen(10), seen(11), seen(12), seen(13));
+		CK(ring_lit(0, -1), "%s: pushed up: %06X %06X %06X %06X", who, seen(10), seen(11), seen(12), seen(13));
 		hearing->event(heard, EV_ABS, ABS_Y, 2111);
 		ask("3 12 FF0000 000000 5 255 0\n");
 		wait(1000);

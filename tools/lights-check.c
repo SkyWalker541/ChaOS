@@ -82,9 +82,9 @@ int main(void)
 	 * a ring at rest all its own color. Kept as it was picked, and a part with
 	 * no ring has the ring's color */
 	{
-		static const struct { int x, y; const char *lit; } TO[] = {
-			{ 0, 0, "...." }, { 12, -15, "...." }, { 0, -256, "#..." }, { 256, 0, ".#.." }, { 0, 256, "..#." }, { -256, 0, "...#" },
-			{ 181, -181, "##.." }, { -181, 181, "..##" },
+		static const struct { int x, y; const char *lit; } TO[] = {      /* top left, top right, bottom left, bottom right: where they are, not their order */
+			{ 0, 0, "...." }, { 12, -15, "...." }, { 0, -256, "##.." }, { 256, 0, ".#.#" }, { 0, 256, "..##" }, { -256, 0, "#.#." },
+			{ 181, -181, ".#.." }, { -181, 181, "..#." }, { -181, -181, "#..." }, { 181, 181, "...#" },
 		};
 		const lfx_set r = { LFX_LEAN, 5, 255, 0, 0xFF0000, 0x0000FF };
 		char b2[64];
@@ -98,9 +98,20 @@ int main(void)
 			for (i = 0; i < 4; i++) {
 				const unsigned got4 = lfx_color(&r, k, i, &in);
 
-				CK(got4 == (TO[t].lit[i] == '#' ? 0xFF0000u : 0x0000FFu), "stick %d at %d, %d: light %d is %06X", k, TO[t].x, TO[t].y, i, got4);
+				const signed char *at = LFX_RING[k == LFX_RIGHT][i];
+
+				CK(got4 == (TO[t].lit[(at[1] > 0) * 2 + (at[0] > 0)] == '#' ? 0xFF0000u : 0x0000FFu), "stick %d at %d, %d: light %d is %06X", k, TO[t].x, TO[t].y, i, got4);
 				CK(lfx_color(&r, k == LFX_LEFT ? LFX_RIGHT : LFX_LEFT, i, &in) == 0x0000FF, "and the other stick's ring answered");
 			}
+		}
+		/* each ring has a light in every corner, and a wave takes them by where they are */
+		for (k = 0; k < 2; k++) {
+			int had = 0, j;
+
+			for (i = 0; i < 4; i++) had |= 1 << ((LFX_RING[k][i][1] > 0) * 2 + (LFX_RING[k][i][0] > 0));
+			CK(had == 15, "stick %d has two lights in one corner", k);
+			for (i = 0; i < 4; i++) for (j = 0; j < 4; j++)
+				CK(LFX_RING[k][i][0] <= LFX_RING[k][j][0] || LFX_X[10 + k * 4 + i] > LFX_X[10 + k * 4 + j], "stick %d: across it isn't where its lights are", k);
 		}
 		z = (lights_zone){ LFX_LEAN, 5, 50, 0xFF0000, 0x0000FF };
 		lights_zone_write(&z, b2, sizeof b2);

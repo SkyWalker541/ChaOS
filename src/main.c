@@ -5341,7 +5341,7 @@ static void glass_ground(app *a, SDL_Texture *t, uint64_t k, unsigned wait)
 		SDL_SetTextureBlendMode(p, al >= 1.0f ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
 		SDL_SetTextureAlphaMod(p, (Uint8)(al * 255));
 		SDL_SetTextureScaleMode(p, GLASS_SCALE);
-		SDL_SetTextureColorMod(p, 118, 118, 126);      /* dim enough for names to read on */
+		SDL_SetTextureColorMod(p, 100, 100, 108);      /* dim enough for names to read on, a white cover's too */
 		SDL_RenderCopy(a->r, p, NULL, NULL);
 	}
 }
@@ -16554,6 +16554,7 @@ static SDL_Texture *load_cover_max(SDL_Renderer *r, const char *path, int max, b
 
 static void np_forget(void)
 {
+	g_art_gen++;
 	if (g_np.tex) SDL_DestroyTexture(g_np.tex);
 	g_np.tex = NULL;
 	g_np.album = -1;
@@ -16908,13 +16909,16 @@ static void mini_slide(app *a, bool down)
 	g_mini.seen = down ? 1.0f : 0.0f;
 }
 
+/* a page over the whole screen, with Glass */
+static bool cl_glass(void) { return ui_glass() && !g_mini.on; }
+
 /* The button hints' ink: in the drawer, faded most of the way to the page (the
  * maintainer, 2026-12-25), there to be found and not to be read each time */
 static SDL_Color cl_hint_ink(void)
 {
 	SDL_Color c = CL_SOFT, b = CL_BG;
 
-	if (!g_mini.on) return c;
+	if (!g_mini.on) return cl_glass() ? CL_INK : c;      /* (on the ground itself there) */
 	c.r = (Uint8)((c.r * 45 + b.r * 55) / 100);
 	c.g = (Uint8)((c.g * 45 + b.g * 55) / 100);
 	c.b = (Uint8)((c.b * 45 + b.b * 55) / 100);
@@ -16949,7 +16953,6 @@ static void mini_corners(SDL_Renderer *r)
  * are panes over it, and the chosen row a lit one. In the drawer the page is
  * clear, over one pane and the game (mini_put). */
 static struct { SDL_Texture *tex; uint64_t key; } g_cl_art;
-static bool cl_glass(void) { return ui_glass() && !g_mini.on; }
 
 /* The cover the page about to be drawn is about; `id` tells two apart whose
  * pictures were at one address */
@@ -16988,7 +16991,8 @@ static void cl_page(app *a)
 
 	ui_set_glass(g_glass);
 	if (g_mini.on) SDL_SetRenderTarget(r, g_mini.page);
-	if (ui_glass()) {
+	if (!ui_glass()) g_cl_art.tex = NULL;
+	else {
 		SDL_Texture *t = g_cl_art.tex;
 
 		g_cl_art.tex = NULL;      /* this page's alone */
@@ -17893,7 +17897,7 @@ static muse_exit lore_read_screen(app *a)
 			cl_show(a);
 			osd = plat_osd_until();
 			drawn = shown;
-			due = now + (wait < 1000 ? wait : 1000);
+			due = now + cl_ground_wait(wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
 			/* the moment following comes back */
 			if (man_page >= 0 && (int)(man_ms + RD_FOLLOW_MS - due) < 0) due = man_ms + RD_FOLLOW_MS;
@@ -19054,7 +19058,7 @@ static muse_exit lore_text_screen(app *a, int al)
 			cl_show(a);
 			osd = plat_osd_until();
 			dirty = osd != UINT32_MAX;
-			due = SDL_GetTicks() + (wait < 1000 ? wait : 1000);
+			due = SDL_GetTicks() + cl_ground_wait(wait < 1000 ? wait : 1000);
 		} else {
 			SDL_Delay(16);
 		}
@@ -19232,7 +19236,7 @@ static muse_exit muse_now_screen(app *a)
 			/* At least once a second whatever happens, which is also how
 			 * often the clock changes. The volume line needs one more frame
 			 * at the moment it is due to go. */
-			due = now + (wait < 1000 ? wait : 1000);
+			due = now + cl_ground_wait(wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
 			SDL_Delay(8);
 		} else {
@@ -20632,6 +20636,7 @@ static void cl_song_forget(void)
 {
 	int i;
 
+	g_art_gen++;      /* an address can come back (glass_ground) */
 	for (i = 0; i < CL_SC; i++) {
 		if (g_sc[i].tex) SDL_DestroyTexture(g_sc[i].tex);
 		memset(&g_sc[i], 0, sizeof g_sc[i]);
@@ -21331,7 +21336,7 @@ static int pl_menu_run(app *a, pl_menu *m)
 			}
 			cl_show(a);
 			drawn = shown;
-			due = plat_now_ms() + (wait < 1000 ? wait : 1000);
+			due = plat_now_ms() + cl_ground_wait(wait < 1000 ? wait : 1000);
 			SDL_Delay(8);
 		} else {
 			SDL_Delay(16);
@@ -21738,7 +21743,7 @@ static void fl_caption(SDL_Renderer *r, const char *name, const char *who, unsig
 	if (ui_text_width(f, name) <= room) ui_text(r, f, name, VW / 2, y, 0, CL_INK);
 	else ui_text_marquee(r, f, name, 80, y, room, phase, CL_INK);
 	ui_fit_text(fs, who, fit, sizeof fit, room);
-	ui_text(r, fs, fit, VW / 2, y + ui_font_line(big), 0, CL_SOFT);
+	ui_text(r, fs, fit, VW / 2, y + ui_font_line(big), 0, cl_glass() ? CL_INK : CL_SOFT);
 }
 
 /* The back of the cover: its name over its songs, at `p` */
@@ -21763,31 +21768,31 @@ static void fl_panel(app *a, const fl_state *f, const SDL_Rect *p)
 		char both[420];
 
 		snprintf(both, sizeof both, "%s%s%s", name, who[0] ? " \xC2\xB7 " : "", who);
-		ui_fit_text(fs, both, fit, sizeof fit, p->w - 48);
-		ui_text(r, fs, fit, p->x + 24, p->y + (FL_HEAD - lh) / 2, -1, CL_INK);
+		ui_fit_text(fs, both, fit, sizeof fit, p->w - 2 * CL_IN);
+		ui_text(r, fs, fit, p->x + CL_IN, p->y + (FL_HEAD - lh) / 2, -1, CL_INK);
 	} else {
-	ui_fit_text(fs, name, fit, sizeof fit, p->w - 48);
-	ui_text(r, fs, fit, p->x + 24, p->y + (FL_HEAD - (who[0] ? 2 : 1) * lh) / 2, -1, CL_INK);
-	ui_fit_text(fs, who, fit, sizeof fit, p->w - 48);
-	ui_text(r, fs, fit, p->x + 24, p->y + (FL_HEAD - 2 * lh) / 2 + lh, -1, CL_SOFT);
+	ui_fit_text(fs, name, fit, sizeof fit, p->w - 2 * CL_IN);
+	ui_text(r, fs, fit, p->x + CL_IN, p->y + (FL_HEAD - (who[0] ? 2 : 1) * lh) / 2, -1, CL_INK);
+	ui_fit_text(fs, who, fit, sizeof fit, p->w - 2 * CL_IN);
+	ui_text(r, fs, fit, p->x + CL_IN, p->y + (FL_HEAD - 2 * lh) / 2 + lh, -1, CL_SOFT);
 	}
 	for (i = f->at.first; i < f->n && i < f->at.first + FL_ROWS; i++, y += CL_ROW_H) {
 		const char *label = f->rows[i].label ? f->rows[i].label : cl_title(f->rows[i].id);
 		bool hi = i == f->at.sel;
 		SDL_Color ink = hi ? CL_HI_INK : CL_INK;
-		int ty = y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU), room = p->w - 48 - 32;
+		int ty = y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU), room = p->w - 2 * CL_IN - 32;
 
 		if (hi) {
 			cl_chosen(r, (SDL_Rect){ p->x, y, p->w, CL_ROW_H });
-			ui_text_marquee(r, fm, label, p->x + 24, ty, room, mq_phase(MQ_MENU, 90, i), ink);
+			ui_text_marquee(r, fm, label, p->x + CL_IN, ty, room, mq_phase(MQ_MENU, 90, i), ink);
 		} else {
 			ui_fit_text(fm, label, fit, sizeof fit, room);
-			ui_text(r, fm, fit, p->x + 24, ty, -1, ink);
+			ui_text(r, fm, fit, p->x + CL_IN, ty, -1, ink);
 		}
 		/* the one playing, marked as the top bar marks it */
 		if (playing && f->rows[i].id >= 0 && f->rows[i].id < g_muse.ntracks &&
 		    !strcmp(playing, g_muse.tracks[f->rows[i].id].path))
-			cl_play_mark(r, p->x + p->w - 40, y + CL_ROW_H / 2 - 9, 18, mn->state == MU_PAUSED,
+			cl_play_mark(r, p->x + p->w - CL_IN - 16, y + CL_ROW_H / 2 - 9, 18, mn->state == MU_PAUSED,
 			             hi ? CL_HI_INK : CL_SOFT);
 	}
 	if (!f->n) ui_text(r, fm, "Nothing here", p->x + p->w / 2, y + (CL_ROW_H - th) / 2, 0, CL_SOFT);
@@ -22101,7 +22106,7 @@ static muse_exit cl_flow_screen(app *a, bool books)
 			cl_show(a);
 			osd = plat_osd_until();
 			dirty = false;
-			due = now + (wait < 1000 ? wait : 1000);
+			due = now + cl_ground_wait(wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
 			SDL_Delay(4);
 		} else {
@@ -22347,7 +22352,7 @@ static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool w
 			(void)draw_low_battery_chrome(r);
 			cl_show(a);
 			dirty = false;
-			due = now + (wait < 1000 ? wait : 1000);
+			due = now + cl_ground_wait(wait < 1000 ? wait : 1000);
 			SDL_Delay(4);
 		} else {
 			SDL_Delay(12);
@@ -22454,6 +22459,7 @@ static void art_landed(app *a, int al, int st)
 {
 	char dir[LIB_PATH], key[LIB_PATH + 16];
 
+	g_art_gen++;      /* an address can come back (glass_ground) */
 	if (g_cov) g_cov[al].st = (unsigned char)st;
 	if (!g_muse.albums[al].singles) {
 		muse_album_dir(al, dir, sizeof dir);
@@ -22763,7 +22769,7 @@ static muse_exit cl_settings(app *a, bool books)
 			(void)draw_low_battery_chrome(r);
 			cl_show(a);
 			drawn = shown;
-			due = plat_now_ms() + 1000;
+			due = plat_now_ms() + cl_ground_wait(1000);
 			SDL_Delay(8);
 		} else {
 			SDL_Delay(16);
@@ -23146,7 +23152,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			cl_show(a);
 			osd = plat_osd_until();
 			drawn = shown;
-			due = nowms + (wait < 1000 ? wait : 1000);
+			due = nowms + cl_ground_wait(wait < 1000 ? wait : 1000);
 			if (osd != UINT32_MAX && (int)(osd - due) < 0) due = osd;
 			SDL_Delay(8);
 		} else if (!touched && !books && (cl_song_prefetch(a, p, rows, n), true)) {
@@ -28800,7 +28806,7 @@ static void lights_battery(int pct, power_state pw)
 	g_lights_pct = pct;
 	g_lights_pw = pw;
 	lights_poll();
-	if (g_lights_up) plat_lights_note();
+	if (g_lights_up && !g_lights_game) plat_lights_note();      /* (never during one) */
 }
 
 /* From the shelves, each frame: only a comparison until one has changed */
@@ -28877,7 +28883,7 @@ static SDL_Rect lights_spot(int zone, int i, bool pro)
 	case LFX_REAR: return (SDL_Rect){ i < 2 ? -LIGHTS_W / 2 - 13 : LIGHTS_W / 2 + 4, 30 + (i & 1) * 44, 9, 38 };
 	default:
 		if (!pro) return (SDL_Rect){ zone == LFX_LEFT ? -LIGHTS_W / 2 - 13 : LIGHTS_W / 2 + 4, 26 + i * 24, 9, 20 };
-		return (SDL_Rect){ (zone == LFX_LEFT ? -56 : 56) - 9 + (i == 1 ? 20 : i == 3 ? -20 : 0), 342 - 9 + (i == 0 ? -20 : i == 2 ? 20 : 0), 18, 18 };
+		return (SDL_Rect){ (zone == LFX_LEFT ? -56 : 56) - 9 + LFX_RING[zone == LFX_RIGHT][i & 3][0] * 15, 342 - 9 + LFX_RING[zone == LFX_RIGHT][i & 3][1] * 15, 18, 18 };
 	}
 }
 
@@ -29396,7 +29402,11 @@ static void lights_pages(app *a, int page, int zone, bool second)
 				for (z = 0; z < LFX_ZONES && s[z].effect != LFX_ONE; z++) { }
 				snprintf(t, sizeof t, "Light %d of %d", at + 1, lights);
 				ui_text(a->r, ui_font(UI_F_LABEL), t, LIGHTS_SIDE.x + LIGHTS_SIDE.w / 2, LIGHTS_SIDE.y + 90, 0, UI_TEXT);
-				if (LFX_AT[z].n > 1) snprintf(t, sizeof t, "%s, number %d", lights_zone_name(z, g_lights_pro), s[z].level + 1);
+				if (g_lights_pro && (z == LFX_LEFT || z == LFX_RIGHT)) {
+					const signed char *c = LFX_RING[z == LFX_RIGHT][s[z].level & 3];
+
+					snprintf(t, sizeof t, "%s, %s %s", lights_zone_name(z, true), c[1] < 0 ? "top" : "bottom", c[0] < 0 ? "left" : "right");
+				} else if (LFX_AT[z].n > 1) snprintf(t, sizeof t, "%s, number %d", lights_zone_name(z, g_lights_pro), s[z].level + 1);
 				else snprintf(t, sizeof t, "%s", lights_zone_name(z, g_lights_pro));
 				ui_text(a->r, ui_font(UI_F_MENU), t, LIGHTS_SIDE.x + LIGHTS_SIDE.w / 2, LIGHTS_SIDE.y + 160, 0, accent_ink());
 				ui_text(a->r, ui_font(UI_F_META), "The same one should be lit", LIGHTS_SIDE.x + LIGHTS_SIDE.w / 2, LIGHTS_SIDE.y + 260, 0, UI_TEXT_DIM);

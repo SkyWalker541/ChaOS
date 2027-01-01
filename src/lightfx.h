@@ -61,10 +61,20 @@ static const struct { unsigned char at, n; } LFX_AT[LFX_ZONES] = {
 	[LFX_LEFT] = { 10, 4 }, [LFX_RIGHT] = { 14, 4 }, [LFX_REAR] = { 18, 4 },
 };
 
+/* A stick's ring: which corner each of its four is at, right and down being
+ * more. They are at the corners, not up, right, down and left, as the first
+ * look at a real one showed, and this is their order on it: top left, bottom
+ * left, bottom right, top right (the maintainer, 2027-01-01). [0] is the left
+ * stick's, [1] the right's. */
+static const signed char LFX_RING[2][4][2] = {
+	{ { -1, -1 }, { -1, 1 }, { 1, 1 }, { 1, -1 } },
+	{ { -1, -1 }, { -1, 1 }, { 1, 1 }, { 1, -1 } },
+};
+
 /* Where each is across the device, left to right, 0 to 255: what a wave or a
  * comet goes by, so one crosses the whole of it */
 static const unsigned char LFX_X[LFX_COUNT] = {
-	40, 65, 90, 115, 140, 165, 190, 215,   140, 115,   8, 20, 32, 20,   224, 236, 248, 236,   30, 50, 205, 225,
+	40, 65, 90, 115, 140, 165, 190, 215,   140, 115,   11, 11, 29, 29,   227, 227, 245, 245,   30, 50, 205, 225,
 };
 
 /* Whether an effect moves by itself, or answers to the buttons or a stick */
@@ -171,10 +181,12 @@ static inline unsigned lfx_color(const lfx_set *s, int z, int i, const lfx_in *i
 	case LFX_PUSH:     /* (a zone with no stick of its own goes by whichever is pushed further) */
 		d = z == LFX_LEFT ? in->push[0] : z == LFX_RIGHT ? in->push[1] : in->push[0] > in->push[1] ? in->push[0] : in->push[1];
 		return lfx_mix(s->b, s->a, d < 0 ? 0 : d > 256 ? 256 : d);
-	case LFX_LEAN: {   /* the ring's four are its top, right, bottom and left; between two, both */
-		const int *v = in->lean[z == LFX_RIGHT], to = i == 0 ? -v[1] : i == 1 ? v[0] : i == 2 ? v[1] : -v[0];
+	case LFX_LEAN: {   /* toward a corner, its light; up, down or to a side, the two there */
+		const int *v = in->lean[z == LFX_RIGHT];
+		const signed char *at = LFX_RING[z == LFX_RIGHT][i & 3];
+		const int to = (at[0] * v[0] + at[1] * v[1]) * 181 / 256;
 
-		d = (to - 20) * 256 / 160;      /* (181 each way is all of it, at a corner) */
+		d = (to - 20) * 256 / 130;      /* (181 is as far as it goes, halfway between two: all of it a little before) */
 		return z != LFX_LEFT && z != LFX_RIGHT ? s->b : lfx_mix(s->b, s->a, d < 0 ? 0 : d > 256 ? 256 : d);
 	}
 	case LFX_LEVEL:

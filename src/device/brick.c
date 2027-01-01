@@ -1739,18 +1739,18 @@ bool plat_lights_load(bool on)
 void plat_lights_note(void)
 {
 	static char was[256];
-	static int said;
+	static int looked;      /* a few minutes of them, whatever they say */
 	char b[256];
-	int fd = said < 12 ? open(LIGHTS_DIR "/health", O_RDONLY | O_CLOEXEC) : -1;
+	int fd = looked < 40 ? open(LIGHTS_DIR "/health", O_RDONLY | O_CLOEXEC) : -1;
 	ssize_t n = fd >= 0 ? read(fd, b, sizeof b - 1) : 0;
 
 	if (fd >= 0) close(fd);
+	looked++;
 	if (n <= 0) return;
 	b[n] = '\0';
 	b[strcspn(b, "\n")] = '\0';
 	if (!strcmp(b, was)) return;
 	snprintf(was, sizeof was, "%s", b);
-	said++;
 	fprintf(stderr, "lights: %s\n", b);
 }
 

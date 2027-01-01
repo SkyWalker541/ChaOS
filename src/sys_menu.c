@@ -437,7 +437,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SPEED].hint        = "How fast the pixel names come together";
 	full[PM_LISTVIEW].hint     = "Cards, a list, or a list with the game's art";
 	full[PM_COLOR].hint        = "The color of the menus";
-	full[PM_GLASS].hint        = "See-through menus, as the clear handhelds were";
+	full[PM_GLASS].hint        = "See-through, as the clear handhelds were";
 	full[PM_SHELF_FAV].hint    = "Favorites on the systems row. Y still marks games";
 	full[PM_RECENT].hint       = "Your last 12 games, as a shelf on the systems row";
 	full[PM_SHELF_MUSE].hint   = "Muse on the systems row. SELECT always opens it";
