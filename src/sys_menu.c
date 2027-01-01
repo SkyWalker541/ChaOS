@@ -50,6 +50,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 		if (!u->top_usb && r == PM_TOPUSB) continue;
 		if (!u->lights && r == PM_LIGHTS) continue;
 		if (!u->sticks && r == PM_STICKS) continue;
+		if (!u->home_key && r == PM_HOMEKEY) continue;
 		/* ChaOS: the Wi-Fi & Bluetooth page only where there is a radio */
 		if (r == PM_NETPAGE && u->no_wifi && u->no_bt) continue;
 		/* The look rows live on the Appearance page, the shelf rows on Shelves, and ChaOS's RomM and
@@ -67,7 +68,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			bool net  = r == PM_WIFI || r == PM_BT;
 			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_TOPUSB ||
 			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_NOTICES ||
-			            r == PM_SLEEP || r == PM_STICKS || r == PM_BTNTEST || r == PM_SCRTEST;
+			            r == PM_SLEEP || r == PM_STICKS || r == PM_HOMEKEY || r == PM_BTNTEST || r == PM_SCRTEST;
 			int page = look ? 1 : roms ? 2 : net ? 3 : sys ? 4 : shelf ? 5 : 0;
 			/* Shelves first: it opens from Appearance, which is still open */
 			int want = u->shelf_page ? 5 : u->appearance ? 1 : u->rom_page ? 2
@@ -345,6 +346,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_CLOCK]        = (menu_row){ "Date & Time", u->clock,  true  };
 	full[PM_SLEEP]        = (menu_row){ "Auto Off",  b->c,      true  };
 	full[PM_STICKS]       = (menu_row){ "Sticks", NULL, true, true };
+	full[PM_HOMEKEY]      = (menu_row){ "Home Button", u->home_key, true };
+	full[PM_HOMEKEY].cycles = true;
+	full[PM_HOMEKEY].hint = u->home_hint;
 	full[PM_LIGHTS]       = (menu_row){ "Lights", u->lights, true, true };
 	full[PM_BTNTEST]      = (menu_row){ "Button Test", NULL, true, true };
 	full[PM_SCRTEST]      = (menu_row){ "Screen Test", NULL, true, true };

@@ -458,6 +458,7 @@ static bool port_notes;
 void (*plat_port_volume_hook)(void);
 int (*plat_port_battery_hook)(void);
 bool plat_port_battery_asks;
+bool plat_port_home_asks;
 void (*plat_port_rest_hook)(bool rest);
 #define PORT_REST(on) do { if (plat_port_rest_hook) plat_port_rest_hook(on); } while (0)
 
@@ -533,7 +534,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			 * (on_power, the launcher's popup). Where it can't ask, the
 			 * screen goes off instead and the next press brings the port
 			 * back; held for PORT_POWER_HOLD_MS, power powers off. */
-			press = device_power_event(&power_down);
+			press = device_power_event(&power_down) || (!paused && plat_port_home_asks && in.pressed[IN_HOME]);
 			if (power_down) {
 				if (!power_since) power_since = SDL_GetTicks() | 1;
 			} else {

@@ -33,7 +33,7 @@ static void ck(int cond, const char *what)
 static const char *const BUTTONS[] = {
 	"Up/Down", "Left/Right", "A", "B", "X", "Y", "L1/R1", "L2/R2",
 	"MENU", "SELECT/START", "POWER", "Volume rocker", "Volume/Slider", "MENU+Vol", "F1+F2",
-	"F1 or F2", "M1+M2", "M1 or M2", "FN+Vol", "FN+both Vol", "L2+R2",
+	"F1 or F2", "Home", "A/B", "M1+M2", "M1 or M2", "FN+Vol", "FN+both Vol", "L2+R2",
 	"MENU+X", "Left stick",
 };
 #define NBUTTONS ((int)(sizeof BUTTONS / sizeof BUTTONS[0]))
@@ -53,7 +53,7 @@ static int other_devices(const char *b)
 	 * and fast forward, on a console's own page */
 	/* the Brick has a slider, which mutes: the two share a row there */
 	/* ChaOS: the Brick Pro's alone */
-	if (!strcmp(b, "Left stick")) return !pro;
+	if (!strcmp(b, "Left stick") || !strcmp(b, "Home") || !strcmp(b, "A/B")) return !pro;
 	return pixel ? !strcmp(b, "MENU+X") || !strcmp(b, "MENU+Vol") || !strcmp(b, "Volume/Slider") || !strncmp(b, "F1", 2) ||
 	               !strncmp(b, "M1", 2)
 	             : !strcmp(b, "Volume rocker") || !strcmp(b, "FN+Vol") || !strcmp(b, "FN+both Vol") ||
@@ -408,6 +408,7 @@ int main(void)
 		ctl_set_fn_volume(pixel);
 		ctl_set_battery_lights(pixel);
 		ctl_set_sticks(pro);
+		ctl_set_home(pro ? "Fast Forward" : NULL);
 		printf("on the %s:\n", pixel ? "Pixel 2" : pro ? "Brick Pro" : "Brick");
 		every_button_somewhere();
 		no_page_repeats();

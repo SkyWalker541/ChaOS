@@ -281,7 +281,7 @@ static bool has_label(const menu_row *rows, int n, const char *label);
 #define NET_ROWS 2
 #define SYS_ROWS 9   /* ChaOS: with Button Test, Screen Test and Notifications (Update Available Dot and Battery Warnings are on its page), on every device */
 /* less Calibrate Sticks, on System Settings for a Brick Pro alone */
-#define TOP_ROWS (PM_ROWS - PAGE_ROWS - ROM_ROWS - NET_ROWS - SYS_ROWS - SHELF_ROWS - 3)   /* less Calibrate Sticks, Lights and Top USB-C Port, not on every device */
+#define TOP_ROWS (PM_ROWS - PAGE_ROWS - ROM_ROWS - NET_ROWS - SYS_ROWS - SHELF_ROWS - 4)   /* less Sticks, Home Button, Lights and Top USB-C Port, not on every device */
 /* (the page's description line is drawn by menu_draw, not a row) */
 #define PAGE_NOTE 0
 static const menu_row *by_id(const sys_ui *u, const menu_row *rows, int n, pm_row id);
@@ -610,6 +610,13 @@ static void tortos_menu_online(void)
 		n = sys_menu_build(&p, rows, &b, &heading);
 		ck(n == SYS_ROWS + 1 && has_label(rows, n, "Sticks") &&
 		   (*by_id(&p, rows, n, PM_STICKS)).opens, "on a Brick Pro, on System Settings, opening its page");
+		/* and its Home button's own row, changed where it stands */
+		ck(!has_label(rows, n, "Home Button"), "no Home Button where there is none");
+		p.home_key = "Go Home";
+		n = sys_menu_build(&p, rows, &b, &heading);
+		ck(n == SYS_ROWS + 2 && !strcmp(val(by_id(&p, rows, n, PM_HOMEKEY)), "Go Home") &&
+		   (*by_id(&p, rows, n, PM_HOMEKEY)).cycles, "there on a Brick Pro, with what it does");
+		p.home_key = NULL;
 		/* ChaOS: Top USB-C Port, only where the kernel has that port */
 		ck(!has_label(rows, n, "Top USB-C Port"), "no Top USB-C Port without one");
 		p.top_usb = "Off";

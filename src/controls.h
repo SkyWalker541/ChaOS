@@ -95,5 +95,7 @@ void ctl_set_fn_volume(bool on);
 void ctl_set_battery_lights(bool on);
 /* ChaOS: the Brick Pro's sticks: the left one moves as the pad does */
 void ctl_set_sticks(bool on);
+/* ChaOS: and its Home button, by what it is set to (homekey.h); NULL with none */
+void ctl_set_home(const char *does);
 
 #endif

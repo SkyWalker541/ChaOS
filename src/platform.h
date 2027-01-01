@@ -154,6 +154,9 @@ enum { PORT_BATT_OK, PORT_BATT_LOW, PORT_BATT_EMPTY };
 extern int (*plat_port_battery_hook)(void);
 /* Set while on_power is asked because the battery is low, not for a press */
 extern bool plat_port_battery_asks;
+/* ChaOS: whether the Brick Pro's Home asks as power does, over a port: to
+ * resume it or close it. Never closed outright: a port keeps its own saves */
+extern bool plat_port_home_asks;
 /* ChaOS: told when the port is frozen (true) and when it goes on again
  * (false), when set: the clock floor raised for it rests meanwhile
  * (main.c port_cpu_rest). Not told when it is ended: its end puts the clock

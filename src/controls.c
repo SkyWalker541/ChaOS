@@ -14,6 +14,9 @@ void ctl_set_fn_volume(bool on) { fn_volume = on; }
 void ctl_set_battery_lights(bool on) { battery_lights = on; }
 void ctl_set_sticks(bool on) { sticks = on; }
 
+static const char *home_does;      /* see ctl_set_home */
+void ctl_set_home(const char *does) { home_does = does; }
+
 static const char *const NAMES[CTL_PAGES] = {
 	[CTL_MOVING]   = "Moving",
 	[CTL_SHELF]    = "On the shelf",
@@ -218,8 +221,12 @@ static int menus(menu_row *out)
 {
 	int n = 0;
 
-	out[n++] = (menu_row){ "A",          "Choose or open",   false };
-	out[n++] = (menu_row){ "B",          "Back",             false };
+	/* one row for the two where Home needs the other */
+	if (home_does) out[n++] = (menu_row){ "A/B", "Choose/Back", false };
+	else {
+		out[n++] = (menu_row){ "A", "Choose or open", false };
+		out[n++] = (menu_row){ "B", "Back",           false };
+	}
 	out[n++] = (menu_row){ "Left/Right", "Change a setting", false };
 	/* Only the in-game menu has a game behind it, so it needs no footnote;
 	 * the footnote it had gave its line to Home (six lines is the page) */
@@ -227,6 +234,8 @@ static int menus(menu_row *out)
 	/* Home: either one alone, out of every menu (not a game's, not Muse's).
 	 * The Pixel 2 has no F1 or F2; MENU does the same there */
 	if (!fn_volume) out[n++] = (menu_row){ "F1 or F2", "Home: the shelves", false };
+	/* the Brick Pro's own, as System Settings has it */
+	if (home_does) out[n++] = (menu_row){ "Home", home_does, false };
 	return n;
 }
 

@@ -78,6 +78,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "portkeys.h"
 #include "hwtest.h"
 #include "scrtest.h"
+#include "homekey.h"
 #include "stickcal.h"
 #include "volrungs.h"
 #include "clcolors.h"
@@ -342,6 +343,7 @@ static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are 
 /* The pocket lock's gate and MENU's way in, defined with the lock itself. */
 static bool lock_allowed(void);
 static int g_cl_look;                 /* ChaOS: Muse's and Lore's Colors (cl_look_load) */
+static int g_home_key;                /* ChaOS: what the Brick Pro's Home button does (homekey.h) */
 static bool g_cl_glass = true;        /* and whether they wear Appearance's Glass or those */
 static void cl_look_step(int d);
 static Uint32 g_drawer_want;          /* ChaOS: when MENU + F1 was pressed in the game, 0 not */
@@ -8310,6 +8312,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		}
 		u.show_clock = g_status_clock ? "On" : "Off";
 		u.show_batt  = STATUS_BATT_NAMES[g_status_batt];
+		if (u.sticks) { u.home_key = HOME_KEY[g_home_key].name; u.home_hint = HOME_KEY[g_home_key].hint; }
 		u.update_dot = g_update_dot ? "On" : "Off";
 		u.update_new = upd_get() == UPD_AVAILABLE || upd_get() == UPD_INSTALLER ||
 		               upd_get() == UPD_READY;
@@ -8408,18 +8411,49 @@ static bool g_menu_closing;
  * together, which is that lock. A screen at work (an update installing, a
  * download) reads MENU itself and is not left by this. */
 static int g_home_off;
+/* ChaOS: the Brick Pro's Home button (homekey.h). Go Home is this same way out
+ * of a menu; from a game's menu it ends the game too, saved, as Quit does:
+ * every menu over it then leaves by itself */
+#define HOME_KEY_DB "home.button"
+static bool g_home_quit;
+static bool home_is(const in_state *in, home_key k) { return in->pressed[IN_HOME] && g_home_key == (int)k; }
 static void home_on(int *p) { (void)p; g_home_off--; }
 #define HOME_OFF int home_guard_ __attribute__((cleanup(home_on), unused)) = (g_home_off++, 0)
 
 static bool home_pressed(const app *a)
 {
 	if (g_home_off) return false;
+	if (home_is(&a->in, HK_HOME)) return true;
 	return (a->in.pressed[IN_F1] && !a->in.down[IN_F2]) ||
 	       (a->in.pressed[IN_F2] && !a->in.down[IN_F1]);
 }
 
 /* MENU, or Home: out of every menu */
 static bool menu_or_home(const app *a) { return a->in.pressed[IN_MENU] || home_pressed(a); }
+
+static void home_key_use(void) { plat_port_home_asks = g_home_key == HK_HOME; }
+static void home_key_load(void)
+{
+	char v[16];
+
+	db_get_str(db_dev(), HOME_KEY_DB, v, sizeof v, "");
+	g_home_key = home_key_index(v);
+	home_key_use();
+}
+
+/* Home as the Mini Player, in a menu or on the shelves: what is playing or
+ * paused, else whichever of the two was open last, as SELECT or START opens it */
+static void home_player(app *a)
+{
+	const mu_now *mn;
+	bool books;
+
+	if (!home_is(&a->in, HK_PLAYER)) return;
+	mn = musec_now();
+	books = mn->state == MU_PLAYING || mn->state == MU_PAUSED ? musec_is_book() : db_get_int(db_dev(), "muse.kind", 0) != 0;
+	a->in.pressed[IN_HOME] = false;
+	a->in.pressed[books ? IN_START : IN_SELECT] = true;
+}
 
 static bool menu_leaving(app *a)
 {
@@ -8694,6 +8728,14 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		}
 		if (menu_leaving(a))
 			return MENU_LEFT_BACK;
+		/* ChaOS: Home, where it goes home, over a paused game */
+		if (g_game_menu_up && home_is(&a->in, HK_HOME) && !g_home_quit) {
+			g_home_quit = true;
+			plat_resident_line("STOP");
+		}
+		if (g_home_quit) return MENU_LEFT_GONE;
+		/* ChaOS: and as the Mini Player, Muse or Lore as SELECT and START */
+		home_player(a);
 		/* The in-game menu too: its game is paused underneath, and Muse
 		 * borrows its backdrop and its power rule for as long as it is up.
 		 * Rebuilt on the way back, because anything may have changed while
@@ -14625,6 +14667,7 @@ static void controls_screen(app *a)
 	ctl_set_fn_volume(plat_brightness_on_volume());
 	ctl_set_battery_lights(plat_battery_lights());
 	ctl_set_sticks(plat_sticks((int[4]){ 0 }));
+	ctl_set_home(plat_sticks((int[4]){ 0 }) ? HOME_KEY[g_home_key].name : NULL);
 
 	while (!done && !want_quit && a->running) {
 		menu_row rows[CTL_MAX_ROWS];
@@ -15405,6 +15448,14 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	}
 
 	/* ChaOS: the top USB-C port, powered or not */
+	/* ChaOS: the Brick Pro's Home button */
+	if (sel == PM_HOMEKEY && (d || key == IN_ACCEPT)) {
+		g_home_key = (g_home_key + (d ? d : 1) + HK_COUNT) % HK_COUNT;
+		home_key_use();
+		db_set_str(db_dev(), HOME_KEY_DB, HOME_KEY[g_home_key].id);
+		return MENU_STAY;
+	}
+
 	if (sel == PM_TOPUSB && (d || key == IN_ACCEPT)) {
 		bool on = !db_get_int(db_dev(), "usb.top", 0);
 
@@ -16848,7 +16899,7 @@ static struct {
 static bool mini_shut(const in_state *in)
 {
 	if (!g_mini.on) return false;
-	if (in->pressed[IN_F1] && plat_menu_held()) g_mini.shut = true;
+	if ((in->pressed[IN_F1] && plat_menu_held()) || home_is(in, HK_PLAYER) || home_is(in, HK_HOME)) g_mini.shut = true;
 	if (g_mini.shut || g_mini.power) g_muse_gone = true;
 	return g_mini.shut || g_mini.power;
 }
@@ -17160,6 +17211,8 @@ static void muse_power(app *a)
 
 static bool muse_kind_button(const app *a)
 {
+	/* Home closes it, whichever of the two ways it opened or goes */
+	if (!g_mini.on && (home_is(&a->in, HK_HOME) || home_is(&a->in, HK_PLAYER))) return true;
 	bool sel = a->in.pressed[IN_SELECT], start = a->in.pressed[IN_START];
 
 	if (!sel && !start) return false;
@@ -25888,11 +25941,13 @@ static void game_menu(app *a)
 	g_menu_closing = false;
 	c.st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	g_game_menu_up = true;      /* the Sleep Timer pauses here, never powers off */
+	g_home_quit = false;
 	sleepoff_cancel(&g_sleep_off);
 	if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
 	g_menu_closing = false;
 	g_game_menu_up = false;
+	g_home_quit = false;
 
 	if (c.bg) SDL_DestroyTexture(c.bg);
 	if (c.dim) SDL_DestroyTexture(c.dim);
@@ -27363,7 +27418,12 @@ static void dc_tick(void)
 	if (up) plat_volume_nudge(+1);
 	if (dn) plat_volume_nudge(-1);
 	if ((up || dn) && plat_port_volume_hook) plat_port_volume_hook();   /* a headset's too */
-	if (in.pressed[IN_F1] && plat_menu_held()) g_drawer_want = plat_now_ms() | 1;    /* MENU + F1 */
+	if ((in.pressed[IN_F1] && plat_menu_held()) || home_is(&in, HK_PLAYER)) g_drawer_want = plat_now_ms() | 1;    /* MENU + F1 */
+	if (home_is(&in, HK_HOME) && !g_dc_stop_at) {      /* as Quit in its menu */
+		fprintf(stderr, "dreamcast: Home, saving and quitting\n");
+		plat_resident_line("STOP");
+		g_dc_stop_at = plat_now_ms() | 1;
+	}
 	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 	plat_osd_port();
@@ -36997,6 +37057,8 @@ static void launch_game_as(app *a)
 			 * this true if the cable changes mid-game. */
 			g_idle_secs = a->auto_off;
 			g_idle_charging = on_charger();
+			if (plat_resident_proto() >= 14 && plat_sticks((int[4]){ 0 }))
+				plat_resident_line("SETHOME\tvalue=%s", HOME_KEY[g_home_key].id);
 			plat_resident_line("SETIDLE\tms=%d",
 			                   (g_idle_secs > 0 && !g_idle_charging)
 			                       ? g_idle_secs * 1000 : 0);
@@ -40788,6 +40850,31 @@ static int home_check(app *a)
 		{ HOME_OFF; if (!g_home_off) { printf("FAIL home: guard\n"); bad = 1; } }
 		if (g_home_off) { printf("FAIL home: guard left on\n"); bad = 1; }
 	}
+	/* the Brick Pro's Home button, each way it can be set: only as Go Home
+	 * is it a way out; as the Mini Player it is SELECT or START; the rest do
+	 * nothing in a menu */
+	for (int k = 0; k < HK_COUNT; k++) {
+		const int was = g_home_key;
+		bool left, opens;
+
+		g_home_key = k;
+		g_home_off = 0;
+		g_menu_closing = false;
+		memset(&a->in, 0, sizeof a->in);
+		a->in.pressed[IN_HOME] = true;
+		left = menu_leaving(a);
+		g_menu_closing = false;
+		g_home_off = 1;
+		if (menu_leaving(a)) { printf("FAIL home: the Home button in a game's menu isn't Continue\n"); bad = 1; }
+		g_home_off = 0;
+		home_player(a);
+		opens = a->in.pressed[IN_SELECT] || a->in.pressed[IN_START];
+		if (left != (k == HK_HOME) || opens != (k == HK_PLAYER)) { printf("FAIL home: the Home button as %s\n", HOME_KEY[k].name); bad = 1; }
+		else printf("ok home: the Home button as %s\n", HOME_KEY[k].name);
+		if (home_key_index(HOME_KEY[k].id) != k) { printf("FAIL home: %s isn't kept\n", HOME_KEY[k].name); bad = 1; }
+		g_home_key = was;
+	}
+	if (home_key_index("") != HK_HOME || home_key_index("later") != HK_HOME) { printf("FAIL home: what it starts as\n"); bad = 1; }
 	g_home_off = 0; g_menu_closing = false; a->in = keep;
 	return bad;
 }
@@ -41825,6 +41912,7 @@ static void take_shot(app *a)
 		ctl_set_fn_volume(plat_brightness_on_volume());
 		ctl_set_battery_lights(plat_battery_lights());
 	ctl_set_sticks(plat_sticks((int[4]){ 0 }));
+	ctl_set_home(plat_sticks((int[4]){ 0 }) ? HOME_KEY[g_home_key].name : NULL);
 		n = ctl_rows(p, controls_dir(), rows);
 
 		snprintf(head, sizeof head, "Main Menu Controls");
@@ -42807,6 +42895,7 @@ int main(int argc, char *argv[])
 		g_status_clock24 = db_get_int(db_dev(), "status.clock24", 0) != 0;
 		g_status_batt    = db_get_int(db_dev(), "status.battery", STATUS_BATT_ICON);
 		g_update_dot     = db_get_int(db_dev(), "update.dot", 1) != 0;
+		home_key_load();
 		notices_load();
 		bw_load();
 		log_load();   /* ChaOS: About ChaOS > Logging */
@@ -43211,6 +43300,7 @@ int main(int argc, char *argv[])
 				redraw_now();
 			}
 			if (a.in.pressed[IN_MENU]) { tortos_menu(&a); continue; }
+			home_player(&a);
 			/* Home on a console's games: back to the systems row, as B */
 			if (a.screen != SCREEN_SYSTEMS && home_pressed(&a)) a.in.pressed[IN_BACK] = true;
 			if (a.screen == SCREEN_SYSTEMS) update_systems(&a);
