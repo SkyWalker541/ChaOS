@@ -19,13 +19,22 @@ overlays are asked for a lot. His numbers kept in [ ]. What the code says was
 read the same day; "not known" means not looked into yet. First of all: his word on
 2.9.7-test's image 2, then its draft, and Public 2.9.5's if he says so.
 
+**His word (2026-12-31, 15:53 and 16:01):** image 2 works. Finish all of this
+list, then make new drafts of 2.9.7-test and Public 2.9.5; he tests them and
+publishes. 2.9.6-test's new shaders go to Public. Only the slider mutes.
+[6]'s files are on his computer, Downloads/TrimUI-Brick-LCD-1.2.1 2: a shader and an
+overlay that need each other are kept together, any other may be mixed with
+what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
+
 *Bugs*
-- [11b] **Calibrate Sticks moves on while the stick is still held** (sticks_screen,
+- [11b] **DONE here (src/stickcal.h, check-stickcal), not on a Brick.** **Calibrate Sticks moves on while the stick is still held** (sticks_screen,
   main.c): a push held 0.6 s moves to the next step, which sees the same stick
   still pushed. He wants a button press for every step, and the same in
   anything like it. (The code's note: a thumb on a stick has none spare for A;
   the other hand's d-pad side, or let go and then A, are ways.)
-- [10] **The charging light comes on with a USB-C headphone adapter in**: only
+- [10] **DONE here, not on a Brick** (usbrole's charge_light: the AXP717's CHGLED,
+  register 0x70, by hand while the port feeds; power.c: never "charging" on the Brick's own 5 V).
+  If the light still comes on, it isn't on that pin. **The charging light comes on with a USB-C headphone adapter in**: only
   charging should light it. docs/guide.md (Audio) says it as a fact today
   ("lights green while one is in"): change it with the fix. Likely the power
   chip seeing the 5 V the Brick itself gives the adapter: not shown. Look too
@@ -37,8 +46,9 @@ read the same day; "not known" means not looked into yet. First of all: his word
   such a headset, in games, Muse, ports and Dreamcast, never two in series.
   Ask for the player's log: whether `audio: ... volume` lines are there.
 - [8, 9] **A USB-C DAC works in the bottom port, not the top** (a player; it did
-  in the top one on NextUI Redux, he says). Which controller the top port is on, and
-  whether plastron's tree makes it a host, isn't known.
+  in the top one on NextUI Redux, he says). **Cause:** the top port is the second
+  host (ehci1, ohci1), its 5 V switched by PL8 (TrimUI's Brick 1.1.1 tree); plastron's
+  tree and kernel settings have neither.
 - [16] **The website's Buttons section is out of date** (his, 15:48): fix with the
   next releases, Public and Pre-Release. Go through every tab against the code,
   not only the guide. Seen missing: mute, F1 + F2's lock under Anywhere,
@@ -81,10 +91,14 @@ read the same day; "not known" means not looked into yet. First of all: his word
   height, with its cost on a Brick. Credit, licence, and whether ChaOS changed
   it, for each (CREDITS.md, the website, the file itself). Diatom loads two
   cores that aren't for commercial use: no GPL shader in it.
-- [6] **Shaders and overlays by Electrical_Ride7461 (Reddit), with permission to
-  use and change them, credited.** He sends the original files. Then as [3].
-  Record what the permission covers, and check whether any file is built on
-  someone else's.
+- [6] **Overlays by Electrical_Ride7461 (Reddit), with permission to use and
+  change them, credited.** His files (1.2.1, NextUI's) looked at 2026-12-31: seven overlays,
+  his own art, framing Integer's picture (GB and GBC 800x720, GBA 960x640); six carry
+  Nintendo's names, the maintainer's call, told to him. **His shaders can't be used:**
+  they are slot's "Authentic" (pvaibhav/slot, GPL-3.0), itself adapted from
+  Harlequin's gameboy shader (GPL-3.0-or-later): slot's licenses/shaders.txt says so, and no GPL shader
+  goes in Diatom. Proposed to him: each overlay brings its screen colours and
+  one of our own LCD shaders with it, and can still be mixed with any. His readme isn't shipped.
 - [15] **Button Test and Calibrate Sticks as good-looking as the rest.** With
   [13]'s: only the buttons this device has (already so for L3 and R3, on the
   Pro alone), and the Pro's Home button added. His: this one is what keeps

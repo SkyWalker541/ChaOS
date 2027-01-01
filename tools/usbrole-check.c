@@ -16,6 +16,8 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sound/asound.h>
+#include <linux/i2c.h>
+#include <linux/i2c-dev.h>
 #include <unistd.h>
 #include <time.h>
 #include "fixtures/usb-headsets.h"
@@ -34,7 +36,11 @@ struct device {
 static struct device *dev;
 static int looks, naps;
 static char klog[256];
-enum { FD_CTL = 1000, FD_CONFIG, FD_DESC, FD_MIXER, FD_KMSG };
+enum { FD_CTL = 1000, FD_CONFIG, FD_DESC, FD_MIXER, FD_KMSG, FD_NAME, FD_CHIP, FD_HOST, FD_SWITCH };
+/* the Brick's power chip: its light's register, and whether the port feeds */
+static unsigned char chgled;
+static int chip_bus, chip_writes, chip_ours;
+static const char *host_says;
 static size_t desc_at, mixer_at;
 static char mixer[4096];
 
@@ -43,6 +49,10 @@ static int fake_open(const char *path, int flags, ...)
 	(void)flags;
 	if (!strcmp(path, "/dev/snd/controlC1")) return FD_CTL;
 	if (!strcmp(path, "/dev/kmsg")) return FD_KMSG;
+	if (!strncmp(path, "/sys/bus/i2c/devices/", 21)) return atoi(path + 21) == chip_bus ? FD_NAME : -1;
+	if (!strncmp(path, "/dev/i2c-", 9)) return atoi(path + 9) == chip_bus ? FD_CHIP : -1;
+	if (!strcmp(path, "a port")) return FD_HOST;
+	if (strstr(path, "hci_enable")) return FD_SWITCH;
 	if (!strcmp(path, "/sys/class/sound/card1/device/../descriptors") && dev->desc) {
 		desc_at = 0;
 		return FD_DESC;
@@ -73,6 +83,8 @@ static ssize_t give(const void *from, size_t n, size_t *at, void *to, size_t roo
 
 static ssize_t fake_read(int fd, void *to, size_t n)
 {
+	if (fd == FD_NAME) return snprintf(to, n, "axp2202\n");
+	if (fd == FD_HOST) return snprintf(to, n, "%s\n", host_says);
 	if (fd == FD_CONFIG) return snprintf(to, n, "%d\n", dev->config);
 	if (fd == FD_DESC) return give(dev->desc, dev->desc_n, &desc_at, to, n);
 	if (fd == FD_MIXER) return give(mixer, strlen(mixer), &mixer_at, to, n);
@@ -97,6 +109,15 @@ static struct ctl *find(const struct snd_ctl_elem_id *id)
 
 static int fake_ioctl(int fd, unsigned long what, void *arg)
 {
+	if (fd == FD_CHIP && what == I2C_SLAVE_FORCE) { chip_ours = (long)arg == 0x34; return 0; }
+	if (fd == FD_CHIP && what == I2C_SMBUS) {
+		struct i2c_smbus_ioctl_data *a = arg;
+
+		if (!chip_ours || a->command != 0x70 || a->size != I2C_SMBUS_BYTE_DATA) return -1;
+		if (a->read_write == I2C_SMBUS_READ) a->data->byte = chgled;
+		else { chgled = a->data->byte; chip_writes++; }
+		return 0;
+	}
 	if (fd != FD_CTL) return -1;
 	if (what == SNDRV_CTL_IOCTL_ELEM_LIST) {
 		struct snd_ctl_elem_list *l = arg;
@@ -192,6 +213,32 @@ int main(void)
 				}
 		if ((!dev->desc && naps) || naps > 50) { printf("%s: waited %d times\n", dev->what, naps); bad = 1; }
 	}
+	/* The charging light (the maintainer, 2026-12-31): it came on with a USB-C
+	 * headphone adapter in. Off while the port feeds one, the charger's again
+	 * after it and at power off, and not written when it is right already */
+#define LIGHT(c, m) do { if (!(c)) { printf("light: %s (0x%02x, %d writes)\n", m, chgled, chip_writes); bad = 1; } } while (0)
+	strcpy(host_state, "a port");
+	brick = 1;
+	for (int start = 0; start < 4; start++) {   /* the charger's four ways of lighting it */
+		chgled = (unsigned char)(0x80 | start); chip_writes = 0; chip_bus = start == 3 ? 0 : 6;
+		light_fd = -1; chip_ours = 0;
+		light_find();
+		LIGHT(light_fd == FD_CHIP && chip_ours, "the chip isn't found");
+		host_says = "0"; follow_pin();
+		LIGHT(chgled == (0x80 | start) && !chip_writes, "touched with nothing in the port");
+		host_says = "1"; follow_pin();
+		LIGHT((chgled & 0x07) == 6 && !(chgled & 0x30) && (chgled & 0x80), "not off with an adapter in");
+		follow_pin();
+		LIGHT(chip_writes == 1, "written again for nothing");
+		host_says = "0"; follow_pin();
+		LIGHT((chgled & 0x07) == 0 && (chgled & 0x80), "not the charger's again with the adapter out");
+		host_says = "1"; follow_pin();
+		charge_light(1);   /* told_to_end, at power off */
+		LIGHT((chgled & 0x07) == 0, "left dark at power off");
+	}
+	chip_bus = 99; light_fd = -1; light_find();   /* no such chip: nothing, and no harm */
+	host_says = "1"; chip_writes = 0; follow_pin();
+	LIGHT(light_fd < 0 && !chip_writes, "a chip that isn't there");
 	/* descriptors cut short, or wrong, anywhere: read without going past them */
 	for (size_t cut = 0; cut <= sizeof earpods; cut++)
 		for (int wrong = 0; wrong < 256; wrong += 5) {

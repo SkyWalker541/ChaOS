@@ -88,7 +88,12 @@ int main(void)
 	put("extcon/extcon0/state", "USB=1\nUSB-HOST=1\n");
 	CHECK(rd() == POWER_BATTERY, "nor by the name newer kernels have");
 	put("bat/status", "Charging\n");
-	CHECK(rd() == POWER_CHARGING, "charging is charging all the same");
+	CHECK(rd() == POWER_BATTERY, "the Brick's own 5 V out read as charging: Auto Off and the low battery held off");
+	put("bat/status", "Full\n");
+	CHECK(rd() == POWER_BATTERY, "nor full, on its own 5 V");
+	put("bat/status", "Charging\n");
+	put("extcon/extcon0/state", "USB_HOST=0\n");
+	CHECK(rd() == POWER_CHARGING, "a charger charges");
 	put("bat/status", "Discharging\n");
 	put("extcon/extcon0/state", "USB_HOST=0\n");
 	CHECK(rd() == POWER_PLUGGED, "no adapter: plugged in");
