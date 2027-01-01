@@ -42,16 +42,25 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[Rewind, mapping, screenshots](https://skywalker541.github.io/ChaOS/#playing)** | Hold F1 to rewind, F2 for fast forward, MENU+R1 and MENU+L1 to save and load a state (with Undo in the in-game menu), MENU+SELECT to save and quit, alongside TortOS's instant start, resume, turbo and RetroAchievements |
 | **[PlayStation](https://skywalker541.github.io/ChaOS/#playstation)** | On PCSX-ReARMed, with achievements, and a Disc page for games on more than one disc |
 | **[Dreamcast](https://skywalker541.github.io/ChaOS/#dreamcast)** | On Deadcast by tyrannotorus, with your own BIOS and ChaOS's in-game menu; **Convert Discs to CHD** makes PlayStation and Dreamcast games smaller |
-| **[Brick Pro](https://skywalker541.github.io/ChaOS/#brickpro)** | Both sticks, the left one through every menu; Left Stick as D-Pad per console; the PlayStation's ANALOG button; Calibrate Sticks and Button Test |
-| **[Lights](https://skywalker541.github.io/ChaOS/#prerelease)** | The top bar, F1, F2, the shoulders and the Brick Pro's sticks: twelve styles, or each light your own way, with low battery, charging and achievements shown. In Pre-Release from 2.9.7-test |
+| **[Brick Pro](https://skywalker541.github.io/ChaOS/#brickpro)** | Both sticks, the left one through every menu; Left Stick as D-Pad per console; the PlayStation's ANALOG button; each stick's dead zone, full push and response; lights round the sticks; Button Test and Screen Test |
+| **[Glass](https://skywalker541.github.io/ChaOS/#glass)** | A second look for the whole system: see-through menus in five plastics, over what is behind them |
+| **[Lights](https://skywalker541.github.io/ChaOS/#lights)** | The top bar, F1, F2, the shoulders and the Brick Pro's sticks: twelve styles, or each light your own way, with low battery, charging and achievements shown |
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 
-## New in 2.9.5
+## New in 2.9.6
 
-- **More shaders**, on the Style row of a console's Shader page: Soft CRT, Bright CRT, Smooth and Sharp Pixels for the TV consoles, LCD Grid, Dot and Sharp Pixels for the handhelds, and Scanlines for Dreamcast. The shaders you had look the same and run faster.
-- **Headphones**: **Top USB-C Port**, in System Settings, lets the top port take a USB-C headphone adapter too. **Volume Fix**, R1 on a headset in Bluetooth, is for one that ignores the volume.
-- **Fixed**: a button could stay held after you let go of it; Power in a Dreamcast game didn't turn the Brick off; some ports showed a mostly black screen; a headphone adapter lit the charging light; Calibrate Sticks moved on by itself, and now waits for a button at each step.
+- **The slider switch is mute again.** If yours is down after the update, there is no sound until you move it up. Muse and Lore over a paused game are on **MENU + F1**.
+- **Glass**, in Appearance: a second look for the whole system, see-through as the clear handhelds were, in five plastics. Off until you choose one. Muse and Lore have a switch of their own for it, and so does an open ebook.
+- **Lights**, in Appearance, for every Brick: twelve styles, or each light your own way, with colors that can follow the console you play, and alerts for the battery and achievements. Off until you turn them on.
+- **More shaders**: Soft CRT, Bright CRT, Smooth and Sharp Pixels for the TV consoles; LCD Grid, Dot, Sharp Pixels and Reflective LCD for the handhelds; Scanlines for Dreamcast. The shaders you had look the same and run faster.
+- **Seven overlays by Electrical_Ride7461** for Game Boy, Color and Advance, each with the look it was made for.
+- **Brick Pro**: each stick's dead zone, full push and response, shown live, and lights round the sticks.
+- **Button Test** on a picture of your Brick, and **Screen Test** made over, with ten tests for its screen.
+- **Muse and Lore**: six Colors, songs from A to Z, and the letter you are at in long lists.
+- **The volume goes lower for everyone**, so Whisper Mode's row is gone. Every shelf has a color of its own. **Show Game Count** can be turned off. Take Screenshot keeps the shader and overlay.
+- **Headphones**: **Top USB-C Port**, in System Settings, lets the top port take an adapter too. **Volume Fix**, R1 on a headset in Bluetooth, is for one that ignores the volume.
+- **Fixed**: a button could stay held after you let go of it; Power in a Dreamcast game didn't turn the Brick off; some ports showed a mostly black screen; a headphone adapter lit the charging light; Calibrate Sticks moved on by itself.
 
 ## New in 2.9.4
 

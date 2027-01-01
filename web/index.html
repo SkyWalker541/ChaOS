@@ -152,11 +152,11 @@
   </div>
   <div class="panel" id="b-any" role="tabpanel">
     <table class="keys">
-      <tr><td><kbd>Volume</kbd></td><td>Volume, in games too. Both volume buttons together: mute, and again for the sound back</td></tr>
+      <tr><td><kbd>Volume</kbd></td><td>Volume, in games too. The slider switch is mute: down, the sound is off; up, it's back</td></tr>
       <tr><td><kbd>MENU</kbd>+<kbd>Volume</kbd></td><td>Brightness, in games too</td></tr>
       <tr><td><kbd>F1</kbd> or <kbd>F2</kbd></td><td>Home: out of every menu, back to the shelves (not in a game, Muse or Lore)</td></tr>
       <tr><td><kbd>SELECT</kbd></td><td>Open or close Muse, the music player (everywhere but a running game; the in-game menu counts)</td></tr>
-      <tr><td>Slider switch, in a game</td><td>Down: Muse or Lore over the game, paused. Up: back to the game</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>F1</kbd>, in a game</td><td>Muse or Lore over the game, paused. Again: back to the game</td></tr>
       <tr><td><kbd>START</kbd></td><td>Open or close Lore, the audiobook player, the same way. Inside either, the other button switches to the other</td></tr>
       <tr><td><kbd>MENU</kbd></td><td>Settings for what you're looking at. Inside a menu, closes the whole menu at once</td></tr>
       <tr><td><kbd>B</kbd></td><td>Back one screen</td></tr>
@@ -218,7 +218,8 @@
       <tr><td><kbd>L1</kbd> <kbd>R1</kbd></td><td>Previous or next track (or chapter)</td></tr>
       <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Back or ahead ten seconds; hold to go faster</td></tr>
       <tr><td><kbd>Y</kbd></td><td>Play mode: in order, repeat all, repeat one, shuffle. For a book, its speed</td></tr>
-      <tr><td><kbd>X</kbd></td><td>On a read-along book: the words as they're read</td></tr>
+      <tr><td><kbd>X</kbd></td><td>Add to a playlist, or change its artwork. On a read-along book: the words as they're read</td></tr>
+      <tr><td><kbd>L2</kbd> <kbd>R2</kbd> in lists</td><td>By letter; <kbd>L1</kbd> <kbd>R1</kbd> a screenful</td></tr>
       <tr><td><kbd>SELECT</kbd> / <kbd>START</kbd></td><td>Its own button closes it; the other switches between Muse and Lore</td></tr>
       <tr><td><kbd>F1</kbd> + <kbd>F2</kbd> (hold)</td><td>Lock the screen, and unlock it</td></tr>
     </table>
@@ -235,12 +236,13 @@
         <div class="pro-card"><h4>Both sticks</h4><p>The left stick moves through every menu as the d-pad does. In PlayStation games that use them, both sticks are the DualShock's.</p></div>
         <div class="pro-card"><h4>Left Stick as D-Pad</h4><p>In the game menu, for each console, and in the PICO-8 shelf's <kbd>MENU</kbd>: pushing the left stick presses the d-pad. It starts off, as each console had it.</p></div>
         <div class="pro-card"><h4>ANALOG Button</h4><p>In a PlayStation game's menu: presses the DualShock's <b>ANALOG</b> button, turning the game's sticks on or off, as on the pad.</p></div>
-        <div class="pro-card"><h4>Calibrate Sticks</h4><p><kbd>MENU</kbd> &gt; <b>System Settings</b>: their middles, their ends and which way is up. The sticks work the right way round before it; calibrating fine-tunes them.</p></div>
-        <div class="pro-card"><h4>Button Test</h4><p><b>System Settings</b> &gt; <b>Button Test</b> shows both sticks and every button as you press them, L3 and R3 included, and <b>Screen Test</b> the panel.</p></div>
+        <div class="pro-card"><h4>Sticks, your way</h4><p><kbd>MENU</kbd> &gt; <b>System Settings</b> &gt; <b>Sticks</b>: each stick's dead zone, full push and response, to the percent, shown live as you push it. <b>Calibrate Sticks</b> is there too.</p></div>
+        <div class="pro-card"><h4>Lights round the sticks</h4><p>A ring of its own round each, in <a href="#lights">Lights</a>. <b>Direction</b> gives it one color and lights the side you push to in another.</p></div>
+        <div class="pro-card"><h4>Button Test and Screen Test</h4><p><b>System Settings</b>: a picture of the Pro with every button and both sticks on it, and ten tests for its 3.95 inch screen.</p></div>
         <div class="pro-card"><h4>Made for the Pro</h4><p>The boot animation shows whole, L1 and L2 are the right way round, no hiss or squelch while nothing plays, and the clock is kept on the card when the Pro's own loses it.</p></div>
       </div>
     </div>
-    <figure class="device" data-screens='[["pro-btntest","Button Test"],["pro-sticks","Calibrate Sticks"]]'>
+    <figure class="device" data-screens='[["pro-btntest","Button Test"],["pro-stick","Left Stick"],["pro-lights","Lights"]]'>
       <div class="bezel"><img src="img/pro-btntest.webp" alt="" loading="lazy" width="1024" height="768"></div>
       <figcaption class="chips"></figcaption>
     </figure>
@@ -248,7 +250,7 @@
   <div class="cards3">
     <div class="mini"><h4>Setting one up</h4><p>The same as any Brick: <a href="#start">Get started</a>. There is no separate download for the Pro.</p></div>
     <div class="mini"><h4>Dreamcast and the sticks</h4><p>The left stick is the Dreamcast's. <b>Left Stick as D-Pad</b> in the game's menu swaps it with the d-pad.</p></div>
-    <div class="mini"><h4>Coming to the Pro</h4><p>A page for each stick's feel, and lights round the sticks, are in <a href="#prerelease">Pre-Release</a> now.</p></div>
+    <div class="mini"><h4>Coming to the Pro</h4><p>The <b>Home button</b>, doing what you choose, is in <a href="#prerelease">Pre-Release</a> now.</p></div>
   </div>
 </section>
 
@@ -259,7 +261,7 @@
   <nav class="topics" aria-label="Features by topic">
     <div><h3>Playing</h3><a href="#playing">In a game</a><a href="#cheats">Cheats</a><a href="#performance">Performance</a><a href="#discs">Changing discs</a></div>
     <div><h3>The picture</h3><a href="#shaders">Shaders</a><a href="#speed">Speed check</a><a href="#display">Display and overlays</a></div>
-    <div><h3>Your shelves</h3><a href="#shelves">Shelves and themes</a><a href="#boxart">Box art</a><a href="#look">Look and settings</a></div>
+    <div><h3>Your shelves</h3><a href="#shelves">Shelves and themes</a><a href="#boxart">Box art</a><a href="#glass">Glass</a><a href="#lights">Lights</a><a href="#look">Look and settings</a></div>
     <div><h3>More to play</h3><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#dreamcast">Dreamcast</a><a href="#pico8">PICO-8</a><a href="#homebrew">Get Homebrew</a></div>
     <div><h3>Your files</h3><a href="#transfer">Transfer and Wire</a><a href="#romm">RomM</a><a href="#sync">Syncthing</a><a href="#gbsort">Game Boy or Color</a><a href="#multidisc">Multi-disc games</a></div>
     <div><h3>Listening</h3><a href="#muse">Muse and Lore</a><a href="#sound">Headphones and sound</a></div>
@@ -433,7 +435,7 @@
       <h3>Display Mode and overlays <span class="tag">ChaOS</span></h3>
       <ul>
         <li><b>Display Mode</b> per console: <b>Integer</b> (whole-number scaling, every pixel the same size), <b>Aspect</b> (as large as the game's shape allows) or <b>Stretch</b> (the whole screen). TV consoles start in Aspect. Every shader works in all three; PT keeps Integer's look in the other two. Changed in a game, it changes as you press.</li>
-        <li><b>Overlays</b>: frames drawn around the picture. Included for Game Boy, Game Boy Color and Game Boy Advance (by SkyWalker541 and KrutzOtrem), Game Gear and Neo Geo Pocket Color (by KrutzOtrem), and PICO-8 (by SkyWalker541).</li>
+        <li><b>Overlays</b>: frames drawn around the picture. Included for Game Boy, Game Boy Color and Game Boy Advance (by SkyWalker541, KrutzOtrem and <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>), Game Gear and Neo Geo Pocket Color (by KrutzOtrem), and PICO-8 (by SkyWalker541).</li>
         <li><b>Grids, tints and shaders</b>: an overlay can lay a pattern over the game (an LCD grid: STN, PixelPop, LCD Grid, DMG Grid) or a plain colour. Every shader draws a pattern of its own, so a grid overlay and a shader never go together: with a shader on, grid overlays aren't in the Overlay list, and with one chosen, the Shader can't be turned on. The rows say so. Frames and colour tints go with any shader.</li>
         <li><b>Add your own</b>: every console has a folder in <code>Overlays/</code>. Use PNGs with a transparent window for the game (<b>1024×768</b>, or another size, which is scaled to fit). An overlay is offered at the Display Mode whose picture its window matches in size; one whose window isn't in the middle has the game moved into it. Your own grids and tints are told apart the same way. The <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a> has many more.</li>
         <li>The included overlays come back after an update if missing. Yours are never touched.</li>
@@ -731,11 +733,12 @@
     <div class="feature-text">
       <h3>Muse and Lore: music and audiobooks</h3>
       <ul>
-        <li><b>Muse</b> plays your music, <b>Lore</b> your audiobooks, each with its own card on the shelf. <kbd>SELECT</kbd> opens Muse and <kbd>START</kbd> opens Lore from anywhere but a running game (the in-game menu counts), and <b>the slider switch</b> <span class="tag">ChaOS</span> slides them down over a game; the same button closes it, and the other switches between the two. Music and books keep playing everywhere; a game goes quiet while they play and comes back when you pause.</li>
+        <li><b>Muse</b> plays your music, <b>Lore</b> your audiobooks, each with its own card on the shelf. <kbd>SELECT</kbd> opens Muse and <kbd>START</kbd> opens Lore from anywhere but a running game (the in-game menu counts), and <kbd>MENU</kbd> + <kbd>F1</kbd> <span class="tag">ChaOS</span> slides them down over a game; the same button closes it, and the other switches between the two. Music and books keep playing everywhere; a game goes quiet while they play and comes back when you pause.</li>
         <li><b>Back where you left off</b>, even after turning off: <kbd>SELECT</kbd> opens the last song and <kbd>START</kbd> the last book, paused where they stopped. <kbd>A</kbd> plays on.</li>
         <li><b>Music</b> in <code>Music/&lt;artist&gt;/&lt;album&gt;/</code>. Loose album folders are filed by their tags; loose songs go to <b>Singles</b>. A start every track shares, like <code>Artist - Album - </code>, is left off the names.</li>
         <li><b>Audiobooks</b> in <code>Audiobooks/</code>, one M4B or a folder of files per book, in an author's folder or on their own. Each book is named by its author and title, from its tags, with its cover shown whole. A book keeps its place and its own speed (0.75× to 2×), and says Finished at the end.</li>
         <li><b>Read-along books</b>: an EPUB 3 with its narration inside (as <a href="https://storyteller-platform.dev/">Storyteller</a> makes them) plays in Lore like any book. On its Now Playing, <kbd>X</kbd> shows the words as they're read, the spoken words bright, turning the page as it goes; <kbd>L1</kbd>/<kbd>R1</kbd> move by sentence.</li>
+        <li><b>Colors</b> <span class="tag">ChaOS</span>: six for Muse and Lore, or <a href="#glass">Glass</a>.</li>
         <li><b>Ebooks</b>: EPUBs in <code>Books/</code> open in Lore where you left them. <kbd>A</kbd> is <b>autoread</b>, which scrolls the page at your speed; <kbd>Y</kbd> has four fonts, sizes, colors and the chapters.</li>
         <li>MP3, M4A, M4B, MP4, AAC, FLAC, Ogg, Opus and WAV. Play modes: in order, repeat all, repeat one, shuffle.</li>
         <li><b>Album Art</b> in Muse's menu fetches covers from MusicBrainz for albums without one.</li>
@@ -751,19 +754,54 @@
   <div class="cards3" id="sound">
     <div class="mini"><h4>Bluetooth headphones</h4><p><b>MENU &gt; Wi-Fi &amp; Bluetooth &gt; Bluetooth</b>, <kbd>Y</kbd> to search, <kbd>A</kbd> to pair, <kbd>X</kbd> to forget. They reconnect by themselves, even mid-game, and play games, Muse, Lore, ports and PICO-8. The volume buttons reach them, and if yours ignores them, press <kbd>R1</kbd> on it in Bluetooth for <b>Volume Fix</b>. Their play, pause and skip buttons control Muse and Lore. Bluetooth sound always arrives a moment after the picture, most noticeably in PICO-8 and ports: for sound right on time, use wired headphones or the speaker.</p></div>
     <div class="mini"><h4>USB-C and wired headphones</h4><p>A <b>USB-C headphone adapter</b> works the moment it's plugged in, in games, Muse and Lore, with the volume keys and mute. That is the bottom port; <b>Top USB-C Port</b> (<b>System Settings</b>) turns on the top one too. Wired headphones get their own volume range, so plugging in never jumps loud. <b>Audio Output</b> (<b>MENU &gt; System Settings</b>): Auto (USB-C, then wired, then Bluetooth, then the speaker) or Speaker.</p></div>
-    <div class="mini"><h4>Channels and Whisper Mode</h4><p><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear. <b>Whisper Mode</b> <span class="tag">ChaOS</span>: eight volume steps below the quietest, for playing in bed. Turning it on or off keeps the loudness you have.</p></div>
+    <div class="mini"><h4>Channels and quiet steps</h4><p><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear. The volume has <b>28 steps</b> <span class="tag">ChaOS</span>, the lowest eight for playing in bed.</p></div>
   </div>
 
+  <!-- Glass and Lights -->
+  <article class="feature" id="glass">
+    <div class="feature-text">
+      <h3>Glass <span class="tag">ChaOS</span></h3>
+      <p>A second look for the whole system, as the see-through handhelds of the nineties: menus are clear plastic over what is behind them. <b>Appearance &gt; Glass</b>, off until you choose one.</p>
+      <ul>
+        <li><b>Five plastics</b>: Atomic Purple, Smoked Black, Ice Blue, CRT Green and Clear.</li>
+        <li><b>Everywhere</b>: the shelves, menus, the in-game menu, Dreamcast's too, and the player over a game. <b>Pixel Burst</b> has a pixel cut of its own.</li>
+        <li><b>Muse and Lore</b> wear it, or keep their own Colors: a switch in their Settings.</li>
+        <li><b>An open ebook</b> stays an e-reader, in its own colors and its own fonts. <kbd>Y</kbd> there has a Glass of its own, like frosted paper.</li>
+      </ul>
+    </div>
+    <figure class="device" data-screens='[["glass-menu","Atomic Purple"],["glass-game","In a game"],["glass-muse","Muse"],["glass-np","Now Playing"],["glass-pixelburst","Pixel Burst"],["glass-book","An ebook"]]'>
+      <div class="bezel"><img src="img/glass-menu.webp" alt="" loading="lazy" width="1024" height="768"></div>
+      <figcaption class="chips"></figcaption>
+    </figure>
+  </article>
+  <article class="feature flip" id="lights">
+    <div class="feature-text">
+      <h3>Lights <span class="tag">ChaOS</span></h3>
+      <p>The Brick's own lights, as you like them: the top bar, F1, F2, the shoulders, and the rings round the Brick Pro's sticks. <b>Appearance &gt; Lights</b>, off until you turn them on.</p>
+      <ul>
+        <li><b>Twelve styles</b>, or each light your own way under <b>Customize</b>: its effect, colors, speed and brightness, and a picture of your Brick showing it as you go.</li>
+        <li><b>Colors</b> can follow your Menu Color, or the console you are on and the game you play. Every shelf has a color of its own.</li>
+        <li><b>Alerts</b>: a low battery, how full it is as it charges, and a moment of gold for an achievement.</li>
+        <li><b>In Games</b>: the same, dimmer or off.</li>
+      </ul>
+    </div>
+    <figure class="device" data-screens='[["lights","Lights"],["lights-custom","Customize"],["pro-lights","Brick Pro"]]'>
+      <div class="bezel"><img src="img/lights.webp" alt="" loading="lazy" width="1024" height="768"></div>
+      <figcaption class="chips"></figcaption>
+    </figure>
+  </article>
+
   <!-- Look & settings -->
-  <article class="feature flip" id="look">
+  <article class="feature" id="look">
     <div class="feature-text">
       <h3>Look and settings</h3>
       <ul>
-        <li><b>Appearance</b> <span class="tag">ChaOS</span> on one page: UI Theme, UI Direction, Transition Speed, Menu Color, and <b>Shelves</b>, a page of its own: Game List View, <b>Show Shelf Name</b>, <b>Shelf Order</b> (the consoles by release date, A to Z, or by maker, with the Game Boys side by side, or your own, set in <b>Arrange Shelves</b>), <b>Show Favorites</b>, <b>Show Recently Played</b>, <b>Show Muse</b> and <b>Show Lore</b>.</li>
+        <li><b>Appearance</b> <span class="tag">ChaOS</span> on one page: UI Theme, UI Direction, Transition Speed, Menu Color, <a href="#glass"><b>Glass</b></a>, <a href="#lights"><b>Lights</b></a>, and <b>Shelves</b>, a page of its own: Game List View, <b>Show Shelf Name</b>, <b>Show Game Count</b>, <b>Shelf Order</b> (the consoles by release date, A to Z, or by maker, with the Game Boys side by side, or your own, set in <b>Arrange Shelves</b>), <b>Show Favorites</b>, <b>Show Recently Played</b>, <b>Show Muse</b> and <b>Show Lore</b>.</li>
         <li><b>Home</b> <span class="tag">ChaOS</span>: <kbd>F1</kbd> or <kbd>F2</kbd> on its own leaves every menu, back to the shelves.</li>
         <li><b>Every menu says what its rows do</b> <span class="tag">ChaOS</span>, in a line at the bottom.</li>
         <li><b>The clock and battery</b> <span class="tag">ChaOS</span> in every menu's heading. <b>MENU &gt; System Settings</b> has Date &amp; Time (12- or 24-hour, and every time zone: <kbd>A</kbd> on Time Zone lists the offsets, then their cities), <b>Show Clock</b>, and <b>Show Battery</b> as an icon, a percent or both. Wi-Fi keeps the clock right.</li>
         <li><b>Boot and power-off</b> <span class="tag">ChaOS</span>: the logo's pixels fly in at the start, and the logo stays on the screen until the power goes.</li>
+        <li><b>Button Test</b> and <b>Screen Test</b> <span class="tag">ChaOS</span> (<b>System Settings</b>): every button on a picture of your Brick, and ten tests for its screen, each saying what to look for: dead pixels, light leaks, shades, motion, every console's pixels and more.</li>
         <li><b>Auto Off</b> after a while without a button (not while music plays or it's charging).</li>
         <li><b>About ChaOS</b>: version, the TortOS it's built on, free space on the card, address, battery, time awake.</li>
       </ul>
@@ -772,7 +810,7 @@
         <span style="--c:#FF7A2F">ChaOS Orange</span><span style="--c:#39C5D6">ChaOS Cyan</span><span style="--c:#F4EAD5">Cream</span><span style="--c:#3DD6FF">TortOS Cyan</span><span style="--c:#FF4F5A">Red</span><span style="--c:#FF8A73">Coral</span><span style="--c:#D08A5A">Copper</span><span style="--c:#FFC23D">Gold</span><span style="--c:#FFE94A">Yellow</span><span style="--c:#9BE15D">Lime</span><span style="--c:#3CC46A">Green</span><span style="--c:#8FF0C4">Mint</span><span style="--c:#1FA99B">Teal</span><span style="--c:#5B8CFF">Blue</span><span style="--c:#6A5CFF">Indigo</span><span style="--c:#A98BFF">Purple</span><span style="--c:#F04BE0">Magenta</span><span style="--c:#FF6FB5">Pink</span><span style="--c:#FFFFFF">White</span><span style="--c:#A9B0BD">Silver</span><span style="--c:#000000">Black</span><span style="--c:transparent">Transparent</span>
       </div>
     </div>
-    <figure class="device" data-screens='[["chaos-menu","Main menu"],["chaos-appearance","Appearance"],["menu","Menu hints"],["datetime","Date & Time"],["about","About ChaOS"]]'>
+    <figure class="device" data-screens='[["chaos-menu","Main menu"],["chaos-appearance","Appearance"],["menu","Menu hints"],["datetime","Date & Time"],["screentest","Screen Test"],["about","About ChaOS"]]'>
       <div class="bezel"><img src="img/chaos-menu.webp" alt="" loading="lazy" width="1024" height="768"></div>
       <figcaption class="chips"></figcaption>
     </figure>
@@ -814,7 +852,7 @@
   <h2>Updates</h2>
   <div class="releases">
     <h3>Recent releases</h3>
-    <div class="rel"><span class="ver">2.9.5</span><p><b><a href="#display">More shaders</a></b>, on the Style row of a console's Shader page: Soft CRT, Bright CRT, Smooth and Sharp Pixels for the TV consoles; LCD Grid, Dot and Sharp Pixels for the handhelds; and Scanlines for <a href="#dreamcast">Dreamcast</a>. The shaders you had look the same and run faster. <b><a href="#sound">Headphones</a></b>: the top USB-C port can take an adapter too, and Volume Fix is for a Bluetooth headset that ignores the volume. Fixed: a button could stay held after you let go of it; Power in a Dreamcast game; some ports showed a mostly black screen; and <b>Calibrate Sticks</b> waits for a button at each step.</p></div>
+    <div class="rel"><span class="ver">2.9.6</span><p><b><a href="#glass">Glass</a></b>, a second look for the whole system, and <b><a href="#lights">Lights</a></b> for every Brick. <b>The slider switch is mute again</b>: if yours is down after the update, move it up for sound. Muse and Lore over a game are on <kbd>MENU</kbd> + <kbd>F1</kbd>. <b>More <a href="#shaders">shaders</a></b>: Soft CRT, Bright CRT, Smooth and Sharp Pixels for the TV consoles; LCD Grid, Dot, Sharp Pixels and Reflective LCD for the handhelds; Scanlines for <a href="#dreamcast">Dreamcast</a>; and all of them run faster. Overlays by Electrical_Ride7461, each with the look it was made for. <b>Sticks</b> on the <a href="#brickpro">Brick Pro</a>, to the percent. Button Test and Screen Test made over. Colors for Muse and Lore, songs from A to Z, a longer volume range for everyone, and a color of its own for every shelf. <b><a href="#sound">Headphones</a></b>: the top USB-C port takes an adapter too, and Volume Fix is for a headset that ignores the volume. Fixed: a button that could stay held; Power in a Dreamcast game; ports with a mostly black screen; the charging light for a headphone adapter; Calibrate Sticks moving on by itself.</p></div>
     <div class="rel"><span class="ver">2.9.4</span><p><b><a href="#dreamcast">Dreamcast</a></b>, on Deadcast by tyrannotorus, with your own BIOS, and <b>Convert Discs to CHD</b> for smaller PlayStation and Dreamcast games. <b>The slider switch opens <a href="#muse">Muse or Lore</a> over a paused game</b>, so mute is now both volume buttons together. <b>Ebooks</b> in Lore with autoread, <b>Dark Mode</b> for Muse and Lore, and <b>Tidy names</b> from your music's tags. <b><a href="#ports">Ports</a></b>: Button Mapping for each port, and the volume line, mute and screenshots shown over ports, PICO-8 and Dreamcast. <b>Aspect Shape</b>: NES and SNES in square pixels. Lists in Muse and Lore jump with <kbd>L1</kbd>/<kbd>R1</kbd> and by letter with <kbd>L2</kbd>/<kbd>R2</kbd>. <b>PICO-8</b>'s own menu is on <kbd>START</kbd> and <kbd>SELECT</kbd>. More menu colors, and a gradient border. Fixed: headphones that wouldn't pair on some cards; a USB-C headset's microphone heard in its own earphones; choosing a cover could freeze ChaOS.</p></div>
     <div class="rel"><span class="ver">2.9.3</span><p>It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart; your games, saves and settings stay. <b><a href="#muse">Muse and Lore</a></b> look and work like an iPod Classic: Cover Flow, playlists, songs grouped by their tags, a Sleep Timer, and <b>Change Artwork</b> on X. <b><a href="#ports">Ports</a></b>: about 150 libraries they count on are in the system, older ports start and keep their saves, and small windows fill the screen; 32-bit ports are experimental, and some will be slow or won't run. <b><a href="#romm">RomM</a></b>: covers show, big collections list every console, <b>Remote Install</b> sends a game from RomM's page (5.4 or later), and Sync does only what there is to do. <b>PT</b> draws at Aspect and Stretch too. Names show in every language. <kbd>MENU</kbd> + <kbd>X</kbd> takes a screenshot in menus, Muse, Lore and ports too. Physical Media has new cartridges and discs. Fixed: coins at different loudness and flattened crescendos; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save; a multi-disc game made one game in ROM Management lost its save states (they come back); some Game Boy Advance achievements never came; a save the card refused could replace the good one; audiobooks showed the wrong names for some authors and chapters.</p></div>
     <details class="older"><summary>Earlier releases</summary>
@@ -924,16 +962,10 @@
     <div class="mini"><h4>Telling us</h4><p>In <b>#bugs</b> on the <a href="https://discord.gg/NkFrnEXt8K">ChaOS Control Discord</a>. Logs help: <b>ChaOS Transfer</b>, then <b>Download logs</b>.</p></div>
   </div>
   <div class="ahead">
-    <h3>In Pre-Release now <span class="ver">2.9.7-test</span></h3>
+    <h3>In Pre-Release now <span class="ver">2.9.8-test</span></h3>
+    <p>Everything in 2.9.6, and:</p>
     <div class="pro-grid">
-      <div class="pro-card"><h4>Lights</h4><p><b>Appearance</b> &gt; <b>Lights</b>: the top bar, F1, F2 and the shoulders, and the Brick Pro's sticks. Twelve styles, or each light your own way, with any color; they can follow the shelf you're on, show the charge, and mark an achievement.</p></div>
-      <div class="pro-card"><h4>The slider mutes</h4><p>Down, the sound is off; up, it's back. Muse and Lore over a paused game are on <kbd>MENU</kbd> + <kbd>F1</kbd>.</p></div>
-      <div class="pro-card"><h4>Sticks, your way</h4><p>On the Brick Pro: each stick's dead zone, full push and response, to the percent, shown live as you push it.</p></div>
-      <div class="pro-card"><h4>Quieter steps for everyone</h4><p>The volume has 28 steps, the lowest eight for playing in bed. There's no Whisper Mode to turn on any more.</p></div>
-      <div class="pro-card"><h4>Muse and Lore</h4><p>Colors for both, songs from A to Z, and the letter you're at in every long list.</p></div>
-      <div class="pro-card"><h4>More overlays</h4><p>For the Game Boys, by <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>.</p></div>
-      <div class="pro-card"><h4>Reflective LCD</h4><p>A shader for the handhelds: an unlit screen with a soft shadow behind each dot, in six looks, heavily inspired by <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>'s originals.</p></div>
-      <div class="pro-card"><h4>Button Test</h4><p>A picture of your Brick, each button lighting as you press it. And screenshots now keep the game's shader and overlay.</p></div>
+      <div class="pro-card"><h4>The Brick Pro's Home button</h4><p><b>System Settings</b> &gt; <b>Home Button</b>: <b>Go Home</b> saves your game and goes to the shelves, <b>Mini Player</b> brings Muse or Lore over your game, <b>Fast Forward</b> is F2's, and <b>Nothing</b> is for a button you press by accident.</p></div>
     </div>
   </div>
 </section>
@@ -985,11 +1017,11 @@
     </div>
     <div class="credit">
       <h4>Shaders</h4>
-      <p><a href="https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes-fast.glsl">crt-lottes-fast</a> by <a href="https://www.shadertoy.com/view/MtSfRK">Timothy Lottes</a>, adapted by hunterk. <a href="https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/lcd3x.glsl">lcd3x</a> by Gigaherz. <a href="https://github.com/libretro/glsl-shaders/blob/master/scanlines/shaders/res-independent-scanlines.glsl">Scanlines</a> after RiskyJumps. Smooth is <a href="https://casual-effects.com/research/McGuire2021PixelArt/">MMPX</a> by Morgan McGuire and Mara Gagiu. <a href="https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/dot.glsl">Dot</a> by Themaister. Sharp Pixels is <a href="https://github.com/libretro/glsl-shaders/blob/master/interpolation/shaders/sharp-bilinear-simple.glsl">sharp-bilinear-simple</a> by rsn8887. Reflective LCD, on Pre-Release, is heavily inspired by <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>'s shaders, which are after <a href="https://github.com/pvaibhav/slot">slot</a> by Prashant Vaibhav, both with permission, and the <a href="https://github.com/HarlequinVG/shaders">Game Boy shader</a> by Harlequin and hi-ban, with color measurements by <a href="https://github.com/Pokefan531/Handheld-Colorspace-Shaders">Pokefan531</a>. PT SkyWalker541 uses <a href="https://www.shadertoy.com/view/4djSRW">Hash without Sine</a> by David Hoskins, and its dot mode is inspired by <a href="https://github.com/Themaister">Themaister</a>'s.</p>
+      <p><a href="https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes-fast.glsl">crt-lottes-fast</a> by <a href="https://www.shadertoy.com/view/MtSfRK">Timothy Lottes</a>, adapted by hunterk. <a href="https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/lcd3x.glsl">lcd3x</a> by Gigaherz. <a href="https://github.com/libretro/glsl-shaders/blob/master/scanlines/shaders/res-independent-scanlines.glsl">Scanlines</a> after RiskyJumps. Smooth is <a href="https://casual-effects.com/research/McGuire2021PixelArt/">MMPX</a> by Morgan McGuire and Mara Gagiu. <a href="https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/dot.glsl">Dot</a> by Themaister. Sharp Pixels is <a href="https://github.com/libretro/glsl-shaders/blob/master/interpolation/shaders/sharp-bilinear-simple.glsl">sharp-bilinear-simple</a> by rsn8887. Reflective LCD is ChaOS's own, inspired by the work of <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>, Prashant Vaibhav's <a href="https://github.com/pvaibhav/slot">slot</a>, and the <a href="https://github.com/HarlequinVG/shaders">Game Boy shaders</a> by Harlequin and hi-ban, with color measurements by <a href="https://github.com/Pokefan531/Handheld-Colorspace-Shaders">Pokefan531</a>. PT SkyWalker541 uses <a href="https://www.shadertoy.com/view/4djSRW">Hash without Sine</a> by David Hoskins, and its dot mode is inspired by <a href="https://github.com/Themaister">Themaister</a>'s.</p>
     </div>
     <div class="credit">
       <h4>Lights</h4>
-      <p>ChaOS's own code, on Pre-Release. How the lights are wired was learned from <a href="https://github.com/trimui">TrimUI</a>'s kernel, and confirmed in <a href="https://github.com/spruceUI/spruceOS">spruce</a>, with its team's permission. A stick's ring showing the way it is pushed is after CRKD's controllers.</p>
+      <p>ChaOS's own code. How the lights are wired was learned from <a href="https://github.com/trimui">TrimUI</a>'s kernel, and confirmed in <a href="https://github.com/spruceUI/spruceOS">spruce</a>, with its team's permission. A stick's ring showing the way it is pushed is after CRKD's controllers.</p>
     </div>
     <div class="credit">
       <h4>Emulator cores</h4>

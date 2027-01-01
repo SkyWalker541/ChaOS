@@ -112,16 +112,13 @@ choice, ported the same way (ChaOS-diatom, `shaders/scan/`). Licence:
 **public domain**, as its header says.
 
 **Soft CRT**, **Bright CRT** and Dreamcast's **Scanlines + Grille** are ChaOS's
-own. **Reflective LCD** is ChaOS's own code, **heavily inspired by the
-originals** and written to look as they do: the six screens
-**Electrical_Ride7461** designed for the Brick, used with permission. Their
-shaders are after "Authentic" in **slot** by **Prashant Vaibhav**
-(https://github.com/pvaibhav/slot), who gave permission for ours. That is after
-the **Gameboy Classic Shader** by **Harlequin**
-(https://github.com/HarlequinVG/shaders), in the presets **hi-ban** made from
-it. The colors' response goes back to measurements by **Pokefan531**
-(https://github.com/Pokefan531/Handheld-Colorspace-Shaders), and slot names
-**TWB64**, **PixelShift** and **BGB** (https://bgb.bircd.org) for its colors.
+own. **Reflective LCD** is ChaOS's own code, **inspired by the work of**
+**Electrical_Ride7461**, whose six screens for the Brick it is after,
+**Prashant Vaibhav** (slot, https://github.com/pvaibhav/slot), and **Harlequin**
+(https://github.com/HarlequinVG/shaders) and **hi-ban**, with colors after
+measurements by **Pokefan531**
+(https://github.com/Pokefan531/Handheld-Colorspace-Shaders) and references by
+**TWB64**, **PixelShift** and **BGB** (https://bgb.bircd.org).
 **LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
 color stripes (ChaOS-diatom, `shaders/tv/` and `shaders/lcd/`).
 
@@ -171,7 +168,7 @@ KrutzOtrem, in `res/overlays/LICENSE-KrutzOtrem.txt`.
 **Brick overlays** by **Electrical_Ride7461** - https://www.reddit.com/user/Electrical_Ride7461.
 The seven of their TrimUI Brick LCD 1.2.1 for Game Boy, Game Boy Color and
 Game Boy Advance, named "Electrical_Ride7461 - <design>" in the menu, pictures
-unchanged; which file is which is in `res/overlays/SOURCE.md`. In Pre-Release, from 2.9.7-test. Used and
+unchanged; which file is which is in `res/overlays/SOURCE.md`. Used and
 changeable with their permission (2026-12-31).
 
 ## Names and logos
