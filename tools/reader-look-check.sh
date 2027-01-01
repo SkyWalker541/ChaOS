@@ -9,26 +9,24 @@ mkdir -p "$T/root" "$T/ud" "$T/card/Music" "$T/card/Audiobooks" "$T/roms"
 cp config/systems.cfg "$T/root/"
 # a book, for Lore to be there at all
 mkdir -p "$T/card/Audiobooks/Someone/A Book"; : > "$T/card/Audiobooks/Someone/A Book/01.mp3"
+# no clock: it moves on between two pictures
+python3 - "$T/ud/tortos.db" <<'P'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE settings(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+c.execute("INSERT INTO settings VALUES('status.clock', '0')")
+c.commit()
+P
 for c in 0 1 2 3 4; do
 	for g in off purple smoke; do
 		TORTOS_ROOT=$T/root TORTOS_ROMS=$T/roms TORTOS_CARD=$T/card TORTOS_USERDATA=$T/ud TORTOS_SHARED=$T/root \
 			TORTOS_FONT=res/fonts/menu.ttf TORTOS_NAMES=res/fonts/names SDL_VIDEODRIVER=offscreen \
 			./build-native/tortos --shot "$T/$c-$g.png" --glass $g --cl 1,92,$c,2 > /dev/null 2>&1 || true
+		cmp -s "$T/$c-off.png" "$T/$c-$g.png" ||
+			{ echo "FAIL: with Glass ($g), a book in colors $c is not as without" >&2; exit 1; }
 	done
 done
-python3 - "$T" <<'P'
-import sys
-from PIL import Image, ImageDraw
-def pic(c, g):
-    im = Image.open('%s/%d-%s.png' % (sys.argv[1], c, g)).convert('RGB')
-    ImageDraw.Draw(im).rectangle((0, 0, 220, 60), fill=0)      # the clock moves on between two
-    return im
-seen = set()
-for c in range(5):
-    off = pic(c, 'off')
-    for g in ('purple', 'smoke'):
-        if pic(c, g).tobytes() != off.tobytes(): sys.exit('FAIL: with Glass (%s), a book in colors %d is not as without' % (g, c))
-    seen.add(off.getpixel((512, 600)))
-if len(seen) != 5: sys.exit('FAIL: five colors, and %d pages told apart' % len(seen))
-P
+# and it is the book that was drawn: five colors, five pictures
+n=$(cksum "$T"/?-off.png | cut -d' ' -f1 | sort -u | wc -l)
+[ "$n" -eq 5 ] || { echo "FAIL: five colors, and $n pictures" >&2; exit 1; }
 echo "ok: an open ebook is in its own colors, and never Glass"
