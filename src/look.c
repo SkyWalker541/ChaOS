@@ -149,6 +149,7 @@ const look_param_info look_params[LP_COUNT] = {
 	[LP_RF_SCREEN]              = { "reflect_screen", "Screen", RF_GALAXY, 0, RF_SCREENS - 1, 1, LG_PAGE, F_WORDS, W_RF_SCREEN, LS_REFLECT },
 	[LP_RF_SHADOW]              = { "reflect_shadow", "Dot Shadow", 1, 0, 3, 0.25f, LG_PAGE, F_PCT_OFF, NULL, LS_REFLECT },
 	[LP_RF_OFFSET]              = { "reflect_offset", "Shadow Distance", 1, 0, 2, 0.25f, LG_PAGE, F_NUM2, NULL, LS_REFLECT },
+	[LP_RF_DIRECTION]           = { "reflect_direction", "Shadow Direction", 3, 0, 3, 1, LG_PAGE, F_WORDS, W_DIR, LS_REFLECT },
 	[LP_RF_GRID]                = { "reflect_grid", "Grid Strength", 1, 0, 1.5f, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_REFLECT },
 	[LP_RF_CONTRAST]            = { "reflect_contrast", "Contrast", 1, 0.5f, 1, 0.05f, LG_PAGE, F_PCT, NULL, LS_REFLECT },
 	[LP_RF_SPARKLE]             = { "reflect_sparkle", "Sparkle", 1, 0, 2, 0.1f, LG_PAGE, F_PCT_OFF, NULL, LS_REFLECT },
@@ -308,6 +309,7 @@ static const char *const PARAM_HINT[LP_COUNT] = {
 	[LP_DOT_BLEND]              = "Higher fills the gaps between dots with light",
 	[LP_RF_SHADOW]              = "The soft shadow dark pixels drop behind them",
 	[LP_RF_OFFSET]              = "How far it falls, in the game's pixels",
+	[LP_RF_DIRECTION]           = "Which way it falls",
 	[LP_RF_GRID]                = "How strongly the gaps between pixels show",
 	[LP_RF_CONTRAST]            = "Lower makes the darkest pixels lighter",
 	[LP_RF_SPARKLE]             = "How much the panel glitters through",
@@ -560,7 +562,8 @@ bool look_param_shown(const look_settings *s, look_param p)
 	 * and flat is how it starts (the maintainer, 2026-12-26) */
 	case LP_CRT_TRINITRON:      return s->v[LP_CRT_CURVATURE] > 0.005f;
 	case LP_RF_SPARKLE:         return choice(s, LP_RF_SCREEN) == RF_LIME;     /* the only one that does */
-	case LP_RF_OFFSET:          return s->v[LP_RF_SHADOW] > 0.005f;
+	case LP_RF_OFFSET:
+	case LP_RF_DIRECTION:       return s->v[LP_RF_SHADOW] > 0.005f;
 	default:                    return true;
 	}
 }
@@ -583,7 +586,7 @@ static const look_param ORDER[] = {
 	LP_SOFT_BRIGHT, LP_SOFT_LINES, LP_SOFT_GLOW, LP_SOFT_MASK, LP_SOFT_BLUR,
 	LP_BRIGHT_BRIGHT, LP_BRIGHT_LINES, LP_BRIGHT_GLOW, LP_BRIGHT_MASK, LP_BRIGHT_BLUR,
 	LP_GRID_ROWS, LP_GRID_COLS, LP_DOT_GAMMA, LP_DOT_BLEND,
-	LP_RF_SCREEN, LP_RF_SHADOW, LP_RF_OFFSET, LP_RF_GRID, LP_RF_CONTRAST, LP_RF_SPARKLE,
+	LP_RF_SCREEN, LP_RF_SHADOW, LP_RF_OFFSET, LP_RF_DIRECTION, LP_RF_GRID, LP_RF_CONTRAST, LP_RF_SPARKLE,
 };
 
 int look_group_rows(const look_settings *s, look_shader sh, look_group g, look_param *out)
