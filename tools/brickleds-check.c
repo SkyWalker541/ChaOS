@@ -26,6 +26,8 @@ static unsigned long jiffies = 0xFFFFF000ul;      /* (near the wrap, as a kernel
 #define jiffies_to_msecs(j) ((unsigned int)((j) * (1000 / HZ)))
 #define msecs_to_jiffies(m) ((unsigned long)(((m) + 1000 / HZ - 1) / (1000 / HZ)))
 #define max(a, b) ((a) > (b) ? (a) : (b))
+#define ktime_get() ((ktime_t)(clock_us + (s64)jiffies * 4000))
+#define ktime_us_delta(a, b) ((a) - (b))
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
 #define clamp(v, a, b) ((v) < (a) ? (a) : (v) > (b) ? (b) : (v))
@@ -37,6 +39,8 @@ static unsigned long jiffies = 0xFFFFF000ul;      /* (near the wrap, as a kernel
 #define pr_warn(...) ((void)0)
 #define scnprintf snprintf
 static bool irqs_off;
+typedef int64_t s64, ktime_t;
+static s64 clock_us, sent_at = -100000;
 
 struct mutex { int held; };
 #define DEFINE_MUTEX(m) struct mutex m
@@ -55,7 +59,7 @@ static bool schedule_delayed_work(struct delayed_work *w, unsigned long in) { if
 static bool delayed_work_pending(struct delayed_work *w) { return w->pending; }
 static void cancel_delayed_work_sync(struct delayed_work *w) { w->pending = false; }
 static void msleep(unsigned ms) { jiffies += msecs_to_jiffies(ms); }
-static void usleep_range(unsigned a, unsigned b) { (void)a; (void)b; }
+static void usleep_range(unsigned a, unsigned b) { (void)b; clock_us += a; }
 
 struct device_node { int x; };
 static struct device_node node;
@@ -97,6 +101,8 @@ static void writel(u32 v, void *p)
 		if (in_fifo == (int)(reg[0] >> 16 & 0x1fff)) {
 			if (!supply && !is_pro) die("a picture sent with no supply");
 			if ((reg[3] & 0x3ff) != (u32)in_fifo - 1) die("its two lengths don't agree");
+			if (ktime_get() - sent_at < 1000) die("a picture sent while the last is still on the wire");
+			sent_at = ktime_get();
 			memcpy(wire, fifo, sizeof wire);
 			pictures++;
 			reg[0] &= ~1u;
@@ -136,7 +142,9 @@ enum { EV_KEY = 1, EV_ABS = 3, ABS_X = 0, ABS_Y = 1, ABS_RX = 3, ABS_RY = 4, BTN
 #define INPUT_DEVICE_ID_MATCH_KEYBIT 2
 #define BIT_MASK(n) (1ul << ((n) % 64))
 #define BIT_WORD(n) ((n) / 64)
-struct input_dev { int x; };
+struct input_dev { const char *name; unsigned long absbit[1]; int at[6]; };
+#define test_bit(n, m) ((m)[0] >> (n) & 1)
+#define input_abs_get_val(d, c) ((d)->at[c])
 struct input_device_id { unsigned long flags, evbit[1], keybit[12]; };
 struct input_handle;
 struct input_handler {
@@ -145,10 +153,10 @@ struct input_handler {
 	void (*disconnect)(struct input_handle *);
 	const char *name; const struct input_device_id *id_table;
 };
-struct input_handle { struct input_dev *dev; struct input_handler *handler; const char *name; };
+struct input_handle { struct input_dev *dev; struct input_handler *handler; const char *name; void *private; };
 static struct input_handler *hearing;
 static struct input_handle *heard;
-static struct input_dev pad;
+static struct input_dev pad = { "Brick Gamepad", { 0x1b }, { 2005, 2111, 0, 1987, 2060, 0 } };      /* a Pro's sticks, at rest */
 static int opened;
 static int input_register_handle(struct input_handle *h) { heard = h; return 0; }
 static void input_unregister_handle(struct input_handle *h) { (void)h; heard = NULL; }
@@ -252,12 +260,35 @@ int main(void)
 		ask("3 12 FF0000 000000 5 255 0\n");
 		wait(1000);
 		CK(all_dark(), "%s: a stick at rest lights it", who);
-		for (i = 0; i < 200; i++) hearing->event(heard, EV_ABS, ABS_X, 2048 + i * 10);
+		/* with the maintainer's own Pro's rest and ends (src/portsticks.h): what
+		 * broke was a full push at 2048 each way, which no stick goes */
+#define STICKS "0 2005 2834 1272\n1 2111 2900 1415\n2 1987 2800 1200\n3 2060 2850 1300\n"
+		CK(sticks_store(&k0, &sticks_at, STICKS, strlen(STICKS)) > 0, "the sticks' calibration refused");
+		CK(sticks_store(&k0, &sticks_at, "0 1 2", 5) < 0 && sticks_store(&k0, &sticks_at, "4 2005 2834 1272 1 2 3 1 2 2 3 1 3 2 3 1", 39) < 0 &&
+		   sticks_store(&k0, &sticks_at, "0 2005 2834 2900 1 2 3 1 2 2 3 1 3 2 3 1", 40) < 0, "what is no calibration was taken");
+		for (i = 2005; i >= 1290; i -= 5) hearing->event(heard, EV_ABS, ABS_X, i);
 		wait(60);
 		CK(seen(10) == 0x6E0000, "%s: the stick pushed right is %06X", who, seen(10));
-		hearing->event(heard, EV_ABS, ABS_X, 2060);
+		hearing->event(heard, EV_ABS, ABS_X, 2810);
+		wait(60);
+		CK(seen(10) == 0x6E0000, "%s: and left %06X", who, seen(10));
+		hearing->event(heard, EV_ABS, ABS_X, 1640);
+		wait(60);
+		CK(seen(10) > 0x080000 && seen(10) < 0x400000, "%s: half way %06X", who, seen(10));
+		hearing->event(heard, EV_ABS, ABS_X, 2040);
 		wait(60);
 		CK(seen(10) == 0, "%s: let go it is %06X", who, seen(10));
+		heard->private = NULL;         /* a pad of someone's, its sticks at 128 of 255 */
+		hearing->event(heard, EV_ABS, ABS_X, 128);
+		wait(60);
+		CK(seen(10) == 0 && !tick.pending, "%s: another pad's stick is taken for the Brick's: %06X", who, seen(10));
+		heard->private = heard;
+		ask("3 11 FF0000 000000 5 255 0\n");
+		wait(1000);
+		i = pictures;
+		hearing->event(heard, EV_ABS, ABS_X, 1300);
+		CK(!tick.pending, "%s: a stick moved wakes On Press", who);
+		hearing->event(heard, EV_ABS, ABS_X, 2005);
 
 		/* what isn't a scene changes nothing */
 		ask("0 1 FF0000 000000 5 255 0\n");
@@ -307,6 +338,7 @@ int main(void)
 		CK(all_dark() && !tick.pending && (!supply || is_pro), "%s: not dark with an empty scene", who);
 		ask("0 7 FF0000 000000 5 255 0\n");
 		wait(700);
+		while (ktime_get() != sent_at) wait(4);      /* just as a picture goes out */
 		if (n) at_off->notifier_call(at_off, 0, NULL);
 		module_down();
 		CK(all_dark() && !tick.pending && !files_up && !gpio_held && !mapped && !at_off && !opened, "%s: something left behind", who);

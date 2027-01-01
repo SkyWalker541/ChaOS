@@ -188,23 +188,43 @@ static inline unsigned lfx_color(const lfx_set *s, int z, int i, const lfx_in *i
 	}
 }
 
+/* How far a stick is, 0 to 256, from its two axes, each -256 to 256 of its own
+ * way from rest to the end: near enough a length, past the little a stick
+ * settles by, and all of it a little before the end, which no way round quite
+ * reaches */
+static inline int lfx_push(int x, int y)
+{
+	int d;
+
+	if (x < 0) x = -x;
+	if (y < 0) y = -y;
+	d = (x > y ? x + y * 3 / 8 : y + x * 3 / 8) - 20;
+	return d <= 0 ? 0 : d >= 224 ? 256 : d * 256 / 224;
+}
+
 /* The same as it is sent: squared, as a light's own brightness is even in
  * power where a picked color is even to the eye; and never past 110 of 255,
- * where TrimUI stops too. */
-#define LFX_MOST 110
+ * where TrimUI stops too. The least brightness there is, 5%, has 4 for the
+ * whole of a color, not under one: what broke (the separate review) is that
+ * orange, pink and white were all the same dim white down there. */
+#define LFX_MOST  110
+#define LFX_LEAST 4
 static inline unsigned lfx_sent(unsigned c, int bright)
 {
-	const unsigned k = (unsigned)bright * (unsigned)bright;       /* to 65025 */
-	unsigned o = 0;
+	/* 256ths of what the brightest of a color comes to */
+	const unsigned k = LFX_LEAST * 256 + (LFX_MOST - LFX_LEAST) * 256 * ((unsigned)bright * (unsigned)bright) / 65025;
+	unsigned o = 0, most = 0, at = 0;
 	int i;
 
+	if (!bright) return 0;
 	for (i = 16; i >= 0; i -= 8) {
-		const unsigned v = c >> i & 255, p = (v * v + 127) / 255 * LFX_MOST, q = (p * (k >> 4) / 4064 + 127) / 255;
+		const unsigned v = c >> i & 255;
 
-		/* (a color that is there stays there, however dim) */
-		o |= (q ? q : v > 24 && bright ? 1 : 0) << i;
+		o |= (v * v / 255 * k / 255 + 128) >> 8 << i;
+		if (v > most) { most = v; at = (unsigned)i; }
 	}
-	return o;
+	/* (a color that is there stays there, however dim) */
+	return !o && most > 24 ? 1u << at : o;
 }
 
 #endif

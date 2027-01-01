@@ -225,8 +225,9 @@ void lights_scene(const lights_cfg *c, const lights_now *now, bool pro, lfx_set 
 		if (dark || o->effect == LFX_OFF) { o->effect = LFX_OFF; o->bright = 0; }
 		if (o->effect != LFX_OFF && !o->bright) o->bright = 1;
 	}
-	/* what the player has to know goes over a style, dim or dark as that is */
-	if (charging && (c->charge == LIGHTS_CHARGE_ALL || !dark)) {
+	/* what the player has to know goes over a style; over Off in games, only a
+	 * battery about to run out */
+	if (charging && !dark) {
 		const int at = now->pct > 100 ? 100 : now->pct;
 		const unsigned hue = now->full || at >= 100 ? 0x20FF50 : at > 20 ? 0x30E060 : 0xFF9010;
 
@@ -244,9 +245,8 @@ int lights_cheer(const lights_cfg *c, const lights_now *now, bool pro, lfx_set o
 	const int all = c->bright < 30 ? 30 : c->bright;
 	int k;
 
-	(void)now;
 	memset(out, 0, sizeof *out * LFX_ZONES);
-	if (!c->on || !c->cheevo) return 0;
+	if (!c->on || !c->cheevo || (now->game && c->games == LIGHTS_GAME_OFF)) return 0;
 	for (k = 0; k < LFX_ZONES; k++)
 		if (lights_zone_name(k, pro))
 			out[k] = (lfx_set){ k == LFX_BAR ? LFX_COMET : LFX_SPARKLE, 10, (unsigned char)(all * 255 / 100), 0, 0xFFE890, 0xB05800 };

@@ -26824,6 +26824,7 @@ static int dc_run(app *a)
 	a->screen = SCREEN_GAMES;
 	a->tint = a->sys.systems[o].accent;
 	a->running = g_dc_play = true;
+	lights_game(true, a->tint);
 
 	plat_input_init();
 	plat_settings_init();
@@ -28207,6 +28208,7 @@ static void lights_load(void)
 	g_lights.charge = db_get_int(db_dev(), "lights.charge", g_lights.charge);
 	g_lights.low    = db_get_int(db_dev(), "lights.low", 1) != 0;
 	g_lights.cheevo = db_get_int(db_dev(), "lights.cheevo", 1) != 0;
+	g_lights_up = !g_lights.on && plat_lights_up();      /* (left on by a launcher that ended first) */
 	if (g_lights.bright < 5 || g_lights.bright > 100) g_lights.bright = 50;
 	if (g_lights.from < 0 || g_lights.from >= LIGHTS_FROM_COUNT) g_lights.from = 0;
 	if (g_lights.games < 0 || g_lights.games >= LIGHTS_GAME_COUNT) g_lights.games = 0;
@@ -28258,7 +28260,13 @@ static void lights_poll(void)
 
 	if (g_lights_shot || !plat_lights_ok()) return;
 	if (!g_lights.on && !g_lights_only) {
-		if (g_lights_up) { plat_lights_load(false); g_lights_up = false; told[0] = '\0'; }
+		static unsigned failed;          /* one that won't go is at least dark, and asked again later */
+
+		if (!g_lights_up || (failed && plat_now_ms() - failed < 60000)) return;
+		told[0] = '\0';
+		failed = plat_lights_load(false) ? 0 : plat_now_ms() | 1;
+		g_lights_up = failed != 0;
+		if (failed) plat_lights_scene("");
 		return;
 	}
 	if (!g_lights_up) {
@@ -28454,22 +28462,27 @@ static int lights_build(void *ctx, menu_row *rows, int max, const char **heading
 	static const char *const FROM[] = { "The Style's", "Menu Color", "Each Console's" }, *const GAMES[] = { "The Same", "Dimmer", "Off" };
 	static const char *const CHARGE[] = { "Off", "Top Bar", "All Lights" };
 	lights_ui *u = ctx;
+	const bool picked = g_lights.from == LIGHTS_FROM_STYLE;      /* else Colors has them, and the picked ones wait */
+	lights_now now = lights_now_is();
+	lfx_set s[LFX_ZONES];
 	int n = 0, k;
 
 	(void)max;
+	now.game = now.charging = false;
+	now.pct = 50;
+	lights_scene(&(lights_cfg){ .on = true, .bright = 50, .style = g_lights.style, .from = g_lights.from, .own = { g_lights.own[0], g_lights.own[1], g_lights.own[2], g_lights.own[3], g_lights.own[4], g_lights.own[5] } }, &now, g_lights_pro, s);
 	memset(u->hues, 0, sizeof u->hues);
 #define ROW(ID, LABEL, VALUE, HINT, ...) (rows[n] = (menu_row){ LABEL, VALUE, true, .id = MENU_ID(ID), .hint = HINT, __VA_ARGS__ }, n++)
 	switch (u->page) {
 	case LP_MAIN:
 		*heading = "Lights";
-		ROW(LT_ON, "Lights", g_lights.on ? "On" : "Off", g_lights_pro ? "The top bar, F1, F2, the sticks and the shoulders" : "The top bar, F1, F2 and the shoulders", .toggle = true);
+		ROW(LT_ON, "Lights", g_lights.on ? "On" : "Off", g_lights.on && !g_lights_up && !g_lights_shot ? "They didn't start: restart the Brick" :
+		    g_lights_pro ? "The top bar, F1, F2, the sticks and the shoulders" : "The top bar, F1, F2 and the shoulders", .toggle = true);
 		ROW(LT_STYLE, "Style", g_lights.style == LIGHTS_OWN ? "My Own" : LIGHTS_STYLE[g_lights.style].name,
 		    g_lights.style == LIGHTS_OWN ? "As set under Customize" : LIGHTS_STYLE[g_lights.style].hint, .cycles = true);
 		snprintf(u->val[n], sizeof u->val[n], "%d%%", g_lights.bright);
 		ROW(LT_BRIGHT, "Brightness", u->val[n], "Of all of them", .cycles = true);
 		if (g_lights.from != LIGHTS_FROM_STYLE) {
-			lights_now now = lights_now_is();
-
 			u->hues[n] = 1;
 			u->hue[n][0] = g_lights.from == LIGHTS_FROM_MENU ? now.menu : now.console;
 		}
@@ -28486,8 +28499,8 @@ static int lights_build(void *ctx, menu_row *rows, int max, const char **heading
 			const lights_zone *z = lights_zone_of(&g_lights, k);
 
 			if (!lights_zone_name(k, g_lights_pro)) continue;
-			if (lights_one_color(z->effect)) u->hue[n][u->hues[n]++] = z->a;
-			if (lights_two_colors(z->effect)) u->hue[n][u->hues[n]++] = z->b;
+			if (lights_one_color(z->effect)) u->hue[n][u->hues[n]++] = picked ? z->a : s[k].a;
+			if (lights_two_colors(z->effect)) u->hue[n][u->hues[n]++] = picked ? z->b : s[k].b;
 			ROW(LT_ZONE + k, lights_zone_name(k, g_lights_pro), lights_effect_name(z->effect), lights_effect_hint(z->effect), .opens = true);
 		}
 		ROW(LT_TEST, "Light Test", NULL, "One light at a time, to see which is which", .opens = true);
@@ -28495,15 +28508,16 @@ static int lights_build(void *ctx, menu_row *rows, int max, const char **heading
 	case LP_PART: {
 		const lights_zone *z = lights_part(u);
 
+		k = u->zone == LFX_ZONES ? LFX_BAR : u->zone;
 		*heading = u->zone == LFX_ZONES ? "All Lights" : lights_zone_name(u->zone, g_lights_pro);
 		ROW(LT_EFFECT, "Effect", lights_effect_name(z->effect), lights_effect_hint(z->effect), .cycles = true);
 		if (lights_one_color(z->effect)) {
-			u->hues[n] = 1; u->hue[n][0] = z->a;
-			ROW(LT_A, lights_two_colors(z->effect) ? "First Color" : "Color", "", "A to pick one", .opens = true);
+			u->hues[n] = 1; u->hue[n][0] = picked ? z->a : s[k].a;
+			ROW(LT_A, lights_two_colors(z->effect) ? "First Color" : "Color", "", picked ? "A to pick one" : "Picking one sets Colors to The Style's", .opens = true);
 		}
 		if (lights_two_colors(z->effect)) {
-			u->hues[n] = 1; u->hue[n][0] = z->b;
-			ROW(LT_B, "Second Color", "", "A to pick one", .opens = true);
+			u->hues[n] = 1; u->hue[n][0] = picked ? z->b : s[k].b;
+			ROW(LT_B, "Second Color", "", picked ? "A to pick one" : "Picking one sets Colors to The Style's", .opens = true);
 		}
 		if (lights_has_speed(z->effect)) {
 			snprintf(u->val[n], sizeof u->val[n], "%d", z->speed);
@@ -28624,12 +28638,11 @@ static void lights_rows(app *a, const lights_ui *u, const menu_row *rows, int n,
 }
 
 /* The colors; or the picked one's hue, strength and light */
-static void lights_colors(app *a, int col, int row, bool fine, int part, const int hsv[3])
+static void lights_colors(app *a, int col, int row, bool fine, int part, const int hsv[3], unsigned now)
 {
 	static const char *const NAME[3] = { "Hue", "Strength", "Light" };
 	const SDL_Rect side = LIGHTS_SIDE;
 	const int cw = side.w / LIGHTS_COLS, ch = 62, x0 = side.x + (side.w - LIGHTS_COLS * cw) / 2;
-	const unsigned now = fine ? lights_hsv(hsv[0], hsv[1], hsv[2]) : lights_color(row, col);
 	TTF_Font *f = ui_font(UI_F_META);
 	char t[24];
 	int r, c, k;
@@ -28673,7 +28686,7 @@ static void lights_colors(app *a, int col, int row, bool fine, int part, const i
 		snprintf(t, sizeof t, "#%06X", now);
 		ui_text(a->r, ui_font(UI_F_MENU), t, q.x + q.w + 26, q.y + (q.h - ui_font_line(UI_F_MENU)) / 2, -1, UI_TEXT);
 	}
-	pm_footer(a, fine ? "Left and right: change it   A: done   X: the colors" : "A: pick it   X: fine tune   B: as it was");
+	pm_footer(a, fine ? "A: done   X: the colors   B: as it was" : "A: pick it   X: fine tune   B: as it was");
 }
 
 /* One page, until it is left. The color picker and the Light Test are pages of
@@ -28727,11 +28740,11 @@ static void lights_pages(app *a, int page, int zone, bool second)
 
 				plat_sticks_cal(cal);
 				for (k = 0; k < 2; k++)
-					in.push[k] = (int)(256 * fmin(1, hypot(plat_stick_axis(&cal[k * 2], raw), plat_stick_axis(&cal[k * 2 + 1], raw))));
+					in.push[k] = lfx_push((int)(256 * plat_stick_axis(&cal[k * 2], raw)), (int)(256 * plat_stick_axis(&cal[k * 2 + 1], raw)));
 			}
 			if (a->in.quit_requested) { a->running = false; break; }
-			if (a->in.pressed[IN_POWER] || idle_due(a)) { lights_save(); power_off(a); break; }
-			if (menu_or_home(a)) { g_menu_closing = true; break; }
+			if (a->in.pressed[IN_POWER] || idle_due(a)) { if (page == LP_COLOR) g_lights = as_was; lights_save(); power_off(a); break; }
+			if (menu_or_home(a)) { if (page == LP_COLOR) { g_lights = as_was; lights_poll(); } g_menu_closing = true; break; }
 			if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
 			if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
 		}
@@ -28740,7 +28753,7 @@ static void lights_pages(app *a, int page, int zone, bool second)
 			lights_zone z;
 
 			if (!shot) {
-				if (a->in.pressed[IN_BACK]) { if (!fine) { g_lights = as_was; lights_poll(); } break; }
+				if (a->in.pressed[IN_BACK]) { g_lights = as_was; lights_poll(); break; }
 				if (a->in.pressed[IN_ACCEPT]) break;
 				if (a->in.pressed[IN_X]) {
 					fine = !fine;
@@ -28833,7 +28846,7 @@ static void lights_pages(app *a, int page, int zone, bool second)
 			}
 			lights_device(a, panel.x + 180, panel.y + 84 + 56, s, &in, pick);
 			if (page == LP_COLOR) {
-				lights_colors(a, col, row, fine, part, hsv);
+				lights_colors(a, col, row, fine, part, hsv, second ? lights_part(&u)->b : lights_part(&u)->a);
 			} else if (page == LP_TEST) {
 				char t[64];
 				int z;
@@ -36301,6 +36314,7 @@ static void launch_game(app *a)
 {
 	lights_game(true, a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)].accent);
 	launch_game_as(a);
+	if (g_dc_go) return;     /* only asked for: dc_run plays it, and says so itself */
 	lights_game(false, a->sys.systems[a->sys_cursor].accent);
 }
 

@@ -131,6 +131,34 @@ int main(void)
 	lights_scene(&c, &now, true, s);
 	CK(!s[LFX_BAR].bright, "a low battery lights them while they are off");
 
+	/* Off in games is off: no achievement, no charging, on any light */
+	c.on = true;
+	c.games = LIGHTS_GAME_OFF;
+	c.charge = LIGHTS_CHARGE_ALL;
+	now = (lights_now){ .game = true, .charging = true, .pct = 40, .menu = 0xFF7A2F, .console = 0x3DD6FF };
+	lights_scene(&c, &now, true, s);
+	CK(!lights_text(s, b, sizeof b) && !lights_cheer(&c, &now, true, s), "Off in games, and charging or an achievement lights them");
+	now.game = false;
+	CK(lights_cheer(&c, &now, true, s) > 0, "no achievement out of a game");
+	c.charge = LIGHTS_CHARGE_BAR;
+
+	/* a color is itself at the least brightness there is, and each step of it is
+	 * more than the one before */
+	{
+		static const unsigned HUE[] = { 0xFF8000, 0xFFB000, 0xFF60A0, 0xFFC890, 0xFFFFFF, 0xFF0000 };
+		unsigned was = 0;
+
+		for (i = 0; i < 6; i++) for (k = 0; k < i; k++)
+			CK(lfx_sent(HUE[i], 13) != lfx_sent(HUE[k], 13), "%06X and %06X are one color at 5%%: %06X", HUE[i], HUE[k], lfx_sent(HUE[i], 13));
+		for (i = 5; i <= 100; i += 5) {
+			const unsigned v = lfx_sent(0xFFFFFF, i * 255 / 100) & 255;
+
+			CK(v >= was && v <= LFX_MOST && (v > was || i <= 15), "%d%% is %u, the one before %u", i, v, was);
+			was = v;
+		}
+		CK(lfx_sent(0xFFFFFF, 255) == 0x6E6E6E && !lfx_sent(0xFFFFFF, 0) && !lfx_sent(0, 255), "the ends of it");
+	}
+
 	/* as text: whole lines, or none */
 	c.on = true;
 	lights_scene(&c, &now, true, s);

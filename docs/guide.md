@@ -479,7 +479,8 @@ doing.
   the shoulders; on the Brick Pro also a ring round each stick. Each has an
   effect, one or two colors, a speed and a brightness. Changing one makes the
   style your own, with the rest of it as it was.
-- **In Games**: the same, dimmer, or off.
+- **In Games**: the same, dimmer, or off. Off, only a battery about to run out
+  still shows.
 - **Alerts**: the top bar breathes red when the battery is low, fills up while
   it charges, and there is a moment of gold for an achievement. Each can be
   turned off; charging can take all the lights.
@@ -491,11 +492,13 @@ doing.
 | Blend | From one color to the other and back |
 | Rainbow, Wave | Every color in turn, together or moving across |
 | Comet, Sparkle, Ember | The first color over the second: running along, in glints, as a fire |
-| On Press | Lights up with every button you press |
+| On Press | Lights up with every button you press but Power |
 | Stick | On the Brick Pro: brightens as the stick is pushed |
 | Battery | As much of it lit as there is charge |
 
 In a color, **X** is for fine tuning: its hue, how strong it is and how light.
+**A** keeps it and **B** puts back the one before. Picking one sets **Colors** to
+The Style's, so that it is the one you see.
 
 ## Audio
 

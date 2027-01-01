@@ -26,6 +26,9 @@
  * second, some ten microseconds each. The buttons and sticks are listened to
  * only while an effect answers to them.
  *
+ * /sys/kernel/brick_leds/sticks: each axis, left X, left Y, right X, right Y,
+ * as "axis rest end end" on a line: the launcher's calibration.
+ *
  * Power: the Brick's lights have a 5 V supply of their own, switched by PD11,
  * on only while something is lit. On the Brick Pro the same pin feeds the
  * sticks: it is on from the start and not touched.
@@ -36,6 +39,7 @@
 #include <linux/input.h>
 #include <linux/io.h>
 #include <linux/jiffies.h>
+#include <linux/ktime.h>
 #include <linux/kobject.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -78,7 +82,11 @@ static bool flashing;
 
 /* what the buttons and sticks last did: written from interrupts */
 static unsigned int pressed;
-static int any, axis[4] = { 2048, 2048, 2048, 2048 };
+static int any, stick, axis[4] = { 2048, 2048, 2048, 2048 };
+/* each axis's rest, and its two ends. A Brick Pro's goes some 700 to 830 each
+ * way of a rest of its own, not 2048 (src/portsticks.h): what broke, found in
+ * review, is that a stick pushed all the way came out as a third of it */
+static int which[4] = { 0, 1, 2, 3 }, rest[4] = { 2048, 2048, 2048, 2048 }, ends[4][2] = { { 2698, 1398 }, { 2698, 1398 }, { 2698, 1398 }, { 2698, 1398 } };
 
 static u32 ns(const struct device_node *np, const char *name, u32 usual)
 {
@@ -102,15 +110,20 @@ static void timings(const struct device_node *np)
 	gap = ((300000 - 42) / 42 & 0x1fff) << 16;
 }
 
-/* All 22 onto the wire. 0.7 ms of it, by itself; the one before was done
- * long ago (33 ms). The writes are kept together: a FIFO left empty for 0.6 ms
+/* All 22 onto the wire. 0.7 ms of it, by itself, and 0.3 of quiet for the
+ * lights to take it: one sooner after the last than that waits for it, or the
+ * two would run together and the first lights keep the older picture. The writes are kept together: a FIFO left empty for 0.6 ms
  * midway would end the picture there. */
 static void send(void)
 {
+	static ktime_t last;
 	unsigned long flags;
+	s64 ago = ktime_us_delta(ktime_get(), last);
 	u32 ctrl;
 	int i;
 
+	if (ago >= 0 && ago < 1300)
+		usleep_range(1300 - ago, 1800 - ago);
 	writel(0, base + LEDC_INT);
 	writel(readl(base + LEDC_CTRL) | 1 << 1, base + LEDC_CTRL);	/* afresh, as leds-sunxi does */
 	for (i = 0; i < 100 && readl(base + LEDC_CTRL) & 1 << 1; i++)
@@ -133,6 +146,7 @@ static void send(void)
 		writel(i < LFX_AT[LFX_REAR].at ? c : (c >> 8 & 0xff) << 16 | (c >> 16) << 8 | (c & 0xff), base + LEDC_DATA);
 	}
 	local_irq_restore(flags);
+	last = ktime_get();
 }
 
 static void power(bool on)
@@ -146,13 +160,18 @@ static void power(bool on)
 		usleep_range(2000, 4000);	/* for the 5 V to be there */
 }
 
+/* 256ths of the way to its end an axis is */
+static int along(int i)
+{
+	const int from = READ_ONCE(axis[which[i]]) - rest[i], a = ends[i][0] - rest[i], b = ends[i][1] - rest[i];
+	const int way = (from >= 0) == (a >= 0) ? a : b;	/* (never 0, and of either sign) */
+
+	return clamp(from * 256 / way, 0, 256);
+}
+
 static int pushed(int s)
 {
-	int x = (axis[2 * s] - 2048) / 8, y = (axis[2 * s + 1] - 2048) / 8, d;
-
-	x = abs(x); y = abs(y);
-	d = max(x, y) + min(x, y) * 3 / 8 - 24;		/* near enough a length, past the stick's rest */
-	return clamp(d * 5 / 4, 0, 256);
+	return lfx_push(along(2 * s), along(2 * s + 1));
 }
 
 /* A picture of now. With the lock. */
@@ -220,7 +239,7 @@ static void event(struct input_handle *h, unsigned int type, unsigned int code, 
 	if (type == EV_KEY && value == 1) {
 		WRITE_ONCE(pressed, jiffies_to_msecs(jiffies));
 		WRITE_ONCE(any, 1);
-	} else if (type == EV_ABS && (code == ABS_X || code == ABS_Y || code == ABS_RX || code == ABS_RY)) {
+	} else if (type == EV_ABS && h->private && READ_ONCE(stick) && (code == ABS_X || code == ABS_Y || code == ABS_RX || code == ABS_RY)) {
 		const int i = code == ABS_X ? 0 : code == ABS_Y ? 1 : code == ABS_RX ? 2 : 3;
 
 		WRITE_ONCE(axis[i], value);
@@ -241,6 +260,14 @@ static int joined(struct input_handler *handler, struct input_dev *dev, const st
 	h->dev = dev;
 	h->handler = handler;
 	h->name = "brick-leds";
+	/* a pad's sticks aren't the Brick's, nor is their rest or their reach */
+	if (dev->name && !strcmp(dev->name, "Brick Gamepad") && test_bit(ABS_RX, dev->absbit)) {
+		h->private = h;
+		WRITE_ONCE(axis[0], input_abs_get_val(dev, ABS_X));	/* (one at rest says nothing) */
+		WRITE_ONCE(axis[1], input_abs_get_val(dev, ABS_Y));
+		WRITE_ONCE(axis[2], input_abs_get_val(dev, ABS_RX));
+		WRITE_ONCE(axis[3], input_abs_get_val(dev, ABS_RY));
+	}
 	err = input_register_handle(h);
 	if (!err) {
 		err = input_open_device(h);
@@ -316,11 +343,14 @@ static int parse(const char *p, lfx_set *to)
 
 static void changed(void)
 {
-	bool hear = false;
+	bool hear = false, push = false;
 	int z;
 
-	for (z = 0; z < LFX_ZONES; z++)
+	for (z = 0; z < LFX_ZONES; z++) {
 		hear |= scene[z].bright && lfx_listens(scene[z].effect);
+		push |= scene[z].bright && scene[z].effect == LFX_PUSH;
+	}
+	WRITE_ONCE(stick, push);
 	listen(hear);
 	memcpy(was, lit, sizeof(was));
 	fade_from = jiffies_to_msecs(jiffies);
@@ -367,6 +397,32 @@ static ssize_t flash_store(struct kobject *k, struct kobj_attribute *at, const c
 	return n;
 }
 
+static ssize_t sticks_store(struct kobject *k, struct kobj_attribute *at, const char *buf, size_t n)
+{
+	int v[4][4], i;
+
+	if (sscanf(buf, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &v[0][0], &v[0][1], &v[0][2], &v[0][3],
+		   &v[1][0], &v[1][1], &v[1][2], &v[1][3], &v[2][0], &v[2][1], &v[2][2], &v[2][3],
+		   &v[3][0], &v[3][1], &v[3][2], &v[3][3]) != 16)
+		return -EINVAL;
+	for (i = 0; i < 4; i++) {	/* an end each way, and a way to it */
+		const int *a = v[i];
+
+		if (a[0] < 0 || a[0] > 3 || abs(a[1]) > 8192 || abs(a[2]) > 8192 || abs(a[3]) > 8192 ||
+		    a[2] == a[1] || a[3] == a[1] || (a[2] > a[1]) == (a[3] > a[1]))
+			return -EINVAL;
+	}
+	mutex_lock(&lock);
+	for (i = 0; i < 4; i++) {
+		which[i] = v[i][0];
+		rest[i] = v[i][1];
+		ends[i][0] = v[i][2];
+		ends[i][1] = v[i][3];
+	}
+	mutex_unlock(&lock);
+	return n;
+}
+
 static ssize_t state_show(struct kobject *k, struct kobj_attribute *at, char *buf)
 {
 	int i, n;
@@ -381,8 +437,8 @@ static ssize_t state_show(struct kobject *k, struct kobj_attribute *at, char *bu
 	return n;
 }
 
-static struct kobj_attribute scene_at = __ATTR_WO(scene), flash_at = __ATTR_WO(flash), state_at = __ATTR_RO(state);
-static struct attribute *files[] = { &scene_at.attr, &flash_at.attr, &state_at.attr, NULL };
+static struct kobj_attribute scene_at = __ATTR_WO(scene), flash_at = __ATTR_WO(flash), state_at = __ATTR_RO(state), sticks_at = __ATTR_WO(sticks);
+static struct attribute *files[] = { &scene_at.attr, &flash_at.attr, &state_at.attr, &sticks_at.attr, NULL };
 static const struct attribute_group group = { .attrs = files };
 
 /* Dark, and nothing more: as it is unloaded, and as the Brick goes off */

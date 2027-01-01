@@ -481,6 +481,8 @@ static unsigned g_stick_dirs;          /* the d-pad directions the left stick ho
 static unsigned g_pad_dirs;
 static const in_button dir_btn[4] = { IN_LEFT, IN_RIGHT, IN_UP, IN_DOWN };
 
+static void lights_sticks(void);   /* the lights that answer to them */
+
 static void sticks_load(void)
 {
 	static const char *const name[4] = { "lx", "ly", "rx", "ry" };
@@ -503,7 +505,7 @@ static void sticks_load(void)
 	}
 	snprintf(path, sizeof path, "%s/sticks.cfg", P_USERDATA);
 	g_feel[0] = g_feel[1] = (stick_feel)STICK_FEEL_USUAL;
-	if (!(f = fopen(path, "r"))) return;
+	if (!(f = fopen(path, "r"))) { lights_sticks(); return; }
 	while (fgets(line, sizeof line, f)) {
 		char n[8];
 		int idx, neg, mid, pos;
@@ -517,6 +519,7 @@ static void sticks_load(void)
 			}
 	}
 	fclose(f);
+	lights_sticks();
 }
 
 /* ChaOS: the fallback kernel (dist/brick/plastron/source/boot.cmd). The
@@ -1653,12 +1656,25 @@ static bool lights_write(const char *file, const char *what, size_t n)
 	return ok;
 }
 
+/* The sticks as calibrated, for the effect that follows them */
+static void lights_sticks(void)
+{
+	char b[160];
+	int i, n = 0;
+
+	if (!g_sticks || access(LIGHTS_DIR "/sticks", F_OK) != 0) return;
+	for (i = 0; i < 4; i++) n += snprintf(b + n, sizeof b - (size_t)n, "%d %d %d %d\n", g_cal[i].idx, g_cal[i].mid, g_cal[i].neg, g_cal[i].pos);
+	if (!lights_write(LIGHTS_DIR "/sticks", b, (size_t)n)) fprintf(stderr, "lights: the sticks' calibration wasn't taken\n");
+}
+
+bool plat_lights_up(void) { return access(LIGHTS_DIR, F_OK) == 0; }
+
 bool plat_lights_load(bool on)
 {
 	static bool said;
 	bool ok;
 
-	if (on && access(LIGHTS_DIR, F_OK) == 0) return true;      /* (a launcher started again) */
+	if (on && plat_lights_up()) { lights_sticks(); return true; }      /* (a launcher started again) */
 	if (on) {
 		int fd = open(LIGHTS_KO, O_RDONLY | O_CLOEXEC);
 
@@ -1670,6 +1686,7 @@ bool plat_lights_load(bool on)
 		if (!ok) fprintf(stderr, "lights: their module didn't unload: %s\n", strerror(errno));
 	}
 	if (ok) fprintf(stderr, "lights: %s\n", on ? "on" : "off");
+	if (ok && on) lights_sticks();
 	said = !ok;
 	return ok;
 }
@@ -2576,7 +2593,9 @@ bool plat_cable_link(char *addr, size_t n)
 void plat_cable_reconnect(void) { }
 void plat_cable_slow_charge(bool on) { (void)on; }
 bool plat_lights_ok(void) { return getenv("TORTOS_LIGHTS") != NULL; }
+static void lights_sticks(void) { }
 bool plat_lights_load(bool on) { (void)on; return true; }
+bool plat_lights_up(void) { return false; }
 bool plat_lights_scene(const char *scene) { (void)scene; return true; }
 bool plat_lights_flash(int ms, const char *scene) { (void)ms; (void)scene; return true; }
 bool plat_top_usb_ok(void) { return false; }
