@@ -35,6 +35,18 @@ published, and nothing is until he says: he tests them first.** Anything wrong: 
 - GitHub's check-armhf failed once (ceae0b9): its sound check ran dry on a busy machine, in every
   go; passed on the next two commits.
 
+**GLASS (2027-01-01, his word at 09:20 and 09:22): on `wip/glass`, from `wip/after-2.9.6`; test image 7 of
+2.9.7-test. Not in either draft.** Appearance > Glass, Off to begin with, five plastics: see-through menus over what is
+behind them, blurred once as a menu opens. An option beside today's look, never instead of it. **His plan, if it runs smooth on a
+Brick: Glass is the next Pre-Release's item, and Lights moves to Public.** Neither is done until he says.
+- **Painted a frame** (screenfuls, counted here): menus 3.3, were 5.3; in a game 2.1, were 3.8; the systems 2.6, were 2.1; games
+  2.3, were 1.8. Off, 72 screens are the same to the pixel as before it.
+- **Only a Brick can say it is smooth.** Once Glass has been on, the log has `frames: glass, a menu: 60.0 a second, N of 1200
+  late` and the same for no glass, and `glass: what is behind a menu, ready in N ms`.
+- **Left:** Dreamcast's menu (a process of its own) keeps the usual look; the see-through cartridges of the mockup aren't made.
+- **Waiting for his word:** Reflective LCD out of the drafts until its authors answer, or not; what the Home button does; whether
+  2.9.5's list is right. hi-ban is in that shader's line too, not in our credits yet.
+
 **THE MAINTAINER'S LIST (2026-12-31, 15:39), for the next chats.** His rules
 for it: bugs first, then easiest to hardest; LEDs and the new shaders and
 overlays are asked for a lot. His numbers kept in [ ]. What the code says was
