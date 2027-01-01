@@ -75,6 +75,10 @@ that adds a feature and breaks another is not done.
 
 ## Names we use
 
+- **The card's volume is called ChaOS** on a computer (`/Volumes/ChaOS` on a
+  Mac), never TORTOS: that is TortOS's name for it, and only a card not yet
+  started on ChaOS still has it (the maintainer, 2026-12-31). The maintainer
+  tests with two cards: ask which one a report is about.
 - **Pro Detect**: the boot loader's check that tells a Brick Pro from a
   Brick (`dist/brick/plastron`, `source/0011-chaos-brick-pro-detect.patch`:
   the Pro's sticks answering on TWI3 leave "PRO!", else "BRIC"), and
@@ -197,7 +201,7 @@ to be tested.
   scare players off** (the maintainer, 2026-12-26): nothing like "may use more
   battery" or "may run slow". What a player must do or know to keep their
   games and saves safe still goes in. Known limits are told to the maintainer.
-- **Discord: one note for Public and Pre-Release together, 400 characters at
+- **Discord: one note for Public and Pre-Release together, 2000 characters at
   most** (the maintainer, 2026-12-26).
 
 ## Sessions and work branches

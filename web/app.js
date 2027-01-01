@@ -163,3 +163,74 @@
   document.addEventListener('click', (e) => { if (!top.contains(e.target)) set(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') set(false); });
 })();
+
+/* ChaOS: one page at a time (the maintainer, 2026-12-31: pages, not one long
+ * scroll). Every section is still in index.html, so with no script it is the
+ * one page it was, and every link made to a place in it (#shaders, #faq) still
+ * finds it: the place's page is shown, and for a feature that feature alone,
+ * with the list of them beside it. */
+(() => {
+  const pages = [...document.querySelectorAll('.page')];
+  const view = document.querySelector('.topic-view'), nav = document.querySelector('.topics');
+  const features = document.getElementById('features'), links = [...document.querySelectorAll('.links a')];
+  if (!pages.length || !view || !nav) return;
+  const names = [...nav.querySelectorAll('a')].map((a) => a.hash.slice(1));
+
+  /* a feature, and what follows it up to the next: its notes, its table */
+  const topics = {};
+  let at = null;
+  for (const el of [...view.children]) {
+    if (names.includes(el.id)) {
+      at = document.createElement('div');
+      at.className = 'topic';
+      view.insertBefore(at, el);
+      topics[el.id] = at;
+    }
+    if (at) at.appendChild(el);
+  }
+  /* from one to the next, in the list's order */
+  names.forEach((id, i) => {
+    if (!topics[id]) return;
+    const p = document.createElement('p');
+    p.className = 'next';
+    for (const [k, word] of [[i - 1, 'Before'], [i + 1, 'Next']]) {
+      const to = names[k] && nav.querySelector(`a[href="#${names[k]}"]`);
+      if (!to) { p.append(document.createElement('span')); continue; }
+      const a = document.createElement('a'), small = document.createElement('small');
+      small.textContent = word;
+      a.href = to.hash;
+      a.append(small, to.textContent);
+      p.append(a);
+    }
+    topics[id].append(p);
+  });
+
+  function show(first) {
+    let id = decodeURIComponent(location.hash.slice(1));
+    let el = id && id !== 'top' ? document.getElementById(id) : null;
+    const page = (el && el.closest('.page')) || document.getElementById('home');
+    const topic = el && el.closest('.topic');
+    if (!el || !el.closest('.page')) el = null;
+    pages.forEach((p) => { p.hidden = p !== page; });
+    Object.values(topics).forEach((t) => { t.hidden = t !== topic; });
+    features.classList.toggle('open', !!topic);
+    nav.querySelectorAll('a').forEach((a) => { a.classList.toggle('on', topics[a.hash.slice(1)] === topic && !!topic); });
+    links.forEach((a) => {
+      const on = a.hash === '#' + page.id;
+      a.classList.toggle('on', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    const h = page.querySelector('h2');
+    document.title = (topic ? topic.querySelector('h3, h4').firstChild.textContent.trim() + ' - ' : page.id !== 'home' && h ? h.textContent + ' - ' : '') + 'ChaOS for the TrimUI Brick';
+    /* a page or a feature from its top; a place inside one, at that place */
+    const whole = !el || el === page || (topic && topic.firstElementChild === el);
+    const on = nav.querySelector('a.on');
+    if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2;
+    if (!first || id) {
+      if (whole) window.scrollTo({ top: 0, behavior: 'instant' });
+      else el.scrollIntoView({ behavior: 'instant' });
+    }
+  }
+  window.addEventListener('hashchange', () => show(false));
+  show(true);
+})();

@@ -463,7 +463,12 @@ Sound can come out of four places, and ChaOS picks in a fixed order:
 speaker.**
 
 The adapter works on both: the USB-C port takes one the moment it is plugged
-in. Bluetooth is the Brick's; the Pixel 2 has none.
+in. That is the Brick's bottom one; **Top USB-C Port** (System Settings, ChaOS)
+turns on the top one for it too. Bluetooth is the Brick's; the Pixel 2 has none.
+
+A Bluetooth headset that takes no volume from the Brick is turned down by ChaOS
+instead. If one still ignores the volume, **R1** on it in Bluetooth is **Volume
+Fix**, which does the same, and R1 again turns it off.
 
 A cable wins outright, in every setting. Someone who physically plugged
 something in has said what they want more plainly than any menu can, and a

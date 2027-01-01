@@ -3,27 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ChaOS for the TrimUI Brick</title>
-<meta name="description" content="ChaOS: custom firmware for the TrimUI Brick. Classic consoles with shader and overlay support, PortMaster ports, RomM, music and audiobooks with read-along books, all from the handheld.">
+<title>ChaOS for the TrimUI Brick and Brick Pro</title>
+<script>document.documentElement.className = "js";</script>
+<meta name="description" content="ChaOS: custom firmware for the TrimUI Brick, Brick Hammer and Brick Pro. Classic consoles with shader and overlay support, PortMaster ports, RomM, music and audiobooks with read-along books, all from the handheld.">
 <meta name="theme-color" content="#17151c">
 <link rel="icon" type="image/png" href="img/mark-64.png">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
 <header class="top">
   <a class="brand" href="#top"><img src="img/mark-64.png" alt="" width="48" height="48"><span><img class="word" src="img/wordmark.png" alt="ChaOS" width="87" height="21"></span></a>
-  <button class="jump" type="button" aria-expanded="false" aria-controls="sections">Sections</button>
+  <button class="jump" type="button" aria-expanded="false" aria-controls="sections">Menu</button>
   <nav class="links" id="sections" aria-label="Sections">
     <a href="#start">Get started</a>
-    <a href="#buttons">Buttons</a>
-    <a href="#brickpro">Brick Pro</a>
     <a href="#features">Features</a>
-    <a href="#shaders">Shaders</a>
-    <a href="#ports">Ports</a>
-    <a href="#sync">Sync</a>
+    <a href="#buttons">Buttons</a>
+    <a href="#consoles">Consoles</a>
+    <a class="pro-link" href="#brickpro">Brick Pro</a>
     <a href="#updates">Updates</a>
-    <a href="#faq">FAQ</a>
+    <a href="#prerelease">Pre-Release</a>
+    <a href="#faq">Help</a>
     <a href="#credits">Credits</a>
   </nav>
   <div class="social-links" aria-label="Community and support">
@@ -37,6 +37,7 @@
 
 <main id="top">
 
+<div class="page" id="home">
 <section class="hero">
   <div class="hero-text">
     <img class="lockup" id="lockup" src="img/lockup.png" alt="ChaOS" width="588" height="192">
@@ -64,16 +65,29 @@
 </a>
 
 <section class="glance">
-  <div class="tile"><h3>Games start instantly</h3><p>The emulator is already running, so a game is up the moment you press A, and picks up where you stopped.</p></div>
-  <div class="tile"><h3>Shaders and overlays</h3><p>CRT, LCD and PT SkyWalker541 looks you can tune, frames around the picture, and a check that says if the game keeps its speed.</p></div>
-  <div class="tile"><h3>Ports from the Brick</h3><p>Browse PortMaster's catalog and install ports, with their runtimes and libraries.</p></div>
-  <div class="tile"><h3>Your games, everywhere</h3><p>Your own RomM library, and Syncthing to keep saves, games and BIOS the same on your other devices.</p></div>
-  <div class="tile"><h3>Music and audiobooks</h3><p>Muse for music and Lore for audiobooks, read-along books included, from anywhere, picking up where you left off.</p></div>
-  <div class="tile"><h3>Your Brick stays yours</h3><p>ChaOS runs from the SD card. Take it out and the Brick boots its own system.</p></div>
+  <a class="tile" href="#playing"><h3>Games start instantly</h3><p>The emulator is already running, so a game is up the moment you press A, and picks up where you stopped.</p></a>
+  <a class="tile" href="#shaders"><h3>Shaders and overlays</h3><p>CRT and LCD looks you can tune, frames around the picture, and a check that says if the game keeps its speed.</p></a>
+  <a class="tile" href="#ports"><h3>Ports from the Brick</h3><p>Browse PortMaster's catalog and install ports, with their runtimes and libraries.</p></a>
+  <a class="tile" href="#sync"><h3>Your games, everywhere</h3><p>Your own RomM library, and Syncthing to keep saves, games and BIOS the same on your other devices.</p></a>
+  <a class="tile" href="#muse"><h3>Music and audiobooks</h3><p>Muse for music and Lore for audiobooks, read-along books included, from anywhere, picking up where you left off.</p></a>
+  <a class="tile" href="#start"><h3>Your Brick stays yours</h3><p>ChaOS runs from the SD card. Take it out and the Brick boots its own system.</p></a>
 </section>
 
+<section class="ways">
+  <h2>Where to?</h2>
+  <div class="ways-grid">
+    <a href="#start"><b>I'm new here</b><span>From an empty card to your first game, in six steps</span></a>
+    <a href="#features"><b>What can it do?</b><span>Every feature, by topic, with pictures</span></a>
+    <a href="#buttons"><b>Which button was it?</b><span>In games, on the shelves, in ports, Muse and Lore</span></a>
+    <a class="pro" href="#brickpro"><b>I have a Brick Pro</b><span>What only the Pro does, on one page</span></a>
+    <a href="#updates"><b>What's new?</b><span>The latest release, and how to update</span></a>
+    <a href="#faq"><b>Something's wrong</b><span>Common questions, and where to ask</span></a>
+  </div>
+</section>
+</div>
+
 <!-- ============================================================ -->
-<section id="start" class="band">
+<section id="start" class="band page">
   <h2>Get started</h2>
   <p class="intro">You need a Brick, Brick Hammer or <a href="#brickpro">Brick Pro</a>, a microSD card, and a computer just this once.</p>
 
@@ -125,19 +139,20 @@
 </section>
 
 <!-- ============================================================ -->
-<section id="buttons" class="band alt">
+<section id="buttons" class="band alt page">
   <h2>Quick button guide</h2>
   <p class="intro">The Brick carries this too, under <kbd>MENU</kbd> &gt; <b>Controls</b>.</p>
   <div class="tabs" role="tablist" aria-label="Where">
     <button role="tab" aria-selected="true" data-tab="b-any">Anywhere</button>
     <button role="tab" aria-selected="false" data-tab="b-shelf">Shelves</button>
     <button role="tab" aria-selected="false" data-tab="b-game">In a game</button>
-    <button role="tab" aria-selected="false" data-tab="b-port">In a port</button>
+    <button role="tab" aria-selected="false" data-tab="b-dc">On Dreamcast</button>
+    <button role="tab" aria-selected="false" data-tab="b-port">Ports and PICO-8</button>
     <button role="tab" aria-selected="false" data-tab="b-muse">In Muse and Lore</button>
   </div>
   <div class="panel" id="b-any" role="tabpanel">
     <table class="keys">
-      <tr><td><kbd>Volume</kbd></td><td>Volume, in games too</td></tr>
+      <tr><td><kbd>Volume</kbd></td><td>Volume, in games too. Both volume buttons together: mute, and again for the sound back</td></tr>
       <tr><td><kbd>MENU</kbd>+<kbd>Volume</kbd></td><td>Brightness, in games too</td></tr>
       <tr><td><kbd>F1</kbd> or <kbd>F2</kbd></td><td>Home: out of every menu, back to the shelves (not in a game, Muse or Lore)</td></tr>
       <tr><td><kbd>SELECT</kbd></td><td>Open or close Muse, the music player (everywhere but a running game; the in-game menu counts)</td></tr>
@@ -145,6 +160,8 @@
       <tr><td><kbd>START</kbd></td><td>Open or close Lore, the audiobook player, the same way. Inside either, the other button switches to the other</td></tr>
       <tr><td><kbd>MENU</kbd></td><td>Settings for what you're looking at. Inside a menu, closes the whole menu at once</td></tr>
       <tr><td><kbd>B</kbd></td><td>Back one screen</td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot, on any screen</td></tr>
+      <tr><td><kbd>F1</kbd> + <kbd>F2</kbd> (hold)</td><td>While Muse or Lore is open and playing: lock the screen, and unlock it</td></tr>
       <tr><td><kbd>POWER</kbd></td><td>Save and turn off</td></tr>
       <tr><td><kbd>←</kbd> <kbd>→</kbd> in menus</td><td>Change a setting; hold to keep changing it. <kbd>A</kbd> opens a row marked ›</td></tr>
     </table>
@@ -176,10 +193,23 @@
       <tr><td><kbd>POWER</kbd></td><td>Save the game and turn off</td></tr>
     </table>
   </div>
+  <div class="panel" id="b-dc" role="tabpanel" hidden>
+    <table class="keys">
+      <tr><td><kbd>A</kbd> <kbd>B</kbd> <kbd>X</kbd> <kbd>Y</kbd></td><td>The pad's buttons by place: the bottom one is the Dreamcast's A</td></tr>
+      <tr><td><kbd>L1</kbd> or <kbd>L2</kbd></td><td>The left trigger</td></tr>
+      <tr><td><kbd>R1</kbd> or <kbd>R2</kbd></td><td>The right trigger</td></tr>
+      <tr><td><kbd>START</kbd></td><td>Start. <kbd>SELECT</kbd> does nothing, as the Dreamcast's pad has none</td></tr>
+      <tr><td>D-pad and left stick</td><td>Each itself. On a Brick Pro, <b>Left Stick as D-Pad</b> swaps the two; a Brick has <b>D-Pad as Stick</b></td></tr>
+      <tr><td><kbd>MENU</kbd> and its pairs, <kbd>F2</kbd></td><td>As in every game: the menu, saving and loading, fast forward. No rewind</td></tr>
+    </table>
+  </div>
   <div class="panel" id="b-port" role="tabpanel" hidden>
     <table class="keys">
-      <tr><td><kbd>SELECT</kbd> + <kbd>START</kbd></td><td>Quit the port</td></tr>
-      <tr><td><kbd>POWER</kbd></td><td>Freeze it and ask: Resume, Close Port or Power Off</td></tr>
+      <tr><td><kbd>SELECT</kbd> + <kbd>START</kbd></td><td>Quit, in both. Hold them in PICO-8</td></tr>
+      <tr><td><kbd>START</kbd> or <kbd>SELECT</kbd></td><td>In PICO-8: its own pause menu</td></tr>
+      <tr><td><kbd>B</kbd> and <kbd>A</kbd></td><td>In PICO-8: its O and its X. <kbd>X</kbd> and <kbd>Y</kbd> are the same two again, and so are <kbd>R1</kbd> and <kbd>L1</kbd></td></tr>
+      <tr><td><kbd>MENU</kbd> + <kbd>X</kbd></td><td>Screenshot</td></tr>
+      <tr><td><kbd>POWER</kbd></td><td>Freeze it and ask: Resume, close it or Power Off</td></tr>
     </table>
   </div>
   <div class="panel" id="b-muse" role="tabpanel" hidden>
@@ -196,9 +226,9 @@
 </section>
 
 <!-- ============================================================ -->
-<section id="brickpro" class="band pro">
+<section id="brickpro" class="band pro page">
   <h2>Brick Pro</h2>
-  <p class="intro">Fully supported from <b>2.8.11</b>, in Public Release and Pre-Release alike. ChaOS tells a Brick Pro from a Brick each time it starts, so the same card works in either, with your games, saves and settings.</p>
+  <p class="intro">What the Pro has that the other Bricks don't. Everything else on this site is the same on all of them, and so is the card: ChaOS tells which Brick it is in each time it starts, so one card works in either, with your games, saves and settings.</p>
   <article class="feature">
     <div class="feature-text">
       <div class="pro-grid">
@@ -206,24 +236,35 @@
         <div class="pro-card"><h4>Left Stick as D-Pad</h4><p>In the game menu, for each console, and in the PICO-8 shelf's <kbd>MENU</kbd>: pushing the left stick presses the d-pad. It starts off, as each console had it.</p></div>
         <div class="pro-card"><h4>ANALOG Button</h4><p>In a PlayStation game's menu: presses the DualShock's <b>ANALOG</b> button, turning the game's sticks on or off, as on the pad.</p></div>
         <div class="pro-card"><h4>Calibrate Sticks</h4><p><kbd>MENU</kbd> &gt; <b>System Settings</b>: their middles, their ends and which way is up. The sticks work the right way round before it; calibrating fine-tunes them.</p></div>
-        <div class="pro-card"><h4>Button Test</h4><p><b>System Settings</b> &gt; <b>Button Test</b> shows every button and both sticks as you press them, and <b>Screen Test</b> the panel. On every Brick, the Pro's sticks included.</p></div>
+        <div class="pro-card"><h4>Button Test</h4><p><b>System Settings</b> &gt; <b>Button Test</b> shows both sticks and every button as you press them, L3 and R3 included, and <b>Screen Test</b> the panel.</p></div>
         <div class="pro-card"><h4>Made for the Pro</h4><p>The boot animation shows whole, L1 and L2 are the right way round, no hiss or squelch while nothing plays, and the clock is kept on the card when the Pro's own loses it.</p></div>
       </div>
     </div>
-    <figure class="device" data-screens='[["pro-sticks","Calibrate Sticks"],["pro-btntest","Button Test"]]'>
-      <div class="bezel"><img src="img/pro-sticks.webp" alt="" loading="lazy" width="1024" height="768"></div>
+    <figure class="device" data-screens='[["pro-btntest","Button Test"],["pro-sticks","Calibrate Sticks"]]'>
+      <div class="bezel"><img src="img/pro-btntest.webp" alt="" loading="lazy" width="1024" height="768"></div>
       <figcaption class="chips"></figcaption>
     </figure>
   </article>
+  <div class="cards3">
+    <div class="mini"><h4>Setting one up</h4><p>The same as any Brick: <a href="#start">Get started</a>. There is no separate download for the Pro.</p></div>
+    <div class="mini"><h4>Dreamcast and the sticks</h4><p>The left stick is the Dreamcast's. <b>Left Stick as D-Pad</b> in the game's menu swaps it with the d-pad.</p></div>
+    <div class="mini"><h4>Coming to the Pro</h4><p>A page for each stick's feel, and lights round the sticks, are in <a href="#prerelease">Pre-Release</a> now.</p></div>
+  </div>
 </section>
 
 <!-- ============================================================ -->
-<section id="features" class="band">
+<section id="features" class="band page">
   <h2>Features</h2>
-  <p class="intro">Everything ChaOS adds to TortOS, grouped the way you'll use it. <span class="tag">ChaOS</span> marks what ChaOS brings; the rest comes from TortOS. The pictures are the Brick's own screens: tap the labels under one to see more.</p>
-  <nav class="subnav" aria-label="Feature groups">
-    <a href="#playing">Playing</a><a href="#cheats">Cheats</a><a href="#shaders">Shaders</a><a href="#performance">Performance</a><a href="#speed">Speed check</a><a href="#display">Display &amp; overlays</a><a href="#shelves">Shelves &amp; themes</a><a href="#boxart">Box art</a><a href="#transfer">Transfer &amp; Wire</a><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#dreamcast">Dreamcast</a><a href="#romm">RomM</a><a href="#homebrew">Homebrew</a><a href="#muse">Muse &amp; Lore</a><a href="#sound">Sound</a><a href="#look">Look &amp; settings</a>
+  <p class="intro">Everything ChaOS adds to TortOS, by topic. <span class="tag">ChaOS</span> marks what ChaOS brings; the rest comes from TortOS. The pictures are the Brick's own screens: tap the labels under one to see more.</p>
+  <nav class="topics" aria-label="Features by topic">
+    <div><h3>Playing</h3><a href="#playing">In a game</a><a href="#cheats">Cheats</a><a href="#performance">Performance</a><a href="#discs">Changing discs</a></div>
+    <div><h3>The picture</h3><a href="#shaders">Shaders</a><a href="#speed">Speed check</a><a href="#display">Display and overlays</a></div>
+    <div><h3>Your shelves</h3><a href="#shelves">Shelves and themes</a><a href="#boxart">Box art</a><a href="#look">Look and settings</a></div>
+    <div><h3>More to play</h3><a href="#ports">Ports</a><a href="#playstation">PlayStation</a><a href="#dreamcast">Dreamcast</a><a href="#pico8">PICO-8</a><a href="#homebrew">Get Homebrew</a></div>
+    <div><h3>Your files</h3><a href="#transfer">Transfer and Wire</a><a href="#romm">RomM</a><a href="#sync">Syncthing</a><a href="#gbsort">Game Boy or Color</a><a href="#multidisc">Multi-disc games</a></div>
+    <div><h3>Listening</h3><a href="#muse">Muse and Lore</a><a href="#sound">Headphones and sound</a></div>
   </nav>
+  <div class="topic-view">
 
   <!-- Playing -->
   <article class="feature" id="playing">
@@ -300,24 +341,6 @@
     </figure>
   </article>
 
-  <!-- Performance -->
-  <article class="feature" id="performance">
-    <div class="feature-text">
-      <h3>Performance <span class="tag">ChaOS</span></h3>
-      <p>How fast the Brick's CPU runs while a game or a port plays: more for a game that needs it, less to save battery.</p>
-      <ul>
-        <li><b>A console's</b>: <b>Performance</b> in its shelf's menu (<kbd>MENU</kbd> on the shelf). <b>Ports</b> has its own.</li>
-        <li><b>A game's or port's own</b>: <kbd>X</kbd> on it. <b>Default</b> follows its shelf.</li>
-        <li><b>Auto</b>, the default, is ChaOS as it always ran. <b>Powersave</b> (up to 1488 MHz) saves battery, <b>Balanced</b> runs from 1008 to 1800 MHz, <b>Performance</b> holds 1800 MHz and <b>Max</b> 2000 MHz.</li>
-        <li>Set as the game starts and put back as it ends: nothing runs while you play. Fast forward still goes as fast as the mode allows.</li>
-      </ul>
-      <p class="small">The modes follow <a href="https://github.com/spruceUI/spruceOS">spruceOS</a>'s for the Brick.</p>
-    </div>
-    <figure class="device" data-screens='[["performance","A console&#39;s"],["info","A game&#39;s own"]]'>
-      <div class="bezel"><img src="img/performance.webp" alt="" loading="lazy" width="1024" height="768"></div>
-      <figcaption class="chips"></figcaption>
-    </figure>
-  </article>
 
   <div class="table-wrap">
   <table class="data">
@@ -331,8 +354,8 @@
   </table>
   </div>
   <div class="cards3 tight">
-    <div class="tip"><h4>Scanlines for speed</h4><p>Scanlines costs about a tenth of crt-lottes-fast. If a heavy SNES game slows down with the CRT, try it.</p></div>
-    <div class="tip"><h4>Curvature costs</h4><p>The CRT starts flat. Curvature works, but takes about twice the CPU, so check the speed after turning it on.</p></div>
+    <div class="tip"><h4>Lighter looks</h4><p>If a heavy SNES game slows down with crt-lottes-fast, try Soft CRT or Scanlines, which are lighter.</p></div>
+    <div class="tip"><h4>Curvature</h4><p>The CRT starts flat. Curvature bends each line as a tube did, and takes a little more of the CPU, so check the speed after turning it on.</p></div>
     <div class="tip"><h4>PT at every Display Mode</h4><p>PT's grid follows the game's pixels. In Aspect or Stretch PT is drawn as it is at <b>Integer</b>, at the largest whole scale that fits, and then scaled smoothly to the screen, so the grid lines, LCD Dot and drop shadow look as they do at Integer, a little softer.</p></div>
   </div>
   <div class="callout">
@@ -384,6 +407,25 @@
       <p>Change any setting and the count starts over, so check again after each change you want to judge.</p>
     </div>
   </div>
+
+  <!-- Performance -->
+  <article class="feature" id="performance">
+    <div class="feature-text">
+      <h3>Performance <span class="tag">ChaOS</span></h3>
+      <p>How fast the Brick's CPU runs while a game or a port plays: more for a game that needs it, less to save battery.</p>
+      <ul>
+        <li><b>A console's</b>: <b>Performance</b> in its shelf's menu (<kbd>MENU</kbd> on the shelf). <b>Ports</b> has its own.</li>
+        <li><b>A game's or port's own</b>: <kbd>X</kbd> on it. <b>Default</b> follows its shelf.</li>
+        <li><b>Auto</b>, the default, is ChaOS as it always ran. <b>Powersave</b> (up to 1488 MHz) saves battery, <b>Balanced</b> runs from 1008 to 1800 MHz, <b>Performance</b> holds 1800 MHz and <b>Max</b> 2000 MHz.</li>
+        <li>Set as the game starts and put back as it ends: nothing runs while you play. Fast forward still goes as fast as the mode allows.</li>
+      </ul>
+      <p class="small">The modes follow <a href="https://github.com/spruceUI/spruceOS">spruceOS</a>'s for the Brick.</p>
+    </div>
+    <figure class="device" data-screens='[["performance","A console&#39;s"],["info","A game&#39;s own"]]'>
+      <div class="bezel"><img src="img/performance.webp" alt="" loading="lazy" width="1024" height="768"></div>
+      <figcaption class="chips"></figcaption>
+    </figure>
+  </article>
 
   <!-- Display & overlays -->
   <article class="feature flip" id="display">
@@ -617,7 +659,7 @@
         <li><b>No BIOS needed.</b> PCSX-ReARMed has its own. A real one in <code>Bios/</code> (<code>scph5501.bin</code>, <code>scph1001.bin</code> or <code>scph7001.bin</code>) runs a few more games.</li>
         <li><b>Memory cards</b> save to <code>Saves/</code>, as every console's saves do, so they stay through updates.</li>
         <li><b>Achievements</b> for <code>.chd</code>, <code>.cue</code>/<code>.bin</code>, <code>.iso</code>, <code>.img</code> and multi-disc games. A <code>.pbp</code> plays, but has none.</li>
-        <li>The Brick has no analog sticks, so games that need them, like Ape Escape, don't play well. Almost every other game uses the d-pad.</li>
+        <li>On a <a href="#brickpro">Brick Pro</a> both sticks are the DualShock's. The Brick and Brick Hammer have none, so games that need them, like Ape Escape, don't play well there; almost every other game uses the d-pad.</li>
       </ul>
     </div>
     <figure class="device" data-screens='[["ps-shelf","The shelf"],["ps-games","The games"],["ps-gm","In a game"]]'>
@@ -707,8 +749,8 @@
     </figure>
   </article>
   <div class="cards3" id="sound">
-    <div class="mini"><h4>Bluetooth headphones</h4><p><b>MENU &gt; Wi-Fi &amp; Bluetooth &gt; Bluetooth</b>, <kbd>Y</kbd> to search, <kbd>A</kbd> to pair, <kbd>X</kbd> to forget. They reconnect by themselves, even mid-game, and play games, Muse, Lore, ports and PICO-8. The volume buttons reach them, and their play, pause and skip buttons control Muse and Lore. Bluetooth sound always arrives a moment after the picture, most noticeably in PICO-8 and ports: for sound right on time, use wired headphones or the speaker.</p></div>
-    <div class="mini"><h4>USB-C and wired headphones</h4><p>A <b>USB-C headphone adapter</b> works the moment it's plugged in, in games, Muse and Lore, with the volume keys and mute. Wired headphones get their own volume range, so plugging in never jumps loud. <b>Audio Output</b> (<b>MENU &gt; System Settings</b>): Auto (USB-C, then wired, then Bluetooth, then the speaker) or Speaker.</p></div>
+    <div class="mini"><h4>Bluetooth headphones</h4><p><b>MENU &gt; Wi-Fi &amp; Bluetooth &gt; Bluetooth</b>, <kbd>Y</kbd> to search, <kbd>A</kbd> to pair, <kbd>X</kbd> to forget. They reconnect by themselves, even mid-game, and play games, Muse, Lore, ports and PICO-8. The volume buttons reach them, and if yours ignores them, press <kbd>R1</kbd> on it in Bluetooth for <b>Volume Fix</b>. Their play, pause and skip buttons control Muse and Lore. Bluetooth sound always arrives a moment after the picture, most noticeably in PICO-8 and ports: for sound right on time, use wired headphones or the speaker.</p></div>
+    <div class="mini"><h4>USB-C and wired headphones</h4><p>A <b>USB-C headphone adapter</b> works the moment it's plugged in, in games, Muse and Lore, with the volume keys and mute. That is the bottom port; <b>Top USB-C Port</b> (<b>System Settings</b>) turns on the top one too. Wired headphones get their own volume range, so plugging in never jumps loud. <b>Audio Output</b> (<b>MENU &gt; System Settings</b>): Auto (USB-C, then wired, then Bluetooth, then the speaker) or Speaker.</p></div>
     <div class="mini"><h4>Channels and Whisper Mode</h4><p><b>Audio Channels</b>: stereo, mono, mono left or mono right, for hearing with one ear. <b>Whisper Mode</b> <span class="tag">ChaOS</span>: eight volume steps below the quietest, for playing in bed. Turning it on or off keeps the loudness you have.</p></div>
   </div>
 
@@ -735,10 +777,11 @@
       <figcaption class="chips"></figcaption>
     </figure>
   </article>
+  </div>
 </section>
 
 <!-- ============================================================ -->
-<section id="consoles" class="band alt">
+<section id="consoles" class="band alt page">
   <h2>Consoles</h2>
   <p class="intro">Each console has a folder in <code>Roms/</code>. A console with nothing in its folder is hidden.</p>
   <div class="table-wrap">
@@ -767,30 +810,14 @@
 </section>
 
 <!-- ============================================================ -->
-<section id="updates" class="band">
+<section id="updates" class="band page">
   <h2>Updates</h2>
-  <div class="feature">
-    <div class="feature-text">
-      <ul>
-        <li><kbd>MENU</kbd> &gt; <b>Updates</b>, over Wi-Fi. Your games, music, saves, settings and ports always stay.</li>
-        <li>When the Brick joins Wi-Fi it checks once and says if there's a newer ChaOS. It never installs by itself.</li>
-        <li><b>What's New</b> shows what a release changes. <b>Update</b> downloads only what changed when it can. A release built on a newer TortOS, like 2.8.5, is a whole-system update: <b>Update</b> downloads the whole system and installs it at the restart, keeping your games, saves and settings.</li>
-        <li><b>Full Install</b> is always offered, and repairs a card whose files have gone wrong.</li>
-        <li>Needs the charger or a quarter charge. If the power goes out, the Brick finishes on the next start.</li>
-        <li>Or update over the cable with ChaOS Wire, or with ChaOS Installer on a computer.</li>
-        <li><b>Logging</b> (About ChaOS): what goes into the log, by group (Online, Games, Muse, System), and the ones that cost something: Performance (each emulator's RAM, CPU and GPU, idle and in game, read only as a game starts and ends), Emulator Details (slows some games) and Button Presses, off unless you need them for a problem, and the kernel's log kept at power off, on. Errors and updates are always logged, and Download logs names each session's log by the date and time it began.</li>
-        <li><b>Update Channels</b> (About ChaOS): <b>Public Release</b> or <b>Pre-Release</b>. <b>Pre-Release has the newest updates first</b>. Both install on the Brick, Brick Hammer and Brick Pro. Once tested, its changes come to Public Release. Feel free to try it out. Its builds end in <code>-test</code>. On Public Release a Brick only ever hears of releases. Switching back never takes a Brick back; it waits for the next release.</li>
-      </ul>
-    </div>
-    <figure class="device" data-screens='[["updates","Updates"]]'>
-      <div class="bezel"><img src="img/updates.webp" alt="" loading="lazy" width="1024" height="768"></div>
-      <figcaption class="chips"></figcaption>
-    </figure>
-  </div>
   <div class="releases">
     <h3>Recent releases</h3>
+    <div class="rel"><span class="ver">2.9.5</span><p><b><a href="#display">More shaders</a></b>, on the Style row of a console's Shader page: Soft CRT, Bright CRT, Smooth and Sharp Pixels for the TV consoles; LCD Grid, Dot and Sharp Pixels for the handhelds; and Scanlines for <a href="#dreamcast">Dreamcast</a>. The shaders you had look the same and run faster. <b><a href="#sound">Headphones</a></b>: the top USB-C port can take an adapter too, and Volume Fix is for a Bluetooth headset that ignores the volume. Fixed: a button could stay held after you let go of it; Power in a Dreamcast game; some ports showed a mostly black screen; and <b>Calibrate Sticks</b> waits for a button at each step.</p></div>
     <div class="rel"><span class="ver">2.9.4</span><p><b><a href="#dreamcast">Dreamcast</a></b>, on Deadcast by tyrannotorus, with your own BIOS, and <b>Convert Discs to CHD</b> for smaller PlayStation and Dreamcast games. <b>The slider switch opens <a href="#muse">Muse or Lore</a> over a paused game</b>, so mute is now both volume buttons together. <b>Ebooks</b> in Lore with autoread, <b>Dark Mode</b> for Muse and Lore, and <b>Tidy names</b> from your music's tags. <b><a href="#ports">Ports</a></b>: Button Mapping for each port, and the volume line, mute and screenshots shown over ports, PICO-8 and Dreamcast. <b>Aspect Shape</b>: NES and SNES in square pixels. Lists in Muse and Lore jump with <kbd>L1</kbd>/<kbd>R1</kbd> and by letter with <kbd>L2</kbd>/<kbd>R2</kbd>. <b>PICO-8</b>'s own menu is on <kbd>START</kbd> and <kbd>SELECT</kbd>. More menu colors, and a gradient border. Fixed: headphones that wouldn't pair on some cards; a USB-C headset's microphone heard in its own earphones; choosing a cover could freeze ChaOS.</p></div>
     <div class="rel"><span class="ver">2.9.3</span><p>It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart; your games, saves and settings stay. <b><a href="#muse">Muse and Lore</a></b> look and work like an iPod Classic: Cover Flow, playlists, songs grouped by their tags, a Sleep Timer, and <b>Change Artwork</b> on X. <b><a href="#ports">Ports</a></b>: about 150 libraries they count on are in the system, older ports start and keep their saves, and small windows fill the screen; 32-bit ports are experimental, and some will be slow or won't run. <b><a href="#romm">RomM</a></b>: covers show, big collections list every console, <b>Remote Install</b> sends a game from RomM's page (5.4 or later), and Sync does only what there is to do. <b>PT</b> draws at Aspect and Stretch too. Names show in every language. <kbd>MENU</kbd> + <kbd>X</kbd> takes a screenshot in menus, Muse, Lore and ports too. Physical Media has new cartridges and discs. Fixed: coins at different loudness and flattened crescendos; the menu could take a long time to open; Box Art gave up on a failed download; after a resume, a PlayStation game could take its memory card for a new one; an old resume could load over a newer save; a multi-disc game made one game in ROM Management lost its save states (they come back); some Game Boy Advance achievements never came; a save the card refused could replace the good one; audiobooks showed the wrong names for some authors and chapters.</p></div>
+    <details class="older"><summary>Earlier releases</summary>
     <div class="rel"><span class="ver">2.9.0</span><p><b>Pre-Release users: you can come back to Public Release now.</b> 2.9.0 has everything Pre-Release had and is newer than every Pre-Release so far: set <b>Update Channels</b> to <b>Public Release</b> in About ChaOS, then update. It's a whole-system update: <b>Update</b> downloads the whole system over Wi-Fi and installs it at the restart, as 2.8.5 did; your games, saves and settings stay. <b><a href="#brickpro">Brick Pro</a>:</b> the speaker's hiss and squelch are gone from menus, PortMaster, loading and pauses, and there's less board noise under quiet sound on the speaker and wired headphones, at the same loudness. A safety net: if the device fails to start twice in a row, it starts with the previous system kernel. <b>Pixel Burst</b>'s text is in Galmuri11, with Japanese, Chinese and Korean.</p></div>
     <div class="rel"><span class="ver">2.8.13</span><p>A new UI Theme, <b>Physical Media</b>: each console's cartridge or disc, recreated by SkyWalker541, with no names under them. <b>Muse</b> is a cleaner first-generation iPod in Fancy Pants. <a href="#features">RetroAchievements</a> shows the game you're playing on your profile. On the <a href="#brickpro">Brick Pro</a>, PortMaster, ports and PICO-8 no longer squelch while they're quiet. Fixed: a multi-disc game's <b>Disc</b> row was gone from the second game after turning on; a Wi-Fi password with a quote and a # in it could stop Wi-Fi coming back after a restart, a network joined with a 64-digit key was forgotten, and a password too short or too long now says so.</p></div>
     <div class="rel"><span class="ver">2.8.12</span><p><b>PICO-8 on the <a href="#brickpro">Brick Pro</a>:</b> <b>Left Stick as D-Pad</b> in the PICO-8 shelf's MENU lets the left stick move PICO-8's d-pad, off to start, as each console's is. <b>Recently Played</b> has a new clock in Fancy Pants. Fixed: in List view, a shelf's MENU no longer leaves its highlight stuck between Games and Core.</p></div>
@@ -827,7 +854,27 @@
     <div class="rel"><span class="ver">2.1.1</span><p>Port pages keep their facts clear of the description, and What's New and other scrolling cards keep their text inside the card, fading at its edges.</p></div>
     <div class="rel"><span class="ver">2.1.0</span><p><a href="#cheats">Cheats</a>: Game Genie, Action Replay, GameShark and Code Breaker codes from libretro's database, switched on and off in the in-game menu.</p></div>
     <div class="rel"><span class="ver">2.0.0</span><p><a href="#ports">PortMaster</a> on the Brick, <a href="#romm">RomM</a>, and the power panel in ports.</p></div>
+    </details>
     <p class="note"><a href="https://github.com/SkyWalker541/ChaOS/releases">Every release</a>, with what each one changed.</p>
+  </div>
+  <h3 class="sub">How updating works</h3>
+  <div class="feature">
+    <div class="feature-text">
+      <ul>
+        <li><kbd>MENU</kbd> &gt; <b>Updates</b>, over Wi-Fi. Your games, music, saves, settings and ports always stay.</li>
+        <li>When the Brick joins Wi-Fi it checks once and says if there's a newer ChaOS. It never installs by itself.</li>
+        <li><b>What's New</b> shows what a release changes. <b>Update</b> downloads only what changed when it can. A release built on a newer TortOS, like 2.8.5, is a whole-system update: <b>Update</b> downloads the whole system and installs it at the restart, keeping your games, saves and settings.</li>
+        <li><b>Full Install</b> is always offered, and repairs a card whose files have gone wrong.</li>
+        <li>Needs the charger or a quarter charge. If the power goes out, the Brick finishes on the next start.</li>
+        <li>Or update over the cable with ChaOS Wire, or with ChaOS Installer on a computer.</li>
+        <li><b>Logging</b> (About ChaOS): what goes into the log, by group (Online, Games, Muse, System), and the ones that cost something: Performance (each emulator's RAM, CPU and GPU, idle and in game, read only as a game starts and ends), Emulator Details (slows some games) and Button Presses, off unless you need them for a problem, and the kernel's log kept at power off, on. Errors and updates are always logged, and Download logs names each session's log by the date and time it began.</li>
+        <li><b>Update Channels</b> (About ChaOS): <b>Public Release</b> or <b>Pre-Release</b>. <b>Pre-Release has the newest updates first</b>. Both install on the Brick, Brick Hammer and Brick Pro. Once tested, its changes come to Public Release. See what is <a href="#prerelease">in it now</a>. Its builds end in <code>-test</code>. On Public Release a Brick only ever hears of releases. Switching back never takes a Brick back; it waits for the next release.</li>
+      </ul>
+    </div>
+    <figure class="device" data-screens='[["updates","Updates"]]'>
+      <div class="bezel"><img src="img/updates.webp" alt="" loading="lazy" width="1024" height="768"></div>
+      <figcaption class="chips"></figcaption>
+    </figure>
   </div>
 
   <details class="msgs">
@@ -868,8 +915,33 @@
 </section>
 
 <!-- ============================================================ -->
-<section id="faq" class="band alt">
-  <h2>FAQ</h2>
+<section id="prerelease" class="band page">
+  <h2>Pre-Release</h2>
+  <p class="intro">New work comes here first, for anyone who likes to have it early and say how it goes. Once it has been tried, it comes to Public Release. Everything else on this site is what Public Release has.</p>
+  <div class="cards3">
+    <div class="mini"><h4>Switching to it</h4><p><kbd>MENU</kbd> &gt; <b>About ChaOS</b> &gt; <b>Update Channels</b> &gt; <b>Pre-Release</b>, then <b>Updates</b>. Or choose Pre-Release in ChaOS Installer. Your games, saves and settings stay.</p></div>
+    <div class="mini"><h4>Going back</h4><p>Set the channel to <b>Public Release</b>. The Brick keeps the build it has and moves on with the next Public Release.</p></div>
+    <div class="mini"><h4>Telling us</h4><p>In <b>#bugs</b> on the <a href="https://discord.gg/NkFrnEXt8K">ChaOS Control Discord</a>. Logs help: <b>ChaOS Transfer</b>, then <b>Download logs</b>.</p></div>
+  </div>
+  <div class="ahead">
+    <h3>In Pre-Release now <span class="ver">2.9.7-test</span></h3>
+    <div class="pro-grid">
+      <div class="pro-card"><h4>Lights</h4><p><b>System Settings</b> &gt; <b>Lights</b>: the top bar, F1, F2 and the shoulders, and the Brick Pro's sticks. Twelve styles, or each light your own way, with any color; they can follow the shelf you're on, show the charge, and mark an achievement.</p></div>
+      <div class="pro-card"><h4>The slider mutes</h4><p>Down, the sound is off; up, it's back. Muse and Lore over a paused game are on <kbd>MENU</kbd> + <kbd>F1</kbd>.</p></div>
+      <div class="pro-card"><h4>Sticks, your way</h4><p>On the Brick Pro: each stick's dead zone, full push and response, to the percent, shown live as you push it.</p></div>
+      <div class="pro-card"><h4>Quieter steps for everyone</h4><p>The volume has 28 steps, the lowest eight for playing in bed. There's no Whisper Mode to turn on any more.</p></div>
+      <div class="pro-card"><h4>Muse and Lore</h4><p>Colors for both, songs from A to Z, and the letter you're at in every long list.</p></div>
+      <div class="pro-card"><h4>More overlays</h4><p>For the Game Boys, by <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>.</p></div>
+      <div class="pro-card"><h4>Reflective LCD</h4><p>A shader for the handhelds: an unlit screen with a soft shadow behind each dot, in six looks, heavily inspired by <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>'s originals.</p></div>
+      <div class="pro-card"><h4>Button Test</h4><p>A picture of your Brick, each button lighting as you press it. And screenshots now keep the game's shader and overlay.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="faq" class="band alt page">
+  <h2>Help</h2>
+  <p class="intro">The questions people ask most. For anything else, the <a href="https://discord.gg/NkFrnEXt8K">ChaOS Control Discord</a> is where everyone is.</p>
   <div class="faq">
     <details><summary>My games don't show up.</summary>
       <p>Check the folder name against the <a href="#consoles">console table</a>, spelled exactly, and that the file type is listed. Games sent over ChaOS Transfer appear when you leave its screen; games copied another way while the Brick is on appear after <b>Rescan Folder</b> in the console's menu, or a restart.</p></details>
@@ -890,10 +962,8 @@
   </div>
 </section>
 
-</main>
-
 <!-- ============================================================ -->
-<section id="credits" class="band">
+<section id="credits" class="band page">
   <h2>Credits</h2>
   <p class="intro">ChaOS stands on a lot of other people's work. Every name here is in <a href="https://github.com/SkyWalker541/ChaOS/blob/main/CREDITS.md">CREDITS.md</a>, with licences, sources and notices.</p>
   <div class="credits">
@@ -915,7 +985,7 @@
     </div>
     <div class="credit">
       <h4>Shaders</h4>
-      <p><a href="https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes-fast.glsl">crt-lottes-fast</a> by <a href="https://www.shadertoy.com/view/MtSfRK">Timothy Lottes</a>, adapted by hunterk. <a href="https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/lcd3x.glsl">lcd3x</a> by Gigaherz. <a href="https://github.com/libretro/glsl-shaders/blob/master/scanlines/shaders/res-independent-scanlines.glsl">Scanlines</a> after RiskyJumps. Smooth is <a href="https://casual-effects.com/research/McGuire2021PixelArt/">MMPX</a> by Morgan McGuire and Mara Gagiu. <a href="https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/dot.glsl">Dot</a> by Themaister. Sharp Pixels is <a href="https://github.com/libretro/glsl-shaders/blob/master/interpolation/shaders/sharp-bilinear-simple.glsl">sharp-bilinear-simple</a> by rsn8887. PT SkyWalker541 uses <a href="https://www.shadertoy.com/view/4djSRW">Hash without Sine</a> by David Hoskins, and its dot mode is inspired by <a href="https://github.com/Themaister">Themaister</a>'s.</p>
+      <p><a href="https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes-fast.glsl">crt-lottes-fast</a> by <a href="https://www.shadertoy.com/view/MtSfRK">Timothy Lottes</a>, adapted by hunterk. <a href="https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/lcd3x.glsl">lcd3x</a> by Gigaherz. <a href="https://github.com/libretro/glsl-shaders/blob/master/scanlines/shaders/res-independent-scanlines.glsl">Scanlines</a> after RiskyJumps. Smooth is <a href="https://casual-effects.com/research/McGuire2021PixelArt/">MMPX</a> by Morgan McGuire and Mara Gagiu. <a href="https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/dot.glsl">Dot</a> by Themaister. Sharp Pixels is <a href="https://github.com/libretro/glsl-shaders/blob/master/interpolation/shaders/sharp-bilinear-simple.glsl">sharp-bilinear-simple</a> by rsn8887. Reflective LCD, on Pre-Release, is heavily inspired by <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>'s shaders, which are after <a href="https://github.com/pvaibhav/slot">slot</a> by Prashant Vaibhav and the <a href="https://github.com/HarlequinVG/shaders">Game Boy shader</a> by Harlequin. PT SkyWalker541 uses <a href="https://www.shadertoy.com/view/4djSRW">Hash without Sine</a> by David Hoskins, and its dot mode is inspired by <a href="https://github.com/Themaister">Themaister</a>'s.</p>
     </div>
     <div class="credit">
       <h4>Emulator cores</h4>
@@ -923,7 +993,7 @@
     </div>
     <div class="credit">
       <h4>Overlays, art and fonts</h4>
-      <p>Overlays by <a href="https://github.com/SkyWalker541/TrimUI-Brick-Overlays">SkyWalker541</a> (CC0) and <a href="https://github.com/KrutzOtrem/Trimui-Brick-Overlays">KrutzOtrem</a> (MIT), via <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a>. Fancy Pants console photographs by <a href="https://commons.wikimedia.org/wiki/User:Evan-Amos">Evan Amos</a>. Fonts, all under the OFL: <a href="https://github.com/googlefonts/josefinsans">Josefin Sans</a> by Santiago Orozco, <a href="https://github.com/indestructible-type/Jost">Jost</a> by Owen Earl, <a href="https://fonts.google.com/noto">Noto</a> by Google and Adobe, <a href="https://github.com/quiple/galmuri">Galmuri11</a> by Lee Minseo, <a href="https://github.com/Gissio/font_tiny5">Tiny5</a> by Stefan Schmidt, and for ebooks <a href="https://github.com/googlefonts/literata">Literata</a> by TypeTogether, <a href="https://github.com/googlefonts/CrimsonPro">Crimson Pro</a> by Jacques Le Bailly, <a href="https://github.com/googlefonts/atkinson-hyperlegible-next">Atkinson Hyperlegible Next</a> by the Braille Institute and <a href="https://github.com/googlefonts/inter">Inter</a> by Rasmus Andersson.</p>
+      <p>Overlays by <a href="https://github.com/SkyWalker541/TrimUI-Brick-Overlays">SkyWalker541</a> (CC0) and <a href="https://github.com/KrutzOtrem/Trimui-Brick-Overlays">KrutzOtrem</a> (MIT), via <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a>, and on Pre-Release by <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>, with their permission. Fancy Pants console photographs by <a href="https://commons.wikimedia.org/wiki/User:Evan-Amos">Evan Amos</a>. Fonts, all under the OFL: <a href="https://github.com/googlefonts/josefinsans">Josefin Sans</a> by Santiago Orozco, <a href="https://github.com/indestructible-type/Jost">Jost</a> by Owen Earl, <a href="https://fonts.google.com/noto">Noto</a> by Google and Adobe, <a href="https://github.com/quiple/galmuri">Galmuri11</a> by Lee Minseo, <a href="https://github.com/Gissio/font_tiny5">Tiny5</a> by Stefan Schmidt, and for ebooks <a href="https://github.com/googlefonts/literata">Literata</a> by TypeTogether, <a href="https://github.com/googlefonts/CrimsonPro">Crimson Pro</a> by Jacques Le Bailly, <a href="https://github.com/googlefonts/atkinson-hyperlegible-next">Atkinson Hyperlegible Next</a> by the Braille Institute and <a href="https://github.com/googlefonts/inter">Inter</a> by Rasmus Andersson.</p>
     </div>
     <div class="credit">
       <h4>Ports</h4>
@@ -939,10 +1009,16 @@
     </div>
     <div class="credit">
       <h4>Libraries and tools</h4>
-      <p><a href="https://www.libsdl.org">SDL2</a> and its mixer, net and gfx libraries, <a href="https://openal-soft.org">OpenAL Soft</a>, <a href="https://www.fluidsynth.org">FluidSynth</a>, <a href="https://github.com/libsndfile/libsndfile">libsndfile</a>, <a href="https://xiph.org">Xiph</a>'s Ogg, Vorbis, FLAC and Opus, <a href="https://ffmpeg.org">FFmpeg</a>, <a href="https://freetype.org">FreeType</a>, <a href="https://github.com/harfbuzz/harfbuzz">HarfBuzz</a>, <a href="https://github.com/fribidi/fribidi">FriBidi</a>, <a href="https://7-zip.org">7-Zip</a> by Igor Pavlov, the <a href="https://github.com/nayuki/QR-Code-generator">QR Code generator</a> by Project Nayuki, <a href="https://www.gnu.org/software/bash/">GNU bash</a>, <a href="https://rsync.samba.org">rsync</a>, <a href="https://github.com/plougher/squashfs-tools">squashfs-tools</a>, on Pre-Release <a href="https://www.mamedev.org">chdman</a> by Aaron Giles and the MAME team, and about 150 more that ports count on, from <a href="https://ubuntu.com">Ubuntu</a>'s packages, each under its own licence.</p>
+      <p><a href="https://www.libsdl.org">SDL2</a> and its mixer, net and gfx libraries, <a href="https://openal-soft.org">OpenAL Soft</a>, <a href="https://www.fluidsynth.org">FluidSynth</a>, <a href="https://github.com/libsndfile/libsndfile">libsndfile</a>, <a href="https://xiph.org">Xiph</a>'s Ogg, Vorbis, FLAC and Opus, <a href="https://ffmpeg.org">FFmpeg</a>, <a href="https://freetype.org">FreeType</a>, <a href="https://github.com/harfbuzz/harfbuzz">HarfBuzz</a>, <a href="https://github.com/fribidi/fribidi">FriBidi</a>, <a href="https://7-zip.org">7-Zip</a> by Igor Pavlov, the <a href="https://github.com/nayuki/QR-Code-generator">QR Code generator</a> by Project Nayuki, <a href="https://www.gnu.org/software/bash/">GNU bash</a>, <a href="https://rsync.samba.org">rsync</a>, <a href="https://github.com/plougher/squashfs-tools">squashfs-tools</a>, <a href="https://www.mamedev.org">chdman</a> by Aaron Giles and the MAME team, and about 150 more that ports count on, from <a href="https://ubuntu.com">Ubuntu</a>'s packages, each under its own licence.</p>
+    </div>
+    <div class="credit">
+      <h4>Names and logos</h4>
+      <p>Nintendo, Game Boy, Game Boy Color and Game Boy Advance, NES, Super NES and Pokémon are trademarks of Nintendo (Pokémon with Creatures and Game Freak); PlayStation is Sony's; Genesis, Master System, Game Gear and Dreamcast are SEGA's; the other names and logos shown here and in ChaOS, its overlays and its art included, belong to their owners too. They are there only to say which console is meant. ChaOS is a free, unofficial project: none of these companies makes it, sponsors it or has approved it. ChaOS comes with no games and no BIOS files.</p>
     </div>
   </div>
 </section>
+
+</main>
 
 <footer class="foot">
   <p>ChaOS is <a href="https://github.com/ericreinsmidt/TortOS">TortOS</a> by Eric Reinsmidt, with ChaOS's changes by SkyWalker541. Games run in <a href="https://github.com/SkyWalker541/ChaOS-diatom">ChaOS-diatom</a>; ports come from <a href="https://portmaster.games">PortMaster</a>.</p>
@@ -950,7 +1026,7 @@
 </footer>
 
 <script src="boot.js?v=4"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 <script src="counts.js?v=2"></script>
 </body>
 </html>

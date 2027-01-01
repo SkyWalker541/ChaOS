@@ -111,7 +111,13 @@ choice, ported the same way (ChaOS-diatom, `shaders/scan/`). Licence:
 **public domain**, as its header says.
 
 **Soft CRT**, **Bright CRT** and Dreamcast's **Scanlines + Grille** are ChaOS's
-own, and **LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
+own. **Reflective LCD** is ChaOS's code, **heavily inspired by the originals**:
+the six screens **Electrical_Ride7461** designed for the Brick, whose shaders
+are after "Authentic" in **slot** by **Prashant Vaibhav**
+(https://github.com/pvaibhav/slot), itself after the Game Boy shader by
+**Harlequin** (https://github.com/HarlequinVG/shaders). It was written to look
+as theirs do, and its colors and response are after theirs.
+**LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
 color stripes (ChaOS-diatom, `shaders/tv/` and `shaders/lcd/`).
 
 **Smooth**: **MMPX** by **Morgan McGuire** and **Mara Gagiu**
@@ -156,6 +162,16 @@ Boy Color, Game Boy Advance, Game Gear and Neo Geo Pocket Color, named
 "KrutzOtrem - <design>" in the menu, pictures unchanged; which file is which
 is in `res/overlays/SOURCE.md`. Licence: **MIT**, Copyright (c) 2025
 KrutzOtrem, in `res/overlays/LICENSE-KrutzOtrem.txt`.
+
+**Brick overlays** by **Electrical_Ride7461** - https://www.reddit.com/user/Electrical_Ride7461.
+The seven of their TrimUI Brick LCD 1.2.1 for Game Boy, Game Boy Color and
+Game Boy Advance, named "Electrical_Ride7461 - <design>" in the menu, pictures
+unchanged; which file is which is in `res/overlays/SOURCE.md`. In Pre-Release, from 2.9.7-test. Used and
+changeable with their permission (2026-12-31).
+
+## Names and logos
+
+Nintendo, Game Boy, Game Boy Color and Game Boy Advance, NES, Super NES and Pokémon are trademarks of Nintendo (Pokémon with Creatures and Game Freak); PlayStation is Sony's; Genesis, Master System, Game Gear and Dreamcast are SEGA's; the other names and logos shown here and in ChaOS, its overlays and its art included, belong to their owners too. They are there only to say which console is meant. ChaOS is a free, unofficial project: none of these companies makes it, sponsors it or has approved it. ChaOS comes with no games and no BIOS files.
 
 ---
 

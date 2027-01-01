@@ -165,7 +165,6 @@ int main(void)
 		poll_fd(fd_pad, &st);
 		ck(st.pressed[IN_MENU], "and the next tap is one");
 	}
-	unlink(pin);
 	/* A port lights the screen as it opens it, which puts the layer's alpha
 	 * back to the pixels': ports lost what its blending left
 	 * see-through (BIOMASS: Growth all but its text, 2026-12-31). It is set

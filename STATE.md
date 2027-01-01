@@ -9,15 +9,218 @@ bears on, and don't start that work from this file alone.
 Bring this file up to date before ending a session, in place: it says what
 is true now, not a history (the log keeps that).
 
-*Updated 2026-12-26.*
+*Updated 2026-12-31, 21:50.*
 
 ## On track
+
+**Where it is (2026-12-31, 21:50): the list below is done but [13], on `wip/after-2.9.6`
+(Diatom 0.9.39 on `wip/after-0.9.38`), as 2.9.7-test's image 6, with him to test.** Nothing of
+it is on `testing` or `main`. Next: his word on image 6, then the drafts.
+- **To ask him:** what Public 2.9.5 has (read from his words: the bugs, and 2.9.6-test's shaders, as
+  fast as they are now; the slider stays the mini player there). Reflective LCD ships (his, 2027-01-01).
+- **First on a Brick, in this order:** Light Test (the order, the colors and the 5 V are read from
+  TrimUI's kernel, never seen lit); lights in a game, in Dreamcast, charging, off again; a GBA game with
+  Reflective LCD (`shade: Reflective LCD ... ms`, about 6 wanted, it was 11.7 to 17.8) and its Shadow
+  Direction; the CRT with Curvature; other ports and Dreamcast since image 4; how the sticks' start
+  feels; Songs by title.
+- **Only a Brick can say** whether plat_port_opaque_keep can undo a page flip the GPU had already
+  queued (a port stopped for 4 ms, once a reset): a port that flashes an old picture as it starts.
+- **Known, left:** PT SkyWalker541's settings have no range in the file (a number of a billion
+  written by hand overflows); Smooth on a 480-line PlayStation picture is about a frame's 10 ms at worst.
+- GitHub's check-armhf failed once (ceae0b9): its sound check ran dry on a busy machine, in every
+  go; passed on the next two commits.
+
+**THE MAINTAINER'S LIST (2026-12-31, 15:39), for the next chats.** His rules
+for it: bugs first, then easiest to hardest; LEDs and the new shaders and
+overlays are asked for a lot. His numbers kept in [ ]. What the code says was
+read the same day; "not known" means not looked into yet. First of all: his word on
+2.9.7-test's image 2, then its draft, and Public 2.9.5's if he says so.
+
+**His word (2026-12-31, 15:53 and 16:01):** image 2 works. Finish all of this
+list, then make new drafts of 2.9.7-test and Public 2.9.5; he tests them and
+publishes. 2.9.6-test's new shaders go to Public. Only the slider mutes.
+[6]'s files are on his computer, Downloads/TrimUI-Brick-LCD-1.2.1 2: a shader and an
+overlay that need each other are kept together, any other may be mixed with
+what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
+
+*Bugs*
+- [11b] **DONE here (src/stickcal.h, check-stickcal), not on a Brick.** **Calibrate Sticks moves on while the stick is still held** (sticks_screen,
+  main.c): a push held 0.6 s moves to the next step, which sees the same stick
+  still pushed. He wants a button press for every step, and the same in
+  anything like it. (The code's note: a thumb on a stick has none spare for A;
+  the other hand's d-pad side, or let go and then A, are ways.)
+- [10] **DONE here, not on a Brick** (usbrole's charge_light: the AXP717's CHGLED,
+  register 0x70, by hand while the port feeds; power.c: never "charging" on the Brick's own 5 V).
+  If the light still comes on, it isn't on that pin. **The charging light comes on with a USB-C headphone adapter in**: only
+  charging should light it. docs/guide.md (Audio) says it as a fact today
+  ("lights green while one is in"): change it with the fix. Likely the power
+  chip seeing the 5 V the Brick itself gives the adapter: not shown. Look too
+  at whether the battery reads as charging then.
+- [5] **DONE here, not on a Brick** (btplayer says which headset takes no volume, bluealsa
+  then turns the sound down itself: games, Muse, ports, Dreamcast; R1 on a connected one in Bluetooth is Volume Fix, for
+  one it can't tell of; check-btvol). His log is still worth having. **A Logitech G Astro A50 Gen 5 over Bluetooth: mute does nothing, volume
+  stuck at full** (a player; his Buds 4 Pro are right). Both go only to the
+  headset's own absolute volume (bt_volume_follow, btvol_set): one that
+  doesn't take it hears no change. Needs a level of our own in the sound for
+  such a headset, in games, Muse, ports and Dreamcast, never two in series.
+  Ask for the player's log: whether `audio: ... volume` lines are there.
+- [8, 9] **BUILT here, never on a Brick**: both trees have the port, its drivers (patch 0062, PLASTRON_REV p9) wait
+  to be asked, System Settings > Top USB-C Port asks (usb.top, **off to begin with**: nothing tells a plug is in,
+  so on is 5 V for good, its cost not measured). Found in the same code: a port's 5 V was let go of once for two
+  holds, so a DAC put in a second time may have had no power; fixed in it. **A USB-C DAC works in the bottom port, not the top** (a player; it did
+  in the top one on NextUI Redux, he says). **Cause:** the top port is the second
+  host (ehci1, ohci1), its 5 V switched by PL8 (TrimUI's Brick 1.1.1 tree); plastron's
+  tree and kernel settings have neither.
+- [16] **The website's Buttons section is out of date** (his, 15:48): fix with the
+  next releases, Public and Pre-Release. Go through every tab against the code,
+  not only the guide. Seen missing: mute, F1 + F2's lock under Anywhere,
+  PICO-8 (START and SELECT) and Dreamcast's buttons (L1/L2, R1/R2, the stick). The
+  Brick's own MENU > Controls page is to say the same, and the guide. Public
+  2.9.5 keeps the slider as the drawer, so its table does too; it changes with [4].
+
+- [19] **Saves, States, Favorites and Recently Played looked gone after 2.9.7-test
+  image 2** (his, 16:34): **nothing was lost on the card seen, and nothing found that
+  could.** His Brick Pro's card, read 2026-12-31: made new 2026-12-26, no favorite in its
+  database nor a trace of a deleted one, its states all from that day, its ports' saves of
+  2026-12-26 to 28 still there. He thinks he had the other card in mind (16:41); that one
+  not seen. New checks keep it so: check-testimage (the image's copy onto a card) and
+  check-keep (the launcher's starts, ended or cut off).
+- [20] **DONE here, not on a Brick.** **Muse's Songs list isn't alphabetical** (his, 16:30). Only that list
+  changes: playing order, albums and playlists stay as they are.
+
+*Changes, easiest first*
+- [12] **Dropped (his, 15:48):** MENU + F2 isn't needed, MENU + SELECT saves and
+  closes already.
+- [1] **DONE here, not on a Brick.** **Dreamcast's in-game menu the same as the other consoles'**: only what is
+  Deadcast's own stays in Options. game_menu hides Display, Shader, Overlay,
+  Cheats and Achievements for it; Shader (now in Options) comes out to its own
+  row and page. Overlay and Display only if Deadcast can do them.
+- [7] **DONE here, not on a Brick.** **"Dark Mode" becomes "Colors" for Muse and Lore**, with the reader's
+  (Night, Dusk, Amber, Sepia: RS_COLORS_LIST) beside the light one and ours,
+  which gets a name that says what it is (**Charcoal**, his yes, 15:48). The reader
+  keeps its own choice, "Match Lore" first. A saved Dark Mode carries over.
+  Every screen of Muse and Lore, the drawer and the locked screen in each.
+- [21] **DONE here, not on a Brick.** **The letter popup of the game lists in every Muse and Lore list** where
+  it makes sense (his, 16:30): lists in alphabetical order, not an album's tracks or a queue.
+  On image 3 it was the full screen's size in the mini player and off its middle (his, 19:03): half the size
+  there, and in the middle of its own list everywhere. Goes in image 4.
+- [4] **DONE here, not on a Brick.** **The slider is mute again, as TortOS had it; the mini player (the drawer)
+  opens and closes with MENU + F1.** Told to him: a slider left down is a
+  muted Brick after the update, so say it on screen and in the notes; F1
+  rewinds in a game, so MENU + F1 must not; F1+F2 still locks in Muse; it
+  stays out of ports and PICO-8. The slider's place is truth at start-up, wake
+  and after a game. **His answers (15:48):** the volume still goes down to zero as
+  it does; with the slider on mute, any volume press shows a popup saying the
+  mute switch is on, turn it off first (in games, Muse, ports, PICO-8 and
+  Dreamcast too). Read as: only the slider mutes, Volume Up + Down no longer
+  does; confirm it with him. Guide, website, README and tutorial text name
+  the slider. Undoes part of 2.9.4 and 2.9.6-test.
+- [11a] **DONE here, not on a Brick** (System Settings > Sticks: a page a stick, his word 16:52 and 16:56, MCON's app the goal: dead zone, full push and response to the percent, drawn live; round, where it was each way by itself; games, Dreamcast, and but for the response ports. Starts at 8%, full at 97%, Precise 2, his 17:46 to 17:49: the Pro's sticks are Hall effect, low, short; ask how it feels, and for a picture of MCON's own page). **Dead zone for each stick, its own setting beside Calibrate Sticks**
+  (Brick Pro only). Today the games' is a fixed eighth (Diatom port/brick.c)
+  and the menus' is half; ports and Dreamcast take theirs from sticks.cfg's
+  ranges. One setting for all of them.
+- [2] **DONE here, not on a Brick.** **Dreamcast: the strength of Scanlines and of the Grille, to set.**
+- [3] **DONE here, not on a Brick** (2026-12-31: every one faster, the same picture to the bit where it was ours before, check-shaders-same and check-crts-same; PT's only its settings). **Every shader made for the Bricks: 1024 x 768, the PowerVR GPU, the same
+  in all three.** Go through each one there is, and each new one. Each looked
+  at at the size it is really drawn at (Dreamcast's Scanlines drew nothing at
+  its 480 rows, and pictures made at 768 hid it), at every console's own
+  height, with its cost on a Brick. **And (his, 16:47): every setting a shader's author
+  meant players to change has a row in the Shader menu; its inner ones don't.** Credit, licence, and whether ChaOS changed
+  it, for each (CREDITS.md, the website, the file itself). Diatom loads two
+  cores that aren't for commercial use: no GPL shader in it.
+- [6] **Overlays by Electrical_Ride7461 (Reddit), with permission to use and
+  change them, credited.** His files (1.2.1, NextUI's) looked at 2026-12-31: seven overlays,
+  his own art, framing Integer's picture (GB and GBC 800x720, GBA 960x640); six carry
+  Nintendo's names, the maintainer's call, told to him. **His shaders can't be used:**
+  they are slot's "Authentic" (pvaibhav/slot, GPL-3.0), itself adapted from
+  Harlequin's gameboy shader (GPL-3.0-or-later): slot's licenses/shaders.txt says so, and no GPL shader
+  goes in Diatom. **DONE here, not on a Brick:** Reflective LCD (Diatom shaders/reflect), our own
+  code drawing his six screens, side by side with his within 2 of 255 a pixel on average; choosing his overlay
+  brings its screen and leaving it puts the player's shader back. His readme isn't shipped.
+  **Before a release, the maintainer's word:** his shaders were read to match them, and the colors
+  and response numbers are theirs, rounded; slot (Prashant Vaibhav) and Harlequin are
+  GPL-3.0. **Settled by him (2027-01-01): it ships, noted as heavily inspired by the originals** (CREDITS.md, the guide, the website, Diatom's THIRD-PARTY.md). If either author objects, it comes out.
+  His log (19:47): 11.7 to 17.8 ms on GBA, a game at 51.9 of 59.7: made over, 2.2 times less work. Shadow Direction added (his, 19:51).
+- [15] **DONE here, not on a Brick** (Button Test again 2027-01-01, on Lights' picture of the device, his idea; image 6). **Button Test and Calibrate Sticks as good-looking as the rest.** With
+  [13]'s: only the buttons this device has (already so for L3 and R3, on the
+  Pro alone), and the Pro's Home button added. His: this one is what keeps
+  Pre-Release ahead of Public. Ask: do 2.9.6-test's new shaders go to Public then?
+- [14] **DONE here, not on a Brick.** **Lights** (System Settings > Lights, **off to begin with**): twelve
+  styles, each part its own effect, colors, speed and brightness, Colors from the menu or the shelf's console,
+  In Games, Alerts, Light Test. src/lights.c has the settings, src/lightfx.h the effects, shared with our own
+  kernel module (dist/brick/plastron/source/brick-leds.c, built by tools/build-brick-leds.sh: again whenever
+  either of its two sources changes, check-brickleds says so). None of spruce's or TrimUI's code.
+  **Direction** (his, 2027-01-01, as CRKD's): a stick's ring in one color, the side it is pushed to in another.
+  It needs the ring's four lights to be top, right, bottom, left, as read from TrimUI's kernel: Light Test shows it.
+  A still light costs nothing; a moving one some 10 us, 30 times a second, in the kernel, in games too
+  unless In Games is Off: **to tell him.** GitHub issue 9 asks for it.
+- [13] **The Brick Pro's Home button** (below the volume keys; the other Bricks
+  have none): ideas only, to talk about. His first: quick stick LED colours,
+  Breathing, lights that follow the stick. Its pin is found (PH18, in TrimUI's trimui_inputd; patch 0063)
+  and Button Test shows it; it does nothing else yet. What it is for: after [14].
+
+- [17] **DONE here, not on a Brick.** **Whisper Mode's longer range for everyone, the row gone** (his yes, 16:20):
+  the same ladder with 8 rungs under it, 28 for 20. Each card's saved level +8 once, and a
+  Bluetooth headset's share kept for the old rungs, the new ones under them.
+- [18] **DONE here, not on a Brick.** **Screenshots with the game's shader and overlay** (his, 16:20; not if it
+  causes trouble): find which way of taking one strips them.
+
+- [22] **DONE here, not live** (the site is `main`'s): pages instead of one long scroll, a Brick Pro
+  page, a Pre-Release page for 2.9.7-test, a page a feature, older releases folded; every old link
+  still opens its place, and with no script it is the one page it was. Its text is Public 2.9.5's.
+  To do with the draft: 2.9.5's line in Updates, and the Pre-Release page if that changes.
+
+*Known and left (separate reviews, 2026-12-31):* MENU held over 0.4 s as the player opens in
+Dreamcast: the next MENU tap may do nothing, the one after does. A stale /tmp/chaos-btvol word;
+a hub that also charges reads as battery (power_from); the mixer names "EXT=mode" and
+"A2DP Mode" not seen on a Brick.
+
+- [23] **BIOMASS: Growth** (his, 18:33; PortMaster has it, 32-bit, GameMaker on the old gmloader):
+  runs here through tools/gl32 with the files off his card (title, intro, walking, jumping), and on his Pro
+  drew and had sound 20 s in, closed by him. Image 3 (his, 19:08): the HUD, text and sound, the rest black, though his screenshot had the whole room.
+  **A bug of ours, every port's, fixed, and seen right on his Brick Pro with image 4 (19:33; other ports and Dreamcast still to try):** the display blends fb0 by its alpha, the
+  screenshot leaves alpha out. The launcher makes the layer opaque before a port (plat_port_opaque), and
+  ChaOS's SDL then lights the screen (FBIOBLANK, res/ports/sdl2/0006), which has the kernel put the layer back as it
+  was made. So no port had it opaque. plat_port_opaque_keep sets it again as the port runs, Dreamcast too;
+  check-drawer. The log says `no longer opaque, and is again`. Public 2.9.4 has the bug. The room is dark by design all the same
+  (the developer's own screenshots). 199 calls
+  a frame on the title, 444 on average with play, over the 130 to 400 measured before, so speed is
+  the thing to read on a Brick; and its first room is nearly black by design. His three GMLoaderNext tries
+  can't work: the game has only 32-bit code, and the 32-bit loader he added wants libzip.so.4.
+- [24] Proposed: **GameMaker ports' saves in Saves/Ports.** They save into `gamedata` (GMLOADER_SAVEDIR),
+  beside the game's own data, which run.sh's list of save folders leaves out, so Syncthing doesn't carry them.
+
+The plain Brick's L1 and R1 are the outer shoulders, as Button Test draws them (his, 18:41).
+
+Suggested as releases: 2.9.8-test the bugs, [1], [7], [4] and [11a];
+then the shaders and overlays, [2], [3], [6]; then [15], [14], [13].
 
 Say this at the start of a chat, and come back to it when the talk wanders
 (CLAUDE.md, "Keep the work on track"). Bugs and the released versions first,
 new features after. Kept short and true: change it as each step is done.
 
-**Now (2026-12-26, evening): two drafts, on his word (19:04): Pre-Release
+**Now (2026-12-31, 14:10): 2.9.6-test and Public 2.9.4 are out (20:16).** He
+found two bugs in 2.9.6-test on his Brick Pro, fixed on `wip/after-2.9.6`,
+**2.9.7-test, test image 2 with him** (it takes image 1's place):
+- Dreamcast's Shader row went round by itself and couldn't be left on Off: the
+  Pro's sticks overflowed the pad's queue while the game was drawn again, and
+  the d-pad's letting go was lost. Any slow launcher screen on a Pro could do
+  it. **Public 2.9.4 has it too**, on Dreamcast's Show FPS and Texture Filter:
+  whether Public gets a 2.9.5 for it is his to say.
+- Dreamcast's plain Scanlines drew no lines at 480 rows, only dimmed.
+- Found by the review: Muse's settings card could hold a direction on, on any
+  Brick. Fixed.
+- Power in a Dreamcast game didn't turn the Brick off: it went back into the
+  game with its menu up (his, 21:39). Every Brick, 2.9.5-test on and **Public
+  2.9.4 too**; Auto Off and an empty battery the same. Fixed, with a check
+  (`tools/dcoff-check.sh`). Beside it: a Dreamcast game that can't start was
+  tried again at every start. Fixed.
+- Left, small: a Dreamcast game killed as it quits on power isn't gone back
+  into; power in its first seconds, before Deadcast answers, isn't heard.
+- Next: his word on image 2, then 2.9.7-test's draft, and Public 2.9.5's if he
+  wants it, on his OK.
+
+**Was (2026-12-26, 20:00): both drafts are on GitHub, on his word (19:04): Pre-Release
 2.9.6-test (`testing`, from `wip/shaders`) and Public 2.9.4 (`main`, from
 `wip/public-2.9.4`).** He tries them and publishes, Pre-Release first. Test
 image 15 was never made: the drafts take its place.
@@ -1955,6 +2158,10 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **Dreamcast saves faster** (he asked why they are slow, 2026-12-31). A state is
+  about 26 MB of memory, packed with zlib's usual level (Deadcast's
+  `archive/rzip.cpp`, `compress()`): level 1 should take much less time for a
+  somewhat bigger file, read by the same code. Measure on a Brick first.
 - **The volume and brightness line in ports, PICO-8 and Dreamcast: BUILT on
   `wip/next-2.9.6`** (the maintainer, 2026-12-26: "add the volume/brightness bar
   into both"; before it, "without it causing issues"). Three plain-colour
