@@ -56,7 +56,7 @@ static float outside(float x, float y, float w, float h, float r)
 static void traces(uint8_t *m, int w, int h)
 {
 	unsigned s = (unsigned)(w * 7 + h) | 1;
-	int i, j, k, n = (int)((long)w * h / 11000);
+	int i, j, k, n = w < 16 || h < 16 ? 0 : (int)((long)w * h / 11000);
 
 #define NEXT() (s = s * 1103515245u + 12345u, (int)(s >> 16 & 0x7fff))
 #define DOT(X, Y) do { int qx = (X), qy = (Y); if (qx >= 0 && qy >= 0 && qx < w && qy < h) m[(long)qy * w + qx] = 1; } while (0)
@@ -152,4 +152,10 @@ unsigned glass_ink(unsigned rgb)
 		b = b > 255 ? 255 : b;
 	}
 	return (unsigned)r << 16 | (unsigned)g << 8 | (unsigned)b;
+}
+
+float glass_fade(bool now, bool none, bool was_none, float f)
+{
+	if (now) return none ? 1 - f : f;
+	return none || was_none ? 0 : 1 - f;
 }

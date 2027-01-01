@@ -74,7 +74,7 @@ unsigned plat_now_ms(void);
  * whose panel is another size or turned draws into a texture of this size
  * instead, and fits it to the panel at present. */
 void plat_present(void);
-/* ChaOS: what the frames from here are of ("glass, a menu"), for a line in the
+/* ChaOS: what the next frame is of ("glass, a menu"), for a line in the
  * log of how smoothly they came, every twenty seconds of them; NULL for none */
 void plat_frames_of(const char *what);
 /* ChaOS: the frame on show now kept there: every plat_present after does

@@ -39,7 +39,7 @@ static uint32_t *piece(int w, int h, int r, int mat, int pill)
 int main(void)
 {
 	static const char *const NAMES[GLASS_COUNT] = { "off", "purple", "smoke", "ice", "crt", "clear" };
-	static const int SIZES[][3] = { { 972, 710, 22 }, { 1008, 752, 20 }, { 260, 160, 28 }, { 16, 16, 28 }, { 8, 8, 2 }, { 640, 40, 20 }, { 9, 300, 30 } };
+	static const int SIZES[][3] = { { 972, 710, 22 }, { 1008, 752, 20 }, { 260, 160, 28 }, { 16, 16, 28 }, { 8, 8, 2 }, { 640, 40, 20 }, { 9, 300, 30 }, { 12, 1000, 4 } };
 	const double text = lum(237 / 255.0, 237 / 255.0, 242 / 255.0), dim = lum(148 / 255.0, 153 / 255.0, 172 / 255.0);
 	int i, k;
 	unsigned c;
@@ -82,6 +82,11 @@ int main(void)
 		ck((k2 >> 16) * 299 + (k2 >> 8 & 255) * 587 + (k2 & 255) * 114 >= 150000, "any console's color is light enough on it");
 	}
 	ck(glass_ink(0xFFFFFF) == 0xFFFFFF && glass_ink(0xFFC24D) == 0xFFC24D, "one light enough already is left alone");
+	/* a console's first cover came in over the last console's, at full strength
+	 * (the separate review, 2027-01-01) */
+	ck(glass_fade(false, false, true, 0) == 0 && glass_fade(true, false, true, 0) == 0, "from the plain color, no old cover is seen");
+	ck(glass_fade(false, false, false, 0) == 1 && glass_fade(false, false, false, 1) == 0 && glass_fade(true, false, false, 1) == 1, "one cover gives way to the next");
+	ck(glass_fade(true, true, false, 0) == 1 && glass_fade(true, true, false, 1) == 0 && glass_fade(false, true, false, 0) == 0, "and the last to the color");
 	printf("glass-check: %s\n", bad ? "FAILED" : "ok");
 	return bad != 0;
 }

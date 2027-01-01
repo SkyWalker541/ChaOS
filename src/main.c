@@ -1319,6 +1319,7 @@ static SDL_Texture *load_image(SDL_Renderer *r, const char *path, int *w, int *h
  * draw itself. */
 static int g_cards;
 static unsigned g_tex_gen;        /* ChaOS: counts the cards that have come in (Glass) */
+static unsigned g_art_gen;        /* and the times they were let go: an address comes back */
 static const char *shot_glass;    /* --glass ID */
 static bool shot_over;           /* and something over the shelf */
 static bool g_shot_still;         /* --shot: nothing part way through a fade */
@@ -2825,6 +2826,7 @@ static void free_view_textures(sysview *v)
 {
 	int k;
 
+	g_art_gen++;
 	texload_bump();
 	for (k = 0; k < v->list.count; k++) {
 		if (v->tex && v->tex[k]) {
@@ -2841,6 +2843,7 @@ static void free_view_textures(sysview *v)
 static void free_all_textures(app *a)
 {
 	/* Anything in flight was asked for against the shelf as it was. */
+	g_art_gen++;
 	texload_bump();
 	for (int i = 0; i < 2; i++)
 		if (g_face[i]) { SDL_DestroyTexture(g_face[i]); g_face[i] = NULL; }
@@ -5128,7 +5131,7 @@ static void redraw_now(void)    { g_redraw_at = 0; }
 static int  g_glass;              /* Appearance > Glass, by GLASS[] */
 static bool g_shelf_live;         /* the shelf itself is being drawn, not a menu over it */
 
-typedef struct { SDL_Texture *tex; SDL_Renderer *r; unsigned gen; uint64_t key; unsigned at; } glass_back;
+typedef struct { SDL_Texture *tex; SDL_Renderer *r; unsigned gen; uint64_t key, no; unsigned at; } glass_back;      /* no: one that couldn't be made, not tried again each frame */
 static glass_back g_back_shelf, g_back_game;
 
 static uint64_t glass_mix(uint64_t h, uint64_t v) { return (h ^ v) * 1099511628211ull; }
@@ -5154,10 +5157,10 @@ static void glass_take(app *a, glass_back *b, uint64_t key)
 	    SDL_UpdateTexture(b->tex, NULL, px, w * (int)sizeof *px) == 0) {
 		b->key = key;
 		b->at = plat_now_ms();
-	} else b->key = 0;
+	} else { b->key = 0; b->no = key; }
 	free(px);
 	SDL_FreeSurface(s);
-	if (said < 20) { fprintf(stderr, "glass: what is behind a menu, %s in %u ms\n", b->key ? "ready" : "not made", b->at ? plat_now_ms() - t0 : 0); said++; }
+	if (said < 20) { fprintf(stderr, "glass: what is behind a menu, %s in %u ms\n", b->key ? "ready" : "not made", plat_now_ms() - t0); said++; }
 }
 
 static bool glass_put(app *a, const glass_back *b)
@@ -5233,7 +5236,7 @@ static void glass_ground(app *a)
 	static uint64_t key, want;
 	static unsigned since, asked;
 	static int cur;
-	static bool none = true;
+	static bool none = true, was_none = true;
 	SDL_Texture *t = NULL;
 	uint64_t k = 0;
 	unsigned now = plat_now_ms(), wait = 90;      /* once it has been there a moment: running down a list makes none */
@@ -5261,7 +5264,7 @@ static void glass_ground(app *a)
 		sysview *v = &a->view[a->sys_cursor];
 
 		if (v->cursor >= 0 && v->cursor < v->list.count && v->tex && (t = v->tex[v->cursor]))
-			k = glass_mix(glass_mix(glass_mix(14695981039346656037ull, (uint64_t)a->sys_cursor + 1), (uint64_t)v->cursor + 1), (uint64_t)(uintptr_t)t);
+			k = glass_mix(glass_mix(glass_mix(14695981039346656037ull, (uint64_t)a->sys_cursor + 1), (uint64_t)v->cursor + 1), (uint64_t)(uintptr_t)t + g_art_gen);
 		else if (v->list.count > 0) wait = 400;      /* its art may still be coming in */
 	}
 	if (k != want) { want = k; asked = now; }
@@ -5274,6 +5277,7 @@ static void glass_ground(app *a)
 				if (art[cur]) glass_art_make(a, art[cur], t);
 			}
 			key = want;
+			was_none = none;      /* the other is an old one, then, or never drawn */
 			none = !want;
 			since = now;
 		} else redraw_at(asked + wait + 1);
@@ -5288,7 +5292,7 @@ static void glass_ground(app *a)
 	}
 	for (i = 0; i < 2; i++) {
 		SDL_Texture *p = art[i ? cur : !cur];
-		float al = i ? (none ? 1.0f - f : f) : (none ? 0.0f : 1.0f - f);
+		float al = glass_fade(i, none, was_none, f);
 
 		if (!p || al <= 0.0f || (!key && f >= 1.0f)) continue;
 		SDL_SetTextureBlendMode(p, al >= 1.0f ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
@@ -6182,6 +6186,8 @@ static const char *frames_word(bool menu)
 
 static void draw_shelf(app *a)
 {
+	static bool taking;      /* for Glass: without what is there for a moment only */
+
 	/* Install whatever the workers finished, before anything is drawn.
 	 *
 	 * Here rather than in the main loop, because the main loop is one of
@@ -6216,13 +6222,18 @@ static void draw_shelf(app *a)
 		k = glass_mix(k, (uint64_t)a->sys.count);
 		/* the cards still coming in, four times a second at most */
 		if (g_back_shelf.key && g_back_gen != g_tex_gen && plat_now_ms() - g_back_shelf.at > 250) g_back_shelf.key = 0;
-		if (g_back_shelf.key == k && glass_put(a, &g_back_shelf)) return;
-		g_shelf_live = true;
-		draw_shelf(a);
-		g_shelf_live = false;
-		g_back_gen = g_tex_gen;
-		glass_take(a, &g_back_shelf, k);
-		glass_put(a, &g_back_shelf);
+		if (g_back_shelf.key != k || !glass_put(a, &g_back_shelf)) {
+			taking = true;
+			g_shelf_live = true;
+			draw_shelf(a);
+			g_shelf_live = taking = false;
+			if (g_back_shelf.no != k) {
+				g_back_gen = g_tex_gen;
+				glass_take(a, &g_back_shelf, k);
+				glass_put(a, &g_back_shelf);
+			}
+		}
+		draw_low_battery_chrome(a->r);      /* it blinks */
 		return;
 	}
 	draw_background(a);
@@ -6233,23 +6244,25 @@ static void draw_shelf(app *a)
 		else draw_games(a);
 		/* ChaOS: the letter, over whichever shelf of games it is about - the
 		 * games screen, or Cubic, whose faces are games */
-		if (a->screen != SCREEN_SYSTEMS || CARD_DIRS[g_dir].both)
+		if (!taking && (a->screen != SCREEN_SYSTEMS || CARD_DIRS[g_dir].both))
 			draw_letter_popup(a);
-		if (a->screen == SCREEN_GAMES) draw_shelf_note(a);
+		if (!taking && a->screen == SCREEN_GAMES) draw_shelf_note(a);
 	}
-	draw_low_battery_chrome(a->r);
+	if (!taking) draw_low_battery_chrome(a->r);
 }
 
 static void welcome_draw(app *a);   /* with xfer_screen, below */
 
 static void render(app *a)
 {
+	/* only those that follow at once: a title sliding by asks for 30 a second */
+	const bool run = !g_redraw_at;
+
 	g_redraw_at = REDRAW_NEVER;
-	plat_frames_of(frames_word(false));
 	g_shelf_live = true;
 	draw_shelf(a);
 	g_shelf_live = false;
-	g_back_shelf.key = 0;       /* the next menu looks again */
+	g_back_shelf.key = g_back_shelf.no = 0;       /* the next menu looks again */
 	if (a->sys.count <= 0) welcome_draw(a);
 	draw_upd_notice(a);
 	plat_draw_osd(a->r);
@@ -6259,6 +6272,7 @@ static void render(app *a)
 		redraw_now();
 	redraw_at(plat_osd_until());
 	g_shot_home = true;          /* MENU + X: a picture of the shelves */
+	plat_frames_of(run ? frames_word(false) : NULL);
 	plat_present();
 	g_shot_home = false;
 }
@@ -6886,7 +6900,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* ChaOS Pixel Burst: a theme changed in a menu */
 	ui_set_glass(g_glass);
 	if (ui_glass()) accent = glass_ink(accent);
-	plat_frames_of(frames_word(true));
+	if (!g_shelf_live) plat_frames_of(frames_word(true));      /* (the List is one too) */
 	TTF_Font *fm = ui_font(UI_F_MENU), *fh = ui_glass_head(ui_font(UI_F_LABEL), heading);
 	int row_h = menu_row_h();
 	int pad = menu_pad();
@@ -23868,13 +23882,16 @@ static void gm_load_bg(gm_ctx *c)
 }
 
 /* The overlay, from its PNG, for the backdrop: what the game will be under. */
+static unsigned g_ov_gen;        /* counts them: one's address can come back */
 static void gm_load_overlay(gm_ctx *c)
 {
+
 	app *a = c->a;
 	int o = gm_owner(a);
 	char path[LIB_PATH * 3], buf[8];
 	SDL_Surface *sf;
 
+	g_ov_gen++;
 	if (c->ov) { SDL_DestroyTexture(c->ov); c->ov = NULL; }
 	if (!overlay_label(a, o, buf, sizeof buf)) return;
 	overlay_dir(a, o, path, sizeof path);
@@ -24082,9 +24099,9 @@ static void gm_backdrop(app *a, void *ctx)
 	}
 	/* ChaOS: Glass: the game behind it soft, but where a page is for how the
 	 * game looks (its shader), and while Y is held */
-	if (ui_glass() && !g_glass_sharp && !a->in.down[IN_Y]) {
-		uint64_t k = glass_mix(glass_mix(14695981039346656037ull, g_soft_bg + 1u), (uint64_t)(uintptr_t)c->ov);
+	const uint64_t k = glass_mix(glass_mix(14695981039346656037ull, g_soft_bg + 1u), g_ov_gen + 1u);
 
+	if (ui_glass() && !g_glass_sharp && !a->in.down[IN_Y] && g_back_game.no != k) {
 		if (g_back_game.key != k || !glass_put(a, &g_back_game)) {
 			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
 			SDL_RenderClear(a->r);

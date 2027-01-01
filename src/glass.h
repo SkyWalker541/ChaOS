@@ -38,4 +38,10 @@ void glass_pill(uint32_t *out, int w, int h, int r, int mat, bool lit);
 /* A console's color, light enough to read on it: a Master System's red wasn't */
 unsigned glass_ink(unsigned rgb);
 
+/* How much of a cover shows, `f` of the way from one ground to the next: the
+ * newer of the two kept (`now`) or the one before. `none`: going to the plain
+ * color; `was_none`: coming from it, when the one before is an old cover and
+ * isn't to be seen. */
+float glass_fade(bool now, bool none, bool was_none, float f);
+
 #endif

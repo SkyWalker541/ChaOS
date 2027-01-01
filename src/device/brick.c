@@ -202,7 +202,8 @@ bool plat_soft_show(bool on)
 }
 
 /* ChaOS: how smoothly frames come, by what they are of. A frame is timed from
- * the one before it, and only in a run of them: a shelf at rest draws none. */
+ * the one before it, where both are of the same thing: a shelf at rest draws
+ * none, and says so (render). */
 #define FRAME_KINDS 6
 static struct { const char *of; unsigned n, late; uint64_t sum; unsigned worst; } frames[FRAME_KINDS];
 static const char *frames_of;
@@ -213,28 +214,32 @@ void plat_frames_of(const char *what) { frames_of = what; }
 static void frames_note(void)
 {
 	static uint64_t was;
+	static const char *was_of;
 	struct timespec t;
+	const char *of = frames_of;
 	uint64_t now;
 	unsigned d;
 	int i;
 
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	now = (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
-	d = now - was > 90000 ? 0 : (unsigned)(now - was);
+	d = of != was_of || now - was > 2000000 ? 0 : (unsigned)(now - was);
 	was = now;
-	if (!frames_of || !d || frames_said >= 60) return;
-	for (i = 0; i < FRAME_KINDS - 1 && frames[i].of && frames[i].of != frames_of; i++) ;
-	if (frames[i].of != frames_of) { memset(&frames[i], 0, sizeof frames[i]); frames[i].of = frames_of; }
+	was_of = of;
+	frames_of = NULL;            /* each says what it is */
+	if (!of || !d || frames_said >= 60) return;
+	for (i = 0; i < FRAME_KINDS - 1 && frames[i].of && frames[i].of != of; i++) ;
+	if (frames[i].of != of) { memset(&frames[i], 0, sizeof frames[i]); frames[i].of = of; }
 	frames[i].n++;
 	frames[i].sum += d;
 	if (d > 20000) frames[i].late++;      /* one a screen missed, at 60 a second */
 	if (d > frames[i].worst) frames[i].worst = d;
 	if (frames[i].n < 1200) return;
-	fprintf(stderr, "frames: %s: %.1f a second, %u of %u late, the longest %.1f ms\n", frames_of,
+	fprintf(stderr, "frames: %s: %.1f a second, %u of %u late, the longest %.1f ms\n", of,
 	        frames[i].n * 1e6 / (double)frames[i].sum, frames[i].late, frames[i].n, frames[i].worst / 1000.0);
 	frames_said++;
 	memset(&frames[i], 0, sizeof frames[i]);
-	frames[i].of = frames_of;
+	frames[i].of = of;
 }
 
 void plat_present(void)

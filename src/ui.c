@@ -179,6 +179,7 @@ static void glyphs_free(void);
 static void digits_free(void);
 
 static void glass_free(void);
+static void glass_font_free(void);
 static unsigned g_ui_gen = 1;
 unsigned ui_gen(void) { return g_ui_gen; }
 
@@ -200,6 +201,7 @@ void ui_quit(void)
 	}
 	px_tried = px_on = false;
 	glass_free();
+	glass_font_free();
 	g_ui_gen++;
 	if (f_mark) { TTF_CloseFont(f_mark); f_mark = NULL; }
 	if (f_over) { TTF_CloseFont(f_over); f_over = NULL; }
@@ -1370,6 +1372,11 @@ static void glass_free(void)
 
 	for (i = 0; i < GLASS_KEPT; i++) if (g_gk[i].tex) SDL_DestroyTexture(g_gk[i].tex);
 	memset(g_gk, 0, sizeof g_gk);
+}
+
+/* With the cache of drawn words, which goes by a font's address: never before */
+static void glass_font_free(void)
+{
 	if (g_glass_hf) TTF_CloseFont(g_glass_hf);
 	g_glass_hf = NULL;
 	g_glass_hf_tried = false;
