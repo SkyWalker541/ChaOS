@@ -20,10 +20,17 @@ typedef struct {
 	unsigned rgb;               /* the plastic */
 	int tint;                   /* how much of it, of 256 */
 	int shade;                  /* and of near-black over that, so letters read on any art */
-	unsigned trace;             /* the circuit board behind it */
+	unsigned line;              /* the thin lines between a page's parts */
+	unsigned rim, lit;          /* its edge; the chosen row, this much of it, of 256 */
+	int lit_a;
 } glass_mat;
 
 enum { GLASS_OFF, GLASS_COUNT = 6 };
+/* And past them, glass of an open book's own paper, one for each of
+ * CL_LOOK_LIST (Reading Options > Glass): not plastic, and not in Appearance */
+#define GLASS_PAGE GLASS_COUNT
+#define GLASS_ALL  (GLASS_PAGE + CL_LOOKS)
+glass_mat glass_of(int mat);
 extern const glass_mat GLASS[GLASS_COUNT];
 int glass_index(const char *id);
 

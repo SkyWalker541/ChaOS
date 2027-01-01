@@ -12,7 +12,7 @@ cursor on its screen and its round power button; the base unit with its
 three knobs, label plate, lights, floppy slot and eject button. Ports come from
 the PC. No strokes, as the deck has none. (An arcade stick until 2.7.4.)
 
-THE ACCENT, A0AEC0, a cool steel grey - the color of a PC case, which is
+THE ACCENT, C8D3EA, a cool steel grey - the color of a PC case, which is
 where ports come from, and the one family left on a shelf of twelve colors
 and two cyans (Favorites and Recently Played, tools/markdef.py's CYAN). The
 same value is the Ports row's accent in config/systems.cfg; change one,
@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLASSIC = os.path.join(ROOT, "res", "cards", "classic", "PORTS.png")
 FANCY = os.path.join(ROOT, "res", "cards", "fancy", "PORTS.png")
 
-STEEL = (0xA0, 0xAE, 0xC0)
+STEEL = (0xC8, 0xD3, 0xEA)
 SS = 4
 
 

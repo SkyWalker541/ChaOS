@@ -50,6 +50,7 @@ extern const rs_colors RS_COLORS_LIST[RS_COLORS_COUNT];
 #define RS_KEY_FONT   "read.font"
 #define RS_KEY_SIZE   "read.size"
 #define RS_KEY_COLORS "read.colors"
+#define RS_KEY_GLASS  "read.glass"
 #define RS_KEY_SPEED  "read.speed"
 
 /* Autoscroll, in words a minute */

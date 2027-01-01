@@ -27,7 +27,7 @@ import cardstyle
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CARDS = os.path.join(ROOT, "res", "cards")
 SRC = os.path.join(CARDS, "fancy", "source", "dreamcast-console.jpg")
-ORANGE = (0xE9, 0x5B, 0x1F)      # systems.cfg's accent: the disc's own orange
+BLUE = (0x5A, 0xB4, 0xFA)        # systems.cfg's accent: its swirl's blue, lit
 CLEAN = 4.0                      # pixels of the source, about five to the card's one
 LONG = 369                       # 96% of the 384px frame
 
@@ -65,7 +65,7 @@ def classic():
         for x in (-99, -33, 33, 99):                   # four controller ports
             box(x - 21, 104, x + 21, 129, 8, cut)
 
-    cardstyle.card(ORANGE, "DREAMCAST", mark).save(os.path.join(CARDS, "classic", "DC.png"))
+    cardstyle.card(BLUE, "DREAMCAST", mark).save(os.path.join(CARDS, "classic", "DC.png"))
 
 
 def fancy():

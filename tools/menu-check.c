@@ -767,7 +767,7 @@ static void system_menu(void)
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
 		/* ChaOS: no Style row (2026-12-19): Classic is the one look */
-		ck(mn == 6, "six rows with only music");
+		ck(mn == 7, "seven rows with only music");
 		ck(!strcmp(mrows[0].label, "Albums") && !strcmp(val(&mrows[0]), "7"),
 		   "how many albums");
 		ck(!strcmp(mrows[1].label, "Sort By") && mrows[1].live &&
@@ -776,11 +776,13 @@ static void system_menu(void)
 		ck(!strcmp(mrows[2].label, "Lock Screen") && !mrows[2].live &&
 		   !strcmp(val(&mrows[2]), "while playing"),
 		   "Lock Screen, dead and saying why with nothing playing");
-		ck(!strcmp(mrows[3].label, "Colors") && mrows[3].live && mrows[3].cycles &&
-		   !strcmp(val(&mrows[3]), "Light"), "Colors, Light to begin with");
-		ck(!strcmp(mrows[4].label, "Album Art") && mrows[4].live,
+		ck(!strcmp(mrows[3].label, "Glass") && !mrows[3].live && !strcmp(val(&mrows[3]), "Off in Appearance"),
+		   "Glass, dead and saying why with none in Appearance");
+		ck(!strcmp(mrows[4].label, "Colors") && mrows[4].live && mrows[4].cycles &&
+		   !strcmp(val(&mrows[4]), "Light"), "Colors, Light to begin with");
+		ck(!strcmp(mrows[5].label, "Album Art") && mrows[5].live,
 		   "covers to fetch, on a network");
-		ck(!strcmp(mrows[5].label, "Rescan Folder") && mrows[5].live,
+		ck(!strcmp(mrows[6].label, "Rescan Folder") && mrows[6].live,
 		   "and a rescan that works");
 		m.muse_playing = true;
 		sys_menu_build(&m, mrows, &mb, &mhead);
@@ -790,9 +792,9 @@ static void system_menu(void)
 		m.wifi = WIFI_OFF;
 		sys_menu_build(&m, mrows, &mb, &mhead);
 		ck(!strcmp(val(&mrows[1]), "Album"), "the order it is in");
-		ck(!mrows[4].live && !strcmp(val(&mrows[4]), "needs Wi-Fi"),
+		ck(!mrows[5].live && !strcmp(val(&mrows[5]), "needs Wi-Fi"),
 		   "Album Art says why it cannot, off the network");
-		ck(mrows[1].live && mrows[5].live,
+		ck(mrows[1].live && mrows[6].live,
 		   "and neither Sort By nor Rescan Folder needs one");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Core") != 0, "no Core: it has none");
@@ -810,15 +812,15 @@ static void system_menu(void)
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		/* and Reading Size, the read-along page's words, Lore's alone; no
 		 * Style (2026-12-19) */
-		ck(mn == 6, "six rows on Lore's card");
+		ck(mn == 7, "seven rows on Lore's card");
 		ck(!strcmp(mrows[0].label, "Books") && !strcmp(val(&mrows[0]), "2"),
 		   "how many books");
 		ck(!strcmp(mrows[1].label, "Sort By") && !strcmp(val(&mrows[1]), "Author"),
 		   "by author when nothing says otherwise");
 		ck(!strcmp(mrows[2].label, "Lock Screen") &&
 		   !strcmp(mrows[3].label, "Reading Size") && !strcmp(val(&mrows[3]), "Medium") &&
-		   !strcmp(mrows[4].label, "Colors") && !strcmp(val(&mrows[4]), "Light") && mrows[4].cycles &&
-		   !strcmp(mrows[5].label, "Rescan Folder"),
+		   !strcmp(mrows[4].label, "Glass") && !strcmp(mrows[5].label, "Colors") && !strcmp(val(&mrows[5]), "Light") && mrows[5].cycles &&
+		   !strcmp(mrows[6].label, "Rescan Folder"),
 		   "then Lock Screen, Reading Size (Medium), Colors (Light) and Rescan Folder");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Album Art") != 0,
@@ -828,10 +830,30 @@ static void system_menu(void)
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, false, ids) == 6 && ids[1] == SMM_SORT &&
-			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_COLORS && ids[5] == SMM_RESCAN,
-			   "books: the count, Sort By, Lock Screen, Reading Size, Colors and Rescan Folder");
+			ck(sys_menu_muse_rows(true, false, ids) == 7 && ids[1] == SMM_SORT &&
+			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_GLASS && ids[5] == SMM_COLORS && ids[6] == SMM_RESCAN,
+			   "books: the count, Sort By, Lock Screen, Reading Size, Glass, Colors and Rescan Folder");
 			ck(sys_menu_muse_rows(false, false, ids) == SM_MUSE_ROWS, "music: every row, Album Art included");
+		}
+		/* Glass in Appearance, and theirs on and off: one of the two rows
+		 * is ever the one in use, and both say what is so */
+		{
+			int k2, on, row;
+
+			for (k2 = 0; k2 <= 1; k2++) for (on = 0; on <= 1; on++) {
+				m.muse_books = k2;
+				m.glass = "Atomic Purple";
+				m.cl_glass = on;
+				m.colors = "Sepia";
+				(void)sys_menu_build(&m, mrows, &mb, &mhead);
+				row = k2 ? 4 : 3;
+				ck(mrows[row].live && !strcmp(val(&mrows[row]), on ? "On" : "Off"), "their Glass, on or off");
+				ck(mrows[row + 1].live == !on && mrows[row + 1].cycles == !on &&
+				   !strcmp(val(&mrows[row + 1]), on ? "Glass" : "Sepia"), "their Colors, live without it");
+			}
+			m.muse_books = true;
+			m.glass = m.colors = NULL;
+			m.cl_glass = false;
 		}
 		/* ChaOS: no Slider row (2026-12-25: its switch is the drawer's),
 		 * and in each of the four menus it can be, each row what its id says */

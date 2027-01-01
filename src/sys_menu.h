@@ -136,8 +136,9 @@ typedef enum {
  * Lore's one look. Reading Size is Lore's alone. */
 typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN,
                SMM_TEXT /* ChaOS: Lore's Reading Size, books only */,
-               SMM_COLORS /* ChaOS: Colors, Muse's and Lore's together */ } sm_muse_row;
-#define SM_MUSE_ROWS 6
+               SMM_COLORS /* ChaOS: Colors, Muse's and Lore's together */,
+               SMM_GLASS  /* and whether they wear Appearance's Glass */ } sm_muse_row;
+#define SM_MUSE_ROWS 7
 
 /* Muse's rows in order, for Lore's books or Muse's music. Returns how many.
  * The build and the key handler both ask this, so the two cannot disagree
@@ -255,7 +256,8 @@ typedef struct {
 	bool        update_new;  /* ChaOS: an update is waiting: a dot on Updates */
 	const char *update_dot;  /* ChaOS: whether that dot is wanted, "On" or "Off" */
 	const char *sync;        /* ChaOS: Syncthing's state, sync_row_value */
-	const char *glass;       /* ChaOS: Glass, its plastic (glass.h); NULL under Pixel Burst */
+	const char *glass;       /* ChaOS: Glass, its plastic (glass.h); NULL on Muse's menu while it is off */
+	bool        cl_glass;    /* ChaOS: Muse and Lore wear it too */
 	const char *menu_color;  /* ChaOS: the menus' accent's name, from theme.h */
 	const char *update;      /* ChaOS: Updates' value, upd_row_value */
 	bool        rewind;      /* ChaOS: this console keeps states to rewind to */

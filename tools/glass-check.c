@@ -86,6 +86,29 @@ int main(void)
 		   "a book's and a list's words read on its own page");
 #undef L
 	}
+	/* an open book's own: its chosen row's words, a light page's were 2.3 to 1
+	 * at the top of it (the separate review, 2027-01-01) */
+	for (i = 0; i < CL_LOOKS; i++) {
+		const cl_look *l = &CL_LOOK_LIST[i];
+		uint32_t *p = piece(972, 400, 18, GLASS_PAGE + i, 0), *q = piece(200, 48, 16, GLASS_PAGE + i, 2);
+		const int at[2] = { 8, 24 };
+#define L(v) lum((v >> 16 & 255) / 255.0, (v >> 8 & 255) / 255.0, (v & 255) / 255.0)
+		for (k = 0; k < 2; k++) {
+			const uint32_t a = q[(long)(GLASS_PAD + at[k]) * (200 + GLASS_PAD * 2) + GLASS_PAD + 100];
+			const uint32_t b = p[(long)(GLASS_PAD + 200) * (972 + GLASS_PAD * 2) + GLASS_PAD + 486];
+			const double f = (a >> 24) / 255.0;
+#define MIXED(s) ((a >> s & 255) / 255.0 * f + (b >> s & 255) / 255.0 * (1 - f))
+			const double row = lum(MIXED(16), MIXED(8), MIXED(0));
+
+			printf("  %-10s its chosen row %.1f, its page %.1f\n", l->label, ratio(L(l->hi_ink), row), ratio(L(l->ink), lum((b >> 16 & 255) / 255.0, (b >> 8 & 255) / 255.0, (b & 255) / 255.0)));
+			ck(ratio(L(l->hi_ink), row) >= 4.5, "an open book's chosen row reads, with its Glass");
+			ck(ratio(L(l->soft), lum((b >> 16 & 255) / 255.0, (b >> 8 & 255) / 255.0, (b & 255) / 255.0)) >= 3.5, "and its bars' quiet words");
+#undef MIXED
+		}
+#undef L
+		free(p);
+		free(q);
+	}
 	{	/* a coarse picture is two by two, and as light as it was */
 		uint32_t px[64];
 		int ok = 1;

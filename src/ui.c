@@ -179,7 +179,6 @@ static void glyphs_free(void);
 static void digits_free(void);
 
 static void glass_free(void);
-static void glass_font_free(void);
 static unsigned g_ui_gen = 1;
 unsigned ui_gen(void) { return g_ui_gen; }
 
@@ -201,7 +200,6 @@ void ui_quit(void)
 	}
 	px_tried = px_on = false;
 	glass_free();
-	glass_font_free();
 	g_ui_gen++;
 	if (f_mark) { TTF_CloseFont(f_mark); f_mark = NULL; }
 	if (f_over) { TTF_CloseFont(f_over); f_over = NULL; }
@@ -1367,7 +1365,6 @@ static void panel_draw(SDL_Renderer *r, const SDL_Rect *q, int inner, unsigned b
 /* ---- ChaOS: Glass ---------------------------------------------------------
  * Each piece is painted once for its size and kept: a frame is a copy of it. */
 #define GLASS_KEPT 10
-#define GLASS_HEAD_PT 56      /* whole pixels of that face, near the menus' own headings in height */
 static int g_glass_mat;
 static struct glass_kept {
 	SDL_Texture *tex;
@@ -1376,8 +1373,6 @@ static struct glass_kept {
 	unsigned used;
 } g_gk[GLASS_KEPT];
 static unsigned g_gk_clock;
-static TTF_Font *g_glass_hf;
-static bool g_glass_hf_tried;
 
 static void glass_free(void)
 {
@@ -1387,37 +1382,15 @@ static void glass_free(void)
 	memset(g_gk, 0, sizeof g_gk);
 }
 
-/* With the cache of drawn words, which goes by a font's address: never before */
-static void glass_font_free(void)
-{
-	if (g_glass_hf) TTF_CloseFont(g_glass_hf);
-	g_glass_hf = NULL;
-	g_glass_hf_tried = false;
-}
-
 void ui_set_glass(int mat)
 {
-	if (mat < 0 || mat >= GLASS_COUNT) mat = GLASS_OFF;
+	if (mat < 0 || mat >= GLASS_ALL) mat = GLASS_OFF;
 	if (mat == g_glass_mat) return;
 	glass_free();
 	g_glass_mat = mat;
 }
 
 int ui_glass(void) { return g_glass_mat; }
-
-TTF_Font *ui_glass_head(TTF_Font *f, const char *s)
-{
-	if (!ui_glass() || !f || px_on) return f;      /* (Pixel Burst has its own) */
-	if (!g_glass_hf_tried) {
-		bool was = px_on;
-
-		g_glass_hf_tried = true;
-		px_on = true;                 /* whose path it is */
-		g_glass_hf = TTF_OpenFont(ui_font_path(true), GLASS_HEAD_PT);
-		px_on = was;
-	}
-	return g_glass_hf && s && !px_missing(g_glass_hf, s) ? g_glass_hf : f;      /* (a name in any script: the face that has it) */
-}
 
 static SDL_Texture *glass_tex(SDL_Renderer *r, int w, int h, int rad, int kind)
 {

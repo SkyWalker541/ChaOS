@@ -47,7 +47,8 @@ exists because something once broke in a way nothing noticed:
 | `check-display` | Display Mode's default for each console, kept and read back, PT at every mode; and Aspect Shape there for NES and SNES at Aspect alone, each row beside it moving only its own setting, on the shelf and in a game |
 | `check-drawer` | Muse's and Lore's drawer (`src/drawer.h`): the slider's place says whether it is open; the blur behind it; and mute's two keys, through `src/device/brick.c` itself |
 | `check-glass` | Glass, the menus' look (`src/glass.h`): each plastic by its name, pieces of every size painted inside their bounds, and a menu's words light enough against each plastic whatever is behind it |
-| `check-reader-look` | an open ebook's options in the book's own colors, the same with Glass on as off |
+| `check-shelfcolors` | every shelf's color, the consoles' and ChaOS's own, far enough from every other |
+| `check-reader-look` | an open ebook's options in the book's own colors, the same with Appearance's Glass on as off, and its own Glass its own |
 | `check-bubbles` | the chosen row of each menu, in every theme, with Glass and without: its words and its arrow inside the bubble, and on the middle of it |
 | `check-lights` | The Brick's lights (`src/lights.c`): what every style, effect and alert asks of them, on both devices, charging, low, in a game; that a part's settings are read back as they were kept |
 | `check-brickleds` | Their kernel module, `dist/brick/plastron/source/brick-leds.c` as it is, on a stand-in kernel and light controller: whole pictures only, never with the supply off, nothing sent while nothing moves, and nothing left behind; and that the built module is that source's |

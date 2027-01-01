@@ -114,6 +114,7 @@ int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out)
 	out[n++] = SMM_SORT;
 	out[n++] = SMM_LOCK;
 	if (books) out[n++] = SMM_TEXT;      /* the read-along page's words */
+	out[n++] = SMM_GLASS;
 	out[n++] = SMM_COLORS;
 	if (!books && !no_wifi) out[n++] = SMM_ART;
 	out[n++] = SMM_RESCAN;
@@ -164,11 +165,16 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					                     true, .cycles = true,
 					                     .hint = "The read-along page's words" };
 					break;
+				case SMM_GLASS:
+					out[k] = (menu_row){ "Glass", !u->glass ? "Off in Appearance" : u->cl_glass ? "On" : "Off",
+					                     u->glass != NULL, .cycles = u->glass != NULL,
+					                     .hint = "As Appearance has it, or their own Colors" };
+					break;
 				case SMM_COLORS:
-					out[k] = (menu_row){ "Colors", u->glass ? "Glass" : u->colors ? u->colors : "Light",
-					                     !u->glass, .cycles = !u->glass,
-					                     .hint = u->glass ? "Appearance > Glass has them while it is on"
-					                                      : "The page and its words, in Muse and Lore" };
+					/* their own, once they don't wear Glass */
+					out[k] = (menu_row){ "Colors", u->glass && u->cl_glass ? "Glass" : u->colors ? u->colors : "Light",
+					                     !(u->glass && u->cl_glass), .cycles = !(u->glass && u->cl_glass),
+					                     .hint = "The page and its words, in Muse and Lore" };
 					break;
 				case SMM_ART:
 					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(u, net), net,

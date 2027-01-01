@@ -6,12 +6,12 @@
 #include <string.h>
 
 const glass_mat GLASS[GLASS_COUNT] = {
-	{ "off",    "Off",           0, 0, 0, 0 },
-	{ "purple", "Atomic Purple", 0x48288C, 169, 77, 0xC9B2FF },
-	{ "smoke",  "Smoked Black",  0x111018, 179, 77, 0xC8C6D4 },
-	{ "ice",    "Ice Blue",      0x124268, 169, 77, 0xAEE2FF },
-	{ "crt",    "CRT Green",     0x0A3022, 184, 77, 0xA5F2C4 },
-	{ "clear",  "Clear",         0x6E7288, 90, 138, 0xFFFFFF },
+	{ "off",    "Off",           0, 0, 0, 0, 0, 0, 0 },
+	{ "purple", "Atomic Purple", 0x48288C, 169, 77, 0xC9B2FF, 0xFFFFFF, 0xFFFFFF, 33 },
+	{ "smoke",  "Smoked Black",  0x111018, 179, 77, 0xC8C6D4, 0xFFFFFF, 0xFFFFFF, 33 },
+	{ "ice",    "Ice Blue",      0x124268, 169, 77, 0xAEE2FF, 0xFFFFFF, 0xFFFFFF, 33 },
+	{ "crt",    "CRT Green",     0x0A3022, 184, 77, 0xA5F2C4, 0xFFFFFF, 0xFFFFFF, 33 },
+	{ "clear",  "Clear",         0x6E7288, 90, 138, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 33 },
 };
 
 int glass_index(const char *id)
@@ -20,6 +20,29 @@ int glass_index(const char *id)
 
 	for (i = 0; id && i < GLASS_COUNT; i++) if (!strcmp(GLASS[i].id, id)) return i;
 	return GLASS_OFF;
+}
+
+static unsigned mix(unsigned a, unsigned b, int of256)
+{
+	unsigned o = 0;
+	int k;
+
+	for (k = 0; k < 24; k += 8) o |= (unsigned)((int)(a >> k & 255) + ((int)(b >> k & 255) - (int)(a >> k & 255)) * of256 / 256) << k;
+	return o;
+}
+
+glass_mat glass_of(int mat)
+{
+	if (mat >= GLASS_PAGE && mat < GLASS_ALL) {
+		const cl_look *l = &CL_LOOK_LIST[mat - GLASS_PAGE];
+
+		/* nearly all paper: the words under it are not to be read through it.
+		 * A light page's chosen row is darker than its highlight, for white
+		 * words on it under the light */
+		return (glass_mat){ l->key, l->label, l->bar, 250, 0, l->rule, l->dark ? 0xFFFFFF : l->rule,
+		                    l->dark ? l->hi : mix(l->hi, l->ink, 145), l->dark ? 226 : 250 };
+	}
+	return GLASS[mat > 0 && mat < GLASS_COUNT ? mat : 1];
 }
 
 typedef struct { float r, g, b, a; } col;     /* 0 to 1, not premultiplied */
@@ -51,52 +74,27 @@ static float outside(float x, float y, float w, float h, float r)
 	return sqrtf(ax * ax + ay * ay) + (dx > dy ? (dx < 0 ? dx : 0) : (dy < 0 ? dy : 0)) - r;
 }
 
-/* The circuit board: runs of two pixels, some straight, some with a bend, each
- * from a round pad. The same every time. */
-static void traces(uint8_t *m, int w, int h)
-{
-	unsigned s = (unsigned)(w * 7 + h) | 1;
-	int i, j, k, n = w < 16 || h < 16 ? 0 : (int)((long)w * h / 11000);
-
-#define NEXT() (s = s * 1103515245u + 12345u, (int)(s >> 16 & 0x7fff))
-#define DOT(X, Y) do { int qx = (X), qy = (Y); if (qx >= 0 && qy >= 0 && qx < w && qy < h) m[(long)qy * w + qx] = 1; } while (0)
-	for (i = 0; i < n; i++) {
-		int x = NEXT() % (w / 16) * 16, y = NEXT() % (h / 16) * 16, d = NEXT() & 1 ? 1 : -1;
-		int run = (2 + NEXT() % 7) * 16, drop = NEXT() % 6 * 16;
-
-		for (j = -4; j <= 4; j++) for (k = -4; k <= 4; k++) if (j * j + k * k <= 18) DOT(x + j, y + k);
-		for (j = 0; j < run; j++, x += d) { DOT(x, y); DOT(x, y + 1); }
-		for (j = 0; j < 24; j++, x += d, y++) { DOT(x, y); DOT(x + 1, y); DOT(x, y + 1); }
-		for (j = 0; j < drop; j++, y++) { DOT(x, y); DOT(x + 1, y); }
-	}
-#undef DOT
-#undef NEXT
-}
-
 static void piece(uint32_t *out, int w, int h, int r, int mat, bool pill, bool lit)
 {
-	const glass_mat *g = &GLASS[mat > 0 && mat < GLASS_COUNT ? mat : 1];
+	const glass_mat m = glass_of(mat), *g = &m;
 	const int P = GLASS_PAD, W = w + P * 2, H = h + P * 2, edge = r + 3;
-	uint8_t *m = NULL;
 	int x, y;
 
 	if (r > h / 2) r = h / 2;
 	if (r > w / 2) r = w / 2;
-	if (!pill && (m = calloc((size_t)w, (size_t)h))) traces(m, w, h);
 	for (y = 0; y < H; y++) {
 		const int iy = y - P;
 		const float shine = iy < 0 || iy >= h ? 0 : (float)(lit ? .17 : .15) * fmaxf(0, 1 - (float)iy / (h < 120 ? h : 120));
 		col c = { 0, 0, 0, 0 };
-		uint32_t *row = out + (long)y * W, plain, trace;
+		uint32_t *row = out + (long)y * W, plain;
 
-		if (lit) c = over(c, 0xFFFFFF, .13f);
+		if (lit) c = over(c, g->lit, g->lit_a / 256.0f);
 		else {
 			c = over(c, g->rgb, g->tint / 256.0f);
 			c = over(c, 0x0A0814, g->shade / 256.0f);
 		}
 		if (!lit && !(iy & 3)) c = over(c, 0xFFFFFF, .022f);      /* a tube's lines, hardly there */
 		plain = pack(over(c, 0xFFFFFF, shine));
-		trace = pack(over(over(c, g->trace, .085f), 0xFFFFFF, shine));
 		for (x = 0; x < W; x++) {
 			const int ix = x - P;
 			float o, in, rim, light, sh;
@@ -104,7 +102,7 @@ static void piece(uint32_t *out, int w, int h, int r, int mat, bool pill, bool l
 
 			/* most of it: no edge near */
 			if (ix >= edge && ix < w - edge && iy >= 3 && iy < h - 3) {
-				row[x] = m && m[(long)iy * w + ix] ? trace : plain;
+				row[x] = plain;
 				continue;
 			}
 			o = outside(ix + .5f, iy + .5f, (float)w, (float)h, (float)r);
@@ -114,15 +112,14 @@ static void piece(uint32_t *out, int w, int h, int r, int mat, bool pill, bool l
 			sh = sh >= 15 ? 0 : sh <= 0 ? 1 : 1 - sh / 15;
 			q = (col){ 0, 0, 0, (1 - in) * sh * sh * (pill ? .34f : .5f) };
 			if (in > 0) {
-				col b = m && ix >= 0 && iy >= 0 && ix < w && iy < h && m[(long)iy * w + ix] ? over(c, g->trace, .085f) : c;
+				col b = over(c, 0xFFFFFF, shine);
 
-				b = over(b, 0xFFFFFF, shine);
 				/* the rim, two pixels: the light is above, to the left */
 				rim = o < -2.5f ? 0 : o > -1.5f ? 1 : o + 2.5f;
 				light = (float)iy / h;
 				if (!pill) light = light * .6f + (float)ix / w * .4f;
 				light = light < .5f ? .62f - light * .92f : .16f + (light - .5f) * .36f;
-				b = over(b, 0xFFFFFF, rim * light);
+				b = over(b, g->rim, rim * light);
 				/* the two side by side in this pixel */
 				{
 					float a = b.a * in + q.a;
@@ -133,32 +130,12 @@ static void piece(uint32_t *out, int w, int h, int r, int mat, bool pill, bool l
 			row[x] = pack(q);
 		}
 	}
-	free(m);
 }
 
 /* ---- Pixel Burst's: the same plastic in squares of GLASS_CELL. Steps for
  * corners, a dither for the light, a hard shadow, and the theme's own cream
  * rim and dark line. */
 #define CELL GLASS_CELL
-
-static void traces_px(uint8_t *m, int w, int h)
-{
-	unsigned s = (unsigned)(w * 7 + h) | 1;
-	int i, j, k, n = w < 12 || h < 12 ? 0 : (int)((long)w * h / 620);
-
-#define NEXT() (s = s * 1103515245u + 12345u, (int)(s >> 16 & 0x7fff))
-#define DOT(X, Y) do { int qx = (X), qy = (Y); if (qx >= 0 && qy >= 0 && qx < w && qy < h) m[(long)qy * w + qx] = 1; } while (0)
-	for (i = 0; i < n; i++) {
-		int x = NEXT() % (w / 4) * 4, y = NEXT() % (h / 4) * 4, d = NEXT() & 1 ? 1 : -1;
-		int run = (2 + NEXT() % 6) * 4, drop = NEXT() % 5 * 4;
-
-		for (j = -1; j <= 1; j++) for (k = -1; k <= 1; k++) DOT(x + j, y + k);
-		for (j = 0; j < run; j++, x += d) DOT(x, y);
-		for (j = 0; j < drop; j++, y++) DOT(x, y);
-	}
-#undef DOT
-#undef NEXT
-}
 
 /* whether a cell, so far from each end, is in the shape; its corners are cut */
 static bool in_px(int cx, int cy, int rcx, int rcy, bool pill)
@@ -172,13 +149,11 @@ static bool in_px(int cx, int cy, int rcx, int rcy, bool pill)
 static void piece_px(uint32_t *out, int w, int h, int mat, bool pill, bool lit)
 {
 	static const unsigned char BAYER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
-	const glass_mat *g = &GLASS[mat > 0 && mat < GLASS_COUNT ? mat : 1];
-	const int P = GLASS_PAD, W = w + P * 2, H = h + P * 2, cw = (w + CELL - 1) / CELL, ch = (h + CELL - 1) / CELL;
+	const glass_mat m = glass_of(mat), *g = &m;
+	const int P = GLASS_PAD, W = w + P * 2, H = h + P * 2;
 	const int off = pill ? CELL : CELL * 2;
-	uint8_t *m = pill ? NULL : calloc((size_t)cw, (size_t)ch);
 	int x, y;
 
-	if (m) traces_px(m, cw, ch);
 	for (y = 0; y < H; y++) {
 		const int iy = y - P;
 		uint32_t *row = out + (long)y * W;
@@ -202,7 +177,7 @@ static void piece_px(uint32_t *out, int w, int h, int mat, bool pill, bool lit)
 				row[x] = pack(over(c, lit ? 0xFFFFFF : 0xF4EAD5, lit ? .62f : pill ? .55f : .88f));
 				continue;
 			}
-			if (lit) c = over(c, 0xFFFFFF, .20f);
+			if (lit) c = over(c, g->lit, g->lit_a < 64 ? .20f : g->lit_a / 256.0f);
 			else {
 				c = over(c, g->rgb, g->tint / 256.0f);
 				c = over(c, 0x0A0814, g->shade / 256.0f);
@@ -212,7 +187,6 @@ static void piece_px(uint32_t *out, int w, int h, int mat, bool pill, bool lit)
 				continue;
 			}
 			if (!pill) {
-				if (m && m[(long)cy * cw + cx]) c = over(c, g->trace, .11f);
 				/* the light from above, thinning out in dots */
 				if (BAYER[cy & 3][cx & 3] < 13 - cy / 2) c = over(c, 0xFFFFFF, .055f);
 			} else if (cy < 2) c = over(c, 0xFFFFFF, .07f);
@@ -220,7 +194,6 @@ static void piece_px(uint32_t *out, int w, int h, int mat, bool pill, bool lit)
 #undef FROM
 		}
 	}
-	free(m);
 }
 
 void glass_panel_px(uint32_t *out, int w, int h, int mat) { piece_px(out, w, h, mat, false, false); }
@@ -244,21 +217,12 @@ void glass_chunky(uint32_t *px, int w, int h)
 	}
 }
 
-static unsigned mix(unsigned a, unsigned b, int of256)
-{
-	unsigned o = 0;
-	int k;
-
-	for (k = 0; k < 24; k += 8) o |= (unsigned)((int)(a >> k & 255) + ((int)(b >> k & 255) - (int)(a >> k & 255)) * of256 / 256) << k;
-	return o;
-}
-
 void glass_look(int mat, cl_look *l)
 {
-	const glass_mat *g = &GLASS[mat > 0 && mat < GLASS_COUNT ? mat : 1];
-	const unsigned bg = mix(g->rgb, 0x0A0814, mat == GLASS_COUNT - 1 ? 160 : 116);
+	const glass_mat m = glass_of(mat), *g = &m;
+	const unsigned bg = mix(g->rgb, 0x0A0814, mat == GLASS_PAGE - 1 ? 160 : 116);
 
-	*l = (cl_look){ g->id, g->name, true, bg, mix(bg, 0xFFFFFF, 16), mix(bg, g->trace, 76), 0xEDEDF2, 0xBFBFCF,
+	*l = (cl_look){ g->id, g->name, true, bg, mix(bg, 0xFFFFFF, 16), mix(bg, g->line, 76), 0xEDEDF2, 0xBFBFCF,
 	                mix(bg, 0xFFFFFF, 46), 0xFFFFFF, mix(bg, 0xFFFFFF, 130), mix(bg, 0x000000, 120), mix(bg, 0xFFFFFF, 46), 0xE8C890 };
 }
 

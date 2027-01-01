@@ -227,7 +227,7 @@ than any one console:
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
-| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too, in place of their Colors, except an open ebook, which keeps its own, and Pixel Burst has a pixel cut of its own), **Lights**, and Shelves |
+| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Lights**, and Shelves |
 | **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, **Show Game Count** (how many games, under each console), Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
 | **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
@@ -644,9 +644,9 @@ adds the song to a playlist or changes its artwork (in a book with its text, X s
 
 **Settings** (MENU opens it too, anywhere in Muse or Lore): **Play Order** (In
 Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
-Screen**, **Colors**, **Album Art** and
+Screen**, **Glass**, **Colors**, **Album Art** and
 **Rescan Folder**; Lore's has **Reading Size** in place of Album Art. A, Left
-and Right change a row. **Colors** are Muse's and Lore's, both: Light, Charcoal, Night, Dusk, Amber or Sepia. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
+and Right change a row. **Glass** is whether Muse and Lore wear Appearance's Glass; with it off they have their own **Colors**, one choice for both: Light, Charcoal, Night, Dusk, Amber or Sepia. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
 for the albums with none (or a small one), and for Singles by each song's
 artist and album tags, showing what it is looking up, how far it has got and
 what it found; it needs Wi-Fi, and B stops it.
@@ -761,7 +761,7 @@ told apart. A on one opens its page, where you left it:
 | **L1/R1** | the chapter before or after |
 | **A** | **autoread**: the page scrolls by itself, the line being read held halfway down. A again pauses it; moving the page by hand stops it |
 | **X** | how far through the book you are and the minutes left in the chapter |
-| **Y** | the options, for every book: **Font** (Literata, Crimson Pro, Atkinson Hyperlegible, Inter), **Size**, **Colors** (Match Muse & Lore, which follows their Colors, or Night, Dusk, Amber, Sepia), **Autoread Speed** (200 to 600 words a minute) and **Chapters** |
+| **Y** | the options, for every book: **Font** (Literata, Crimson Pro, Atkinson Hyperlegible, Inter), **Size**, **Colors** (Match Muse & Lore, which follows their Colors, or Night, Dusk, Amber, Sepia), **Glass** (the options and bars as frosted paper, in the book's colors; off to begin with, and nothing to do with Appearance's), **Autoread Speed** (200 to 600 words a minute) and **Chapters** |
 | **B** | back to Lore |
 
 The place is kept as you read, and when you leave or the Brick turns off. A book

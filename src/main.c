@@ -341,6 +341,7 @@ static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are 
 /* The pocket lock's gate and MENU's way in, defined with the lock itself. */
 static bool lock_allowed(void);
 static int g_cl_look;                 /* ChaOS: Muse's and Lore's Colors (cl_look_load) */
+static bool g_cl_glass = true;        /* and whether they wear Appearance's Glass or those */
 static void cl_look_step(int d);
 static Uint32 g_drawer_want;          /* ChaOS: when MENU + F1 was pressed in the game, 0 not */
 static bool g_drawer_asked;           /* ChaOS: the game is pausing for the drawer (mini_game) */
@@ -1541,6 +1542,9 @@ static void pn_speed_load(void)
 /* And Lore's, the books' card: aged parchment, Eric's from the mockups of
  * 2026-11-11 (tools/genlorecard.py draws its card from the same value). */
 #define LORE_ACCENT 0xD8BB8Cu
+/* Favorites' heart and Recently Played's clock, as on their cards */
+#define FAV_ACCENT  0xFF4580u
+#define REC_ACCENT  0x22E0DAu
 static ml_lib g_muse;
 /* Where the scan read it from: the card, which holds Music and Audiobooks. */
 static char   g_muse_root[CFG_STR * 2];
@@ -5130,6 +5134,13 @@ static void redraw_now(void)    { g_redraw_at = 0; }
  * on, which is also less to draw than the live shelf it stands for; and a
  * shelf's is its game's art, made tiny by the GPU and shown large. */
 static int  g_glass;              /* Appearance > Glass, by GLASS[] */
+#define CL_GLASS_KEY "muse.glass"
+/* Muse's and Lore's: Appearance's, unless they have their own Colors */
+static int cl_mat(void)
+{
+	/* not where the CPU draws (Dreamcast's drawer), which has no see-through page */
+	return g_cl_glass && !(g_dc_play && plat_soft_picture()) ? g_glass : GLASS_OFF;
+}
 static bool g_shelf_live;         /* the shelf itself is being drawn, not a menu over it */
 
 typedef struct { SDL_Texture *tex; SDL_Renderer *r; unsigned gen; uint64_t key, no; unsigned at; } glass_back;      /* no: one that couldn't be made, not tried again each frame */
@@ -6976,8 +6987,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	ui_set_glass(g_glass);
 	if (ui_glass()) accent = glass_ink(accent);
 	if (!g_shelf_live) plat_frames_of(frames_word(true));      /* (the List is one too) */
-	/* the List's title stays in the List's own letters (the maintainer, 2027-01-01) */
-	TTF_Font *fm = ui_font(UI_F_MENU), *fh = g_shelf_live ? ui_font(UI_F_LABEL) : ui_glass_head(ui_font(UI_F_LABEL), heading);
+	/* a heading is in its rows' own letters, Glass or not; only Pixel Burst has
+	 * a face for them (the maintainer, 2027-01-01) */
+	TTF_Font *fm = ui_font(UI_F_MENU), *fh = ui_font(UI_F_LABEL);
 	int row_h = menu_row_h();
 	int pad = menu_pad();
 	/* A rule is 2px of bar plus the gap the heading's rule gets below it, so
@@ -8257,6 +8269,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.text_size  = TEXT_SIZES[g_text_size].name;
 		u.colors     = CL_LOOK_LIST[g_cl_look].label;
 		u.glass      = g_glass ? GLASS[g_glass].name : NULL;
+		u.cl_glass   = g_cl_glass;
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -8613,8 +8626,18 @@ typedef struct menu_frame {
 	void              *ctx;
 	int                sel;
 	struct menu_frame *up;
+	int                color;   /* the Menu Color as it opened */
 } menu_frame;
 static menu_frame *g_menu_top;
+
+/* A screen's accent now: the Menu Color's moves as it is chosen, on the menu
+ * it is chosen on and on those that one was opened from (the maintainer,
+ * 2027-01-01: it only showed once the menu was opened again) */
+static unsigned frame_accent(const app *a, const menu_frame *f)
+{
+	if (f->st->follow_tint) return a->tint;
+	return f->st->accent == MENU_COLORS[f->color].rgb ? MENU_ACCENT : f->st->accent;
+}
 
 static void menu_top_sel(int sel) { if (g_menu_top) g_menu_top->sel = sel; }
 
@@ -8747,7 +8770,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			g_menu_root = st->root;
 			g_menu_status = st->status;
 			menu_draw(a, heading, rows, n, sel, st->fixed_w,
-			          st->follow_tint ? a->tint : st->accent);
+			          frame_accent(a, g_menu_top));
 			g_menu_root = false;
 			g_menu_status = false;
 		}
@@ -8771,7 +8794,7 @@ static menu_exit menu_run(app *a, const menu_style *st,
                           menu_build_fn build, menu_key_fn on_key, void *ctx)
 {
 	menu_exit how;
-	menu_frame me = { st, build, ctx, st->start_sel, g_menu_top };
+	menu_frame me = { st, build, ctx, st->start_sel, g_menu_top, g_menu_color };
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -8852,7 +8875,7 @@ static void notice_draw_under(app *a, notice_ctx *c, bool panel)
 			g_menu_root = u->st->root;
 			g_menu_status = u->st->status;
 			menu_draw(a, heading, rows, n, u->sel < n ? u->sel : 0, u->st->fixed_w,
-			          u->st->follow_tint ? a->tint : u->st->accent);
+			          frame_accent(a, u));
 			g_menu_root = false;
 			g_menu_status = false;
 		}
@@ -8932,6 +8955,7 @@ static void notice_run(app *a, const char *heading, const char *msg)
 	st.on_step   = NULL;
 	st.start_sel = c.n;         /* on OK */
 	if (!st.fixed_w) st.fixed_w = menu_shelf_width(a);
+	if (g_menu_top && !st.follow_tint) st.accent = frame_accent(a, g_menu_top);
 	if (!base->accent && !base->follow_tint) st.follow_tint = true;
 	notice_snapshot(a, &c);
 	g_menu_snap = true;   /* OK's highlight starts on OK, the screen's on its row */
@@ -15084,6 +15108,13 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 			} else if (id == SMM_COLORS) {
 				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) cl_look_step(key == IN_LEFT ? -1 : 1);
 				return MENU_STAY;
+			} else if (id == SMM_GLASS) {
+				if (g_glass && (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT)) {
+					g_cl_glass = !g_cl_glass;
+					db_set_int(db_dev(), CL_GLASS_KEY, g_cl_glass);
+					ui_set_glass(cl_mat());      /* what is measured before the page is drawn goes by it */
+				}
+				return MENU_STAY;
 			} else if (id == SMM_LOCK) {
 				/* Closes the menu; the screen underneath locks. */
 				if (key != IN_ACCEPT) return MENU_STAY;
@@ -16724,7 +16755,9 @@ static bool              g_muse_gone;    /* that rule ended what was underneath 
  * Classic screen, its keyboard and the read page draw from these. */
 typedef struct { SDL_Color bg, bar, rule, ink, soft, hi, hi_ink, dim; } cl_palette;
 /* Their Colors, or Glass's own while it is on (Appearance > Glass) */
-static const cl_look *g_tx_look;    /* an open book's own, while it is drawn (tx_look) */
+static const cl_look *g_tx_look;    /* an open book's own, while it is open (tx_look) */
+static int g_tx_mat;                /* and its Glass, of that paper, or none */
+static bool g_tx_glass;             /* Reading Options > Glass */
 static int cl_look_id(void) { return g_tx_look ? 100 + (int)(g_tx_look - CL_LOOK_LIST) : ui_glass() ? CL_LOOKS + ui_glass() : g_cl_look; }
 static const cl_look *cl_look_now(void)
 {
@@ -16997,9 +17030,9 @@ static void cl_page(app *a)
 {
 	SDL_Renderer *r = a->r;
 
-	ui_set_glass(g_tx_look ? 0 : g_glass);
+	ui_set_glass(g_tx_look ? g_tx_mat : cl_mat());
 	if (g_mini.on) SDL_SetRenderTarget(r, g_mini.page);
-	if (!ui_glass()) g_cl_art.tex = NULL;
+	if (!ui_glass() || g_tx_look) g_cl_art.tex = NULL;      /* (a book's is its paper) */
 	else {
 		SDL_Texture *t = g_cl_art.tex;
 
@@ -17612,6 +17645,7 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 }
 
 static int cl_top(SDL_Renderer *r, const char *heading);
+static int cl_top_over(SDL_Renderer *r, const char *heading, int end);
 
 #define CL_LOOK_KEY "muse.colors"
 #define CL_DARK_KEY "muse.dark"   /* until 2.9.7-test: Dark Mode, on or off */
@@ -17622,6 +17656,7 @@ static void cl_look_load(void)
 
 	db_get_str(db_dev(), CL_LOOK_KEY, v, sizeof v, "");
 	g_cl_look = cl_look_saved(v, db_get_int(db_dev(), CL_DARK_KEY, 0) != 0);
+	g_cl_glass = db_get_int(db_dev(), CL_GLASS_KEY, 1) != 0;
 }
 
 /* Dark Mode's own setting is kept in step, for a card that goes back to a
@@ -17957,11 +17992,11 @@ static muse_exit lore_read_screen(app *a)
 #define TX_W        (TORTOS_SCREEN_W - 2 * TX_MARGIN_X)
 #define TX_VIEW_H   (TORTOS_SCREEN_H - 2 * TX_MARGIN_Y)
 #define TX_PIECES   16
-#define TX_OPT_TOP  (CL_Y0 + TXO_ROWS * CL_ROW_H)   /* the options' list, the page under it */
+#define TX_OPT_TOP  (CL_Y0 + TXO_ROWS * CL_ROW_H + (ui_glass() ? 22 : 0))   /* the options' list, the page under it */
 #define TX_OPT_FOOT 56
 
 /* Y's options, by what they are */
-typedef enum { TXO_FONT, TXO_SIZE, TXO_COLORS, TXO_SPEED, TXO_CHAPTERS, TXO_ROWS } tx_option;
+typedef enum { TXO_FONT, TXO_SIZE, TXO_COLORS, TXO_GLASS, TXO_SPEED, TXO_CHAPTERS, TXO_ROWS } tx_option;
 
 /* A line's words in one face, made into a texture in white to be tinted */
 typedef struct { SDL_Texture *tex; int x, y, w, h; } tx_piece;
@@ -18614,7 +18649,7 @@ static int tx_words_left(void)
 
 /* What Y's options are set to, and one of them stepped: that one and no other
  * (--muse-menu-check). False when it is at its end already. */
-typedef struct { int font, size, colors, speed; } tx_set;
+typedef struct { int font, size, colors, speed; bool glass; } tx_set;
 
 static bool tx_set_step(tx_set *s, tx_option row, int dir)
 {
@@ -18622,6 +18657,7 @@ static bool tx_set_step(tx_set *s, tx_option row, int dir)
 
 	switch (row) {
 	case TXO_FONT:   s->font = (s->font + dir + RS_FONT_COUNT) % RS_FONT_COUNT; return true;
+	case TXO_GLASS:  s->glass = !s->glass; return true;
 	case TXO_COLORS: s->colors = (s->colors + dir + RS_COLORS_COUNT) % RS_COLORS_COUNT; return true;
 	case TXO_SIZE:
 		to = s->size + dir;
@@ -18662,16 +18698,19 @@ static const rs_colors *tx_colors(int at)
 	return &own;
 }
 
-/* An open book's pages, its options and its chapters are flat and in the
- * book's colors, whatever the launcher's look: from here to tx_look(NULL), as
+/* An open book's pages, its options and its chapters are in the book's colors,
+ * whatever the launcher's look, and flat; or with its own Glass, of its own
+ * paper, whatever Appearance's is (the maintainer, 2027-01-01): from here to tx_look(NULL), as
  * the book is left or another screen opens over it. Not put back each frame:
  * that would let go of every drawn word as autoread scrolls. */
 static void tx_look(const rs_colors *col)
 {
 	int i = col ? cl_look_index(col->key) : -1;
 
-	g_tx_look = !col ? NULL : &CL_LOOK_LIST[i >= 0 ? i : g_cl_look];
-	ui_set_glass(col ? 0 : g_glass);
+	if (i < 0) i = g_cl_look;
+	g_tx_look = col ? &CL_LOOK_LIST[i] : NULL;
+	g_tx_mat = g_tx_glass ? GLASS_PAGE + i : GLASS_OFF;
+	ui_set_glass(col ? g_tx_mat : cl_mat());
 }
 
 /* X's bars, in the book's colors */
@@ -18681,18 +18720,24 @@ static void tx_draw_bars(app *a, const rs_colors *col, const char *title, int sp
 	TTF_Font *fs = ui_font(UI_F_META);
 	SDL_Color page = tx_color(col->page), ink = tx_color(col->text), dim = tx_color(col->dim);
 	SDL_Color accent = tx_color(col->accent), panel = tx_mix(page, ink, 0.08f);
+	if (ui_glass()) dim = CL_SOFT;      /* (its panel is lighter than the page) */
 	int top_h = 64, bar_h = 124, by = TORTOS_SCREEN_H - bar_h + 18, minutes;
 	char line[400], fit[400];
 	double share = tx_share();
 
-	tx_fill(r, (SDL_Rect){ 0, 0, TORTOS_SCREEN_W, top_h }, panel, 255);
-	tx_fill(r, (SDL_Rect){ 0, TORTOS_SCREEN_H - bar_h, TORTOS_SCREEN_W, bar_h }, panel, 255);
+	if (ui_glass()) {
+		ui_panel(r, &(SDL_Rect){ 8, 6, TORTOS_SCREEN_W - 16, top_h - 4 }, 18, MENU_ACCENT);
+		ui_panel(r, &(SDL_Rect){ 8, TORTOS_SCREEN_H - bar_h - 4, TORTOS_SCREEN_W - 16, bar_h - 4 }, 18, MENU_ACCENT);
+	} else {
+		tx_fill(r, (SDL_Rect){ 0, 0, TORTOS_SCREEN_W, top_h }, panel, 255);
+		tx_fill(r, (SDL_Rect){ 0, TORTOS_SCREEN_H - bar_h, TORTOS_SCREEN_W, bar_h }, panel, 255);
+	}
 	if (g_tx.heading[0] && strcmp(g_tx.heading, title))
 		cut_ok(snprintf(line, sizeof line, "%s  -  %s", title, g_tx.heading));
 	else
 		snprintf(line, sizeof line, "%s", title);
 	ui_fit_text(fs, line, fit, sizeof fit, TX_W);
-	ui_text(r, fs, fit, TX_MARGIN_X, 14, -1, dim);
+	ui_text(r, fs, fit, TX_MARGIN_X, ui_glass() ? 6 + (top_h - 4) / 2 - ui_font_mid(UI_F_META) : 14, -1, dim);
 
 	ui_round_rect(r, &(SDL_Rect){ TX_MARGIN_X, by, TX_W, 6 }, 3, tx_mix(page, ink, 0.22f));
 	if (share > 0)
@@ -18734,7 +18779,7 @@ static void tx_list_row(SDL_Renderer *r, int y, const char *label, const char *v
 static void tx_draw_options(app *a, const rs_colors *col, const char *const *value, int row)
 {
 	static const char *const label[TXO_ROWS] = {
-		[TXO_FONT] = "Font", [TXO_SIZE] = "Size", [TXO_COLORS] = "Colors",
+		[TXO_FONT] = "Font", [TXO_SIZE] = "Size", [TXO_COLORS] = "Colors", [TXO_GLASS] = "Glass",
 		[TXO_SPEED] = "Autoread Speed", [TXO_CHAPTERS] = "Chapters",
 	};
 	SDL_Renderer *r = a->r;
@@ -18742,11 +18787,11 @@ static void tx_draw_options(app *a, const rs_colors *col, const char *const *val
 
 	tx_draw(a, col, TX_OPT_TOP + 26);
 	tx_fill(r, (SDL_Rect){ 0, 0, VW, TX_OPT_TOP }, CL_BG, 255);
-	cl_top(r, "Reading Options");
+	cl_top_over(r, "Reading Options", TX_OPT_TOP);
 	for (k = 0; k < TXO_ROWS; k++)
 		tx_list_row(r, CL_Y0 + k * CL_ROW_H, label[k], k == TXO_CHAPTERS ? NULL : value[k],
 		            k == TXO_CHAPTERS, k == row, false, 0);
-	tx_fill(r, (SDL_Rect){ 0, TX_OPT_TOP, VW, 2 }, CL_RULE, 255);
+	if (!ui_glass()) tx_fill(r, (SDL_Rect){ 0, TX_OPT_TOP, VW, 2 }, CL_RULE, 255);
 	tx_fill(r, (SDL_Rect){ 0, TORTOS_SCREEN_H - TX_OPT_FOOT + 4, VW, TX_OPT_FOOT }, tx_color(col->page), 255);
 	ui_text(r, ui_font(UI_F_META), row == TXO_CHAPTERS ? "A: open    B: done" : "Left/Right: change    B: done",
 	        VW / 2, VH - 46, 0, tx_color(col->dim));
@@ -18796,6 +18841,7 @@ static muse_exit lore_text_screen(app *a, int al)
 	db_get_str(db_dev(), RS_KEY_COLORS, val, sizeof val, "");
 	set.colors = rs_colors_index(val);
 	col = tx_colors(set.colors);
+	set.glass = g_tx_glass = db_get_int(db_dev(), RS_KEY_GLASS, 0) != 0;
 
 	db_get_str(db_dev(), RS_KEY_SPEED, val, sizeof val, "");
 	set.speed = rs_speed(val);
@@ -18944,13 +18990,16 @@ static muse_exit lore_text_screen(app *a, int al)
 					} else if (row == TXO_COLORS) {
 						col = tx_colors(set.colors);
 						db_set_str(db_dev(), RS_KEY_COLORS, col->key);
+					} else if (row == TXO_GLASS) {
+						g_tx_glass = set.glass;
+						db_set_int(db_dev(), RS_KEY_GLASS, set.glass);
 					} else if (row == TXO_SPEED) {
 						snprintf(val, sizeof val, "%d", set.speed);
 						db_set_str(db_dev(), RS_KEY_SPEED, val);
 					}
 				}
 				/* paused where the reader was, in the new layout or at the new set.speed */
-				if (reading >= 0 && g_tx.chapter >= 0 && row != TXO_COLORS)
+				if (reading >= 0 && g_tx.chapter >= 0 && row != TXO_COLORS && row != TXO_GLASS)
 					tx_auto_start(rp_line_of(&g_tx.lines, reading), set.speed, false);
 				dirty = true;
 			}
@@ -19069,6 +19118,7 @@ static muse_exit lore_text_screen(app *a, int al)
 				value[TXO_FONT] = RS_FONT_LIST[set.font].label;
 				value[TXO_SIZE] = RS_SIZE_LIST[set.size].label;
 				value[TXO_COLORS] = col->label;
+				value[TXO_GLASS] = set.glass ? "On" : "Off";
 				value[TXO_SPEED] = speed_label;
 				tx_draw_options(a, col, value, row);
 			} else {
@@ -19536,6 +19586,7 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 	g_muse_attach = !g_muse_shelf;
 	g_lore_attach = !g_lore_shelf;
 	g_muse_visit = true;
+	ui_set_glass(cl_mat());
 	if (g_lore_attach) muse_shelf_attach(a, true);
 	if (g_muse_attach) muse_shelf_attach(a, false);
 	g_muse_switch = kind;
@@ -19561,6 +19612,7 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 	if (g_muse_attach) muse_shelf_detach(a, false);
 	if (g_lore_attach) muse_shelf_detach(a, true);
 	g_muse_attach = g_lore_attach = false;
+	ui_set_glass(g_glass);
 	g_muse_over = NULL;
 	g_muse_over_ctx = NULL;
 	/* Nothing Muse did closes the menu it may have been opened over. */
@@ -20538,8 +20590,9 @@ static void cl_play_mark(SDL_Renderer *r, int x, int y, int h, bool paused, SDL_
 
 /* The line along the top: where you are in the middle, the time on the
  * left, what plays, the shoulders' lock and the battery on the right.
+ * `end` is where the page ends, and its window with Glass.
  * Returns the minute it shows, for the redraw. */
-static int cl_top(SDL_Renderer *r, const char *heading)
+static int cl_top_over(SDL_Renderer *r, const char *heading, int end)
 {
 	TTF_Font *fm = ui_font(UI_F_META), *fl = ui_font(UI_F_LABEL);
 	const mu_now *mn = musec_now();
@@ -20549,7 +20602,7 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 	int x = VW - CL_IN, h = ui_font_height(UI_F_META), y, p;
 	bool chg;
 
-	if (cl_glass()) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, VH - 14 }, 18, MENU_ACCENT);   /* the page's one window */
+	if (cl_glass()) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, end - 14 }, 18, MENU_ACCENT);   /* the page's one window */
 	if (!ui_glass()) {
 		SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
 		SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, VW, CL_TOP });
@@ -20605,6 +20658,8 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 		cl_play_mark(r, x - h * 2 / 3, y + h / 6, h * 2 / 3, mn->state == MU_PAUSED, CL_INK);
 	return tm ? tm->tm_min : -1;
 }
+
+static int cl_top(SDL_Renderer *r, const char *heading) { return cl_top_over(r, heading, VH); }
 
 /* ChaOS: a Classic page saying what it is doing, drawn once, for work that
  * holds the screen a moment (Rescan Folder) */
@@ -25868,6 +25923,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		return;
 	}
 	SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
+	ui_set_glass(cl_mat());     /* the drawer is theirs, whatever the game's menu wears */
 	mini_behind(a, from_menu ? was : g_dc_play ? NULL : gm_picture());
 	g_game_menu_up = true;      /* the Sleep Timer pauses, as in the game's menu */
 	sleepoff_cancel(&g_sleep_off);
@@ -25910,6 +25966,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		/* its own last picture; or one near it, the drawer gone from it */
 		if (!g_mini.exact || !gm_show_picture(a, g_mini.game)) mini_put(a, 0.0f);
 	}
+	ui_set_glass(g_glass);
 	g_mini.on = false;
 	g_muse_gone = false;
 	g_game_menu_up = false;
@@ -28146,7 +28203,7 @@ static bool pm_launch_runtimes(app *a, const char *script, const char *title, un
 static void pm_frame_begin(app *a, unsigned accent, const char *heading, const char *meta)
 {
 	SDL_Rect panel = PM_PANEL;
-	TTF_Font *fh = ui_glass_head(ui_font(UI_F_LABEL), heading), *fs = ui_font(UI_F_META);
+	TTF_Font *fh = ui_font(UI_F_LABEL), *fs = ui_font(UI_F_META);
 	char fit[200];
 	int band = 84;
 
@@ -28161,11 +28218,7 @@ static void pm_frame_begin(app *a, unsigned accent, const char *heading, const c
 	 * border takes the band's top), so the heading sits in its middle */
 	{
 		int y = panel.y + (band - ui_font_line(UI_F_LABEL)) / 2 - TTF_FontDescent(fh);
-		int mnx, mxx, mny, mxy, adv;
 
-		/* Glass's own heading face has other proportions: by its capitals */
-		if (fh != ui_font(UI_F_LABEL) && TTF_GlyphMetrics(fh, 'H', &mnx, &mxx, &mny, &mxy, &adv) == 0)
-			y = panel.y + (band - mxy) / 2 - (TTF_FontAscent(fh) - mxy);
 		ui_text(a->r, fh, fit, panel.x + panel.w / 2, y, 0, UI_TEXT);
 	}
 	if (meta && meta[0])
@@ -37904,7 +37957,7 @@ static bool vshelf_insert(app *a, const char *name, const char *tag, const char 
 	snprintf(a->sys.systems[0].name, CFG_STR, "%s", name);
 	snprintf(a->sys.systems[0].tag, sizeof a->sys.systems[0].tag, "%s", tag);
 	snprintf(a->sys.systems[0].card, CFG_STR, "%s", card);
-	a->sys.systems[0].accent = MENU_ACCENT;      /* TortOS's, not a console's */
+	a->sys.systems[0].accent = strcmp(tag, VSHELF_FAV) ? REC_ACCENT : FAV_ACCENT;
 
 	memset(&a->view[0], 0, sizeof a->view[0]);
 	a->view[0].list.items = items;
@@ -39060,7 +39113,7 @@ static const char *shot_notice_pic;   /* ChaOS: --notice-pic <bmp>, the note wit
 static int shot_jump;               /* letter-jumps to apply before drawing */
 static int shot_sys = -1;           /* ChaOS: --sys N */
 /* --nowplaying ALBUM [TRACK [SECONDS]], and --paused with it. */
-static const char *shot_cl;       /* ChaOS: --cl BOOKS,LEVEL,ARG,SEL,DRAWER: a page of Muse's or Lore's lists, by its cl_level; 90 is Cover Flow, 91 its back, 92 a text book's options in the ARGth colors (no book under them) */
+static const char *shot_cl;       /* ChaOS: --cl BOOKS,LEVEL,ARG,SEL,DRAWER: a page of Muse's or Lore's lists, by its cl_level; 90 is Cover Flow, 91 its back, 92 a text book's options in the ARGth colors, 10 more with its Glass (no book under them); SEL -1 its bars */
 static int   shot_np = -1, shot_np_track, shot_np_paused;
 static bool  shot_rd;              /* ChaOS: --readalong, with --nowplaying */
 static float shot_np_at = 83.0f;
@@ -39214,7 +39267,7 @@ static void cl_shot(app *a)
 	}
 	if (shot_np >= 0) np_shot(a);
 	else if (lv == 92) {
-		static const char *const v[TXO_ROWS] = { "Literata", "Medium", "Classic", "250 words a minute", NULL };
+		const char *const v[TXO_ROWS] = { "Literata", "Medium", "Classic", arg >= 10 ? "On" : "Off", "250 words a minute", NULL };
 
 		/* one empty line: the page is never drawn with no book */
 		g_tx.lines.lines = calloc(1, sizeof *g_tx.lines.lines);
@@ -39222,8 +39275,23 @@ static void cl_shot(app *a)
 		if (!g_tx.lines.lines || !g_tx.row) return;
 		g_tx.lines.nlines = 1;
 		g_tx.row[0].made = true;
+		g_tx_glass = arg >= 10;
+		arg %= 10;
 		tx_look(tx_colors(arg));
-		tx_draw_options(a, tx_colors(arg), v, sel);
+		if (sel >= 0) tx_draw_options(a, tx_colors(arg), v, sel);
+		else {
+			static char words[] = "Words to read, as many as it takes to fill a line.";
+			static long long size[1] = { 1000 };
+			int y;
+
+			g_tx.text.text = words;
+			g_tx.size = size;
+			g_tx.total = 1000;
+			tx_draw(a, tx_colors(arg), TX_MARGIN_Y);
+			for (y = 14; y < TORTOS_SCREEN_H; y += 52)
+				ui_text(a->r, ui_font(UI_F_MENU), words, TX_MARGIN_X, y, -1, tx_color(tx_colors(arg)->text));
+			tx_draw_bars(a, tx_colors(arg), "The Long Pier", 250, false);
+		}
 		tx_look(NULL);
 	} else if (lv >= 90) {
 		fl_state f = { .v = v };
@@ -40533,18 +40601,47 @@ static int muse_menu_check(app *a)
 			n = menu_build(a, SCREEN_GAMES, card, rows, &bufs, &heading);
 		}
 	}
+	/* Glass: theirs is a switch of its own, kept, and it is what they wear;
+	 * and a menu's accent is the Menu Color as it is now, not as it opened */
+	for (books = 0; books <= 1; books++) {
+		const int g0 = g_glass, look = g_cl_look;
+		const bool on = g_cl_glass;
+
+		a->sys_cursor = muse_card(a, books);
+		g_glass = 2;
+		g_menu_id = SMM_GLASS;
+		sysmenu_key(a, NULL, IN_RIGHT, 0);
+		MMC(g_cl_glass == !on && g_glass == 2 && g_cl_look == look && ui_glass() == (on ? 0 : 2), "%s: Glass is theirs alone", books ? "Lore" : "Muse");
+		cl_look_load();
+		MMC(g_cl_glass == !on, "and kept");
+		g_menu_id = SMM_GLASS;
+		sysmenu_key(a, NULL, IN_LEFT, 0);
+		MMC(g_cl_glass == on && ui_glass() == (on ? 2 : 0), "and back");
+		g_menu_id = -1;
+		g_glass = g0;
+		ui_set_glass(g_glass);
+	}
+	{
+		const int c0 = g_menu_color;
+		menu_style own = { .accent = MENU_ACCENT }, other = { .accent = 0x123456 };
+		menu_frame f = { .st = &own, .color = c0 }, g = { .st = &other, .color = c0 };
+
+		g_menu_color = menu_color_step(c0, 1);
+		MMC(frame_accent(a, &f) == MENU_ACCENT && frame_accent(a, &g) == 0x123456, "Menu Color shows on the menu that is open");
+		g_menu_color = c0;
+	}
 	/* Y's options on an ebook's page: each row steps its own and no other */
 	{
-		static const char *const name[] = { "Font", "Size", "Colors", "Speed", "Chapters" };
+		static const char *const name[] = { "Font", "Size", "Colors", "Glass", "Speed", "Chapters" };
 		int k;
 
 		for (k = 0; k < TXO_ROWS; k++) {
-			tx_set was = { 1, 1, 1, 300 }, now = was;
+			tx_set was = { 1, 1, 1, 300, false }, now = was;
 			int moved;
 
 			(void)tx_set_step(&now, (tx_option)k, +1);
 			moved = (now.font != was.font) | (now.size != was.size) << 1 | (now.colors != was.colors) << 2 |
-			        (now.speed != was.speed) << 3;
+			        (now.glass != was.glass) << 3 | (now.speed != was.speed) << 4;
 			MMC(moved == (k == TXO_CHAPTERS ? 0 : 1 << k), "an ebook's %s moves only itself", name[k]);
 		}
 	}
