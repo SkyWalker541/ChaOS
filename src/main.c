@@ -8457,7 +8457,17 @@ static void home_player(app *a)
 
 static bool menu_leaving(app *a)
 {
-	if (menu_or_home(a)) g_menu_closing = true;
+	/* ChaOS: Home, where it goes home, over a paused game: the game ends,
+	 * saved, and every page over it closes. Here, for the pages with a loop of
+	 * their own (Save, Load, Achievements, Screenshots, Cheats) as much as for
+	 * the rows: it did nothing on those (the separate review, 2027-01-01).
+	 * One HOME_OFF up is the game's menu; with Muse over it there are two, and
+	 * Home there closes Muse. */
+	if (g_game_menu_up && g_home_off == 1 && home_is(&a->in, HK_HOME) && !g_home_quit) {
+		g_home_quit = true;
+		plat_resident_line("STOP");
+	}
+	if (menu_or_home(a) || g_home_quit) g_menu_closing = true;
 	return a->in.pressed[IN_BACK] || g_menu_closing;
 }
 
@@ -8727,13 +8737,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			if (st->on_power(a, ctx) == MENU_DONE) return MENU_LEFT_GONE;
 		}
 		if (menu_leaving(a))
-			return MENU_LEFT_BACK;
-		/* ChaOS: Home, where it goes home, over a paused game */
-		if (g_game_menu_up && home_is(&a->in, HK_HOME) && !g_home_quit) {
-			g_home_quit = true;
-			plat_resident_line("STOP");
-		}
-		if (g_home_quit) return MENU_LEFT_GONE;
+			return g_home_quit ? MENU_LEFT_GONE : MENU_LEFT_BACK;
 		/* ChaOS: and as the Mini Player, Muse or Lore as SELECT and START */
 		home_player(a);
 		/* The in-game menu too: its game is paused underneath, and Muse
@@ -15447,7 +15451,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 
-	/* ChaOS: the top USB-C port, powered or not */
 	/* ChaOS: the Brick Pro's Home button */
 	if (sel == PM_HOMEKEY && (d || key == IN_ACCEPT)) {
 		g_home_key = (g_home_key + (d ? d : 1) + HK_COUNT) % HK_COUNT;
@@ -15455,7 +15458,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		db_set_str(db_dev(), HOME_KEY_DB, HOME_KEY[g_home_key].id);
 		return MENU_STAY;
 	}
-
+	/* ChaOS: the top USB-C port, powered or not */
 	if (sel == PM_TOPUSB && (d || key == IN_ACCEPT)) {
 		bool on = !db_get_int(db_dev(), "usb.top", 0);
 
@@ -40866,6 +40869,22 @@ static int home_check(app *a)
 		g_menu_closing = false;
 		g_home_off = 1;
 		if (menu_leaving(a)) { printf("FAIL home: the Home button in a game's menu isn't Continue\n"); bad = 1; }
+		/* and over a paused game it ends it, from whatever page is up, but
+		 * not from Muse over that */
+		{
+			const bool menu = g_game_menu_up;
+			bool quit, muse;
+
+			g_game_menu_up = true;
+			g_home_quit = g_menu_closing = false;
+			g_home_off = 2;
+			muse = menu_leaving(a) || g_home_quit;
+			g_home_off = 1;
+			quit = menu_leaving(a) && g_home_quit;
+			if (quit != (k == HK_HOME) || muse) { printf("FAIL home: over a paused game, as %s\n", HOME_KEY[k].name); bad = 1; }
+			g_game_menu_up = menu;
+			g_home_quit = g_menu_closing = false;
+		}
 		g_home_off = 0;
 		home_player(a);
 		opens = a->in.pressed[IN_SELECT] || a->in.pressed[IN_START];

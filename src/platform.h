@@ -48,7 +48,7 @@ typedef enum {
 	                    * in games; with both held, Muse's pocket lock */
 	IN_L3, IN_R3,      /* ChaOS: the Brick Pro's stick clicks; nothing in the
 	                    * launcher's menus asks for them but Hardware Test */
-	IN_HOME,      /* ChaOS: the Brick Pro's own, for Button Test; it does nothing else yet */
+	IN_HOME,      /* ChaOS: the Brick Pro's own: what it does is the player's (homekey.h) */
 	IN_COUNT,
 	IN_NONE = -1,
 } in_button;

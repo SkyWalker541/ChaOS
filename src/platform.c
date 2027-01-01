@@ -504,7 +504,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 		device_power_event(NULL);
 		for (;;) {
 			pid_t r = wait4(pid, &status, WNOHANG, &g_port_ru);
-			bool press;
+			bool press, home;
 			int batt;
 
 			if (r == pid) break;
@@ -534,7 +534,9 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			 * (on_power, the launcher's popup). Where it can't ask, the
 			 * screen goes off instead and the next press brings the port
 			 * back; held for PORT_POWER_HOLD_MS, power powers off. */
-			press = device_power_event(&power_down) || (!paused && plat_port_home_asks && in.pressed[IN_HOME]);
+			press = device_power_event(&power_down);
+			home = !press && !paused && plat_port_home_asks && in.pressed[IN_HOME];
+			press = press || home;
 			if (power_down) {
 				if (!power_since) power_since = SDL_GetTicks() | 1;
 			} else {
@@ -566,7 +568,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 				plat_port_battery_asks = !press;
 				said = on_power ? on_power(ctx) : -1;
 				plat_port_battery_asks = false;
-				if (!press && said < 0) said = 0;   /* nobody pressed: it goes on */
+				if ((!press || home) && said < 0) said = 0;   /* nobody pressed, or Home did and it couldn't ask: it goes on */
 				device_power_event(&power_down);    /* the presses that answered it */
 				power_since = 0;
 				memset(&in, 0, sizeof in);
