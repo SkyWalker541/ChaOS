@@ -26,7 +26,7 @@ const rs_size RS_SIZE_LIST[RS_SIZES] = {
 /* ChaOS: Lore's own first, following its Colors (its light ones here); then
  * four warm ones: dark ones for the dark, one for daylight */
 const rs_colors RS_COLORS_LIST[RS_COLORS_COUNT] = {
-	{ "lore", "Match Lore", 0xF4F4F1u, 0x1C1C1Eu, 0x6A6A68u, 0x8A5A24u },
+	{ "lore", "Match Muse & Lore", 0xF4F4F1u, 0x1C1C1Eu, 0x6A6A68u, 0x8A5A24u },
 	{ "night", "Night", 0x100C08u, 0xDEC8A4u, 0x827056u, 0xD8BB8Cu },
 	{ "dusk", "Dusk", 0x2B241Eu, 0xE2D2B8u, 0x968670u, 0xE2C28Eu },
 	{ "amber", "Amber", 0x0A0704u, 0xD6964Eu, 0x7A5228u, 0xE0A058u },

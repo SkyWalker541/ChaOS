@@ -4,7 +4,7 @@
  * Light and Charcoal are Classic's two, Charcoal being what Dark Mode was
  * until 2.9.7-test; the other four are the ebook reader's (readstyle.c), made
  * into whole pages: a bar, a rule and a highlight for each. The reader keeps
- * a choice of its own, "Match Lore" first. 0xRRGGBB, no SDL, for
+ * a choice of its own, "Match Muse & Lore" first. 0xRRGGBB, no SDL, for
  * tools/clcolors-check.c, which holds the words to being readable. */
 #ifndef CHAOS_CLCOLORS_H
 #define CHAOS_CLCOLORS_H

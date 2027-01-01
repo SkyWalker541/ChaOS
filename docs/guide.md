@@ -713,7 +713,7 @@ told apart. A on one opens its page, where you left it:
 | **L1/R1** | the chapter before or after |
 | **A** | **autoread**: the page scrolls by itself, the line being read held halfway down. A again pauses it; moving the page by hand stops it |
 | **X** | how far through the book you are and the minutes left in the chapter |
-| **Y** | the options, for every book: **Font** (Literata, Crimson Pro, Atkinson Hyperlegible, Inter), **Size**, **Colors** (Match Lore, which follows Dark Mode, Night, Dusk, Amber, Sepia), **Autoread Speed** (200 to 600 words a minute) and **Chapters** |
+| **Y** | the options, for every book: **Font** (Literata, Crimson Pro, Atkinson Hyperlegible, Inter), **Size**, **Colors** (Match Muse & Lore, which follows Dark Mode, Night, Dusk, Amber, Sepia), **Autoread Speed** (200 to 600 words a minute) and **Chapters** |
 | **B** | back to Lore |
 
 The place is kept as you read, and when you leave or the Brick turns off. A book

@@ -18276,7 +18276,7 @@ static muse_exit lore_text_screen(app *a, int al)
 			g_autoreading = false;
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
-			col = tx_colors(set.colors);            /* Dark Mode may have changed */
+			col = tx_colors(set.colors);            /* Colors may have changed */
 			dirty = true;                       /* the menu drew over it */
 			continue;
 		}
