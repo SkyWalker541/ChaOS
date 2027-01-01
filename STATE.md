@@ -59,7 +59,7 @@ Brick: Glass is the next Pre-Release's item, and Lights moves to Public.** Neith
 - **Next after image 9 (his, 2027-01-01, 12:20): Screen Test made over, for the Brick and the Brick Pro's own screens** (each
   one's panel, size and timings; what a player looks for: dead or stuck pixels, backlight bleed, banding, gamma, tearing, edges).
 - **Waiting for his word:** Reflective LCD out of the drafts until its authors answer, or not; what the Home button does; whether
-  2.9.5's list is right. hi-ban is in that shader's line too, not in our credits yet.
+  2.9.5's list is right. Licenses put right on the work branches (Diatom's added files MPL-2.0, as it is): neither draft has that.
 
 **THE MAINTAINER'S LIST (2026-12-31, 15:39), for the next chats.** His rules
 for it: bugs first, then easiest to hardest; LEDs and the new shaders and
@@ -170,7 +170,8 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   brings its screen and leaving it puts the player's shader back. His readme isn't shipped.
   **Before a release, the maintainer's word:** his shaders were read to match them, and the colors
   and response numbers are theirs, rounded; slot (Prashant Vaibhav) and Harlequin are
-  GPL-3.0. **Settled by him (2027-01-01): it ships, noted as heavily inspired by the originals** (CREDITS.md, the guide, the website, Diatom's THIRD-PARTY.md). If either author objects, it comes out.
+  GPL-3.0. **Prashant Vaibhav said yes (2027-01-01); Harlequin is written to and not heard from.** hi-ban, Pokefan531 (the colors' response), TWB64,
+  PixelShift and BGB are credited now; Pokefan531's license wasn't looked at (the page wouldn't open). **Settled by him (2027-01-01): it ships, noted as heavily inspired by the originals** (CREDITS.md, the guide, the website, Diatom's THIRD-PARTY.md). If either author objects, it comes out.
   His log (19:47): 11.7 to 17.8 ms on GBA, a game at 51.9 of 59.7: made over, 2.2 times less work. Shadow Direction added (his, 19:51).
 - [15] **DONE here, not on a Brick** (Button Test again 2027-01-01, on Lights' picture of the device, his idea; image 6). **Button Test and Calibrate Sticks as good-looking as the rest.** With
   [13]'s: only the buttons this device has (already so for L3 and R3, on the

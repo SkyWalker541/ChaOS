@@ -37,7 +37,8 @@ License 1.1 (`Licenses/*-OFL.txt` on the card):
 **Diatom** by **Eric Reinsmidt** - https://github.com/ericreinsmidt/diatom
 
 The libretro frontend games run in. Licence: **Mozilla Public License 2.0**
-(MIT up to 2026-10-25). Files this fork changes stay MPL-2.0 and are published.
+(MIT up to 2026-10-25). Files this fork changes or adds are MPL-2.0 too and are
+published.
 Diatom carries, under their own licences:
 - `libretro.h`, Copyright (C) 2010-2024 The RetroArch team, MIT-style licence
   scoped to that header;
@@ -111,12 +112,16 @@ choice, ported the same way (ChaOS-diatom, `shaders/scan/`). Licence:
 **public domain**, as its header says.
 
 **Soft CRT**, **Bright CRT** and Dreamcast's **Scanlines + Grille** are ChaOS's
-own. **Reflective LCD** is ChaOS's code, **heavily inspired by the originals**:
-the six screens **Electrical_Ride7461** designed for the Brick, whose shaders
-are after "Authentic" in **slot** by **Prashant Vaibhav**
-(https://github.com/pvaibhav/slot), itself after the Game Boy shader by
-**Harlequin** (https://github.com/HarlequinVG/shaders). It was written to look
-as theirs do, and its colors and response are after theirs.
+own. **Reflective LCD** is ChaOS's own code, **heavily inspired by the
+originals** and written to look as they do: the six screens
+**Electrical_Ride7461** designed for the Brick, used with permission. Their
+shaders are after "Authentic" in **slot** by **Prashant Vaibhav**
+(https://github.com/pvaibhav/slot), who gave permission for ours. That is after
+the **Gameboy Classic Shader** by **Harlequin**
+(https://github.com/HarlequinVG/shaders), in the presets **hi-ban** made from
+it. The colors' response goes back to measurements by **Pokefan531**
+(https://github.com/Pokefan531/Handheld-Colorspace-Shaders), and slot names
+**TWB64**, **PixelShift** and **BGB** (https://bgb.bircd.org) for its colors.
 **LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
 color stripes (ChaOS-diatom, `shaders/tv/` and `shaders/lcd/`).
 
