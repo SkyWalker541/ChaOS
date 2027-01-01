@@ -594,6 +594,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 			if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 			plat_osd_port();
+			plat_port_opaque_keep(pid);
 			/* ChaOS: MENU + X, a screenshot. The port held still for the copy,
 			 * a few hundredths of a second, so the page on show isn't drawn on
 			 * meanwhile; its popup says when it is kept, and where none can

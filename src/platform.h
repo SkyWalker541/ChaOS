@@ -610,6 +610,12 @@ const char *plat_port_sticks(int how);
  * alpha under 255 (many do: nothing showed it where they were made) came out
  * dark or with holes in it. */
 void plat_port_opaque(bool on);
+/* And kept so, as the port's group `pid` runs, asked every pass of the loop
+ * that waits for it. What broke: lighting the screen (FBIOBLANK), which ChaOS's
+ * SDL does as a port opens it, puts the layer back to what the kernel made it
+ * with, so no port had it opaque: BIOMASS: Growth's darkness leaves alpha 0, and
+ * all but its text and health was black (the maintainer, 2026-12-31). */
+void plat_port_opaque_keep(int pid);
 /* ChaOS: the panel as the display driver has it, for Screen Test: its size,
  * the framebuffer's, its depth and refresh, one line. False with none. */
 bool plat_panel_info(char *out, size_t n, double *hz);

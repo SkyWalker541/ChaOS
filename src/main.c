@@ -26656,6 +26656,7 @@ static void dc_tick(void)
 	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 	plat_osd_port();
+	plat_port_opaque_keep(g_dc_pid);
 	if (plat_shot_take() && plat_shot_hook) {
 		SDL_Surface *s;
 

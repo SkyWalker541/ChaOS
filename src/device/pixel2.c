@@ -167,6 +167,7 @@ void plat_present_hold(void)
 /* ChaOS: no sticks on the Pixel 2 (platform.h) */
 const char *plat_port_sticks(int how) { (void)how; return NULL; }
 void plat_port_opaque(bool on) { (void)on; }
+void plat_port_opaque_keep(int pid) { (void)pid; }
 bool device_note_ready(void) { return false; }
 bool device_note(const void *bgra, int w, int h) { (void)bgra; (void)w; (void)h; return false; }
 bool device_bar(int val, int max, unsigned rgb, int line, int pad) { (void)val; (void)max; (void)rgb; (void)line; (void)pad; return false; }

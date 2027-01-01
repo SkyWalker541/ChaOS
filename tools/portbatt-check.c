@@ -31,6 +31,7 @@ bool device_power_pressed(void) { return false; }
 bool device_power_event(bool *down) { if (down) *down = false; return down && ((press_at && polls == press_at) || (press2_at && polls == press2_at)); }
 /* ChaOS: MENU + X in the port at polls `shot_at`, and what the panel shows */
 static int shot_at, shots, no_fb, lit_off, busy;
+void plat_port_opaque_keep(int pid) { (void)pid; }
 void device_child_poll(in_state *st) { if (shot_at && polls == shot_at) plat_shot_press(st); }
 SDL_Surface *device_fb_frame(void) { return no_fb ? NULL : SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32, SDL_PIXELFORMAT_XRGB8888); }
 static bool on_shot(SDL_Surface *s) { SDL_FreeSurface(s); if (busy) return false; shots++; return true; }

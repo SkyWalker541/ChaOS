@@ -156,10 +156,13 @@ a hub that also charges reads as battery (power_from); the mixer names "EXT=mode
 
 - [23] **BIOMASS: Growth** (his, 18:33; PortMaster has it, 32-bit, GameMaker on the old gmloader):
   runs here through tools/gl32 with the files off his card (title, intro, walking, jumping), and on his Pro
-  drew and had sound 20 s in, closed by him. Image 3 (his, 19:08): the HUD, text and sound, the rest looked black. **Not a fault:** his own
-  screenshots have the whole room, lights and character, the same values as here ((38,24,28) inside a
-  light), and the developer's own screenshots on itch.io are as dark. It is a demo, and ends without saying so.
-  Proposed to him: a brightness of its own for a port (gamma), as no setting reaches ports' dark scenes. 199 calls
+  drew and had sound 20 s in, closed by him. Image 3 (his, 19:08): the HUD, text and sound, the rest black, though his screenshot had the whole room.
+  **A bug of ours, every port's, fixed here, not on a Brick (image 4):** the display blends fb0 by its alpha, the
+  screenshot leaves alpha out. The launcher makes the layer opaque before a port (plat_port_opaque), and
+  ChaOS's SDL then lights the screen (FBIOBLANK, res/ports/sdl2/0006), which has the kernel put the layer back as it
+  was made. So no port had it opaque. plat_port_opaque_keep sets it again as the port runs, Dreamcast too;
+  check-drawer. The log says `opaque again`. Public 2.9.4 has the bug. The room is dark by design all the same
+  (the developer's own screenshots). 199 calls
   a frame on the title, 444 on average with play, over the 130 to 400 measured before, so speed is
   the thing to read on a Brick; and its first room is nearly black by design. His three GMLoaderNext tries
   can't work: the game has only 32-bit code, and the 32-bit loader he added wants libzip.so.4.
