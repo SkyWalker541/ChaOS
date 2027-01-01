@@ -161,7 +161,7 @@ a hub that also charges reads as battery (power_from); the mixer names "EXT=mode
   screenshot leaves alpha out. The launcher makes the layer opaque before a port (plat_port_opaque), and
   ChaOS's SDL then lights the screen (FBIOBLANK, res/ports/sdl2/0006), which has the kernel put the layer back as it
   was made. So no port had it opaque. plat_port_opaque_keep sets it again as the port runs, Dreamcast too;
-  check-drawer. The log says `opaque again`. Public 2.9.4 has the bug. The room is dark by design all the same
+  check-drawer. The log says `no longer opaque, and is again`. Public 2.9.4 has the bug. The room is dark by design all the same
   (the developer's own screenshots). 199 calls
   a frame on the title, 444 on average with play, over the 130 to 400 measured before, so speed is
   the thing to read on a Brick; and its first room is nearly black by design. His three GMLoaderNext tries

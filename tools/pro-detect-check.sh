@@ -23,7 +23,7 @@ case "$V" in
 esac
 
 [ -s "$ROOT/PLASTRON_REV" ] || fail "$V is a release without PLASTRON_REV"
-for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4 \
+for f in boot.scr brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko brick-leds.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4 \
          source/0011-chaos-brick-pro-detect.patch source/boot.cmd; do
 	[ -s "$P/$f" ] || fail "no $f in dist/brick/plastron"
 done

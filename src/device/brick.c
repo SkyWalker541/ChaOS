@@ -23,6 +23,7 @@
 #include <linux/input.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #endif
 #include <signal.h>
 #include <stdio.h>
@@ -1630,6 +1631,68 @@ bool plat_usb_audio_present(void)
 
 /* The top port is usbrole's to switch (tools/usbrole, top_follow): told what is
  * wanted, and woken by the kernel announcing the extcon again */
+/* ChaOS: the lights (platform.h). The module sits with the buttons' own in the
+ * root; an older root, or a desktop, has none, and no Lights row. */
+#define LIGHTS_KO  "/usr/lib/brick/brick-leds.ko"
+#define LIGHTS_DIR "/sys/kernel/brick_leds"
+
+bool plat_lights_ok(void)
+{
+	static int ok = -1;
+
+	if (ok < 0) ok = (access(LIGHTS_KO, R_OK) == 0 && access("/sys/class/leds/sunxi_led0r", F_OK) == 0) || getenv("TORTOS_LIGHTS");
+	return ok;
+}
+
+static bool lights_write(const char *file, const char *what, size_t n)
+{
+	int fd = open(file, O_WRONLY | O_CLOEXEC);
+	bool ok = fd >= 0 && write(fd, what, n) == (ssize_t)n;
+
+	if (fd >= 0) close(fd);
+	return ok;
+}
+
+bool plat_lights_load(bool on)
+{
+	static bool said;
+	bool ok;
+
+	if (on && access(LIGHTS_DIR, F_OK) == 0) return true;      /* (a launcher started again) */
+	if (on) {
+		int fd = open(LIGHTS_KO, O_RDONLY | O_CLOEXEC);
+
+		ok = fd >= 0 && syscall(SYS_finit_module, fd, "", 0) == 0;
+		if (!ok && !said) fprintf(stderr, "lights: their module didn't load: %s\n", strerror(errno));
+		if (fd >= 0) close(fd);
+	} else {
+		ok = syscall(SYS_delete_module, "brick_leds", O_NONBLOCK) == 0;
+		if (!ok) fprintf(stderr, "lights: their module didn't unload: %s\n", strerror(errno));
+	}
+	if (ok) fprintf(stderr, "lights: %s\n", on ? "on" : "off");
+	said = !ok;
+	return ok;
+}
+
+bool plat_lights_scene(const char *scene)
+{
+	static bool said;
+
+	/* (a write of nothing isn't one: a line's end alone is a dark scene) */
+	if (lights_write(LIGHTS_DIR "/scene", scene[0] ? scene : "\n", scene[0] ? strlen(scene) : 1)) return true;
+	if (!said) fprintf(stderr, "lights: a scene wasn't taken: %s\n", strerror(errno));
+	said = true;
+	return false;
+}
+
+bool plat_lights_flash(int ms, const char *scene)
+{
+	char b[600];
+	int n = snprintf(b, sizeof b, "%d\n%s", ms, scene);
+
+	return n > 0 && n < (int)sizeof b && lights_write(LIGHTS_DIR "/flash", b, (size_t)n);
+}
+
 bool plat_top_usb_ok(void)
 {
 	return access("/sys/devices/platform/soc/5200000.ehci1-controller", F_OK) == 0 || getenv("TORTOS_TOPUSB");   /* a desktop shot of its row */
@@ -2399,6 +2462,7 @@ void device_fb_settle(bool before, bool keep)
 
 static struct { unsigned ch, id; unsigned char mode, value; } was;
 static bool changed, kept;              /* opaque now, by this; and told that it had to be done again */
+static int  refused;     /* times a port's layer wouldn't be made opaque again */
 
 void plat_port_opaque_keep(int pid)
 {
@@ -2407,7 +2471,7 @@ void plat_port_opaque_keep(int pid)
 	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
 	Uint32 now = plat_now_ms();
 
-	if (!changed || disp_fd < 0 || (Sint32)(now - next) < 0) return;
+	if (!changed || refused >= 3 || disp_fd < 0 || (Sint32)(now - next) < 0) return;
 	next = now + 250;
 	memset(&l, 0, sizeof l);
 	l.channel = was.ch;
@@ -2423,13 +2487,13 @@ void plat_port_opaque_keep(int pid)
 		l.alpha_mode = 1;
 		l.alpha_value = 255;
 		if (ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) < 0 || ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 ||
-		    l.alpha_mode != 1) {
-			/* not again every quarter second, with the port held for each */
-			changed = false;
-			fprintf(stderr, "port: the screen's layer can't be kept opaque\n");
-		} else if (!kept) {
+		    l.alpha_mode != 1 || l.alpha_value != 255) {
+			/* not again every quarter second, with the port held for each.
+			 * What it was is still put back as the port ends. */
+			if (++refused == 3) fprintf(stderr, "port: the screen's layer can't be kept opaque\n");
+		} else if (refused = 0, !kept) {
 			kept = true;
-			fprintf(stderr, "port: the screen's layer opaque again: the port had put it back as it lit the screen\n");
+			fprintf(stderr, "port: the screen's layer was no longer opaque, and is again\n");
 		}
 	}
 	if (pid > 0) kill(-pid, SIGCONT);
@@ -2459,6 +2523,7 @@ void plat_port_opaque(bool on)
 		return;
 	}
 	kept = false;
+	refused = 0;
 	was.ch = ch;
 	was.id = id;
 	was.mode = l.alpha_mode;
@@ -2510,6 +2575,10 @@ bool plat_cable_link(char *addr, size_t n)
 }
 void plat_cable_reconnect(void) { }
 void plat_cable_slow_charge(bool on) { (void)on; }
+bool plat_lights_ok(void) { return getenv("TORTOS_LIGHTS") != NULL; }
+bool plat_lights_load(bool on) { (void)on; return true; }
+bool plat_lights_scene(const char *scene) { (void)scene; return true; }
+bool plat_lights_flash(int ms, const char *scene) { (void)ms; (void)scene; return true; }
 bool plat_top_usb_ok(void) { return false; }
 void plat_top_usb(bool on) { (void)on; }
 bool plat_update_handoff(void) { return false; }

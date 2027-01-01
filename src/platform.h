@@ -403,6 +403,13 @@ int  plat_volume_max(void);
  * this kernel has it, and powered or not (the player's, "usb.top"). Off to
  * begin with: nothing tells a plug is in, so on is on for good. */
 bool plat_top_usb_ok(void);
+/* ChaOS: the Brick's lights, through their kernel module (brick-leds.ko,
+ * lights.h): whether this device has them; the module put in, or taken out with
+ * them dark; what they are to do, and for `ms` something else. */
+bool plat_lights_ok(void);
+bool plat_lights_load(bool on);
+bool plat_lights_scene(const char *scene);
+bool plat_lights_flash(int ms, const char *scene);
 void plat_top_usb(bool on);
 
 int  plat_brightness_get(void);

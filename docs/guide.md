@@ -464,6 +464,39 @@ Dreamcast game. One firmware, one piece of
 feedback - tinted by which of the two it is, warm for brightness and cyan for
 volume, so the line says what it is without a glyph or a number on it.
 
+## Lights (ChaOS)
+
+**System Settings > Lights**, on the Brick and the Brick Pro. They are off until
+you turn them on. The picture beside the settings shows what each light is
+doing.
+
+- **Style**: twelve to choose from, or **My Own**, which is what you set under
+  Customize.
+- **Brightness**: of all of them together.
+- **Colors**: the style's, your Menu Color, or **Each Console's**, which follows
+  the shelf you are on and the game you play.
+- **Customize**: each light by itself, or all at once: the top bar, F1, F2, and
+  the shoulders; on the Brick Pro also a ring round each stick. Each has an
+  effect, one or two colors, a speed and a brightness. Changing one makes the
+  style your own, with the rest of it as it was.
+- **In Games**: the same, dimmer, or off.
+- **Alerts**: the top bar breathes red when the battery is low, fills up while
+  it charges, and there is a moment of gold for an achievement. Each can be
+  turned off; charging can take all the lights.
+
+| Effect | |
+|---|---|
+| Solid, Gradient | Still: one color, or the first to the second |
+| Breathe, Heartbeat | One color, in and out |
+| Blend | From one color to the other and back |
+| Rainbow, Wave | Every color in turn, together or moving across |
+| Comet, Sparkle, Ember | The first color over the second: running along, in glints, as a fire |
+| On Press | Lights up with every button you press |
+| Stick | On the Brick Pro: brightens as the stick is pushed |
+| Battery | As much of it lit as there is charge |
+
+In a color, **X** is for fine tuning: its hue, how strong it is and how light.
+
 ## Audio
 
 Sound can come out of four places, and ChaOS picks in a fixed order:

@@ -48,6 +48,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 		/* ChaOS: the shelf's name is for the cards; the List says it */
 		if (r == PM_SHELF_NAME && (!u->list_view || strcmp(u->list_view, "Normal"))) continue;
 		if (!u->top_usb && r == PM_TOPUSB) continue;
+		if (!u->lights && r == PM_LIGHTS) continue;
 		if (!u->sticks && r == PM_STICKS) continue;
 		/* ChaOS: the Wi-Fi & Bluetooth page only where there is a radio */
 		if (r == PM_NETPAGE && u->no_wifi && u->no_bt) continue;
@@ -66,7 +67,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			bool net  = r == PM_WIFI || r == PM_BT;
 			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_TOPUSB ||
 			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_NOTICES ||
-			            r == PM_SLEEP || r == PM_STICKS || r == PM_BTNTEST || r == PM_SCRTEST;
+			            r == PM_SLEEP || r == PM_STICKS || r == PM_LIGHTS || r == PM_BTNTEST || r == PM_SCRTEST;
 			int page = look ? 1 : roms ? 2 : net ? 3 : sys ? 4 : shelf ? 5 : 0;
 			/* Shelves first: it opens from Appearance, which is still open */
 			int want = u->shelf_page ? 5 : u->appearance ? 1 : u->rom_page ? 2
@@ -337,6 +338,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_CLOCK]        = (menu_row){ "Date & Time", u->clock,  true  };
 	full[PM_SLEEP]        = (menu_row){ "Auto Off",  b->c,      true  };
 	full[PM_STICKS]       = (menu_row){ "Sticks", NULL, true, true };
+	full[PM_LIGHTS]       = (menu_row){ "Lights", u->lights, true, true };
 	full[PM_BTNTEST]      = (menu_row){ "Button Test", NULL, true, true };
 	full[PM_SCRTEST]      = (menu_row){ "Screen Test", NULL, true, true };
 	/* Both change how the shelf looks and nothing about what is on it. They
@@ -421,6 +423,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_NOTICES].hint      = "Hides a message on the shelf, not its work";
 	full[PM_SLEEP].hint        = "Power off after this long with no buttons pressed";
 	full[PM_STICKS].hint       = "Calibrating them, and their dead zones";
+	full[PM_LIGHTS].hint       = "Colors, effects and alerts";
 	full[PM_BTNTEST].hint      = "Every button and stick, shown and logged";
 	full[PM_SCRTEST].hint      = "Colors, edges and refresh, shown and logged";
 	full[PM_APPEARANCE].hint   = "Theme, layout, menu color and the shelves";

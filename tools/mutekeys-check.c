@@ -235,8 +235,8 @@ int main(void)
 	 * still a moment */
 	deaf = true;
 	screen.alpha_mode = 0;
-	for (i = 0; i < 4; i++) { usleep(260 * 1000); plat_port_opaque_keep(0); }
-	ck(sets == 3, "a screen that won't be opaque is left alone after one try");
+	for (i = 0; i < 6; i++) { usleep(260 * 1000); plat_port_opaque_keep(0); }
+	ck(sets == 5 && changed, "a screen that won't be opaque is left alone after three tries, and still put back at the end");
 	disp_fd = -1;
 	changed = false;
 	if (fails) { printf("mute's keys: %d failed\n", fails); return 1; }

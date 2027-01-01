@@ -44,7 +44,7 @@ typedef enum {
 	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_TOPUSB, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_NOTICES,
 	PM_SLEEP,
 	/* ChaOS: on the Brick Pro only, its sticks taught to ChaOS */
-	PM_STICKS,
+	PM_STICKS, PM_LIGHTS,
 	/* ChaOS: Hardware Test, on every device: every button and stick, then
 	 * the screen, shown and logged, for a new device or a bug report */
 	PM_BTNTEST, PM_SCRTEST,
@@ -236,6 +236,7 @@ typedef struct {
 	const char *lore_shelf;
 	const char *shelf_order;   /* ChaOS: Shelf Order's value */
 	const char *shelf_name;    /* ChaOS: Show Shelf Name, "On" or "Off" */
+	const char *lights;      /* ChaOS: Lights, "On" or "Off"; NULL where there are none */
 	const char *top_usb;     /* ChaOS: Top USB-C Port, "On" or "Off"; NULL where there is none */
 	/* ChaOS: the Appearance page, not the menu. It holds the look rows and
 	 * the menu holds Appearance in their place; the row list and the key

@@ -109,6 +109,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "cards.h"
 #include "game_menu.h"
 #include "stslot.h"
+#include "lights.h"
 #include "look.h"
 #include "theme.h"
 #include "chaos_mark.h"
@@ -251,6 +252,13 @@ static bool pm_is_entry(const char *file)
 }
 static void pm_get(app *a);   /* the ChaOS menu's Get PortMaster */
 static romm_conn *romm_get(void);   /* the ChaOS menu's RomM */
+static void lights_battery(int pct, power_state pw);   /* ChaOS: Lights, below */
+static void lights_shelf(unsigned hue);
+static void lights_game(bool on, unsigned hue);
+static void lights_unlocked(void);
+static void lights_load(void);
+static void lights_screen(app *a);
+static lights_cfg g_lights;
 static void romm_screen(app *a);
 static void rinst_drop(void);          /* and the games sent from its page */
 /* ChaOS: this process is the one fetching a game sent from RomM's page
@@ -3998,6 +4006,7 @@ static void on_cheevo_unlocked(int id)
 	 * button as often as by menu, and an achievement lost to a flat battery is
 	 * one the player has to earn twice. */
 	chv_earned_save();
+	lights_unlocked();
 
 	/* And say so, on screen, now. This process owns no display while a game
 	 * runs, so it renders the line and Diatom composites it.
@@ -4748,6 +4757,7 @@ static bool battery_empty(void)
 		if (battlog_boot_poll(&g_batt_boot, now, readable && pct >= 0))
 			battery_log_with("at boot", readable ? pct : -1, pw);
 		/* not charging, the cable in or not, as battery_level */
+		lights_battery(readable ? pct : -1, pw);
 		if (readable && !power_charging(pw) &&
 		    battery_at_or_below(pct, g_bw_off > 0 ? g_bw_off : BATT_EMPTY_PCT,
 		                        g_bw_off > 0 ? 0 : plat_battery_empty_mv(), &mv))
@@ -6029,6 +6039,7 @@ static void tick_tint(app *a)
 	float dt = (float)(now - last_tint_ms) / 1000.0f;
 	int dr, dg, db;
 
+	lights_shelf(target);
 	last_tint_ms = now;
 	if (dt > 0.1f) dt = 0.1f;
 	next = ui_mix(a->tint, target, 1.0f - expf(-dt * 9.0f));
@@ -7907,6 +7918,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.lore_shelf = g_lore_shelf ? "On" : "Off";
 		u.shelf_name = g_shelf_name ? "On" : "Off";
 		u.shelf_order = SHELF_ORDER_LABEL[g_shelf_order];
+		u.lights    = plat_lights_ok() ? (g_lights.on ? "On" : "Off") : NULL;
 		u.top_usb   = plat_top_usb_ok() ? (db_get_int(db_dev(), "usb.top", 0) ? "On" : "Off") : NULL;
 		u.appearance = g_appearance_page;
 		u.shelf_page = g_shelf_page;
@@ -15059,6 +15071,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_STATS:        if (stats_screen(a)) return MENU_DONE; break;
 	case PM_CONTROLS:     controls_screen(a); break;
 	case PM_STICKS:       stickpage_screen(a); break;
+	case PM_LIGHTS:       lights_screen(a); break;
 	case PM_BTNTEST:      btntest_screen(a); break;
 	case PM_SCRTEST:      scrtest_screen(a); break;
 	case PM_PORTS:        pm_get(a); break;
@@ -28166,6 +28179,785 @@ static void stick_pages(app *a, int s)
 
 static void stickpage_screen(app *a) { stick_pages(a, -1); }
 
+/* ---- ChaOS: Lights (the Brick's and the Brick Pro's, lights.h) -------------
+ *
+ * What is chosen is handed to the kernel module when it changes, and looked at
+ * again with the battery every five seconds (battery_empty); nothing else of
+ * it runs, in a game or out of one. The pages have the device at their top with
+ * its lights as they are, drawn from the same effects the module runs
+ * (lightfx.h). */
+static bool       g_lights_pro, g_lights_game, g_lights_up;
+static unsigned   g_lights_hue;              /* the shelf's console, or the game's */
+static int        g_lights_pct = -1;
+static power_state g_lights_pw = POWER_BATTERY;
+static const char *g_lights_only;            /* the Light Test's own scene, over everything */
+static int        g_lights_shot;             /* --lights N: a page (N / 10), its row (N % 10) */
+
+static void lights_load(void)
+{
+	char v[64], k[32];
+	int i;
+
+	lights_defaults(&g_lights);
+	g_lights_pro = plat_is_brick_pro() || (getenv("TORTOS_LIGHTS") && !strcmp(getenv("TORTOS_LIGHTS"), "pro"));
+	g_lights.on     = db_get_int(db_dev(), "lights.on", 0) != 0;
+	g_lights.bright = db_get_int(db_dev(), "lights.bright", g_lights.bright);
+	g_lights.from   = db_get_int(db_dev(), "lights.from", g_lights.from);
+	g_lights.games  = db_get_int(db_dev(), "lights.games", g_lights.games);
+	g_lights.charge = db_get_int(db_dev(), "lights.charge", g_lights.charge);
+	g_lights.low    = db_get_int(db_dev(), "lights.low", 1) != 0;
+	g_lights.cheevo = db_get_int(db_dev(), "lights.cheevo", 1) != 0;
+	if (g_lights.bright < 5 || g_lights.bright > 100) g_lights.bright = 50;
+	if (g_lights.from < 0 || g_lights.from >= LIGHTS_FROM_COUNT) g_lights.from = 0;
+	if (g_lights.games < 0 || g_lights.games >= LIGHTS_GAME_COUNT) g_lights.games = 0;
+	if (g_lights.charge < 0 || g_lights.charge >= LIGHTS_CHARGE_COUNT) g_lights.charge = LIGHTS_CHARGE_BAR;
+	db_get_str(db_dev(), "lights.style", v, sizeof v, LIGHTS_STYLE[0].id);
+	if (!strcmp(v, "own")) g_lights.style = LIGHTS_OWN;
+	else for (i = 0; i < LIGHTS_STYLES; i++) if (!strcmp(v, LIGHTS_STYLE[i].id)) g_lights.style = i;
+	for (i = 0; i < LFX_ZONES; i++) {
+		snprintf(k, sizeof k, "lights.part.%d", i);
+		db_get_str(db_dev(), k, v, sizeof v, "");
+		lights_zone_read(v, &g_lights.own[i]);
+	}
+}
+
+static void lights_save(void)
+{
+	char v[64], k[32];
+	int i;
+
+	db_set_int(db_dev(), "lights.on", g_lights.on);
+	db_set_int(db_dev(), "lights.bright", g_lights.bright);
+	db_set_int(db_dev(), "lights.from", g_lights.from);
+	db_set_int(db_dev(), "lights.games", g_lights.games);
+	db_set_int(db_dev(), "lights.charge", g_lights.charge);
+	db_set_int(db_dev(), "lights.low", g_lights.low);
+	db_set_int(db_dev(), "lights.cheevo", g_lights.cheevo);
+	db_set_str(db_dev(), "lights.style", g_lights.style == LIGHTS_OWN ? "own" : LIGHTS_STYLE[g_lights.style].id);
+	for (i = 0; i < LFX_ZONES; i++) {
+		snprintf(k, sizeof k, "lights.part.%d", i);
+		lights_zone_write(&g_lights.own[i], v, sizeof v);
+		db_set_str(db_dev(), k, v);
+	}
+}
+
+static lights_now lights_now_is(void)
+{
+	return (lights_now){ .game = g_lights_game, .charging = power_charging(g_lights_pw), .full = g_lights_pw == POWER_FULL,
+	                     .pct = g_lights_pct, .menu = menu_accent(), .console = g_lights_hue ? g_lights_hue : menu_accent() };
+}
+
+/* What the lights should be doing, told to the module if that has changed. The
+ * module itself comes with the lights' first use and goes when they are off. */
+static void lights_poll(void)
+{
+	static char told[512];
+	char say[512];
+	lfx_set s[LFX_ZONES];
+	lights_now now;
+
+	if (g_lights_shot || !plat_lights_ok()) return;
+	if (!g_lights.on && !g_lights_only) {
+		if (g_lights_up) { plat_lights_load(false); g_lights_up = false; told[0] = '\0'; }
+		return;
+	}
+	if (!g_lights_up) {
+		static unsigned tried;           /* one that won't load isn't tried at every look */
+
+		if (tried && plat_now_ms() - tried < 60000) return;
+		tried = plat_now_ms() | 1;
+		if (!plat_lights_load(true)) return;
+		g_lights_up = true;
+		told[0] = '\0';
+	}
+	now = lights_now_is();
+	if (g_lights_only) snprintf(say, sizeof say, "%s", g_lights_only);
+	else { lights_scene(&g_lights, &now, g_lights_pro, s); lights_text(s, say, sizeof say); }
+	if (!strcmp(say, told)) return;
+	if (plat_lights_scene(say)) snprintf(told, sizeof told, "%s", say);
+}
+
+/* From battery_empty, which every screen's loop and a game's ask every 5 s */
+static void lights_battery(int pct, power_state pw)
+{
+	g_lights_pct = pct;
+	g_lights_pw = pw;
+	lights_poll();
+}
+
+/* From the shelves, each frame: only a comparison until one has changed */
+static void lights_shelf(unsigned hue)
+{
+	static unsigned accent;
+
+	if (hue == g_lights_hue && accent == menu_accent()) return;
+	g_lights_hue = hue;
+	accent = menu_accent();
+	if (g_lights.on && g_lights.from != LIGHTS_FROM_STYLE) lights_poll();
+}
+
+static void lights_game(bool on, unsigned hue)
+{
+	g_lights_game = on;
+	g_lights_hue = hue;
+	lights_poll();
+}
+
+static void lights_unlocked(void)
+{
+	lfx_set s[LFX_ZONES];
+	lights_now now = lights_now_is();
+	char say[512];
+	int ms = lights_cheer(&g_lights, &now, g_lights_pro, s);
+
+	if (!ms || !g_lights_up) return;
+	lights_text(s, say, sizeof say);
+	plat_lights_flash(ms, say);
+}
+
+/* ---- the device, lit ------------------------------------------------------- */
+
+static SDL_Color lights_ink(unsigned c, int bright)
+{
+	/* as the eye has it: a dim light is still plainly its color */
+	c = lfx_mix(0, c, bright ? 120 + bright * 136 / 255 : 0);
+	return (SDL_Color){ (Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, 255 };
+}
+
+/* A light's own color on what is round it: laid down before the device, and
+ * over its body */
+static void lights_halo(SDL_Renderer *r, int cx, int cy, int w, int h, unsigned c, int bright)
+{
+	const SDL_Color k = lights_ink(c, bright);
+	const int most = k.r > k.g ? (k.r > k.b ? k.r : k.b) : k.g > k.b ? k.g : k.b;
+
+	if (most > 6) ui_glow(r, &(SDL_Rect){ cx - w / 2, cy - h / 2, w, h }, (unsigned)k.r << 16 | (unsigned)k.g << 8 | k.b, most * (40 + bright * 110 / 255) / 255, 1);
+}
+
+static void lights_lamp(SDL_Renderer *r, SDL_Rect q, unsigned c, int bright)
+{
+	const SDL_Color k = lights_ink(c, bright);
+	const int most = k.r > k.g ? (k.r > k.b ? k.r : k.b) : k.g > k.b ? k.g : k.b, rad = (q.w < q.h ? q.w : q.h) / 2;
+
+	if (most <= 6) { ui_round_rect(r, &q, rad, (SDL_Color){ 62, 66, 78, 255 }); return; }
+	ui_round_rect(r, &q, rad, k);
+	/* the lamp itself is nearer white than what it lights */
+	ui_round_rect(r, &(SDL_Rect){ q.x + q.w / 4, q.y + q.h / 4, q.w - q.w / 4 * 2, q.h - q.h / 4 * 2 }, rad / 2, (SDL_Color){ 255, 255, 255, (Uint8)(most * 110 / 255) });
+}
+
+/* Where a light is on the picture, from its middle and its top: the bar on the
+ * top edge, F1 and F2 under the screen, the Brick's shoulders' behind it at the
+ * sides, the Brick Pro's round its sticks and its shoulders' behind */
+#define LIGHTS_W 244
+#define LIGHTS_H 416
+static SDL_Rect lights_spot(int zone, int i, bool pro)
+{
+	switch (zone) {
+	case LFX_BAR:  return (SDL_Rect){ -106 + i * 27, -11, 23, 9 };
+	case LFX_F1:   return (SDL_Rect){ -45, 212, 38, 13 };
+	case LFX_F2:   return (SDL_Rect){ 7, 212, 38, 13 };
+	case LFX_REAR: return (SDL_Rect){ i < 2 ? -LIGHTS_W / 2 - 13 : LIGHTS_W / 2 + 4, 30 + (i & 1) * 44, 9, 38 };
+	default:
+		if (!pro) return (SDL_Rect){ zone == LFX_LEFT ? -LIGHTS_W / 2 - 13 : LIGHTS_W / 2 + 4, 26 + i * 24, 9, 20 };
+		return (SDL_Rect){ (zone == LFX_LEFT ? -56 : 56) - 9 + (i == 1 ? 20 : i == 3 ? -20 : 0), 342 - 9 + (i == 0 ? -20 : i == 2 ? 20 : 0), 18, 18 };
+	}
+}
+
+/* Centred on `cx`, its body from `y`. `pick` is the part being set, outlined;
+ * LFX_ZONES for all of them, -1 for none. */
+static void lights_device(app *a, int cx, int y, const lfx_set s[LFX_ZONES], const lfx_in *in, int pick)
+{
+	SDL_Renderer *r = a->r;
+	const SDL_Color line = { 74, 79, 94, 255 }, body = { 30, 33, 43, 255 }, part = { 50, 54, 66, 255 }, ring = accent_ink();
+	const SDL_Rect b = { cx - LIGHTS_W / 2, y, LIGHTS_W, LIGHTS_H }, glass = { cx - 102, y + 34, 204, 154 };
+	int z, i, pass;
+
+	/* what is behind it and over its edge first, then the body, then what is on it */
+	for (pass = 0; pass < 2; pass++) {
+		if (pass) {
+			const int py = y + (g_lights_pro ? 264 : 290), sy = y + LIGHTS_H - 24;
+
+			ui_round_rect(r, &(SDL_Rect){ b.x - 2, b.y - 2, b.w + 4, b.h + 4 }, 30, line);
+			ui_round_rect(r, &b, 28, body);
+			ui_round_rect(r, &(SDL_Rect){ glass.x - 3, glass.y - 3, glass.w + 6, glass.h + 6 }, 11, (SDL_Color){ 18, 20, 27, 255 });
+			ui_round_rect(r, &glass, 8, (SDL_Color){ 9, 10, 15, 255 });
+			ui_round_rect(r, &(SDL_Rect){ cx - 65 - 11, py - 34, 22, 68 }, 5, part);     /* the d-pad */
+			ui_round_rect(r, &(SDL_Rect){ cx - 65 - 34, py - 11, 68, 22 }, 5, part);
+			for (i = 0; i < 4; i++)                                                       /* A, B, X, Y */
+				ui_round_rect(r, &(SDL_Rect){ cx + 65 - 11 + (i == 1 ? 23 : i == 3 ? -23 : 0), py - 11 + (i == 0 ? -23 : i == 2 ? 23 : 0), 22, 22 }, 11, part);
+			for (i = -1; i <= 1; i++) ui_round_rect(r, &(SDL_Rect){ cx - 15 + i * 40, sy - 4, 30, 8 }, 4, part);
+		}
+		for (z = 0; z < LFX_ZONES; z++) {
+			const bool behind = z == LFX_BAR || z == LFX_REAR || (!g_lights_pro && z >= LFX_LEFT), on = pick == z || pick == LFX_ZONES;
+			const int n = LFX_AT[z].n;
+
+			if (!lights_zone_name(z, g_lights_pro) || behind != !pass) continue;
+			for (i = 0; i < n; i++) {
+				const SDL_Rect q = lights_spot(z, i, g_lights_pro);
+				const unsigned c = lfx_color(&s[z], z, i, in);
+
+				lights_halo(r, cx + q.x + q.w / 2, y + q.y + q.h / 2, z == LFX_BAR ? 96 : 84, z == LFX_BAR ? 92 : 100, c, s[z].bright);
+			}
+			if (on) {      /* round each run of it, as the shoulders are two */
+				const int runs = z == LFX_REAR ? 2 : 1, each = n / runs;
+
+				for (i = 0; i < runs; i++) {
+					SDL_Rect q = lights_spot(z, i * each, g_lights_pro), e = lights_spot(z, i * each + each - 1, g_lights_pro);
+
+					if (g_lights_pro && (z == LFX_LEFT || z == LFX_RIGHT)) q = (SDL_Rect){ (z == LFX_LEFT ? -56 : 56) - 31, 342 - 31, 62, 62 };
+					else { q.w = e.x + e.w - q.x; q.h = e.y + e.h - q.y; }
+					q = (SDL_Rect){ cx + q.x - 7, y + q.y - 7, q.w + 14, q.h + 14 };
+					ui_round_rect(r, &q, (q.w < q.h ? q.w : q.h) / 2, ring);
+					q = (SDL_Rect){ q.x + 2, q.y + 2, q.w - 4, q.h - 4 };
+					ui_round_rect(r, &q, (q.w < q.h ? q.w : q.h) / 2, behind ? (SDL_Color){ 23, 25, 33, 255 } : body);
+				}
+			}
+			for (i = 0; i < n; i++) {
+				SDL_Rect q = lights_spot(z, i, g_lights_pro);
+
+				q.x += cx; q.y += y;
+				lights_lamp(r, q, lfx_color(&s[z], z, i, in), s[z].bright);
+			}
+			if (g_lights_pro && (z == LFX_LEFT || z == LFX_RIGHT)) {     /* the stick, in its ring */
+				const int px = cx + (z == LFX_LEFT ? -56 : 56), py = y + 342;
+
+				ui_round_rect(r, &(SDL_Rect){ px - 21, py - 21, 42, 42 }, 21, (SDL_Color){ 20, 22, 30, 255 });
+				ui_round_rect(r, &(SDL_Rect){ px - 17, py - 17, 34, 34 }, 17, part);
+				ui_round_rect(r, &(SDL_Rect){ px - 9, py - 9, 18, 18 }, 9, (SDL_Color){ 40, 43, 54, 255 });
+			}
+		}
+	}
+}
+
+/* What a page has at the right of the device */
+#define LIGHTS_SIDE ((SDL_Rect){ PM_PANEL.x + 348, PM_PANEL.y + 108, PM_PANEL.w - 348 - 32, 520 })
+
+/* ---- the pages -------------------------------------------------------------- */
+
+enum { LP_MAIN, LP_PARTS, LP_PART, LP_TELLS, LP_COLOR, LP_TEST };      /* a page */
+enum { LT_ON, LT_STYLE, LT_BRIGHT, LT_FROM, LT_PARTS, LT_GAMES, LT_TELLS,
+       LT_ALL, LT_ZONE, LT_TEST = LT_ZONE + LFX_ZONES,
+       LT_EFFECT, LT_A, LT_B, LT_SPEED, LT_ZBRIGHT, LT_COPY,
+       LT_LOW, LT_CHARGE, LT_CHEEVO };
+
+typedef struct {
+	int  page, zone;                  /* the part a page is about, LFX_ZONES for all of them */
+	char val[10][40];
+	unsigned hue[10][2];              /* a row's one or two colors, drawn as they are */
+	int  hues[10];
+} lights_ui;
+
+static const lights_zone *lights_part(const lights_ui *u) { return lights_zone_of(&g_lights, u->zone == LFX_ZONES ? LFX_BAR : u->zone); }
+
+static int lights_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	static const char *const FROM[] = { "The Style's", "Menu Color", "Each Console's" }, *const GAMES[] = { "The Same", "Dimmer", "Off" };
+	static const char *const CHARGE[] = { "Off", "Top Bar", "All Lights" };
+	lights_ui *u = ctx;
+	int n = 0, k;
+
+	(void)max;
+	memset(u->hues, 0, sizeof u->hues);
+#define ROW(ID, LABEL, VALUE, HINT, ...) (rows[n] = (menu_row){ LABEL, VALUE, true, .id = MENU_ID(ID), .hint = HINT, __VA_ARGS__ }, n++)
+	switch (u->page) {
+	case LP_MAIN:
+		*heading = "Lights";
+		ROW(LT_ON, "Lights", g_lights.on ? "On" : "Off", g_lights_pro ? "The top bar, F1, F2, the sticks and the shoulders" : "The top bar, F1, F2 and the shoulders", .toggle = true);
+		ROW(LT_STYLE, "Style", g_lights.style == LIGHTS_OWN ? "My Own" : LIGHTS_STYLE[g_lights.style].name,
+		    g_lights.style == LIGHTS_OWN ? "As set under Customize" : LIGHTS_STYLE[g_lights.style].hint, .cycles = true);
+		snprintf(u->val[n], sizeof u->val[n], "%d%%", g_lights.bright);
+		ROW(LT_BRIGHT, "Brightness", u->val[n], "Of all of them", .cycles = true);
+		if (g_lights.from != LIGHTS_FROM_STYLE) {
+			lights_now now = lights_now_is();
+
+			u->hues[n] = 1;
+			u->hue[n][0] = g_lights.from == LIGHTS_FROM_MENU ? now.menu : now.console;
+		}
+		ROW(LT_FROM, "Colors", FROM[g_lights.from], g_lights.from == LIGHTS_FROM_CONSOLE ? "They follow the shelf, and the game" :
+		    g_lights.from == LIGHTS_FROM_MENU ? "The one from Appearance" : "Its own, or the ones you picked", .cycles = true);
+		ROW(LT_PARTS, "Customize", NULL, "Each light's effect, colors and speed", .opens = true);
+		ROW(LT_GAMES, "In Games", GAMES[g_lights.games], "Games, ports and Dreamcast", .cycles = true);
+		ROW(LT_TELLS, "Alerts", NULL, "Low battery, charging, achievements", .opens = true);
+		break;
+	case LP_PARTS:
+		*heading = "Customize";
+		ROW(LT_ALL, "All Lights", NULL, "Set every one of them together", .opens = true);
+		for (k = 0; k < LFX_ZONES; k++) {
+			const lights_zone *z = lights_zone_of(&g_lights, k);
+
+			if (!lights_zone_name(k, g_lights_pro)) continue;
+			if (lights_one_color(z->effect)) u->hue[n][u->hues[n]++] = z->a;
+			if (lights_two_colors(z->effect)) u->hue[n][u->hues[n]++] = z->b;
+			ROW(LT_ZONE + k, lights_zone_name(k, g_lights_pro), lights_effect_name(z->effect), lights_effect_hint(z->effect), .opens = true);
+		}
+		ROW(LT_TEST, "Light Test", NULL, "One light at a time, to see which is which", .opens = true);
+		break;
+	case LP_PART: {
+		const lights_zone *z = lights_part(u);
+
+		*heading = u->zone == LFX_ZONES ? "All Lights" : lights_zone_name(u->zone, g_lights_pro);
+		ROW(LT_EFFECT, "Effect", lights_effect_name(z->effect), lights_effect_hint(z->effect), .cycles = true);
+		if (lights_one_color(z->effect)) {
+			u->hues[n] = 1; u->hue[n][0] = z->a;
+			ROW(LT_A, lights_two_colors(z->effect) ? "First Color" : "Color", "", "A to pick one", .opens = true);
+		}
+		if (lights_two_colors(z->effect)) {
+			u->hues[n] = 1; u->hue[n][0] = z->b;
+			ROW(LT_B, "Second Color", "", "A to pick one", .opens = true);
+		}
+		if (lights_has_speed(z->effect)) {
+			snprintf(u->val[n], sizeof u->val[n], "%d", z->speed);
+			ROW(LT_SPEED, "Speed", u->val[n], "1 is slow, 10 is fast", .cycles = true);
+		}
+		if (z->effect != LFX_OFF) {
+			snprintf(u->val[n], sizeof u->val[n], "%d%%", z->bright);
+			ROW(LT_ZBRIGHT, "Brightness", u->val[n], "Against the others, under the whole's", .cycles = true);
+		}
+		if (u->zone != LFX_ZONES) ROW(LT_COPY, "Copy to All Lights", NULL, "A gives every light these", .opens = false);
+		break;
+	}
+	case LP_TELLS:
+		*heading = "Alerts";
+		ROW(LT_LOW, "Low Battery", g_lights.low ? "On" : "Off", "The top bar breathes red from 10%", .toggle = true);
+		ROW(LT_CHARGE, "Charging", CHARGE[g_lights.charge], "How full it is, filling up", .cycles = true);
+		ROW(LT_CHEEVO, "Achievements", g_lights.cheevo ? "On" : "Off", "A moment of gold when one unlocks", .toggle = true);
+		break;
+	default:
+		*heading = "";
+	}
+#undef ROW
+	return n;
+}
+
+static void lights_pages(app *a, int page, int zone, bool second);
+
+static menu_result lights_key(app *a, void *ctx, in_button key, int sel)
+{
+	lights_ui *u = ctx;
+	const int id = menu_id(), d = key == IN_LEFT ? -1 : 1;      /* (A steps on, as right does) */
+	lights_zone z;
+
+	(void)sel;
+	if (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT) return MENU_STAY;
+#define ROUND(v, n) (((v) + d + (n)) % (n))
+#define STEP(v, by, lo, hi) ((v) + d * (by) < (lo) ? (lo) : (v) + d * (by) > (hi) ? (hi) : (v) + d * (by))
+	if (id >= LT_ZONE && id < LT_ZONE + LFX_ZONES) { if (key == IN_ACCEPT) lights_pages(a, LP_PART, id - LT_ZONE, false); return MENU_STAY; }
+	switch (id) {
+	case LT_ON:     g_lights.on = !g_lights.on; break;
+	case LT_STYLE: {     /* the styles, then the player's own */
+		int at = g_lights.style == LIGHTS_OWN ? LIGHTS_STYLES : g_lights.style;
+
+		at = ROUND(at, LIGHTS_STYLES + 1);
+		g_lights.style = at == LIGHTS_STYLES ? LIGHTS_OWN : at;
+		break;
+	}
+	case LT_BRIGHT: g_lights.bright = STEP(g_lights.bright, 5, 5, 100); break;
+	case LT_FROM:   g_lights.from = ROUND(g_lights.from, LIGHTS_FROM_COUNT); break;
+	case LT_GAMES:  g_lights.games = ROUND(g_lights.games, LIGHTS_GAME_COUNT); break;
+	case LT_PARTS:  if (key == IN_ACCEPT) lights_pages(a, LP_PARTS, 0, false); return MENU_STAY;
+	case LT_TELLS:  if (key == IN_ACCEPT) lights_pages(a, LP_TELLS, 0, false); return MENU_STAY;
+	case LT_ALL:    if (key == IN_ACCEPT) lights_pages(a, LP_PART, LFX_ZONES, false); return MENU_STAY;
+	case LT_TEST:   if (key == IN_ACCEPT) lights_pages(a, LP_TEST, 0, false); return MENU_STAY;
+	case LT_A: case LT_B: if (key == IN_ACCEPT) lights_pages(a, LP_COLOR, u->zone, id == LT_B); return MENU_STAY;
+	case LT_LOW:    g_lights.low = !g_lights.low; break;
+	case LT_CHARGE: g_lights.charge = ROUND(g_lights.charge, LIGHTS_CHARGE_COUNT); break;
+	case LT_CHEEVO: g_lights.cheevo = !g_lights.cheevo; if (g_lights.cheevo) lights_unlocked(); break;
+	case LT_EFFECT: {
+		int e[LFX_EFFECTS], n = lights_effects(u->zone == LFX_ZONES ? LFX_BAR : u->zone, g_lights_pro, e), i, at = 0;
+
+		z = *lights_part(u);
+		for (i = 0; i < n; i++) if (e[i] == z.effect) at = i;
+		z.effect = (unsigned char)e[ROUND(at, n)];
+		lights_set_zone(&g_lights, u->zone, &z, g_lights_pro);
+		break;
+	}
+	case LT_SPEED:   z = *lights_part(u); z.speed = (unsigned char)STEP(z.speed, 1, 1, 10); lights_set_zone(&g_lights, u->zone, &z, g_lights_pro); break;
+	case LT_ZBRIGHT: z = *lights_part(u); z.bright = (unsigned char)STEP(z.bright, 5, 5, 100); lights_set_zone(&g_lights, u->zone, &z, g_lights_pro); break;
+	case LT_COPY:    if (key != IN_ACCEPT) return MENU_STAY; z = *lights_part(u); lights_set_zone(&g_lights, LFX_ZONES, &z, g_lights_pro); break;
+	default: return MENU_STAY;
+	}
+#undef ROUND
+#undef STEP
+	lights_poll();
+	return MENU_STAY;
+}
+
+static void lights_rows(app *a, const lights_ui *u, const menu_row *rows, int n, int sel)
+{
+	const SDL_Rect side = LIGHTS_SIDE;
+	const int rh = 56;
+	TTF_Font *f = ui_font(UI_F_META);
+	const int lh = ui_font_line(UI_F_META);
+	int k, h;
+
+	for (k = 0; k < n; k++) {
+		const SDL_Rect q = { side.x, side.y + k * rh, side.w, rh - 4 };
+		const SDL_Color ink = k == sel ? accent_ink() : UI_TEXT_DIM;
+		const int ty = q.y + (q.h - lh) / 2;
+		int vx = q.x + q.w - 22;
+
+		if (k == sel) ui_round_rect(a->r, &q, 12, (SDL_Color){ 255, 255, 255, 34 });
+		ui_text(a->r, f, rows[k].label, q.x + 22, ty, -1, k == sel ? UI_TEXT : UI_TEXT_DIM);
+		if (rows[k].toggle) {
+			draw_switch(a->r, vx, (float)q.y + (float)q.h / 2, lh, !strcmp(rows[k].value, "On"), true, k == sel ? 1.0f : 0.0f, menu_accent());
+			continue;
+		}
+		if (rows[k].opens) { ui_text(a->r, f, "\xe2\x80\xba", vx, ty, 1, ink); vx -= 28; }
+		if (rows[k].cycles && k == sel) { ui_text(a->r, f, "\xe2\x80\xba", vx, ty, 1, ink); vx -= 24; }
+		for (h = u->hues[k] - 1; h >= 0; h--) {
+			const unsigned c = u->hue[k][h];
+
+			ui_round_rect(a->r, &(SDL_Rect){ vx - 37, q.y + 11, 38, q.h - 22 }, 10, (SDL_Color){ 255, 255, 255, 80 });
+			ui_round_rect(a->r, &(SDL_Rect){ vx - 35, q.y + 13, 34, q.h - 26 }, 8, (SDL_Color){ (Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, 255 });
+			vx -= 46;
+		}
+		if (rows[k].value && rows[k].value[0]) {
+			int w = 0;
+
+			if (u->hues[k]) vx -= 4;
+			ui_text(a->r, f, rows[k].value, vx, ty, 1, ink);
+			TTF_SizeUTF8(f, rows[k].value, &w, NULL);
+			if (rows[k].cycles && k == sel) ui_text(a->r, f, "\xe2\x80\xb9", vx - w - 14, ty, 1, ink);
+		}
+	}
+	pm_footer(a, n && rows[sel].hint ? rows[sel].hint : "");
+}
+
+/* The colors; or the picked one's hue, strength and light */
+static void lights_colors(app *a, int col, int row, bool fine, int part, const int hsv[3])
+{
+	static const char *const NAME[3] = { "Hue", "Strength", "Light" };
+	const SDL_Rect side = LIGHTS_SIDE;
+	const int cw = side.w / LIGHTS_COLS, ch = 62, x0 = side.x + (side.w - LIGHTS_COLS * cw) / 2;
+	const unsigned now = fine ? lights_hsv(hsv[0], hsv[1], hsv[2]) : lights_color(row, col);
+	TTF_Font *f = ui_font(UI_F_META);
+	char t[24];
+	int r, c, k;
+
+	if (!fine) {
+		for (r = 0; r < LIGHTS_ROWS; r++) for (c = 0; c < LIGHTS_COLS; c++) {
+			const unsigned v = lights_color(r, c);
+			const SDL_Rect q = { x0 + c * cw + 3, side.y + r * ch + 3, cw - 6, ch - 6 };
+
+			if (r == row && c == col) {
+				ui_round_rect(a->r, &(SDL_Rect){ q.x - 6, q.y - 6, q.w + 12, q.h + 12 }, 15, (SDL_Color){ 255, 255, 255, 255 });
+				ui_round_rect(a->r, &(SDL_Rect){ q.x - 3, q.y - 3, q.w + 6, q.h + 6 }, 12, (SDL_Color){ 23, 25, 33, 255 });
+			}
+			ui_round_rect(a->r, &q, 10, (SDL_Color){ (Uint8)(v >> 16), (Uint8)(v >> 8), (Uint8)v, 255 });
+		}
+	} else {
+		for (k = 0; k < 3; k++) {
+			const SDL_Rect box = { side.x, side.y + k * 100, side.w, 92 }, q = { box.x + 26, box.y + 54, box.w - 52, 20 };
+			const int most = k ? 100 : 359, at = q.x + hsv[k] * (q.w - 1) / most;
+
+			if (k == part) ui_round_rect(a->r, &box, 12, (SDL_Color){ 255, 255, 255, 34 });
+			ui_text(a->r, f, NAME[k], box.x + 22, box.y + 8, -1, k == part ? UI_TEXT : UI_TEXT_DIM);
+			snprintf(t, sizeof t, k ? "%d%%" : "%d\xc2\xb0", hsv[k]);
+			ui_text(a->r, f, t, box.x + box.w - 22, box.y + 8, 1, k == part ? accent_ink() : UI_TEXT_DIM);
+			for (c = 0; c < q.w; c += 2) {
+				const int v = c * most / (q.w - 1);
+				const unsigned rgb = k == 0 ? lights_hsv(v, 100, 100) : k == 1 ? lights_hsv(hsv[0], v, 100) : lights_hsv(hsv[0], hsv[1], v);
+
+				SDL_SetRenderDrawColor(a->r, (Uint8)(rgb >> 16), (Uint8)(rgb >> 8), (Uint8)rgb, 255);
+				SDL_RenderFillRect(a->r, &(SDL_Rect){ q.x + c, q.y, c + 2 > q.w ? q.w - c : 2, q.h });
+			}
+			ui_round_rect(a->r, &(SDL_Rect){ at - 9, q.y - 7, 18, q.h + 14 }, 9, (SDL_Color){ 16, 18, 26, 255 });
+			ui_round_rect(a->r, &(SDL_Rect){ at - 6, q.y - 4, 12, q.h + 8 }, 6, (SDL_Color){ 255, 255, 255, 255 });
+		}
+	}
+	{	/* the color itself, and its number, for one seen somewhere else */
+		const SDL_Rect q = { side.x + 22, side.y + 336, 130, 62 };
+
+		ui_round_rect(a->r, &(SDL_Rect){ q.x - 2, q.y - 2, q.w + 4, q.h + 4 }, 15, (SDL_Color){ 255, 255, 255, 80 });
+		ui_round_rect(a->r, &q, 13, (SDL_Color){ (Uint8)(now >> 16), (Uint8)(now >> 8), (Uint8)now, 255 });
+		snprintf(t, sizeof t, "#%06X", now);
+		ui_text(a->r, ui_font(UI_F_MENU), t, q.x + q.w + 26, q.y + (q.h - ui_font_line(UI_F_MENU)) / 2, -1, UI_TEXT);
+	}
+	pm_footer(a, fine ? "Left and right: change it   A: done   X: the colors" : "A: pick it   X: fine tune   B: as it was");
+}
+
+/* One page, until it is left. The color picker and the Light Test are pages of
+ * their own shape; the rest are rows. */
+static void lights_pages(app *a, int page, int zone, bool second)
+{
+	const int lights = g_lights_pro ? 22 : 18;
+	const lights_cfg as_was = g_lights;
+	lights_ui u = { .page = page, .zone = zone };
+	menu_row rows[10];
+	const char *heading = "";
+	lfx_in in = { 0 };
+	int sel = 0, n = 0, raw[4], k, col = 0, row = 0, part = 0, hsv[3] = { 0 }, at = 0;
+	bool fine = false, shot = g_lights_shot > 0, redraw = false;
+	char only[64] = "";
+
+	if (page == LP_COLOR) {      /* on the color it has, or the nearest */
+		const lights_zone *z = lights_part(&u);
+		const unsigned c = second ? z->b : z->a;
+		long best = -1;
+
+		lights_to_hsv(c, &hsv[0], &hsv[1], &hsv[2]);
+		for (k = 0; k < LIGHTS_ROWS * LIGHTS_COLS; k++) {
+			const unsigned v = lights_color(k / LIGHTS_COLS, k % LIGHTS_COLS);
+			const long dr = (long)(v >> 16 & 255) - (long)(c >> 16 & 255), dg = (long)(v >> 8 & 255) - (long)(c >> 8 & 255), db = (long)(v & 255) - (long)(c & 255);
+			const long off = dr * dr + dg * dg + db * db;
+
+			if (best < 0 || off < best) { best = off; row = k / LIGHTS_COLS; col = k % LIGHTS_COLS; }
+		}
+	}
+	if (shot) {
+		sel = g_lights_shot % 10;
+		in.now = 2600;
+		if (page == LP_COLOR) fine = sel >= 1;
+		if (page == LP_TEST) at = 4;
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (a->running) {
+		static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
+		lfx_set s[LFX_ZONES];
+		lights_now now;
+		bool again = false;
+
+		if (!shot) {
+			plat_input_poll(&a->in);
+			in.now = plat_now_ms();
+			for (k = 0; k < IN_COUNT; k++) if (a->in.pressed[k]) { in.pressed = in.now; in.any = 1; }
+			if (g_lights_pro && plat_sticks(raw)) {
+				plat_stick_cal cal[4];
+
+				plat_sticks_cal(cal);
+				for (k = 0; k < 2; k++)
+					in.push[k] = (int)(256 * fmin(1, hypot(plat_stick_axis(&cal[k * 2], raw), plat_stick_axis(&cal[k * 2 + 1], raw))));
+			}
+			if (a->in.quit_requested) { a->running = false; break; }
+			if (a->in.pressed[IN_POWER] || idle_due(a)) { lights_save(); power_off(a); break; }
+			if (menu_or_home(a)) { g_menu_closing = true; break; }
+			if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
+			if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
+		}
+		if (page == LP_COLOR) {
+			unsigned pick;
+			lights_zone z;
+
+			if (!shot) {
+				if (a->in.pressed[IN_BACK]) { if (!fine) { g_lights = as_was; lights_poll(); } break; }
+				if (a->in.pressed[IN_ACCEPT]) break;
+				if (a->in.pressed[IN_X]) {
+					fine = !fine;
+					if (fine && redraw) lights_to_hsv(lights_color(row, col), &hsv[0], &hsv[1], &hsv[2]);
+				}
+				if (!fine) {
+					const int c0 = col, r0 = row;
+
+					if (in_repeat(&a->in, IN_LEFT))  col = (col + LIGHTS_COLS - 1) % LIGHTS_COLS;
+					if (in_repeat(&a->in, IN_RIGHT)) col = (col + 1) % LIGHTS_COLS;
+					if (in_repeat(&a->in, IN_UP))    row = (row + LIGHTS_ROWS - 1) % LIGHTS_ROWS;
+					if (in_repeat(&a->in, IN_DOWN))  row = (row + 1) % LIGHTS_ROWS;
+					if (c0 != col || r0 != row) { redraw = again = true; lights_to_hsv(lights_color(row, col), &hsv[0], &hsv[1], &hsv[2]); }
+				} else {
+					const int step = part ? 2 : 3, d = (in_repeat(&a->in, IN_RIGHT) ? step : 0) - (in_repeat(&a->in, IN_LEFT) ? step : 0);
+
+					if (a->in.pressed[IN_UP])   part = (part + 2) % 3;
+					if (a->in.pressed[IN_DOWN]) part = (part + 1) % 3;
+					if (d) {
+						hsv[part] = part ? (hsv[part] + d < (part == 2 ? 10 : 0) ? (part == 2 ? 10 : 0) : hsv[part] + d > 100 ? 100 : hsv[part] + d)
+						                 : (hsv[part] + d + 360) % 360;
+						again = true;
+						redraw = false;      /* (the grid's own no longer) */
+					}
+				}
+			}
+			if (again) {
+				pick = fine ? lights_hsv(hsv[0], hsv[1], hsv[2]) : lights_color(row, col);
+				z = *lights_part(&u);
+				if (second) z.b = pick; else z.a = pick;
+				lights_set_zone(&g_lights, zone, &z, g_lights_pro);
+				/* a picked color is the one shown, wherever colors came from */
+				g_lights.from = LIGHTS_FROM_STYLE;
+				lights_poll();
+			}
+			heading = second ? "Second Color" : "Color";
+		} else if (page == LP_TEST) {
+			if (!shot) {
+				if (a->in.pressed[IN_BACK]) break;
+				if (in_repeat(&a->in, IN_RIGHT) || a->in.pressed[IN_ACCEPT]) at = (at + 1) % lights;
+				if (in_repeat(&a->in, IN_LEFT)) at = (at + lights - 1) % lights;
+			}
+			heading = "Light Test";
+		} else {
+			if (!shot && a->in.pressed[IN_BACK]) break;
+			n = lights_build(&u, rows, 10, &heading);
+			if (sel >= n) sel = n - 1;
+			if (!shot) {
+				if (in_repeat(&a->in, IN_UP))   sel = (sel + n - 1) % n;
+				if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % n;
+				for (k = 0; k < 3; k++) {
+					if (!(KEYS[k] == IN_ACCEPT ? a->in.pressed[IN_ACCEPT] : in_repeat(&a->in, KEYS[k]))) continue;
+					g_menu_id = rows[sel].id - 1;
+					lights_key(a, &u, KEYS[k], sel);
+					g_menu_id = -1;
+					n = lights_build(&u, rows, 10, &heading);
+					if (sel >= n) sel = n - 1;
+					break;
+				}
+				if (!a->running || g_menu_closing) break;
+			}
+		}
+
+		now = lights_now_is();
+		if (page == LP_TELLS || now.pct < 0) now.charging = now.full = false;
+		lights_scene(&g_lights, &now, g_lights_pro, s);
+		if (page == LP_TEST) {
+			int z = 0, i = at;
+
+			/* in the order they are on the wire, which is what a report needs */
+			for (z = 0; z < LFX_ZONES && !(at >= LFX_AT[z].at && at < LFX_AT[z].at + LFX_AT[z].n); z++) { }
+			i = at - LFX_AT[z].at;
+			memset(s, 0, sizeof s);
+			s[z] = (lfx_set){ LFX_ONE, 5, 200, (unsigned char)i, 0xFFFFFF, 0 };
+			lights_text(s, only, sizeof only);
+			g_lights_only = only;
+			lights_poll();
+		}
+		pm_frame_begin(a, MENU_ACCENT, heading, NULL);
+		{
+			const SDL_Rect panel = PM_PANEL;
+			int pick = -1;
+
+			if (page == LP_PARTS && n) {
+				const int id = rows[sel].id - 1;
+
+				pick = id == LT_ALL ? LFX_ZONES : id >= LT_ZONE && id < LT_ZONE + LFX_ZONES ? id - LT_ZONE : -1;
+			} else if (page == LP_PART || page == LP_COLOR) {
+				pick = zone;
+			}
+			lights_device(a, panel.x + 180, panel.y + 84 + 56, s, &in, pick);
+			if (page == LP_COLOR) {
+				lights_colors(a, col, row, fine, part, hsv);
+			} else if (page == LP_TEST) {
+				char t[64];
+				int z;
+
+				for (z = 0; z < LFX_ZONES && s[z].effect != LFX_ONE; z++) { }
+				snprintf(t, sizeof t, "Light %d of %d", at + 1, lights);
+				ui_text(a->r, ui_font(UI_F_LABEL), t, LIGHTS_SIDE.x + LIGHTS_SIDE.w / 2, LIGHTS_SIDE.y + 90, 0, UI_TEXT);
+				if (LFX_AT[z].n > 1) snprintf(t, sizeof t, "%s, number %d", lights_zone_name(z, g_lights_pro), s[z].level + 1);
+				else snprintf(t, sizeof t, "%s", lights_zone_name(z, g_lights_pro));
+				ui_text(a->r, ui_font(UI_F_MENU), t, LIGHTS_SIDE.x + LIGHTS_SIDE.w / 2, LIGHTS_SIDE.y + 160, 0, accent_ink());
+				ui_text(a->r, ui_font(UI_F_META), "The same one should be lit", LIGHTS_SIDE.x + LIGHTS_SIDE.w / 2, LIGHTS_SIDE.y + 260, 0, UI_TEXT_DIM);
+				ui_text(a->r, ui_font(UI_F_META), "on the device and in the picture", LIGHTS_SIDE.x + LIGHTS_SIDE.w / 2,
+				        LIGHTS_SIDE.y + 260 + ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
+				pm_footer(a, "Left and right: the next light   B: back");
+			} else {
+				lights_rows(a, &u, rows, n, sel);
+			}
+		}
+		if (shot) return;
+		pm_frame_end(a);
+		SDL_Delay(8);
+	}
+	g_lights_only = NULL;
+	if (memcmp(&as_was, &g_lights, sizeof as_was)) lights_save();
+	lights_poll();
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+static void lights_screen(app *a)
+{
+	if (g_lights_shot > 0) {
+		static const struct { int page, zone; } AT[] = { { LP_MAIN, 0 }, { LP_PARTS, 0 }, { LP_PART, LFX_BAR }, { LP_COLOR, LFX_BAR }, { LP_TELLS, 0 }, { LP_TEST, 0 }, { LP_PART, LFX_ZONES } };
+		const int k = g_lights_shot / 10 - 1;
+
+		g_lights.on = true;
+		if (getenv("TORTOS_LIGHTS_STYLE")) g_lights.style = atoi(getenv("TORTOS_LIGHTS_STYLE"));
+		if (k >= 0 && k < (int)(sizeof AT / sizeof *AT)) lights_pages(a, AT[k].page, AT[k].zone, false);
+		return;
+	}
+	lights_pages(a, LP_MAIN, 0, false);
+}
+
+/* --menu-ids: every row of every page, pressed in every state its page can be
+ * in, moves its own setting and no other (CLAUDE.md, "A row always does what it
+ * says") */
+static int lights_page_check(app *a)
+{
+	const lights_cfg keep = g_lights;
+	const bool was_pro = g_lights_pro;
+	int pro, style, page, zone, fails = 0, pressed = 0;
+
+	for (pro = 0; pro < 2; pro++) for (style = LIGHTS_OWN; style < LIGHTS_STYLES; style++)
+	for (page = LP_MAIN; page <= LP_TELLS; page++) for (zone = 0; zone <= (page == LP_PART ? LFX_ZONES : 0); zone++) {
+		lights_ui u = { .page = page, .zone = zone };
+		menu_row rows[10];
+		const char *heading;
+		int n, k, e;
+
+		g_lights_pro = pro;
+		if (page == LP_PART && zone < LFX_ZONES && !lights_zone_name(zone, pro)) continue;
+		for (e = 0; e <= (page == LP_PART ? LFX_LEVEL : 0); e++) {
+			lights_cfg base = keep, now;
+
+			base.style = style;
+			if (page == LP_PART) {       /* with each effect, as each shows other rows */
+				lights_zone z = *lights_zone_of(&base, zone == LFX_ZONES ? LFX_BAR : zone);
+
+				z.effect = (unsigned char)e; z.speed = 5; z.bright = 50;
+				lights_set_zone(&base, zone, &z, pro);
+			}
+			g_lights = base;
+			n = lights_build(&u, rows, 10, &heading);
+			for (k = 0; k < n; k++) {
+				const int id = rows[k].id - 1;
+				lights_cfg want;
+				bool ok = true;
+
+				if (rows[k].opens) continue;
+				g_lights = base;
+				g_menu_id = id;
+				lights_key(a, &u, id == LT_COPY ? IN_ACCEPT : IN_RIGHT, k);
+				g_menu_id = -1;
+				pressed++;
+				now = g_lights;
+				want = base;
+				switch (id) {      /* the one thing it may change, taken from what it became */
+				case LT_ON:     want.on = now.on; ok = now.on != base.on; break;
+				case LT_STYLE:  want.style = now.style; ok = now.style != base.style; break;
+				case LT_BRIGHT: want.bright = now.bright; ok = now.bright == base.bright + 5 || base.bright == 100; break;
+				case LT_FROM:   want.from = now.from; ok = now.from != base.from; break;
+				case LT_GAMES:  want.games = now.games; ok = now.games != base.games; break;
+				case LT_LOW:    want.low = now.low; ok = now.low != base.low; break;
+				case LT_CHARGE: want.charge = now.charge; ok = now.charge != base.charge; break;
+				case LT_CHEEVO: want.cheevo = now.cheevo; ok = now.cheevo != base.cheevo; break;
+				default: {
+					const int z = zone == LFX_ZONES ? LFX_BAR : zone;
+					lights_zone t = base.own[z];
+					const lights_zone *g = &now.own[z];
+					int i;
+
+					if (id == LT_EFFECT) { ok = g->effect != t.effect; t.effect = g->effect; }
+					else if (id == LT_SPEED) { ok = g->speed == 6; t.speed = 6; }
+					else if (id == LT_ZBRIGHT) { ok = g->bright == 55; t.bright = 55; }
+					else if (id != LT_COPY) ok = false;
+					ok = ok && !memcmp(g, &t, sizeof t);
+					for (i = 0; i < LFX_ZONES; i++)
+						if (i != z && zone != LFX_ZONES && id != LT_COPY && memcmp(&now.own[i], &base.own[i], sizeof t)) ok = false;
+					memcpy(want.own, now.own, sizeof want.own);
+				}
+				}
+				if (!ok || memcmp(&want, &now, sizeof want)) {
+					printf("FAIL lights: %s, %s: \"%s\" pressed changed something else, or nothing\n", pro ? "Brick Pro" : "Brick", heading, rows[k].label);
+					fails++;
+				}
+			}
+		}
+	}
+	g_lights = keep;
+	g_lights_pro = was_pro;
+	printf("ok lights: %d rows pressed\n", pressed);
+	return fails;
+}
+
 /* ---- ChaOS: Hardware Test (hwtest.h) -------------------------------------
  *
  * Button Test: every button the device has, lit while it's down and ticked
@@ -34927,7 +35719,7 @@ static void left_note(const char *file, const char *state, const struct stat *wa
 	if (now[0] && strcmp(now, had)) db_set_str(db_lib(), key, now);
 }
 
-static void launch_game(app *a)
+static void launch_game_as(app *a)
 {
 	/* ChaOS: the fallback kernel's 20 s and the amp gate's numbers, also
 	 * from here: a session spent in games may not redraw the shelves */
@@ -35502,6 +36294,14 @@ static void launch_game(app *a)
 	 * draws and presents exactly once. */
 	render(a);
 	fprintf(stderr, "exit: back in %u ms\n", plat_now_ms() - t_back0);
+}
+
+/* ChaOS: with the Brick's lights told that a game is on, and when it is over */
+static void launch_game(app *a)
+{
+	lights_game(true, a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)].accent);
+	launch_game_as(a);
+	lights_game(false, a->sys.systems[a->sys_cursor].accent);
 }
 
 /* ---------- a card from the systems row ----------------------------------- */
@@ -39447,7 +40247,7 @@ static void take_shot(app *a)
 {
 	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
-	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a));
+	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a) | lights_page_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
 	if (g_muse_menu_check) exit(muse_menu_check(a));
 	if (g_list_under_check) exit(list_under_check(a));
@@ -39658,6 +40458,7 @@ static void take_shot(app *a)
 	if (g_sticks_shot >= 0) sticks_screen(a);
 	if (g_btntest_shot >= 0) btntest_screen(a);
 	if (g_stickpage_shot) stickpage_screen(a);
+	if (g_lights_shot) lights_screen(a);
 	if (g_scrtest_shot >= 0) scrtest_screen(a);
 	if (g_arrange_shot) {
 		arrange_ctx c = { .a = a, .held = g_arrange_shot - 1 };
@@ -40128,6 +40929,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--port-low")) g_port_low = true;   /* with it: the battery's panel */
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
 		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--lights") && i + 1 < argc) g_lights_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--stickpage") && i + 1 < argc) g_stickpage_shot = atoi(argv[++i]);
 		/* ChaOS: Hardware Test, --btntest SEEN (that many ticked), --scrtest PATTERN */
 		else if (!strcmp(argv[i], "--btntest") && i + 1 < argc) g_btntest_shot = atoi(argv[++i]);
@@ -40742,6 +41544,7 @@ int main(int argc, char *argv[])
 		a.auto_off = auto_off_load();
 		g_aout_policy = aout_load();
 		if (!shot_path && db_get_int(db_dev(), "usb.top", 0)) plat_top_usb(true);
+		lights_load();
 		g_channels = channels_load();
 
 		snprintf(cp, sizeof cp, "%s/cacert.pem", P_ROOT);

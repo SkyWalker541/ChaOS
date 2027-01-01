@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
          check-muselib check-tags check-epub check-readpage check-readstyle check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-displayer
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-displayer check-lights check-brickleds
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -1161,6 +1161,22 @@ check-clcolors: FORCE
 # the shader and the overlay to one that didn't)
 check-strncmp: FORCE
 	@python3 tools/strncmp-lint.py
+
+# ChaOS: the Brick's lights: what each setting asks of them (src/lights.c), and
+# their kernel module, as it is, on a stand-in kernel and controller
+check-lights: FORCE
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -Isrc -o build-native/lights-check tools/lights-check.c src/lights.c
+	@./build-native/lights-check
+
+check-brickleds: FORCE
+	@mkdir -p build-native/klinux/linux
+	@for h in $$(grep -o 'linux/[a-z_]*[.]h' dist/brick/plastron/source/brick-leds.c); do : > build-native/klinux/$$h; done
+	@$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -O1 -g -fsanitize=address,undefined -Ibuild-native/klinux -Isrc \
+	      -o build-native/brickleds-check tools/brickleds-check.c src/lights.c
+	@./build-native/brickleds-check
+	@grep -qa "chaos=$$(cat dist/brick/plastron/source/brick-leds.c src/lightfx.h | sha256sum | cut -c1-16)" dist/brick/plastron/brick-leds.ko || \
+		{ echo "FAIL: dist/brick/plastron/brick-leds.ko isn't its source's: tools/build-brick-leds.sh"; exit 1; }
 
 # ChaOS: Hardware Test's button list and summary (src/hwtest.h)
 check-hwtest: build-native/hwtest-check
