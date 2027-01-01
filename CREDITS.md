@@ -157,6 +157,16 @@ Boy Color, Game Boy Advance, Game Gear and Neo Geo Pocket Color, named
 is in `res/overlays/SOURCE.md`. Licence: **MIT**, Copyright (c) 2025
 KrutzOtrem, in `res/overlays/LICENSE-KrutzOtrem.txt`.
 
+**Brick overlays** by **Electrical_Ride7461** - https://www.reddit.com/user/Electrical_Ride7461.
+The seven of their TrimUI Brick LCD 1.2.1 for Game Boy, Game Boy Color and
+Game Boy Advance, named "Electrical_Ride7461 - <design>" in the menu, pictures
+unchanged; which file is which is in `res/overlays/SOURCE.md`. Used and
+changeable with their permission (2026-12-31).
+
+## Names and logos
+
+Nintendo, Game Boy, Game Boy Color and Game Boy Advance, NES, Super NES and Pokémon are trademarks of Nintendo (Pokémon with Creatures and Game Freak); PlayStation is Sony's; Genesis, Master System, Game Gear and Dreamcast are SEGA's; the other names and logos shown here and in ChaOS, its overlays and its art included, belong to their owners too. They are there only to say which console is meant. ChaOS is a free, unofficial project: none of these companies makes it, sponsors it or has approved it. ChaOS comes with no games and no BIOS files.
+
 ---
 
 ## Emulator cores

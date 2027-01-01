@@ -647,14 +647,25 @@ static void overlay_dirs_ensure(const app *a)
 	char d[LIB_PATH * 2];
 	int i;
 
-	char was[32];
+	char was[160], now[160];
 	bool seed;
+	FILE *tf;
 
 	snprintf(d, sizeof d, "%s/%s", P_CARD, OVERLAYS_DIR);
 	mkdir(d, 0755);
 	/* Once a version (see overlay_seed) */
-	seed = !db_get_str(db_lib(), "overlays.seeded.version", was, sizeof was, NULL) ||
-	       strcmp(was, CHAOS_VERSION) != 0;
+	snprintf(now, sizeof now, "%s", CHAOS_VERSION);
+	/* and once a test image, which keeps its release's version
+	 * (tools/testimage-rule.sh): a new one's overlays never came otherwise */
+	snprintf(d, sizeof d, "%s/TESTIMAGE", P_ROOT);
+	if ((tf = fopen(d, "r"))) {
+		char line[96] = "";
+
+		if (fgets(line, sizeof line, tf)) line[strcspn(line, "\r\n")] = '\0';
+		snprintf(now, sizeof now, "%s, %s", CHAOS_VERSION, line);
+		fclose(tf);
+	}
+	seed = !db_get_str(db_lib(), "overlays.seeded.version", was, sizeof was, NULL) || strcmp(was, now) != 0;
 	for (i = 0; i < a->sys.count; i++) {
 		/* ChaOS: PICO-8's too, for overlays of the player's own
 		 * (res/pico8/overlay.c) */
@@ -664,7 +675,7 @@ static void overlay_dirs_ensure(const app *a)
 		mkdir(d, 0755);
 		if (seed) overlay_seed(a, i, d);
 	}
-	if (seed) db_set_str(db_lib(), "overlays.seeded.version", CHAOS_VERSION);
+	if (seed) db_set_str(db_lib(), "overlays.seeded.version", now);
 	/* ChaOS: and Cheats/, a folder per console that has a cheat list, so
 	 * ChaOS Transfer can put the player's own .cht files there */
 	snprintf(d, sizeof d, "%s/Cheats", P_CARD);
