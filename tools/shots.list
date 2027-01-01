@@ -19,3 +19,7 @@ convert-discs    --cv 0
 lights         --lights 10
 lights-parts   --lights 21
 lights-color   --lights 40
+glass-home     --glass purple
+glass-games    --glass purple --screen games
+glass-menu     --glass smoke --menu 0
+glass-clear    --glass clear --appearance

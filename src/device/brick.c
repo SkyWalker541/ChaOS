@@ -201,6 +201,42 @@ bool plat_soft_show(bool on)
 #endif
 }
 
+/* ChaOS: how smoothly frames come, by what they are of. A frame is timed from
+ * the one before it, and only in a run of them: a shelf at rest draws none. */
+#define FRAME_KINDS 6
+static struct { const char *of; unsigned n, late; uint64_t sum; unsigned worst; } frames[FRAME_KINDS];
+static const char *frames_of;
+static int frames_said;
+
+void plat_frames_of(const char *what) { frames_of = what; }
+
+static void frames_note(void)
+{
+	static uint64_t was;
+	struct timespec t;
+	uint64_t now;
+	unsigned d;
+	int i;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	now = (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
+	d = now - was > 90000 ? 0 : (unsigned)(now - was);
+	was = now;
+	if (!frames_of || !d || frames_said >= 60) return;
+	for (i = 0; i < FRAME_KINDS - 1 && frames[i].of && frames[i].of != frames_of; i++) ;
+	if (frames[i].of != frames_of) { memset(&frames[i], 0, sizeof frames[i]); frames[i].of = frames_of; }
+	frames[i].n++;
+	frames[i].sum += d;
+	if (d > 20000) frames[i].late++;      /* one a screen missed, at 60 a second */
+	if (d > frames[i].worst) frames[i].worst = d;
+	if (frames[i].n < 1200) return;
+	fprintf(stderr, "frames: %s: %.1f a second, %u of %u late, the longest %.1f ms\n", frames_of,
+	        frames[i].n * 1e6 / (double)frames[i].sum, frames[i].late, frames[i].n, frames[i].worst / 1000.0);
+	frames_said++;
+	memset(&frames[i], 0, sizeof frames[i]);
+	frames[i].of = frames_of;
+}
+
 void plat_present(void)
 {
 	static bool shown;
@@ -229,6 +265,7 @@ void plat_present(void)
 	}
 	plat_shot_frame(ren);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
 	SDL_RenderPresent(ren);
+	frames_note();
 }
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, NULL); }
 

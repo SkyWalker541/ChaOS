@@ -57,7 +57,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 		 * and the device's own settings on System Settings; the menu has one
 		 * row for each page */
 		{
-			bool look = r == PM_THEME || r == PM_DIR || r == PM_SPEED || r == PM_COLOR ||
+			bool look = r == PM_THEME || r == PM_DIR || r == PM_SPEED || r == PM_COLOR || r == PM_GLASS ||
 			            r == PM_SHELVES;   /* Shelves opens from Appearance */
 			bool shelf = r == PM_LISTVIEW || r == PM_SHELF_NAME || r == PM_SHELF_ORDER ||
 			             r == PM_SHELF_ARRANGE || r == PM_SHELF_FAV || r == PM_RECENT ||
@@ -367,6 +367,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_NAME]   = (menu_row){ "Show Shelf Name", u->shelf_name ? u->shelf_name : "On", true, .toggle = true };
 	/* ChaOS: the menus' accent, beside the other two rows about the look. */
 	full[PM_COLOR]        = (menu_row){ "Menu Color", u->menu_color, true };
+	full[PM_GLASS]        = (menu_row){ "Glass", u->glass ? u->glass : "not with Pixel Burst", u->glass != NULL };
 	/* Not "Sleep". The device has no suspend and is not getting one. This
 	 * powers off, and resume-into-game brings you back where you were, which
 	 * is what sleep would have been for. */
@@ -433,6 +434,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SPEED].hint        = "How fast the pixel names come together";
 	full[PM_LISTVIEW].hint     = "Cards, a list, or a list with the game's art";
 	full[PM_COLOR].hint        = "The color of the menus";
+	full[PM_GLASS].hint        = "See-through menus, as the clear handhelds were";
 	full[PM_SHELF_FAV].hint    = "Favorites on the systems row. Y still marks games";
 	full[PM_RECENT].hint       = "Your last 12 games, as a shelf on the systems row";
 	full[PM_SHELF_MUSE].hint   = "Muse on the systems row. SELECT always opens it";
@@ -468,6 +470,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_AUDIO].cycles = full[PM_CHANNELS].cycles = full[PM_SLEEP].cycles = true;
 	full[PM_THEME].cycles = full[PM_DIR].cycles = full[PM_SPEED].cycles = true;
 	full[PM_LISTVIEW].cycles = full[PM_COLOR].cycles = true;
+	full[PM_GLASS].cycles = u->glass != NULL;
 	{
 		pm_row ids[PM_ROWS];
 		int k, n = sys_menu_tortos_rows(u, ids);

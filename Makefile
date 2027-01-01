@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
          check-muselib check-tags check-epub check-readpage check-readstyle check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-displayer check-lights check-brickleds
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-glass check-displayer check-lights check-brickleds
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -275,6 +275,13 @@ check-drawer: FORCE
 	@./build-native/drawer-check
 	@$(CC) -std=gnu11 -w -O1 -Isrc -D_GNU_SOURCE $(shell pkg-config --cflags sdl2) -o build-native/mutekeys-check tools/mutekeys-check.c $(shell pkg-config --libs sdl2) -lm -fno-pie -no-pie -Wl,--unresolved-symbols=ignore-all
 	@./build-native/mutekeys-check
+
+# Glass, the menus' look (tools/glass-check.c): its plastics, and that words read on each
+check-glass: FORCE
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover -Isrc \
+		-o build-native/glass-check tools/glass-check.c src/glass.c -lm
+	@./build-native/glass-check
 
 # usbrole, ChaOS's (tools/build-usbrole.sh): a USB headset's microphone isn't
 # played in its own earphones (tools/usbrole-check.c says what broke)
@@ -1055,10 +1062,10 @@ build-native/readpage-check: tools/readpage-check.c src/readpage.c src/uniline.c
 check-names: build-native/names-check
 	@./build-native/names-check res/fonts
 
-build-native/names-check: tools/names-check.c src/names.c src/names.h src/shapelib.h src/han.h src/ui.c src/ui.h src/uniline.c src/uniline.h FORCE
+build-native/names-check: tools/names-check.c src/names.c src/names.h src/shapelib.h src/han.h src/ui.c src/ui.h src/glass.c src/glass.h src/uniline.c src/uniline.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc $$(pkg-config --cflags sdl2 SDL2_ttf SDL2_image freetype2 harfbuzz) \
-	      -o $@ tools/names-check.c src/ui.c src/uniline.c $$(pkg-config --libs sdl2 SDL2_ttf SDL2_image) -lm -lpthread -ldl
+	      -o $@ tools/names-check.c src/ui.c src/glass.c src/uniline.c $$(pkg-config --libs sdl2 SDL2_ttf SDL2_image) -lm -lpthread -ldl
 
 check-muselib: build-native/muselib-check
 	@./build-native/muselib-check

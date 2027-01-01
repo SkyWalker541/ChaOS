@@ -264,6 +264,17 @@ void ui_panel_layer(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned bor
  * of it: Menu Color's Black and Transparent, whose marks inside a menu need a
  * color of their own (theme.h). -1 for none. */
 void ui_panel_edge(int mark, unsigned edge, int edge_a);
+/* ChaOS: Glass (glass.h): every panel in `mat` of it, or GLASS_OFF. Pixel Burst
+ * has a look of its own, and is that whatever this says. */
+void ui_set_glass(int mat);
+/* Goes up with each ui_quit, which a renderer never outlives: what was made
+ * before is gone. Its address says nothing, as the next can have the same. */
+unsigned ui_gen(void);
+int  ui_glass(void);
+/* A pill of it: `lit` under a list's chosen row, or plain under a few words */
+void ui_glass_pill(SDL_Renderer *r, const SDL_Rect *q, int radius, bool lit, int alpha);
+/* A heading's face there, the logo's letters, where it has all of `s`; else `f` */
+TTF_Font *ui_glass_head(TTF_Font *f, const char *s);
 /* The glow round a panel, which those two have none of */
 void ui_panel_glow(SDL_Renderer *r, const SDL_Rect *q, unsigned border);
 

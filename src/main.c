@@ -96,6 +96,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "gbsort.h"
 #include "discset.h"
 #include "drawer.h"
+#include "glass.h"
 #include "cdconv.h"
 #include "romm.h"
 #include "rommbak.h"
@@ -1317,6 +1318,10 @@ static SDL_Texture *load_image(SDL_Renderer *r, const char *path, int *w, int *h
  * runs per card per frame and the shelf should not ask the database how to
  * draw itself. */
 static int g_cards;
+static unsigned g_tex_gen;        /* ChaOS: counts the cards that have come in (Glass) */
+static const char *shot_glass;    /* --glass ID */
+static bool shot_over;           /* and something over the shelf */
+static bool g_shot_still;         /* --shot: nothing part way through a fade */
 static int g_dir;
 
 /* The ChaOS pixel themes' Transition Speed, one per UI Direction (CARD_DIRS), kept
@@ -2533,6 +2538,8 @@ static bool texload_drain(app *a)
 	while ((!landed || SDL_GetPerformanceCounter() - start < budget) &&
 	       texload_take(&s, &i, &surf, &generated)) {
 		sysview *v;
+
+		g_tex_gen++;
 
 		if (s == SYS_CARDS_SHELF) {
 			/* a card asked for before the theme became a drawn one */
@@ -5112,9 +5119,205 @@ static Uint32 g_redraw_at = 0;
 static void redraw_at(Uint32 t) { if (t < g_redraw_at) g_redraw_at = t; }
 static void redraw_now(void)    { g_redraw_at = 0; }
 
+/* ---- ChaOS: Glass, what is behind it ---------------------------------------
+ *
+ * Glass shows what is behind it, soft. Nothing is blurred as it moves: a menu's
+ * is the screen it opened over, read back once, blurred, and copied from then
+ * on, which is also less to draw than the live shelf it stands for; and a
+ * shelf's is its game's art, made tiny by the GPU and shown large. */
+static int  g_glass;              /* Appearance > Glass, by GLASS[] */
+static bool g_shelf_live;         /* the shelf itself is being drawn, not a menu over it */
+
+typedef struct { SDL_Texture *tex; SDL_Renderer *r; unsigned gen; uint64_t key; unsigned at; } glass_back;
+static glass_back g_back_shelf, g_back_game;
+
+static uint64_t glass_mix(uint64_t h, uint64_t v) { return (h ^ v) * 1099511628211ull; }
+
+/* The screen as it is drawn so far, blurred, kept in `b` as `key` */
+static void glass_take(app *a, glass_back *b, uint64_t key)
+{
+	const int div = 4, w = TORTOS_SCREEN_W / div, h = TORTOS_SCREEN_H / div;
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+	Uint32 *px = malloc((size_t)w * h * sizeof *px);
+	static int said;
+	unsigned t0 = plat_now_ms();
+
+	if (b->tex && (b->r != a->r || b->gen != ui_gen())) b->tex = NULL;      /* went with its renderer */
+	if (!b->tex && (b->tex = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h))) {
+		b->r = a->r;
+		b->gen = ui_gen();
+		SDL_SetTextureBlendMode(b->tex, SDL_BLENDMODE_NONE);
+		SDL_SetTextureScaleMode(b->tex, SDL_ScaleModeLinear);
+	}
+	if (s && px && b->tex && SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0 &&
+	    drawer_blur(s->pixels, s->pitch, s->w, s->h, div, 5, 256, px) &&
+	    SDL_UpdateTexture(b->tex, NULL, px, w * (int)sizeof *px) == 0) {
+		b->key = key;
+		b->at = plat_now_ms();
+	} else b->key = 0;
+	free(px);
+	SDL_FreeSurface(s);
+	if (said < 20) { fprintf(stderr, "glass: what is behind a menu, %s in %u ms\n", b->key ? "ready" : "not made", b->at ? plat_now_ms() - t0 : 0); said++; }
+}
+
+static bool glass_put(app *a, const glass_back *b)
+{
+	return b->key && b->tex && b->r == a->r && b->gen == ui_gen() && SDL_RenderCopy(a->r, b->tex, NULL, NULL) == 0;
+}
+
+/* A shelf's own ground: its color, in two soft lights, and over it the art of
+ * the game chosen, once the shelf has settled on it */
+#define GART_W 128
+#define GART_H 96
+static void glass_art_make(app *a, SDL_Texture *to, SDL_Texture *art)
+{
+	static SDL_Texture *mid;
+	static unsigned made_for;
+	SDL_Texture *was = SDL_GetRenderTarget(a->r);
+	SDL_Rect src;
+	SDL_BlendMode bm;
+	Uint8 am, cr, cg, cb;
+	int w = 0, h = 0, i, pass;
+
+	if (made_for != ui_gen()) { mid = NULL; made_for = ui_gen(); }
+	if (!mid && (mid = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, GART_W, GART_H)))
+		SDL_SetTextureScaleMode(mid, SDL_ScaleModeLinear);
+	SDL_QueryTexture(art, NULL, NULL, &w, &h);
+	if (!mid || w < 1 || h < 1) return;
+	/* its middle, four by three */
+	src = (SDL_Rect){ 0, 0, w, w * 3 / 4 };
+	if (src.h > h) src = (SDL_Rect){ 0, 0, h * 4 / 3, h };
+	src.x = (w - src.w) / 2;
+	src.y = (h - src.h) / 2;
+	SDL_GetTextureBlendMode(art, &bm);
+	SDL_GetTextureAlphaMod(art, &am);
+	SDL_GetTextureColorMod(art, &cr, &cg, &cb);
+	SDL_SetTextureAlphaMod(art, 255);
+	SDL_SetTextureColorMod(art, 255, 255, 255);
+	if (SDL_SetRenderTarget(a->r, mid) == 0) {
+		SDL_SetRenderDrawColor(a->r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
+		SDL_RenderClear(a->r);
+		SDL_SetTextureBlendMode(art, SDL_BLENDMODE_BLEND);
+		SDL_RenderCopy(a->r, art, &src, NULL);
+	}
+	SDL_SetTextureBlendMode(art, bm);
+	SDL_SetTextureAlphaMod(art, am);
+	SDL_SetTextureColorMod(art, cr, cg, cb);
+	/* smaller, then laid over itself a little aside, which is a blur: a
+	 * half, a third and so on of each keeps them even */
+	for (pass = 0; pass < 5; pass++) {
+		static const signed char OFF[9][2] = { { 0, 0 }, { 2, 0 }, { -2, 0 }, { 0, 2 }, { 0, -2 }, { 2, 2 }, { -2, -2 }, { 2, -2 }, { -2, 2 } };
+		static const unsigned char WIDE[5] = { 1, 2, 4, 3, 1 };
+		SDL_Texture *from = pass & 1 ? to : mid;
+
+		if (SDL_SetRenderTarget(a->r, pass & 1 ? mid : to) != 0) break;
+		SDL_SetTextureBlendMode(from, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureColorMod(from, 255, 255, 255);
+		for (i = 0; i < 9; i++) {
+			const int dx = OFF[i][0] * WIDE[pass], dy = OFF[i][1] * WIDE[pass];
+
+			SDL_SetTextureAlphaMod(from, (Uint8)(255 / (i + 1)));
+			/* past the edges by as much as it moves, so that they stay lit */
+			SDL_RenderCopy(a->r, from, NULL, &(SDL_Rect){ dx - 8, dy - 8, GART_W + 16, GART_H + 16 });
+		}
+		SDL_RenderFlush(a->r);
+	}
+	SDL_SetRenderTarget(a->r, was);
+	if (!was) plat_draw_to_screen();
+}
+
+static void glass_ground(app *a)
+{
+	static SDL_Texture *light, *art[2];
+	static unsigned made_for;
+	static uint64_t key, want;
+	static unsigned since, asked;
+	static int cur;
+	static bool none = true;
+	SDL_Texture *t = NULL;
+	uint64_t k = 0;
+	unsigned now = plat_now_ms(), wait = 90;      /* once it has been there a moment: running down a list makes none */
+	float f;
+	int i;
+
+	if (made_for != ui_gen()) { light = art[0] = art[1] = NULL; key = want = 0; none = true; made_for = ui_gen(); }
+	if (!light) {
+		Uint32 px[48 * 64];
+		int x, y;
+
+		for (y = 0; y < 48; y++) for (x = 0; x < 64; x++) {
+			float u = (x - 50) / 30.0f, v = (y - 8) / 26.0f, p = (x - 8) / 34.0f, q = (y - 40) / 22.0f;
+			float l = .11f + .34f * expf(-(u * u + v * v)) + .27f * expf(-(p * p + q * q));
+			int c = (int)(l * 255);
+
+			px[y * 64 + x] = 0xFF000000u | (Uint32)c << 16 | (Uint32)c << 8 | (Uint32)c;
+		}
+		if (!(light = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 48))) return;
+		SDL_UpdateTexture(light, NULL, px, 64 * 4);
+		SDL_SetTextureBlendMode(light, SDL_BLENDMODE_NONE);
+		SDL_SetTextureScaleMode(light, SDL_ScaleModeLinear);
+	}
+	if (a->sys.count > 0 && (a->screen != SCREEN_SYSTEMS || CARD_DIRS[g_dir].both)) {
+		sysview *v = &a->view[a->sys_cursor];
+
+		if (v->cursor >= 0 && v->cursor < v->list.count && v->tex && (t = v->tex[v->cursor]))
+			k = glass_mix(glass_mix(glass_mix(14695981039346656037ull, (uint64_t)a->sys_cursor + 1), (uint64_t)v->cursor + 1), (uint64_t)(uintptr_t)t);
+		else if (v->list.count > 0) wait = 400;      /* its art may still be coming in */
+	}
+	if (k != want) { want = k; asked = now; }
+	if (want != key && !SDL_GetRenderTarget(a->r)) {
+		if (now - asked >= wait || a->screen == SCREEN_SYSTEMS || g_shot_still) {
+			if (want) {
+				cur = !cur;
+				if (!art[cur] && (art[cur] = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, GART_W, GART_H)))
+					SDL_SetTextureScaleMode(art[cur], SDL_ScaleModeLinear);
+				if (art[cur]) glass_art_make(a, art[cur], t);
+			}
+			key = want;
+			none = !want;
+			since = now;
+		} else redraw_at(asked + wait + 1);
+	}
+	f = g_shot_still ? 1.0f : (float)(now - since) / 220.0f;
+	if (f < 1.0f) redraw_now();
+	else f = 1.0f;
+	/* under the last one: the one before, while it fades, or the color */
+	if (none || f < 1.0f || !art[cur]) {
+		SDL_SetTextureColorMod(light, (Uint8)(a->tint >> 16), (Uint8)(a->tint >> 8), (Uint8)a->tint);
+		SDL_RenderCopy(a->r, light, NULL, NULL);
+	}
+	for (i = 0; i < 2; i++) {
+		SDL_Texture *p = art[i ? cur : !cur];
+		float al = i ? (none ? 1.0f - f : f) : (none ? 0.0f : 1.0f - f);
+
+		if (!p || al <= 0.0f || (!key && f >= 1.0f)) continue;
+		SDL_SetTextureBlendMode(p, al >= 1.0f ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
+		SDL_SetTextureAlphaMod(p, (Uint8)(al * 255));
+		SDL_SetTextureColorMod(p, 118, 118, 126);      /* dim enough for names to read on */
+		SDL_RenderCopy(a->r, p, NULL, NULL);
+	}
+}
+
+/* A few words in a pill of it, as the shelf's count is */
+static void glass_words(app *a, TTF_Font *f, const char *s, int cx, int y, float alpha)
+{
+	int w = ui_text_width(f, s), h = ui_font_line(UI_F_META);
+
+	if (ui_glass()) ui_glass_pill(a->r, &(SDL_Rect){ cx - w / 2 - 24, y - 7, w + 48, h + 14 }, (h + 14) / 2, false, (int)(alpha * 255));
+}
+
+/* A list's chosen row, on the pages that aren't menus */
+static void row_plate(app *a, const SDL_Rect *q, int radius)
+{
+	if (ui_glass() && q->w >= 80) ui_glass_pill(a->r, q, radius, true, 255);
+	else ui_round_rect(a->r, q, radius, (SDL_Color){ 255, 255, 255, 34 });
+}
+
 static void draw_background(app *a)
 {
 	SDL_Renderer *r = a->r;
+
+	if (ui_glass()) { glass_ground(a); return; }
 	SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
 	SDL_RenderClear(r);
 	/* A wash of the focused system's color along the bottom edge, so the
@@ -5541,8 +5744,9 @@ static void draw_systems(app *a)
 			 * that says so - clang does not. */
 			snprintf(line, sizeof line, "no games in Roms/%.96s", label->folder);
 	}
+	glass_words(a, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, label_a);
 	ui_text(a->r, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, 0,
-	        ui_fade(UI_TEXT_DIM, label_a));
+	        ui_fade(ui_glass() ? UI_TEXT : UI_TEXT_DIM, label_a));
 	(CARD_DIRS[g_dir].vertical ? ui_rail_v : ui_rail)
 		(a->r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, a->cf_sys.pos, a->sys.count,
 		 s->accent, rail_sys_hue, a);
@@ -5962,6 +6166,20 @@ static void draw_games(app *a)
 /* The shelf, without presenting it: the options menu draws over a live one, so
  * the cards keep their tint easing behind the panel rather than freezing into
  * a still. */
+static unsigned g_back_gen;      /* g_tex_gen as it was for g_back_shelf */
+
+/* What the log calls these frames (plat_frames_of): only once Glass has been on
+ * since this started, so that the two can be told apart, and nothing for
+ * everyone else */
+static const char *frames_word(bool menu)
+{
+	static bool seen;
+
+	if (g_glass) seen = true;
+	if (!seen) return NULL;
+	return ui_glass() ? menu ? "glass, a menu" : "glass, a shelf" : menu ? "no glass, a menu" : "no glass, a shelf";
+}
+
 static void draw_shelf(app *a)
 {
 	/* Install whatever the workers finished, before anything is drawn.
@@ -5975,6 +6193,7 @@ static void draw_shelf(app *a)
 	 * the shelf wants its textures, so the thing that draws the shelf drains.
 	 * First, too: the cube sets render targets further down, and nothing here
 	 * should depend on that not having happened yet. */
+	ui_set_glass(g_glass);
 	texload_drain(a);
 	/* And any system card still missing is asked for again: a game list
 	 * draws none, so nothing else would ask, and a full queue turns an ask
@@ -5984,6 +6203,28 @@ static void draw_shelf(app *a)
 			int w, h;
 			sys_get_tex(a, i, &w, &h, NULL);
 		}
+	/* ChaOS: Glass: a menu over it has it soft, as it was when it opened */
+	if (ui_glass() && !g_shelf_live && a->sys.count > 0 && !SDL_GetRenderTarget(a->r)) {
+		const sysview *v = &a->view[a->sys_cursor];
+		uint64_t k = 14695981039346656037ull;
+
+		k = glass_mix(k, (uint64_t)a->screen + 1);
+		k = glass_mix(k, (uint64_t)a->sys_cursor + 1);
+		k = glass_mix(k, (uint64_t)v->cursor + 1);
+		k = glass_mix(k, (uint64_t)(g_cards * 64 + g_dir * 8 + g_list_view));
+		k = glass_mix(k, (uint64_t)g_glass);
+		k = glass_mix(k, (uint64_t)a->sys.count);
+		/* the cards still coming in, four times a second at most */
+		if (g_back_shelf.key && g_back_gen != g_tex_gen && plat_now_ms() - g_back_shelf.at > 250) g_back_shelf.key = 0;
+		if (g_back_shelf.key == k && glass_put(a, &g_back_shelf)) return;
+		g_shelf_live = true;
+		draw_shelf(a);
+		g_shelf_live = false;
+		g_back_gen = g_tex_gen;
+		glass_take(a, &g_back_shelf, k);
+		glass_put(a, &g_back_shelf);
+		return;
+	}
 	draw_background(a);
 	/* An empty card is only the background here: the welcome draws over it
 	 * from render, so a menu opened over it doesn't sit on a second panel. */
@@ -6004,7 +6245,11 @@ static void welcome_draw(app *a);   /* with xfer_screen, below */
 static void render(app *a)
 {
 	g_redraw_at = REDRAW_NEVER;
+	plat_frames_of(frames_word(false));
+	g_shelf_live = true;
 	draw_shelf(a);
+	g_shelf_live = false;
+	g_back_shelf.key = 0;       /* the next menu looks again */
 	if (a->sys.count <= 0) welcome_draw(a);
 	draw_upd_notice(a);
 	plat_draw_osd(a->r);
@@ -6639,7 +6884,10 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
                          const unsigned *vcolors, bool visits_all, int loop_at)
 {
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* ChaOS Pixel Burst: a theme changed in a menu */
-	TTF_Font *fm = ui_font(UI_F_MENU), *fh = ui_font(UI_F_LABEL);
+	ui_set_glass(g_glass);
+	if (ui_glass()) accent = glass_ink(accent);
+	plat_frames_of(frames_word(true));
+	TTF_Font *fm = ui_font(UI_F_MENU), *fh = ui_glass_head(ui_font(UI_F_LABEL), heading);
 	int row_h = menu_row_h();
 	int pad = menu_pad();
 	/* A rule is 2px of bar plus the gap the heading's rule gets below it, so
@@ -6937,7 +7185,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		 *
 		 * cap comes from 'H': maxy is its height above the baseline. */
 		int asc = fh ? TTF_FontAscent(fh) : line_head;
-		int cap = asc;
+		int cap = asc, meta_cap = 0;     /* the clock's middle on the heading's, whose face is its own in Glass */
 		int block, hy;
 
 		if (fh) {
@@ -6945,6 +7193,8 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 
 			if (TTF_GlyphMetrics(fh, 'H', &mnx, &mxx, &mny, &mxy, &adv) == 0)
 				cap = mxy;
+			if (TTF_GlyphMetrics(ui_font(UI_F_META), 'H', &mnx, &mxx, &mny, &mxy, &adv) == 0)
+				meta_cap = mxy;
 		}
 		/* cap-to-baseline for the first line, plus a whole line for a second */
 		block = cap + (head_lines - 1) * line_head;
@@ -7007,7 +7257,8 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			int right = panel.x + panel.w - pad;
 
 			draw_menu_status(a->r, left, right,
-			                 hy + (line_head - ui_font_height(UI_F_META)) / 2,
+			                 ui_glass() ? hy + asc - cap / 2 - TTF_FontAscent(ui_font(UI_F_META)) + meta_cap / 2
+			                            : hy + (line_head - ui_font_height(UI_F_META)) / 2,
 			                 cx - hw / 2 - pad, cx + hw / 2 + pad);
 		}
 		/* ChaOS: a submenu says so, and that B goes back, with a chevron
@@ -7301,7 +7552,8 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 				SDL_SetRenderDrawColor(a->r, 0xF4, 0xEA, 0xD5, 255);
 				SDL_RenderFillRect(a->r, &(SDL_Rect){ ex + 4, plate.y + plate.h - u * 2, u, u });
 			}
-		} else
+		} else if (ui_glass()) ui_glass_pill(a->r, &plate, 22, true, 255);
+		else
 		ui_round_rect(a->r, &plate, row_h / 4, (SDL_Color){ 255, 255, 255, 34 });
 
 		plate_y = mm->pl_y;
@@ -7937,6 +8189,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		               upd_get() == UPD_READY;
 		u.sync      = sth_row_value();
 		u.menu_color = MENU_COLORS[g_menu_color].name;
+		u.glass = CARDS_PIXEL_UI(g_cards) ? NULL : GLASS[g_glass].name;
 		u.update    = upd_row_value();
 		u.auto_off  = a->auto_off;
 		{
@@ -14938,6 +15191,14 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		g_menu_color = menu_color_step(g_menu_color, d ? d : 1);
 		menu_color_use();
 		db_set_str(db_dev(), "menu_color", MENU_COLORS[g_menu_color].id);
+		return MENU_STAY;
+	}
+
+	/* ChaOS: Glass, seen on this very menu, as Menu Color is */
+	if (sel == PM_GLASS && (d || key == IN_ACCEPT) && !ui_pixel()) {
+		g_glass = (g_glass + (d ? d : 1) + GLASS_COUNT) % GLASS_COUNT;
+		ui_set_glass(g_glass);
+		db_set_str(db_dev(), "glass", GLASS[g_glass].id);
 		return MENU_STAY;
 	}
 
@@ -23805,6 +24066,8 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 
 /* The paused game, not the shelf. Diatom reports its rect with every DISPLAY
  * message, so the preview lands where the game actually is. */
+static bool g_glass_sharp;       /* a page for how the game looks: not behind glass's blur */
+
 static void gm_backdrop(app *a, void *ctx)
 {
 	gm_ctx *c = ctx;
@@ -23815,6 +24078,25 @@ static void gm_backdrop(app *a, void *ctx)
 		SDL_RenderCopy(a->r, a->in.down[IN_Y] ? c->bg : c->dim, NULL, NULL);
 		g_soft_clean = !a->in.down[IN_Y];
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		return;
+	}
+	/* ChaOS: Glass: the game behind it soft, but where a page is for how the
+	 * game looks (its shader), and while Y is held */
+	if (ui_glass() && !g_glass_sharp && !a->in.down[IN_Y]) {
+		uint64_t k = glass_mix(glass_mix(14695981039346656037ull, g_soft_bg + 1u), (uint64_t)(uintptr_t)c->ov);
+
+		if (g_back_game.key != k || !glass_put(a, &g_back_game)) {
+			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+			SDL_RenderClear(a->r);
+			draw_paused_frame(a, c->bg);
+			if (c->ov && c->ov_over) SDL_RenderCopy(a->r, c->ov, NULL, NULL);
+			else if (c->ov) draw_overlay_around(a, c->ov);
+			glass_take(a, &g_back_game, k);
+			glass_put(a, &g_back_game);
+		}
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 90);
+		SDL_RenderFillRect(a->r, NULL);
 		return;
 	}
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
@@ -24874,7 +25156,10 @@ static void shader_changed(shader_ctx *c)
 static void shader_backdrop(app *a, void *ctx)
 {
 	shader_ctx *c = ctx;
+
+	g_glass_sharp = true;
 	gm_backdrop(a, c->game);
+	g_glass_sharp = false;
 }
 
 static menu_result shader_key(app *a, void *ctx, in_button key, int sel)
@@ -27622,7 +27907,7 @@ static bool pm_launch_runtimes(app *a, const char *script, const char *title, un
 static void pm_frame_begin(app *a, unsigned accent, const char *heading, const char *meta)
 {
 	SDL_Rect panel = PM_PANEL;
-	TTF_Font *fh = ui_font(UI_F_LABEL), *fs = ui_font(UI_F_META);
+	TTF_Font *fh = ui_glass_head(ui_font(UI_F_LABEL), heading), *fs = ui_font(UI_F_META);
 	char fit[200];
 	int band = 84;
 
@@ -27636,8 +27921,15 @@ static void pm_frame_begin(app *a, unsigned accent, const char *heading, const c
 	ui_fit_text(fh, heading, fit, sizeof fit, panel.w - 360);
 	/* centred on the letters, not the line: the descent down (the panel's
 	 * border takes the band's top), so the heading sits in its middle */
-	ui_text(a->r, fh, fit, panel.x + panel.w / 2,
-	        panel.y + (band - ui_font_line(UI_F_LABEL)) / 2 - TTF_FontDescent(fh), 0, UI_TEXT);
+	{
+		int y = panel.y + (band - ui_font_line(UI_F_LABEL)) / 2 - TTF_FontDescent(fh);
+		int mnx, mxx, mny, mxy, adv;
+
+		/* Glass's own heading face has other proportions: by its capitals */
+		if (fh != ui_font(UI_F_LABEL) && TTF_GlyphMetrics(fh, 'H', &mnx, &mxx, &mny, &mxy, &adv) == 0)
+			y = panel.y + (band - mxy) / 2 - (TTF_FontAscent(fh) - mxy);
+		ui_text(a->r, fh, fit, panel.x + panel.w / 2, y, 0, UI_TEXT);
+	}
 	if (meta && meta[0])
 		ui_text(a->r, fs, meta, panel.x + panel.w - 36,
 		        panel.y + (band - ui_font_line(UI_F_META)) / 2 - TTF_FontDescent(fs), 1, UI_TEXT_DIM);
@@ -28006,7 +28298,7 @@ static void stick_rows(app *a, const menu_row *rows, int n, int sel, int y0, int
 		SDL_Rect q = { panel.x + 40, y0 + k * rh, panel.w - 80, rh - 2 };
 		int ty = q.y + (q.h - lh) / 2, vx = q.x + q.w - 24;
 
-		if (k == sel) ui_round_rect(a->r, &q, 12, (SDL_Color){ 255, 255, 255, 34 });
+		if (k == sel) row_plate(a, &q, 12);
 		ui_text(a->r, f, rows[k].label, q.x + 24, ty, -1, k == sel ? UI_TEXT : UI_TEXT_DIM);
 		if (rows[k].opens) {
 			ui_text(a->r, f, "\xe2\x80\xba", vx, ty, 1, k == sel ? accent_ink() : UI_TEXT_DIM);
@@ -28610,7 +28902,7 @@ static void lights_rows(app *a, const lights_ui *u, const menu_row *rows, int n,
 		const int ty = q.y + (q.h - lh) / 2;
 		int vx = q.x + q.w - 22;
 
-		if (k == sel) ui_round_rect(a->r, &q, 12, (SDL_Color){ 255, 255, 255, 34 });
+		if (k == sel) row_plate(a, &q, 12);
 		ui_text(a->r, f, rows[k].label, q.x + 22, ty, -1, k == sel ? UI_TEXT : UI_TEXT_DIM);
 		if (rows[k].toggle) {
 			draw_switch(a->r, vx, (float)q.y + (float)q.h / 2, lh, !strcmp(rows[k].value, "On"), true, k == sel ? 1.0f : 0.0f, menu_accent());
@@ -28663,7 +28955,7 @@ static void lights_colors(app *a, int col, int row, bool fine, int part, const i
 			const SDL_Rect box = { side.x, side.y + k * 100, side.w, 92 }, q = { box.x + 26, box.y + 54, box.w - 52, 20 };
 			const int most = k ? 100 : 359, at = q.x + hsv[k] * (q.w - 1) / most;
 
-			if (k == part) ui_round_rect(a->r, &box, 12, (SDL_Color){ 255, 255, 255, 34 });
+			if (k == part) row_plate(a, &box, 12);
 			ui_text(a->r, f, NAME[k], box.x + 22, box.y + 8, -1, k == part ? UI_TEXT : UI_TEXT_DIM);
 			snprintf(t, sizeof t, k ? "%d%%" : "%d\xc2\xb0", hsv[k]);
 			ui_text(a->r, f, t, box.x + box.w - 22, box.y + 8, 1, k == part ? accent_ink() : UI_TEXT_DIM);
@@ -31141,7 +31433,7 @@ static void romm_list_draw(app *a, const char *heading, const romm_list *l, int 
 		int y = y0 + (i - first) * rh, cy = y + rh / 2, tw = 0;
 
 		if (i == sel)
-			ui_round_rect(a->r, &(SDL_Rect){ lx, y, lw, rh }, rh / 4, (SDL_Color){ 255, 255, 255, 34 });
+			row_plate(a, &(SDL_Rect){ lx, y, lw, rh }, rh / 4);
 		if (l->have[i][0])
 			tw = pm_tag(a, "On Brick", lx + lw - 12, cy, (SDL_Color){ 0, 30, 12, 255 }, PM_GREEN) + 8;
 		ui_fit_text(fm, l->g[i].name, fit, sizeof fit, lw - 28 - tw);
@@ -34488,7 +34780,7 @@ static void hb_list_draw(app *a, const hb_cat *c, int sel, int first, int vis, h
 		int y = y0 + (i - first) * rh, ry = y + rh / 2, tw = 0;
 
 		if (i == sel)
-			ui_round_rect(a->r, &(SDL_Rect){ lx, y, lw, rh }, rh / 4, (SDL_Color){ 255, 255, 255, 34 });
+			row_plate(a, &(SDL_Rect){ lx, y, lw, rh }, rh / 4);
 		tw = hb_row_tag(a, g, lx + lw - 12, ry);
 		/* the console's short name too, when every console is shown and
 		 * the title keeps at least half the row */
@@ -40326,7 +40618,9 @@ static void take_shot(app *a)
 	                                                  TORTOS_SCREEN_H, 32,
 	                                                  SDL_PIXELFORMAT_RGBA32);
 	muse_covers_settle();
+	g_shelf_live = !shot_over;      /* as render has it, or as under a menu */
 	draw_shelf(a);
+	g_shelf_live = false;
 	/* ChaOS: --shelfpan F, the turn to the next shelf, frozen at F */
 	if (shot_shelfpan > 0.0f && a->screen == SCREEN_GAMES) {
 		int to = shelf_neighbour(a, +1);
@@ -41085,6 +41379,19 @@ int main(int argc, char *argv[])
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
 				shot_menu_sel = atoi(argv[++i]);
 		}
+		/* ChaOS: --glass ID, with any of them: Glass in that plastic */
+		else if (!strcmp(argv[i], "--glass") && i + 1 < argc) {
+			static const char *const BARE[] = { "--shot", "--sys", "--screen", "--glass", "--pixnames", "--letter", "--shelfnote", "--shelfpan", "--cursor" };
+			int j;
+			size_t k;
+
+			shot_glass = argv[++i];
+			g_shot_still = true;
+			for (j = 1; j < argc; j++) {
+				for (k = 0; k < sizeof BARE / sizeof *BARE && strcmp(argv[j], BARE[k]); k++) ;
+				if (!strncmp(argv[j], "--", 2) && k == sizeof BARE / sizeof *BARE) shot_over = true;
+			}
+		}
 		else if (!strcmp(argv[i], "--appearance")) {
 			shot_menu = 1;
 			g_appearance_page = true;
@@ -41756,6 +42063,9 @@ int main(int argc, char *argv[])
 		db_get_str(db_dev(), "menu_color", set, sizeof set, "chaos");
 		g_menu_color = menu_color_index(set);
 		menu_color_use();
+		db_get_str(db_dev(), "glass", set, sizeof set, "off");
+		g_glass = glass_index(set);
+		if (shot_glass) g_glass = glass_index(shot_glass);
 		pn_speed_load();
 		db_get_str(db_dev(), "game_view", set, sizeof set, "normal");
 		for (g_list_view = GLV_COUNT - 1; g_list_view > 0; g_list_view--)

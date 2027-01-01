@@ -136,6 +136,8 @@ static void show_screen(void)
  * Then the splash is ended. Its logo is off the screen by then, so nothing
  * shows; and gone, it leaves SDL nothing to restore when TortOS exits, which
  * had put the logo back up at power-off. */
+void plat_frames_of(const char *what) { (void)what; }
+
 void plat_present(void)
 {
 	static bool shown;

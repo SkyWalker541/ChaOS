@@ -269,7 +269,7 @@ static bool has_label(const menu_row *rows, int n, const char *label);
 /* The top level is shorter than the list of rows by the Appearance page's: the
  * five look rows and the four shelf switches are on that page, and the menu
  * holds one row for it. */
-#define PAGE_ROWS 5   /* with Shelves, which opens from it */
+#define PAGE_ROWS 6   /* with Shelves, which opens from it */
 /* ChaOS: and the Shelves page's eight: Game List View, Show Shelf Name,
  * Shelf Order, Arrange Shelves and the four shelf switches (Lore's, 2.3.0) */
 #define SHELF_ROWS 8
@@ -302,6 +302,7 @@ static void tortos_menu_offline(void)
 	u.cards = "Plain Jane";
 	u.cards_dir = "Horizontal";
 	u.menu_color = "ChaOS Orange";
+	u.glass = "Off";
 	u.auto_off = 120;
 	u.clock = "Oct 3, 6:12 AM";
 	n = sys_menu_build(&u, rows, &b, &heading);
@@ -314,6 +315,7 @@ static void tortos_menu_offline(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(n == PAGE_ROWS + PAGE_NOTE && !strcmp(heading, "Appearance"),
 	   "the Appearance page holds the look rows, under its own heading");
+	ck(!strcmp(val(by_id(&u, rows, n, PM_GLASS)), "Off") && (*by_id(&u, rows, n, PM_GLASS)).live, "Glass says its plastic");
 	ck(!strcmp(val(by_id(&u, rows, n, PM_COLOR)), "ChaOS Orange") && (*by_id(&u, rows, n, PM_COLOR)).live,
 	   "Menu Color names the accent, and is reachable offline");
 	u.appearance = false;
@@ -1132,13 +1134,14 @@ static void radio_less(void)
 	u.cards = "Plain Jane";
 	u.cards_dir = "Horizontal";
 	u.menu_color = "ChaOS Orange";
+	u.glass = "Off";
 	u.shader = "On";
 	printf("a device with both radios:\n");
 	k = sys_menu_tortos_rows(&u, pm);
 	for (i = 1, ok = true; i < k; i++) if (pm[i] <= pm[i - 1]) ok = false;
 	for (i = 0; i < k; i++)
 		if (pm[i] == PM_THEME || pm[i] == PM_DIR || pm[i] == PM_SPEED ||
-		    pm[i] == PM_LISTVIEW || pm[i] == PM_COLOR || pm[i] == PM_SHELF_FAV ||
+		    pm[i] == PM_LISTVIEW || pm[i] == PM_COLOR || pm[i] == PM_GLASS || pm[i] == PM_SHELF_FAV ||
 		    pm[i] == PM_RECENT || pm[i] == PM_SHELF_MUSE || pm[i] == PM_SHELF_LORE || pm[i] == PM_SHELF_ORDER || pm[i] == PM_SHELF_ARRANGE || pm[i] == PM_SHELF_NAME || pm[i] == PM_ROMM || pm[i] == PM_HOMEBREW ||
 		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_CDCONV || pm[i] == PM_WIFI ||
 		    pm[i] == PM_BT || pm[i] == PM_AUDIO || pm[i] == PM_CHANNELS ||

@@ -48,7 +48,7 @@ typedef enum {
 	/* ChaOS: Hardware Test, on every device: every button and stick, then
 	 * the screen, shown and logged, for a new device or a bug report */
 	PM_BTNTEST, PM_SCRTEST,
-	PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR,
+	PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR, PM_GLASS,
 	/* ChaOS: Shelves, a page of its own under Appearance: how a shelf of games
 	 * shows, and which shelves there are and in what order */
 	PM_SHELVES, PM_LISTVIEW, PM_SHELF_NAME,
@@ -143,7 +143,7 @@ typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN,
  * about what row 2 is. */
 int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out);
 
-#define MENU_MAX_ROWS 46
+#define MENU_MAX_ROWS 48
 
 /* The array every caller declares must hold every row a build can produce, and
  * on 2026-09-16 it stopped: PM_ROWS went to 13 against a cap of 12 when the
@@ -253,6 +253,7 @@ typedef struct {
 	bool        update_new;  /* ChaOS: an update is waiting: a dot on Updates */
 	const char *update_dot;  /* ChaOS: whether that dot is wanted, "On" or "Off" */
 	const char *sync;        /* ChaOS: Syncthing's state, sync_row_value */
+	const char *glass;       /* ChaOS: Glass, its plastic (glass.h); NULL under Pixel Burst */
 	const char *menu_color;  /* ChaOS: the menus' accent's name, from theme.h */
 	const char *update;      /* ChaOS: Updates' value, upd_row_value */
 	bool        rewind;      /* ChaOS: this console keeps states to rewind to */
