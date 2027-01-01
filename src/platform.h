@@ -425,6 +425,7 @@ void plat_volume_nudge(int delta);
 void plat_brightness_nudge(int delta);
 void plat_volume_set_pct(int pct);
 void plat_brightness_set(int level);
+void plat_brightness_show(int level);   /* ChaOS: for now, not kept */
 
 /* The panel's backlight off or on, leaving the brightness level as it was -
  * Muse's pocket lock. Off is the display engine's own switch, not a black

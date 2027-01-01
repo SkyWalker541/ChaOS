@@ -26035,7 +26035,7 @@ static void mini_behind(app *a, SDL_Surface *s)
 		}
 		if (c.bg) SDL_DestroyTexture(c.bg);
 		if (c.dim) SDL_DestroyTexture(c.dim);
-	if (c.soft) SDL_DestroyTexture(c.soft);
+		if (c.soft) SDL_DestroyTexture(c.soft);
 		if (c.ov) SDL_DestroyTexture(c.ov);
 	}
 	if (!s) return;
@@ -30207,7 +30207,7 @@ static void st_run(app *a, st_ctx *c, int test)
 	c->by = TORTOS_SCREEN_H / 2 - 160;
 	c->words = true;
 	c->late = c->of = 0;
-	if (test == ST_LEAK) plat_brightness_set(PLAT_BRIGHT_MAX);
+	if (test == ST_LEAK) plat_brightness_show(PLAT_BRIGHT_MAX);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (a->running && !want_quit) {
@@ -30230,8 +30230,8 @@ static void st_run(app *a, st_ctx *c, int test)
 			const int d = (a->in.pressed[IN_RIGHT] || a->in.pressed[IN_ACCEPT]) - a->in.pressed[IN_LEFT];
 
 			if (d && n > 1) { step = (step + d + n) % n; c->late = c->of = 0; last = 0; }
-			if (in_repeat(&a->in, IN_UP)) plat_brightness_set(plat_brightness_get() + 1);
-			if (in_repeat(&a->in, IN_DOWN) && plat_brightness_get() > 1) plat_brightness_set(plat_brightness_get() - 1);
+			if (in_repeat(&a->in, IN_UP)) plat_brightness_show(plat_brightness_get() + 1);
+			if (in_repeat(&a->in, IN_DOWN) && plat_brightness_get() > 1) plat_brightness_show(plat_brightness_get() - 1);
 		}
 		if (c->words && plat_now_ms() - shown > (test == ST_MOTION ? 12000u : 5000u)) c->words = false;
 		st_draw(a, c, test, step, frame++);
@@ -30248,7 +30248,7 @@ static void st_run(app *a, st_ctx *c, int test)
 	}
 	if (test == ST_MOTION && c->of >= 60)
 		fprintf(stderr, "hwtest: screen: %.1f pictures a second, %d of %d late\n", c->fps, c->late, c->of);
-	plat_brightness_set(bright);
+	plat_brightness_show(bright);
 	if (c->pic) SDL_DestroyTexture(c->pic);
 	c->pic = NULL;
 	plat_input_flush();

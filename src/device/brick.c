@@ -2715,6 +2715,14 @@ void plat_volume_set_pct(int pct)
 	levels_save();
 }
 
+/* ChaOS: for now, and not kept: the Screen Test's, so that a Brick that goes
+ * off during one starts at the player's own level */
+void plat_brightness_show(int level)
+{
+	if (disp_fd < 0) return;
+	apply_brightness(clampi(level, 0, BRIGHT_MAX));
+}
+
 void plat_brightness_set(int level)
 {
 	if (disp_fd < 0) return;
