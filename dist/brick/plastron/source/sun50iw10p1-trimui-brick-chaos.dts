@@ -1,7 +1,7 @@
 /*
  * ChaOS: the TrimUI Brick's device tree, plastron's (2af44bf, TortOS 2.3.0's,
- * buildroot/board/brick/dts/sun50iw10p1-trimui-brick.dts) with one change:
- * the codec's DAC compressor off.
+ * buildroot/board/brick/dts/sun50iw10p1-trimui-brick.dts) with two changes:
+ * the codec's DAC compressor off, and the second USB-C port's host side.
  *
  * dacdrc_cfg = <0x02> (DAP_SPK_EN) had the codec driver
  * (sound/soc/sunxi/sun50iw10-codec.c) turn on the DAC's dynamic range
@@ -17,6 +17,13 @@
  * sets it again whenever the path powers up, at every mute, level 0 and new
  * stream.
  *
+ * The second USB-C port (ehci1, ohci1): a host alone, its 5 V a switch on PL8,
+ * every value from TrimUI's own firmware, the same in the Brick's (tg3040,
+ * 1.1.1, 2025-11-26) and the Brick Pro's (tg4040, 1.1.1, 2026-07-17).
+ * plastron's tree left it out, so a USB-C DAC played in the one port alone (a
+ * player, 2026-12-31). Nothing starts by itself: the kernel holds the 5 V
+ * off, and the two drivers, modules, wait to be asked (patch 0062, usbrole).
+ *
  * Built with dtc 1.7.0: dtc -I dts -O dtb -o brick.dtb this file, with
  * plastron's tree beside it. Without this change it builds TortOS 2.3.0's
  * brick.dtb byte for byte. The Brick Pro's tree includes this one.
@@ -25,4 +32,38 @@
 
 &{/soc@03000000/codec@0x05096000} {
 	dacdrc_cfg = <0x00>;
+};
+
+/ {
+	reg_usb1_vbus: usb1-vbus {
+		compatible = "regulator-fixed";
+		gpio = <&r_pio 0x0b 0x08 0x01 0x02 0x00 0x01>;
+		regulator-name = "usb1-vbus";
+		regulator-min-microvolt = <0x4c4b40>;
+		regulator-max-microvolt = <0x4c4b40>;
+		regulator-enable-ramp-delay = <0x3e8>;
+		enable-active-high;
+	};
+};
+
+&{/soc@03000000} {
+	ehci1: ehci1-controller@0x05200000 {
+		compatible = "allwinner,sunxi-ehci1";
+		reg = <0x00 0x5200000 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x5100000 0x00 0x1000 0x00 0x7010250 0x00 0x10>;
+		interrupts = <0x00 0x21 0x04>;
+		clocks = <&clk_usbphy1 &clk_usbehci1>;
+		hci_ctrl_no = <0x01>;
+		drvvbus-supply = <&reg_usb1_vbus>;
+		status = "okay";
+	};
+
+	ohci1: ohci1-controller@0x05200400 {
+		compatible = "allwinner,sunxi-ohci1";
+		reg = <0x00 0x5200000 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x5100000 0x00 0x1000 0x00 0x7010250 0x00 0x10>;
+		interrupts = <0x00 0x22 0x04>;
+		clocks = <&clk_usbphy1 &clk_usbohci1 &clk_usbohci1_12m &clk_osc48md4 &clk_hosc &clk_losc>;
+		hci_ctrl_no = <0x01>;
+		drvvbus-supply = <&reg_usb1_vbus>;
+		status = "okay";
+	};
 };

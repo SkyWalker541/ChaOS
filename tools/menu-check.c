@@ -281,7 +281,7 @@ static bool has_label(const menu_row *rows, int n, const char *label);
 #define NET_ROWS 2
 #define SYS_ROWS 10   /* ChaOS: with Button Test, Screen Test and Notifications (Update Available Dot and Battery Warnings are on its page), on every device */
 /* less Calibrate Sticks, on System Settings for a Brick Pro alone */
-#define TOP_ROWS (PM_ROWS - PAGE_ROWS - ROM_ROWS - NET_ROWS - SYS_ROWS - SHELF_ROWS - 1)
+#define TOP_ROWS (PM_ROWS - PAGE_ROWS - ROM_ROWS - NET_ROWS - SYS_ROWS - SHELF_ROWS - 2)   /* less Calibrate Sticks and Top USB-C Port, not on every device */
 /* (the page's description line is drawn by menu_draw, not a row) */
 #define PAGE_NOTE 0
 static const menu_row *by_id(const sys_ui *u, const menu_row *rows, int n, pm_row id);
@@ -624,6 +624,12 @@ static void tortos_menu_online(void)
 		n = sys_menu_build(&p, rows, &b, &heading);
 		ck(n == SYS_ROWS + 1 && has_label(rows, n, "Calibrate Sticks") &&
 		   (*by_id(&p, rows, n, PM_STICKS)).opens, "on a Brick Pro, on System Settings, opening its page");
+		/* ChaOS: Top USB-C Port, only where the kernel has that port */
+		ck(!has_label(rows, n, "Top USB-C Port"), "no Top USB-C Port without one");
+		p.top_usb = "Off";
+		n = sys_menu_build(&p, rows, &b, &heading);
+		ck(n == SYS_ROWS + 2 && !strcmp(val(by_id(&p, rows, n, PM_TOPUSB)), "Off") &&
+		   (*by_id(&p, rows, n, PM_TOPUSB)).toggle, "there with one, a switch");
 		/* ChaOS: Hardware Test, by id: each opens its own screen */
 		ck(!strcmp((*by_id(&p, rows, n, PM_BTNTEST)).label, "Button Test") && (*by_id(&p, rows, n, PM_BTNTEST)).opens &&
 		   !strcmp((*by_id(&p, rows, n, PM_SCRTEST)).label, "Screen Test") && (*by_id(&p, rows, n, PM_SCRTEST)).opens,

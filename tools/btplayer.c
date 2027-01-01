@@ -34,6 +34,12 @@
  * exactly that - once, so a headset that cannot do absolute volume is tried
  * once and not forever.
  *
+ * ChaOS: and it says which headsets can't take a volume at all (a player's
+ * gaming headset, 2026-12-31: mute did nothing and the sound stayed at full).
+ * One without a Volume after that mend never will have one; "none" or "has" in
+ * /tmp/chaos-btvol.<PCM name>, gone while it isn't known, and the launcher has
+ * bluealsa turn the sound itself down for a "none" (bt_volume_follow).
+ *
  * And it passes a headset's OWN volume changes on. BlueZ announces the
  * transport's Volume (PropertiesChanged) whenever the headset reports one:
  * the OpenRun announced every press of its buttons, measured 2026-09-26 -
@@ -186,6 +192,24 @@ static void mend(DBusConnection *conn, const char *transport)
 #define WATCHED 4
 static struct { char path[160]; long due; int stage; } g_watch[WATCHED];
 
+/* ChaOS: whether the transport's headset takes a volume: "has", "none", or
+ * NULL for not known yet */
+static void publish_mode(const char *transport, const char *mode)
+{
+	const char *dev = strstr(transport, "/dev_");
+	char p[64], tmp[72];
+	FILE *f;
+
+	if (!dev || strlen(dev) < 5 + 17) return;
+	snprintf(p, sizeof p, "/tmp/chaos-btvol.bt_%.17s", dev + 5);
+	if (!mode) { unlink(p); return; }
+	snprintf(tmp, sizeof tmp, "%s.part", p);
+	if (!(f = fopen(tmp, "w"))) return;
+	fprintf(f, "%s\n", mode);
+	fclose(f);
+	rename(tmp, p);
+}
+
 static long g_quiet_until;   /* no headset volumes passed on before this */
 
 /* /org/bluez/hci0/dev_A8_F5_E1_4A_93_71/sep1/fd8 -> bt_A8_F5_E1_4A_93_71, the
@@ -253,6 +277,7 @@ static DBusHandlerResult on_signal(DBusConnection *conn, DBusMessage *msg, void 
 		g_watch[i].due = now_ms() + 2000;
 		g_watch[i].stage = 0;
 		g_quiet_until = now_ms() + 4000;
+		publish_mode(path, NULL);
 		break;
 	}
 	return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
@@ -268,6 +293,7 @@ static void look(DBusConnection *conn)
 		if (!p[0] || now_ms() < g_watch[i].due) continue;
 		if (has_volume(conn, p)) {
 			if (g_watch[i].stage) fprintf(stderr, "btplayer: %s has its volume back\n", p);
+			publish_mode(p, "has");
 			p[0] = '\0';
 		} else if (g_watch[i].stage == 0) {
 			fprintf(stderr, "btplayer: %s came up without a volume; asking again\n", p);
@@ -276,7 +302,8 @@ static void look(DBusConnection *conn)
 			g_watch[i].stage = 1;
 			g_watch[i].due = now_ms() + 3000;
 		} else {
-			fprintf(stderr, "btplayer: %s still has no volume; leaving it\n", p);
+			fprintf(stderr, "btplayer: %s still has no volume; ChaOS turns its sound down itself\n", p);
+			publish_mode(p, "none");
 			p[0] = '\0';
 		}
 	}

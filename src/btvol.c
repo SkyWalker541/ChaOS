@@ -46,8 +46,39 @@ bool btvol_set(const char *sink, int level)
 	return done;
 }
 
+bool btvol_soft(const char *sink, bool on)
+{
+	char card[64];
+	snd_mixer_t *mixer = NULL;
+	snd_mixer_elem_t *e;
+	bool done = false;
+	int i;
+
+	if (!sink || strncmp(sink, "bt_", 3) || strlen(sink) != 3 + 17) return false;
+	snprintf(card, sizeof card, "bluealsa:DEV=%s,EXT=mode", sink + 3);
+	for (i = 13 + 2; i < 13 + 17; i += 3) card[i] = ':';
+	if (snd_mixer_open(&mixer, 0) < 0) return false;
+	if (snd_mixer_attach(mixer, card) < 0 ||
+	    snd_mixer_selem_register(mixer, NULL, NULL) < 0 ||
+	    snd_mixer_load(mixer) < 0) {
+		snd_mixer_close(mixer);
+		return false;
+	}
+	/* "A2DP Mode": 0 pass-through, 1 software */
+	for (e = snd_mixer_first_elem(mixer); e; e = snd_mixer_elem_next(e)) {
+		const char *name = snd_mixer_selem_get_name(e);
+
+		if (!name || strcmp(name, "A2DP Mode") || !snd_mixer_selem_is_enumerated(e)) continue;
+		done = snd_mixer_selem_set_enum_item(e, SND_MIXER_SCHN_MONO, on ? 1 : 0) >= 0;
+		break;
+	}
+	snd_mixer_close(mixer);
+	return done;
+}
+
 #else   /* not __linux__ */
 
 bool btvol_set(const char *sink, int level) { (void)sink; (void)level; return false; }
+bool btvol_soft(const char *sink, bool on) { (void)sink; (void)on; return false; }
 
 #endif

@@ -39,13 +39,18 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   ("lights green while one is in"): change it with the fix. Likely the power
   chip seeing the 5 V the Brick itself gives the adapter: not shown. Look too
   at whether the battery reads as charging then.
-- [5] **A Logitech G Astro A50 Gen 5 over Bluetooth: mute does nothing, volume
+- [5] **DONE here, not on a Brick** (btplayer says which headset takes no volume, bluealsa
+  then turns the sound down itself: games, Muse, ports, Dreamcast; R1 on a connected one in Bluetooth is Volume Fix, for
+  one it can't tell of; check-btvol). His log is still worth having. **A Logitech G Astro A50 Gen 5 over Bluetooth: mute does nothing, volume
   stuck at full** (a player; his Buds 4 Pro are right). Both go only to the
   headset's own absolute volume (bt_volume_follow, btvol_set): one that
   doesn't take it hears no change. Needs a level of our own in the sound for
   such a headset, in games, Muse, ports and Dreamcast, never two in series.
   Ask for the player's log: whether `audio: ... volume` lines are there.
-- [8, 9] **A USB-C DAC works in the bottom port, not the top** (a player; it did
+- [8, 9] **BUILT here, never on a Brick**: both trees have the port, its drivers (patch 0062, PLASTRON_REV p9) wait
+  to be asked, System Settings > Top USB-C Port asks (usb.top, **off to begin with**: nothing tells a plug is in,
+  so on is 5 V for good, its cost not measured). Found in the same code: a port's 5 V was let go of once for two
+  holds, so a DAC put in a second time may have had no power; fixed in it. **A USB-C DAC works in the bottom port, not the top** (a player; it did
   in the top one on NextUI Redux, he says). **Cause:** the top port is the second
   host (ehci1, ohci1), its 5 V switched by PL8 (TrimUI's Brick 1.1.1 tree); plastron's
   tree and kernel settings have neither.

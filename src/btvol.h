@@ -12,4 +12,21 @@
  * One mixer open per call, so it is for changes, not for every frame. */
 bool btvol_set(const char *sink, int level);
 
+/* ChaOS: who turns a headset's sound down: itself (its own volume, as above),
+ * or bluealsa before sending it ("software"), for one that takes no volume. In
+ * the second the same level, btvol_set's, moves it, so games, Muse, ports and
+ * Dreamcast all do, and nothing is turned down twice. bluealsa remembers it
+ * for the headset. */
+bool btvol_soft(const char *sink, bool on);
+
+/* Which of the two: `fix` the player's own choice for this headset (Volume
+ * Fix), `word` what btplayer found ("has", "none", "" not known yet). 1
+ * software, 0 the headset, -1 leave it as it is. */
+static inline int btvol_mode(bool fix, const char *word)
+{
+	if (fix) return 1;
+	if (word[0] == 'n') return 1;
+	return word[0] == 'h' ? 0 : -1;
+}
+
 #endif

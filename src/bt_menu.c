@@ -24,7 +24,8 @@ const char *bt_menu_footer(const bt_ui *u)
 	if (u->cursor < 0) return "A: turn off   Y: search";
 	if (u->cursor >= u->n) return "Y: search";
 	if (u->dev[u->cursor].connected)
-		return "A: disconnect   Y: search   X: forget";
+		return u->dev[u->cursor].volfix ? "A: disconnect   X: forget   R1: Volume Fix (on)"
+		                                : "A: disconnect   X: forget   R1: Volume Fix (off)";
 	if (u->dev[u->cursor].bonded)
 		return "A: connect   Y: search   X: forget";
 	return "A: pair   Y: search";

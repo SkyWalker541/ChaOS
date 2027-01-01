@@ -29,7 +29,7 @@
  * (asound.conf's pcm.usb), the same for every DAC.
  *
  * ChaOS: plastron's usbrole (Eric Reinsmidt's, buildroot/package/usbrole at
- * 2af44bf) with two changes: a headset's microphone isn't heard in its own
+ * 2af44bf) with three changes: the Brick's other port (top_follow), a headset's microphone isn't heard in its own
  * earphones (monitor.h), and the Brick's charging light stays off while the
  * port powers something (charge_light). tools/build-usbrole.sh builds it.
  *
@@ -66,6 +66,14 @@ static char role_file[320];    /* the role switch */
 #define BRICK_OHCI "/sys/devices/platform/soc/5101000.ohci0-controller"
 #define BRICK_MODULES "/usr/lib/brick"
 static int brick;
+/* ChaOS: the Brick's other USB-C port, a host alone. Its 5 V is a switch of
+ * its own, and nothing says a plug is in, so it is on while the player has it
+ * on (System Settings, Top USB-C Port): the launcher writes 1 or 0 here and
+ * has the kernel announce the extcon again, which wakes this. Not there on a
+ * kernel or tree without that port's host side: then nothing is done. */
+#define TOP_EHCI "/sys/devices/platform/soc/5200000.ehci1-controller"
+#define TOP_OHCI "/sys/devices/platform/soc/5200000.ohci1-controller"
+#define TOP_WANTED "/tmp/chaos-top-usb"
 
 static void log_to_kernel(const char *text)
 {
@@ -221,6 +229,17 @@ static void brick_switch(const char *file, const char *value)
 	close(fd);
 }
 
+static void brick_modules(void)
+{
+	static const char *const modules[] = {
+		"sunxi_hci", "ehci-hcd", "ohci-hcd", "snd-hwdep",
+		"snd-rawmidi", "snd-usbmidi-lib", "snd-usb-audio",
+	};
+
+	for (unsigned int i = 0; i < sizeof modules / sizeof *modules; i++)
+		brick_load(modules[i]);
+}
+
 /* The Brick's host side on or off. Its switch reads "ehci:0, probe:1" while
  * the controller runs, and isn't there before its module is loaded. */
 static void brick_follow(int want_host)
@@ -233,13 +252,7 @@ static void brick_follow(int want_host)
 	if (want_host == is_host)
 		return;
 	if (want_host) {
-		static const char *const modules[] = {
-			"sunxi_hci", "ehci-hcd", "ohci-hcd", "snd-hwdep",
-			"snd-rawmidi", "snd-usbmidi-lib", "snd-usb-audio",
-		};
-
-		for (unsigned int i = 0; i < sizeof modules / sizeof *modules; i++)
-			brick_load(modules[i]);
+		brick_modules();
 		brick_switch(BRICK_EHCI "/ehci_enable", "1");
 		brick_switch(BRICK_OHCI "/ohci_enable", "1");
 		log_to_kernel("usbrole: host, something plugged in wants power\n");
@@ -247,6 +260,31 @@ static void brick_follow(int want_host)
 		brick_switch(BRICK_OHCI "/ohci_enable", "0");
 		brick_switch(BRICK_EHCI "/ehci_enable", "0");
 		log_to_kernel("usbrole: device, nothing plugged in wants power\n");
+	}
+}
+
+/* The other port, as the player has it. Its switch reads as the first's. */
+static void top_follow(void)
+{
+	char want[4] = "", now[64] = "";
+	int is_on;
+
+	if (access(TOP_EHCI, F_OK) != 0)
+		return;
+	read_line(TOP_WANTED, want, sizeof want);
+	read_line(TOP_EHCI "/ehci_enable", now, sizeof now);
+	is_on = strstr(now, "probe:1") != NULL;
+	if ((strcmp(want, "1") == 0) == is_on)
+		return;
+	if (!is_on) {
+		brick_modules();
+		brick_switch(TOP_EHCI "/ehci_enable", "1");
+		brick_switch(TOP_OHCI "/ohci_enable", "1");
+		log_to_kernel("usbrole: the top port is a host, asked for\n");
+	} else {
+		brick_switch(TOP_OHCI "/ohci_enable", "0");
+		brick_switch(TOP_EHCI "/ehci_enable", "0");
+		log_to_kernel("usbrole: the top port is off\n");
 	}
 }
 
@@ -261,6 +299,7 @@ static void follow_pin(void)
 			charge_light(strcmp(state, "1") != 0);
 			brick_follow(!strcmp(state, "1"));
 		}
+		top_follow();
 		return;
 	}
 	if (read_line(host_state, state, sizeof state) < 0 ||

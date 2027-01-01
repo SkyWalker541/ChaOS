@@ -41,7 +41,7 @@ typedef enum {
 	 * (net_page), and System Settings (sys_page) - the sound, the clock, the
 	 * status line's clock and battery, Auto Off */
 	PM_NETPAGE, PM_WIFI, PM_BT,
-	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_NIGHT, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_NOTICES,
+	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_TOPUSB, PM_NIGHT, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_NOTICES,
 	PM_SLEEP,
 	/* ChaOS: on the Brick Pro only, its sticks taught to ChaOS */
 	PM_STICKS,
@@ -143,7 +143,7 @@ typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN,
  * about what row 2 is. */
 int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out);
 
-#define MENU_MAX_ROWS 45
+#define MENU_MAX_ROWS 46
 
 /* The array every caller declares must hold every row a build can produce, and
  * on 2026-09-16 it stopped: PM_ROWS went to 13 against a cap of 12 when the
@@ -236,6 +236,7 @@ typedef struct {
 	const char *lore_shelf;
 	const char *shelf_order;   /* ChaOS: Shelf Order's value */
 	const char *shelf_name;    /* ChaOS: Show Shelf Name, "On" or "Off" */
+	const char *top_usb;     /* ChaOS: Top USB-C Port, "On" or "Off"; NULL where there is none */
 	const char *night;       /* ChaOS: Whisper Mode (volume.night), "On" or "Off" */
 	bool        night_ok;    /* the device has a night ladder to offer */
 	/* ChaOS: the Appearance page, not the menu. It holds the look rows and

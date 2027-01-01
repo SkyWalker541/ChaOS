@@ -396,6 +396,12 @@ int  plat_volume_get(void);
 int  plat_volume_max(void);
 /* Whether this device has a night ladder at all. */
 bool plat_volume_night_ok(void);
+/* ChaOS: the Brick's top USB-C port, a host with a 5 V switch of its own: whether
+ * this kernel has it, and powered or not (the player's, "usb.top"). Off to
+ * begin with: nothing tells a plug is in, so on is on for good. */
+bool plat_top_usb_ok(void);
+void plat_top_usb(bool on);
+
 /* Night mode on or off, from the device database's "volume.night". The rung
  * moves with it, so the loudness holds and the saved rung follows. */
 void plat_volume_night(bool on);
