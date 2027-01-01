@@ -77,6 +77,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "portmap.h"
 #include "portkeys.h"
 #include "hwtest.h"
+#include "scrtest.h"
 #include "stickcal.h"
 #include "volrungs.h"
 #include "clcolors.h"
@@ -5136,11 +5137,7 @@ static void redraw_now(void)    { g_redraw_at = 0; }
 static int  g_glass;              /* Appearance > Glass, by GLASS[] */
 #define CL_GLASS_KEY "muse.glass"
 /* Muse's and Lore's: Appearance's, unless they have their own Colors */
-static int cl_mat(void)
-{
-	/* not where the CPU draws (Dreamcast's drawer), which has no see-through page */
-	return g_cl_glass && !(g_dc_play && plat_soft_picture()) ? g_glass : GLASS_OFF;
-}
+static int cl_mat(void) { return g_cl_glass ? g_glass : GLASS_OFF; }
 static bool g_shelf_live;         /* the shelf itself is being drawn, not a menu over it */
 
 typedef struct { SDL_Texture *tex; SDL_Renderer *r; unsigned gen; uint64_t key, no; unsigned at; } glass_back;      /* no: one that couldn't be made, not tried again each frame */
@@ -6946,17 +6943,20 @@ static void menu_bar_fill(float f) { g_menu_bar = f < 0.0f ? 0.0f : f > 1.0f ? 1
  * drawn over that picture (menu_run_body, gm_backdrop). */
 static bool     g_soft_clean;
 static unsigned g_soft_bg;       /* which picture of the game: gm_load_bg counts */
+static int      g_soft_which;    /* 1: that picture soft, behind Glass */
 
 static void menu_panel(app *a, const SDL_Rect *panel, unsigned accent)
 {
 	static SDL_Texture *kept;
 	static SDL_Rect at, of;
 	static unsigned bg, acc;
+	static int mat, which;      /* Glass's plastic; over the soft game or the sharp */
 	bool clean = g_dc_play && g_soft_clean;
 	SDL_Surface *s;
 
 	g_soft_clean = false;
-	if (clean && kept && bg == g_soft_bg && acc == accent && !memcmp(&of, panel, sizeof of)) {
+	if (clean && kept && bg == g_soft_bg && acc == accent && mat == ui_glass() && which == g_soft_which &&
+	    !memcmp(&of, panel, sizeof of)) {
 		SDL_RenderCopy(a->r, kept, &at, &at);
 		return;
 	}
@@ -6975,6 +6975,8 @@ static void menu_panel(app *a, const SDL_Rect *panel, unsigned accent)
 		of = *panel;
 		bg = g_soft_bg;
 		acc = accent;
+		mat = ui_glass();
+		which = g_soft_which;
 	}
 	SDL_FreeSurface(s);
 }
@@ -16826,6 +16828,8 @@ static struct {
 	SDL_Texture *page;        /* what the screens draw */
 	SDL_Texture *game, *blur; /* the game as it was, and blurred */
 	SDL_Surface *sgame, *sblur;   /* the same, the screen's size, where the CPU draws (Dreamcast) */
+	SDL_Surface *sground, *spage; /* with Glass there: what the page goes over, and the page */
+	int  sground_mat;
 	bool  exact;              /* `game` is the panel's own, to go on from */
 } g_mini;
 #define VW (g_mini.on ? MINI_W : TORTOS_SCREEN_W)
@@ -16855,6 +16859,47 @@ static void mini_only(in_state *in)
 	if (g_mini.on) in->pressed[IN_MENU] = in->pressed[IN_X] = false;
 }
 
+/* With Glass, for Dreamcast: the pane over the blurred game is made once, and a
+ * page goes over the two in one pass. False when there isn't the memory */
+static bool mini_put_soft_glass(SDL_Renderer *r, const SDL_Rect *q, const SDL_Rect *in, float seen)
+{
+	SDL_Surface *s = plat_soft_picture(), *g, *p;
+	int top = in->y < 0 ? -in->y : 0, y;
+
+	if (!g_mini.sground) g_mini.sground = SDL_CreateRGBSurfaceWithFormat(0, s->w, s->h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!g_mini.spage) g_mini.spage = SDL_CreateRGBSurfaceWithFormat(0, in->w, in->h, 32, SDL_PIXELFORMAT_ARGB8888);
+	g = g_mini.sground;
+	p = g_mini.spage;
+	if (!g || !p || SDL_SetRenderTarget(r, g_mini.page) != 0) return false;
+	if (SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_ARGB8888, p->pixels, p->pitch) != 0) { plat_draw_to_screen(); return false; }
+	plat_draw_to_screen();
+	/* (on its way down or up it is made on every frame) */
+	if (seen < 1.0f || g_mini.sground_mat != ui_glass() + 1) {
+		SDL_RenderFlush(r);
+		drawer_between(s->pixels, s->pitch, g_mini.sgame->pixels, g_mini.sblur->pixels, s->w, s->h,
+		               (int)(256 * seen + 0.5f), 0, 0, 0, 0);
+		SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+		if (seen > 0.0f) ui_panel(r, q, MENU_RADIUS, MENU_ACCENT);
+		SDL_RenderFlush(r);
+		for (y = 0; y < s->h; y++)
+			memcpy((uint8_t *)g->pixels + (size_t)y * g->pitch, (const uint8_t *)s->pixels + (size_t)y * s->pitch, (size_t)s->w * 4);
+		g_mini.sground_mat = seen < 1.0f ? 0 : ui_glass() + 1;
+	} else {
+		SDL_RenderFlush(r);
+		for (y = 0; y < s->h; y++)
+			memcpy((uint8_t *)s->pixels + (size_t)y * s->pitch, (const uint8_t *)g->pixels + (size_t)y * g->pitch, (size_t)s->w * 4);
+	}
+	if (seen > 0.0f && top < in->h)
+		drawer_over((uint32_t *)(void *)((uint8_t *)s->pixels + (size_t)(in->y + top) * s->pitch) + in->x, s->pitch,
+		            (const uint32_t *)(const void *)((const uint8_t *)p->pixels + (size_t)top * p->pitch), p->pitch,
+		            (const uint32_t *)(const void *)((const uint8_t *)g->pixels + (size_t)(in->y + top) * g->pitch) + in->x, g->pitch,
+		            in->w, in->h - top);
+	if (seen > 0.0f) (void)draw_low_battery_chrome(r);
+	plat_draw_osd(r);
+	plat_present();
+	return true;
+}
+
 /* mini_put for Dreamcast, whose screen the CPU draws: the game and its blur
  * mixed only where the page isn't, and the page copied, blended only in the
  * rows its round corners are in */
@@ -16864,6 +16909,7 @@ static void mini_put_soft(SDL_Renderer *r, const SDL_Rect *q, const SDL_Rect *in
 	const int rad = MENU_RADIUS;
 	int y0 = in->y + rad, y1 = in->y + in->h - rad;
 
+	if (ui_glass() && mini_put_soft_glass(r, q, in, seen)) return;
 	SDL_RenderFlush(r);
 	drawer_between(s->pixels, s->pitch, g_mini.sgame->pixels, g_mini.sblur->pixels, s->w, s->h,
 	               (int)(256 * seen + 0.5f), in->x, y0, in->x + in->w, y1);
@@ -17026,11 +17072,41 @@ static void cl_chosen(SDL_Renderer *r, SDL_Rect q)
 	SDL_RenderFillRect(r, &q);
 }
 
+/* Dreamcast's, a whole page of Muse or Lore drawn by the CPU: its ground, with
+ * no cover in it, and its window, made once and copied. cl_top draws none then. */
+static bool g_cl_window;         /* the page's window is there already */
+static bool cl_soft_page(app *a)
+{
+	static SDL_Texture *kept;
+	static unsigned gen;
+	static int mat;
+	SDL_Surface *s;
+
+	if (!g_dc_play || !plat_soft_picture()) return false;
+	if (kept && (gen != ui_gen() || mat != ui_glass())) {
+		if (gen == ui_gen()) SDL_DestroyTexture(kept);
+		kept = NULL;
+	}
+	if (kept) { SDL_RenderCopy(a->r, kept, NULL, NULL); return true; }
+	glass_ground(a, NULL, 0, 0);
+	ui_panel(a->r, &(SDL_Rect){ 8, 6, VW - 16, VH - 14 }, 18, MENU_ACCENT);
+	if ((s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888)) &&
+	    SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0 &&
+	    (kept = SDL_CreateTextureFromSurface(a->r, s))) {
+		SDL_SetTextureBlendMode(kept, SDL_BLENDMODE_NONE);
+		gen = ui_gen();
+		mat = ui_glass();
+	}
+	SDL_FreeSurface(s);
+	return true;
+}
+
 static void cl_page(app *a)
 {
 	SDL_Renderer *r = a->r;
 
 	ui_set_glass(g_tx_look ? g_tx_mat : cl_mat());
+	g_cl_window = false;
 	if (g_mini.on) SDL_SetRenderTarget(r, g_mini.page);
 	if (!ui_glass() || g_tx_look) g_cl_art.tex = NULL;      /* (a book's is its paper) */
 	else {
@@ -17041,7 +17117,7 @@ static void cl_page(app *a)
 			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 			SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
 			SDL_RenderClear(r);
-		} else glass_ground(a, t, t ? g_cl_art.key : GROUND_KEEP, 90);
+		} else if (!(g_cl_window = cl_soft_page(a))) glass_ground(a, t, t ? g_cl_art.key : GROUND_KEEP, 90);
 		SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 		return;
 	}
@@ -20602,7 +20678,7 @@ static int cl_top_over(SDL_Renderer *r, const char *heading, int end)
 	int x = VW - CL_IN, h = ui_font_height(UI_F_META), y, p;
 	bool chg;
 
-	if (cl_glass()) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, end - 14 }, 18, MENU_ACCENT);   /* the page's one window */
+	if (cl_glass() && !g_cl_window) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, end - 14 }, 18, MENU_ACCENT);   /* the page's one window */
 	if (!ui_glass()) {
 		SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
 		SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, VW, CL_TOP });
@@ -24081,6 +24157,8 @@ typedef struct {
 	bool         cht_shown;    /* ChaOS: Cheats offered for this game (cht_offered) */
 	bool         hide[GM_ROWS];/* ChaOS: rows left out: Cheats, Crop Overscan */
 	SDL_Texture *dim;              /* ChaOS: Dreamcast's, bg dimmed (gm_load_bg) */
+	SDL_Texture *soft;             /* and blurred, for Glass (gm_soft) */
+	bool soft_tried;
 	plat_option  dco[DCO_MAX];     /* ChaOS: Deadcast's settings, asked for as the menu opens */
 	int          dco_n;
 } gm_ctx;
@@ -24141,6 +24219,9 @@ static void gm_load_bg(gm_ctx *c)
 	c->bg = SDL_CreateTextureFromSurface(c->a->r, sf);
 	if (c->dim) SDL_DestroyTexture(c->dim);
 	c->dim = NULL;
+	if (c->soft) SDL_DestroyTexture(c->soft);
+	c->soft = NULL;
+	c->soft_tried = false;
 	g_soft_bg++;
 	if (c->bg && g_dc_play) {
 		SDL_SetTextureBlendMode(c->bg, SDL_BLENDMODE_NONE);
@@ -24361,6 +24442,32 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
  * message, so the preview lands where the game actually is. */
 static bool g_glass_sharp;       /* a page for how the game looks: not behind glass's blur */
 
+/* Dreamcast's: the game's picture blurred and dimmed for Glass, once, the
+ * screen's size, as the CPU copies that and would take far longer to stretch it
+ * on every frame. NULL when it can't be made: the sharp one is used */
+static void gm_soft(gm_ctx *c)
+{
+	const int div = 4, w = TORTOS_SCREEN_W / div, h = TORTOS_SCREEN_H / div;
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+	Uint32 *px = malloc((size_t)w * h * sizeof *px);
+	SDL_Surface *b = px ? SDL_CreateRGBSurfaceWithFormatFrom(px, w, h, 32, w * 4, SDL_PIXELFORMAT_ARGB8888) : NULL;
+	SDL_Renderer *r = c->a->r;
+	unsigned t0 = plat_now_ms();
+
+	c->soft_tried = true;
+	if (s && b && SDL_RenderCopy(r, c->bg, NULL, NULL) == 0 &&
+	    SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0 &&
+	    drawer_blur(s->pixels, s->pitch, s->w, s->h, div, ui_pixel() ? 3 : 5, 165, px) &&
+	    (!ui_pixel() || (glass_chunky(px, w, h), true)) &&
+	    (ui_pixel() ? SDL_SoftStretch(b, NULL, s, NULL) : SDL_SoftStretchLinear(b, NULL, s, NULL)) == 0 &&
+	    (c->soft = SDL_CreateTextureFromSurface(r, s)))
+		SDL_SetTextureBlendMode(c->soft, SDL_BLENDMODE_NONE);
+	SDL_FreeSurface(b);
+	SDL_FreeSurface(s);
+	free(px);
+	fprintf(stderr, "glass: what is behind a menu, %s in %u ms\n", c->soft ? "ready" : "not made", plat_now_ms() - t0);
+}
+
 static void gm_backdrop(app *a, void *ctx)
 {
 	gm_ctx *c = ctx;
@@ -24368,7 +24475,11 @@ static void gm_backdrop(app *a, void *ctx)
 	/* ChaOS: Dreamcast's, the whole screen's size and dimmed already
 	 * (gm_load_bg): one copy, where the CPU draws it all */
 	if (c->dim && c->bg) {
-		SDL_RenderCopy(a->r, a->in.down[IN_Y] ? c->bg : c->dim, NULL, NULL);
+		const bool soft = ui_glass() && !g_glass_sharp && !a->in.down[IN_Y];
+
+		if (soft && !c->soft_tried) gm_soft(c);
+		g_soft_which = soft && c->soft;
+		SDL_RenderCopy(a->r, a->in.down[IN_Y] ? c->bg : g_soft_which ? c->soft : c->dim, NULL, NULL);
 		g_soft_clean = !a->in.down[IN_Y];
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		return;
@@ -25785,6 +25896,7 @@ static void game_menu(app *a)
 
 	if (c.bg) SDL_DestroyTexture(c.bg);
 	if (c.dim) SDL_DestroyTexture(c.dim);
+	if (c.soft) SDL_DestroyTexture(c.soft);
 	if (c.ov) SDL_DestroyTexture(c.ov);
 
 	/* Diatom told nothing since (a state, a shader, a display mode): the game
@@ -25868,6 +25980,7 @@ static void mini_behind(app *a, SDL_Surface *s)
 		}
 		if (c.bg) SDL_DestroyTexture(c.bg);
 		if (c.dim) SDL_DestroyTexture(c.dim);
+	if (c.soft) SDL_DestroyTexture(c.soft);
 		if (c.ov) SDL_DestroyTexture(c.ov);
 	}
 	if (!s) return;
@@ -25878,7 +25991,8 @@ static void mini_behind(app *a, SDL_Surface *s)
 
 		if (b && (g_mini.sblur = SDL_CreateRGBSurfaceWithFormat(0, s->w, s->h, 32, SDL_PIXELFORMAT_ARGB8888)) &&
 		    g_mini.sblur->pitch == s->w * 4 && drawer_blur(s->pixels, s->pitch, s->w, s->h, div, 3, 160, px) &&
-		    SDL_SoftStretchLinear(b, NULL, g_mini.sblur, NULL) == 0) {
+		    (!ui_glass() || !ui_pixel() || (glass_chunky(px, w, h), true)) &&
+		    (ui_glass() && ui_pixel() ? SDL_SoftStretch(b, NULL, g_mini.sblur, NULL) : SDL_SoftStretchLinear(b, NULL, g_mini.sblur, NULL)) == 0) {
 			g_mini.sgame = s;
 			SDL_FreeSurface(b);
 			free(px);
@@ -25977,6 +26091,9 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 	SDL_FreeSurface(g_mini.sgame);
 	SDL_FreeSurface(g_mini.sblur);
 	g_mini.sgame = g_mini.sblur = NULL;
+	SDL_FreeSurface(g_mini.sground);
+	SDL_FreeSurface(g_mini.spage);
+	g_mini.sground = g_mini.spage = NULL;
 	fprintf(stderr, "drawer: closed%s\n", g_mini.power ? ", power off" : "");
 	if (g_mini.power) (void)gm_power(a, NULL);
 	plat_input_flush();
@@ -29605,9 +29722,8 @@ static int lights_page_check(app *a)
  * calibrated. Power, Menu and F1/F2 are the test's here, not the menus':
  * hold Select and Start together to leave. Every press goes to the log, and
  * on leaving which were never seen and how far each stick's axes went.
- * Screen Test: whole-screen fields and patterns, left and right through them,
- * B to leave; the panel as the driver has it, and the measured frame rate,
- * to the log. Both for a new device (the Brick Pro) and for a bug report. */
+ * Screen Test (scrtest.h): what to look for on the screen, a test at a time; the
+ * panel as the driver has it, and the measured frame rate, to the log. Both for a new device (the Brick Pro) and for a bug report. */
 static const int HWT_IN[HWT_COUNT] = {
 	IN_UP, IN_DOWN, IN_LEFT, IN_RIGHT, IN_ACCEPT, IN_BACK, IN_X, IN_Y,
 	IN_L1, IN_R1, IN_L2, IN_R2, IN_L3, IN_R3,
@@ -29833,119 +29949,283 @@ static void btntest_screen(app *a)
 	memset(&a->in, 0, sizeof a->in);
 }
 
-#define SCRTEST_PATTERNS 10
-static const char *const SCRTEST_NAME[SCRTEST_PATTERNS] = {
-	"The panel", "Red", "Green", "Blue", "White", "Black", "Gradients", "Grid and edges",
-	"Checkerboard", "Moving bar"
-};
+/* ---- Screen Test (scrtest.h) ---------------------------------------------- */
 
-static void scrtest_draw(app *a, int p, const char *info, double hz, double fps, unsigned t)
+typedef struct {
+	char info[200], about[48];
+	bool pro;
+	double hz, fps;
+	int late, of;                 /* frames missed, of those timed */
+	int bx, by;                   /* the stuck pixel's square */
+	SDL_Texture *pic;             /* a pattern of single pixels, painted once */
+	int pic_of;
+	bool words;                   /* what to look for is on it */
+} st_ctx;
+
+static void st_about(st_ctx *c)
 {
-	SDL_Renderer *r = a->r;
-	int W = TORTOS_SCREEN_W, H = TORTOS_SCREEN_H, x, y;
-	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
-	char line[160];
+	int raw[4];
 
-	switch (p) {
-	case 1: SDL_SetRenderDrawColor(r, 255, 0, 0, 255); SDL_RenderClear(r); break;
-	case 2: SDL_SetRenderDrawColor(r, 0, 255, 0, 255); SDL_RenderClear(r); break;
-	case 3: SDL_SetRenderDrawColor(r, 0, 0, 255, 255); SDL_RenderClear(r); break;
-	case 4: SDL_SetRenderDrawColor(r, 255, 255, 255, 255); SDL_RenderClear(r); break;
-	case 5: SDL_SetRenderDrawColor(r, 0, 0, 0, 255); SDL_RenderClear(r); break;
-	case 6:
-		for (x = 0; x < W; x++) {
-			int v = x * 255 / (W - 1);
-			SDL_SetRenderDrawColor(r, v, v, v, 255); SDL_RenderDrawLine(r, x, 0, x, H / 4 - 1);
-			SDL_SetRenderDrawColor(r, v, 0, 0, 255); SDL_RenderDrawLine(r, x, H / 4, x, H / 2 - 1);
-			SDL_SetRenderDrawColor(r, 0, v, 0, 255); SDL_RenderDrawLine(r, x, H / 2, x, 3 * H / 4 - 1);
-			SDL_SetRenderDrawColor(r, 0, 0, v, 255); SDL_RenderDrawLine(r, x, 3 * H / 4, x, H - 1);
-		}
-		break;
-	case 7:
-		SDL_SetRenderDrawColor(r, 0, 0, 0, 255); SDL_RenderClear(r);
-		SDL_SetRenderDrawColor(r, 90, 90, 90, 255);
-		for (x = 0; x < W; x += 32) SDL_RenderDrawLine(r, x, 0, x, H - 1);
-		for (y = 0; y < H; y += 32) SDL_RenderDrawLine(r, 0, y, W - 1, y);
-		/* the outermost pixel row and column, and the corners */
-		SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
-		SDL_RenderDrawRect(r, &(SDL_Rect){ 0, 0, W, H });
-		SDL_SetRenderDrawColor(r, 255, 60, 60, 255);
-		SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, 16, 16 });
-		SDL_RenderFillRect(r, &(SDL_Rect){ W - 16, 0, 16, 16 });
-		SDL_RenderFillRect(r, &(SDL_Rect){ 0, H - 16, 16, 16 });
-		SDL_RenderFillRect(r, &(SDL_Rect){ W - 16, H - 16, 16, 16 });
-		SDL_SetRenderDrawColor(r, 60, 255, 60, 255);
-		SDL_RenderDrawLine(r, W / 2, H / 2 - 40, W / 2, H / 2 + 40);
-		SDL_RenderDrawLine(r, W / 2 - 40, H / 2, W / 2 + 40, H / 2);
-		break;
-	case 8:
-		for (y = 0; y < H; y++)
-			for (x = 0; x < W; x += 2) {
-				int on = (x + y) & 1 ? 0 : 255;
-				SDL_SetRenderDrawColor(r, on, on, on, 255);
-				SDL_RenderDrawPoint(r, x, y); SDL_SetRenderDrawColor(r, 255 - on, 255 - on, 255 - on, 255);
-				SDL_RenderDrawPoint(r, x + 1, y);
-			}
-		break;
-	case 9:
-		SDL_SetRenderDrawColor(r, 0, 0, 0, 255); SDL_RenderClear(r);
-		SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
-		SDL_RenderFillRect(r, &(SDL_Rect){ (int)((t / 2) % (unsigned)W), 0, 24, H });
-		snprintf(line, sizeof line, "%.1f frames a second", fps);
-		ui_text(r, fm, line, W / 2, H - 80, 0, (SDL_Color){ 255, 200, 60, 255 });
-		break;
-	default:
-		SDL_SetRenderDrawColor(r, 20, 20, 26, 255); SDL_RenderClear(r);
-		ui_text(r, fm, "Screen Test", W / 2, 120, 0, UI_TEXT);
-		ui_text(r, fs, info[0] ? info : "The display driver didn't say", W / 2, 200, 0, UI_TEXT_DIM);
-		snprintf(line, sizeof line, "ChaOS draws %dx%d; the driver says %.2f Hz", W, H, hz);
-		ui_text(r, fs, line, W / 2, 240, 0, UI_TEXT_DIM);
-		ui_text(r, fs, "Left/Right: the next pattern   B: leave", W / 2, H - 100, 0, UI_TEXT_DIM);
-		break;
-	}
-	if (p > 0) {
-		snprintf(line, sizeof line, "%d of %d: %s", p + 1, SCRTEST_PATTERNS, SCRTEST_NAME[p]);
-		ui_text(r, fs, line, W / 2, 24, 0, p == 4 ? (SDL_Color){ 20, 20, 20, 255 } : (SDL_Color){ 255, 200, 60, 255 });
-	}
+	c->pro = plat_sticks(raw);
+	c->info[0] = '\0';
+	c->hz = 0;
+	if (!plat_panel_info(c->info, sizeof c->info, &c->hz) && g_scrtest_shot >= 0) c->hz = 60;
+	/* 1024 by 768 on both: 3.2 inches across the corners, and 3.95 */
+	snprintf(c->about, sizeof c->about, "%s inch, %d x %d", c->pro ? "3.95" : "3.2", TORTOS_SCREEN_W, TORTOS_SCREEN_H);
 }
 
-static void scrtest_screen(app *a)
+static int st_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
-	char info[200] = "";
-	double hz = 0, fps = 0;
-	int p = 0, frames = 0;
-	unsigned t0, tf;
+	st_ctx *c = ctx;
+	int i, n = 0;
 
-	plat_panel_info(info, sizeof info, &hz);
-	if (g_scrtest_shot >= 0) {
-		scrtest_draw(a, g_scrtest_shot % SCRTEST_PATTERNS, info[0] ? info : "1024x768, 32 bpp (a screenshot)",
-		             hz ? hz : 60, 60, 300);
-		return;
+	(void)max;
+	*heading = "Screen Test";
+	rows[n++] = (menu_row){ c->pro ? "Brick Pro" : "Brick", c->about, false };
+	for (i = 0; i < ST_TESTS; i++) {
+		rows[n] = (menu_row){ ST_TEST[i].name, NULL, true, .opens = true, .id = MENU_ID(i) };
+		rows[n++].hint = ST_TEST[i].hint;
 	}
-	fprintf(stderr, "hwtest: screen: %s\n", info[0] ? info : "the display driver didn't say");
+	return n;
+}
+
+static void st_fill(SDL_Renderer *r, int x, int y, int w, int h, int red, int green, int blue)
+{
+	SDL_SetRenderDrawColor(r, (Uint8)red, (Uint8)green, (Uint8)blue, 255);
+	SDL_RenderFillRect(r, &(SDL_Rect){ x, y, w, h });
+}
+
+/* A pattern of single pixels: painted once, then copied whole */
+static void st_pixels(app *a, st_ctx *c, int test, int step)
+{
+	const int W = TORTOS_SCREEN_W, H = TORTOS_SCREEN_H, of = test * 8 + step;
+	SDL_Surface *s;
+	int x, y;
+
+	if (!c->pic || c->pic_of != of) {
+		if (c->pic) SDL_DestroyTexture(c->pic);
+		c->pic = NULL;
+		if (!(s = SDL_CreateRGBSurfaceWithFormat(0, W, H, 32, SDL_PIXELFORMAT_ARGB8888))) return;
+		for (y = 0; y < H; y++) {
+			Uint32 *row = (Uint32 *)(void *)((Uint8 *)s->pixels + (size_t)y * s->pitch);
+
+			for (x = 0; x < W; x++) {
+				int on;
+
+				if (test == ST_SHARP) on = (step == 0 ? x + y : step == 1 ? x : y) & 1;
+				else {
+					const int t = ST_GAME[step].times, w = ST_GAME[step].w * t, h = ST_GAME[step].h * t;
+					const int gx = x - (W - w) / 2, gy = y - (H - h) / 2;
+
+					if (gx < 0 || gy < 0 || gx >= w || gy >= h) { row[x] = 0xFF000000u; continue; }
+					/* and a line round the game's own edge */
+					if (gx < t || gy < t || gx >= w - t || gy >= h - t) { row[x] = 0xFFFF7A2Fu; continue; }
+					on = (gx / t + gy / t) & 1;
+				}
+				row[x] = on ? 0xFFFFFFFFu : 0xFF000000u;
+			}
+		}
+		if ((c->pic = SDL_CreateTextureFromSurface(a->r, s))) {
+			SDL_SetTextureBlendMode(c->pic, SDL_BLENDMODE_NONE);
+			SDL_SetTextureScaleMode(c->pic, SDL_ScaleModeNearest);
+		}
+		SDL_FreeSurface(s);
+		c->pic_of = of;
+	}
+	if (c->pic) SDL_RenderCopy(a->r, c->pic, NULL, NULL);
+}
+
+/* What to look for, in a small panel at the foot of the picture */
+static void st_words(app *a, const st_ctx *c, int test, int step)
+{
+	const st_test *t = &ST_TEST[test];
+	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
+	char top[120], foot[120];
+	SDL_Rect q = { 40, TORTOS_SCREEN_H - 222, TORTOS_SCREEN_W - 80, 194 };
+	int y = q.y + 18;
+
+	if (test == ST_STUCK) snprintf(top, sizeof top, "%s", t->name);
+	else if (t->steps > 1) snprintf(top, sizeof top, "%s: %s, %d of %d", t->name, t->step[step], step + 1, t->steps);
+	else snprintf(top, sizeof top, "%s: %s", t->name, t->step[step]);
+	if (test == ST_STUCK) snprintf(foot, sizeof foot, "D-pad: move    X: hide    B: back");
+	else snprintf(foot, sizeof foot, "%sUp/Down: light    X: hide    B: back", t->steps > 1 ? "Left/Right: next    " : "");
+	if (getenv("TORTOS_FITSPY") && (ui_text_width(fm, t->look) > q.w - 40 || ui_text_width(fs, foot) > q.w - 40 || ui_text_width(fs, top) > q.w - 40))
+		fprintf(stderr, "BUBBLE OUT Screen Test: %s, step %d: wider than its panel\n", t->name, step + 1);
+	else if (getenv("TORTOS_FITSPY")) fprintf(stderr, "BUBBLE ok Screen Test\n");
+	ui_panel(a->r, &q, MENU_RADIUS, MENU_ACCENT);
+	ui_text(a->r, fs, top, TORTOS_SCREEN_W / 2, y, 0, UI_TEXT_DIM);
+	y += ui_font_line(UI_F_META) + 12;
+	if (test == ST_MOTION && c->of >= 60) {
+		char fps[96];
+
+		snprintf(fps, sizeof fps, c->late ? "%.1f pictures a second, %d late" : "%.1f pictures a second, none late", c->fps, c->late);
+		ui_text(a->r, fm, fps, TORTOS_SCREEN_W / 2, y, 0, UI_TEXT);
+	} else ui_text(a->r, fm, t->look, TORTOS_SCREEN_W / 2, y, 0, UI_TEXT);
+	ui_text(a->r, fs, foot, TORTOS_SCREEN_W / 2, q.y + q.h - ui_font_line(UI_F_META) - 16, 0, UI_TEXT_DIM);
+}
+
+static void st_draw(app *a, st_ctx *c, int test, int step, unsigned frame)
+{
+	static const unsigned char DEAD[5][3] = { { 0, 0, 0 }, { 255, 255, 255 }, { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 } };
+	static const unsigned char GRAY[4] = { 64, 128, 192, 255 };
+	const int W = TORTOS_SCREEN_W, H = TORTOS_SCREEN_H;
+	SDL_Renderer *r = a->r;
+	int i, x, y;
+
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+	st_fill(r, 0, 0, W, H, 0, 0, 0);
+	switch (test) {
+	case ST_DEAD: st_fill(r, 0, 0, W, H, DEAD[step][0], DEAD[step][1], DEAD[step][2]); break;
+	case ST_EVEN: st_fill(r, 0, 0, W, H, GRAY[step], GRAY[step], GRAY[step]); break;
+	case ST_SHADES:
+		/* sixteen squares, each a step from the ground or from the one before */
+		if (step) st_fill(r, 0, 0, W, H, 255, 255, 255);
+		for (i = 0; i < 16; i++) {
+			const int v = step ? 254 - i : i + 1, bx = 64 + i % 8 * 112, by = 100 + i / 8 * 220;
+			char n[8];
+
+			st_fill(r, bx, by, 112, 180, v, v, v);
+			snprintf(n, sizeof n, "%d", v);
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			ui_text(r, ui_font(UI_F_META), n, bx + 56, by + 186, 0, step ? (SDL_Color){ 120, 120, 120, 255 } : (SDL_Color){ 110, 110, 110, 255 });
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+		}
+		break;
+	case ST_SMOOTH:
+		for (i = 0; i < 256; i++) {
+			if (!step) { st_fill(r, i * 4, 0, 4, H / 2, i, i, i); st_fill(r, i * 4, H / 2, 4, H / 2, 255 - i, 255 - i, 255 - i); continue; }
+			st_fill(r, i * 4, 0, 4, H / 3, i, 0, 0);
+			st_fill(r, i * 4, H / 3, 4, H / 3, 0, i, 0);
+			st_fill(r, i * 4, H / 3 * 2, 4, H - H / 3 * 2, 0, 0, i);
+		}
+		break;
+	case ST_SHARP:
+	case ST_GAMES: st_pixels(a, c, test, step); break;
+	case ST_EDGES:
+		for (x = 0; x < W; x += 64) st_fill(r, x, 0, 1, H, 60, 60, 66);
+		for (y = 0; y < H; y += 64) st_fill(r, 0, y, W, 1, 60, 60, 66);
+		SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+		SDL_RenderDrawRect(r, &(SDL_Rect){ 0, 0, W, H });
+		for (i = 0; i < 4; i++) st_fill(r, i & 1 ? W - 25 : 1, i & 2 ? H - 25 : 1, 24, 24, 255, 122, 47);
+		st_fill(r, W / 2 - 40, H / 2, 81, 1, 57, 197, 214);
+		st_fill(r, W / 2, H / 2 - 40, 1, 81, 57, 197, 214);
+		break;
+	case ST_MOTION:
+		/* so many pixels every frame, not by the clock: one that is late jumps */
+		if (!step) for (i = 0; i < 4; i++) st_fill(r, (int)((frame * 8 + (unsigned)i * 256) % (unsigned)W), 0, 48, H, 255, 255, 255);
+		else for (i = 0; i < 3; i++) {
+			static const int G[3][2] = { { 0, 255 }, { 64, 192 }, { 128, 64 } };
+
+			st_fill(r, 0, i * H / 3, W, H / 3, G[i][0], G[i][0], G[i][0]);
+			st_fill(r, (int)((frame * 8) % (unsigned)(W + 160)) - 160, i * H / 3 + 48, 160, H / 3 - 96, G[i][1], G[i][1], G[i][1]);
+		}
+		break;
+	case ST_STUCK: {
+		static const unsigned char F[3][3] = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 } };
+
+		st_fill(r, c->bx - 1, c->by - 1, 50, 50, 90, 90, 96);
+		st_fill(r, c->bx, c->by, 48, 48, F[frame % 3][0], F[frame % 3][1], F[frame % 3][2]);
+		break;
+	}
+	default: break;      /* black */
+	}
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	if (c->words) st_words(a, c, test, step);
+}
+
+/* One test, until B. Its words go after a while, for a clean screen, and come
+ * back with any button; brightness is as it was again on the way out. */
+static void st_run(app *a, st_ctx *c, int test)
+{
+	const int bright = plat_brightness_get();
+	const Uint64 tick = SDL_GetPerformanceFrequency();
+	int step = 0, b;
+	unsigned frame = 0, shown = plat_now_ms();
+	Uint64 last = 0, from = 0;
+
+	c->bx = TORTOS_SCREEN_W / 2 - 24;
+	c->by = TORTOS_SCREEN_H / 2 - 160;
+	c->words = true;
+	c->late = c->of = 0;
+	if (test == ST_LEAK) plat_brightness_set(PLAT_BRIGHT_MAX);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
-	t0 = tf = plat_now_ms();
-	while (a->running) {
-		unsigned now;
+	while (a->running && !want_quit) {
+		bool touched = false;
+		Uint64 now;
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_POWER]) break;
-		if (a->in.pressed[IN_RIGHT] || a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_LEFT]) {
-			if (p == 9 && fps > 0) fprintf(stderr, "hwtest: screen: moving bar at %.1f frames a second\n", fps);
-			p = (p + (a->in.pressed[IN_LEFT] ? SCRTEST_PATTERNS - 1 : 1)) % SCRTEST_PATTERNS;
-			frames = 0;
-			tf = plat_now_ms();
+		for (b = 0; b < IN_COUNT; b++) touched |= a->in.pressed[b];
+		if (a->in.pressed[IN_X]) { c->words = !c->words; shown = plat_now_ms(); }
+		else if (touched) { c->words = true; shown = plat_now_ms(); }
+		if (test == ST_STUCK) {
+			c->bx += (a->in.down[IN_RIGHT] - a->in.down[IN_LEFT]) * 4;
+			c->by += (a->in.down[IN_DOWN] - a->in.down[IN_UP]) * 4;
+			c->bx = c->bx < 0 ? 0 : c->bx > TORTOS_SCREEN_W - 48 ? TORTOS_SCREEN_W - 48 : c->bx;
+			c->by = c->by < 0 ? 0 : c->by > TORTOS_SCREEN_H - 48 ? TORTOS_SCREEN_H - 48 : c->by;
+		} else {
+			const int n = ST_TEST[test].steps;
+			const int d = (a->in.pressed[IN_RIGHT] || a->in.pressed[IN_ACCEPT]) - a->in.pressed[IN_LEFT];
+
+			if (d && n > 1) { step = (step + d + n) % n; c->late = c->of = 0; last = 0; }
+			if (in_repeat(&a->in, IN_UP)) plat_brightness_set(plat_brightness_get() + 1);
+			if (in_repeat(&a->in, IN_DOWN) && plat_brightness_get() > 1) plat_brightness_set(plat_brightness_get() - 1);
 		}
-		now = plat_now_ms();
-		scrtest_draw(a, p, info, hz, fps, now - t0);
+		if (c->words && plat_now_ms() - shown > (test == ST_MOTION ? 12000u : 5000u)) c->words = false;
+		st_draw(a, c, test, step, frame++);
 		plat_present();
-		if (++frames >= 60) { fps = frames * 1000.0 / (double)(plat_now_ms() - tf ? plat_now_ms() - tf : 1); frames = 0; tf = plat_now_ms(); }
+		now = SDL_GetPerformanceCounter();
+		if (!last) from = now;      /* the first has nothing before it */
+		else {
+			c->of++;
+			c->late += st_late((double)(now - last) * 1000.0 / (double)tick, c->hz > 1 ? c->hz : 60);
+			if (now > from) c->fps = c->of * (double)tick / (double)(now - from);
+		}
+		last = now;
+		if (test != ST_MOTION && test != ST_STUCK) SDL_Delay(8);      /* nothing moves */
 	}
-	if (fps > 0 && p == 9) fprintf(stderr, "hwtest: screen: moving bar at %.1f frames a second\n", fps);
+	if (test == ST_MOTION && c->of >= 60)
+		fprintf(stderr, "hwtest: screen: %.1f pictures a second, %d of %d late\n", c->fps, c->late, c->of);
+	plat_brightness_set(bright);
+	if (c->pic) SDL_DestroyTexture(c->pic);
+	c->pic = NULL;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+}
+
+static menu_result st_key(app *a, void *ctx, in_button key, int sel)
+{
+	int id = menu_id();
+
+	(void)sel;
+	if (key != IN_ACCEPT || id < 0 || id >= ST_TESTS) return MENU_STAY;
+	if (id == ST_STUCK && !confirm_panel(a, ST_TEST[id].name, "A small square flashes very fast.\nDon't use it if flashing\nlights can make you ill.", "Start")) return MENU_STAY;
+	st_run(a, ctx, id);
+	return MENU_STAY;
+}
+
+static void scrtest_screen(app *a)
+{
+	st_ctx c = { .words = true };
+
+	st_about(&c);
+	if (g_scrtest_shot >= 0) {      /* --scrtest: a test by ten and its step; 900 the list */
+		if (g_scrtest_shot >= 900) {
+			menu_row rows[ST_TESTS + 2];      /* the device's own, and room */
+			const char *head;
+			int n = st_build(&c, rows, ST_TESTS + 2, &head);
+
+			menu_draw(a, head, rows, n, g_scrtest_shot - 900, 0, MENU_ACCENT);
+			return;
+		}
+		c.bx = 488; c.by = 224; c.fps = 60; c.of = 600;
+		st_draw(a, &c, g_scrtest_shot / 10 % ST_TESTS, g_scrtest_shot % 10 % ST_TEST[g_scrtest_shot / 10 % ST_TESTS].steps, 40);
+		return;
+	}
+	fprintf(stderr, "hwtest: screen: %s\n", c.info[0] ? c.info : "the display driver didn't say");
+	menu_run(a, &(menu_style){ .status = true, .accent = MENU_ACCENT, .fixed_w = 0 }, st_build, st_key, &c);
 }
 
 
@@ -39239,6 +39519,84 @@ static void np_shot(app *a)
 	np_draw_classic(a, &mn, next);
 }
 
+/* --dcglass PICTURE,WHAT: Dreamcast's own menu as the CPU draws it, over the
+ * game in PICTURE: 0 and up a row of its menu, -1 the drawer, -2 Muse's whole
+ * page, -3 the drawer half down. Says how long a picture takes. */
+static const char *shot_dcglass;
+static void dc_shot(app *a, const char *to)
+{
+	char pic[LIB_PATH];
+	int what = 0, i, n, sel, times = 20;
+	static menu_row rows[GM_SHOWN + 4];
+	gm_ctx c = { .a = a };
+	gm_bufs gb;
+	unsigned t0;
+	cl_row r[16];
+	cl_place p = { CL_ROOT, 0, 0, 0 };
+	SDL_Texture *art = NULL;
+	SDL_Surface *s;
+	bool hide[GM_ROWS] = { false };
+
+	if (sscanf(shot_dcglass, "%511[^,],%d", pic, &what) < 1 || !plat_soft_begin()) return;
+	g_dc_play = true;
+	a->r = plat_renderer();
+	ui_init(a->r, P_FONT);
+	ui_set_pixel(CARDS_PIXEL_UI(g_cards));
+	for (i = 0; i < a->sys.count; i++) {      /* (the other renderer's) */
+		if (a->view[i].tex) memset(a->view[i].tex, 0, (size_t)a->view[i].list.count * sizeof *a->view[i].tex);
+		a->sys_tex[i] = NULL;
+	}
+	if (!(s = IMG_Load(pic))) return;
+	{
+		SDL_Surface *in = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0);
+
+		SDL_FreeSurface(s);
+		if (!(s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888)) ||
+		    !in || SDL_SoftStretchLinear(in, NULL, s, NULL) != 0) return;
+		SDL_FreeSurface(in);
+	}
+	c.bg = SDL_CreateTextureFromSurface(a->r, s);
+	SDL_SetTextureBlendMode(c.bg, SDL_BLENDMODE_NONE);
+	c.dim = c.bg;
+	g_soft_bg++;
+	ui_set_glass(g_glass);
+	memset(&gb, 0, sizeof gb);
+	if (what < 0) {
+		g_cl_books = g_muse_kind = false;
+		if ((sel = muse_card(a, false)) < 0) return;
+		ui_set_glass(cl_mat());
+		if (what != -2) {
+			g_mini.page = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MINI_W, MINI_H);
+			SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
+			mini_behind(a, s);
+			g_mini.on = true;
+			g_mini.seen = 1.0f;
+		}
+		n = cl_build(&a->view[sel], &p, r, 16);
+		p.sel = 2;
+		for (t0 = 0, i = 0; i < times; i++) {
+			if (i == 1) t0 = plat_now_ms();
+			(void)cl_draw(a, &a->view[sel], &p, r, n, &art);
+			cl_show(a);
+			if (what == -3) mini_put(a, 0.5f);
+		}
+	} else {
+		n = gm_build(a, rows, &gb, 2, NULL);
+		hide[GM_DISC] = hide[GM_OVERSCAN] = hide[GM_SHAPE] = hide[GM_ANALOG] = hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = true;
+		hide[GM_DISPLAY] = hide[GM_OVERLAY] = hide[GM_CHEATS] = hide[GM_CHEEVOS] = true;
+		n = gm_drop_hidden(rows, n, hide);
+		for (t0 = 0, i = 0; i < times; i++) {
+			if (i == 1) t0 = plat_now_ms();
+			gm_backdrop(a, &c);
+			menu_draw(a, NULL, rows, n, what, 0, MENU_ACCENT);
+			SDL_RenderFlush(a->r);
+		}
+	}
+	printf("dcglass: a picture in %.1f ms here\n", (double)(plat_now_ms() - t0) / (times - 1));
+	SDL_RenderFlush(a->r);
+	IMG_SavePNG(plat_soft_picture(), to);
+}
+
 static void cl_shot(app *a)
 {
 	int books = 0, lv = 0, arg = 0, sel = 0, mini = 0, card, n;
@@ -41359,6 +41717,7 @@ static void take_shot(app *a)
 		SDL_RenderFillRect(a->r, NULL);
 		menu_draw(a, h, rows, gn, shot_dischow ? (shot_discpage >= 10) : shot_discpage % 10, 0, MENU_ACCENT);
 	}
+	if (shot_dcglass) { dc_shot(a, shot_path); exit(0); }
 	if (shot_gmenu >= 0) {
 		static menu_row rows[GM_SHOWN + 4];
 		gm_bufs gb;
@@ -41705,6 +42064,7 @@ int main(int argc, char *argv[])
 		 * asked for, so the panel can be looked at without a device. */
 		else if (!strcmp(argv[i], "--gmenu") && i + 1 < argc) shot_gmenu = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--gmundo")) shot_gmundo = 1;
+		else if (!strcmp(argv[i], "--dcglass") && i + 1 < argc) shot_dcglass = argv[++i];
 		else if (!strcmp(argv[i], "--notice-pic") && i + 1 < argc) shot_notice_pic = argv[++i];
 		else if (!strcmp(argv[i], "--gmstick")) shot_gmstick = true;
 		else if (!strcmp(argv[i], "--shader-notice") && i + 1 < argc) shot_shnotice = argv[++i];
@@ -42467,6 +42827,8 @@ int main(int argc, char *argv[])
 		menu_color_use();
 		db_get_str(db_dev(), "cards", mc, sizeof mc, CARDS_DEFAULT);
 		g_cards = cards_index(mc);      /* a pixel theme's font */
+		db_get_str(db_dev(), "glass", mc, sizeof mc, "off");
+		g_glass = glass_index(mc);
 		rc = dc_run(&a);
 		db_shutdown();
 		return rc;

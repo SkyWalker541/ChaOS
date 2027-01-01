@@ -122,10 +122,16 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 
   They are for every console's games and Dreamcast (which has one stick), and
   for ports but for Response; a port with a dead zone of its own adds it.
-- **Button Test** and **Screen Test** (System Settings, on every Brick):
+- **Button Test** (System Settings, on every Brick):
   a picture of your device, each button on it lit while it's down and green once
   it has been seen, the last one's name on its screen, with the mute slider, and
-  on the Pro Home, both sticks and L3 and R3; all of it written to the log; and the panel, pattern by pattern. Home does nothing else yet.
+  on the Pro Home, both sticks and L3 and R3, all of it written to the log.
+- **Screen Test** (System Settings), for the Brick's 3.2 inch screen and the Brick Pro's 3.95:
+  Dead Pixels, Light Leaks, Even Light, Shades, Smooth Color, Sharpness, Edges,
+  Motion, Game Pixels (each console's, at its Integer size) and Wake a Stuck
+  Pixel. Each says what to look for. Left and Right go through its pictures, Up
+  and Down change the brightness for the test alone, X hides the words, and B
+  goes back. Motion counts the pictures that came late, in the log too.
 
 | | |
 |---|---|

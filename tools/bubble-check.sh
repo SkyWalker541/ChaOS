@@ -21,7 +21,9 @@ P
 	for glass in off purple; do
 		for a in "--menu 0" "--menu 2" "--menu 3" "--menu 4" "--syspage 0" "--syspage 4" "--syspage 7" "--appearance 0" \
 		         "--appearance 2" "--appearance 3" "--appearance 5" "--shelves 0" "--shelves 2" "--shelves 3" "--netpage 1" \
-		         "--screen games --menu 2" "--screen games --gmenu 0" "--screen games --gmenu 1"; do
+		         "--screen games --menu 2" "--screen games --gmenu 0" "--screen games --gmenu 1" \
+		         "--scrtest 1" "--scrtest 10" "--scrtest 20" "--scrtest 30" "--scrtest 40" "--scrtest 50" "--scrtest 60" "--scrtest 70" \
+		         "--scrtest 81" "--scrtest 90"; do
 			TORTOS_FITSPY=1 TORTOS_LIGHTS=pro TORTOS_ROOT=$T/root TORTOS_ROMS=$T/roms TORTOS_CARD=$T/card TORTOS_USERDATA=$T/ud TORTOS_SHARED=$T/root \
 				TORTOS_FONT=res/fonts/menu.ttf TORTOS_NAMES=res/fonts/names SDL_VIDEODRIVER=offscreen \
 				./build-native/tortos --shot "$T/x.png" --glass $glass $a 2>&1 | grep -o 'BUBBLE .*' > "$T/out" || true

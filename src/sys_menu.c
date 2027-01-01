@@ -435,7 +435,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_STICKS].hint       = "Calibrating them, and their dead zones";
 	full[PM_LIGHTS].hint       = "Colors, effects and alerts";
 	full[PM_BTNTEST].hint      = "Every button and stick, shown and logged";
-	full[PM_SCRTEST].hint      = "Colors, edges and refresh, shown and logged";
+	full[PM_SCRTEST].hint      = "Dead pixels, light leaks, colors and motion";
 	full[PM_APPEARANCE].hint   = "Theme, menu color, lights and the shelves";
 	full[PM_SHELVES].hint      = "Which shelves show, their order and their games";
 	full[PM_THEME].hint        = "The look of the cards on the shelf";

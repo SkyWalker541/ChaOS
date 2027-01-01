@@ -23,4 +23,9 @@ bool drawer_blur(const void *px, int pitch, int w, int h, int div, int radius, i
 void drawer_between(uint32_t *out, int pitch, const uint32_t *a, const uint32_t *b, int w, int h, int t,
                     int x0, int y0, int x1, int y1);
 
+/* A see-through page, its colors with their clearness in them already, over
+ * `ground`, into `out`: w by h, each with its own pitch in bytes. */
+void drawer_over(uint32_t *out, int opitch, const uint32_t *page, int ppitch, const uint32_t *ground, int gpitch,
+                 int w, int h);
+
 #endif

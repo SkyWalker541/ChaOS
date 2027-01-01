@@ -91,3 +91,34 @@ void drawer_between(uint32_t *out, int pitch, const uint32_t *a, const uint32_t 
 		}
 	}
 }
+
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("O3")))
+#endif
+static void over(uint32_t *restrict out, const uint32_t *restrict p, const uint32_t *restrict g, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++) {
+		const uint32_t s = 255 - (p[i] >> 24), t = s + (s >> 7);      /* of 256: none of it is none */
+		const uint32_t rb = (((g[i] & 0x00FF00FFu) * t) >> 8 & 0x00FF00FFu) + (p[i] & 0x00FF00FFu);
+		const uint32_t gr = ((g[i] >> 8 & 0xFFu) * t >> 8) + (p[i] >> 8 & 0xFFu);
+		/* rounding can take one past the top: held there */
+		const uint32_t r = rb >> 16, b = rb & 0xFFFFu;
+
+		out[i] = 0xFF000000u | (r > 255 ? 255 : r) << 16 | (gr > 255 ? 255 : gr) << 8 | (b > 255 ? 255 : b);
+	}
+}
+
+void drawer_over(uint32_t *out, int opitch, const uint32_t *page, int ppitch, const uint32_t *ground, int gpitch,
+                 int w, int h)
+{
+	int y;
+
+	for (y = 0; y < h; y++) {
+		over(out, page, ground, w);
+		out = (uint32_t *)(void *)((uint8_t *)out + opitch);
+		page = (const uint32_t *)(const void *)((const uint8_t *)page + ppitch);
+		ground = (const uint32_t *)(const void *)((const uint8_t *)ground + gpitch);
+	}
+}

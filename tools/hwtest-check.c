@@ -3,6 +3,7 @@
  * only on a device with sticks, and the log naming every button never seen,
  * so a new device's report says what didn't reach ChaOS. */
 #include "hwtest.h"
+#include "scrtest.h"
 
 static int fails;
 #define CHECK(c, m) do { if (!(c)) { fprintf(stderr, "hwtest-check: %s\n", m); fails++; } } while (0)
@@ -27,6 +28,17 @@ int main(void)
 	hwtest_summary(seen, true, miss, 16);
 	CHECK(strlen(miss) < 16, "the list ran past its room");
 	for (b = 0; b < HWT_COUNT; b++) CHECK(HWT_NAME[b] && HWT_NAME[b][0], "a button with no name");
+	for (b = 0; b < ST_TESTS; b++) {      /* Screen Test: every step has its name, and no more steps than names */
+		int k;
+
+		CHECK(ST_TEST[b].name && ST_TEST[b].hint && ST_TEST[b].look && ST_TEST[b].steps >= 1 && ST_TEST[b].steps <= 6, "a test with something missing");
+		for (k = 0; k < ST_TEST[b].steps; k++) CHECK(ST_TEST[b].step[k], "a step with no name");
+	}
+	CHECK(ST_TEST[ST_GAMES].steps == (int)(sizeof ST_GAME / sizeof *ST_GAME), "a picture of each console's pixels");
+	for (b = 0; b < 4; b++)
+		CHECK(ST_GAME[b].w * ST_GAME[b].times <= 1024 && ST_GAME[b].h * ST_GAME[b].times <= 768 &&
+		      (ST_GAME[b].w * (ST_GAME[b].times + 1) > 1024 || ST_GAME[b].h * (ST_GAME[b].times + 1) > 768), "a console's size isn't its largest whole one");
+	CHECK(!st_late(16.7, 60) && !st_late(24, 60) && st_late(33.4, 60) && !st_late(33.4, 0), "what counts as a late picture");
 	if (fails) return 1;
 	printf("ok: Hardware Test names what never reached ChaOS\n");
 	return 0;
