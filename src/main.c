@@ -76,6 +76,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "portmap.h"
 #include "portkeys.h"
 #include "hwtest.h"
+#include "stickcal.h"
 #include "update.h"
 #include "remap.h"
 #include "shots.h"
@@ -27296,40 +27297,45 @@ static void pm_frame_end(app *a)
  *
  * A stick's ADC reads 0 to 4095, but where it rests, how far each way goes and
  * even which way is up are the device's own, so ChaOS asks. Let go and press
- * A: the middles. Then each stick pushed up and pushed right, held a moment
- * (a thumb on a stick has none spare for A): which raw axis is which, and
- * which way. Then both sticks round their edges, and A: the ends. Kept in
- * sticks.cfg, which the menus and Diatom's games both read (plat_sticks).
- * B goes back a step, and out from the first. */
-enum { STK_REST, STK_LUP, STK_LRIGHT, STK_RUP, STK_RRIGHT, STK_EDGES, STK_DONE };
-/* Raw counts from rest that are a push, not the stick settling: rest wanders
- * by tens, and a full push is hundreds at least (about 850 on a Brick Pro) */
-#define STK_PUSHED 300
-
+ * A: the middles. Then each stick pushed up and pushed right, and A, L1 or R1
+ * while it is held there: which raw axis is which, and which way. Then both
+ * sticks round their edges, and A: the ends. Kept in sticks.cfg, which the
+ * menus and Diatom's games both read (plat_sticks). B goes back a step, and
+ * out from the first. The steps themselves are stickcal.h's. */
 static const char *const STK_SAY[] = {
 	"Let go of both sticks,\nthen press A",
-	"Push the left stick up,\nall the way, and hold it",
-	"Push the left stick right,\nall the way, and hold it",
-	"Push the right stick up,\nall the way, and hold it",
-	"Push the right stick right,\nall the way, and hold it",
+	"Hold the left stick all the way up,\nand press L1, R1 or A",
+	"Hold the left stick all the way right,\nand press L1, R1 or A",
+	"Hold the right stick all the way up,\nand press L1, R1 or A",
+	"Hold the right stick all the way right,\nand press L1, R1 or A",
 	"Turn both sticks round their edges\na few times, then press A",
 	"Done: both sticks are calibrated",
+};
+
+/* Under a step, when a press stayed on it */
+static const char *const STK_WHY[] = {
+	"", "Push it further, and press again", "That is still up: push it right, and press again",
+	"That didn't reach the edges: turn them again"
 };
 
 static int g_sticks_shot = -1;   /* --sticks STEP: one frame of a step */
 static bool shot_gmstick;         /* --gmstick: the in-game menu with the Brick Pro's row */
 static const char *shot_shnotice;  /* --shader-notice grid: the grid's notice (grid_notice) */
 
-static void stk_draw(app *a, int step, const plat_stick_cal *cal, const int raw[4], float hold)
+static void stk_draw(app *a, const stk_state *st, const int raw[4])
 {
 	SDL_Rect panel = PM_PANEL;
 	TTF_Font *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
 	int lm = ui_font_line(UI_F_MENU), ls = ui_font_line(UI_F_META);
 	int r = 120, cy = panel.y + 120 + r, s;
 	char lines[2][CHV_WRAP_COLS], meta[24];
+	int step = st->step, k, nl;
 	const char *say = STK_SAY[step];
-	int k, nl;
+	bool ready = stk_ready(st, raw);
+	plat_stick_cal cal[4];
 
+	for (k = 0; k < 4; k++)
+		cal[k] = (plat_stick_cal){ st->live[k].idx, st->live[k].neg, st->live[k].mid, st->live[k].pos };
 	snprintf(meta, sizeof meta, "%d of 6", step < STK_DONE ? step + 1 : 6);
 	pm_frame_begin(a, MENU_ACCENT, "Calibrate Sticks", meta);
 	for (s = 0; s < 2; s++) {
@@ -27345,6 +27351,8 @@ static void stk_draw(app *a, int step, const plat_stick_cal *cal, const int raw[
 		SDL_RenderDrawLine(a->r, cx - r + 10, cy, cx + r - 10, cy);
 		SDL_RenderDrawLine(a->r, cx, cy - r + 10, cx, cy + r - 10);
 		ui_round_rect(a->r, &(SDL_Rect){ dx - 14, dy - 14, 28, 28 }, 14,
+		              /* green: far enough, a press is taken */
+		              lit && ready ? (SDL_Color){ 120, 220, 150, 255 } :
 		              lit ? (SDL_Color){ 0x3D, 0xD6, 0xFF, 255 } : (SDL_Color){ 160, 160, 170, 255 });
 		ui_text(a->r, fs, s ? "Right" : "Left", cx, cy + r + 12, 0, UI_TEXT_DIM);
 	}
@@ -27364,21 +27372,15 @@ static void stk_draw(app *a, int step, const plat_stick_cal *cal, const int raw[
 	for (k = 0; k < nl; k++)
 		ui_text(a->r, fm, lines[k], panel.x + panel.w / 2, cy + r + 24 + ls + 16 + k * (lm + 4), 0,
 		        step == STK_DONE ? (SDL_Color){ 120, 220, 150, 255 } : UI_TEXT);
-	if (hold > 0) {
-		int bw = 240, by = cy + r + 24 + ls + 16 + nl * (lm + 4) + 12;
-
-		SDL_SetRenderDrawColor(a->r, 255, 255, 255, 30);
-		SDL_RenderFillRect(a->r, &(SDL_Rect){ panel.x + (panel.w - bw) / 2, by, bw, 8 });
-		SDL_SetRenderDrawColor(a->r, 0x3D, 0xD6, 0xFF, 255);
-		SDL_RenderFillRect(a->r, &(SDL_Rect){ panel.x + (panel.w - bw) / 2, by, (int)(bw * hold), 8 });
-	}
-	pm_footer(a, step == STK_DONE ? "A B: done" : step == STK_REST || step == STK_EDGES ? "A: next   B: back"
-	                                                                                    : "B: back");
+	if (st->say != STK_SAY_NONE)
+		ui_text(a->r, fs, STK_WHY[st->say], panel.x + panel.w / 2, cy + r + 24 + ls + 16 + nl * (lm + 4) + 12, 0,
+		        (SDL_Color){ 0xFF, 0xC8, 0x5A, 255 });
+	pm_footer(a, step == STK_DONE ? "A B: done" : stk_is_push(step) ? "L1 R1 A: next   B: back" : "A: next   B: back");
 	pm_frame_end(a);
 }
 
 /* The calibration as sticks.cfg has it */
-static bool stk_save(const plat_stick_cal *c)
+static bool stk_save(const stk_axis *c)
 {
 	static const char *const name[4] = { "lx", "ly", "rx", "ry" };
 	char p[LIB_PATH + 32], tmp[LIB_PATH + 40];
@@ -27399,112 +27401,47 @@ static bool stk_save(const plat_stick_cal *c)
 
 static void sticks_screen(app *a)
 {
-	plat_stick_cal cal[4], live[4];
-	int raw[4], mid[4] = { 0 }, lo[4], hi[4], push[4] = { 0 }, step = STK_REST, i;
-	unsigned held_since = 0;
+	plat_stick_cal cal[4];
+	stk_state st;
+	int raw[4], i;
 
+	memset(&st, 0, sizeof st);
 	if (g_sticks_shot >= 0) {
 		/* a screenshot: the left stick pushed up, the right at rest */
-		for (i = 0; i < 4; i++) cal[i] = (plat_stick_cal){ i, 350, 2048, 3750 };
-		raw[0] = 2048; raw[1] = g_sticks_shot == STK_LUP ? 700 : 2048; raw[2] = 2300; raw[3] = 2048;
+		for (i = 0; i < 4; i++) { cal[i] = (plat_stick_cal){ i, 350, 2048, 3750 }; st.mid[i] = 2048; }
+		raw[0] = 2048; raw[1] = g_sticks_shot % 10 == STK_LUP || g_sticks_shot >= 10 ? 700 : 2048;
+		raw[2] = 2300; raw[3] = 2048;
 	} else if (!plat_sticks(raw) || !plat_sticks_cal(cal)) {
 		return;
 	}
-	memcpy(live, cal, sizeof cal);
+	for (i = 0; i < 4; i++) st.live[i] = (stk_axis){ cal[i].idx, cal[i].neg, cal[i].mid, cal[i].pos };
 	if (g_sticks_shot >= 0) {
-		step = g_sticks_shot;
-		stk_draw(a, step, live, raw, step == STK_LUP ? 0.6f : 0);
+		/* 10 and up: a press that stayed on its step, and why */
+		st.step = g_sticks_shot % 10;
+		if (g_sticks_shot >= 10) stk_press(&st, raw);
+		stk_draw(a, &st, raw);
 		return;
 	}
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (a->running) {
-		float hold = 0;
-
 		plat_input_poll(&a->in);
 		plat_sticks(raw);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 		if (menu_or_home(a)) { g_menu_closing = true; break; }
-		if (a->in.pressed[IN_BACK]) {
-			if (step == STK_REST || step == STK_DONE) break;
-			step = step == STK_EDGES ? STK_RRIGHT : step - 1;
-			held_since = 0;
-		}
-		if (step == STK_REST && a->in.pressed[IN_ACCEPT]) {
-			for (i = 0; i < 4; i++) { mid[i] = lo[i] = hi[i] = raw[i]; live[i].mid = raw[i]; live[i].idx = i; }
-			step = STK_LUP;
-		} else if (step >= STK_LUP && step <= STK_RRIGHT) {
-			/* the raw axis of this stick moved furthest, held there half a second */
-			int base = step <= STK_LRIGHT ? 0 : 2, best = base, d0, d1;
-
-			d0 = abs(raw[base] - mid[base]);
-			d1 = abs(raw[base + 1] - mid[base + 1]);
-			if (d1 > d0) best = base + 1;
-			/* Pushed: well clear of where it rests, and held there. How far
-			 * a stick goes is the device's own (a Brick Pro's went about 850
-			 * either way, under the 900 this once asked for, and the step
-			 * never moved on), so no distance is asked for but this, and
-			 * held means not moving: within an eighth of how far it is out,
-			 * from the reading the hold began at. */
-			{
-				static int at_start;
-				int far = d1 > d0 ? d1 : d0;
-
-				if (far > STK_PUSHED && held_since &&
-				    abs(raw[best] - at_start) > far / 8 + 24)
-					held_since = 0;   /* still moving: start the hold again */
-				if (far > STK_PUSHED && !held_since) at_start = raw[best];
-			}
-			if ((d1 > d0 ? d1 : d0) > STK_PUSHED) {
-				if (!held_since) held_since = plat_now_ms();
-				hold = (float)(plat_now_ms() - held_since) / 600.0f;
-				if (hold >= 1) {
-					int dir = step == STK_LUP ? 1 : step == STK_LRIGHT ? 0 : step == STK_RUP ? 3 : 2;
-
-					push[dir] = raw[best];
-					live[dir].idx = best;
-					live[dir].mid = mid[best];
-					/* for now, the ends as far as it was pushed; Edges finds them */
-					if (dir == 1 || dir == 3) { live[dir].neg = raw[best]; live[dir].pos = 2 * mid[best] - raw[best]; }
-					else { live[dir].pos = raw[best]; live[dir].neg = 2 * mid[best] - raw[best]; }
-					step++;
-					held_since = 0;
-					hold = 0;
-					if (step == STK_EDGES) for (i = 0; i < 4; i++) lo[i] = hi[i] = raw[i];
-				}
-			} else {
-				held_since = 0;
-			}
-		} else if (step == STK_EDGES) {
-			for (i = 0; i < 4; i++) {
-				if (raw[i] < lo[i]) lo[i] = raw[i];
-				if (raw[i] > hi[i]) hi[i] = raw[i];
-			}
-			if (a->in.pressed[IN_ACCEPT]) {
-				bool ok = true;
-
-				for (i = 0; i < 4; i++) {
-					int r0 = live[i].idx, m = mid[r0];
-					/* the end on the side it was pushed, and the other */
-					bool push_low = push[i] < m;
-					int toward = push_low ? lo[r0] : hi[r0], away = push_low ? hi[r0] : lo[r0];
-
-					if (abs(toward - m) < STK_PUSHED || abs(away - m) < STK_PUSHED) ok = false;
-					if (i == 1 || i == 3) { live[i].neg = toward; live[i].pos = away; }
-					else { live[i].pos = toward; live[i].neg = away; }
-					live[i].mid = m;
-				}
-				if (live[0].idx == live[1].idx || live[2].idx == live[3].idx) ok = false;
-				if (!ok) {
-					pick_say(a, "Calibrate Sticks", "That didn't reach the edges.\nLet's try again.", MENU_ACCENT);
-					memcpy(live, cal, sizeof cal);
-					step = STK_REST;
-				} else if (stk_save(live)) {
+		if (a->in.pressed[IN_BACK] && !stk_back(&st)) break;
+		stk_track(&st, raw);
+		if (a->in.pressed[IN_ACCEPT] ||
+		    (stk_is_push(st.step) && (a->in.pressed[IN_L1] || a->in.pressed[IN_R1]))) {
+			if (st.step == STK_DONE) break;
+			if (stk_press(&st, raw)) {
+				if (stk_save(st.live)) {
 					plat_sticks_reload();
 					plat_sticks_cal(cal);
-					memcpy(live, cal, sizeof cal);
-					step = STK_DONE;
+					for (i = 0; i < 4; i++)
+						st.live[i] = (stk_axis){ cal[i].idx, cal[i].neg, cal[i].mid, cal[i].pos };
+					st.step = STK_DONE;
 				} else {
 					pick_say(a, "Calibrate Sticks", "Couldn't save it to the card", MENU_ACCENT);
 				}
@@ -27512,12 +27449,10 @@ static void sticks_screen(app *a)
 				memset(&a->in, 0, sizeof a->in);
 				continue;
 			}
-		} else if (step == STK_DONE && a->in.pressed[IN_ACCEPT]) {
-			break;
 		}
 		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
 		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
-		stk_draw(a, step, live, raw, hold > 1 ? 1 : hold);
+		stk_draw(a, &st, raw);
 		SDL_Delay(8);
 	}
 	plat_input_flush();

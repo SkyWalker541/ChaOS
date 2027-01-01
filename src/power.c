@@ -16,9 +16,12 @@ power_state power_from(int online, const char *status, bool feeds)
 	bool chg = !strncmp(status, "Charging", 8), full = !strncmp(status, "Full", 4);
 
 	if (online == 0) return POWER_BATTERY;   /* whatever the battery last said */
+	/* the Brick's own 5 V out to an adapter, which its power chip can take for
+	 * a charger's: nothing comes in, so the low battery is still watched */
+	if (feeds && online == 1) return POWER_BATTERY;
 	if (chg) return POWER_CHARGING;
 	if (full) return POWER_FULL;
-	return online == 1 && !feeds ? POWER_PLUGGED : POWER_BATTERY;
+	return online == 1 ? POWER_PLUGGED : POWER_BATTERY;
 }
 
 /* A file's first line, "" if it can't be read */
@@ -66,5 +69,5 @@ power_state power_read(const char *battery, const char *usb, const char *extcon)
 	line_of(battery, "status", st, sizeof st);
 	if (usb && line_of(usb, "online", on, sizeof on) && (on[0] == '0' || on[0] == '1')) online = on[0] - '0';
 	/* asked only where it decides */
-	return power_from(online, st, online == 1 && strncmp(st, "Charging", 8) && strncmp(st, "Full", 4) && feeds_port(extcon));
+	return power_from(online, st, online == 1 && feeds_port(extcon));
 }

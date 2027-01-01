@@ -463,8 +463,7 @@ Sound can come out of four places, and ChaOS picks in a fixed order:
 speaker.**
 
 The adapter works on both: the USB-C port takes one the moment it is plugged
-in. The Brick's power button lights green while one is in. Bluetooth is the
-Brick's; the Pixel 2 has none.
+in. Bluetooth is the Brick's; the Pixel 2 has none.
 
 A cable wins outright, in every setting. Someone who physically plugged
 something in has said what they want more plainly than any menu can, and a

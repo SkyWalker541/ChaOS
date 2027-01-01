@@ -29,8 +29,9 @@
  * (asound.conf's pcm.usb), the same for every DAC.
  *
  * ChaOS: plastron's usbrole (Eric Reinsmidt's, buildroot/package/usbrole at
- * 2af44bf) with one change: a headset's microphone isn't heard in its own
- * earphones (monitor.h). tools/build-usbrole.sh builds it.
+ * 2af44bf) with two changes: a headset's microphone isn't heard in its own
+ * earphones (monitor.h), and the Brick's charging light stays off while the
+ * port powers something (charge_light). tools/build-usbrole.sh builds it.
  *
  * And it loads the driver for anything plugged in that has one as a module,
  * by the alias the kernel gives the device, as udev would: a USB Wi-Fi
@@ -40,6 +41,8 @@
  */
 #include <dirent.h>
 #include <fcntl.h>
+#include <linux/i2c.h>
+#include <linux/i2c-dev.h>
 #include <linux/netlink.h>
 #include <signal.h>
 #include <sound/asound.h>
@@ -128,6 +131,72 @@ static int find_files(void)
 	return host_state[0] && (role_file[0] || brick) ? 0 : -1;
 }
 
+/* The Brick's charging light, in the power button: the power chip's own pin
+ * (CHGLED), lit while the chip finds the battery charging, which it also does
+ * while the port's 5 V is the Brick's own, going out to an adapter (found by a
+ * player's adapter, 2026-12-31). Its register 0x70 says who drives the pin:
+ * bits 2:0, 0 the charger, 6 bits 5:4, where 0 is off. So off while something
+ * in the port is powered by the Brick, and the charger's again when it is
+ * pulled out, and as this is told to end (power off): the chip keeps the
+ * register with the Brick off, and a charger must light it then. The kernel
+ * sets it at boot (its bits 2:1) and never after, and a write of one register
+ * is whole on the bus, so this and the kernel's driver don't meet. */
+#define CHGLED 0x70
+static int light_fd = -1;
+
+static int chip_reg(int fd, int write_it, unsigned char *v)
+{
+	union i2c_smbus_data d = { .byte = *v };
+	struct i2c_smbus_ioctl_data a = {
+		.read_write = write_it ? I2C_SMBUS_WRITE : I2C_SMBUS_READ,
+		.command = CHGLED, .size = I2C_SMBUS_BYTE_DATA, .data = &d,
+	};
+
+	if (ioctl(fd, I2C_SMBUS, &a) < 0)
+		return -1;
+	*v = d.byte;
+	return 0;
+}
+
+/* The chip: at 0x34, on whichever bus has the driver the kernel calls axp */
+static void light_find(void)
+{
+	char path[80], name[32];
+
+	for (int bus = 0; brick && light_fd < 0 && bus < 10; bus++) {
+		snprintf(path, sizeof path, "/sys/bus/i2c/devices/%d-0034/name", bus);
+		if (read_line(path, name, sizeof name) < 0 || strncmp(name, "axp", 3))
+			continue;
+		snprintf(path, sizeof path, "/dev/i2c-%d", bus);
+		light_fd = open(path, O_RDWR | O_CLOEXEC);
+		/* FORCE: the kernel's driver has the address */
+		if (light_fd >= 0 && ioctl(light_fd, I2C_SLAVE_FORCE, (void *)0x34) < 0) {
+			close(light_fd);
+			light_fd = -1;
+		}
+	}
+}
+
+/* Safe in a signal handler: system calls alone */
+static void charge_light(int chargers)
+{
+	unsigned char v = 0;
+
+	if (light_fd < 0 || chip_reg(light_fd, 0, &v) < 0)
+		return;
+	if (chargers ? (v & 0x07) != 0x06 : (v & 0x37) == 0x06)
+		return;   /* so already; the charger's own ways are left as set */
+	v = (unsigned char)((v & ~0x37) | (chargers ? 0x00 : 0x06));
+	chip_reg(light_fd, 1, &v);
+}
+
+static void told_to_end(int sig)
+{
+	(void)sig;
+	charge_light(1);
+	_exit(0);
+}
+
 /* One of the Brick's modules, by its file. Already loaded is fine. */
 static void brick_load(const char *name)
 {
@@ -188,8 +257,10 @@ static void follow_pin(void)
 	int fd;
 
 	if (brick) {
-		if (read_line(host_state, state, sizeof state) == 0)
+		if (read_line(host_state, state, sizeof state) == 0) {
+			charge_light(strcmp(state, "1") != 0);
 			brick_follow(!strcmp(state, "1"));
+		}
 		return;
 	}
 	if (read_line(host_state, state, sizeof state) < 0 ||
@@ -363,6 +434,9 @@ int main(void)
 	}
 
 	signal(SIGCHLD, SIG_IGN);
+	light_find();
+	if (light_fd >= 0)
+		signal(SIGTERM, told_to_end);
 	follow_pin();
 	/* A DAC already in, if init restarted us. Card 0 is the device's own. */
 	for (int card = 1; card < 8; card++)
