@@ -3486,6 +3486,9 @@ static bool bt_volume_hands(const char *out, bool fresh, bool *moved)
 		fclose(f);
 	}
 	want = btvol_mode(bt_fix_get(out), word);
+	/* Volume Fix turned off with no word of the headset's own: back to it, as
+	 * the note says, or it stayed on */
+	if (want < 0 && mode == 1 && !bt_fix_get(out)) want = 0;
 	if (want < 0 || want == mode) return mode == 1;
 	if (!btvol_soft(out, want == 1)) return mode == 1;   /* no control yet: in a second */
 	mode = want;
@@ -26423,6 +26426,7 @@ static void dc_tick(void)
 	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 	plat_osd_port();
+	plat_port_opaque_keep(g_dc_pid);
 	if (plat_shot_take() && plat_shot_hook) {
 		SDL_Surface *s;
 

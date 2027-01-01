@@ -42,7 +42,7 @@ static const struct { const char *word; logcat c; } WORDS[] = {
 
 	{ "perf", LOGCAT_PERF },
 
-	{ "battery", LOGCAT_SYSTEM }, { "power", LOGCAT_SYSTEM },
+	{ "battery", LOGCAT_SYSTEM }, { "power", LOGCAT_SYSTEM }, { "usb", LOGCAT_SYSTEM },
 	{ "audio", LOGCAT_SYSTEM }, { "video", LOGCAT_SYSTEM },
 	{ "video init", LOGCAT_SYSTEM }, { "renderer", LOGCAT_SYSTEM },
 	{ "window", LOGCAT_SYSTEM }, { "screen texture", LOGCAT_SYSTEM },

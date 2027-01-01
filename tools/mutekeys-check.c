@@ -5,12 +5,27 @@
  * come from the gamepad, so mute was deaf in every game. And a key let go of
  * in a menu, read there, was thought held in the game after it. */
 #include <linux/input.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/ioctl.h>
 /* what the kernel would say is held, for a pipe that can't */
 static int held_code = -1;
+/* the screen's layer, as /dev/disp has it: fd 7777 */
+#include "../src/displayer.h"
+static struct chaos_disp_layer screen;
+static int sets;
+static bool deaf;               /* takes a setting and doesn't keep it */
 static int pad_ioctl(int fd, unsigned long req, void *p)
 {
+	if (fd == 7777) {
+		unsigned long *a = p;
+		struct chaos_disp_layer *l = (struct chaos_disp_layer *)(uintptr_t)a[1];
+
+		if (req == 0x48) *l = screen;
+		else if (req == 0x47) { if (!deaf) screen = *l; sets++; }
+		else return -1;
+		return 0;
+	}
 	if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x18 && held_code >= 0) {
 		memset(p, 0, _IOC_SIZE(req));
 		((unsigned long *)p)[held_code / (8 * sizeof(long))] |= 1ul << (held_code % (8 * sizeof(long)));
@@ -29,6 +44,7 @@ db  *db_dev(void) { return NULL; }
 bool db_set_int(db *d, const char *k, int v) { (void)d; if (!strcmp(k, "volume.mute")) stored = v; return true; }
 
 /* platform.c's, which isn't linked here */
+unsigned plat_now_ms(void) { return SDL_GetTicks(); }
 void plat_set_btn(in_state *st, in_button b, bool down)
 {
 	if (b == IN_NONE) return;
@@ -149,6 +165,36 @@ int main(void)
 		poll_fd(fd_pad, &st);
 		ck(st.pressed[IN_MENU], "and the next tap is one");
 	}
+	unlink(pin);
+	/* A port lights the screen as it opens it, which puts the layer's alpha
+	 * back to the pixels': ports lost what its blending left
+	 * see-through (BIOMASS: Growth all but its text, 2026-12-31). It is set
+	 * again, once, with its page as it is, and only while a port runs */
+	disp_fd = 7777;
+	screen.enable = true; screen.channel = was.ch = 1; screen.layer_id = was.id = 0;
+	screen.fb.crop.y = 768ll << 32;
+	plat_port_opaque_keep(0);
+	ck(!sets, "the layer is left alone with no port");
+	changed = true;
+	plat_port_opaque_keep(0);
+	ck(sets == 1 && screen.alpha_mode == 1 && screen.alpha_value == 255 && screen.fb.crop.y == 768ll << 32 && screen.enable,
+	   "a port's screen is made opaque again after it lit it, on the same page");
+	usleep(260 * 1000);
+	plat_port_opaque_keep(0);
+	ck(sets == 1, "and left alone while it is");
+	screen.alpha_mode = 0;          /* lit again, by its next window or the power menu */
+	plat_port_opaque_keep(0);
+	usleep(260 * 1000);
+	plat_port_opaque_keep(0);
+	ck(sets == 2 && screen.alpha_mode == 1, "and again, each time");
+	/* one that won't take it isn't asked for ever: each time holds the port
+	 * still a moment */
+	deaf = true;
+	screen.alpha_mode = 0;
+	for (i = 0; i < 6; i++) { usleep(260 * 1000); plat_port_opaque_keep(0); }
+	ck(sets == 5 && changed, "a screen that won't be opaque is left alone after three tries, and still put back at the end");
+	disp_fd = -1;
+	changed = false;
 	if (fails) { printf("mute's keys: %d failed\n", fails); return 1; }
 	printf("ok: mute's two keys work in a game, from the gamepad; a gap in its queue leaves nothing held\n");
 	return 0;

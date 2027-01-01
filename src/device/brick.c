@@ -2465,10 +2465,47 @@ void device_fb_settle(bool before, bool keep)
 	close(fd);
 }
 
+static struct { unsigned ch, id; unsigned char mode, value; } was;
+static bool changed, kept;              /* opaque now, by this; and told that it had to be done again */
+static int  refused;     /* times a port's layer wouldn't be made opaque again */
+
+void plat_port_opaque_keep(int pid)
+{
+	static Uint32 next;
+	struct chaos_disp_layer l;
+	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
+	Uint32 now = plat_now_ms();
+
+	if (!changed || refused >= 3 || disp_fd < 0 || (Sint32)(now - next) < 0) return;
+	next = now + 250;
+	memset(&l, 0, sizeof l);
+	l.channel = was.ch;
+	l.layer_id = was.id;
+	if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable || (l.alpha_mode == 1 && l.alpha_value == 255)) return;
+	/* still for it, as for a screenshot: a frame shown between the reading
+	 * and the writing would be taken off again */
+	if (pid > 0) { kill(-pid, SIGSTOP); usleep(4 * 1000); }
+	memset(&l, 0, sizeof l);
+	l.channel = was.ch;
+	l.layer_id = was.id;
+	if (ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) >= 0 && l.enable) {
+		l.alpha_mode = 1;
+		l.alpha_value = 255;
+		if (ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) < 0 || ioctl(disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 ||
+		    l.alpha_mode != 1 || l.alpha_value != 255) {
+			/* not again every quarter second, with the port held for each.
+			 * What it was is still put back as the port ends. */
+			if (++refused == 3) fprintf(stderr, "port: the screen's layer can't be kept opaque\n");
+		} else if (refused = 0, !kept) {
+			kept = true;
+			fprintf(stderr, "port: the screen's layer was no longer opaque, and is again\n");
+		}
+	}
+	if (pid > 0) kill(-pid, SIGCONT);
+}
+
 void plat_port_opaque(bool on)
 {
-	static struct { unsigned ch, id; unsigned char mode, value; } was;
-	static bool changed;
 	struct chaos_disp_layer l;
 	unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
 	unsigned ch, id;
@@ -2490,11 +2527,13 @@ void plat_port_opaque(bool on)
 		fprintf(stderr, "port: no layer of the screen's found; left as it was\n");
 		return;
 	}
-	if (l.alpha_mode == 1 && l.alpha_value == 255) return;   /* it is already */
+	kept = false;
+	refused = 0;
 	was.ch = ch;
 	was.id = id;
 	was.mode = l.alpha_mode;
 	was.value = l.alpha_value;
+	if (l.alpha_mode == 1 && l.alpha_value == 255) { changed = true; return; }   /* it is already, and is kept so */
 	l.alpha_mode = 1;
 	l.alpha_value = 255;
 	changed = ioctl(disp_fd, DISP_LAYER_SET_CONFIG, a) >= 0;
@@ -2507,6 +2546,7 @@ bool device_note_ready(void) { return false; }
 bool device_note(const void *bgra, int w, int h) { (void)bgra; (void)w; (void)h; return false; }
 bool device_bar(int val, int max, unsigned rgb, int line, int pad) { (void)val; (void)max; (void)rgb; (void)line; (void)pad; return false; }
 void plat_port_opaque(bool on) { (void)on; }
+void plat_port_opaque_keep(int pid) { (void)pid; }
 SDL_Surface *device_fb_frame(void) { return NULL; }
 bool device_fb_native(bool on) { (void)on; return true; }
 bool device_fb_aside(bool done, int *row, int *rows) { (void)done; (void)row; (void)rows; return false; }
