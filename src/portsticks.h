@@ -58,7 +58,7 @@ static inline void portsticks_default(portsticks_cal *c, int axis, int rest)
  * MCON's app, and shown as it is). Three numbers, lines of sticks.cfg, only
  * those that aren't the usual:
  *
- *     dl 12    the left's dead zone: that much of a hundred from rest is nothing
+ *     dl 8     the left's dead zone: that much of a hundred from rest is nothing
  *     fl 100   its full push: from there on it is all the way
  *     cl 0     its response between the two: 1 to 10 Precise, finer near the
  *              middle, -1 to -10 Quick, more of it sooner; 0 straight
@@ -67,7 +67,15 @@ static inline void portsticks_default(portsticks_cal *c, int axis, int rest)
  * aren't five fields long. The same in chaos src/portsticks.h and chaos-diatom
  * port/port_sticks.h: keep them in step. */
 typedef struct { int dead, full, curve; } stick_feel;
-#define STICK_FEEL_USUAL { 12, 100, 0 }
+/* What a stick starts with, for the Hall effect sticks a Brick Pro has (the
+ * maintainer, 2026-12-31). They don't wear, so they need none of the quarter
+ * XInput allows a worn stick; but a spring doesn't bring one back to the same
+ * place each time, so not nothing: 8%, some 60 of the 700 to 830 steps one
+ * travels. All the way at 97%: no way round a stick reaches quite as far as the
+ * next, and guides say 2 to 5% off the edge; the least of it that does, as
+ * these are low sticks with a short way to go. And a little Precise, for the
+ * same reason: on a short stick a small push is hard to hold. */
+#define STICK_FEEL_USUAL { 8, 97, 2 }
 #define STICK_DEAD_MAX  50
 #define STICK_FULL_MIN  60
 #define STICK_CURVE_MAX 10
@@ -119,6 +127,16 @@ static inline void stick_shape(const stick_feel *f, double x, double y, double o
 static inline float portsticks_push(const stick_feel *f) { return f->dead + 15 > 50 ? (float)(f->dead + 15) / 100.0f : 0.5f; }
 static inline float portsticks_back(const stick_feel *f) { return f->dead > 33 ? (float)f->dead / 100.0f : 0.33f; }
 
+/* Whether either stick has a dead zone of the player's own: then a port's SDL
+ * is told to keep to the ranges' flat part (SDL_LINUX_JOYSTICK_DEADZONES),
+ * which it doesn't by itself, and the ranges are made for that */
+static inline int portsticks_own_dead(const stick_feel feel[2])
+{
+	const stick_feel usual = STICK_FEEL_USUAL;
+
+	return feel[0].dead != usual.dead || feel[1].dead != usual.dead;
+}
+
 /* For the four sticks' calibrations (lx, ly, rx, ry, as sticks.cfg), with
  * sdl_axis[r] SDL's number for raw axis r (-1 when SDL won't have it): the
  * mapping's fields into `out` ("leftx:a0,lefty:a1~," and so on, each ending
@@ -148,9 +166,24 @@ static inline int portsticks_build(const portsticks_cal cal[4], const int sdl_ax
 		if (w < 0 || (size_t)w >= n - used) { out[used] = '\0'; break; }
 		used += (size_t)w;
 		/* its full push and its dead zone; SDL has no response of its own */
-		range[r].min = c->mid - span * feel[i / 2].full / 100;
-		range[r].max = c->mid + span * feel[i / 2].full / 100;
-		range[r].flat = span * feel[i / 2].dead / 100;
+		{
+			int all = span * feel[i / 2].full / 100, flat = span * feel[i / 2].dead / 100;
+
+			/* SDL takes the flat part off both ends as well as the middle and
+			 * divides by what is left of the range, four flats less (its
+			 * ConfigJoystick and AxisCorrect): at a dead zone of half the full
+			 * push that is nothing, and past it the stick ran backwards (the
+			 * separate review, 2026-12-31). So the range is a flat wider each
+			 * way, which puts all the way where it was asked for, and the two
+			 * are never nearer than a fifth, where its 32 bits still hold. */
+			if (portsticks_own_dead(feel)) {
+				if (flat > all - span / 5) flat = all - span / 5;
+				all += flat;
+			}
+			range[r].min = c->mid - all;
+			range[r].max = c->mid + all;
+			range[r].flat = flat;
+		}
 		set[r] = 1;
 		mapped++;
 	}

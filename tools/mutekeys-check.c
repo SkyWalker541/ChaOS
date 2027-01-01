@@ -84,7 +84,7 @@ int main(void)
 	press(KEY_VOLUMEUP);
 	ck(st.pressed[IN_VOLUP] && !said, "a volume key is one");
 	slide('1');
-	ck(plat_mute_poll(false) && plat_muted(), "down: muted, and told once");
+	ck(plat_mute_poll(true) && plat_muted(), "down: muted, and told once");
 	ck(!plat_mute_poll(false), "not told again");
 	press(0);
 	ck(said && !strcmp(said, "Mute\nOn"), "and said");
@@ -99,11 +99,25 @@ int main(void)
 	key(in[1], KEY_VOLUMEUP, 0); key(in[1], BTN_MODE, 0);
 	press(0);
 	slide('0');
-	ck(plat_mute_poll(false) && !plat_muted(), "up: the sound back");
+	ck(plat_mute_poll(true) && !plat_muted(), "up: the sound back");
 	press(0);
 	ck(said && !strcmp(said, "Mute\nOff"), "and said");
 	press(KEY_VOLUMEDOWN);
 	ck(st.pressed[IN_VOLDN] && !said, "and the volume keys are theirs again");
+	/* moved in a game, which has a notice of its own: not said again after it */
+	slide('1');
+	plat_mute_poll(false);
+	press(0);
+	ck(!said && plat_muted(), "a slide in a game is not said twice");
+	/* Button Test: a volume key is a button, muted or not */
+	plat_keys_plain(true);
+	press(KEY_VOLUMEUP);
+	ck(st.pressed[IN_VOLUP] && !said, "Button Test sees a volume key while muted");
+	plat_keys_plain(false);
+	press(0);
+	slide('0');
+	plat_mute_poll(false);
+	press(0);
 	/* MENU + F1, the player: F1 with MENU held, and no tap of MENU after */
 	key(in[1], BTN_MODE, 1); key(in[1], BTN_THUMBL, 1);
 	press(0);

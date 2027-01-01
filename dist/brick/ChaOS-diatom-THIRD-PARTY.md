@@ -168,6 +168,14 @@ ported from GLSL to C to run on the CPU.
   original is kept beside the port as
   `shaders/scan/res-independent-scanlines.glsl`.
 
+## `shaders/reflect/` (added in the ChaOS fork)
+
+**Reflective LCD** is ChaOS's own code, listed here for whose look it has: the
+six screens **Electrical_Ride7461** designed for the TrimUI Brick
+(https://www.reddit.com/user/Electrical_Ride7461), whose shaders are after work
+by **Prashant Vaibhav** (slot) and **Harlequin** (GPL-3.0). None of their code
+is here; the colors and the screens' response are after theirs.
+
 ## `shaders/dot/` and `shaders/sharp/` (added in the ChaOS fork)
 
 **Dot**, for the handhelds, and **Sharp Pixels**, for every console, ported

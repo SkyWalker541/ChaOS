@@ -352,10 +352,10 @@ index e1ad4df..304fae9 100644
  bool beforeLoad(const std::string& stateFile, std::string& error);
 diff --git a/core/deadcast/launcher.cpp b/core/deadcast/launcher.cpp
 new file mode 100644
-index 0000000..22ffe3a
+index 0000000..1fd97cb
 --- /dev/null
 +++ b/core/deadcast/launcher.cpp
-@@ -0,0 +1,1025 @@
+@@ -0,0 +1,1032 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast. See launcher.h.
 +#include "launcher.h"
@@ -409,6 +409,7 @@ index 0000000..22ffe3a
 +
 +// the main loop's
 +bool isPaused = false;
++unsigned pauseCount;
 +bool resuming = false, quitting = false, restarting = false;	// asked while paused; done once the screen is ours
 +bool running = false;
 +std::atomic<bool> redrawing { false }, gone { false };
@@ -1089,6 +1090,11 @@ index 0000000..22ffe3a
 +	return pressingStick;
 +}
 +
++unsigned pauses()
++{
++	return pauseCount;
++}
++
 +bool paused()
 +{
 +	return isPaused;
@@ -1114,6 +1120,7 @@ index 0000000..22ffe3a
 +	letGo();
 +	shaders::save();
 +	isPaused = true;
++	pauseCount++;
 +	resuming = quitting = restarting = false;
 +	// asked for again and none drawn (a game that is loading): the page last shown may hold the launcher's menu
 +	if (!redrawing || context->framesShown() > redrawFrom)
@@ -1383,10 +1390,10 @@ index 0000000..22ffe3a
 +}
 diff --git a/core/deadcast/launcher.h b/core/deadcast/launcher.h
 new file mode 100644
-index 0000000..f32e10d
+index 0000000..cc2b397
 --- /dev/null
 +++ b/core/deadcast/launcher.h
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,72 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast.
 +//
@@ -1420,6 +1427,8 @@ index 0000000..f32e10d
 +// MENU, or the launcher's PAUSE: the game is stopped (emu.stop()), its frame written for the menu's background
 +bool pause();
 +bool paused();
++// how many times the game has paused: what is held is unknown after each, as the launcher had the pad
++unsigned pauses();
 +// REDRAW: two frames played unheard and not put on the screen, for the menu's picture to show a changed option; and
 +// whether a page of fb0 holds the menu meanwhile, so isn't drawn into
 +bool redraw();
@@ -2179,7 +2188,7 @@ index 605e4d1..63782ba 100644
  	std::unique_ptr<QuadDrawer> quadDrawer;
  	std::unique_ptr<QuadDrawer> quadRotateDrawer;
 diff --git a/core/sdl/sdl.cpp b/core/sdl/sdl.cpp
-index a3a891c..ebd6bc6 100644
+index a3a891c..2f44362 100644
 --- a/core/sdl/sdl.cpp
 +++ b/core/sdl/sdl.cpp
 @@ -13,6 +13,8 @@
@@ -2191,7 +2200,7 @@ index a3a891c..ebd6bc6 100644
  #include "sdl_gamepad.h"
  #include "sdl_keyboard.h"
  #include "sdl_keyboard_mac.h"
-@@ -314,9 +316,202 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
+@@ -314,9 +316,210 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
  	return mouse;
  }
  
@@ -2288,6 +2297,14 @@ index a3a891c..ebd6bc6 100644
 +	const bool down = event.type == SDL_JOYBUTTONDOWN;
 +	const int button = event.jbutton.button;	// A, B, X, Y, L1, R1, L2, R2, Select, Start, MENU, F1, F2, up, down, left, right
 +	launcher::activity();
++	// MENU let go of while the launcher had the pad (MENU and F1 is its player): not held since
++	static unsigned seenPauses;
++	if (seenPauses != launcher::pauses())
++	{
++		seenPauses = launcher::pauses();
++		menuAt = 0;
++		menuUsed = false;
++	}
 +	if (launcher::paused())
 +		return;
 +	if (button == 10)
@@ -2394,7 +2411,7 @@ index a3a891c..ebd6bc6 100644
  	switch (event.type)
  	{
  	case SDL_JOYBUTTONDOWN:
-@@ -431,6 +626,9 @@ void input_sdl_pad_close()
+@@ -431,6 +634,9 @@ void input_sdl_pad_close()
  void input_sdl_handle()
  {
  	SDLGamepad::UpdateRumble();
@@ -2595,19 +2612,6 @@ index f2bfb60..a49d551 100644
  void mainui_loop(bool forceStart = true);
  void mainui_start();
  void mainui_stop();
-diff --git a/core/version.h b/core/version.h
-new file mode 100644
-index 0000000..646ea30
---- /dev/null
-+++ b/core/version.h
-@@ -0,0 +1,7 @@
-+// From Flycast, changed for Deadcast by tyrannotorus since 2026-10-30: https://github.com/tyrannotorus/emulator-dreamcast-deadcast
-+#pragma once
-+
-+#define DEADCAST_VERSION	"1.3.5"
-+#define GIT_VERSION		"1.3.5-000000000"
-+#define GIT_HASH		"000000000"
-+#define BUILD_DATE		"2027-01-01T00:15:45Z"
 diff --git a/core/wsi/context.h b/core/wsi/context.h
 index 9dec8c9..632e4d6 100644
 --- a/core/wsi/context.h

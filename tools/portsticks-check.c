@@ -12,7 +12,21 @@
 static int fails;
 #define CHECK(c, m) do { if (!(c)) { fprintf(stderr, "portsticks-check: %s\n", m); fails++; } } while (0)
 
-static const stick_feel normal[2] = { STICK_FEEL_USUAL, STICK_FEEL_USUAL };
+/* SDL 2's, for an axis with its flat part kept to */
+static int sdl_axis_value(const portsticks_range *r, int value)
+{
+	int c0 = (r->max + r->min) - 2 * r->flat, c1 = (r->max + r->min) + 2 * r->flat;
+	int t = (r->max - r->min) - 4 * r->flat, c2 = t ? (1 << 28) / t : 0;
+
+	value *= 2;
+	if (value > c0) { if (value < c1) return 0; value -= c1; }
+	else value -= c0;
+	value = (int)((unsigned)value * (unsigned)c2);
+	value >>= 13;
+	return value < -32768 ? -32768 : value > 32767 ? 32767 : value;
+}
+
+static const stick_feel normal[2] = { { 8, 100, 0 }, { 8, 100, 0 } };
 
 int main(void)
 {
@@ -92,13 +106,14 @@ int main(void)
 		double a[2], b[2], c[2];
 		int i, last = -1;
 
-		CHECK(stick_feel_line("dl 30\n", f) && f[0].dead == 30 && f[1].dead == 12, "dl isn't the left's alone");
-		CHECK(stick_feel_line("fr 80", f) && f[1].full == 80 && f[0].full == 100, "fr isn't the right's alone");
-		CHECK(stick_feel_line("cr -4\n", f) && f[1].curve == -4 && !f[0].curve, "cr isn't the right's alone");
+		CHECK(stick_feel_line("dl 30\n", f) && f[0].dead == 30 && f[1].dead == 8, "dl isn't the left's alone");
+		CHECK(stick_feel_line("fr 80", f) && f[1].full == 80 && f[0].full == 97, "fr isn't the right's alone");
+		CHECK(stick_feel_line("cr -4\n", f) && f[1].curve == -4 && f[0].curve == 2, "cr isn't the right's alone");
 		CHECK(!stick_feel_line("lx 0 2834 2005 1272\n", f) && !stick_feel_line("# dl 20\n", f) && !stick_feel_line("", f) &&
 		      f[0].dead == 30, "another line was taken for how it feels");
-		CHECK(stick_feel_line("dl 90", f) && f[0].dead == 12 && stick_feel_line("fl 5", f) && f[0].full == 100 &&
-		      stick_feel_line("cl 99", f) && !f[0].curve, "a number out of range was kept");
+		CHECK(stick_feel_line("dl 90", f) && f[0].dead == 8 && stick_feel_line("fl 5", f) && f[0].full == 97 &&
+		      stick_feel_line("cl 99", f) && f[0].curve == 2, "a number out of range was kept");
+		f[0] = (stick_feel){ 12, 100, 0 };
 		for (i = 0; i < 360; i += 5) {
 			double w = i * 3.14159265 / 180;
 
@@ -113,7 +128,7 @@ int main(void)
 		stick_shape(&f[1], 0.81, 0, a); CHECK(a[0] == 0.81 / 0.81, "a full push point isn't all the way");
 		stick_shape(&f[1], 0.01, 0, a); CHECK(a[0] > 0, "with no dead zone, a little is nothing");
 		for (i = 0; i <= 100; i++) {
-			f[1] = (stick_feel){ 12, 95, 0 };  stick_shape(&f[1], i / 100.0, 0, a);
+			f[1] = (stick_feel){ 8, 97, 0 };  stick_shape(&f[1], i / 100.0, 0, a);
 			f[1].curve = 5;                    stick_shape(&f[1], i / 100.0, 0, b);
 			f[1].curve = -5;                   stick_shape(&f[1], i / 100.0, 0, c);
 			CHECK(b[0] <= a[0] && a[0] <= c[0], "Precise isn't under, or Quick isn't over");
@@ -126,10 +141,27 @@ int main(void)
 	}
 	{	/* and a port's ranges by them */
 		stick_feel f[2] = { { 30, 80, 3 }, { 0, 100, 0 } };
-		int i;
+		int i, d, e;
 
-		CHECK(portsticks_build(cal, sdl, f, map, sizeof map, rg, set) == 4 && rg[0].flat == 850 * 30 / 100 &&
-		      rg[0].max == 2050 + 850 * 80 / 100 && rg[3].flat == 0 && rg[3].max == 1950 + 750, "a port's range isn't its stick's own");
+		/* through SDL's own sum (SDL_sysjoystick.c, ConfigJoystick and
+		 * AxisCorrect, in its 32 bits), at every dead zone and full push: nothing
+		 * inside the one, all the way from the other, more for more between, and
+		 * no stick running backwards even where it goes past */
+		for (d = 0; d <= 50; d++) for (e = 60; e <= 100; e += 5) {
+			int v, last = -1;
+
+			f[0] = (stick_feel){ d, e, 0 }; f[1] = (stick_feel){ 13, 100, 0 };
+			CHECK(portsticks_build(cal, sdl, f, map, sizeof map, rg, set) == 4, "an axis left out");
+			for (v = 0; v <= 850 * 17 / 10; v += 5) {
+				int out = sdl_axis_value(&rg[0], 2050 + v), share = v * 100 / 850;
+
+				if (out < last || out < 0) { CHECK(0, "a port's stick runs backwards"); d = 99; break; }
+				last = out;
+				if (share < d - 1 && share < e - 21 && out) { CHECK(0, "a push inside the dead zone reaches a port"); d = 99; break; }
+				if (share > e && out < 32000) { fprintf(stderr, "%d/%d at %d: %d\n", d, e, share, out); CHECK(0, "a full push isn't all the way in a port"); d = 99; break; }
+				if (share < e - 3 && share > 0 && out >= 32767) { CHECK(0, "all the way before the full push"); d = 99; break; }
+			}
+		}
 		for (i = 0; i <= 50; i++) {
 			f[0].dead = i;
 			CHECK(portsticks_push(&f[0]) > portsticks_back(&f[0]) + 0.1f && portsticks_push(&f[0]) < 0.7f, "a menu's push and letting go too near");

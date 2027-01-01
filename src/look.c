@@ -44,20 +44,25 @@ static const style_info CRT_STYLES[MAX_STYLES] = {
 	{ "smooth",    LS_SMOOTH, "Rounds off jagged edges. Best for 2D games" },
 	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
 };
-static const char *const W_PT_STYLE[] = { "PT SkyWalker541", "lcd3x", "LCD Grid", "Dot", "Sharp Pixels", NULL };
+static const char *const W_PT_STYLE[] = { "PT SkyWalker541", "lcd3x", "LCD Grid", "Dot", "Sharp Pixels", "Reflective LCD", NULL };
 static const style_info PT_STYLES[MAX_STYLES] = {
 	{ "pt",        LS_PT,     "A Game Boy LCD: backing, shadows and light" },
 	{ "lcd3x",     LS_LCD,    "A plain LCD grid with color stripes" },
 	{ "lcdgrid",   LS_GRID,   "A plain LCD grid, light on speed" },
 	{ "dot",       LS_DOT,    "Each pixel a round dot" },
 	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
+	{ "reflective", LS_REFLECT, "An unlit LCD: ink, gaps and soft shadows" },
 };
-static const char *const W_LCD_STYLE[] = { "lcd3x", "LCD Grid", "Dot", "Sharp Pixels", NULL };
+static const char *const W_LCD_STYLE[] = { "lcd3x", "LCD Grid", "Dot", "Sharp Pixels", "Reflective LCD", NULL };
+/* Reflective LCD's, by their numbers in Diatom (shaders/reflect/reflect.h) */
+static const char *const W_RF_SCREEN[] = { "Galaxy", "Pocket", "Light", "Frost", "Lime", "Rainbow", NULL };
+enum { RF_GALAXY, RF_POCKET, RF_LIGHT, RF_FROST, RF_LIME, RF_RAINBOW, RF_SCREENS };
 static const style_info LCD_STYLES[MAX_STYLES] = {
 	{ "lcd3x",     LS_LCD,    "A plain LCD grid with color stripes" },
 	{ "lcdgrid",   LS_GRID,   "A plain LCD grid, light on speed" },
 	{ "dot",       LS_DOT,    "Each pixel a round dot" },
 	{ "sharp",     LS_SHARP,  "No effect: even pixels at any size" },
+	{ "reflective", LS_REFLECT, "An unlit LCD: ink, gaps and soft shadows" },
 };
 
 /* The shader's parameter list (PT_SkyWalker541.glsl, and pt_shader.c in
@@ -120,8 +125,8 @@ const look_param_info look_params[LP_COUNT] = {
 	[LP_SCAN_LINES_BLACK]       = { "lines_black", "Line Brightness", 0, 0, 1, 0.05f, LG_PAGE, F_PCT, NULL, LS_CRT },
 	/* A Game Boy console's Style, written to Diatom as `style = lcd3x`:
 	 * lcd3x's grid, which, unlike PT's, looks the same at any size */
-	[LP_PT_STYLE]               = { "pt_style", "Style", 0, 0, 4, 1, LG_COUNT, F_WORDS, W_PT_STYLE, LS_PT },
-	[LP_LCD_STYLE]              = { "lcd_style", "Style", 0, 0, 3, 1, LG_COUNT, F_WORDS, W_LCD_STYLE, LS_LCD },
+	[LP_PT_STYLE]               = { "pt_style", "Style", 0, 0, 5, 1, LG_COUNT, F_WORDS, W_PT_STYLE, LS_PT },
+	[LP_LCD_STYLE]              = { "lcd_style", "Style", 0, 0, 4, 1, LG_COUNT, F_WORDS, W_LCD_STYLE, LS_LCD },
 	/* Soft CRT's and Bright CRT's (ChaOS-diatom, shaders/tv) */
 	[LP_SOFT_BRIGHT]            = { "soft_brightness", "Brightness", 1.10f, 0.5f, 2, 0.05f, LG_PAGE, F_PCT, NULL, LS_SOFT },
 	[LP_SOFT_LINES]             = { "soft_lines", "Scanline Intensity", 0.45f, 0, 1, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_SOFT },
@@ -139,6 +144,14 @@ const look_param_info look_params[LP_COUNT] = {
 	/* dot.glsl's */
 	[LP_DOT_GAMMA]              = { "gamma", "Dot Contrast", 2.4f, 0, 5, 0.05f, LG_PAGE, F_NUM2, NULL, LS_DOT },
 	[LP_DOT_BLEND]              = { "blend", "Dot Glow", 0.65f, 0, 1, 0.01f, LG_PAGE, F_PCT_OFF, NULL, LS_DOT },
+	/* Reflective LCD's (ChaOS-diatom, shaders/reflect): at 100% each screen is
+	 * as it was made */
+	[LP_RF_SCREEN]              = { "reflect_screen", "Screen", RF_GALAXY, 0, RF_SCREENS - 1, 1, LG_PAGE, F_WORDS, W_RF_SCREEN, LS_REFLECT },
+	[LP_RF_SHADOW]              = { "reflect_shadow", "Dot Shadow", 1, 0, 3, 0.25f, LG_PAGE, F_PCT_OFF, NULL, LS_REFLECT },
+	[LP_RF_OFFSET]              = { "reflect_offset", "Shadow Distance", 1, 0, 2, 0.25f, LG_PAGE, F_NUM2, NULL, LS_REFLECT },
+	[LP_RF_GRID]                = { "reflect_grid", "Grid Strength", 1, 0, 1.5f, 0.05f, LG_PAGE, F_PCT_OFF, NULL, LS_REFLECT },
+	[LP_RF_CONTRAST]            = { "reflect_contrast", "Contrast", 1, 0.5f, 1, 0.05f, LG_PAGE, F_PCT, NULL, LS_REFLECT },
+	[LP_RF_SPARKLE]             = { "reflect_sparkle", "Sparkle", 1, 0, 2, 0.1f, LG_PAGE, F_PCT_OFF, NULL, LS_REFLECT },
 };
 
 look_param look_style_param(look_console c)
@@ -293,6 +306,11 @@ static const char *const PARAM_HINT[LP_COUNT] = {
 	[LP_GRID_COLS]              = "Higher fades the dark lines between columns",
 	[LP_DOT_GAMMA]              = "Higher makes the dots smaller and darker",
 	[LP_DOT_BLEND]              = "Higher fills the gaps between dots with light",
+	[LP_RF_SHADOW]              = "The soft shadow dark pixels drop behind them",
+	[LP_RF_OFFSET]              = "How far it falls, in the game's pixels",
+	[LP_RF_GRID]                = "How strongly the gaps between pixels show",
+	[LP_RF_CONTRAST]            = "Lower makes the darkest pixels lighter",
+	[LP_RF_SPARKLE]             = "How much the panel glitters through",
 };
 
 const char *look_param_hint(const look_settings *s, look_param p)
@@ -336,6 +354,17 @@ const char *look_param_hint(const look_settings *s, look_param p)
 	case LP_PIXEL_EFFECT:
 		return v ? "Lines between the pixels, like the real LCD"
 		         : "Plain pixels, no lines between them";
+	case LP_RF_SCREEN: {
+		static const char *const H[RF_SCREENS] = {
+			"Olive, as the first Game Boy's",
+			"Grey-green, as the Game Boy Pocket's",
+			"Lit green, as the Game Boy Light's",
+			"Cool white, lit from behind",
+			"The game's colors, as a Game Boy Color's",
+			"The game's colors, as a Game Boy Advance's",
+		};
+		return v >= 0 && v < RF_SCREENS ? H[v] : "";
+	}
 	case LP_PT_STYLE: case LP_CRT_STYLE: case LP_LCD_STYLE:
 		return s ? style_of(s, p)->hint : "";
 	default:
@@ -404,6 +433,7 @@ const char *look_shader_name(look_shader s)
 	case LS_SMOOTH: return "Smooth";
 	case LS_DOT:    return "Dot";
 	case LS_SHARP:  return "Sharp Pixels";
+	case LS_REFLECT: return "Reflective LCD";
 	default:     return "";
 	}
 }
@@ -432,6 +462,8 @@ void look_recommended(look_console c, look_settings *out)
 	 * default does on a Game Boy at 5x. */
 	if (c == LOOK_GBA) out->v[LP_GRID_WIDTH] = 0.30f;
 	out->v[LP_CRT_CURVATURE] = 0;
+	/* Diatom's own recommendation too (src/shading.c) */
+	out->v[LP_RF_SCREEN] = c == LOOK_GB ? RF_GALAXY : c == LOOK_NGP ? RF_POCKET : c == LOOK_GBA ? RF_RAINBOW : RF_LIME;
 }
 
 static int choice(const look_settings *s, look_param p)
@@ -527,6 +559,8 @@ bool look_param_shown(const look_settings *s, look_param p)
 	/* the corners are rounded on a flat screen too: the row was hidden there,
 	 * and flat is how it starts (the maintainer, 2026-12-26) */
 	case LP_CRT_TRINITRON:      return s->v[LP_CRT_CURVATURE] > 0.005f;
+	case LP_RF_SPARKLE:         return choice(s, LP_RF_SCREEN) == RF_LIME;     /* the only one that does */
+	case LP_RF_OFFSET:          return s->v[LP_RF_SHADOW] > 0.005f;
 	default:                    return true;
 	}
 }
@@ -549,6 +583,7 @@ static const look_param ORDER[] = {
 	LP_SOFT_BRIGHT, LP_SOFT_LINES, LP_SOFT_GLOW, LP_SOFT_MASK, LP_SOFT_BLUR,
 	LP_BRIGHT_BRIGHT, LP_BRIGHT_LINES, LP_BRIGHT_GLOW, LP_BRIGHT_MASK, LP_BRIGHT_BLUR,
 	LP_GRID_ROWS, LP_GRID_COLS, LP_DOT_GAMMA, LP_DOT_BLEND,
+	LP_RF_SCREEN, LP_RF_SHADOW, LP_RF_OFFSET, LP_RF_GRID, LP_RF_CONTRAST, LP_RF_SPARKLE,
 };
 
 int look_group_rows(const look_settings *s, look_shader sh, look_group g, look_param *out)
@@ -593,6 +628,47 @@ bool look_set_named(look_settings *s, const char *name, float v)
 			return true;
 		}
 	return false;
+}
+
+int look_overlay_screen(const char *file)
+{
+	static const struct { const char *name; int screen; } OF[] = {
+		{ "Electrical_Ride7461 - Galaxy.png", RF_GALAXY }, { "Electrical_Ride7461 - Pocket.png", RF_POCKET },
+		{ "Electrical_Ride7461 - Light.png", RF_LIGHT }, { "Electrical_Ride7461 - Frost.png", RF_FROST },
+		{ "Electrical_Ride7461 - Lime.png", RF_LIME }, { "Electrical_Ride7461 - Rainbow.png", RF_RAINBOW },
+		{ "Electrical_Ride7461 - Minimal.png", RF_RAINBOW },
+	};
+	size_t i;
+
+	for (i = 0; file && i < sizeof OF / sizeof OF[0]; i++) if (!strcasecmp(file, OF[i].name)) return OF[i].screen;
+	return -1;
+}
+
+/* Reflective LCD's place in the console's styles, or -1 */
+static int reflect_style(look_console c)
+{
+	const look_param p = look_style_param(c);
+	int k;
+
+	if (p == LP_COUNT) return -1;
+	for (k = 0; k <= (int)look_params[p].max; k++) if (style_list(p)[k].shader == LS_REFLECT) return k;
+	return -1;
+}
+
+bool look_pair(look_console c, look_settings *s, int screen)
+{
+	const int k = reflect_style(c);
+
+	if (k < 0 || screen < 0 || screen >= RF_SCREENS) return false;
+	s->on = true;
+	s->v[look_style_param(c)] = (float)k;
+	s->v[LP_RF_SCREEN] = (float)screen;
+	return true;
+}
+
+bool look_is_pair(look_console c, const look_settings *s, int screen)
+{
+	return s->on && look_active_shader(c, s) == LS_REFLECT && choice(s, LP_RF_SCREEN) == screen;
 }
 
 void look_overlay_label(const char *file, char *out, size_t n)

@@ -679,7 +679,7 @@ bool plat_panel_info(char *out, size_t n, double *hz)
 /* ChaOS: the sticks for a port (portsticks.h): the mapping's fields for
  * SDL, and each axis's range set around its calibrated middle until the port
  * ends. NULL with no sticks, or on the way back. */
-const char *plat_port_sticks(bool on)
+const char *plat_port_sticks(int how)
 {
 	static char map[128];
 #ifdef __linux__
@@ -687,7 +687,7 @@ const char *plat_port_sticks(bool on)
 	static int was_set[4];
 	int i;
 
-	if (!on) {
+	if (how == PORT_STICKS_BACK) {
 		for (i = 0; i < 4; i++)
 			if (was_set[i] && fd_pad >= 0) ioctl(fd_pad, EVIOCSABS(stick_abs[i]), &saved[i]);
 		memset(was_set, 0, sizeof was_set);
@@ -698,6 +698,7 @@ const char *plat_port_sticks(bool on)
 		unsigned long abs_bits[NLONGS(ABS_MAX)];
 		portsticks_cal cal[4];
 		portsticks_range range[4];
+		const stick_feel plain[2] = { { 8, 100, 0 }, { 8, 100, 0 } };
 		int sdl_axis[4], set[4], code, n = 0, r;
 
 		/* SDL's numbering: every axis the device has, in ABS order, the
@@ -715,7 +716,7 @@ const char *plat_port_sticks(bool on)
 			cal[i].idx = g_cal[i].idx; cal[i].neg = g_cal[i].neg;
 			cal[i].mid = g_cal[i].mid; cal[i].pos = g_cal[i].pos;
 		}
-		if (!portsticks_build(cal, sdl_axis, g_feel, map, sizeof map, range, set)) return NULL;
+		if (!portsticks_build(cal, sdl_axis, how == PORT_STICKS_PLAIN ? plain : g_feel, map, sizeof map, range, set)) return NULL;
 		for (r = 0; r < 4; r++) {
 			struct input_absinfo ai;
 
@@ -730,7 +731,7 @@ const char *plat_port_sticks(bool on)
 		return map;
 	}
 #else
-	(void)on;
+	(void)how;
 	(void)map;
 	return NULL;
 #endif
@@ -865,14 +866,36 @@ static void pad_resync(in_state *st)
 }
 #endif
 
+#ifdef __linux__
+static bool pad_key_down(int code)
+{
+	unsigned long held[NLONGS(KEY_MAX)] = { 0 };
+
+	return fd_pad >= 0 && ioctl(fd_pad, EVIOCGKEY(sizeof held), held) >= 0 && BIT_IS_SET(held, code);
+}
+#endif
+
+/* As the kernel has it as well: a screen that opens forgets what was held
+ * before it (plat_input_flush), and MENU kept down through F1 twice is still
+ * MENU + F1 the second time */
 bool plat_menu_held(void)
 {
 #ifdef __linux__
-	return menu_held;
+	return menu_held || pad_key_down(BTN_MODE);
 #else
 	return false;
 #endif
 }
+
+bool plat_chord_held(void)
+{
+#ifdef __linux__
+	return pad_key_down(BTN_MODE) || pad_key_down(BTN_THUMBL);
+#else
+	return false;
+#endif
+}
+
 
 static void poll_fd(int fd, in_state *st)
 {
@@ -905,14 +928,19 @@ static void poll_fd(int fd, in_state *st)
 /* ChaOS: with the slider on mute a volume key moves nothing, here and in ports:
  * the level is as it was when the sound comes back. It is said, for a player
  * who doesn't know why it is silent. And the slider, as it moves. */
+static bool g_keys_plain;
+static int  g_mute_told = -1;       /* as last said, here or by a game's own notice (plat_mute_poll) */
+void plat_keys_plain(bool on) { g_keys_plain = on; }
+
 static void mute_keys_said(in_state *st)
 {
-	static int was = -1;
 	int now = plat_muted();
+	const int was = g_mute_told;
 
+	if (g_keys_plain) { g_mute_told = now; return; }
 	if (was >= 0 && was != now) plat_osd_say(now ? "Mute\nOn" : "Mute\nOff");
 	else if (now && (was < 0 || st->pressed[IN_VOLUP] || st->pressed[IN_VOLDN])) plat_osd_say(PLAT_MUTED_SAY);
-	was = now;
+	g_mute_told = now;
 	if (now) st->pressed[IN_VOLUP] = st->pressed[IN_VOLDN] = st->down[IN_VOLUP] = st->down[IN_VOLDN] = false;
 }
 
@@ -1779,6 +1807,7 @@ bool plat_mute_poll(bool own_volume)
 		if (cur_vol >= 0) apply_volume(cur_vol);
 		return true;
 	}
+	g_mute_told = now;       /* the game's own notice says it (main.c, drawer_game_tick) */
 	/* DURING A GAME, ONLY THE CUT - never this side's level.
 	 *
 	 * apply_volume would write GAIN_CTL from cur_vol, which is this side's

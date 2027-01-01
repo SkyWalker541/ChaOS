@@ -437,6 +437,9 @@ bool plat_mute_poll(bool own_volume);
 bool plat_muted(void);
 /* ChaOS: MENU is held now: a button pressed with it is a chord's */
 bool plat_menu_held(void);
+bool plat_chord_held(void);          /* MENU or F1, as the kernel has them */
+/* Button Test: the volume keys are buttons like any other, muted or not */
+void plat_keys_plain(bool on);
 
 /* Is a cable in the headphone jack? SW_HEADPHONE_INSERT on the codec's input
  * node, the same switch the volume ladder above already follows.
@@ -600,7 +603,8 @@ float plat_stick_axis(const plat_stick_cal *c, const int raw[4]);
 /* ChaOS: the sticks for a port, as PortMaster expects them (portsticks.h):
  * on, the SDL mapping's stick fields ("leftx:a0,..."), the axes' ranges set
  * for the port; off, the ranges put back. NULL with no sticks. */
-const char *plat_port_sticks(bool on);
+enum { PORT_STICKS_BACK, PORT_STICKS_PORT, PORT_STICKS_PLAIN };   /* PLAIN: as calibrated, for what shapes them itself (Dreamcast) or only takes directions (PICO-8) */
+const char *plat_port_sticks(int how);
 /* ChaOS: the screen's layer opaque while a port runs, and as it was after. The
  * display blends the picture by its own alpha, over black: a port that leaves
  * alpha under 255 (many do: nothing showed it where they were made) came out

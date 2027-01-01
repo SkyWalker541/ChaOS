@@ -111,13 +111,13 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
   calibrating fine-tunes them. **Left Stick** and **Right Stick** each have a
   page of their own, which shows the stick as you push it, how far that is and
   what a game gets for it, in percent:
-  - **Dead Zone**, 0 to 50% (12% to begin with): that much of a push is
+  - **Dead Zone**, 0 to 50% (8% to begin with): that much of a push is
     nothing. Make it larger if a game moves by itself, smaller to have it
     answer sooner.
-  - **Full Push At**, 60 to 100%: from there on, a game sees the stick pushed
+  - **Full Push At**, 60 to 100% (97%): from there on, a game sees the stick pushed
     all the way.
   - **Response**: Linear, Precise 1 to 10 (finer near the middle) or Quick 1 to
-    10 (more of the way, sooner).
+    10 (more of the way, sooner). Precise 2 to begin with.
   - **Same for the other stick**, and **Back to Normal**.
 
   They are for every console's games and Dreamcast (which has one stick), and
@@ -337,10 +337,10 @@ Recommended goes back to the console's own:
 | Consoles | Styles |
 |---|---|
 | NES, SNES, Genesis, Master System, TurboGrafx-16, PlayStation | crt-lottes-fast, Scanlines, Soft CRT, Bright CRT, Smooth, Sharp Pixels |
-| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, LCD Grid, Dot, Sharp Pixels |
-| Game Gear, Neo Geo Pocket and Color | lcd3x, LCD Grid, Dot, Sharp Pixels |
+| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, LCD Grid, Dot, Sharp Pixels, Reflective LCD |
+| Game Gear, Neo Geo Pocket and Color | lcd3x, LCD Grid, Dot, Sharp Pixels, Reflective LCD |
 
-Soft CRT, Bright CRT and LCD Grid are ChaOS's own. Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
+Soft CRT, Bright CRT, LCD Grid and Reflective LCD are ChaOS's own. Reflective LCD is an unlit screen, with ink, gaps and a soft shadow behind each dark pixel, in the six looks Electrical_Ride7461 designed for the Brick: **Galaxy**, **Pocket**, **Light** and **Frost** in one color, **Lime** and **Rainbow** in the game's. Choosing one of Electrical_Ride7461's overlays turns on the look it was drawn for, and choosing another overlay puts your shader back. You can also mix them as you like on the Shader page. Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
 keeps every pixel the same size at Aspect and Stretch. Dreamcast's is in a
 game's MENU, under **Options > Shader**: Scanlines, or Scanlines + Grille.
 

@@ -165,7 +165,7 @@ void plat_present_hold(void)
 }
 
 /* ChaOS: no sticks on the Pixel 2 (platform.h) */
-const char *plat_port_sticks(bool on) { (void)on; return NULL; }
+const char *plat_port_sticks(int how) { (void)how; return NULL; }
 void plat_port_opaque(bool on) { (void)on; }
 bool device_note_ready(void) { return false; }
 bool device_note(const void *bgra, int w, int h) { (void)bgra; (void)w; (void)h; return false; }
@@ -959,6 +959,8 @@ void plat_top_usb(bool on) { (void)on; }
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
 bool plat_menu_held(void) { return false; }
+bool plat_chord_held(void) { return false; }
+void plat_keys_plain(bool on) { (void)on; }
 
 void device_levels_forget(void) { jack_was = -1; }
 

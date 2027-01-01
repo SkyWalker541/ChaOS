@@ -333,7 +333,7 @@ static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are 
 static bool lock_allowed(void);
 static int g_cl_look;                 /* ChaOS: Muse's and Lore's Colors (cl_look_load) */
 static void cl_look_step(int d);
-static bool g_drawer_want;            /* ChaOS: MENU + F1 was pressed in the game */
+static Uint32 g_drawer_want;          /* ChaOS: when MENU + F1 was pressed in the game, 0 not */
 static bool g_drawer_asked;           /* ChaOS: the game is pausing for the drawer (mini_game) */
 static void drawer_game_tick(void);
 static bool mute_moved(void);
@@ -920,14 +920,81 @@ static const char *overlay_label(const app *a, int sys, char *buf, size_t n)
 	return buf;
 }
 
+/* ChaOS: an overlay drawn for a screen of its own brings it (look.h,
+ * look_overlay_screen), from `was` to the one now chosen. The row is pressed
+ * through a list, so the look from before is kept (overlay.look.<TAG>: on,
+ * style, screen) and put back once the overlay is another's, unless the player
+ * has changed the shader since: then it is theirs, and stays. */
+static void overlay_unpair(app *a, int sys)
+{
+	sysview *v = &a->view[sys];
+	const char *tag = a->sys.systems[sys].tag;
+	const look_console lc = look_console_of(tag);
+	const look_param st = look_style_param(lc);
+	const int from = look_overlay_screen(v->overlay);
+	char key[CFG_STR + 32], val[48];
+	int on, style, screen;
+
+	if (from < 0 || st == LP_COUNT) return;
+	snprintf(key, sizeof key, "overlay.look.%s", tag);
+	if (look_is_pair(lc, &v->look, from) && db_get_str(db_dev(), key, val, sizeof val, NULL) &&
+	    sscanf(val, "%d %d %d", &on, &style, &screen) == 3) {
+		v->look.on = on != 0;
+		v->look.v[st] = (float)style;
+		v->look.v[LP_RF_SCREEN] = (float)screen;
+	}
+	db_del(db_dev(), key);
+}
+
+static void overlay_pair(app *a, int sys)
+{
+	sysview *v = &a->view[sys];
+	const char *tag = a->sys.systems[sys].tag;
+	const look_console lc = look_console_of(tag);
+	const look_param st = look_style_param(lc);
+	const int to = look_overlay_screen(v->overlay);
+	char key[CFG_STR + 32], val[48];
+
+	if (to < 0 || st == LP_COUNT) return;
+	snprintf(key, sizeof key, "overlay.look.%s", tag);
+	snprintf(val, sizeof val, "%d %d %d", v->look.on ? 1 : 0, (int)lrintf(v->look.v[st]), (int)lrintf(v->look.v[LP_RF_SCREEN]));
+	if (look_pair(lc, &v->look, to)) db_set_str(db_dev(), key, val);
+}
+
+/* The Display Mode changed: it has an overlay of its own, and these overlays
+ * are for Integer alone, so the shader one brought goes with it, and comes
+ * back with it if it was on with it then (overlay.pair.<TAG>). What broke:
+ * the shader stayed on at Aspect, and nothing there put the player's back
+ * (the separate review). */
+static void overlay_mode_changed(app *a, int sys)
+{
+	sysview *v = &a->view[sys];
+	const look_console lc = look_console_of(a->sys.systems[sys].tag);
+	char key[CFG_STR + 32];
+	const int from = look_overlay_screen(v->overlay);
+
+	snprintf(key, sizeof key, "overlay.pair.%s", a->sys.systems[sys].tag);
+	if (from >= 0) {
+		if (look_is_pair(lc, &v->look, from)) db_set_int(db_dev(), key, 1);
+		else db_del(db_dev(), key);
+		overlay_unpair(a, sys);
+	}
+	overlay_reload(a, sys);
+	if (look_overlay_screen(v->overlay) >= 0 && db_get_int(db_dev(), key, 0)) overlay_pair(a, sys);
+	look_save(a, sys);
+}
+
 /* The next overlay, or the one before: None, then each PNG by name. */
 static void overlay_cycle(app *a, int sys, int d)
 {
 	static char names[OVERLAY_MAX][256];
 	sysview *v = &a->view[sys];
-	int n = overlay_list(a, sys, names, OVERLAY_MAX), at = -1, i;
+	int n, at = -1, i;
 	char buf[8];
 
+	/* the shader it brought off first: the list leaves grids out with one on */
+	overlay_unpair(a, sys);
+	n = overlay_list(a, sys, names, OVERLAY_MAX);
 	if (overlay_label(a, sys, buf, sizeof buf))
 		for (i = 0; i < n; i++)
 			if (!strcmp(names[i], v->overlay)) at = i;
@@ -935,6 +1002,7 @@ static void overlay_cycle(app *a, int sys, int d)
 	at = ((at + 1 + d) % (n + 1) + (n + 1)) % (n + 1) - 1;
 	if (at < 0) v->overlay[0] = '\0';
 	else        snprintf(v->overlay, sizeof v->overlay, "%s", names[at]);
+	overlay_pair(a, sys);
 	look_save(a, sys);
 }
 
@@ -967,6 +1035,9 @@ static const char *overlay_hint(const app *a, int sys)
 		return look_console_of(a->sys.systems[sys].tag) != LOOK_NONE
 		     ? "A grid over the picture: no shader with it" : "A grid laid over the picture";
 	if (k == OVL_TINT) return "A colour laid over the picture";
+	if (overlay_usable(a, sys, a->view[sys].overlay, NULL) &&
+	    look_is_pair(look_console_of(a->sys.systems[sys].tag), &a->view[sys].look, look_overlay_screen(a->view[sys].overlay)))
+		return "With the shader it was drawn for";
 	overlay_list_ex(a, sys, names, OVERLAY_MAX, &grids);
 	return grids ? "Grid overlays show with the shader off" : NULL;
 }
@@ -3511,6 +3582,9 @@ static bool bt_volume_hands(const char *out, bool fresh, bool *moved)
 		fclose(f);
 	}
 	want = btvol_mode(bt_fix_get(out), word);
+	/* Volume Fix turned off with no word of the headset's own: back to it, as
+	 * the note says, or it stayed on */
+	if (want < 0 && mode == 1 && !bt_fix_get(out)) want = 0;
 	if (want < 0 || want == mode) return mode == 1;
 	if (!btvol_soft(out, want == 1)) return mode == 1;   /* no control yet: in a second */
 	mode = want;
@@ -4219,7 +4293,7 @@ static void on_hotkey(const char *l)
 	if (!k) return;
 	k += 4;
 	if (!strncmp(k, "muted", 5)) { st_note("Mute switch is on", "Turn it off first", NULL, 1800); return; }
-	if (!strncmp(k, "player", 6)) { g_drawer_want = true; return; }   /* MENU + F1 */
+	if (!strncmp(k, "player", 6)) { g_drawer_want = plat_now_ms() | 1; return; }   /* MENU + F1 */
 	if (!g_st.base[0]) return;
 	if (strstr(l, "states=0")) {
 		st_note("Save State", "This game can't save states", NULL, 1500);
@@ -14685,7 +14759,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				v->dmode = (v->dmode + (d ? d : 1) + DMODE_COUNT) % DMODE_COUNT;
 				look_size_sync(a, a->sys_cursor);
 				display_save(a, a->sys_cursor);
-				overlay_reload(a, a->sys_cursor);   /* that mode's */
+				overlay_mode_changed(a, a->sys_cursor);   /* that mode's */
 			}
 			return MENU_STAY;
 		}
@@ -23621,16 +23695,20 @@ static void notice_shot(app *a, int sys, bool grid)
 }
 
 static void gm_send_display(gm_ctx *c);
+static void gm_apply_shader(gm_ctx *c);
 
 static void gm_cycle_display(gm_ctx *c, int d)
 {
 	app *a = c->a;
 	int o = gm_owner(a);
 	sysview *v = &a->view[o];
+	const look_settings had = v->look;
+
 	v->dmode = (v->dmode + d + DMODE_COUNT) % DMODE_COUNT;
 	look_size_sync(a, o);
 	display_save(a, o);
-	overlay_reload(a, o);                  /* that mode's overlay, if any */
+	overlay_mode_changed(a, o);            /* that mode's overlay, if any */
+	if (had.on && !v->look.on) gm_apply_shader(c);     /* gone with the overlay that brought it */
 	gm_send_display(c);
 }
 
@@ -24449,7 +24527,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 	if (sel == GM_OVERLAY && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		const look_settings had = a->view[gm_owner(a)].look;
+
 		overlay_cycle(a, gm_owner(a), key == IN_LEFT ? -1 : 1);
+		if (memcmp(&had, &a->view[gm_owner(a)].look, sizeof had)) gm_apply_shader(c);
 		gm_apply_overlay(c);
 		return MENU_STAY;
 	}
@@ -25008,6 +25089,8 @@ static void game_menu(app *a)
 	SDL_Surface *was;
 	unsigned told;
 
+	g_drawer_want = 0;
+
 	c.a = a;
 	/* ChaOS: paused, its raised floor rests - but not for Dreamcast, whose
 	 * menu the CPU draws alone: at 408 MHz it lagged (the maintainer,
@@ -25324,8 +25407,13 @@ static void drawer_game_tick(void)
 /* Asked ten times a second while a game runs: true pauses it, once */
 static bool drawer_ask(void)
 {
-	if (g_drawer_asked || !g_drawer_want) return false;
-	g_drawer_want = false;
+	Uint32 at = g_drawer_want;
+
+	if (g_drawer_asked || !at) return false;
+	g_drawer_want = 0;
+	/* pressed as the game loaded, or before its own menu: long past, and no
+	 * drawer opens by itself (the separate review) */
+	if (plat_now_ms() - at > 800) return false;
 	return g_drawer_asked = true;
 }
 
@@ -26053,7 +26141,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	 * the axes' ranges are, and put back when the port ends */
 	{
 		static char sk[160];
-		const char *map = plat_port_sticks(true);
+		const char *map = plat_port_sticks(PORT_STICKS_PORT);
 
 		int k = 1;
 
@@ -26066,7 +26154,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 			 * zones only when it is told to. A port with an SDL or a dead
 			 * zone of its own still has its own. */
 			plat_sticks_feel(feel);
-			if (feel[0].dead != 12 || feel[1].dead != 12) envkv[k++] = "SDL_LINUX_JOYSTICK_DEADZONES=1";
+			if (portsticks_own_dead(feel)) envkv[k++] = "SDL_LINUX_JOYSTICK_DEADZONES=1";
 		}
 		/* ChaOS: Controls Layout (padlayout.h), for run.sh's CHAOS_PAD */
 		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
@@ -26125,7 +26213,7 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 	plat_port_opaque(false);
 	port_sink_end();
 	port_cpu_end();
-	plat_port_sticks(false);
+	plat_port_sticks(PORT_STICKS_BACK);
 	port_saves_unbind();
 	portsys_unmount_loops();
 	portsys_swap_off();
@@ -26293,7 +26381,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 		 * every console's (the maintainer, 2026-12-12): off, PICO-8 gets no
 		 * stick and the axes are left as they are */
 		static char sk[160];
-		const char *map = stick_dpad_load(s->tag) ? plat_port_sticks(true) : NULL;
+		const char *map = stick_dpad_load(s->tag) ? plat_port_sticks(PORT_STICKS_PLAIN) : NULL;
 
 		if (se) envkv[k++] = se;
 		if (fe) envkv[k++] = fe;
@@ -26334,7 +26422,7 @@ static void p8_launch(app *a, int o, const char *file, const char *title)
 	shot_finish();
 	g_shot_port = false;
 	port_sink_end();
-	plat_port_sticks(false);
+	plat_port_sticks(PORT_STICKS_BACK);
 	sth_hold(false);
 	rinst_hold(false);
 	fprintf(stderr, "pico8 %s exited %d (%s)\n", file, rc,
@@ -26553,7 +26641,7 @@ static void dc_tick(void)
 	if (up) plat_volume_nudge(+1);
 	if (dn) plat_volume_nudge(-1);
 	if ((up || dn) && plat_port_volume_hook) plat_port_volume_hook();   /* a headset's too */
-	if (in.pressed[IN_F1] && plat_menu_held()) g_drawer_want = true;    /* MENU + F1 */
+	if (in.pressed[IN_F1] && plat_menu_held()) g_drawer_want = plat_now_ms() | 1;    /* MENU + F1 */
 	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 	plat_osd_port();
@@ -26604,6 +26692,13 @@ static void dc_tick(void)
 
 /* The in-game menu, or the drawer, over the paused game. Deadcast holds still, and its
  * picture's size and pages are put back, before SCREEN says they are its own */
+static void dc_chord_up(unsigned ms)
+{
+	unsigned t0 = plat_now_ms();
+
+	while (plat_chord_held() && plat_now_ms() - t0 < ms) SDL_Delay(5);
+}
+
 static void dc_menu(app *a, const char *title)
 {
 	unsigned t0 = plat_now_ms(), f0 = plat_soft_frames();
@@ -26623,9 +26718,15 @@ static void dc_menu(app *a, const char *title)
 	shown = device_fb_native(true) && plat_soft_show(true);
 
 	if (shown) {
+		/* MENU and F1 let go of first, going in and coming out: a letting go
+		 * the game's SDL never hears leaves it thinking they are down, and
+		 * every button after was a MENU one, SELECT its quit (the separate
+		 * review). Deadcast forgets MENU over a pause too, for one held on. */
+		dc_chord_up(drawer ? 400 : 0);
 		plat_child_grab(true);
 		if (drawer) mini_game(a, false, NULL);
 		else game_menu(a);
+		dc_chord_up(600);
 		plat_child_grab(false);
 		g_dc_keys_new = true;
 		if (plat_port_volume_hook) plat_port_volume_hook();   /* mute or the level changed there, for a headset */
@@ -26750,7 +26851,7 @@ static int dc_run(app *a)
 	if (music) envkv[k++] = "CHAOS_QUIET=1";   /* from its first sound */
 	{
 		static char sk[160];
-		const char *map = plat_port_sticks(true), *se = port_sink_env(), *fe = port_follow_env();
+		const char *map = plat_port_sticks(PORT_STICKS_PLAIN), *se = port_sink_env(), *fe = port_follow_env();
 
 		if (map) {
 			static char fl[48];
@@ -26797,7 +26898,8 @@ static int dc_run(app *a)
 		g_idle_secs = a->auto_off;
 		g_idle_charging = on_charger();
 		plat_resident_line("SETIDLE\tms=%d", g_idle_secs > 0 && !g_idle_charging ? g_idle_secs * 1000 : 0);
-		g_drawer_asked = g_drawer_want = false;
+		g_drawer_asked = false;
+		g_drawer_want = 0;
 		if (menu) plat_resident_line("PAUSE");
 		st_begin(a, o, &game);
 		while ((r = plat_resident_wait()) == RES_PAUSED) dc_menu(a, title);
@@ -26822,7 +26924,7 @@ static int dc_run(app *a)
 	plat_port_opaque(false);
 	port_sink_end();
 	port_cpu_end();
-	plat_port_sticks(false);
+	plat_port_sticks(PORT_STICKS_BACK);
 	stats_tick(plat_now_ms());
 	stats_end(NULL, plat_now_ms());
 	fprintf(stderr, "dreamcast %s exited %d (%s)\n", file, rc,
@@ -27840,7 +27942,7 @@ static int stickfeel_build(void *ctx, menu_row *rows, int max, const char **head
 	rows[n] = (menu_row){ s ? "Same for the Left Stick" : "Same for the Right Stick", NULL, true, .id = MENU_ID(SF_COPY) };
 	rows[n++].hint = "A gives the other stick these three";
 	rows[n] = (menu_row){ "Back to Normal", NULL, true, .id = MENU_ID(SF_USUAL) };
-	rows[n++].hint = "A: dead zone 12%, full push 100%, Linear";
+	rows[n++].hint = "A: dead zone 8%, full push 97%, Precise 2";
 	return n;
 }
 
@@ -28195,6 +28297,7 @@ static void btntest_screen(app *a)
 		             { 2, 350, 2048, 3750 }, { 3, 350, 2048, 3750 } }, (int[4]){ 2048, 900, 2900, 2048 }, 0);
 		return;
 	}
+	plat_keys_plain(true);
 	fprintf(stderr, "hwtest: buttons, %s\n", sticks ? "with sticks" : "no sticks");
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -28228,6 +28331,7 @@ static void btntest_screen(app *a)
 		btntest_draw(a, seen, down, sticks, cal, raw, leave);
 		plat_present();
 	}
+	plat_keys_plain(false);
 	fprintf(stderr, "hwtest: %d of %d buttons seen", hwtest_summary(seen, sticks, miss, sizeof miss),
 	        hwtest_total(sticks));
 	fprintf(stderr, miss[0] ? "; never: %s\n" : "\n", miss);
@@ -35093,7 +35197,8 @@ static void launch_game(app *a)
 			 * first after RUN, so nothing here (a first play's achievement
 			 * hash is local work on the whole ROM) lets the game run frames
 			 * before it; Diatom keeps the frame before it quiet (0.9.29). */
-			g_drawer_asked = g_drawer_want = false;   /* asked as the last game ended */
+			g_drawer_asked = false;   /* asked as the last game ended */
+			g_drawer_want = 0;
 			g_game_seen_at = want_menu ? 0 : plat_now_ms() + 2500;
 			if (want_menu) plat_resident_line("PAUSE");
 
@@ -38246,6 +38351,70 @@ static int display_check(app *a)
 				}
 		}
 		memset(&a->in, 0, sizeof a->in);
+	}
+
+	/* ChaOS: an overlay made for a screen of Reflective LCD's brings it, and
+	 * pressing on through the list puts back the look from before, however
+	 * many such overlays are passed; a look the player changed is theirs */
+	for (i = 0; i < a->sys.count; i++) {
+		static const char *const E[] = { "Electrical_Ride7461 - Frost.png", "Electrical_Ride7461 - Galaxy.png",
+			"Electrical_Ride7461 - Lime.png", "Electrical_Ride7461 - Rainbow.png" };
+		const char *tag = a->sys.systems[i].tag;
+		look_console lc = look_console_of(tag);
+		sysview *v = &a->view[i];
+		char had[sizeof v->overlay];
+		look_settings keep = v->look, first;
+		bool brings;
+		int k;
+
+		if (look_style_param(lc) == LP_COUNT) continue;
+		snprintf(had, sizeof had, "%s", v->overlay);
+		brings = look_shader_of(lc) != LS_CRT;
+		for (int on = 0; on < 2; on++) {
+			look_recommended(lc, &v->look);
+			v->look.on = on;
+			v->look.v[look_style_param(lc)] = 1;
+			first = v->look;
+			snprintf(v->overlay, sizeof v->overlay, "%s", "Clean Frame.png");
+			for (k = 0; k <= 4; k++) {
+				overlay_unpair(a, i);
+				snprintf(v->overlay, sizeof v->overlay, "%s", k < 4 ? E[k] : "");
+				overlay_pair(a, i);
+				if (k < 4 && look_is_pair(lc, &v->look, look_overlay_screen(E[k])) != brings) {
+					printf("FAIL %s: %s and its shader\n", tag, E[k]); bad++;
+				}
+			}
+			if (v->look.on != first.on || memcmp(v->look.v, first.v, sizeof first.v)) {
+				printf("FAIL %s: the look from before the overlay isn't back\n", tag); bad++;
+			}
+			/* mixed by the player: kept */
+			snprintf(v->overlay, sizeof v->overlay, "%s", E[0]);
+			overlay_pair(a, i);
+			v->look.on = true;
+			v->look.v[look_style_param(lc)] = 2;
+			first = v->look;
+			overlay_unpair(a, i);
+			v->overlay[0] = '\0';
+			if (v->look.on != first.on || memcmp(v->look.v, first.v, sizeof first.v)) {
+				printf("FAIL %s: a shader the player chose with the overlay isn't kept\n", tag); bad++;
+			}
+		}
+		/* the Display Mode changed, to one with no such overlay: its shader
+		 * goes with it */
+		look_recommended(lc, &v->look);
+		first = v->look;
+		snprintf(v->overlay, sizeof v->overlay, "%s", E[1]);
+		overlay_pair(a, i);
+		k = v->dmode;
+		v->dmode = (k + 1) % DMODE_COUNT;
+		overlay_mode_changed(a, i);
+		if (v->look.on != first.on || memcmp(v->look.v, first.v, sizeof first.v)) {
+			printf("FAIL %s: another Display Mode kept the overlay's shader\n", tag); bad++;
+		}
+		v->dmode = k;
+		v->look = keep;
+		snprintf(v->overlay, sizeof v->overlay, "%s", had);
+		look_save(a, i);
 	}
 
 	/* ChaOS: the Style row (2026-12-26: five more shaders). On each console,

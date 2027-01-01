@@ -96,7 +96,7 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   Dreamcast too). Read as: only the slider mutes, Volume Up + Down no longer
   does; confirm it with him. Guide, website, README and tutorial text name
   the slider. Undoes part of 2.9.4 and 2.9.6-test.
-- [11a] **DONE here, not on a Brick** (System Settings > Sticks: a page a stick, his word 16:52 and 16:56, MCON's app the goal: dead zone, full push and response to the percent, drawn live; round, where it was each way by itself; games, Dreamcast, and but for the response ports. Ask how his feel at 12%, and for a picture of MCON's own page). **Dead zone for each stick, its own setting beside Calibrate Sticks**
+- [11a] **DONE here, not on a Brick** (System Settings > Sticks: a page a stick, his word 16:52 and 16:56, MCON's app the goal: dead zone, full push and response to the percent, drawn live; round, where it was each way by itself; games, Dreamcast, and but for the response ports. Starts at 8%, full at 97%, Precise 2, his 17:46 to 17:49: the Pro's sticks are Hall effect, low, short; ask how it feels, and for a picture of MCON's own page). **Dead zone for each stick, its own setting beside Calibrate Sticks**
   (Brick Pro only). Today the games' is a fixed eighth (Diatom port/brick.c)
   and the menus' is half; ports and Dreamcast take theirs from sticks.cfg's
   ranges. One setting for all of them.
@@ -115,8 +115,13 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   Nintendo's names, the maintainer's call, told to him. **His shaders can't be used:**
   they are slot's "Authentic" (pvaibhav/slot, GPL-3.0), itself adapted from
   Harlequin's gameboy shader (GPL-3.0-or-later): slot's licenses/shaders.txt says so, and no GPL shader
-  goes in Diatom. Proposed to him: each overlay brings its screen colours and
-  one of our own LCD shaders with it, and can still be mixed with any. His readme isn't shipped.
+  goes in Diatom. **DONE here, not on a Brick:** Reflective LCD (Diatom shaders/reflect), our own
+  code drawing his six screens, side by side with his within 2 of 255 a pixel on average; choosing his overlay
+  brings its screen and leaving it puts the player's shader back. His readme isn't shipped.
+  **Before a release, the maintainer's word:** his shaders were read to match them, and the colors
+  and response numbers are theirs, rounded; slot (Prashant Vaibhav) and Harlequin are
+  GPL-3.0. Either their yes is asked for, or he says it is enough.
+  To read on a Brick: `shade: Reflective LCD ... ms`, GBA at Integer: about twice lcd3x's here.
 - [15] **DONE here, not on a Brick.** **Button Test and Calibrate Sticks as good-looking as the rest.** With
   [13]'s: only the buttons this device has (already so for L3 and R3, on the
   Pro alone), and the Pro's Home button added. His: this one is what keeps
@@ -136,6 +141,16 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   Bluetooth headset's share kept for the old rungs, the new ones under them.
 - [18] **DONE here, not on a Brick.** **Screenshots with the game's shader and overlay** (his, 16:20; not if it
   causes trouble): find which way of taking one strips them.
+
+- [22] **The website refreshed** (his, 17:58): a general area for every Brick and a
+  Brick Pro area for what only it does; sections as pages, far less scrolling; modern,
+  easy to find things in, and still familiar; every fact checked against the releases;
+  a page on the current Pre-Release. With [16]'s website check.
+
+*Known and left (separate reviews, 2026-12-31):* MENU held over 0.4 s as the player opens in
+Dreamcast: the next MENU tap may do nothing, the one after does. A stale /tmp/chaos-btvol word;
+a hub that also charges reads as battery (power_from); the mixer names "EXT=mode" and
+"A2DP Mode" not seen on a Brick.
 
 Suggested as releases: 2.9.8-test the bugs, [1], [7], [4] and [11a];
 then the shaders and overlays, [2], [3], [6]; then [15], [14], [13].

@@ -111,7 +111,11 @@ choice, ported the same way (ChaOS-diatom, `shaders/scan/`). Licence:
 **public domain**, as its header says.
 
 **Soft CRT**, **Bright CRT** and Dreamcast's **Scanlines + Grille** are ChaOS's
-own, and **LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
+own, **Reflective LCD** is ChaOS's too, made to look as the six screens
+**Electrical_Ride7461** designed for the Brick do (their shaders are after work
+by **Prashant Vaibhav** and **Harlequin**; none of that code is in ChaOS,
+its colors and response are after theirs), and
+**LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
 color stripes (ChaOS-diatom, `shaders/tv/` and `shaders/lcd/`).
 
 **Smooth**: **MMPX** by **Morgan McGuire** and **Mara Gagiu**
