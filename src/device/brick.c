@@ -12,6 +12,7 @@
 #include "fbhold.h"
 #include "portsticks.h"
 #include "platform.h"
+#include "volrungs.h"
 #include "fits.h"
 
 #include <errno.h>
@@ -1324,26 +1325,21 @@ struct pl_ctl_tlv {
 #define HP_CTL_QUIET 7                    /* its quiet end, for the cut */
 #define SWAP_CTL     "DAC Swap"           /* 1 crosses left and right */
 #define HPSW_CTL     "Headphone Switch"   /* the headphone stage, which the speaker runs off */
-/* The ladder in use. Ordinarily PLAT_VOL_MAX (21 positions, 0..20, Diatom's
- * scale). Night mode adds PLAT_VOL_NIGHT_EXTRA rungs under the floor. The
- * bottom is the same ladder extended at the same step width, so it is the
- * ordinary bottom scaled by the extra rungs. Headphones cannot go lower than
- * the register's end, so for them the extra rungs are finer instead. Diatom
- * takes the ladder's length from the count it is sent (levels.c), so the two
- * scales agree with no other message. */
+/* The ladder: PLAT_VOL_MAX's rungs, Diatom's scale as TortOS has it, and
+ * ChaOS's PLAT_VOL_NIGHT_EXTRA under them (volrungs.h). The bottom is the same
+ * ladder extended at the same step width, so it is the ordinary bottom scaled
+ * by the extra rungs. Headphones cannot go lower than the register's end, so
+ * for them the extra rungs are finer instead. Diatom takes the ladder's length
+ * from the count it is sent (levels.c), so the two scales agree with no other
+ * message. */
 static void apply_volume(int v);
-static bool night_on;
-static int vol_top(void)
-{
-	return night_on ? PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA : PLAT_VOL_MAX;
-}
+static int vol_top(void) { return PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA; }
 static int vol_bottom(bool hp)
 {
 	int top = hp ? HP_RAW_TOP : SPK_RAW_TOP;
 	int bot = hp ? HP_RAW_BOTTOM : SPK_RAW_BOTTOM;
 	long b;
 
-	if (!night_on) return bot;
 	b = top + ((long)(bot - top) * vol_top() + PLAT_VOL_MAX / 2) / PLAT_VOL_MAX;
 	return b > GAIN_RAW_MAX ? GAIN_RAW_MAX : (int)b;
 }
@@ -1423,8 +1419,8 @@ static void usb_write(long raw)
 		fprintf(stderr, "settings: mixer rejected '%s' = %ld\n", USB_CTL, raw);
 }
 
-/* ChaOS: night mode's extra rungs reach further down at the same step
- * width, as the speaker's do (vol_bottom); off, upstream's window exactly */
+/* ChaOS: the quiet rungs reach further down at the same step
+ * width, as the speaker's do (vol_bottom) */
 static int usb_bottom(void)
 {
 	long b = USB_ATT_TOP + ((long)(USB_ATT_BOTTOM - USB_ATT_TOP) * vol_top() +
@@ -1498,24 +1494,6 @@ static void levels_save(void)
 }
 
 int plat_volume_max(void) { return vol_top(); }
-bool plat_volume_night_get(void) { return night_on; }
-bool plat_volume_night_ok(void) { return true; }
-
-/* The rung is remapped with the ladder so the loudness holds: night adds the
- * extra rungs at the quiet end, and leaving it takes them away, a rung at the
- * floor staying a rung. Silence stays silence. */
-void plat_volume_night(bool on)
-{
-	if (on == night_on) return;
-	if (cur_vol > 0) {
-		if (on) cur_vol += PLAT_VOL_NIGHT_EXTRA;
-		else    cur_vol = cur_vol > PLAT_VOL_NIGHT_EXTRA ? cur_vol - PLAT_VOL_NIGHT_EXTRA : 1;
-	}
-	night_on = on;
-	db_set_int(db_dev(), "volume.night", on ? 1 : 0);
-	if (cur_vol >= 0 && mixer_fd >= 0) apply_volume(clampi(cur_vol, 0, vol_top()));
-	levels_save();
-}
 
 /* Write a control and complain if it does not land. Discarding this return is
  * what cost the project 18 dB for its whole life; see mixer_defaults(). */
@@ -1693,7 +1671,7 @@ bool plat_usb_audio_present(void)
  * wanted, and woken by the kernel announcing the extcon again */
 bool plat_top_usb_ok(void)
 {
-	return access("/sys/devices/platform/soc/5200000.ehci1-controller", F_OK) == 0;
+	return access("/sys/devices/platform/soc/5200000.ehci1-controller", F_OK) == 0 || getenv("TORTOS_TOPUSB");   /* a desktop shot of its row */
 }
 
 void plat_top_usb(bool on)
@@ -1987,7 +1965,16 @@ void plat_settings_init(void)
 				if (abs(bright_ladder[i] - raw) < abs(bright_ladder[b] - raw)) b = i;
 		}
 	}
-	night_on   = db_get_int(db_dev(), "volume.night", 0) != 0;
+	/* ChaOS: once, a rung saved before the quiet ones were everyone's */
+	if (!db_get_int(db_dev(), "volume.night", 0)) {
+		int w = vol_widen(v, false, PLAT_VOL_NIGHT_EXTRA);
+
+		/* said first: cut short between the two, quieter, never louder */
+		db_set_int(db_dev(), "volume.night", 1);
+		if (w != v) db_set_int(db_dev(), "volume", w);
+		fprintf(stderr, "settings: eight quieter volume steps, level %d is %d now\n", v, w);
+		v = w;
+	}
 	mute_want  = db_get_int(db_dev(), "volume.mute", 0) != 0;
 	muted      = mute_want ? 1 : 0;      /* so the first level written is cut too */
 	cur_vol    = v >= 0 ? clampi(v, 0, vol_top())  : -1;
@@ -2516,12 +2503,8 @@ void device_fb_settle(bool before, bool keep) { (void)before; (void)keep; }
  * (mk/native.mk). There is no codec and no display engine here, so the
  * settings are state and nothing more - enough that the OSD draws and the
  * levels the launcher reports are consistent. */
-static bool night_on;
-int plat_volume_max(void) { return night_on ? PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA : PLAT_VOL_MAX; }
-bool plat_volume_night_get(void) { return night_on; }
-bool plat_volume_night_ok(void) { return true; }
-void plat_volume_night(bool on) { night_on = on; }
-#define VOL_MAX    (night_on ? PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA : PLAT_VOL_MAX)
+int plat_volume_max(void) { return PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA; }
+#define VOL_MAX    (PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA)
 #define BRIGHT_MAX PLAT_BRIGHT_MAX
 static int cur_vol = 8, cur_bright = 7;
 static int mixer_fd = 0, disp_fd = 0;    /* "present", so the nudges run */
@@ -2549,7 +2532,7 @@ bool plat_cable_link(char *addr, size_t n)
 }
 void plat_cable_reconnect(void) { }
 void plat_cable_slow_charge(bool on) { (void)on; }
-bool plat_top_usb_ok(void) { return getenv("TORTOS_TOPUSB") != NULL; }   /* a desktop shot of the row */
+bool plat_top_usb_ok(void) { return false; }
 void plat_top_usb(bool on) { (void)on; }
 bool plat_update_handoff(void) { return false; }
 static void jack_forget(void) { }

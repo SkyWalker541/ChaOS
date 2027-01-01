@@ -275,11 +275,11 @@ static bool has_label(const menu_row *rows, int n, const char *label);
 #define SHELF_ROWS 8
 /* ChaOS: and the ROM Management page's two, RomM and Syncthing */
 #define ROM_ROWS 6
-/* ChaOS: and the Wi-Fi & Bluetooth page's two, and System Settings' eight
- * (Audio Output, Audio Channels, Whisper Mode, Date & Time, Show Clock, Show
+/* ChaOS: and the Wi-Fi & Bluetooth page's two, and System Settings' seven
+ * (Audio Output, Audio Channels, Date & Time, Show Clock, Show
  * Battery, Update Available Dot, Auto Off) */
 #define NET_ROWS 2
-#define SYS_ROWS 10   /* ChaOS: with Button Test, Screen Test and Notifications (Update Available Dot and Battery Warnings are on its page), on every device */
+#define SYS_ROWS 9   /* ChaOS: with Button Test, Screen Test and Notifications (Update Available Dot and Battery Warnings are on its page), on every device */
 /* less Calibrate Sticks, on System Settings for a Brick Pro alone */
 #define TOP_ROWS (PM_ROWS - PAGE_ROWS - ROM_ROWS - NET_ROWS - SYS_ROWS - SHELF_ROWS - 2)   /* less Calibrate Sticks and Top USB-C Port, not on every device */
 /* (the page's description line is drawn by menu_draw, not a row) */
@@ -296,8 +296,6 @@ static void tortos_menu_offline(void)
 
 	memset(&u, 0, sizeof u);
 	u.ss_have = true;   /* the full menu; its hiding is checked on its own */
-	u.night = "Off";
-	u.night_ok = true;
 	u.name_speed = "Normal";
 	u.list_view = "Normal";
 	u.wifi = WIFI_OFF;
@@ -306,8 +304,6 @@ static void tortos_menu_offline(void)
 	u.menu_color = "ChaOS Orange";
 	u.auto_off = 120;
 	u.clock = "Oct 3, 6:12 AM";
-	u.night = "Off";
-	u.night_ok = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
 
 	printf("ChaOS menu, radio off:\n");
@@ -466,8 +462,6 @@ static void tortos_menu_online(void)
 
 	memset(&u, 0, sizeof u);
 	u.ss_have = true;   /* the full menu; its hiding is checked on its own */
-	u.night = "Off";
-	u.night_ok = true;
 	u.name_speed = "Normal";
 	u.list_view = "Normal";
 	u.wifi = WIFI_CONNECTED;
@@ -540,23 +534,11 @@ static void tortos_menu_online(void)
 	ck(!strcmp(heading, "Shelves") && n == SHELF_ROWS, "and opened from there, it is Shelves");
 	u.shelf_page = u.appearance = false;
 	u.recent = u.fav_shelf = u.muse_shelf = NULL;
-	/* Whisper Mode: a switch on a device with a night ladder, gone without one */
-	u.night = "On";
+	/* Whisper Mode's quiet steps are everyone's from 2.9.7-test: no row */
 	u.sys_page = true;
 	n = sys_menu_build(&u, rows, &b, &heading);
 	u.sys_page = false;
-	{
-		int k, at = -1;
-		for (k = 0; k < n; k++) if (!strcmp(rows[k].label, "Whisper Mode")) at = k;
-		ck(at >= 0 && rows[at].toggle && !strcmp(val(&rows[at]), "On"), "Whisper Mode is a switch that says On");
-	}
-	u.night_ok = false;
-	u.sys_page = true;
-	n = sys_menu_build(&u, rows, &b, &heading);
-	ck(!has_label(rows, n, "Whisper Mode") && n == SYS_ROWS - 1, "no Whisper Mode row where there is no night ladder");
-	u.sys_page = false;
-	u.night_ok = true;
-	u.night = NULL;
+	ck(n == SYS_ROWS && !has_label(rows, n, "Whisper Mode"), "no Whisper Mode row");
 	printf("Game List View:\n");
 	u.shelf_page = true;
 	u.list_view = NULL;
@@ -684,8 +666,6 @@ static void system_menu(void)
 
 	memset(&u, 0, sizeof u);
 	u.ss_have = true;   /* the full menu; its hiding is checked on its own */
-	u.night = "Off";
-	u.night_ok = true;
 	u.name_speed = "Normal";
 	u.list_view = "Normal";
 	u.games = true;
@@ -776,8 +756,8 @@ static void system_menu(void)
 		ck(!strcmp(mrows[2].label, "Lock Screen") && !mrows[2].live &&
 		   !strcmp(val(&mrows[2]), "while playing"),
 		   "Lock Screen, dead and saying why with nothing playing");
-		ck(!strcmp(mrows[3].label, "Dark Mode") && mrows[3].live && mrows[3].toggle &&
-		   !strcmp(val(&mrows[3]), "Off"), "Dark Mode, off to begin with");
+		ck(!strcmp(mrows[3].label, "Colors") && mrows[3].live && mrows[3].cycles &&
+		   !strcmp(val(&mrows[3]), "Light"), "Colors, Light to begin with");
 		ck(!strcmp(mrows[4].label, "Album Art") && mrows[4].live,
 		   "covers to fetch, on a network");
 		ck(!strcmp(mrows[5].label, "Rescan Folder") && mrows[5].live,
@@ -817,9 +797,9 @@ static void system_menu(void)
 		   "by author when nothing says otherwise");
 		ck(!strcmp(mrows[2].label, "Lock Screen") &&
 		   !strcmp(mrows[3].label, "Reading Size") && !strcmp(val(&mrows[3]), "Medium") &&
-		   !strcmp(mrows[4].label, "Dark Mode") && !strcmp(val(&mrows[4]), "Off") && mrows[4].toggle &&
+		   !strcmp(mrows[4].label, "Colors") && !strcmp(val(&mrows[4]), "Light") && mrows[4].cycles &&
 		   !strcmp(mrows[5].label, "Rescan Folder"),
-		   "then Lock Screen, Reading Size (Medium), Dark Mode (Off) and Rescan Folder");
+		   "then Lock Screen, Reading Size (Medium), Colors (Light) and Rescan Folder");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Album Art") != 0,
 			   "no Album Art on books: MusicBrainz knows records");
@@ -829,8 +809,8 @@ static void system_menu(void)
 			sm_muse_row ids[SM_MUSE_ROWS];
 
 			ck(sys_menu_muse_rows(true, false, ids) == 6 && ids[1] == SMM_SORT &&
-			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_DARK && ids[5] == SMM_RESCAN,
-			   "books: the count, Sort By, Lock Screen, Reading Size, Dark Mode and Rescan Folder");
+			   ids[2] == SMM_LOCK && ids[3] == SMM_TEXT && ids[4] == SMM_COLORS && ids[5] == SMM_RESCAN,
+			   "books: the count, Sort By, Lock Screen, Reading Size, Colors and Rescan Folder");
 			ck(sys_menu_muse_rows(false, false, ids) == SM_MUSE_ROWS, "music: every row, Album Art included");
 		}
 		/* ChaOS: no Slider row (2026-12-25: its switch is the drawer's),
@@ -938,8 +918,6 @@ static void cursor_reaches(void)
 
 	memset(&u, 0, sizeof u);
 	u.ss_have = true;   /* the full menu; its hiding is checked on its own */
-	u.night = "Off";
-	u.night_ok = true;
 	u.name_speed = "Normal";
 	u.list_view = "Normal";
 	u.games = true;
@@ -1063,8 +1041,6 @@ static void cursor_reaches(void)
 
 	memset(&u, 0, sizeof u);
 	u.ss_have = true;   /* the full menu; its hiding is checked on its own */
-	u.night = "Off";
-	u.night_ok = true;
 	u.name_speed = "Normal";
 	u.list_view = "Normal";
 	u.wifi = WIFI_OFF;
@@ -1145,8 +1121,6 @@ static void radio_less(void)
 
 	memset(&u, 0, sizeof u);
 	u.ss_have = true;   /* the full menu; its hiding is checked on its own */
-	u.night = "Off";
-	u.night_ok = true;
 	u.name_speed = "Normal";
 	u.list_view = "Normal";
 	u.wifi = WIFI_OFF;
@@ -1163,7 +1137,7 @@ static void radio_less(void)
 		    pm[i] == PM_RECENT || pm[i] == PM_SHELF_MUSE || pm[i] == PM_SHELF_LORE || pm[i] == PM_SHELF_ORDER || pm[i] == PM_SHELF_ARRANGE || pm[i] == PM_SHELF_NAME || pm[i] == PM_ROMM || pm[i] == PM_HOMEBREW ||
 		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_CDCONV || pm[i] == PM_WIFI ||
 		    pm[i] == PM_BT || pm[i] == PM_AUDIO || pm[i] == PM_CHANNELS ||
-		    pm[i] == PM_NIGHT || pm[i] == PM_CLOCK || pm[i] == PM_SHOWCLOCK ||
+		    pm[i] == PM_CLOCK || pm[i] == PM_SHOWCLOCK ||
 		    pm[i] == PM_SHOWBATT || pm[i] == PM_NOTICES || pm[i] == PM_SLEEP) ok = false;
 	/* The top level, in the enum's order, with the Appearance rows on their page
 	 * and Appearance in their place */
@@ -1232,8 +1206,6 @@ static void radio_less(void)
 
 	memset(&u, 0, sizeof u);
 	u.ss_have = true;   /* the full menu; its hiding is checked on its own */
-	u.night = "Off";
-	u.night_ok = true;
 	u.name_speed = "Normal";
 	u.list_view = "Normal";
 	u.games = true;

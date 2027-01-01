@@ -23,7 +23,7 @@ const rs_size RS_SIZE_LIST[RS_SIZES] = {
 	{ "large", "Large", 25 },
 };
 
-/* ChaOS: Lore's own first, following its Dark Mode (its light ones here); then
+/* ChaOS: Lore's own first, following its Colors (its light ones here); then
  * four warm ones: dark ones for the dark, one for daylight */
 const rs_colors RS_COLORS_LIST[RS_COLORS_COUNT] = {
 	{ "lore", "Match Lore", 0xF4F4F1u, 0x1C1C1Eu, 0x6A6A68u, 0x8A5A24u },

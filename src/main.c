@@ -77,6 +77,8 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "portkeys.h"
 #include "hwtest.h"
 #include "stickcal.h"
+#include "volrungs.h"
+#include "clcolors.h"
 #include "update.h"
 #include "remap.h"
 #include "shots.h"
@@ -328,8 +330,8 @@ static void muse_replaylist(sysview *v);
 static unsigned g_pl_shelf;          /* g_pl_gen the shelf's playlist cards are from */
 /* The pocket lock's gate and MENU's way in, defined with the lock itself. */
 static bool lock_allowed(void);
-static bool g_cl_dark;                /* ChaOS: Muse's and Lore's Dark Mode (cl_dark_load) */
-static void cl_dark_toggle(void);
+static int g_cl_look;                 /* ChaOS: Muse's and Lore's Colors (cl_look_load) */
+static void cl_look_step(int d);
 static bool g_drawer_back;            /* and the game was gone back into, as at power on */
 static bool g_drawer_asked;           /* ChaOS: the game is pausing for the drawer (mini_game) */
 static void drawer_game_tick(void);
@@ -3541,7 +3543,7 @@ static void bt_volume_follow(const char *out, bool fresh)
 				bool echo = !strcmp(who, sent_to) && now - sent_at < 1000;
 				int  have = g_game_ticking && level >= 0 ? level : plat_volume_get();
 
-				want = (hv * plat_volume_max() + 63) / 127;
+				want = vol_from_bt(hv, plat_volume_max(), PLAT_VOL_MAX, have);
 				/* ChaOS: muted, its buttons bring the sound back, as the
 				 * Brick's do, at the level there was */
 				if (!echo && plat_muted()) {
@@ -3554,7 +3556,7 @@ static void bt_volume_follow(const char *out, bool fresh)
 						                   want, plat_volume_max() + 1);
 					else
 						plat_volume_nudge(want - have);
-					sent = (want * 127 + plat_volume_max() / 2) / plat_volume_max();
+					sent = vol_to_bt(want, plat_volume_max(), PLAT_VOL_MAX);
 					snprintf(sent_to, sizeof sent_to, "%s", out);
 					fprintf(stderr, "audio: %s's own buttons: %d/127, level %d of %d\n",
 					        out, hv, want, plat_volume_max());
@@ -3566,7 +3568,7 @@ static void bt_volume_follow(const char *out, bool fresh)
 	}
 	if (level < 0) { level = plat_volume_get(); count = plat_volume_max() + 1; }
 	if (level < 0 || count < 2) return;
-	v = (level * 127 + (count - 1) / 2) / (count - 1);
+	v = vol_to_bt(level, count - 1, PLAT_VOL_MAX);
 	/* ChaOS: muted, a headset is silent too: nothing this side cuts reaches it */
 	if (plat_muted()) v = 0;
 	/* And again for a different headset at the same level: with two connected
@@ -7777,7 +7779,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.muse_books = u.muse && a->view[sys].books;
 		u.muse_playing = u.muse && lock_allowed();
 		u.text_size  = TEXT_SIZES[g_text_size].name;
-		u.dark       = g_cl_dark ? "On" : "Off";
+		u.colors     = CL_LOOK_LIST[g_cl_look].label;
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -7802,8 +7804,6 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.shelf_name = g_shelf_name ? "On" : "Off";
 		u.shelf_order = SHELF_ORDER_LABEL[g_shelf_order];
 		u.top_usb   = plat_top_usb_ok() ? (db_get_int(db_dev(), "usb.top", 0) ? "On" : "Off") : NULL;
-		u.night     = plat_volume_night_get() ? "On" : "Off";
-		u.night_ok  = plat_volume_night_ok();
 		u.appearance = g_appearance_page;
 		u.shelf_page = g_shelf_page;
 		u.rom_page  = g_rom_page;
@@ -14601,8 +14601,8 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (key == IN_ACCEPT || key == IN_RIGHT) text_size_step(+1);
 				else if (key == IN_LEFT) text_size_step(-1);
 				return MENU_STAY;
-			} else if (id == SMM_DARK) {
-				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) cl_dark_toggle();
+			} else if (id == SMM_COLORS) {
+				if (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT) cl_look_step(key == IN_LEFT ? -1 : 1);
 				return MENU_STAY;
 			} else if (id == SMM_LOCK) {
 				/* Closes the menu; the screen underneath locks. */
@@ -14874,13 +14874,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		g_lore_shelf = !g_lore_shelf;
 		db_set_str(db_dev(), "lore_shelf", g_lore_shelf ? "on" : "off");
 		muse_shelf_set(a);
-		return MENU_STAY;
-	}
-
-	/* ChaOS: Whisper Mode (night volume), on or off. The ladder is remapped at once, so the
-	 * loudness holds and the level shown is the new one. */
-	if (sel == PM_NIGHT && (d || key == IN_ACCEPT)) {
-		plat_volume_night(!plat_volume_night_get());
 		return MENU_STAY;
 	}
 
@@ -16231,22 +16224,26 @@ static bool              g_muse_gone;    /* that rule ended what was underneath 
 
 /* ChaOS: Muse and Lore Classic's colours: white and greys, a dark line for
  * the words. Here, ahead of Classic, for the read screen's Classic look. */
-/* The colours: white and greys, a dark line for the words; or, with Dark
- * Mode on in Muse's and Lore's Settings (the maintainer, 2026-12-19), the
- * same the other way round, graphite and light grey. Every Classic screen,
- * its keyboard and the read page draw from these. */
+/* The colours, Muse's and Lore's Colors in their Settings (clcolors.h): every
+ * Classic screen, its keyboard and the read page draw from these. */
 typedef struct { SDL_Color bg, bar, rule, ink, soft, hi, hi_ink, dim; } cl_palette;
-static const cl_palette CL_LIGHT_P = {
-	{ 0xF4, 0xF4, 0xF1, 255 }, { 0xE2, 0xE2, 0xDE, 255 }, { 0xBE, 0xBE, 0xB8, 255 },
-	{ 0x1C, 0x1C, 0x1E, 255 }, { 0x6A, 0x6A, 0x68, 255 }, { 0x9C, 0x9E, 0xA4, 255 },
-	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x7C, 0x7C, 0x78, 255 },
-};
-static const cl_palette CL_DARK_P = {
-	{ 0x16, 0x16, 0x19, 255 }, { 0x24, 0x24, 0x29, 255 }, { 0x3C, 0x3C, 0x43, 255 },
-	{ 0xEC, 0xEC, 0xEE, 255 }, { 0x9A, 0x9A, 0xA2, 255 }, { 0x55, 0x5A, 0x66, 255 },
-	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x82, 0x82, 0x8A, 255 },
-};
-#define CL_P       (g_cl_dark ? &CL_DARK_P : &CL_LIGHT_P)
+static const cl_palette *cl_pal(void)
+{
+	static cl_palette p;
+	static int made = -1;
+
+	if (made != g_cl_look) {
+		const cl_look *l = &CL_LOOK_LIST[g_cl_look];
+
+#define CL_C(v) ((SDL_Color){ (Uint8)((v) >> 16), (Uint8)((v) >> 8), (Uint8)(v), 255 })
+		p = (cl_palette){ CL_C(l->bg), CL_C(l->bar), CL_C(l->rule), CL_C(l->ink),
+		                  CL_C(l->soft), CL_C(l->hi), CL_C(l->hi_ink), CL_C(l->dim) };
+#undef CL_C
+		made = g_cl_look;
+	}
+	return &p;
+}
+#define CL_P       (cl_pal())
 #define CL_BG      (CL_P->bg)
 #define CL_BAR     (CL_P->bar)
 #define CL_RULE    (CL_P->rule)
@@ -17036,18 +17033,25 @@ static void rd_strip(SDL_Renderer *r, SDL_Texture *t, int x, int y, int from, in
 
 static int cl_top(SDL_Renderer *r, const char *heading);
 
-#define CL_DARK_KEY "muse.dark"
+#define CL_LOOK_KEY "muse.colors"
+#define CL_DARK_KEY "muse.dark"   /* until 2.9.7-test: Dark Mode, on or off */
 
-static void cl_dark_load(void)
+static void cl_look_load(void)
 {
-	g_cl_dark = db_get_int(db_dev(), CL_DARK_KEY, 0) != 0;
+	char v[24];
+
+	db_get_str(db_dev(), CL_LOOK_KEY, v, sizeof v, "");
+	g_cl_look = cl_look_saved(v, db_get_int(db_dev(), CL_DARK_KEY, 0) != 0);
 }
 
-static void cl_dark_toggle(void)
+/* Dark Mode's own setting is kept in step, for a card that goes back to a
+ * release that knows only that */
+static void cl_look_step(int d)
 {
-	g_cl_dark = !g_cl_dark;
-	db_set_int(db_dev(), CL_DARK_KEY, g_cl_dark ? 1 : 0);
-	fprintf(stderr, "muse: dark mode %s\n", g_cl_dark ? "on" : "off");
+	g_cl_look = (g_cl_look + d + CL_LOOKS) % CL_LOOKS;
+	db_set_str(db_dev(), CL_LOOK_KEY, CL_LOOK_LIST[g_cl_look].key);
+	db_set_int(db_dev(), CL_DARK_KEY, CL_LOOK_LIST[g_cl_look].dark ? 1 : 0);
+	fprintf(stderr, "muse: colors %s\n", CL_LOOK_LIST[g_cl_look].key);
 }
 
 /* `cur` is the piece being read, -1 for none; `page` -1 when this part of the
@@ -18074,7 +18078,7 @@ static const rs_colors *tx_colors(int at)
 	own.page = TX_RGB(CL_BG);
 	own.text = TX_RGB(CL_INK);
 	own.dim = TX_RGB(CL_SOFT);
-	own.accent = g_cl_dark ? LORE_ACCENT : 0x8A5A24u;
+	own.accent = CL_LOOK_LIST[g_cl_look].gold;
 #undef TX_RGB
 	return &own;
 }
@@ -20714,10 +20718,10 @@ static bool pl_name_entry(app *a, const char *title, char *name, int cap)
 	kb_result kr;
 
 	snprintf(typed, sizeof typed, "%s", name);
-	kb_light(g_cl_dark ? KB_CLASSIC_DARK : KB_CLASSIC);   /* Classic's, Muse's one look */
+	kb_classic(&CL_LOOK_LIST[g_cl_look]);   /* Classic's, Muse's one look */
 	kr = kb_prompt(a->r, &a->in, title, typed, (int)sizeof typed, MUSE_ACCENT,
 	               pl_kb_backdrop, idle_due_ctx, a);
-	kb_light(KB_USUAL);
+	kb_classic(NULL);
 	if (kr == KB_POWER) { muse_power(a); return false; }
 	if (kr != KB_ACCEPT) return false;
 	if (!pl_clean_name(typed, name, cap)) {
@@ -21016,12 +21020,12 @@ static void cl_blank_drop(void)
 static SDL_Texture *cl_blank_tile(SDL_Renderer *r)
 {
 	SDL_Texture *t = g_cl_tile;
-	static bool dark;              /* the colours it was made in */
+	static int look = -1;          /* the colours it was made in */
 	SDL_Surface *s;
 
-	if (t && dark == g_cl_dark) return t;
+	if (t && look == g_cl_look) return t;
 	cl_blank_drop();
-	dark = g_cl_dark;
+	look = g_cl_look;
 	if (!(s = SDL_CreateRGBSurfaceWithFormat(0, 64, 64, 32, SDL_PIXELFORMAT_ARGB8888))) return NULL;
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255));
 	SDL_FillRect(s, &(SDL_Rect){ 1, 1, 62, 62 }, SDL_MapRGBA(s->format, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255));
@@ -21875,10 +21879,10 @@ static bool art_from(app *a, int al, int track, int from, const char *heading)
 			/* a name longer than the box begins with what it is called */
 			snprintf(typed, sizeof typed, "%.90s", words[0]);
 			artfind_whole(typed);
-			kb_light(g_cl_dark ? KB_CLASSIC_DARK : KB_CLASSIC);
+			kb_classic(&CL_LOOK_LIST[g_cl_look]);
 			kr = kb_prompt(a->r, &a->in, book ? "Search for a Book" : "Search for an Album", typed,
 			               (int)sizeof typed, book ? LORE_ACCENT : MUSE_ACCENT, pl_kb_backdrop, idle_due_ctx, a);
-			kb_light(KB_USUAL);
+			kb_classic(NULL);
 			if (kr == KB_POWER) muse_power(a);
 			if (kr != KB_ACCEPT || !typed[0]) { free(it); free(c); return false; }
 			snprintf(words[0], sizeof words[0], "%s", typed);
@@ -23311,6 +23315,8 @@ static void shots_screen(app *a)
 	memset(&a->in, 0, sizeof a->in);
 }
 
+#define DCO_MAX 16   /* ChaOS: Deadcast's settings, 11 today */
+
 /* The in-game menu's context. `resume` is what the epilogue turns on: whether
  * the player is going back to the game or the game is over. */
 typedef struct {
@@ -23327,6 +23333,8 @@ typedef struct {
 	bool         cht_shown;    /* ChaOS: Cheats offered for this game (cht_offered) */
 	bool         hide[GM_ROWS];/* ChaOS: rows left out: Cheats, Crop Overscan */
 	SDL_Texture *dim;              /* ChaOS: Dreamcast's, bg dimmed (gm_load_bg) */
+	plat_option  dco[DCO_MAX];     /* ChaOS: Deadcast's settings, asked for as the menu opens */
+	int          dco_n;
 } gm_ctx;
 
 /* The overlay as Diatom draws it: around the game's picture, never over it
@@ -23556,6 +23564,15 @@ static void gm_apply_overlay(gm_ctx *c)
 	gm_load_overlay(c);
 }
 
+/* ChaOS: one of Deadcast's settings in this game, or -1 */
+static int dc_opt(const gm_ctx *c, const char *key)
+{
+	int i;
+
+	for (i = 0; i < c->dco_n; i++) if (!strcmp(c->dco[i].key, key)) return c->dco[i].value;
+	return -1;
+}
+
 static int gm_menu_build(void *ctx, menu_row *rows, int max,
                          const char **heading)
 {
@@ -23569,6 +23586,13 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 		int n = gm_build(c->a, rows, &c->bufs, c->shots,
 		                 c->shot_said ? (c->shot_ok ? "Saved" : "Couldn't save") : NULL);
 
+		/* ChaOS: Dreamcast's Shader is Deadcast's own, opened from the same
+		 * row as every console's (rows are by gm_row until some are left out) */
+		if (c->dco_n > 0) {
+			rows[GM_SHADER].value = dc_opt(c, "rend.ScreenEffect") > 0 ? "On" : "Off";
+			rows[GM_SHADER].live = rows[GM_SHADER].opens = true;
+			rows[GM_SHADER].hint = "A screen effect, like a TV's";
+		}
 		/* ChaOS: rows this game hasn't - Cheats for a game with none to
 		 * get, Crop Overscan for a console that can't crop - left out;
 		 * gm_key counts past the gaps */
@@ -24140,12 +24164,12 @@ static bool disc_screen(app *a, gm_ctx *g)
  * Deadcast's own settings, as it lists them (OPTIONS), under ChaOS's names
  * for none of them: a row each, left and right going round its choices, sent
  * as it changes and kept by Deadcast for this game. */
-#define DCO_MAX 12
 enum { DCO_CACHE = 100 };
 typedef struct {
 	gm_ctx     *game;
-	plat_option o[DCO_MAX];
+	plat_option *o;            /* the game's menu's (gm_ctx, dco) */
 	int         n;
+	bool        shader;        /* the Shader page, not Options */
 	char        val[DCO_MAX][40];
 	bool        cleared;
 	menu_style  st;
@@ -24171,17 +24195,39 @@ static int dco_at(const plat_option *o)
 	return -1;
 }
 
+/* Which page a setting is on: the TV's look on Shader, as every console's is,
+ * the rest on Options. And a strength only with what it is the strength of. */
+static bool dco_shown(const dco_ctx *c, int i)
+{
+	const char *k = c->o[i].key;
+	bool look = !strcmp(k, "rend.ScreenEffect"), lines = !strcmp(k, "rend.ScanlineStrength"),
+	     grille = !strcmp(k, "rend.GrilleStrength");
+	int j, effect = 0;
+
+	if (!look && !lines && !grille) return !c->shader;
+	if (!c->shader) return false;
+	for (j = 0; j < c->n; j++) if (!strcmp(c->o[j].key, "rend.ScreenEffect")) effect = c->o[j].value;
+	return look || (lines && effect > 0) || (grille && effect == 2);
+}
+
 static int dco_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	dco_ctx *c = ctx;
 	int i, n = 0;
 
-	*heading = "Options";
+	*heading = c->shader ? "Shader" : "Options";
 	for (i = 0; i < c->n && n < max - 2; i++) {
+		if (!dco_shown(c, i)) continue;
 		if (!dco_nth(c->o[i].labels, dco_at(&c->o[i]), c->val[i], sizeof c->val[i]) || dco_at(&c->o[i]) < 0)
 			snprintf(c->val[i], sizeof c->val[i], "%d", c->o[i].value);
 		rows[n++] = (menu_row){ c->o[i].name, c->val[i], true, .toggle = c->o[i].flag, .cycles = !c->o[i].flag,
 		                        .hint = c->o[i].desc, .id = MENU_ID(i) };
+		if (!strcmp(c->o[i].key, "rend.ScreenEffect")) rows[n - 1].label = "Style";
+	}
+	if (c->shader) {
+		rows[n++] = MENU_RULE;
+		rows[n++] = MENU_NOTE("Hold " CTL_PEEK_NAME " to see the game");
+		return n;
 	}
 	rows[n++] = MENU_RULE;
 	rows[n++] = (menu_row){ "Delete Shader Cache", c->cleared ? "Deleted" : NULL, true, .id = MENU_ID(DCO_CACHE),
@@ -24215,7 +24261,7 @@ static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
 		if (key == IN_ACCEPT) c->cleared = plat_resident_line("CLEARSHADERS");
 		return MENU_STAY;
 	}
-	if (id < 0 || id >= c->n || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT)) return MENU_STAY;
+	if (id < 0 || id >= c->n || !dco_shown(c, id) || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT)) return MENU_STAY;
 	/* once a press, never as it is held: each may draw the game again, which
 	 * takes longer than a held key waits, and three choices went round and
 	 * round past Off (2.9.6-test) */
@@ -24228,23 +24274,27 @@ static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
 		plat_resident_line("SETOPT\tkey=%s\tvalue=%d", c->o[id].key, c->o[id].value);
 		/* the ones that change the picture (Deadcast's core/deadcast/rows.cpp) */
 		if (!strcmp(c->o[id].key, "rend.ShowFPS") || !strcmp(c->o[id].key, "rend.TextureFiltering") ||
-		    !strcmp(c->o[id].key, "rend.ScreenEffect")) dc_redraw(c->game);
+		    !strcmp(c->o[id].key, "rend.ScreenEffect") || !strcmp(c->o[id].key, "rend.ScanlineStrength") ||
+		    !strcmp(c->o[id].key, "rend.GrilleStrength")) dc_redraw(c->game);
 	}
 	return MENU_STAY;
 }
 
 static void dco_backdrop(app *a, void *ctx) { gm_backdrop(a, ((dco_ctx *)ctx)->game); }
 
-static void dc_options_screen(app *a, gm_ctx *g)
+static void dc_options_screen(app *a, gm_ctx *g, bool shader)
 {
 	static dco_ctx c;
 
 	memset(&c, 0, sizeof c);
 	c.game = g;
-	c.n = plat_resident_options(c.o, DCO_MAX, 1500);
+	c.o = g->dco;
+	c.n = g->dco_n;
+	c.shader = shader;
 	c.st = g->st;
 	c.st.root = false;
 	c.st.backdrop = dco_backdrop;
+	c.st.peek = shader;        /* as every console's Shader page */
 	menu_run(a, &c.st, dco_build, dco_key, &c);
 }
 
@@ -24393,7 +24443,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	case GM_SHADER:
 		/* ChaOS: not with a grid overlay in use; the row's hint says so */
-		if (!overlay_blocks_shader(a, gm_owner(a))) shader_screen(a, gm_owner(a), c);
+		if (c->dco_n > 0) dc_options_screen(a, c, true);
+		else if (!overlay_blocks_shader(a, gm_owner(a))) shader_screen(a, gm_owner(a), c);
 		else grid_notice(a);
 		break;
 	case GM_BUTTONS: {
@@ -24402,7 +24453,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	}
 	case GM_OPTIONS:
-		dc_options_screen(a, c);
+		dc_options_screen(a, c, false);
 		break;
 	case GM_CHEATS:
 		cheats_screen(a, c);
@@ -24916,10 +24967,15 @@ static void game_menu(app *a)
 			c.hide[GM_ANALOG] = c.hide[GM_STICK] || plat_resident_proto() < 13 ||
 			                    strcmp(a->sys.systems[gm_owner(a)].tag, "PS");
 			c.hide[GM_OPTIONS] = !g_dc_play;
-			/* Deadcast draws its picture its own way, and has none of these */
-			if (g_dc_play)
-				c.hide[GM_DISPLAY] = c.hide[GM_SHADER] = c.hide[GM_OVERLAY] =
+			/* Deadcast's picture is the whole screen's shape, with nothing
+			 * to fill another way or to frame, and it has no cheats and no
+			 * achievements: none of those rows. Its Shader is here. */
+			if (g_dc_play) {
+				c.dco_n = plat_resident_options(c.dco, DCO_MAX, 1500);
+				c.hide[GM_DISPLAY] = c.hide[GM_OVERLAY] =
 				c.hide[GM_CHEATS] = c.hide[GM_CHEEVOS] = true;
+				c.hide[GM_SHADER] = dc_opt(&c, "rend.ScreenEffect") < 0;
+			}
 		}
 	}
 	/* what to go back to, if nothing done here changes how it looks */
@@ -26478,6 +26534,14 @@ static void dc_menu(app *a, const char *title)
 	bool shown;
 
 	plat_osd_port_end();
+	/* ChaOS: the screen as it stands, the game with its Shader, for Take
+	 * Screenshot in the menu: Deadcast's own picture of it has none */
+	if (!drawer) {
+		SDL_Surface *s = device_fb_frame();
+
+		if (s && SDL_SaveBMP(s, "/tmp/chaos-dc-glass.bmp") == 0) plat_resident_set_glass("/tmp/chaos-dc-glass.bmp");
+		SDL_FreeSurface(s);
+	}
 	shown = device_fb_native(true) && plat_soft_show(true);
 
 	if (shown) {
@@ -37616,12 +37680,15 @@ static int display_check(app *a)
 	 * hold none, and Off is reached both ways and with A */
 	{
 		static dco_ctx d;
+		static plat_option opts[DCO_MAX];
 		static const in_button by[3] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
 		menu_row rows[MENU_RUN_ROWS];
 		const char *heading;
 		int w, s, n;
 
 		memset(&d, 0, sizeof d);
+		d.o = opts;
+		d.shader = true;
 		d.n = 1;
 		snprintf(d.o[0].key, sizeof d.o[0].key, "rend.ScreenEffect");
 		snprintf(d.o[0].name, sizeof d.o[0].name, "Shader");
@@ -37641,6 +37708,51 @@ static int display_check(app *a)
 				for (i2 = 0; i2 < 5; i2++) dco_key(a, &d, by[w], 0);
 				if (d.o[0].value != want) { printf("FAIL Dreamcast's Shader: %d, pressed once and held, went to %d\n", s, d.o[0].value); bad++; }
 			}
+		/* Its strengths (2026-12-31), and the two pages: each row moves its
+		 * own setting, in every state, and is on one page alone */
+		{
+			static const char *const key[5] = { "rend.ShowFPS", "rend.ScreenEffect", "rend.ScanlineStrength",
+			                                    "rend.GrilleStrength", "rend.Sh4Clock" };
+			int page, was[5], k, r;
+
+			memset(opts, 0, sizeof opts);
+			d.n = 5;
+			for (k = 0; k < 5; k++) {
+				snprintf(opts[k].key, sizeof opts[k].key, "%s", key[k]);
+				snprintf(opts[k].name, sizeof opts[k].name, "%s", key[k]);
+				snprintf(opts[k].values, sizeof opts[k].values, "0|1|2");
+				snprintf(opts[k].labels, sizeof opts[k].labels, "a|b|c");
+			}
+			for (page = 0; page < 2; page++)
+				for (s = 0; s < 3; s++) {
+					int seen = 0;
+
+					d.shader = page == 1;
+					opts[1].value = s;
+					n = dco_build(&d, rows, MENU_RUN_ROWS, &heading);
+					for (r = 0; r < n; r++) {
+						int id = rows[r].id - 1;
+
+						if (rows[r].id <= 0 || id >= 5) continue;
+						seen |= 1 << id;
+						opts[1].value = s;
+						for (k = 0; k < 5; k++) was[k] = opts[k].value;
+						g_menu_id = id;
+						memset(&a->in, 0, sizeof a->in);
+						a->in.pressed[IN_RIGHT] = a->in.down[IN_RIGHT] = true;
+						dco_key(a, &d, IN_RIGHT, r);
+						for (k = 0; k < 5; k++)
+							if ((opts[k].value != was[k]) != (k == id)) {
+								printf("FAIL Dreamcast's page %d, effect %d: row %d moved %s\n", page, s, id, key[k]);
+								bad++;
+							}
+					}
+					if (seen != (page == 0 ? 0x11 : s == 0 ? 0x02 : s == 1 ? 0x06 : 0x0e)) {
+						printf("FAIL Dreamcast's page %d, effect %d: rows %x\n", page, s, seen);
+						bad++;
+					}
+				}
+		}
 		memset(&a->in, 0, sizeof a->in);
 	}
 
@@ -38114,7 +38226,7 @@ static int muse_menu_check(app *a)
 			MMC(!st, "%s: no Style row (Classic is the one look)", books ? "Lore" : "Muse");
 		}
 		for (i = 0; i < n; i++) {
-			bool dk0 = g_cl_dark;
+			int dk0 = g_cl_look;
 			int so0 = a->view[card].sort, j, n2, rs0 = g_text_size;
 			const char *lab = rows[i].label;
 			menu_row after[MENU_MAX_ROWS];
@@ -38130,9 +38242,9 @@ static int muse_menu_check(app *a)
 			g_menu_id = rows[i].id - 1;
 			sysmenu_key(a, NULL, key, i);
 			g_menu_id = -1;
-			MMC((g_cl_dark != dk0) == !strcmp(lab, "Dark Mode"),
-			    "%s: %s %s Dark Mode", books ? "Lore" : "Muse", lab,
-			    !strcmp(lab, "Dark Mode") ? "moved" : "left");
+			MMC((g_cl_look != dk0) == !strcmp(lab, "Colors"),
+			    "%s: %s %s Colors", books ? "Lore" : "Muse", lab,
+			    !strcmp(lab, "Colors") ? "moved" : "left");
 			if (!strcmp(lab, "Sort By"))
 				MMC(a->view[card].sort != so0 &&
 				    g_text_size == rs0,
@@ -38150,10 +38262,14 @@ static int muse_menu_check(app *a)
 			n2 = menu_build(a, SCREEN_GAMES, card, after, &bufs, &heading);
 			for (j = 0; j < n2; j++) {
 				if (!after[j].label || strcmp(after[j].label, lab)) continue;
-				if (!strcmp(lab, "Dark Mode"))
-					MMC(!strcmp(after[j].value, g_cl_dark ? "On" : "Off") &&
-					    db_get_int(db_dev(), CL_DARK_KEY, 0) == g_cl_dark,
-					    "Dark Mode says %s, and is kept", after[j].value);
+				if (!strcmp(lab, "Colors")) {
+					int now = g_cl_look;
+
+					cl_look_load();
+					MMC(!strcmp(after[j].value, CL_LOOK_LIST[now].label) && g_cl_look == now &&
+					    db_get_int(db_dev(), CL_DARK_KEY, 0) == CL_LOOK_LIST[now].dark,
+					    "Colors says %s, and is kept", after[j].value);
+				}
 				if (!strcmp(lab, "Reading Size"))
 					MMC(!strcmp(after[j].value, TEXT_SIZES[g_text_size].name),
 					    "Reading Size says %s", after[j].value);
@@ -39874,7 +39990,7 @@ int main(int argc, char *argv[])
 		}
 	}
 	text_size_load();    /* ChaOS: Lore's Reading Size */
-	cl_dark_load();      /* ChaOS: Muse's and Lore's Dark Mode */
+	cl_look_load();      /* ChaOS: Muse's and Lore's Colors */
 	t_mark("muse+accounts");
 
 	/* Scan every system now, not when one is opened: it is three directory

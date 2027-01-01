@@ -623,6 +623,7 @@ const char *plat_resident_error(void) { return d_error; }
 
 /* ChaOS: the panel at the last pause, or "" when Diatom sent none. */
 const char *plat_resident_last_glass(void) { return d_glass; }
+void plat_resident_set_glass(const char *path) { snprintf(d_glass, sizeof d_glass, "%s", path); }
 
 static void d_note_level(const char *l);
 static void d_note_audio(const char *l);
@@ -1066,8 +1067,8 @@ static int diatom_wait(void)
 				snprintf(d_preview, sizeof d_preview, "%s", l + 13);
 				d_glass[0] = '\0';   /* this pause's, until GLASS says */
 			}
-			else if (strncmp(l, "GLASS\tpath=", 12) == 0)
-				snprintf(d_glass, sizeof d_glass, "%s", l + 12);
+			else if (strncmp(l, "GLASS\tpath=", 11) == 0)
+				snprintf(d_glass, sizeof d_glass, "%s", l + 11);
 			else if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 			else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 			else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);

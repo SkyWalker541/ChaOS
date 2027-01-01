@@ -118,6 +118,12 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   Breathing, lights that follow the stick. brick-pad doesn't report it by any
   name we know: find its pin first. After [14].
 
+- [17] **Whisper Mode's longer range for everyone, the row gone** (his yes, 16:20):
+  the same ladder with 8 rungs under it, 28 for 20. Each card's saved level +8 once, and a
+  Bluetooth headset's share kept for the old rungs, the new ones under them.
+- [18] **Screenshots with the game's shader and overlay** (his, 16:20; not if it
+  causes trouble): find which way of taking one strips them.
+
 Suggested as releases: 2.9.8-test the bugs, [1], [7], [4] and [11a];
 then the shaders and overlays, [2], [3], [6]; then [15], [14], [13].
 

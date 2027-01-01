@@ -291,6 +291,8 @@ const char *plat_resident_error(void);
 /* ChaOS: the panel as it stood at the last pause - the game with its
  * shader and overlay, no menu - or "" when Diatom sent none. */
 const char *plat_resident_last_glass(void);
+/* ChaOS: the same, for a game whose program doesn't write one (Dreamcast) */
+void plat_resident_set_glass(const char *path);
 /* ChaOS. The shader settings file and the overlay file the next game is sent
  * before its RUN (SETSHADER and SETBEZEL), "" or NULL for none. */
 /* `dx`, `dy`: an off-centre overlay's window, the picture drawn there;
@@ -381,8 +383,9 @@ void plat_request_poweroff(void);
  * table that only the settings code can see. */
 #define PLAT_VOL_MAX     20   /* 21 positions, 0..20 */
 #define PLAT_BRIGHT_MAX  11   /* a 12-rung geometric ladder, 0..11 */
-/* Night mode adds this many quieter rungs under the ladder's floor, each the
- * width of an ordinary step, so the floor goes down and the steps stay put. */
+/* ChaOS: and this many quieter rungs under the ladder's floor (volrungs.h;
+ * Whisper Mode's until 2.9.7-test), each the width of an ordinary step, so the
+ * floor goes down and the steps stay put. */
 #define PLAT_VOL_NIGHT_EXTRA 8
 
 /* Levels come from the settings database: seeded from the shipped defaults on
@@ -392,20 +395,14 @@ void plat_request_poweroff(void);
  * place, and now the precedence has nowhere to disagree with itself. */
 void plat_settings_init(void);
 int  plat_volume_get(void);
-/* The top rung of the ladder in use: PLAT_VOL_MAX, or more in night mode. */
+/* The top rung of the ladder in use: PLAT_VOL_MAX and the quiet ones. */
 int  plat_volume_max(void);
-/* Whether this device has a night ladder at all. */
-bool plat_volume_night_ok(void);
 /* ChaOS: the Brick's top USB-C port, a host with a 5 V switch of its own: whether
  * this kernel has it, and powered or not (the player's, "usb.top"). Off to
  * begin with: nothing tells a plug is in, so on is on for good. */
 bool plat_top_usb_ok(void);
 void plat_top_usb(bool on);
 
-/* Night mode on or off, from the device database's "volume.night". The rung
- * moves with it, so the loudness holds and the saved rung follows. */
-void plat_volume_night(bool on);
-bool plat_volume_night_get(void);
 int  plat_brightness_get(void);
 void plat_volume_nudge(int delta);
 void plat_brightness_nudge(int delta);

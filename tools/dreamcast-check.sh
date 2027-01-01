@@ -132,5 +132,12 @@ ck "$(tar -tJf "$ROOT/dist/brick/deadcast.tar.xz" | grep -c '^usr/lib/chaos-dead
 G=$(tar -xOJf "$ROOT/dist/brick/deadcast-source.tar.xz" --wildcards '*/shaders/quad_tv.frag' | sed -n 's/.*abs(fract(inUV\.y \* 240\.0\( + \([0-9.]*\)\)\{0,1\}) \* 2\.0 - 1\.0);.*/s\2/p')
 ck "$(awk -v s="${G#s}" 'BEGIN { ok = 1; for (y = 0; y < 480; y++) { v = (y + .5) / 480 * 240 + s; g = (v - int(v)) * 2 - 1; if (g < 0) g = -g
 	if (y % 2 ? g < .9 : g > .1) ok = 0 } print ok }')" "${G:+1}" "Scanlines are lines on the Brick's screen"
+# its strengths (2026-12-31): at 100%, what it was before there were any, and the launcher's page knows them by name
+S=$(tar -xOJf "$ROOT/dist/brick/deadcast-source.tar.xz" --wildcards '*/shaders/quad_tv.frag')
+ck "$(echo "$S" | grep -c 'c \*= 1.0 + pushConstants.strength.x \* (0.14 - gap \* (0.62 - 0.34 \* bright));')$(echo "$S" | grep -c 'c \*= 1.0 + pushConstants.strength.y \* (0.22 \* lit - 0.10);')" 11 "a strength of 1 is the Shader as it was"
+O=$(tar -xOJf "$ROOT/dist/brick/deadcast-source.tar.xz" --wildcards '*/core/cfg/option.cpp')
+for o in ScreenEffect:0 ScanlineStrength:100 GrilleStrength:100; do
+	echo "$O" | grep -q "\"rend.${o%:*}\", ${o#*:})" && grep -q "\"rend.${o%:*}\"" "$ROOT/src/main.c"; ck "$?" 0 "Dreamcast's ${o%:*}, in the game and in the menu"
+done
 for s in classic fancy media; do [ -s "$ROOT/res/cards/$s/DC.png" ]; ck "$?" 0 "the $s theme has its card"; done
 exit $bad
