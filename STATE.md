@@ -120,7 +120,7 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   brings its screen and leaving it puts the player's shader back. His readme isn't shipped.
   **Before a release, the maintainer's word:** his shaders were read to match them, and the colors
   and response numbers are theirs, rounded; slot (Prashant Vaibhav) and Harlequin are
-  GPL-3.0. Either their yes is asked for, or he says it is enough.
+  GPL-3.0. His word (18:41): ask them both; drafts given to him, 18:45. Until they answer it stays out of the drafts.
   To read on a Brick: `shade: Reflective LCD ... ms`, GBA at Integer: about twice lcd3x's here.
 - [15] **DONE here, not on a Brick.** **Button Test and Calibrate Sticks as good-looking as the rest.** With
   [13]'s: only the buttons this device has (already so for L3 and R3, on the
@@ -151,6 +151,17 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
 Dreamcast: the next MENU tap may do nothing, the one after does. A stale /tmp/chaos-btvol word;
 a hub that also charges reads as battery (power_from); the mixer names "EXT=mode" and
 "A2DP Mode" not seen on a Brick.
+
+- [23] **BIOMASS: Growth** (his, 18:33; PortMaster has it, 32-bit, GameMaker on the old gmloader):
+  runs here through tools/gl32 with the files off his card (title, intro, walking, jumping), and on his Pro
+  drew and had sound 20 s in, closed by him. What he saw go wrong isn't known: ask. 199 calls
+  a frame on the title, 444 on average with play, over the 130 to 400 measured before, so speed is
+  the thing to read on a Brick; and its first room is nearly black by design. His three GMLoaderNext tries
+  can't work: the game has only 32-bit code, and the 32-bit loader he added wants libzip.so.4.
+- [24] Proposed: **GameMaker ports' saves in Saves/Ports.** They save into `gamedata` (GMLOADER_SAVEDIR),
+  beside the game's own data, which run.sh's list of save folders leaves out, so Syncthing doesn't carry them.
+
+The plain Brick's L1 and R1 are the outer shoulders, as Button Test draws them (his, 18:41).
 
 Suggested as releases: 2.9.8-test the bugs, [1], [7], [4] and [11a];
 then the shaders and overlays, [2], [3], [6]; then [15], [14], [13].
