@@ -28989,107 +28989,142 @@ static const int HWT_IN[HWT_COUNT] = {
 };
 static int g_btntest_shot = -1, g_scrtest_shot = -1;   /* --btntest, --scrtest N */
 
-/* WHERE EACH IS, AS ON THE DEVICE (the maintainer, 2026-12-31), its screen
- * squeezed to a strip: the shoulders over the top, L1 and R1 the outer ones;
- * volume and Home down the left side, the mute switch and Power down the right;
- * F1 and F2 under the screen, the d-pad and the four buttons to either side,
- * the Pro's sticks below and nearer the middle, and Menu, Select and Start
- * along the bottom, which comes up on a Brick with no sticks. Centres, from the
- * panel's middle and its first line; a stick's click is its own dial's. */
-enum { HWS_PILL, HWS_ARM, HWS_ROUND, HWS_DIAL };
-#define HWT_RAISE 104        /* how far a Brick's bottom row comes up */
+/* WHERE EACH IS, AS ON THE DEVICE (the maintainer, 2026-12-31), on the picture
+ * Lights has of it, larger (his, 2027-01-01): the shoulders behind its top edge,
+ * L1 and R1 the outer ones; volume and Home on the left edge, the mute switch
+ * and Power on the right; F1 and F2 under the screen, then the d-pad and the
+ * four buttons, the Pro's sticks, and Menu, Select and Start along the bottom.
+ * Middles, from the device's own middle and its top. One that holds no name has
+ * it beside it, or under it. */
+#define HWT_W 364
+#define HWT_H 482
+#define HWT_LOWER 34         /* how far down a Brick's pad and buttons sit, with no sticks under them */
+enum { HWS_TAB, HWS_EDGE, HWS_PILL, HWS_ARM, HWS_ROUND, HWS_BAR, HWS_STICK };
 static const struct { short x, y, w, h; char shape; } HWT_AT[HWT_COUNT] = {
-	[HWT_L1]     = { -262,  24, 124,  42, HWS_PILL },  [HWT_L2]    = { -126,  24, 124,  42, HWS_PILL },
-	[HWT_R2]     = {  126,  24, 124,  42, HWS_PILL },  [HWT_R1]    = {  262,  24, 124,  42, HWS_PILL },
-	[HWT_VOLUP]  = { -406, 126, 116,  46, HWS_PILL },  [HWT_VOLDN] = { -406, 182, 116,  46, HWS_PILL },
-	[HWT_HOME]   = { -406, 262, 116,  46, HWS_PILL },  [HWT_POWER] = {  406, 200, 116,  46, HWS_PILL },
-	[HWT_F1]     = {  -56, 212, 100,  38, HWS_PILL },  [HWT_F2]    = {   56, 212, 100,  38, HWS_PILL },
-	[HWT_UP]     = { -220, 236,  50,  50, HWS_ARM },   [HWT_DOWN]  = { -220, 336,  50,  50, HWS_ARM },
-	[HWT_LEFT]   = { -270, 286,  50,  50, HWS_ARM },   [HWT_RIGHT] = { -170, 286,  50,  50, HWS_ARM },
-	[HWT_A]      = {  278, 286,  58,  58, HWS_ROUND }, [HWT_B]     = {  220, 342,  58,  58, HWS_ROUND },
-	[HWT_X]      = {  220, 230,  58,  58, HWS_ROUND }, [HWT_Y]     = {  162, 286,  58,  58, HWS_ROUND },
-	[HWT_L3]     = { -112, 412,   0,   0, HWS_DIAL },  [HWT_R3]    = {  112, 412,   0,   0, HWS_DIAL },
-	[HWT_MENU]   = { -126, 512, 116,  42, HWS_PILL },  [HWT_SELECT] = {   0, 512, 116,  42, HWS_PILL },
-	[HWT_START]  = {  126, 512, 116,  42, HWS_PILL },
+	[HWT_L1]     = { -132, -12,  68,  52, HWS_TAB },   [HWT_L2]    = {  -58, -12,  68,  52, HWS_TAB },
+	[HWT_R2]     = {   58, -12,  68,  52, HWS_TAB },   [HWT_R1]    = {  132, -12,  68,  52, HWS_TAB },
+	[HWT_VOLUP]  = { -HWT_W / 2 - 4,  66, 16, 42, HWS_EDGE }, [HWT_VOLDN] = { -HWT_W / 2 - 4, 114, 16, 42, HWS_EDGE },
+	[HWT_HOME]   = { -HWT_W / 2 - 4, 180, 16, 42, HWS_EDGE }, [HWT_POWER] = {  HWT_W / 2 + 4, 138, 16, 42, HWS_EDGE },
+	[HWT_F1]     = {  -42, 212,  74,  34, HWS_PILL },  [HWT_F2]    = {   42, 212,  74,  34, HWS_PILL },
+	[HWT_UP]     = { -106, 254,  38,  38, HWS_ARM },   [HWT_DOWN]  = { -106, 330,  38,  38, HWS_ARM },
+	[HWT_LEFT]   = { -144, 292,  38,  38, HWS_ARM },   [HWT_RIGHT] = {  -68, 292,  38,  38, HWS_ARM },
+	[HWT_A]      = {  146, 292,  42,  42, HWS_ROUND }, [HWT_B]     = {  106, 332,  42,  42, HWS_ROUND },
+	[HWT_X]      = {  106, 252,  42,  42, HWS_ROUND }, [HWT_Y]     = {   66, 292,  42,  42, HWS_ROUND },
+	[HWT_L3]     = {  -52, 378,  56,  56, HWS_STICK }, [HWT_R3]    = {   52, 378,  56,  56, HWS_STICK },
+	[HWT_MENU]   = { -114, 430,  62,  12, HWS_BAR },   [HWT_SELECT] = {   0, 430,  62,  12, HWS_BAR },
+	[HWT_START]  = {  114, 430,  62,  12, HWS_BAR },
 };
+#define HWT_SEEN ((SDL_Color){ 96, 200, 132, 255 })
 
-static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT_COUNT], bool sticks,
-                         const plat_stick_cal *cal, const int raw[4], float leave)
+/* A button, in its rim: plain, green once seen, lit while down */
+static void btntest_key(SDL_Renderer *r, SDL_Rect t, int rad, bool seen, bool down)
 {
-	SDL_Rect panel = PM_PANEL;
-	TTF_Font *fs = ui_font(UI_F_META);
-	int ls = ui_font_line(UI_F_META), mx = panel.x + panel.w / 2, y0 = panel.y + 90 + (sticks ? 0 : HWT_RAISE / 2);
-	int b, total = hwtest_total(sticks), got = 0;
-	const SDL_Color on = accent_ink(), was = { 52, 128, 82, 255 };
+	const SDL_Color on = accent_ink();
+
+	if (down) ui_glow(r, &t, menu_accent(), 110, 1.7f);
+	ui_round_rect(r, &(SDL_Rect){ t.x - 2, t.y - 2, t.w + 4, t.h + 4 }, rad + 2, down ? on : seen ? HWT_SEEN : (SDL_Color){ 74, 79, 94, 255 });
+	ui_round_rect(r, &t, rad, down ? on : seen ? (SDL_Color){ 52, 128, 82, 255 } : (SDL_Color){ 50, 54, 66, 255 });
+}
+
+/* `last`: the button pressed last, on the drawn screen, or -1 */
+static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT_COUNT], bool sticks,
+                         const plat_stick_cal *cal, const int raw[4], int last, float leave)
+{
+	const SDL_Rect panel = PM_PANEL;
+	TTF_Font *fs = ui_font(UI_F_META), *ft = ui_font(UI_F_TITLE);
+	const int ls = ui_font_line(UI_F_META), mx = panel.x + panel.w / 2, y0 = panel.y + 134;
+	const SDL_Rect body = { mx - HWT_W / 2, y0, HWT_W, HWT_H }, glass = { mx - 144, y0 + 20, 288, 162 };
+	const SDL_Color on = accent_ink(), name = { 16, 18, 26, 255 };
+	int b, pass, total = hwtest_total(sticks), got = 0;
 	char meta[24];
 
 	for (b = 0; b < HWT_COUNT; b++) if (seen[b] && (sticks || !hwtest_sticks_only(b))) got++;
 	snprintf(meta, sizeof meta, got == total ? "All %d" : "%d of %d", got == total ? total : got, total);
 	pm_frame_begin(a, MENU_ACCENT, "Button Test", meta);
-	{	/* the device, its screen, and the d-pad's middle, so its arms are one cross */
-		SDL_Rect body = { mx - 338, y0 + 54, 676, sticks ? 492 : 492 - HWT_RAISE }, glass = { mx - 250, y0 + 70, 500, 112 };
 
-		ui_round_rect(a->r, &(SDL_Rect){ body.x - 2, body.y - 2, body.w + 4, body.h + 4 }, 30, (SDL_Color){ 62, 66, 78, 255 });
-		ui_round_rect(a->r, &body, 28, (SDL_Color){ 28, 31, 40, 255 });
-		ui_round_rect(a->r, &glass, 10, (SDL_Color){ 12, 14, 20, 255 });
-		ui_round_rect(a->r, &(SDL_Rect){ mx + HWT_AT[HWT_UP].x - 26, y0 + HWT_AT[HWT_LEFT].y - 26, 52, 52 }, 2, (SDL_Color){ 46, 49, 58, 255 });
-	}
-	{	/* the slider, which is a switch and no button: lit while it mutes, and not counted */
-		SDL_Rect t = { mx + 348, y0 + 103, 116, 46 };
-		bool m = g_btntest_shot < 0 && plat_muted();
-
-		ui_round_rect(a->r, &(SDL_Rect){ t.x - 2, t.y - 2, t.w + 4, t.h + 4 }, 12, m ? on : (SDL_Color){ 74, 78, 90, 255 });
-		ui_round_rect(a->r, &t, 10, m ? on : (SDL_Color){ 46, 49, 58, 255 });
-		ui_text(a->r, fs, "Mute", t.x + t.w / 2, t.y + (t.h - ls) / 2, 0, m ? (SDL_Color){ 16, 18, 26, 255 } : UI_TEXT_DIM);
-	}
-	for (b = 0; b < HWT_COUNT; b++) {
-		int w = HWT_AT[b].w, h = HWT_AT[b].h, cx = mx + HWT_AT[b].x, cy = y0 + HWT_AT[b].y -
-		         (!sticks && (b == HWT_MENU || b == HWT_SELECT || b == HWT_START) ? HWT_RAISE : 0);
-		int rad = HWT_AT[b].shape == HWS_ARM ? 10 : h / 2;
-		SDL_Rect t = { cx - w / 2, cy - h / 2, w, h }, rim = { t.x - 2, t.y - 2, t.w + 4, t.h + 4 };
-		SDL_Color ink = down[b] ? (SDL_Color){ 16, 18, 26, 255 } : seen[b] ? UI_TEXT : UI_TEXT_DIM;
-
-		if (HWT_AT[b].shape == HWS_DIAL || (hwtest_sticks_only(b) && !sticks)) continue;
-		if (down[b]) ui_glow(a->r, &t, menu_accent(), 110, 1.7f);
-		ui_round_rect(a->r, &rim, rad + 2, down[b] ? on : seen[b] ? (SDL_Color){ 96, 200, 132, 255 } : (SDL_Color){ 74, 78, 90, 255 });
-		ui_round_rect(a->r, &t, rad, down[b] ? on : seen[b] ? was : (SDL_Color){ 46, 49, 58, 255 });
-		if (HWT_AT[b].shape == HWS_ARM) {   /* an arrow, drawn: the face has none */
-			int dx = b == HWT_LEFT ? -1 : b == HWT_RIGHT ? 1 : 0, dy = b == HWT_UP ? -1 : b == HWT_DOWN ? 1 : 0, k;
-
-			SDL_SetRenderDrawColor(a->r, ink.r, ink.g, ink.b, 255);
-			for (k = 0; k < 14; k++) {
-				int px = cx + dx * (7 - k), py = cy + dy * (7 - k);
-
-				if (dx) SDL_RenderDrawLine(a->r, px, cy - k, px, cy + k);
-				else    SDL_RenderDrawLine(a->r, cx - k, py, cx + k, py);
-			}
+	/* what is behind the body and over its edge, then the body, then what is on it */
+	for (pass = 0; pass < 2; pass++) {
+		if (pass) {
+			ui_round_rect(a->r, &(SDL_Rect){ body.x - 2, body.y - 2, body.w + 4, body.h + 4 }, 34, (SDL_Color){ 74, 79, 94, 255 });
+			ui_round_rect(a->r, &body, 32, (SDL_Color){ 30, 33, 43, 255 });
+			ui_round_rect(a->r, &(SDL_Rect){ glass.x - 4, glass.y - 4, glass.w + 8, glass.h + 8 }, 14, (SDL_Color){ 18, 20, 27, 255 });
+			ui_round_rect(a->r, &glass, 10, (SDL_Color){ 9, 10, 15, 255 });
+			/* the d-pad's middle, so that its arms are one cross */
+			ui_round_rect(a->r, &(SDL_Rect){ mx + HWT_AT[HWT_UP].x - 20, y0 + HWT_AT[HWT_LEFT].y + (sticks ? 0 : HWT_LOWER) - 20, 40, 40 }, 2, (SDL_Color){ 50, 54, 66, 255 });
 		} else {
-			ui_text(a->r, fs, HWT_NAME[b], cx, cy - ls / 2, 0, ink);
+			/* the slider, which is a switch and no button: lit while it mutes, and not counted */
+			const bool m = g_btntest_shot < 0 && plat_muted();
+			const int cy = y0 + 76;
+
+			btntest_key(a->r, (SDL_Rect){ body.x + body.w - 4, cy - 25, 16, 50 }, 5, false, m);
+			ui_text(a->r, fs, "Mute", body.x + body.w + 30, cy - ls / 2, -1, m ? UI_TEXT : UI_TEXT_DIM);
+		}
+		for (b = 0; b < HWT_COUNT; b++) {
+			const int shape = HWT_AT[b].shape, w = HWT_AT[b].w, h = HWT_AT[b].h, cx = mx + HWT_AT[b].x;
+			const int cy = y0 + HWT_AT[b].y + (!sticks && (shape == HWS_ARM || shape == HWS_ROUND) ? HWT_LOWER : 0);
+			const SDL_Rect t = { cx - w / 2, cy - h / 2, w, h };
+			const SDL_Color ink = down[b] ? name : seen[b] ? UI_TEXT : UI_TEXT_DIM;      /* on it, and beside it: */
+			const SDL_Color by = down[b] ? on : seen[b] ? UI_TEXT : UI_TEXT_DIM;
+
+			if ((shape == HWS_TAB || shape == HWS_EDGE) != !pass || (hwtest_sticks_only(b) && !sticks)) continue;
+			if (shape == HWS_STICK) {     /* in its well, leaning as the stick does */
+				const int s = b == HWT_R3;
+				float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw), far = hypotf(x, y);
+				SDL_Rect k;
+
+				if (far > 1) { x /= far; y /= far; }
+				ui_round_rect(a->r, &(SDL_Rect){ cx - 37, cy - 37, 74, 74 }, 37, (SDL_Color){ 62, 66, 78, 255 });
+				ui_round_rect(a->r, &(SDL_Rect){ cx - 35, cy - 35, 70, 70 }, 35, (SDL_Color){ 16, 18, 25, 255 });
+				k = (SDL_Rect){ cx - 24 + (int)(x * 10), cy - 24 + (int)(y * 10), 48, 48 };
+				btntest_key(a->r, k, 24, seen[b], down[b]);
+				ui_text(a->r, fs, HWT_NAME[b], k.x + 24, k.y + 24 - ls / 2, 0, ink);
+				continue;
+			}
+			btntest_key(a->r, t, shape == HWS_ARM ? 7 : shape == HWS_EDGE ? 5 : shape == HWS_TAB ? 14 : h / 2, seen[b], down[b]);
+			if (shape == HWS_ARM) {       /* an arrow, drawn: the face has none */
+				int dx = b == HWT_LEFT ? -1 : b == HWT_RIGHT ? 1 : 0, dy = b == HWT_UP ? -1 : b == HWT_DOWN ? 1 : 0, k;
+
+				SDL_SetRenderDrawColor(a->r, ink.r, ink.g, ink.b, 255);
+				for (k = 0; k < 10; k++) {
+					int px = cx + dx * (5 - k), py = cy + dy * (5 - k);
+
+					if (dx) SDL_RenderDrawLine(a->r, px, cy - k, px, cy + k);
+					else    SDL_RenderDrawLine(a->r, cx - k, py, cx + k, py);
+				}
+			} else if (shape == HWS_EDGE) {
+				ui_text(a->r, fs, HWT_NAME[b], HWT_AT[b].x < 0 ? body.x - 30 : body.x + body.w + 30, cy - ls / 2, HWT_AT[b].x < 0 ? 1 : -1, by);
+			} else if (shape == HWS_BAR) {
+				ui_text(a->r, fs, HWT_NAME[b], cx, cy + 10, 0, by);
+			} else {
+				ui_text(a->r, fs, HWT_NAME[b], cx, shape == HWS_TAB ? t.y + 20 - ls / 2 : cy - ls / 2, 0, ink);
+			}
 		}
 	}
-	if (sticks) {
+
+	/* the drawn screen has the last one pressed, large */
+	if (last >= 0) ui_text(a->r, ft, HWT_NAME[last], mx, glass.y + (glass.h - ui_font_line(UI_F_TITLE)) / 2, 0, down[last] ? on : UI_TEXT);
+	else ui_text(a->r, fs, "Press a button", mx, glass.y + (glass.h - ls) / 2, 0, UI_TEXT_DIM);
+	if (leave > 0) {
+		const int bw = 216, by = glass.y + glass.h - 26;
+
+		ui_round_rect(a->r, &(SDL_Rect){ mx - bw / 2, by, bw, 8 }, 4, (SDL_Color){ 255, 255, 255, 36 });
+		ui_round_rect(a->r, &(SDL_Rect){ mx - bw / 2, by, 8 + (int)((float)(bw - 8) * leave), 8 }, 4, on);
+	}
+	if (sticks) {      /* each stick as it reads, calibrated, and its raw numbers, for a report */
 		stick_feel feel[2];
 		int s;
 
 		plat_sticks_feel(feel);
 		for (s = 0; s < 2; s++) {
-			int click = s ? HWT_R3 : HWT_L3, cx = mx + HWT_AT[click].x, cy = y0 + HWT_AT[click].y, rad = 62;
-			float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw);
-			char v[48];
+			const int cx = mx + (s ? 322 : -322), cy = y0 + 356;
+			char v[32];
 
-			stick_dial(a->r, cx, cy, rad, x, y, (float)feel[s].dead / 100.0f, 1, NULL, down[click] || seen[click],
-			           down[click] ? on : seen[click] ? (SDL_Color){ 96, 200, 132, 255 } : (SDL_Color){ 0x9A, 0x9E, 0xB0, 255 });
-			ui_text(a->r, fs, HWT_NAME[click], cx + (s ? rad + 30 : -rad - 30), cy - ls / 2 + 14, 0, down[click] || seen[click] ? UI_TEXT : UI_TEXT_DIM);
-			/* the raw numbers, for a report */
-			snprintf(v, sizeof v, "%s %d, %d", s ? "Right" : "Left", raw[cal[s * 2].idx], raw[cal[s * 2 + 1].idx]);
-			ui_text(a->r, fs, v, mx, y0 + 126 - ls + s * (ls + 2), 0, UI_TEXT_DIM);
+			ui_text(a->r, fs, s ? "Right Stick" : "Left Stick", cx, cy - 76 - ls, 0, UI_TEXT);
+			stick_dial(a->r, cx, cy, 66, plat_stick_axis(&cal[s * 2], raw), plat_stick_axis(&cal[s * 2 + 1], raw),
+			           (float)feel[s].dead / 100.0f, 1, NULL, false, on);
+			snprintf(v, sizeof v, "%d, %d", raw[cal[s * 2].idx], raw[cal[s * 2 + 1].idx]);
+			ui_text(a->r, fs, v, cx, cy + 74, 0, UI_TEXT_DIM);
 		}
-	}
-	if (leave > 0) {
-		int bw = 300, by = y0 + 166;   /* on the drawn screen */
-
-		ui_round_rect(a->r, &(SDL_Rect){ mx - bw / 2, by, bw, 8 }, 4, (SDL_Color){ 255, 255, 255, 36 });
-		ui_round_rect(a->r, &(SDL_Rect){ mx - bw / 2, by, 8 + (int)((float)(bw - 8) * leave), 8 }, 4, on);
 	}
 	pm_footer(a, "Press every button. Hold Select + Start to leave");
 	pm_frame_end(a);
@@ -29099,7 +29134,7 @@ static void btntest_screen(app *a)
 {
 	bool seen[HWT_COUNT] = { false }, down[HWT_COUNT] = { false };
 	plat_stick_cal cal[4];
-	int raw[4] = { 0 }, lo[4], hi[4], b, i;
+	int raw[4] = { 0 }, lo[4], hi[4], b, i, last = -1;
 	bool sticks = plat_sticks(raw) && plat_sticks_cal(cal);
 	unsigned both_since = 0;
 	char miss[256];
@@ -29109,9 +29144,9 @@ static void btntest_screen(app *a)
 	if (g_btntest_shot >= 0) {
 		/* a screenshot: some seen, one down */
 		for (b = 0; b < HWT_COUNT; b++) seen[b] = b < g_btntest_shot % 100;   /* 100 and up: a Brick */
-		down[HWT_A] = true;
+		down[HWT_A] = g_btntest_shot % 100 > 0;      /* (none seen, none pressed) */
 		btntest_draw(a, seen, down, g_btntest_shot < 100, (plat_stick_cal[4]){ { 0, 350, 2048, 3750 }, { 1, 350, 2048, 3750 },
-		             { 2, 350, 2048, 3750 }, { 3, 350, 2048, 3750 } }, (int[4]){ 2048, 900, 2900, 2048 }, 0);
+		             { 2, 350, 2048, 3750 }, { 3, 350, 2048, 3750 } }, (int[4]){ 2048, 900, 2900, 2048 }, down[HWT_A] ? HWT_A : -1, 0);
 		return;
 	}
 	plat_keys_plain(true);
@@ -29135,6 +29170,7 @@ static void btntest_screen(app *a)
 			if (a->in.pressed[HWT_IN[b]] || a->in.pressed[alt]) {
 				if (!seen[b]) fprintf(stderr, "hwtest: %s, first press\n", HWT_NAME[b]);
 				seen[b] = true;
+				last = b;
 			}
 			down[b] = d;
 		}
@@ -29145,7 +29181,7 @@ static void btntest_screen(app *a)
 		} else {
 			both_since = 0;
 		}
-		btntest_draw(a, seen, down, sticks, cal, raw, leave);
+		btntest_draw(a, seen, down, sticks, cal, raw, last, leave);
 		plat_present();
 	}
 	plat_keys_plain(false);

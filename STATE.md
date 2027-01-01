@@ -14,11 +14,10 @@ is true now, not a history (the log keeps that).
 ## On track
 
 **Where it is (2026-12-31, 21:50): the list below is done but [13], on `wip/after-2.9.6`
-(Diatom 0.9.39 on `wip/after-0.9.38`), as 2.9.7-test's image 5, with him to test.** Nothing of
-it is on `testing` or `main`. Next: his word on image 5, then the drafts.
+(Diatom 0.9.39 on `wip/after-0.9.38`), as 2.9.7-test's image 6, with him to test.** Nothing of
+it is on `testing` or `main`. Next: his word on image 6, then the drafts.
 - **To ask him:** what Public 2.9.5 has (read from his words: the bugs, and 2.9.6-test's shaders, as
-  fast as they are now; the slider stays the mini player there); Reflective LCD, in the image and
-  **out of the drafts** until its authors answer or he says so.
+  fast as they are now; the slider stays the mini player there). Reflective LCD ships (his, 2027-01-01).
 - **First on a Brick, in this order:** Light Test (the order, the colors and the 5 V are read from
   TrimUI's kernel, never seen lit); lights in a game, in Dreamcast, charging, off again; a GBA game with
   Reflective LCD (`shade: Reflective LCD ... ms`, about 6 wanted, it was 11.7 to 17.8) and its Shadow
@@ -140,9 +139,9 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   brings its screen and leaving it puts the player's shader back. His readme isn't shipped.
   **Before a release, the maintainer's word:** his shaders were read to match them, and the colors
   and response numbers are theirs, rounded; slot (Prashant Vaibhav) and Harlequin are
-  GPL-3.0. His word (18:41): ask them both; drafts given to him, 18:45. Until they answer it stays out of the drafts.
+  GPL-3.0. **Settled by him (2027-01-01): it ships, noted as heavily inspired by the originals** (CREDITS.md, the guide, the website, Diatom's THIRD-PARTY.md). If either author objects, it comes out.
   His log (19:47): 11.7 to 17.8 ms on GBA, a game at 51.9 of 59.7: made over, 2.2 times less work. Shadow Direction added (his, 19:51).
-- [15] **DONE here, not on a Brick.** **Button Test and Calibrate Sticks as good-looking as the rest.** With
+- [15] **DONE here, not on a Brick** (Button Test again 2027-01-01, on Lights' picture of the device, his idea; image 6). **Button Test and Calibrate Sticks as good-looking as the rest.** With
   [13]'s: only the buttons this device has (already so for L3 and R3, on the
   Pro alone), and the Pro's Home button added. His: this one is what keeps
   Pre-Release ahead of Public. Ask: do 2.9.6-test's new shaders go to Public then?

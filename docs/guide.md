@@ -123,9 +123,9 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
   They are for every console's games and Dreamcast (which has one stick), and
   for ports but for Response; a port with a dead zone of its own adds it.
 - **Button Test** and **Screen Test** (System Settings, on every Brick):
-  every button, where it is on the device, with the mute slider, and on the Pro
-  Home, both sticks and L3 and R3, shown as they're pressed and written to the
-  log; and the panel, pattern by pattern. Home does nothing else yet.
+  a picture of your device, each button on it lit while it's down and green once
+  it has been seen, the last one's name on its screen, with the mute slider, and
+  on the Pro Home, both sticks and L3 and R3; all of it written to the log; and the panel, pattern by pattern. Home does nothing else yet.
 
 | | |
 |---|---|
@@ -340,7 +340,7 @@ Recommended goes back to the console's own:
 | Game Boy, Color, Advance | PT SkyWalker541, lcd3x, LCD Grid, Dot, Sharp Pixels, Reflective LCD |
 | Game Gear, Neo Geo Pocket and Color | lcd3x, LCD Grid, Dot, Sharp Pixels, Reflective LCD |
 
-Soft CRT, Bright CRT, LCD Grid and Reflective LCD are ChaOS's own. Reflective LCD is an unlit screen, with ink, gaps and a soft shadow behind each dark pixel, in the six looks Electrical_Ride7461 designed for the Brick: **Galaxy**, **Pocket**, **Light** and **Frost** in one color, **Lime** and **Rainbow** in the game's. Choosing one of Electrical_Ride7461's overlays turns on the look it was drawn for, and choosing another overlay puts your shader back. You can also mix them as you like on the Shader page. Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
+Soft CRT, Bright CRT, LCD Grid and Reflective LCD are ChaOS's own. Reflective LCD is an unlit screen, with ink, gaps and a soft shadow behind each dark pixel, heavily inspired by the originals: the six looks Electrical_Ride7461 designed for the Brick, after work by Prashant Vaibhav and Harlequin: **Galaxy**, **Pocket**, **Light** and **Frost** in one color, **Lime** and **Rainbow** in the game's. Choosing one of Electrical_Ride7461's overlays turns on the look it was drawn for, and choosing another overlay puts your shader back. You can also mix them as you like on the Shader page. Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
 keeps every pixel the same size at Aspect and Stretch. Dreamcast's is in a
 game's MENU, under **Options > Shader**: Scanlines, or Scanlines + Grille.
 
