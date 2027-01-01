@@ -44,14 +44,15 @@ typedef enum {
 	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_TOPUSB, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_NOTICES,
 	PM_SLEEP,
 	/* ChaOS: on the Brick Pro only, its sticks taught to ChaOS */
-	PM_STICKS, PM_LIGHTS,
+	PM_STICKS,
 	/* ChaOS: Hardware Test, on every device: every button and stick, then
 	 * the screen, shown and logged, for a new device or a bug report */
 	PM_BTNTEST, PM_SCRTEST,
 	PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR, PM_GLASS,
+	PM_LIGHTS,      /* ChaOS: the Brick's own, a part of its look (the maintainer, 2027-01-01) */
 	/* ChaOS: Shelves, a page of its own under Appearance: how a shelf of games
 	 * shows, and which shelves there are and in what order */
-	PM_SHELVES, PM_LISTVIEW, PM_SHELF_NAME,
+	PM_SHELVES, PM_LISTVIEW, PM_SHELF_NAME, PM_SHELF_COUNT,
 	/* ChaOS: which of the shelves that aren't consoles are on the systems row */
 	PM_SHELF_FAV, PM_RECENT, PM_SHELF_MUSE, PM_SHELF_LORE, PM_SHELF_ORDER, PM_SHELF_ARRANGE,
 	PM_SCRAPE, PM_ACHIEVEMENTS, PM_SS,
@@ -236,6 +237,7 @@ typedef struct {
 	const char *lore_shelf;
 	const char *shelf_order;   /* ChaOS: Shelf Order's value */
 	const char *shelf_name;    /* ChaOS: Show Shelf Name, "On" or "Off" */
+	const char *shelf_count;   /* ChaOS: Show Game Count, "On" or "Off" */
 	const char *lights;      /* ChaOS: Lights, "On" or "Off"; NULL where there are none */
 	const char *top_usb;     /* ChaOS: Top USB-C Port, "On" or "Off"; NULL where there is none */
 	/* ChaOS: the Appearance page, not the menu. It holds the look rows and

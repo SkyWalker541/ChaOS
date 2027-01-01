@@ -359,6 +359,19 @@ int ui_font_height(ui_font_role role)
 	return f ? TTF_FontHeight(f) : 0;
 }
 
+/* From a line's top to the middle of its capitals: what is to sit on the middle
+ * of a row, or of the chosen row's bubble. A face's height has more room under
+ * the letters than over them, or less, so half of it is never their middle. */
+int ui_font_mid(ui_font_role role)
+{
+	TTF_Font *f = ui_font(role);
+	int a, b, c, top, d;
+
+	if (!f) return 0;
+	if (TTF_GlyphMetrics(f, 'H', &a, &b, &c, &top, &d) != 0) return TTF_FontHeight(f) / 2;
+	return TTF_FontAscent(f) - top / 2;
+}
+
 /* The faces names.c tries for a line asked for in `f`: `f`, and the theme's
  * own stand-in for its role unless `alone` */
 static names_faces faces_for(TTF_Font *f, bool alone)
@@ -1359,7 +1372,7 @@ static int g_glass_mat;
 static struct glass_kept {
 	SDL_Texture *tex;
 	SDL_Renderer *r;
-	int w, h, rad, kind;     /* kind: 0 a panel, 1 a pill, 2 a lit one */
+	int w, h, rad, kind;     /* kind: 0 a panel, 1 a pill, 2 a lit one; 4 more, Pixel Burst's */
 	unsigned used;
 } g_gk[GLASS_KEPT];
 static unsigned g_gk_clock;
@@ -1390,11 +1403,11 @@ void ui_set_glass(int mat)
 	g_glass_mat = mat;
 }
 
-int ui_glass(void) { return px_on ? GLASS_OFF : g_glass_mat; }
+int ui_glass(void) { return g_glass_mat; }
 
 TTF_Font *ui_glass_head(TTF_Font *f, const char *s)
 {
-	if (!ui_glass() || !f) return f;
+	if (!ui_glass() || !f || px_on) return f;      /* (Pixel Burst has its own) */
 	if (!g_glass_hf_tried) {
 		bool was = px_on;
 
@@ -1413,6 +1426,7 @@ static SDL_Texture *glass_tex(SDL_Renderer *r, int w, int h, int rad, int kind)
 	uint32_t *px;
 	int i, at = 0;
 
+	if (px_on) kind += 4;
 	for (i = 0; i < GLASS_KEPT; i++) {
 		struct glass_kept *k = &g_gk[i];
 
@@ -1423,7 +1437,9 @@ static SDL_Texture *glass_tex(SDL_Renderer *r, int w, int h, int rad, int kind)
 		if (g_gk[at].tex && (!k->tex || k->used < g_gk[at].used)) at = i;
 	}
 	if (w < 8 || h < 8 || !(px = malloc((size_t)W * H * sizeof *px))) return NULL;
-	if (kind) glass_pill(px, w, h, rad, g_glass_mat, kind == 2);
+	if (kind > 4) glass_pill_px(px, w, h, g_glass_mat, kind == 6);
+	else if (kind == 4) glass_panel_px(px, w, h, g_glass_mat);
+	else if (kind) glass_pill(px, w, h, rad, g_glass_mat, kind == 2);
 	else glass_panel(px, w, h, rad, g_glass_mat);
 	if ((t = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, W, H)))
 		SDL_UpdateTexture(t, NULL, px, W * (int)sizeof *px);

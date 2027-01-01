@@ -34,7 +34,7 @@
  * Controls (ctl_console_rows below), from the in-game menu and the console's
  * menu, so each screen says only what is true where it is opened. */
 typedef enum {
-	CTL_MOVING, CTL_SHELF, CTL_MENUS, CTL_MUSE, CTL_BOOK, CTL_ANYWHERE, CTL_PAGES
+	CTL_MOVING, CTL_SHELF, CTL_MENUS, CTL_MUSE, CTL_MUSELIST, CTL_BOOK, CTL_ANYWHERE, CTL_PAGES
 } ctl_page;
 
 /* ChaOS: the button held in the in-game menu to see the game without the
@@ -93,5 +93,7 @@ void ctl_set_fn_volume(bool on);
  * the level there (the Pixel 2, plat_battery_lights): the shelf's page then
  * says so. Not shown until it is set. */
 void ctl_set_battery_lights(bool on);
+/* ChaOS: the Brick Pro's sticks: the left one moves as the pad does */
+void ctl_set_sticks(bool on);
 
 #endif

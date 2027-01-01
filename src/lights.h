@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* ChaOS: the Brick's lights, as the player has them (System Settings > Lights).
+/* ChaOS: the Brick's lights, as the player has them (Appearance > Lights).
  *
  * What is chosen, and what that asks of the lights now: in the menus or a game,
  * charging, low on battery. The asking is a few lines of text handed to the

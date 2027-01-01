@@ -29,9 +29,15 @@
  * /sys/kernel/brick_leds/sticks: each axis, left X, left Y, right X, right Y,
  * as "axis rest end end" on a line: the launcher's calibration.
  *
- * Power: the Brick's lights have a 5 V supply of their own, switched by PD11,
- * on only while something is lit. On the Brick Pro the same pin feeds the
- * sticks: it is on from the start and not touched.
+ * Power: the lights have a 5 V supply of their own, switched by PD11, on only
+ * while something is lit. TrimUI's kernel turns it on as its own driver of
+ * them starts, on the Brick Pro too. Here nothing else does: taking the Pro's
+ * to be on already left all of its lights dark (the maintainer's, 2027-01-01).
+ * The sticks are said to share it there, so on a Pro it is never driven low,
+ * only let go of, as it was before.
+ *
+ * /sys/kernel/brick_leds/health: that pin as it was found, and what the
+ * controller says of the last picture, for the log.
  */
 #include <linux/module.h>
 #include <linux/delay.h>
@@ -63,6 +69,10 @@
 #define LEDC_DMA	0x18
 #define LEDC_INT	0x1c
 #define LEDC_STATUS	0x20
+/* the pins' and the clocks' own registers, only ever read: for `health` */
+#define PIO_AT	0x0300b000
+#define CCU_AT	0x03001000
+
 #define LEDC_RGB	(2 << 6)	/* the order TrimUI's tree asks for */
 
 #define FRAME	msecs_to_jiffies(33)
@@ -73,6 +83,8 @@ static struct kobject *dir;
 static DEFINE_MUTEX(lock);		/* everything below but the listening */
 static struct delayed_work tick;
 static bool have_gpio, powered, pro;
+static void __iomem *pio, *ccu;
+static u32 found_cfg, found_dat;	/* PD11 before this touched it */
 static u32 was[LFX_COUNT], lit[LFX_COUNT];	/* before the fade, and on the wire, 0xRRGGBB as sent */
 static unsigned int fade_from;
 static bool fading, closing;
@@ -153,8 +165,14 @@ static void power(bool on)
 {
 	if (on == powered)
 		return;
-	if (have_gpio)
+	if (have_gpio && pro) {
+		if (on)
+			gpio_direction_output(PD11, 1);
+		else
+			gpio_direction_input(PD11);
+	} else if (have_gpio) {
 		gpio_set_value_cansleep(PD11, on);
+	}
 	powered = on;
 	if (on)
 		usleep_range(2000, 4000);	/* for the 5 V to be there */
@@ -219,7 +237,7 @@ static void draw(void)
 	}
 	if (any_lit)
 		power(true);
-	if (!same || closing)
+	if (powered && (!same || closing))	/* (with no supply they are dark, and there is nobody to tell) */
 		send();
 	if (!any_lit && !again && !fading && !flashing && powered) {
 		msleep(2);			/* the dark picture's own time on the wire */
@@ -441,8 +459,25 @@ static ssize_t state_show(struct kobject *k, struct kobj_attribute *at, char *bu
 	return n;
 }
 
+/* PD11 (its function, 1 an output; its level) found and now; PE5, the wire's
+ * (5 the controller's); the controller's clock and gate, and it: its control
+ * and its status, whose first bit says a picture went out whole */
+static ssize_t health_show(struct kobject *k, struct kobj_attribute *at, char *buf)
+{
+	int n;
+
+	mutex_lock(&lock);
+	n = scnprintf(buf, PAGE_SIZE, "pd11 %u/%u found, %u/%u now, %s; pe5 %u; clock %08x gate %08x; ctrl %08x status %08x\n",
+		      found_cfg, found_dat, pio ? readl(pio + 0x70) >> 12 & 15 : 99, pio ? readl(pio + 0x7c) >> 11 & 1 : 99,
+		      have_gpio ? "ours" : "not ours", pio ? readl(pio + 0x90) >> 20 & 15 : 99,
+		      ccu ? readl(ccu + 0xbf0) : 0, ccu ? readl(ccu + 0xbfc) : 0, readl(base + LEDC_CTRL), readl(base + LEDC_STATUS));
+	mutex_unlock(&lock);
+	return n;
+}
+
+static struct kobj_attribute health_at = __ATTR_RO(health);
 static struct kobj_attribute scene_at = __ATTR_WO(scene), flash_at = __ATTR_WO(flash), state_at = __ATTR_RO(state), sticks_at = __ATTR_WO(sticks);
-static struct attribute *files[] = { &scene_at.attr, &flash_at.attr, &state_at.attr, &sticks_at.attr, NULL };
+static struct attribute *files[] = { &scene_at.attr, &flash_at.attr, &state_at.attr, &sticks_at.attr, &health_at.attr, NULL };
 static const struct attribute_group group = { .attrs = files };
 
 /* Dark, and nothing more: as it is unloaded, and as the Brick goes off */
@@ -467,6 +502,16 @@ static int going_off(struct notifier_block *nb, unsigned long what, void *arg)
 }
 static struct notifier_block off_nb = { .notifier_call = going_off };
 
+static void unmap(void)
+{
+	iounmap(base);
+	if (pio)
+		iounmap(pio);
+	if (ccu)
+		iounmap(ccu);
+	pio = ccu = NULL;
+}
+
 static int __init brick_leds_init(void)
 {
 	struct device_node *np = of_find_compatible_node(NULL, NULL, "allwinner,sunxi-leds");
@@ -485,8 +530,13 @@ static int __init brick_leds_init(void)
 		return -ENOMEM;
 	INIT_DELAYED_WORK(&tick, ticked);
 	pro = of_machine_is_compatible("trimui,brick-pro");
-	if (!pro) {
-		err = gpio_request_one(PD11, GPIOF_OUT_INIT_LOW, "lights 5 V");
+	pio = ioremap(PIO_AT, 0x400);
+	ccu = ioremap(CCU_AT, 0x1000);
+	found_cfg = pio ? readl(pio + 0x70) >> 12 & 15 : 99;
+	found_dat = pio ? readl(pio + 0x7c) >> 11 & 1 : 99;
+	/* one a Pro already drives high is somebody's, and is left to them */
+	if (!pro || !(found_cfg == 1 && found_dat == 1)) {
+		err = gpio_request_one(PD11, pro ? GPIOF_IN : GPIOF_OUT_INIT_LOW, "lights 5 V");
 		if (err)
 			pr_warn("brick-leds: their 5 V (PD11) isn't to be had: %d\n", err);
 		have_gpio = !err;
@@ -498,7 +548,8 @@ static int __init brick_leds_init(void)
 			kobject_put(dir);
 		if (have_gpio)
 			gpio_free(PD11);
-		iounmap(base);
+		have_gpio = false;
+		unmap();
 		return err;
 	}
 	register_reboot_notifier(&off_nb);
@@ -518,7 +569,8 @@ static void __exit brick_leds_exit(void)
 	dark();
 	if (have_gpio)
 		gpio_free(PD11);
-	iounmap(base);
+	have_gpio = false;
+	unmap();
 }
 
 module_init(brick_leds_init);

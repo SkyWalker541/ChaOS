@@ -44,6 +44,8 @@ Brick: Glass is the next Pre-Release's item, and Lights moves to Public.** Neith
 - **Only a Brick can say it is smooth.** Once Glass has been on, the log has `frames: glass, a menu: 60.0 a second, N of 1200
   late` and the same for no glass, and `glass: what is behind a menu, ready in N ms`.
 - **Left:** Dreamcast's menu (a process of its own) keeps the usual look; the see-through cartridges of the mockup aren't made.
+- **Next after image 9 (his, 2027-01-01, 12:20): Screen Test made over, for the Brick and the Brick Pro's own screens** (each
+  one's panel, size and timings; what a player looks for: dead or stuck pixels, backlight bleed, banding, gamma, tearing, edges).
 - **Waiting for his word:** Reflective LCD out of the drafts until its authors answer, or not; what the Home button does; whether
   2.9.5's list is right. hi-ban is in that shader's line too, not in our credits yet.
 

@@ -230,7 +230,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 			               KEY_W, KEY_H };
 			bool sel = (k->row == i && k->col == c);
 			ui_round_rect(r, &q, 8, sel ? L->key_sel : L->key);
-			ui_text(r, fk, lbl, q.x + KEY_W / 2, q.y + 12, 0,
+			ui_text(r, fk, lbl, q.x + KEY_W / 2, q.y + KEY_H / 2 - ui_font_mid(UI_F_MENU), 0,
 			        sel ? L->key_sel_ink : L->key_ink);
 		}
 	}
@@ -241,7 +241,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		               KB_COLS * KEY_W + (KB_COLS - 1) * KEY_GAP, KEY_H - 12 };
 		bool sel = (k->row == ROW_SPACE);
 		ui_round_rect(r, &q, 8, sel ? L->key_sel : L->key);
-		ui_text(r, ui_font(UI_F_META), "space", q.x + q.w / 2, q.y + 8, 0,
+		ui_text(r, ui_font(UI_F_META), "space", q.x + q.w / 2, q.y + q.h / 2 - ui_font_mid(UI_F_META), 0,
 		        sel ? L->key_sel_ink : L->dim);
 	}
 

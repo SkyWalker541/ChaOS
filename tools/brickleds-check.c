@@ -84,8 +84,10 @@ static u32 reg[64], wire[32], fifo[32];
 static int in_fifo, pictures;
 static bool mapped;
 static void *of_iomap(struct device_node *n, int i) { (void)n; (void)i; mapped = true; return reg; }
-static void iounmap(void *p) { (void)p; mapped = false; }
-static u32 readl(const void *p) { if (!mapped) die("read after it was let go of"); return *(const u32 *)p; }
+static u32 pins[256], clocks[1024];
+static void *ioremap(unsigned long at, unsigned long n) { (void)n; return at == 0x0300b000 ? (void *)pins : at == 0x03001000 ? (void *)clocks : NULL; }
+static void iounmap(void *p) { if (p == reg) mapped = false; }
+static u32 readl(const void *p) { if (((const u32 *)p >= pins && (const u32 *)p < pins + 256) || ((const u32 *)p >= clocks && (const u32 *)p < clocks + 1024)) return *(const u32 *)p; if (!mapped) die("read after it was let go of"); return *(const u32 *)p; }
 static bool supply;
 static void writel(u32 v, void *p)
 {
@@ -99,7 +101,7 @@ static void writel(u32 v, void *p)
 		if (in_fifo >= 32) die("the FIFO ran over");
 		fifo[in_fifo++] = v;
 		if (in_fifo == (int)(reg[0] >> 16 & 0x1fff)) {
-			if (!supply && !is_pro) die("a picture sent with no supply");
+			if (!supply) die("a picture sent with no supply");
 			if ((reg[3] & 0x3ff) != (u32)in_fifo - 1) die("its two lengths don't agree");
 			if (ktime_get() - sent_at < 1000) die("a picture sent while the last is still on the wire");
 			sent_at = ktime_get();
@@ -114,9 +116,15 @@ static void writel(u32 v, void *p)
 
 static bool gpio_held;
 #define GPIOF_OUT_INIT_LOW 0
-static int gpio_request_one(int g, int f, const char *n) { (void)f; (void)n; if (is_pro) die("the Pro's stick supply was taken"); if (g != 107) die("the wrong pin"); gpio_held = true; supply = false; return 0; }
+#define GPIOF_IN 1
+/* What broke (2027-01-01): this let the Pro's supply be off, as the driver took
+ * it to be on already, and every light of a Brick Pro stayed dark. Its sticks
+ * may share it, so there it is raised or let go of, never driven low. */
+static int gpio_request_one(int g, int f, const char *n) { (void)n; if (is_pro && f != GPIOF_IN) die("the Pro's supply was driven low"); if (g != 107) die("the wrong pin"); if (supply) die("a supply somebody else has on was taken"); gpio_held = true; supply = false; return 0; }
+static int gpio_direction_output(int g, int v) { if (g != 107 || !gpio_held) die("a pin that isn't ours"); if (is_pro && !v) die("the Pro's supply was driven low"); supply = v; return 0; }
+static int gpio_direction_input(int g) { if (g != 107 || !gpio_held) die("a pin that isn't ours"); supply = false; return 0; }
 static void gpio_free(int g) { (void)g; gpio_held = false; }
-static void gpio_set_value_cansleep(int g, int v) { if (g != 107 || !gpio_held) die("a pin that isn't ours"); supply = v; }
+static void gpio_set_value_cansleep(int g, int v) { if (is_pro && !v) die("the Pro's supply was driven low"); if (g != 107 || !gpio_held) die("a pin that isn't ours"); supply = v; }
 
 struct kobject { int x; };
 struct attribute { const char *name; int mode; };
@@ -211,7 +219,7 @@ int main(void)
 		if (module_up()) { printf("FAIL: it didn't come up on a %s\n", who); return 1; }
 		CK(all_dark(), "%s: not dark to begin with", who);
 		wait(500);
-		CK(!supply || is_pro, "%s: the supply on with nothing lit", who);
+		CK(!supply, "%s: the supply on with nothing lit", who);
 		CK(!tick.pending, "%s: something runs with nothing lit", who);
 
 		/* one color on the bar, green on the last four */
@@ -220,7 +228,7 @@ int main(void)
 		CK(seen(0) > 0 && seen(0) < 0x6E0000, "%s: no fade into a new scene (%06X)", who, seen(0));
 		wait(400);
 		for (i = 0; i < 22; i++) CK(seen(i) == (i < 8 ? 0x6E0000u : i >= 18 ? 0x006E00u : 0u), "%s: light %d is %06X", who, i, seen(i));
-		CK(supply || is_pro, "%s: lit with no supply", who);
+		CK(supply, "%s: lit with no supply", who);
 		i = pictures;
 		wait(20000);
 		CK(pictures == i && !tick.pending, "%s: still lights, and %d pictures sent in 20 s", who, pictures - i);
@@ -349,14 +357,14 @@ int main(void)
 		CK(ask("") == 0, "an empty scene refused");
 		flash("0\n");
 		wait(600);
-		CK(all_dark() && !tick.pending && (!supply || is_pro), "%s: not dark with an empty scene", who);
+		CK(all_dark() && !tick.pending && !supply, "%s: not dark with an empty scene", who);
 		ask("0 7 FF0000 000000 5 255 0\n");
 		wait(700);
 		while (ktime_get() != sent_at) wait(4);      /* just as a picture goes out */
 		if (n) at_off->notifier_call(at_off, 0, NULL);
 		module_down();
 		CK(all_dark() && !tick.pending && !files_up && !gpio_held && !mapped && !at_off && !opened, "%s: something left behind", who);
-		CK(!supply || is_pro, "%s: the supply left on", who);
+		CK(!supply, "%s: the supply left on", who);
 		closing = have_gpio = powered = false; in_fifo = any = 0;     /* (a module starts with its own memory) */
 		for (i = 0; i < 4; i++) axis[i] = 2048;
 	}

@@ -58,8 +58,8 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 		 * row for each page */
 		{
 			bool look = r == PM_THEME || r == PM_DIR || r == PM_SPEED || r == PM_COLOR || r == PM_GLASS ||
-			            r == PM_SHELVES;   /* Shelves opens from Appearance */
-			bool shelf = r == PM_LISTVIEW || r == PM_SHELF_NAME || r == PM_SHELF_ORDER ||
+			            r == PM_LIGHTS || r == PM_SHELVES;   /* Shelves opens from Appearance */
+			bool shelf = r == PM_LISTVIEW || r == PM_SHELF_NAME || r == PM_SHELF_COUNT || r == PM_SHELF_ORDER ||
 			             r == PM_SHELF_ARRANGE || r == PM_SHELF_FAV || r == PM_RECENT ||
 			             r == PM_SHELF_MUSE || r == PM_SHELF_LORE;
 			bool roms = r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC || r == PM_GBSORT ||
@@ -67,7 +67,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 			bool net  = r == PM_WIFI || r == PM_BT;
 			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_TOPUSB ||
 			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_NOTICES ||
-			            r == PM_SLEEP || r == PM_STICKS || r == PM_LIGHTS || r == PM_BTNTEST || r == PM_SCRTEST;
+			            r == PM_SLEEP || r == PM_STICKS || r == PM_BTNTEST || r == PM_SCRTEST;
 			int page = look ? 1 : roms ? 2 : net ? 3 : sys ? 4 : shelf ? 5 : 0;
 			/* Shelves first: it opens from Appearance, which is still open */
 			int want = u->shelf_page ? 5 : u->appearance ? 1 : u->rom_page ? 2
@@ -165,9 +165,10 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					                     .hint = "The read-along page's words" };
 					break;
 				case SMM_COLORS:
-					out[k] = (menu_row){ "Colors", u->colors ? u->colors : "Light",
-					                     true, .cycles = true,
-					                     .hint = "The page and its words, in Muse and Lore" };
+					out[k] = (menu_row){ "Colors", u->glass ? "Glass" : u->colors ? u->colors : "Light",
+					                     !u->glass, .cycles = !u->glass,
+					                     .hint = u->glass ? "Appearance > Glass has them while it is on"
+					                                      : "The page and its words, in Muse and Lore" };
 					break;
 				case SMM_ART:
 					out[k] = (menu_row){ "Album Art", NEEDS_WIFI(u, net), net,
@@ -365,9 +366,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_ORDER].cycles = true;
 	full[PM_SHELF_ARRANGE] = (menu_row){ "Arrange Shelves", NULL, true, .opens = true };
 	full[PM_SHELF_NAME]   = (menu_row){ "Show Shelf Name", u->shelf_name ? u->shelf_name : "On", true, .toggle = true };
+	/* ChaOS: how many games a console has, under it (the maintainer, 2027-01-01) */
+	full[PM_SHELF_COUNT]  = (menu_row){ "Show Game Count", u->shelf_count ? u->shelf_count : "On", true, .toggle = true };
 	/* ChaOS: the menus' accent, beside the other two rows about the look. */
 	full[PM_COLOR]        = (menu_row){ "Menu Color", u->menu_color, true };
-	full[PM_GLASS]        = (menu_row){ "Glass", u->glass ? u->glass : "not with Pixel Burst", u->glass != NULL };
+	full[PM_GLASS]        = (menu_row){ "Glass", u->glass ? u->glass : "Off", true };
 	/* Not "Sleep". The device has no suspend and is not getting one. This
 	 * powers off, and resume-into-game brings you back where you were, which
 	 * is what sleep would have been for. */
@@ -427,7 +430,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_LIGHTS].hint       = "Colors, effects and alerts";
 	full[PM_BTNTEST].hint      = "Every button and stick, shown and logged";
 	full[PM_SCRTEST].hint      = "Colors, edges and refresh, shown and logged";
-	full[PM_APPEARANCE].hint   = "Theme, layout, menu color and the shelves";
+	full[PM_APPEARANCE].hint   = "Theme, menu color, lights and the shelves";
 	full[PM_SHELVES].hint      = "Which shelves show, their order and their games";
 	full[PM_THEME].hint        = "The look of the cards on the shelf";
 	full[PM_DIR].hint          = "Which way the shelves move";
@@ -441,6 +444,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_LORE].hint   = "Lore on the systems row. START always opens it";
 	full[PM_SHELF_ORDER].hint  = "By release date, by name, by maker, or your own";
 	full[PM_SHELF_ARRANGE].hint = "Move the consoles into your own order";
+	full[PM_SHELF_COUNT].hint  = "How many games, under each console";
 	full[PM_SHELF_NAME].hint   = "The console's name, briefly, on changing shelf";
 	full[PM_SCRAPE].hint       = "Download box art for your games";
 	full[PM_ACHIEVEMENTS].hint = "Sign in to earn achievements as you play";
@@ -470,7 +474,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_AUDIO].cycles = full[PM_CHANNELS].cycles = full[PM_SLEEP].cycles = true;
 	full[PM_THEME].cycles = full[PM_DIR].cycles = full[PM_SPEED].cycles = true;
 	full[PM_LISTVIEW].cycles = full[PM_COLOR].cycles = true;
-	full[PM_GLASS].cycles = u->glass != NULL;
+	full[PM_GLASS].cycles = true;
 	{
 		pm_row ids[PM_ROWS];
 		int k, n = sys_menu_tortos_rows(u, ids);

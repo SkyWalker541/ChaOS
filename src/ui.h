@@ -103,6 +103,7 @@ int ui_font_line(ui_font_role role);
  * one-line note by this, and a screen that wants to know whether its rows fit
  * has to ask the same question the same way. */
 int ui_font_height(ui_font_role role);
+int ui_font_mid(ui_font_role role);      /* a line's top to the middle of its capitals */
 
 /* Draw text with its top-left at (x,y). anchor: -1 left, 0 center, 1 right,
  * applied to x. Returns the drawn width. Rendering is cached per (font,

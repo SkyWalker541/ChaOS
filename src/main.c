@@ -1362,6 +1362,7 @@ static bool g_lore_shelf = true;
 /* ChaOS: Show Shelf Name (shelf_name): the console's name, after turning to
  * its shelf in card view (draw_shelf_note) */
 static bool g_shelf_name = true;
+static bool g_shelf_count = true;       /* ChaOS: Show Game Count (shelf_count), under each console */
 /* ChaOS: the consoles' order on the systems row (shelf_order, "release",
  * "az" or "maker"): systems.cfg's own, which is by release; by name; or by
  * maker, each maker's home consoles then its handhelds, so the Game Boys sit
@@ -5132,9 +5133,12 @@ static int  g_glass;              /* Appearance > Glass, by GLASS[] */
 static bool g_shelf_live;         /* the shelf itself is being drawn, not a menu over it */
 
 typedef struct { SDL_Texture *tex; SDL_Renderer *r; unsigned gen; uint64_t key, no; unsigned at; } glass_back;      /* no: one that couldn't be made, not tried again each frame */
-static glass_back g_back_shelf, g_back_game;
+static glass_back g_back_shelf, g_back_game, g_back_cl;
 
 static uint64_t glass_mix(uint64_t h, uint64_t v) { return (h ^ v) * 1099511628211ull; }
+
+/* Pixel Burst's is in squares */
+#define GLASS_SCALE (ui_pixel() ? SDL_ScaleModeNearest : SDL_ScaleModeLinear)
 
 /* The screen as it is drawn so far, blurred, kept in `b` as `key` */
 static void glass_take(app *a, glass_back *b, uint64_t key)
@@ -5150,11 +5154,12 @@ static void glass_take(app *a, glass_back *b, uint64_t key)
 		b->r = a->r;
 		b->gen = ui_gen();
 		SDL_SetTextureBlendMode(b->tex, SDL_BLENDMODE_NONE);
-		SDL_SetTextureScaleMode(b->tex, SDL_ScaleModeLinear);
 	}
 	if (s && px && b->tex && SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0 &&
-	    drawer_blur(s->pixels, s->pitch, s->w, s->h, div, 5, 256, px) &&
+	    drawer_blur(s->pixels, s->pitch, s->w, s->h, div, ui_pixel() ? 3 : 5, 256, px) &&
+	    (!ui_pixel() || (glass_chunky(px, w, h), true)) &&
 	    SDL_UpdateTexture(b->tex, NULL, px, w * (int)sizeof *px) == 0) {
+		SDL_SetTextureScaleMode(b->tex, GLASS_SCALE);
 		b->key = key;
 		b->at = plat_now_ms();
 	} else { b->key = 0; b->no = key; }
@@ -5163,19 +5168,42 @@ static void glass_take(app *a, glass_back *b, uint64_t key)
 	if (said < 20) { fprintf(stderr, "glass: what is behind a menu, %s in %u ms\n", b->key ? "ready" : "not made", plat_now_ms() - t0); said++; }
 }
 
+/* `g_back_dark` is how much black is about to go over it, of 255: it is copied
+ * that much darker instead, and backdrop_dim then paints nothing. A whole
+ * screen of blending less, each frame. */
+static int  g_back_dark;
+static bool g_back_darked;
+
 static bool glass_put(app *a, const glass_back *b)
 {
-	return b->key && b->tex && b->r == a->r && b->gen == ui_gen() && SDL_RenderCopy(a->r, b->tex, NULL, NULL) == 0;
+	const Uint8 m = (Uint8)(255 - g_back_dark);
+
+	if (!b->key || !b->tex || b->r != a->r || b->gen != ui_gen()) return false;
+	SDL_SetTextureColorMod(b->tex, m, m, m);
+	if (SDL_RenderCopy(a->r, b->tex, NULL, NULL) != 0) return false;
+	g_back_darked = g_back_dark > 0;
+	g_back_dark = 0;
+	return true;
+}
+
+static void backdrop_dim(app *a, int black)
+{
+	g_back_dark = 0;
+	if (g_back_darked) { g_back_darked = false; return; }
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, (Uint8)black);
+	SDL_RenderFillRect(a->r, NULL);
 }
 
 /* A shelf's own ground: its color, in two soft lights, and over it the art of
  * the game chosen, once the shelf has settled on it */
-#define GART_W 128
-#define GART_H 96
+#define GART_W (ui_pixel() ? 64 : 128)
+#define GART_H (ui_pixel() ? 48 : 96)
 static void glass_art_make(app *a, SDL_Texture *to, SDL_Texture *art)
 {
 	static SDL_Texture *mid;
 	static unsigned made_for;
+	static bool px;
 	SDL_Texture *was = SDL_GetRenderTarget(a->r);
 	SDL_Rect src;
 	SDL_BlendMode bm;
@@ -5183,6 +5211,8 @@ static void glass_art_make(app *a, SDL_Texture *to, SDL_Texture *art)
 	int w = 0, h = 0, i, pass;
 
 	if (made_for != ui_gen()) { mid = NULL; made_for = ui_gen(); }
+	if (mid && px != ui_pixel()) { SDL_DestroyTexture(mid); mid = NULL; }
+	px = ui_pixel();
 	if (!mid && (mid = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, GART_W, GART_H)))
 		SDL_SetTextureScaleMode(mid, SDL_ScaleModeLinear);
 	SDL_QueryTexture(art, NULL, NULL, &w, &h);
@@ -5215,6 +5245,7 @@ static void glass_art_make(app *a, SDL_Texture *to, SDL_Texture *art)
 
 		if (SDL_SetRenderTarget(a->r, pass & 1 ? mid : to) != 0) break;
 		SDL_SetTextureBlendMode(from, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(from, SDL_ScaleModeLinear);
 		SDL_SetTextureColorMod(from, 255, 255, 255);
 		for (i = 0; i < 9; i++) {
 			const int dx = OFF[i][0] * WIDE[pass], dy = OFF[i][1] * WIDE[pass];
@@ -5229,7 +5260,10 @@ static void glass_art_make(app *a, SDL_Texture *to, SDL_Texture *art)
 	if (!was) plat_draw_to_screen();
 }
 
-static void glass_ground(app *a)
+#define GROUND_KEEP (~(uint64_t)0)      /* as it is */
+static unsigned g_ground_wait;            /* ms until it has something to move; for the loops of Muse and Lore */
+
+static void glass_ground(app *a, SDL_Texture *t, uint64_t k, unsigned wait)
 {
 	static SDL_Texture *light, *art[2];
 	static unsigned made_for;
@@ -5237,40 +5271,46 @@ static void glass_ground(app *a)
 	static unsigned since, asked;
 	static int cur;
 	static bool none = true, was_none = true;
-	SDL_Texture *t = NULL;
-	uint64_t k = 0;
-	unsigned now = plat_now_ms(), wait = 90;      /* once it has been there a moment: running down a list makes none */
+	static bool px;
+	unsigned now = plat_now_ms();
 	float f;
 	int i;
 
+	g_ground_wait = (unsigned)-1;
 	if (made_for != ui_gen()) { light = art[0] = art[1] = NULL; key = want = 0; none = true; made_for = ui_gen(); }
+	if (px != ui_pixel()) {      /* another theme: its squares, or none */
+		if (light) SDL_DestroyTexture(light);
+		for (i = 0; i < 2; i++) if (art[i]) SDL_DestroyTexture(art[i]);
+		light = art[0] = art[1] = NULL;
+		key = want = 0;
+		none = was_none = true;
+	}
+	px = ui_pixel();
+	if (k == GROUND_KEEP) k = want = key;
 	if (!light) {
-		Uint32 px[48 * 64];
+		static const unsigned char BAYER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+		const int lw = px ? 128 : 64, lh = px ? 96 : 48;
+		static Uint32 spot[128 * 96];
 		int x, y;
 
-		for (y = 0; y < 48; y++) for (x = 0; x < 64; x++) {
-			float u = (x - 50) / 30.0f, v = (y - 8) / 26.0f, p = (x - 8) / 34.0f, q = (y - 40) / 22.0f;
+		for (y = 0; y < lh; y++) for (x = 0; x < lw; x++) {
+			const float X = (float)x * 64 / lw, Y = (float)y * 48 / lh;
+			float u = (X - 50) / 30.0f, v = (Y - 8) / 26.0f, p = (X - 8) / 34.0f, q = (Y - 40) / 22.0f;
 			float l = .11f + .34f * expf(-(u * u + v * v)) + .27f * expf(-(p * p + q * q));
 			int c = (int)(l * 255);
 
-			px[y * 64 + x] = 0xFF000000u | (Uint32)c << 16 | (Uint32)c << 8 | (Uint32)c;
+			if (px) c = (c + BAYER[y & 3][x & 3]) / 16 * 16;      /* a few shades, dithered */
+			spot[y * lw + x] = 0xFF000000u | (Uint32)c << 16 | (Uint32)c << 8 | (Uint32)c;
 		}
-		if (!(light = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 48))) return;
-		SDL_UpdateTexture(light, NULL, px, 64 * 4);
+		if (!(light = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, lw, lh))) return;
+		SDL_UpdateTexture(light, NULL, spot, lw * 4);
 		SDL_SetTextureBlendMode(light, SDL_BLENDMODE_NONE);
-		SDL_SetTextureScaleMode(light, SDL_ScaleModeLinear);
-	}
-	if (a->sys.count > 0 && (a->screen != SCREEN_SYSTEMS || CARD_DIRS[g_dir].both)) {
-		sysview *v = &a->view[a->sys_cursor];
-
-		if (v->cursor >= 0 && v->cursor < v->list.count && v->tex && (t = v->tex[v->cursor]))
-			k = glass_mix(glass_mix(glass_mix(14695981039346656037ull, (uint64_t)a->sys_cursor + 1), (uint64_t)v->cursor + 1), (uint64_t)(uintptr_t)t + g_art_gen);
-		else if (v->list.count > 0) wait = 400;      /* its art may still be coming in */
+		SDL_SetTextureScaleMode(light, GLASS_SCALE);
 	}
 	if (k != want) { want = k; asked = now; }
 	if (want != key && !SDL_GetRenderTarget(a->r)) {
-		if (now - asked >= wait || a->screen == SCREEN_SYSTEMS || g_shot_still) {
-			if (want) {
+		if (now - asked >= wait || g_shot_still) {
+			if (want && t) {
 				cur = !cur;
 				if (!art[cur] && (art[cur] = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, GART_W, GART_H)))
 					SDL_SetTextureScaleMode(art[cur], SDL_ScaleModeLinear);
@@ -5280,10 +5320,13 @@ static void glass_ground(app *a)
 			was_none = none;      /* the other is an old one, then, or never drawn */
 			none = !want;
 			since = now;
-		} else redraw_at(asked + wait + 1);
+		} else {
+			redraw_at(asked + wait + 1);
+			g_ground_wait = asked + wait + 1 - now;
+		}
 	}
 	f = g_shot_still ? 1.0f : (float)(now - since) / 220.0f;
-	if (f < 1.0f) redraw_now();
+	if (f < 1.0f) { redraw_now(); g_ground_wait = 0; }
 	else f = 1.0f;
 	/* under the last one: the one before, while it fades, or the color */
 	if (none || f < 1.0f || !art[cur]) {
@@ -5297,9 +5340,26 @@ static void glass_ground(app *a)
 		if (!p || al <= 0.0f || (!key && f >= 1.0f)) continue;
 		SDL_SetTextureBlendMode(p, al >= 1.0f ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
 		SDL_SetTextureAlphaMod(p, (Uint8)(al * 255));
+		SDL_SetTextureScaleMode(p, GLASS_SCALE);
 		SDL_SetTextureColorMod(p, 118, 118, 126);      /* dim enough for names to read on */
 		SDL_RenderCopy(a->r, p, NULL, NULL);
 	}
+}
+
+static void glass_shelf_ground(app *a)
+{
+	SDL_Texture *t = NULL;
+	uint64_t k = 0;
+	unsigned wait = a->screen == SCREEN_SYSTEMS ? 0 : 90;      /* once it has been there a moment: running down a list makes none */
+
+	if (a->sys.count > 0 && (a->screen != SCREEN_SYSTEMS || CARD_DIRS[g_dir].both)) {
+		sysview *v = &a->view[a->sys_cursor];
+
+		if (v->cursor >= 0 && v->cursor < v->list.count && v->tex && (t = v->tex[v->cursor]))
+			k = glass_mix(glass_mix(glass_mix(14695981039346656037ull, (uint64_t)a->sys_cursor + 1), (uint64_t)v->cursor + 1), (uint64_t)(uintptr_t)t + g_art_gen);
+		else if (v->list.count > 0) wait = 400;      /* its art may still be coming in */
+	}
+	glass_ground(a, t, k, wait);
 }
 
 /* A few words in a pill of it, as the shelf's count is */
@@ -5307,7 +5367,20 @@ static void glass_words(app *a, TTF_Font *f, const char *s, int cx, int y, float
 {
 	int w = ui_text_width(f, s), h = ui_font_line(UI_F_META);
 
-	if (ui_glass()) ui_glass_pill(a->r, &(SDL_Rect){ cx - w / 2 - 24, y - 7, w + 48, h + 14 }, (h + 14) / 2, false, (int)(alpha * 255));
+	if (ui_glass()) ui_glass_pill(a->r, &(SDL_Rect){ cx - w / 2 - 24, y + ui_font_mid(UI_F_META) - (h + 14) / 2, w + 48, h + 14 }, (h + 14) / 2, false, (int)(alpha * 255));
+}
+
+/* TORTOS_FITSPY=1: what of a chosen row isn't inside its bubble, or not in the
+ * middle of it (the maintainer, 2027-01-01: arrows sat on its edge); for
+ * tools/bubble-check.sh. `x0` to `x1` what is drawn, `mid` its middle. */
+static void bubble_spy(const SDL_Rect *b, float x0, float x1, int mid, const char *what)
+{
+	static int on = -1;
+	const int off = mid - (b->y + b->h / 2);
+
+	if (on < 0) on = getenv("TORTOS_FITSPY") != NULL;
+	if (!on) return;
+	fprintf(stderr, "BUBBLE %s: %s\n", x0 >= (float)b->x + 6 && x1 <= (float)(b->x + b->w) - 6 && off >= -1 && off <= 1 ? "ok" : "OUT", what);
 }
 
 /* A list's chosen row, on the pages that aren't menus */
@@ -5321,7 +5394,7 @@ static void draw_background(app *a)
 {
 	SDL_Renderer *r = a->r;
 
-	if (ui_glass()) { glass_ground(a); return; }
+	if (ui_glass()) { glass_shelf_ground(a); return; }
 	SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
 	SDL_RenderClear(r);
 	/* A wash of the focused system's color along the bottom edge, so the
@@ -5748,9 +5821,11 @@ static void draw_systems(app *a)
 			 * that says so - clang does not. */
 			snprintf(line, sizeof line, "no games in Roms/%.96s", label->folder);
 	}
-	glass_words(a, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, label_a);
-	ui_text(a->r, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, 0,
-	        ui_fade(ui_glass() ? UI_TEXT : UI_TEXT_DIM, label_a));
+	if (g_shelf_count) {
+		glass_words(a, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, label_a);
+		ui_text(a->r, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, 0,
+		        ui_fade(ui_glass() ? UI_TEXT : UI_TEXT_DIM, label_a));
+	}
 	(CARD_DIRS[g_dir].vertical ? ui_rail_v : ui_rail)
 		(a->r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, a->cf_sys.pos, a->sys.count,
 		 s->accent, rail_sys_hue, a);
@@ -6901,7 +6976,8 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	ui_set_glass(g_glass);
 	if (ui_glass()) accent = glass_ink(accent);
 	if (!g_shelf_live) plat_frames_of(frames_word(true));      /* (the List is one too) */
-	TTF_Font *fm = ui_font(UI_F_MENU), *fh = ui_glass_head(ui_font(UI_F_LABEL), heading);
+	/* the List's title stays in the List's own letters (the maintainer, 2027-01-01) */
+	TTF_Font *fm = ui_font(UI_F_MENU), *fh = g_shelf_live ? ui_font(UI_F_LABEL) : ui_glass_head(ui_font(UI_F_LABEL), heading);
 	int row_h = menu_row_h();
 	int pad = menu_pad();
 	/* A rule is 2px of bar plus the gap the heading's rule gets below it, so
@@ -6964,6 +7040,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	 * side of a move cross over correctly without anyone tracking which row
 	 * was left. */
 	float plate_y = -1e9f, plate_h = 0.0f;
+	SDL_Rect plate = { 0 };      /* with no row chosen, none */
 	int line_head   = ui_font_line(UI_F_LABEL);
 	/* A heading may carry a second line, separated by a newline. Nothing else
 	 * passes one; the achievements screen does, because its heading is a game
@@ -6975,7 +7052,8 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	int head_h      = heading ? line_head * head_lines + pad : 0;
 	int content_off = heading ? head_h + pad / 2 : pad;
 	bool two_col = false;
-	int content_w = 0, i, k, rows_h = 0;
+	int content_w = 0, i, k, rows_h = 0, gutter = 0;
+	bool chev = false;
 	/* ChaOS: WHAT THE SELECTED ROW DOES, in a line under the rows. A menu
 	 * whose rows carry a hint (menu_row.hint) keeps a footer for it, the
 	 * same height whichever row is on, so moving the cursor never moves the
@@ -7032,6 +7110,15 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 
 		if (w2 > w) w = w2;
 		if (w > content_w) content_w = w;
+	}
+	for (i = 0; i < n && !chev; i++) chev = rows[i].opens || rows[i].cycles;
+	/* ChaOS: the arrow at a row's end, whole and inside the chosen row's
+	 * plate (the maintainer, 2027-01-01: they sat on its edge): its point a
+	 * little in from the plate's end, and the values clear of it */
+	if (chev && !ui_pixel()) {
+		gutter = (int)(text_h * 1.0f) - pad / 2;
+		if (gutter < 0) gutter = 0;
+		content_w += gutter;
 	}
 	if (fixed_w > 0) content_w = fixed_w;
 	if (content_w > TORTOS_SCREEN_W - margin * 2 - pad * 2)
@@ -7271,7 +7358,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			int right = panel.x + panel.w - pad;
 
 			draw_menu_status(a->r, left, right,
-			                 ui_glass() ? hy + asc - cap / 2 - TTF_FontAscent(ui_font(UI_F_META)) + meta_cap / 2
+			                 fh != ui_font(UI_F_LABEL) ? hy + asc - cap / 2 - TTF_FontAscent(ui_font(UI_F_META)) + meta_cap / 2
 			                            : hy + (line_head - ui_font_height(UI_F_META)) / 2,
 			                 cx - hw / 2 - pad, cx + hw / 2 + pad);
 		}
@@ -7379,6 +7466,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			content_w -= pix_gut;
 		}
 	}
+	content_w -= gutter;
+	const float chev_x = ui_pixel() ? (float)(content_x + content_w) + (float)pix_gut * 0.62f
+	                                : (float)(lane_x + lane_w - pad / 2) - (float)text_h * 0.42f;
 	g_menu_seen.row_w = content_w;       /* where a list's names start to slide */
 
 	/* THE HIGHLIGHT SLIDES. It used to be drawn inside the row loop at
@@ -7471,7 +7561,6 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		unsigned nowp = plat_now_ms();
 		float dt = mm->pl_last ? (float)(nowp - mm->pl_last) : 0.0f;
 		float tgt_h = (float)ROW_H(rows[sel]);
-		SDL_Rect plate;
 
 		mm->pl_last = nowp;
 		if (dt > 100.0f) dt = 100.0f;
@@ -7622,7 +7711,8 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			else            for (j = i; j < first; j++) y -= ROW_H(rows[j]);
 		}
 		/* Centered in ITS OWN row, not in row_h: a note is shorter. */
-		ty = y + (ROW_H(rows[i]) - text_h) / 2 + ink_off;
+		ty = ROW_IS_NOTE(rows[i]) ? y + (ROW_H(rows[i]) - text_h) / 2 + ink_off
+		                          : y + ROW_H(rows[i]) / 2 - ui_font_mid(UI_F_MENU);
 
 		/* The same bar as the heading's, at the same alpha and width. If one
 		 * is ever retuned the other follows, which is the point. */
@@ -7683,8 +7773,13 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			vc = col_mix(vc, (SDL_Color){ 0x17, 0x15, 0x1C, 255 }, sel_w);
 		/* ChaOS: a row that opens another screen, with a chevron in the
 		 * right margin: the value's color, so it brightens with the row */
+		if (i == sel && plate.w && !ROW_IS_NOTE(rows[i])) {
+			bubble_spy(&plate, (float)content_x, (float)(content_x + content_w), ty + ui_font_mid(UI_F_MENU), rows[i].label);
+			if (rows[i].live && (rows[i].opens || rows[i].cycles))
+				bubble_spy(&plate, chev_x - (float)text_h * 0.2f, chev_x + (float)text_h * 0.2f, y + ROW_H(rows[i]) / 2, "its arrow");
+		}
 		if (rows[i].opens && rows[i].live && !ROW_IS_NOTE(rows[i]))
-			draw_chevron(a->r, (float)(content_x + content_w) + (ui_pixel() ? (float)pix_gut * 0.62f : (float)(pad / 2)),
+			draw_chevron(a->r, chev_x,
 			             y + ROW_H(rows[i]) / 2.0f, (float)text_h * 0.5f, +1,
 			             rows[i].value ? vc : lc);
 		/* ChaOS: a dot after the label, in the panel's color: something new
@@ -7833,7 +7928,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 					draw_chevron(a->r, (float)(content_x + content_w - vw) - ah * 1.2f,
 					             cy, ah, -1, ac);
 					if (!rows[i].opens)
-						draw_chevron(a->r, (float)(content_x + content_w) + (ui_pixel() ? (float)pix_gut * 0.62f : (float)(pad / 2)),
+						draw_chevron(a->r, chev_x,
 						             cy, ah, +1, ac);
 				}
 			} else if (vw > lw) {
@@ -8161,6 +8256,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.muse_playing = u.muse && lock_allowed();
 		u.text_size  = TEXT_SIZES[g_text_size].name;
 		u.colors     = CL_LOOK_LIST[g_cl_look].label;
+		u.glass      = g_glass ? GLASS[g_glass].name : NULL;
 		u.sort       = u.muse ? ml_order_label((ml_order)a->view[sys].sort, u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -8183,6 +8279,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.muse_shelf = g_muse_shelf ? "On" : "Off";
 		u.lore_shelf = g_lore_shelf ? "On" : "Off";
 		u.shelf_name = g_shelf_name ? "On" : "Off";
+		u.shelf_count = g_shelf_count ? "On" : "Off";
 		u.shelf_order = SHELF_ORDER_LABEL[g_shelf_order];
 		u.lights    = plat_lights_ok() ? (g_lights.on ? "On" : "Off") : NULL;
 		u.top_usb   = plat_top_usb_ok() ? (db_get_int(db_dev(), "usb.top", 0) ? "On" : "Off") : NULL;
@@ -8203,7 +8300,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		               upd_get() == UPD_READY;
 		u.sync      = sth_row_value();
 		u.menu_color = MENU_COLORS[g_menu_color].name;
-		u.glass = CARDS_PIXEL_UI(g_cards) ? NULL : GLASS[g_glass].name;
+		u.glass = GLASS[g_glass].name;
 		u.update    = upd_row_value();
 		u.auto_off  = a->auto_off;
 		{
@@ -8642,10 +8739,9 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (st->backdrop) {
 			st->backdrop(a, ctx);
 		} else {
+			g_back_dark = 120;
 			draw_shelf(a);
-			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
-			SDL_RenderFillRect(a->r, NULL);
+			backdrop_dim(a, 120);
 		}
 		if (!(st->peek && a->in.down[PEEK_KEY])) {
 			g_menu_root = st->root;
@@ -14502,6 +14598,7 @@ static void controls_screen(app *a)
 
 	ctl_set_fn_volume(plat_brightness_on_volume());
 	ctl_set_battery_lights(plat_battery_lights());
+	ctl_set_sticks(plat_sticks((int[4]){ 0 }));
 
 	while (!done && !want_quit && a->running) {
 		menu_row rows[CTL_MAX_ROWS];
@@ -15209,7 +15306,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	}
 
 	/* ChaOS: Glass, seen on this very menu, as Menu Color is */
-	if (sel == PM_GLASS && (d || key == IN_ACCEPT) && !ui_pixel()) {
+	if (sel == PM_GLASS && (d || key == IN_ACCEPT)) {
 		g_glass = (g_glass + (d ? d : 1) + GLASS_COUNT) % GLASS_COUNT;
 		ui_set_glass(g_glass);
 		db_set_str(db_dev(), "glass", GLASS[g_glass].id);
@@ -15249,6 +15346,12 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	if (sel == PM_SHELF_NAME && (d || key == IN_ACCEPT)) {
 		g_shelf_name = !g_shelf_name;
 		db_set_str(db_dev(), "shelf_name", g_shelf_name ? "on" : "off");
+		return MENU_STAY;
+	}
+	if (sel == PM_SHELF_COUNT && (d || key == IN_ACCEPT)) {
+		g_shelf_count = !g_shelf_count;
+		db_set_str(db_dev(), "shelf_count", g_shelf_count ? "on" : "off");
+		g_back_shelf.key = 0;      /* Glass: seen at once behind the menu */
 		return MENU_STAY;
 	}
 	if (sel == PM_SHELF_ARRANGE && key == IN_ACCEPT) {
@@ -16619,19 +16722,30 @@ static bool              g_muse_gone;    /* that rule ended what was underneath 
 /* The colours, Muse's and Lore's Colors in their Settings (clcolors.h): every
  * Classic screen, its keyboard and the read page draw from these. */
 typedef struct { SDL_Color bg, bar, rule, ink, soft, hi, hi_ink, dim; } cl_palette;
+/* Their Colors, or Glass's own while it is on (Appearance > Glass) */
+static int cl_look_id(void) { return ui_glass() ? CL_LOOKS + ui_glass() : g_cl_look; }
+static const cl_look *cl_look_now(void)
+{
+	static cl_look l;
+	static int made;
+
+	if (!ui_glass()) return &CL_LOOK_LIST[g_cl_look];
+	if (made != ui_glass()) { made = ui_glass(); glass_look(made, &l); }
+	return &l;
+}
 static const cl_palette *cl_pal(void)
 {
 	static cl_palette p;
 	static int made = -1;
 
-	if (made != g_cl_look) {
-		const cl_look *l = &CL_LOOK_LIST[g_cl_look];
+	if (made != cl_look_id()) {
+		const cl_look *l = cl_look_now();
 
 #define CL_C(v) ((SDL_Color){ (Uint8)((v) >> 16), (Uint8)((v) >> 8), (Uint8)(v), 255 })
 		p = (cl_palette){ CL_C(l->bg), CL_C(l->bar), CL_C(l->rule), CL_C(l->ink),
 		                  CL_C(l->soft), CL_C(l->hi), CL_C(l->hi_ink), CL_C(l->dim) };
 #undef CL_C
-		made = g_cl_look;
+		made = cl_look_id();
 	}
 	return &p;
 }
@@ -16682,9 +16796,11 @@ static struct {
 #define VH (g_mini.on ? MINI_H : TORTOS_SCREEN_H)
 
 #define CL_TOP    (g_mini.on ? 46 : 64)                        /* the line along the top */
-#define CL_ROW_H  (g_mini.on ? 60 : 58)
+#define CL_ROW_H  (g_mini.on ? 60 : ui_glass() ? 57 : 58)
+#define CL_Y0     (CL_TOP + (ui_glass() && !g_mini.on ? 8 : 0))  /* the first row: clear of a pane's edge */
 #define CL_LIST_W (g_mini.on ? 548 : 552)                       /* the list's pane */
 #define CL_ROWS   ((VH - CL_TOP) / CL_ROW_H)
+#define CL_IN     (ui_glass() ? 34 : 24)                        /* a row's words in from its pane's ends */
 #define CL_LIST   ((SDL_Rect){ 0, CL_TOP, CL_LIST_W, VH - CL_TOP })
 
 /* Asked by every Muse and Lore loop as it reads the buttons: true closes them
@@ -16737,7 +16853,7 @@ static void mini_put_soft(SDL_Renderer *r, const SDL_Rect *q, const SDL_Rect *in
 }
 
 /* The drawer `seen` of the way down, over the game, on the screen */
-static void mini_put(app *a, float seen)
+static void mini_paint(app *a, float seen)
 {
 	SDL_Renderer *r = a->r;
 	SDL_Rect q = { MINI_X, MINI_Y - (int)((1.0f - seen) * (MINI_Y + MINI_OH) + 0.5f), MINI_OW, MINI_OH };
@@ -16757,13 +16873,23 @@ static void mini_put(app *a, float seen)
 	}
 	if (seen > 0.0f) {
 		/* the border over the page: it rounds the page's corners */
-		if (ui_pixel()) ui_panel(r, &q, MENU_RADIUS, MENU_ACCENT);
+		if (ui_pixel() || ui_glass()) ui_panel(r, &q, MENU_RADIUS, MENU_ACCENT);
+		/* (a clear page's colors have their own clearness in them already) */
+		if (!ui_glass() || SDL_SetTextureBlendMode(g_mini.page, SDL_ComposeCustomBlendMode(
+		        SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+		        SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD)) != 0)
+			SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
 		SDL_RenderCopy(r, g_mini.page, NULL, &in);
-		if (!ui_pixel()) ui_panel_ring(r, &q, MENU_RADIUS, MENU_ACCENT);
+		if (!ui_pixel() && !ui_glass()) ui_panel_ring(r, &q, MENU_RADIUS, MENU_ACCENT);
 		(void)draw_low_battery_chrome(r);
 	}
 	plat_draw_osd(r);
-	plat_present();
+}
+
+static void mini_put(app *a, float seen)
+{
+	mini_paint(a, seen);
+	if (!(g_mini.sgame && g_mini.sblur)) plat_present();      /* (the CPU's has shown itself) */
 }
 
 static void mini_slide(app *a, bool down)
@@ -16802,7 +16928,7 @@ static void mini_corners(SDL_Renderer *r)
 	const int rad = MENU_RADIUS - UI_PANEL_BORDER;
 	int y;
 
-	if (ui_pixel()) return;
+	if (ui_pixel() || ui_glass()) return;
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 	SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
 	for (y = 0; y < rad; y++) {
@@ -16819,9 +16945,61 @@ static void mini_corners(SDL_Renderer *r)
 }
 
 /* A Muse or Lore screen's page, cleared to draw on. */
-static void cl_page(SDL_Renderer *r)
+/* ---- with Glass: a page's ground is the cover it is about, soft, its parts
+ * are panes over it, and the chosen row a lit one. In the drawer the page is
+ * clear, over one pane and the game (mini_put). */
+static struct { SDL_Texture *tex; uint64_t key; } g_cl_art;
+static bool cl_glass(void) { return ui_glass() && !g_mini.on; }
+
+/* The cover the page about to be drawn is about; `id` tells two apart whose
+ * pictures were at one address */
+static void cl_art(SDL_Texture *tex, int id)
 {
+	g_cl_art.tex = tex;
+	g_cl_art.key = tex ? glass_mix(glass_mix(1469598103934665603ull, (uint64_t)(uintptr_t)tex + g_art_gen), (uint64_t)(id + 2)) : GROUND_KEEP;
+}
+
+/* `wait`, or sooner while the ground still changes */
+static unsigned cl_ground_wait(unsigned wait)
+{
+	return cl_glass() && g_ground_wait < wait ? g_ground_wait : wait;
+}
+
+/* A part of the page, the page's own measures: the pane is a little inside them */
+static void cl_pane(SDL_Renderer *r, int x, int y, int w, int h)
+{
+	if (cl_glass()) ui_panel(r, &(SDL_Rect){ x + 8, y + 2, w - 16, h - 10 }, 18, MENU_ACCENT);
+}
+
+/* The chosen row's own */
+static void cl_chosen(SDL_Renderer *r, SDL_Rect q)
+{
+	if (ui_glass()) {
+		ui_glass_pill(r, &(SDL_Rect){ q.x + 16, q.y + 3, q.w - 32, q.h - 6 }, 16, true, 255);
+		return;
+	}
+	SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
+	SDL_RenderFillRect(r, &q);
+}
+
+static void cl_page(app *a)
+{
+	SDL_Renderer *r = a->r;
+
+	ui_set_glass(g_glass);
 	if (g_mini.on) SDL_SetRenderTarget(r, g_mini.page);
+	if (ui_glass()) {
+		SDL_Texture *t = g_cl_art.tex;
+
+		g_cl_art.tex = NULL;      /* this page's alone */
+		if (g_mini.on) {
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+			SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+			SDL_RenderClear(r);
+		} else glass_ground(a, t, t ? g_cl_art.key : GROUND_KEEP, 90);
+		SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+		return;
+	}
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(r, CL_BG.r, CL_BG.g, CL_BG.b, 255);
 	SDL_RenderClear(r);
@@ -16830,6 +17008,7 @@ static void cl_page(SDL_Renderer *r)
 /* And shown, with the volume's line over it. The first one slides down. */
 static void cl_show(app *a)
 {
+	g_back_cl.key = g_back_cl.no = 0;
 	draw_letter_popup(a);      /* in the drawer, in the drawer's own page */
 	if (!g_mini.on) {
 		plat_draw_osd(a->r);
@@ -17463,8 +17642,9 @@ static unsigned rd_draw(app *a, const mu_now *mn, const char *title, int cur, in
 
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	if (cl) {
-		cl_page(r);
+		cl_page(a);
 		cl_top(r, page > 0 && g_rd.heading[0] ? g_rd.heading : title);
+		cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 		acc = CL_INK;
 	} else {
 		SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
@@ -17766,7 +17946,7 @@ static muse_exit lore_read_screen(app *a)
 #define TX_W        (TORTOS_SCREEN_W - 2 * TX_MARGIN_X)
 #define TX_VIEW_H   (TORTOS_SCREEN_H - 2 * TX_MARGIN_Y)
 #define TX_PIECES   16
-#define TX_OPT_TOP  (CL_TOP + TXO_ROWS * CL_ROW_H)   /* the options' list, the page under it */
+#define TX_OPT_TOP  (CL_Y0 + TXO_ROWS * CL_ROW_H + (ui_glass() ? 10 : 0))   /* the options' list, the page under it */
 #define TX_OPT_FOOT 56
 
 /* Y's options, by what they are */
@@ -18467,7 +18647,7 @@ static const rs_colors *tx_colors(int at)
 	own.page = TX_RGB(CL_BG);
 	own.text = TX_RGB(CL_INK);
 	own.dim = TX_RGB(CL_SOFT);
-	own.accent = CL_LOOK_LIST[g_cl_look].gold;
+	own.accent = cl_look_now()->gold;
 #undef TX_RGB
 	return &own;
 }
@@ -18513,19 +18693,19 @@ static void tx_list_row(SDL_Renderer *r, int y, const char *label, const char *v
 {
 	TTF_Font *f = ui_font(UI_F_MENU);
 	SDL_Color ink = hi ? CL_HI_INK : CL_INK, soft = hi ? CL_HI_INK : CL_SOFT;
-	int ty = y + (CL_ROW_H - ui_font_height(UI_F_MENU)) / 2, room = VW - 48 - (here ? 90 : 0);
+	int ty = y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU), room = VW - 2 * CL_IN - (here ? 90 : 0);
 	char fit[256];
 
-	if (hi) tx_fill(r, (SDL_Rect){ 0, y, VW, CL_ROW_H }, CL_HI, 255);
+	if (hi) cl_chosen(r, (SDL_Rect){ 0, y, VW, CL_ROW_H });
 	if (hi && !value) {
-		ui_text_marquee(r, f, label, 24, ty, room, phase, ink);
+		ui_text_marquee(r, f, label, CL_IN, ty, room, phase, ink);
 	} else {
 		ui_fit_text(f, label, fit, sizeof fit, room);
-		ui_text(r, f, fit, 24, ty, -1, ink);
+		ui_text(r, f, fit, CL_IN, ty, -1, ink);
 	}
-	if (value) ui_text(r, f, value, VW - 24, ty, 1, soft);
-	else if (more) ui_text(r, f, ">", VW - 24, ty, 1, soft);
-	else if (here) ui_text(r, f, "Here", VW - 24, ty, 1, soft);
+	if (value) ui_text(r, f, value, VW - CL_IN, ty, 1, soft);
+	else if (more) ui_text(r, f, ">", VW - CL_IN, ty, 1, soft);
+	else if (here) ui_text(r, f, "Here", VW - CL_IN, ty, 1, soft);
 }
 
 /* Y's options: the list, and under it the page as it will be */
@@ -18542,7 +18722,7 @@ static void tx_draw_options(app *a, const rs_colors *col, const char *const *val
 	tx_fill(r, (SDL_Rect){ 0, 0, VW, TX_OPT_TOP }, CL_BG, 255);
 	cl_top(r, "Reading Options");
 	for (k = 0; k < TXO_ROWS; k++)
-		tx_list_row(r, CL_TOP + k * CL_ROW_H, label[k], k == TXO_CHAPTERS ? NULL : value[k],
+		tx_list_row(r, CL_Y0 + k * CL_ROW_H, label[k], k == TXO_CHAPTERS ? NULL : value[k],
 		            k == TXO_CHAPTERS, k == row, false, 0);
 	tx_fill(r, (SDL_Rect){ 0, TX_OPT_TOP, VW, 2 }, CL_RULE, 255);
 	tx_fill(r, (SDL_Rect){ 0, TORTOS_SCREEN_H - TX_OPT_FOOT + 4, VW, TX_OPT_FOOT }, tx_color(col->page), 255);
@@ -18555,9 +18735,10 @@ static unsigned tx_draw_chapters(app *a, int pick, int first)
 {
 	int k, y;
 
-	cl_page(a->r);
+	cl_page(a);
 	cl_top(a->r, "Chapters");
-	for (k = first, y = CL_TOP; k < g_tx.ntoc && k < first + CL_ROWS; k++, y += CL_ROW_H)
+	cl_pane(a->r, 0, CL_TOP, VW, VH - CL_TOP);
+	for (k = first, y = CL_Y0; k < g_tx.ntoc && k < first + CL_ROWS; k++, y += CL_ROW_H)
 		tx_list_row(a->r, y, g_tx.toc[k].name, NULL, false, k == pick, g_tx.toc[k].chapter == g_tx.chapter,
 		            mq_phase(MQ_MENU, -8, k));
 	return ui_marquee_wait();
@@ -20339,14 +20520,19 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 	time_t t = time(NULL);
 	struct tm *tm = localtime(&t);
 	char clk[16] = "", pct[16] = "";
-	int x = VW - 24, h = ui_font_height(UI_F_META), y, p;
+	int x = VW - CL_IN, h = ui_font_height(UI_F_META), y, p;
 	bool chg;
 
-	SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
-	SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, VW, CL_TOP });
-	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
-	SDL_RenderFillRect(r, &(SDL_Rect){ 0, CL_TOP - 2, VW, 2 });
-	y = (CL_TOP - h) / 2;
+	if (cl_glass()) ui_panel(r, &(SDL_Rect){ 8, 6, VW - 16, CL_TOP - 12 }, 16, MENU_ACCENT);
+	else {
+		if (!ui_glass()) {
+			SDL_SetRenderDrawColor(r, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255);
+			SDL_RenderFillRect(r, &(SDL_Rect){ 0, 0, VW, CL_TOP });
+		}
+		SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+		SDL_RenderFillRect(r, &(SDL_Rect){ 0, CL_TOP - 2, VW, 2 });
+	}
+	y = CL_TOP / 2 - ui_font_mid(UI_F_META);
 	/* the drawer's is narrower: the heading in the small letters, and the
 	 * rest together on the right */
 	if (g_mini.on) {
@@ -20378,13 +20564,13 @@ static int cl_top(SDL_Renderer *r, const char *heading)
 	/* the shelf's clock, as its settings have it (Show Clock, 12h/24h) */
 	if (tm && g_status_clock) {
 		clock_hhmm(t, g_status_clock24, clk, sizeof clk);
-		ui_text(r, fm, clk, 24, y, -1, CL_INK);
+		ui_text(r, fm, clk, CL_IN, y, -1, CL_INK);
 	}
 	{
 		char head[160];
 
 		ui_fit_text(fl, heading, head, sizeof head, VW - 2 * 260);
-		ui_text(r, fl, head, VW / 2, (CL_TOP - ui_font_height(UI_F_LABEL)) / 2, 0, CL_INK);
+		ui_text(r, fl, head, VW / 2, CL_TOP / 2 - ui_font_mid(UI_F_LABEL), 0, CL_INK);
 	}
 	/* cached, read every 5 s at most: the gauge is files, not free */
 	if (battery_state(&p, &chg) && p >= 0) {
@@ -20402,8 +20588,9 @@ static void cl_wait(app *a, const char *heading, const char *msg)
 {
 	SDL_Renderer *r = a->r;
 
-	cl_page(r);
+	cl_page(a);
 	cl_top(r, heading);
+	cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 	ui_text(r, ui_font(UI_F_MENU), msg, VW / 2, VH / 2 - 20, 0, CL_SOFT);
 	(void)draw_low_battery_chrome(r);
 	cl_show(a);
@@ -20639,42 +20826,11 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 {
 	SDL_Renderer *r = a->r;
 	TTF_Font *f = ui_font(UI_F_MENU);
-	int i, y, th = ui_font_height(UI_F_MENU), w = 0, h = 0;
+	int i, y, w = 0, h = 0;
 	SDL_Texture *tex = NULL;
 	unsigned wait = (unsigned)-1;
 
-	cl_page(r);
-	cl_top(r, cl_heading(p));
-
-	/* the list */
-	for (i = p->first, y = CL_TOP; i < n && i < p->first + CL_ROWS; i++, y += CL_ROW_H) {
-		bool hi = i == p->sel;
-		SDL_Color ink = hi ? CL_HI_INK : CL_INK;
-		int room = CL_LIST_W - 48 - (rows[i].more ? 36 : 0), ty = y + (CL_ROW_H - th) / 2;
-
-		if (hi) {
-			SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
-			SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, CL_LIST_W, CL_ROW_H });
-		}
-		if (hi) {
-			ui_text_marquee(r, f, rows[i].label ? rows[i].label : cl_title(rows[i].id), 24, ty, room,
-			                mq_phase(MQ_MENU, p->lv, i), ink);
-		} else {
-			char fit[256];
-
-			ui_fit_text(f, rows[i].label ? rows[i].label : cl_title(rows[i].id), fit, sizeof fit, room);
-			ui_text(r, f, fit, 24, ty, -1, ink);
-		}
-		if (rows[i].more)
-			ui_text(r, f, ">", CL_LIST_W - 24, ty, 1, hi ? CL_HI_INK : CL_SOFT);
-	}
-	if (n == 0)
-		ui_text(r, f, "Nothing here", CL_LIST_W / 2, CL_TOP + CL_ROW_H, 0, CL_SOFT);
-	/* the rule between the panes */
-	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
-	SDL_RenderFillRect(r, &(SDL_Rect){ CL_LIST_W, CL_TOP, 2, VH - CL_TOP });
-
-	/* the cover of what is highlighted */
+	/* (looked for before the page, whose ground it is with Glass) */
 	if (n > 0 && p->sel < n) {
 		const cl_row *hr = &rows[p->sel];
 		bool song = p->lv == CL_SONGS || p->lv == CL_TRACKS || p->lv == CL_GENRE || p->lv == CL_COMPOSER ||
@@ -20689,6 +20845,40 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 			g_cls.track[0] = '\0';
 		if (!tex) tex = cl_cover(a, v, cl_panel_album(v, p, hr), &w, &h);
 	}
+	cl_art(tex, n > 0 && p->sel < n ? rows[p->sel].album : -1);
+	cl_page(a);
+	cl_top(r, cl_heading(p));
+	cl_pane(r, 0, CL_TOP, CL_LIST_W, VH - CL_TOP);
+
+	/* the list */
+	for (i = p->first, y = CL_Y0; i < n && i < p->first + CL_ROWS; i++, y += CL_ROW_H) {
+		bool hi = i == p->sel;
+		SDL_Color ink = hi ? CL_HI_INK : CL_INK;
+		int room = CL_LIST_W - 2 * CL_IN - (rows[i].more ? 36 : 0), ty = y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU);
+
+		if (hi) {
+			cl_chosen(r, (SDL_Rect){ 0, y, CL_LIST_W, CL_ROW_H });
+		}
+		if (hi) {
+			ui_text_marquee(r, f, rows[i].label ? rows[i].label : cl_title(rows[i].id), CL_IN, ty, room,
+			                mq_phase(MQ_MENU, p->lv, i), ink);
+		} else {
+			char fit[256];
+
+			ui_fit_text(f, rows[i].label ? rows[i].label : cl_title(rows[i].id), fit, sizeof fit, room);
+			ui_text(r, f, fit, CL_IN, ty, -1, ink);
+		}
+		if (rows[i].more)
+			ui_text(r, f, ">", CL_LIST_W - CL_IN, ty, 1, hi ? CL_HI_INK : CL_SOFT);
+	}
+	if (n == 0)
+		ui_text(r, f, "Nothing here", CL_LIST_W / 2, CL_TOP + CL_ROW_H, 0, CL_SOFT);
+	/* the rule between the panes */
+	if (!cl_glass()) {
+		SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
+		SDL_RenderFillRect(r, &(SDL_Rect){ CL_LIST_W, CL_TOP, 2, VH - CL_TOP });
+	}
+
 	if (tex && w > 0 && h > 0) {
 		int gap = g_mini.on ? 26 : 40, room = VW - CL_LIST_W - 2 - 2 * gap, side = room;
 		int ch = VH - CL_TOP - 2 * gap;
@@ -20709,7 +20899,7 @@ static unsigned cl_draw(app *a, sysview *v, const cl_place *p, const cl_row *row
 		}
 	}
 	*art = tex;
-	wait = ui_marquee_wait();
+	wait = cl_ground_wait(ui_marquee_wait());
 	{
 		unsigned dot = draw_low_battery_chrome(r);
 
@@ -20885,8 +21075,10 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 	/* a book played to its end says so, rather than that it stopped */
 	if (mn->state == MU_STOPPED && bk >= 0 && g_book_done && g_book_done[bk]) state = "Finished";
 
-	cl_page(r);
+	cl_art(g_np.tex, mn->index);
+	cl_page(a);
 	cl_top(r, "Now Playing");
+	cl_pane(r, NPC_TX - 30, CL_TOP, VW - NPC_TX + 30, NPC_Y + NPC_SIDE + 24 - CL_TOP);
 	if (g_np.tex) SDL_RenderCopy(r, g_np.tex, NULL, &cov);
 	SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
 	SDL_RenderDrawRect(r, &cov);
@@ -21008,7 +21200,7 @@ static unsigned np_draw_classic(app *a, const mu_now *mn, const char *next)
 
 		if (dot < wait) wait = dot;
 	}
-	return wait;
+	return cl_ground_wait(wait);
 }
 
 /* ChaOS: X, PLAYLISTS' FRONT DOOR. What X was pressed on (pl_target), what it
@@ -21035,7 +21227,12 @@ static void art_change(app *a, int album, int track);
 static void pl_backdrop(app *a, void *ctx)
 {
 	(void)ctx;
-	if (g_plu.fn) g_plu.fn(a, g_plu.ctx);
+	/* (soft, with Glass, as it was when what is over it opened: cl_show) */
+	if (g_plu.fn && ui_glass() && g_back_cl.no != 1 && glass_put(a, &g_back_cl)) { }
+	else if (g_plu.fn) {
+		g_plu.fn(a, g_plu.ctx);
+		if (ui_glass() && g_back_cl.no != 1) { glass_take(a, &g_back_cl, 1); glass_put(a, &g_back_cl); }
+	}
 	else {
 		SDL_SetRenderDrawColor(a->r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
 		SDL_RenderClear(a->r);
@@ -21059,7 +21256,7 @@ typedef struct { const char *heading; menu_row rows[PL_MAX + 4]; int n, picked, 
 static int pl_menu_run(app *a, pl_menu *m)
 {
 	TTF_Font *f = ui_font(UI_F_MENU);
-	int th = ui_font_height(UI_F_MENU), sel = m->start, first = 0, i, live = 0, picked = -1;
+	int sel = m->start, first = 0, i, live = 0, picked = -1;
 	struct { int sel, first; } shown, drawn = { -1, -1 };
 	Uint32 due = 0;
 
@@ -21107,23 +21304,23 @@ static int pl_menu_run(app *a, pl_menu *m)
 			unsigned wait;
 			int y;
 
-			cl_page(r);
+			cl_page(a);
 			cl_top(r, m->heading ? m->heading : "");
-			for (i = first, y = CL_TOP; i < m->n && i < first + CL_ROWS; i++, y += CL_ROW_H) {
+			cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
+			for (i = first, y = CL_Y0; i < m->n && i < first + CL_ROWS; i++, y += CL_ROW_H) {
 				const menu_row *row = &m->rows[i];
 				bool can = row->live && row->id > 0, hi = can && i == sel;
 				SDL_Color ink = hi ? CL_HI_INK : can ? CL_INK : CL_SOFT;
-				int room = VW - 48, ty = y + (CL_ROW_H - th) / 2;
+				int room = VW - 2 * CL_IN, ty = y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU);
 
 				if (hi) {
-					SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
-					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, VW, CL_ROW_H });
-					ui_text_marquee(r, f, row->label, 24, ty, room, mq_phase(MQ_MENU, -7, i), ink);
+					cl_chosen(r, (SDL_Rect){ 0, y, VW, CL_ROW_H });
+					ui_text_marquee(r, f, row->label, CL_IN, ty, room, mq_phase(MQ_MENU, -7, i), ink);
 				} else {
 					char fit[256];
 
 					ui_fit_text(f, row->label, fit, sizeof fit, room);
-					ui_text(r, f, fit, can ? 24 : VW / 2, ty, can ? -1 : 0, ink);
+					ui_text(r, f, fit, can ? CL_IN : VW / 2, ty, can ? -1 : 0, ink);
 				}
 			}
 			wait = ui_marquee_wait();
@@ -21180,7 +21377,7 @@ static bool pl_name_entry(app *a, const char *title, char *name, int cap)
 	kb_result kr;
 
 	snprintf(typed, sizeof typed, "%s", name);
-	kb_classic(&CL_LOOK_LIST[g_cl_look]);   /* Classic's, Muse's one look */
+	kb_classic(ui_glass() ? NULL : &CL_LOOK_LIST[g_cl_look]);   /* Classic's, Muse's one look */
 	kr = kb_prompt(a->r, &a->in, title, typed, (int)sizeof typed, MUSE_ACCENT,
 	               pl_kb_backdrop, idle_due_ctx, a);
 	kb_classic(NULL);
@@ -21485,9 +21682,9 @@ static SDL_Texture *cl_blank_tile(SDL_Renderer *r)
 	static int look = -1;          /* the colours it was made in */
 	SDL_Surface *s;
 
-	if (t && look == g_cl_look) return t;
+	if (t && look == cl_look_id()) return t;
 	cl_blank_drop();
-	look = g_cl_look;
+	look = cl_look_id();
 	if (!(s = SDL_CreateRGBSurfaceWithFormat(0, 64, 64, 32, SDL_PIXELFORMAT_ARGB8888))) return NULL;
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255));
 	SDL_FillRect(s, &(SDL_Rect){ 1, 1, 62, 62 }, SDL_MapRGBA(s->format, CL_BAR.r, CL_BAR.g, CL_BAR.b, 255));
@@ -21578,11 +21775,10 @@ static void fl_panel(app *a, const fl_state *f, const SDL_Rect *p)
 		const char *label = f->rows[i].label ? f->rows[i].label : cl_title(f->rows[i].id);
 		bool hi = i == f->at.sel;
 		SDL_Color ink = hi ? CL_HI_INK : CL_INK;
-		int ty = y + (CL_ROW_H - th) / 2, room = p->w - 48 - 32;
+		int ty = y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU), room = p->w - 48 - 32;
 
 		if (hi) {
-			SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
-			SDL_RenderFillRect(r, &(SDL_Rect){ p->x, y, p->w, CL_ROW_H });
+			cl_chosen(r, (SDL_Rect){ p->x, y, p->w, CL_ROW_H });
 			ui_text_marquee(r, fm, label, p->x + 24, ty, room, mq_phase(MQ_MENU, 90, i), ink);
 		} else {
 			ui_fit_text(fm, label, fit, sizeof fit, room);
@@ -21611,7 +21807,8 @@ static unsigned fl_draw(app *a, fl_state *f, float turn, SDL_Texture *face)
 	fl_tex_ctx tc = { a, turn > 0 ? v->cursor : -1 };
 	unsigned wait;
 
-	cl_page(r);
+	if (v->cursor >= 0 && v->cursor < n && v->tex) cl_art(v->tex[v->cursor], v->cursor);
+	cl_page(a);
 	cl_top(r, "Cover Flow");
 	v->cf.anim_ms = 0.0f;                    /* the row's pace, whatever the shelf's is */
 	v->cf.ease = CF_EASE_OUT_CUBIC;
@@ -21644,7 +21841,7 @@ static unsigned fl_draw(app *a, fl_state *f, float turn, SDL_Texture *face)
 		fl_names(v, v->cursor, name, sizeof name, who, sizeof who);
 		fl_caption(r, name, who, mq_phase(MQ_MENU, 91, v->cursor));
 	}
-	wait = ui_marquee_wait();
+	wait = cl_ground_wait(ui_marquee_wait());
 	{
 		unsigned dot = draw_low_battery_chrome(r);
 
@@ -21945,8 +22142,9 @@ static void art_page(app *a, const char *heading, const char *line, const char *
 {
 	SDL_Renderer *r = a->r;
 
-	cl_page(r);
+	cl_page(a);
 	cl_top(r, heading);
+	cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 	ui_text(r, ui_font(UI_F_MENU), line, VW / 2, VH / 2 - 20, 0, CL_INK);
 	ui_text(r, ui_font(UI_F_META), hint, VW / 2, VH - 64, 0, CL_SOFT);
 	(void)draw_low_battery_chrome(r);
@@ -22139,7 +22337,7 @@ static int art_pick(app *a, const char *heading, art_cand *c, int *count, bool w
 			char foot[64];
 			unsigned wait;
 
-			cl_page(r);
+			cl_page(a);
 			cl_top(r, heading);
 			(void)cf_draw(&cf, r, VW, VH, n, art_tex, ctx, CL_FLOW);
 			fl_caption(r, c[sel].it.title, c[sel].tex ? c[sel].it.by : "Loading...", mq_phase(MQ_MENU, 92, sel));
@@ -22348,7 +22546,7 @@ static bool art_from(app *a, int al, int track, int from, const char *heading)
 			/* a name longer than the box begins with what it is called */
 			snprintf(typed, sizeof typed, "%.90s", words[0]);
 			artfind_whole(typed);
-			kb_classic(&CL_LOOK_LIST[g_cl_look]);
+			kb_classic(ui_glass() ? NULL : &CL_LOOK_LIST[g_cl_look]);
 			kr = kb_prompt(a->r, &a->in, book ? "Search for a Book" : "Search for an Album", typed,
 			               (int)sizeof typed, book ? LORE_ACCENT : MUSE_ACCENT, pl_kb_backdrop, idle_due_ctx, a);
 			kb_classic(NULL);
@@ -22542,23 +22740,23 @@ static muse_exit cl_settings(app *a, bool books)
 		if (touched || memcmp(&shown, &drawn, sizeof shown) || (int)(plat_now_ms() - due) >= 0) {
 			SDL_Renderer *r = a->r;
 			TTF_Font *f = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
-			int y = CL_TOP, th = ui_font_height(UI_F_MENU);
+			int y = CL_Y0;
 
-			cl_page(r);
+			cl_page(a);
 			cl_top(r, "Settings");
+			cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 			for (i = 0; i < n; i++, y += CL_ROW_H) {
 				bool hi = i == sel && rows[i].live;
 				SDL_Color ink = hi ? CL_HI_INK : rows[i].live ? CL_INK : CL_SOFT;
 
 				if (hi) {
-					SDL_SetRenderDrawColor(r, CL_HI.r, CL_HI.g, CL_HI.b, 255);
-					SDL_RenderFillRect(r, &(SDL_Rect){ 0, y, VW, CL_ROW_H });
+					cl_chosen(r, (SDL_Rect){ 0, y, VW, CL_ROW_H });
 				}
-				ui_text(r, f, rows[i].label, 24, y + (CL_ROW_H - th) / 2, -1, ink);
+				ui_text(r, f, rows[i].label, CL_IN, y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU), -1, ink);
 				if (rows[i].value && rows[i].value[0])
-					ui_text(r, f, rows[i].value, VW - 24, y + (CL_ROW_H - th) / 2, 1, hi ? CL_HI_INK : CL_SOFT);
+					ui_text(r, f, rows[i].value, VW - CL_IN, y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU), 1, hi ? CL_HI_INK : CL_SOFT);
 				else if (rows[i].opens)
-					ui_text(r, f, ">", VW - 24, y + (CL_ROW_H - th) / 2, 1, ink);
+					ui_text(r, f, ">", VW - CL_IN, y + CL_ROW_H / 2 - ui_font_mid(UI_F_MENU), 1, ink);
 			}
 			if (rows[sel].hint)
 				ui_text(r, fs, rows[sel].hint, VW / 2, VH - 64, 0, CL_SOFT);
@@ -23361,8 +23559,9 @@ static void album_art_screen(app *a)
 
 	if (!net_online()) {
 		/* ChaOS: Classic's look, Muse's one look */
-		cl_page(a->r);
+		cl_page(a);
 		cl_top(a->r, "Album Art");
+		cl_pane(a->r, 0, CL_TOP, VW, VH - CL_TOP);
 		ui_text(a->r, ui_font(UI_F_MENU), "Needs Wi-Fi", VW / 2, VH / 2 - 30, 0, CL_INK);
 		cl_show(a);
 		SDL_Delay(1600);
@@ -23438,8 +23637,9 @@ static void album_art_screen(app *a)
 			TTF_Font *f = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
 			int bx = 60, bw = VW - 120, by = 340, i;
 
-			cl_page(r);
+			cl_page(a);
 			cl_top(r, "Album Art");
+			cl_pane(r, 0, CL_TOP, VW, VH - CL_TOP);
 			ui_text(r, fs, working ? "Looking up" : "Finished", VW / 2, 120, 0, CL_SOFT);
 			ui_text(r, f, fit, VW / 2, 160, 0, CL_INK);
 			SDL_SetRenderDrawColor(r, CL_RULE.r, CL_RULE.g, CL_RULE.b, 255);
@@ -24102,6 +24302,7 @@ static void gm_backdrop(app *a, void *ctx)
 	const uint64_t k = glass_mix(glass_mix(14695981039346656037ull, g_soft_bg + 1u), g_ov_gen + 1u);
 
 	if (ui_glass() && !g_glass_sharp && !a->in.down[IN_Y] && g_back_game.no != k) {
+		g_back_dark = 90;
 		if (g_back_game.key != k || !glass_put(a, &g_back_game)) {
 			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
 			SDL_RenderClear(a->r);
@@ -24111,9 +24312,8 @@ static void gm_backdrop(app *a, void *ctx)
 			glass_take(a, &g_back_game, k);
 			glass_put(a, &g_back_game);
 		}
+		backdrop_dim(a, 90);
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 90);
-		SDL_RenderFillRect(a->r, NULL);
 		return;
 	}
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
@@ -25554,7 +25754,7 @@ static void mini_empty(app *a, bool books)
 		if (muse_kind_button(a)) break;
 		(void)muse_keys(a);
 		if ((int)(plat_now_ms() - due) >= 0) {
-			cl_page(a->r);
+			cl_page(a);
 			cl_top(a->r, books ? "Lore" : "Muse");
 			ui_text(a->r, ui_font(UI_F_MENU), books ? "No books on this card" : "No music on this card",
 			        VW / 2, VH / 2 - 20, 0, CL_INK);
@@ -25616,10 +25816,11 @@ static void mini_behind(app *a, SDL_Surface *s)
 	if ((g_mini.game = SDL_CreateTextureFromSurface(a->r, s))) SDL_SetTextureBlendMode(g_mini.game, SDL_BLENDMODE_NONE);
 	if ((px = malloc((size_t)w * h * sizeof *px)) &&
 	    drawer_blur(s->pixels, s->pitch, s->w, s->h, div, 3, 160, px) &&
+	    (!ui_glass() || !ui_pixel() || (glass_chunky(px, w, h), true)) &&
 	    (g_mini.blur = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h))) {
 		SDL_UpdateTexture(g_mini.blur, NULL, px, w * (int)sizeof *px);
 		SDL_SetTextureBlendMode(g_mini.blur, SDL_BLENDMODE_BLEND);
-		SDL_SetTextureScaleMode(g_mini.blur, SDL_ScaleModeLinear);
+		SDL_SetTextureScaleMode(g_mini.blur, ui_glass() ? GLASS_SCALE : SDL_ScaleModeLinear);
 	}
 	free(px);
 	SDL_FreeSurface(s);
@@ -27929,10 +28130,9 @@ static void pm_frame_begin(app *a, unsigned accent, const char *heading, const c
 	int band = 84;
 
 	tick_tint(a);
+	g_back_dark = 150;
 	draw_shelf(a);
-	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 150);
-	SDL_RenderFillRect(a->r, NULL);
+	backdrop_dim(a, 150);
 	ui_panel_glow(a->r, &panel, accent);
 	ui_panel(a->r, &panel, MENU_RADIUS, accent);
 	ui_fit_text(fh, heading, fit, sizeof fit, panel.w - 360);
@@ -28309,11 +28509,11 @@ static void stick_rows(app *a, const menu_row *rows, int n, int sel, int y0, int
 {
 	SDL_Rect panel = PM_PANEL;
 	TTF_Font *f = ui_font(font);
-	int lh = ui_font_line(font), k;
+	int k;
 
 	for (k = 0; k < n; k++) {
 		SDL_Rect q = { panel.x + 40, y0 + k * rh, panel.w - 80, rh - 2 };
-		int ty = q.y + (q.h - lh) / 2, vx = q.x + q.w - 24;
+		int ty = q.y + q.h / 2 - ui_font_mid(font), vx = q.x + q.w - 24;
 
 		if (k == sel) row_plate(a, &q, 12);
 		ui_text(a->r, f, rows[k].label, q.x + 24, ty, -1, k == sel ? UI_TEXT : UI_TEXT_DIM);
@@ -28600,6 +28800,7 @@ static void lights_battery(int pct, power_state pw)
 	g_lights_pct = pct;
 	g_lights_pw = pw;
 	lights_poll();
+	if (g_lights_up) plat_lights_note();
 }
 
 /* From the shelves, each frame: only a comparison until one has changed */
@@ -28680,29 +28881,58 @@ static SDL_Rect lights_spot(int zone, int i, bool pro)
 	}
 }
 
+/* The device itself, nothing of it lit */
+static void lights_body(SDL_Renderer *r, int cx, int y)
+{
+	const SDL_Color line = { 74, 79, 94, 255 }, body = { 30, 33, 43, 255 }, part = { 50, 54, 66, 255 };
+	const SDL_Rect b = { cx - LIGHTS_W / 2, y, LIGHTS_W, LIGHTS_H }, glass = { cx - 102, y + 34, 204, 154 };
+	const int py = y + (g_lights_pro ? 264 : 290), sy = y + LIGHTS_H - 24;
+	int i;
+
+	ui_round_rect(r, &(SDL_Rect){ b.x - 2, b.y - 2, b.w + 4, b.h + 4 }, 30, line);
+	ui_round_rect(r, &b, 28, body);
+	ui_round_rect(r, &(SDL_Rect){ glass.x - 3, glass.y - 3, glass.w + 6, glass.h + 6 }, 11, (SDL_Color){ 18, 20, 27, 255 });
+	ui_round_rect(r, &glass, 8, (SDL_Color){ 9, 10, 15, 255 });
+	ui_round_rect(r, &(SDL_Rect){ cx - 65 - 11, py - 34, 22, 68 }, 5, part);     /* the d-pad */
+	ui_round_rect(r, &(SDL_Rect){ cx - 65 - 34, py - 11, 68, 22 }, 5, part);
+	for (i = 0; i < 4; i++)                                                       /* A, B, X, Y */
+		ui_round_rect(r, &(SDL_Rect){ cx + 65 - 11 + (i == 1 ? 23 : i == 3 ? -23 : 0), py - 11 + (i == 0 ? -23 : i == 2 ? 23 : 0), 22, 22 }, 11, part);
+	for (i = -1; i <= 1; i++) ui_round_rect(r, &(SDL_Rect){ cx - 15 + i * 40, sy - 4, 30, 8 }, 4, part);
+}
+
 /* Centred on `cx`, its body from `y`. `pick` is the part being set, outlined;
  * LFX_ZONES for all of them, -1 for none. */
 static void lights_device(app *a, int cx, int y, const lfx_set s[LFX_ZONES], const lfx_in *in, int pick)
 {
 	SDL_Renderer *r = a->r;
-	const SDL_Color line = { 74, 79, 94, 255 }, body = { 30, 33, 43, 255 }, part = { 50, 54, 66, 255 }, ring = accent_ink();
-	const SDL_Rect b = { cx - LIGHTS_W / 2, y, LIGHTS_W, LIGHTS_H }, glass = { cx - 102, y + 34, 204, 154 };
+	const SDL_Color body = { 30, 33, 43, 255 }, part = { 50, 54, 66, 255 }, ring = accent_ink();
+	const SDL_Rect b = { cx - LIGHTS_W / 2, y, LIGHTS_W, LIGHTS_H };
+	static SDL_Texture *kept;      /* the body: some 300 lines, painted once */
+	static unsigned made_for;
+	static bool kept_pro;
+	const SDL_Rect whole = { b.x - 2, b.y - 2, b.w + 4, b.h + 4 };
 	int z, i, pass;
 
+	if (made_for != ui_gen()) { kept = NULL; made_for = ui_gen(); }
+	if (kept && kept_pro != g_lights_pro) { SDL_DestroyTexture(kept); kept = NULL; }
+	if (!kept && !SDL_GetRenderTarget(r) &&
+	    (kept = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, whole.w, whole.h))) {
+		kept_pro = g_lights_pro;
+		SDL_SetTextureBlendMode(kept, SDL_BLENDMODE_BLEND);
+		if (SDL_SetRenderTarget(r, kept) == 0) {
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+			SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+			SDL_RenderClear(r);
+			lights_body(r, 2 + LIGHTS_W / 2, 2);
+			SDL_RenderFlush(r);
+			plat_draw_to_screen();
+		} else { SDL_DestroyTexture(kept); kept = NULL; }
+	}
 	/* what is behind it and over its edge first, then the body, then what is on it */
 	for (pass = 0; pass < 2; pass++) {
 		if (pass) {
-			const int py = y + (g_lights_pro ? 264 : 290), sy = y + LIGHTS_H - 24;
-
-			ui_round_rect(r, &(SDL_Rect){ b.x - 2, b.y - 2, b.w + 4, b.h + 4 }, 30, line);
-			ui_round_rect(r, &b, 28, body);
-			ui_round_rect(r, &(SDL_Rect){ glass.x - 3, glass.y - 3, glass.w + 6, glass.h + 6 }, 11, (SDL_Color){ 18, 20, 27, 255 });
-			ui_round_rect(r, &glass, 8, (SDL_Color){ 9, 10, 15, 255 });
-			ui_round_rect(r, &(SDL_Rect){ cx - 65 - 11, py - 34, 22, 68 }, 5, part);     /* the d-pad */
-			ui_round_rect(r, &(SDL_Rect){ cx - 65 - 34, py - 11, 68, 22 }, 5, part);
-			for (i = 0; i < 4; i++)                                                       /* A, B, X, Y */
-				ui_round_rect(r, &(SDL_Rect){ cx + 65 - 11 + (i == 1 ? 23 : i == 3 ? -23 : 0), py - 11 + (i == 0 ? -23 : i == 2 ? 23 : 0), 22, 22 }, 11, part);
-			for (i = -1; i <= 1; i++) ui_round_rect(r, &(SDL_Rect){ cx - 15 + i * 40, sy - 4, 30, 8 }, 4, part);
+			if (kept) SDL_RenderCopy(r, kept, NULL, &whole);
+			else lights_body(r, cx, y);
 		}
 		for (z = 0; z < LFX_ZONES; z++) {
 			const bool behind = z == LFX_BAR || z == LFX_REAR || (!g_lights_pro && z >= LFX_LEFT), on = pick == z || pick == LFX_ZONES;
@@ -28916,7 +29146,7 @@ static void lights_rows(app *a, const lights_ui *u, const menu_row *rows, int n,
 	for (k = 0; k < n; k++) {
 		const SDL_Rect q = { side.x, side.y + k * rh, side.w, rh - 4 };
 		const SDL_Color ink = k == sel ? accent_ink() : UI_TEXT_DIM;
-		const int ty = q.y + (q.h - lh) / 2;
+		const int ty = q.y + q.h / 2 - ui_font_mid(UI_F_META);
 		int vx = q.x + q.w - 22;
 
 		if (k == sel) row_plate(a, &q, 12);
@@ -29650,7 +29880,7 @@ static int pm_tag(app *a, const char *s, int right, int cy, SDL_Color fg, SDL_Co
 	SDL_Rect r = { right - w, cy - h / 2, w, h };
 
 	ui_round_rect(a->r, &r, h / 2, bg);
-	ui_text(a->r, f, s, r.x + w / 2, r.y + 2, 0, fg);
+	ui_text(a->r, f, s, r.x + w / 2, r.y + h / 2 - ui_font_mid(UI_F_META), 0, fg);
 	return w;
 }
 
@@ -31454,7 +31684,7 @@ static void romm_list_draw(app *a, const char *heading, const romm_list *l, int 
 		if (l->have[i][0])
 			tw = pm_tag(a, "On Brick", lx + lw - 12, cy, (SDL_Color){ 0, 30, 12, 255 }, PM_GREEN) + 8;
 		ui_fit_text(fm, l->g[i].name, fit, sizeof fit, lw - 28 - tw);
-		ui_text(a->r, fm, fit, lx + 16, cy - lm / 2 - TTF_FontDescent(fm) / 2, -1, UI_TEXT);
+		ui_text(a->r, fm, fit, lx + 16, cy - ui_font_mid(UI_F_MENU), -1, UI_TEXT);
 	}
 	if (l->n > vis) {
 		int track = vis * rh, th = track * vis / l->n, ty = y0 + (track - th) * first / (l->n - vis);
@@ -34811,7 +35041,7 @@ static void hb_list_draw(app *a, const hb_cat *c, int sel, int first, int vis, h
 			tw += 8;
 		}
 		ui_fit_text(fm, g->g.title, fit, sizeof fit, lw - 28 - tw);
-		ui_text(a->r, fm, fit, lx + 16, ry - lm / 2 - TTF_FontDescent(fm) / 2, -1, UI_TEXT);
+		ui_text(a->r, fm, fit, lx + 16, ry - ui_font_mid(UI_F_MENU), -1, UI_TEXT);
 	}
 	if (c->nidx > vis) {
 		int track = vis * rh, th = track * vis / c->nidx, ty = y0 + (track - th) * first / (c->nidx - vis);
@@ -38805,6 +39035,7 @@ static const char *shot_notice_pic;   /* ChaOS: --notice-pic <bmp>, the note wit
 static int shot_jump;               /* letter-jumps to apply before drawing */
 static int shot_sys = -1;           /* ChaOS: --sys N */
 /* --nowplaying ALBUM [TRACK [SECONDS]], and --paused with it. */
+static const char *shot_cl;       /* ChaOS: --cl BOOKS,LEVEL,ARG,SEL,DRAWER: a page of Muse's or Lore's lists, by its cl_level; 90 is Cover Flow, 91 its back */
 static int   shot_np = -1, shot_np_track, shot_np_paused;
 static bool  shot_rd;              /* ChaOS: --readalong, with --nowplaying */
 static float shot_np_at = 83.0f;
@@ -38928,6 +39159,58 @@ static void np_shot(app *a)
 	np_cover(a, shot_np);
 	/* as Now Playing draws it: Classic's for music when Style says so */
 	np_draw_classic(a, &mn, next);
+}
+
+static void cl_shot(app *a)
+{
+	int books = 0, lv = 0, arg = 0, sel = 0, mini = 0, card, n;
+	static cl_row rows[256];
+	cl_place p;
+	SDL_Texture *art = NULL;
+	sysview *v;
+
+	sscanf(shot_cl, "%d,%d,%d,%d,%d", &books, &lv, &arg, &sel, &mini);
+	if ((card = muse_card(a, books)) < 0) return;
+	g_muse_kind = g_cl_books = books != 0;
+	a->sys_cursor = card;
+	v = &a->view[card];
+	if (mini) {
+		memset(&g_mini, 0, sizeof g_mini);
+		if (!(g_mini.page = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MINI_W, MINI_H))) return;
+		SDL_SetTextureBlendMode(g_mini.page, SDL_BLENDMODE_BLEND);
+		{
+			SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+
+			if (s) SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch);
+			mini_behind(a, s);
+		}
+		g_mini.on = true;
+		g_mini.seen = 1.0f;
+	}
+	if (shot_np >= 0) np_shot(a);
+	else if (lv >= 90) {
+		fl_state f = { .v = v };
+
+		v->cursor = sel;
+		cf_reset(&v->cf, sel);
+		if (lv == 91) { f.at = (cl_place){ CL_TRACKS, v->album[sel], arg, 0 }; fl_rows(&f); }
+		(void)fl_draw(a, &f, lv == 91 ? 1.0f : 0.0f, NULL);
+		SDL_Delay(400);
+		texload_drain(a);
+		(void)fl_draw(a, &f, lv == 91 ? 1.0f : 0.0f, NULL);
+	} else {
+		p = (cl_place){ (cl_level)lv, arg, sel, sel >= CL_ROWS ? sel - CL_ROWS + 1 : 0 };
+		n = cl_build(v, &p, rows, 256);
+		if (n > 256) n = 256;
+		for (n = n, sel = 0; sel < 60; sel++) {      /* its cover comes from the loader */
+			(void)cl_draw(a, v, &p, rows, n, &art);
+			if (art) break;
+			SDL_Delay(20);
+			texload_drain(a);
+		}
+		(void)cl_draw(a, v, &p, rows, n, &art);
+	}
+	if (g_mini.on) mini_paint(a, 1.0f);
 }
 
 /* For a shot: every cover not on the card is a cover the music does not
@@ -40646,7 +40929,7 @@ static void take_shot(app *a)
 	/* An empty card's welcome, as render draws it, on its own: the device
 	 * shows it only on the shelf, never under another screen */
 	if (a->sys.count <= 0 && !shot_menu && !shot_slots && !shot_kb && !shot_wait &&
-	    !shot_info && shot_controls < 0 && shot_np < 0 && !shot_art && !shot_hare &&
+	    !shot_info && shot_controls < 0 && shot_np < 0 && !shot_cl && !shot_art && !shot_hare &&
 	    !shot_syn && !shot_cheevos)
 		welcome_draw(a);
 	if (shot_menu) tortos_menu_draw(a, shot_menu_sel);
@@ -41048,6 +41331,7 @@ static void take_shot(app *a)
 
 		ctl_set_fn_volume(plat_brightness_on_volume());
 		ctl_set_battery_lights(plat_battery_lights());
+	ctl_set_sticks(plat_sticks((int[4]){ 0 }));
 		n = ctl_rows(p, controls_dir(), rows);
 
 		snprintf(head, sizeof head, "Main Menu Controls");
@@ -41122,7 +41406,8 @@ shot_done:
 			draw_upd_notice(a);
 		}
 	}
-	if (shot_np >= 0) np_shot(a);
+	if (shot_cl) cl_shot(a);
+	else if (shot_np >= 0) np_shot(a);
 	if (shot_art)
 		art_preview(a, shot_art_now, "4 of 10 systems",
 		            "37 found, 2 missing, 61 already", true);
@@ -41457,6 +41742,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--paused")) shot_np_paused = 1;
 		/* ChaOS: --readalong, with --nowplaying BOOK FILE SECONDS: the words of
 		 * a read-along book at that place, as X on its Now Playing shows them */
+		else if (!strcmp(argv[i], "--cl") && i + 1 < argc) shot_cl = argv[++i];
 		else if (!strcmp(argv[i], "--readalong")) shot_rd = true;
 		else if (!strcmp(argv[i], "--shader")) {
 			shot_shader = -1;
@@ -42017,6 +42303,8 @@ int main(int argc, char *argv[])
 		g_lore_shelf = strcmp(rs, "off") != 0;
 		db_get_str(db_dev(), "shelf_name", rs, sizeof rs, "on");
 		g_shelf_name = strcmp(rs, "off") != 0;
+		db_get_str(db_dev(), "shelf_count", rs, sizeof rs, "on");
+		g_shelf_count = strcmp(rs, "off") != 0;
 		db_get_str(db_dev(), "shelf_order", rs, sizeof rs, "release");
 		db_get_str(db_dev(), "shelf_custom", g_shelf_custom, sizeof g_shelf_custom, "");
 		for (g_shelf_order = SHELF_ORDERS - 1; g_shelf_order > 0; g_shelf_order--)

@@ -136,6 +136,132 @@ static void piece(uint32_t *out, int w, int h, int r, int mat, bool pill, bool l
 	free(m);
 }
 
+/* ---- Pixel Burst's: the same plastic in squares of GLASS_CELL. Steps for
+ * corners, a dither for the light, a hard shadow, and the theme's own cream
+ * rim and dark line. */
+#define CELL GLASS_CELL
+
+static void traces_px(uint8_t *m, int w, int h)
+{
+	unsigned s = (unsigned)(w * 7 + h) | 1;
+	int i, j, k, n = w < 12 || h < 12 ? 0 : (int)((long)w * h / 620);
+
+#define NEXT() (s = s * 1103515245u + 12345u, (int)(s >> 16 & 0x7fff))
+#define DOT(X, Y) do { int qx = (X), qy = (Y); if (qx >= 0 && qy >= 0 && qx < w && qy < h) m[(long)qy * w + qx] = 1; } while (0)
+	for (i = 0; i < n; i++) {
+		int x = NEXT() % (w / 4) * 4, y = NEXT() % (h / 4) * 4, d = NEXT() & 1 ? 1 : -1;
+		int run = (2 + NEXT() % 6) * 4, drop = NEXT() % 5 * 4;
+
+		for (j = -1; j <= 1; j++) for (k = -1; k <= 1; k++) DOT(x + j, y + k);
+		for (j = 0; j < run; j++, x += d) DOT(x, y);
+		for (j = 0; j < drop; j++, y++) DOT(x, y);
+	}
+#undef DOT
+#undef NEXT
+}
+
+/* whether a cell, so far from each end, is in the shape; its corners are cut */
+static bool in_px(int cx, int cy, int rcx, int rcy, bool pill)
+{
+	static const unsigned char CUT[2][4] = { { 4, 2, 1, 1 }, { 2, 1, 0, 0 } };
+	int x = cx < rcx ? cx : rcx, y = cy < rcy ? cy : rcy;
+
+	return x >= 0 && y >= 0 && (y > 3 || x >= CUT[pill][y]);
+}
+
+static void piece_px(uint32_t *out, int w, int h, int mat, bool pill, bool lit)
+{
+	static const unsigned char BAYER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+	const glass_mat *g = &GLASS[mat > 0 && mat < GLASS_COUNT ? mat : 1];
+	const int P = GLASS_PAD, W = w + P * 2, H = h + P * 2, cw = (w + CELL - 1) / CELL, ch = (h + CELL - 1) / CELL;
+	const int off = pill ? CELL : CELL * 2;
+	uint8_t *m = pill ? NULL : calloc((size_t)cw, (size_t)ch);
+	int x, y;
+
+	if (m) traces_px(m, cw, ch);
+	for (y = 0; y < H; y++) {
+		const int iy = y - P;
+		uint32_t *row = out + (long)y * W;
+
+		/* each cell has one color: worked out at its first pixel, and the
+		 * line copied for the rest of it */
+		for (x = 0; x < W; x++) {
+			const int ix = x - P;
+/* cells from the start and from the end, so both edges are whole ones */
+#define FROM(v) ((v) < 0 ? -1 : (v) / CELL)
+			const int cx = FROM(ix), cy = FROM(iy), rx = FROM(w - 1 - ix), ry = FROM(h - 1 - iy);
+			col c = { 0, 0, 0, 0 };
+
+			if (!in_px(cx, cy, rx, ry, pill)) {
+				if (in_px(FROM(ix - off), FROM(iy - off), FROM(w - 1 - ix + off), FROM(h - 1 - iy + off), pill))
+					c = (col){ 0, 0, 0, pill ? .30f : .42f };
+				row[x] = pack(c);
+				continue;
+			}
+			if (!in_px(cx - 1, cy, rx - 1, ry, pill) || !in_px(cx, cy - 1, rx, ry - 1, pill)) {
+				row[x] = pack(over(c, lit ? 0xFFFFFF : 0xF4EAD5, lit ? .62f : pill ? .55f : .88f));
+				continue;
+			}
+			if (lit) c = over(c, 0xFFFFFF, .20f);
+			else {
+				c = over(c, g->rgb, g->tint / 256.0f);
+				c = over(c, 0x0A0814, g->shade / 256.0f);
+			}
+			if (!pill && (!in_px(cx - 2, cy, rx - 2, ry, pill) || !in_px(cx, cy - 2, rx, ry - 2, pill))) {
+				row[x] = pack(over(c, 0x17151C, .7f));
+				continue;
+			}
+			if (!pill) {
+				if (m && m[(long)cy * cw + cx]) c = over(c, g->trace, .11f);
+				/* the light from above, thinning out in dots */
+				if (BAYER[cy & 3][cx & 3] < 13 - cy / 2) c = over(c, 0xFFFFFF, .055f);
+			} else if (cy < 2) c = over(c, 0xFFFFFF, .07f);
+			row[x] = pack(c);
+#undef FROM
+		}
+	}
+	free(m);
+}
+
+void glass_panel_px(uint32_t *out, int w, int h, int mat) { piece_px(out, w, h, mat, false, false); }
+void glass_pill_px(uint32_t *out, int w, int h, int mat, bool lit) { piece_px(out, w, h, mat, true, lit); }
+
+void glass_chunky(uint32_t *px, int w, int h)
+{
+	static const signed char BAYER[4][4] = { { -8, 0, -6, 2 }, { 4, -4, 6, -2 }, { -5, 3, -7, 1 }, { 7, -1, 5, -3 } };
+	int x, y, k;
+
+	for (y = 0; y + 1 < h; y += 2) for (x = 0; x + 1 < w; x += 2) {
+		uint32_t p = px[(long)y * w + x], o = 0xFF000000u;
+		const int d = BAYER[y / 2 & 3][x / 2 & 3];
+
+		for (k = 0; k < 24; k += 8) {
+			int v = ((int)(p >> k & 255) + d + 8) / 16 * 16;
+
+			o |= (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v) << k;
+		}
+		px[(long)y * w + x] = px[(long)y * w + x + 1] = px[(long)(y + 1) * w + x] = px[(long)(y + 1) * w + x + 1] = o;
+	}
+}
+
+static unsigned mix(unsigned a, unsigned b, int of256)
+{
+	unsigned o = 0;
+	int k;
+
+	for (k = 0; k < 24; k += 8) o |= (unsigned)((int)(a >> k & 255) + ((int)(b >> k & 255) - (int)(a >> k & 255)) * of256 / 256) << k;
+	return o;
+}
+
+void glass_look(int mat, cl_look *l)
+{
+	const glass_mat *g = &GLASS[mat > 0 && mat < GLASS_COUNT ? mat : 1];
+	const unsigned bg = mix(g->rgb, 0x0A0814, mat == GLASS_COUNT - 1 ? 160 : 116);
+
+	*l = (cl_look){ g->id, g->name, true, bg, mix(bg, 0xFFFFFF, 16), mix(bg, g->trace, 76), 0xEDEDF2, 0xBFBFCF,
+	                mix(bg, 0xFFFFFF, 46), 0xFFFFFF, mix(bg, 0xFFFFFF, 130), mix(bg, 0x000000, 120), mix(bg, 0xFFFFFF, 46), 0xE8C890 };
+}
+
 void glass_panel(uint32_t *out, int w, int h, int r, int mat) { piece(out, w, h, r, mat, false, false); }
 void glass_pill(uint32_t *out, int w, int h, int r, int mat, bool lit) { piece(out, w, h, r, mat, true, lit); }
 

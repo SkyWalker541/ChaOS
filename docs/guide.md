@@ -227,8 +227,8 @@ than any one console:
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
-| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; not with Pixel Burst), and Shelves |
-| **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
+| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too, in place of their Colors, and Pixel Burst has a pixel cut of its own), **Lights**, and Shelves |
+| **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, **Show Game Count** (how many games, under each console), Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
 | **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
 | **Show Favorites** (Shelves) | `On` or `Off` - whether the Favorites shelf appears on the systems row. Off, Y still marks favorites, and they come back when it's on |
@@ -466,7 +466,7 @@ volume, so the line says what it is without a glyph or a number on it.
 
 ## Lights (ChaOS)
 
-**System Settings > Lights**, on the Brick and the Brick Pro. They are off until
+**Appearance > Lights**, on the Brick and the Brick Pro. They are off until
 you turn them on. The picture beside the settings shows what each light is
 doing.
 

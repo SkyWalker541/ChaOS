@@ -272,7 +272,7 @@ static bool has_label(const menu_row *rows, int n, const char *label);
 #define PAGE_ROWS 6   /* with Shelves, which opens from it */
 /* ChaOS: and the Shelves page's eight: Game List View, Show Shelf Name,
  * Shelf Order, Arrange Shelves and the four shelf switches (Lore's, 2.3.0) */
-#define SHELF_ROWS 8
+#define SHELF_ROWS 9     /* and Show Game Count (the maintainer, 2027-01-01) */
 /* ChaOS: and the ROM Management page's two, RomM and Syncthing */
 #define ROM_ROWS 6
 /* ChaOS: and the Wi-Fi & Bluetooth page's two, and System Settings' seven
@@ -519,6 +519,8 @@ static void tortos_menu_online(void)
 	ck(has_label(rows, n, "Show Shelf Name") && by_id(&u, rows, n, PM_SHELF_NAME)->toggle &&
 	   !strcmp(val(by_id(&u, rows, n, PM_SHELF_NAME)), "On") && by_id(&u, rows, n, PM_SHELF_NAME)->hint,
 	   "Show Shelf Name, a switch, on unless turned off, with its note");
+	ck(has_label(rows, n, "Show Game Count") && by_id(&u, rows, n, PM_SHELF_COUNT)->toggle &&
+	   !strcmp(val(by_id(&u, rows, n, PM_SHELF_COUNT)), "On"), "Show Game Count, a switch, on unless turned off");
 	u.recent = "Off";
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(!strcmp(val(by_id(&u, rows, n, PM_RECENT)), "Off"), "and Off when it is turned off");
@@ -614,11 +616,22 @@ static void tortos_menu_online(void)
 		n = sys_menu_build(&p, rows, &b, &heading);
 		ck(n == SYS_ROWS + 2 && !strcmp(val(by_id(&p, rows, n, PM_TOPUSB)), "Off") &&
 		   (*by_id(&p, rows, n, PM_TOPUSB)).toggle, "there with one, a switch");
-		ck(!has_label(rows, n, "Lights"), "no Lights where there are none");
 		p.lights = "On";
 		n = sys_menu_build(&p, rows, &b, &heading);
-		ck(n == SYS_ROWS + 3 && !strcmp(val(by_id(&p, rows, n, PM_LIGHTS)), "On") &&
-		   (*by_id(&p, rows, n, PM_LIGHTS)).opens, "Lights, opening its page");
+		ck(n == SYS_ROWS + 2 && !has_label(rows, n, "Lights"), "Lights isn't a System Setting (the maintainer, 2027-01-01)");
+		{
+			sys_ui q = p;
+			menu_row lr[MENU_MAX_ROWS];
+			int ln;
+
+			q.sys_page = false;
+			q.appearance = true;
+			ln = sys_menu_build(&q, lr, &b, &heading);
+			ck(!strcmp(val(by_id(&q, lr, ln, PM_LIGHTS)), "On") && by_id(&q, lr, ln, PM_LIGHTS)->opens, "it is on Appearance, opening its page");
+			q.lights = NULL;
+			ck(sys_menu_build(&q, lr, &b, &heading) == ln - 1 && !has_label(lr, ln - 1, "Lights"), "and not there where there are none");
+			n = sys_menu_build(&p, rows, &b, &heading);
+		}
 		/* ChaOS: Hardware Test, by id: each opens its own screen */
 		ck(!strcmp((*by_id(&p, rows, n, PM_BTNTEST)).label, "Button Test") && (*by_id(&p, rows, n, PM_BTNTEST)).opens &&
 		   !strcmp((*by_id(&p, rows, n, PM_SCRTEST)).label, "Screen Test") && (*by_id(&p, rows, n, PM_SCRTEST)).opens,
@@ -1141,7 +1154,7 @@ static void radio_less(void)
 	for (i = 1, ok = true; i < k; i++) if (pm[i] <= pm[i - 1]) ok = false;
 	for (i = 0; i < k; i++)
 		if (pm[i] == PM_THEME || pm[i] == PM_DIR || pm[i] == PM_SPEED ||
-		    pm[i] == PM_LISTVIEW || pm[i] == PM_COLOR || pm[i] == PM_GLASS || pm[i] == PM_SHELF_FAV ||
+		    pm[i] == PM_LISTVIEW || pm[i] == PM_COLOR || pm[i] == PM_GLASS || pm[i] == PM_LIGHTS || pm[i] == PM_SHELF_COUNT || pm[i] == PM_SHELF_FAV ||
 		    pm[i] == PM_RECENT || pm[i] == PM_SHELF_MUSE || pm[i] == PM_SHELF_LORE || pm[i] == PM_SHELF_ORDER || pm[i] == PM_SHELF_ARRANGE || pm[i] == PM_SHELF_NAME || pm[i] == PM_ROMM || pm[i] == PM_HOMEBREW ||
 		    pm[i] == PM_SYNC || pm[i] == PM_GBSORT || pm[i] == PM_DISCSETS || pm[i] == PM_CDCONV || pm[i] == PM_WIFI ||
 		    pm[i] == PM_BT || pm[i] == PM_AUDIO || pm[i] == PM_CHANNELS ||

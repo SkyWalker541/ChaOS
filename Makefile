@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
          check-muselib check-tags check-epub check-readpage check-readstyle check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-glass check-displayer check-lights check-brickleds
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-glass check-bubbles check-displayer check-lights check-brickleds
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -275,6 +275,11 @@ check-drawer: FORCE
 	@./build-native/drawer-check
 	@$(CC) -std=gnu11 -w -O1 -Isrc -D_GNU_SOURCE $(shell pkg-config --cflags sdl2) -o build-native/mutekeys-check tools/mutekeys-check.c $(shell pkg-config --libs sdl2) -lm -fno-pie -no-pie -Wl,--unresolved-symbols=ignore-all
 	@./build-native/mutekeys-check
+
+# Every chosen row's words and arrow inside its bubble, and in the middle of it
+# (tools/bubble-check.sh), in every theme, with Glass and without
+check-bubbles: native
+	@sh tools/bubble-check.sh
 
 # Glass, the menus' look (tools/glass-check.c): its plastics, and that words read on each
 check-glass: FORCE

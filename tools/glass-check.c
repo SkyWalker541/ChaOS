@@ -31,7 +31,9 @@ static uint32_t *piece(int w, int h, int r, int mat, int pill)
 	/* exactly its size: a byte past it is caught */
 	uint32_t *p = malloc((size_t)(w + GLASS_PAD * 2) * (size_t)(h + GLASS_PAD * 2) * sizeof *p);
 
-	if (pill) glass_pill(p, w, h, r, mat, pill == 2);
+	if (pill > 3) glass_pill_px(p, w, h, mat, pill == 5);
+	else if (pill == 3) glass_panel_px(p, w, h, mat);
+	else if (pill) glass_pill(p, w, h, r, mat, pill == 2);
 	else glass_panel(p, w, h, r, mat);
 	return p;
 }
@@ -54,7 +56,7 @@ int main(void)
 			const int w = SIZES[k][0], h = SIZES[k][1], W = w + GLASS_PAD * 2;
 			int kind;
 
-			for (kind = 0; kind < 3; kind++) {
+			for (kind = 0; kind < 6; kind++) {      /* and Pixel Burst's three */
 				uint32_t *p = piece(w, h, SIZES[k][2], i, kind), *q = piece(w, h, SIZES[k][2], i, kind);
 
 				ck(!memcmp(p, q, (size_t)W * (size_t)(h + GLASS_PAD * 2) * sizeof *p), "the same each time it is painted");
@@ -63,18 +65,35 @@ int main(void)
 				free(q);
 			}
 		}
-		{
-			/* a menu: what is behind it is the blurred game, 90 of 255 darker
+		for (k = 0; k < 4; k += 3) {
+			/* a menu, and Pixel Burst's: what is behind it is the blurred game, 90 of 255 darker
 			 * (gm_backdrop), and white at the worst */
-			uint32_t *p = piece(972, 710, 22, i, 0);
+			uint32_t *p = piece(972, 710, 22, i, k);
 			uint32_t mid = p[(long)(GLASS_PAD + 500) * (972 + GLASS_PAD * 2) + GLASS_PAD + 500];
 			double white = seen(mid, 165 / 255.0), black = seen(mid, 0);
 
 			ck(ratio(text, white) >= 4.5 && ratio(text, black) >= 4.5, "a menu's words read on it, over white and over black");
 			ck(ratio(dim, white) >= 2.4, "and its quieter ones");
-			printf("  %-14s words %4.1f over white, %4.1f over black; quiet ones %3.1f\n", GLASS[i].name, ratio(text, white), ratio(text, black), ratio(dim, white));
+			printf("  %-14s %s words %4.1f over white, %4.1f over black; quiet ones %3.1f\n", GLASS[i].name, k ? "pixel" : "     ", ratio(text, white), ratio(text, black), ratio(dim, white));
 			free(p);
 		}
+	}
+	for (i = 1; i < GLASS_COUNT; i++) {      /* Muse's and Lore's pages in it */
+		cl_look l;
+#define L(v) lum((v >> 16 & 255) / 255.0, (v >> 8 & 255) / 255.0, (v & 255) / 255.0)
+		glass_look(i, &l);
+		ck(ratio(L(l.ink), L(l.bg)) >= 7 && ratio(L(l.soft), L(l.bg)) >= 4.5 && ratio(L(l.hi_ink), L(l.hi)) >= 4.5 && ratio(L(l.dim), L(l.bg)) >= 2.5,
+		   "a book's and a list's words read on its own page");
+#undef L
+	}
+	{	/* a coarse picture is two by two, and as light as it was */
+		uint32_t px[64];
+		int ok = 1;
+
+		for (i = 0; i < 64; i++) px[i] = 0xFF808080u;
+		glass_chunky(px, 8, 8);
+		for (i = 0; i < 64; i += 2) ok &= px[i] == px[i + 1] && abs((int)(px[i] & 255) - 128) <= 16;
+		ck(ok, "what is behind Pixel Burst's");
 	}
 	for (c = 0; c < 0x1000000u; c += 0x050709u) {
 		unsigned k2 = glass_ink(c);

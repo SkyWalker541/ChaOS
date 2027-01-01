@@ -34,6 +34,7 @@ static const char *const BUTTONS[] = {
 	"Up/Down", "Left/Right", "A", "B", "X", "Y", "L1/R1", "L2/R2",
 	"MENU", "SELECT/START", "POWER", "Volume rocker", "Volume/Slider", "MENU+Vol", "F1+F2",
 	"F1 or F2", "M1+M2", "M1 or M2", "FN+Vol", "FN+both Vol", "L2+R2",
+	"MENU+X", "Left stick",
 };
 #define NBUTTONS ((int)(sizeof BUTTONS / sizeof BUTTONS[0]))
 
@@ -51,7 +52,9 @@ static int other_devices(const char *b)
 	/* ChaOS: the Brick's brightness is MENU+Vol now; F1 and F2 are rewind
 	 * and fast forward, on a console's own page */
 	/* the Brick has a slider, which mutes: the two share a row there */
-	return pixel ? !strcmp(b, "MENU+Vol") || !strcmp(b, "Volume/Slider") || !strncmp(b, "F1", 2) ||
+	/* ChaOS: the Brick Pro's alone */
+	if (!strcmp(b, "Left stick")) return !pro;
+	return pixel ? !strcmp(b, "MENU+X") || !strcmp(b, "MENU+Vol") || !strcmp(b, "Volume/Slider") || !strncmp(b, "F1", 2) ||
 	               !strncmp(b, "M1", 2)
 	             : !strcmp(b, "Volume rocker") || !strcmp(b, "FN+Vol") || !strcmp(b, "FN+both Vol") ||
 	               !strcmp(b, "L2+R2");
@@ -279,7 +282,7 @@ static void pages_are_named(void)
 	int p, q;
 
 	printf("the pages\n");
-	ck(CTL_PAGES == 6, "six pages: a game's buttons are on its console's Controls");
+	ck(CTL_PAGES == 7, "seven pages: a game's buttons are on its console's Controls");
 	for (p = 0; p < CTL_PAGES; p++) {
 		ck(ctl_page_name((ctl_page)p) && ctl_page_name((ctl_page)p)[0],
 		   "every page is named");
@@ -404,6 +407,7 @@ int main(void)
 		pro = d == 2;
 		ctl_set_fn_volume(pixel);
 		ctl_set_battery_lights(pixel);
+		ctl_set_sticks(pro);
 		printf("on the %s:\n", pixel ? "Pixel 2" : pro ? "Brick Pro" : "Brick");
 		every_button_somewhere();
 		no_page_repeats();

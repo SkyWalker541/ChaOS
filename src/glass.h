@@ -13,6 +13,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "clcolors.h"
+
 typedef struct {
 	const char *id, *name;      /* as stored, and as its row says */
 	unsigned rgb;               /* the plastic */
@@ -34,6 +36,17 @@ void glass_panel(uint32_t *out, int w, int h, int r, int mat);
 /* A pill of w by h, its ends round or `r`; `lit`, the one a list's chosen row
  * sits on. Every column between its ends is the same, so it can be stretched. */
 void glass_pill(uint32_t *out, int w, int h, int r, int mat, bool lit);
+
+/* Pixel Burst's, in squares of this many pixels: cut corners, a cream rim, a
+ * dither for the light and a hard shadow */
+#define GLASS_CELL 4
+void glass_panel_px(uint32_t *out, int w, int h, int mat);
+void glass_pill_px(uint32_t *out, int w, int h, int mat, bool lit);
+/* And what is behind it: a picture made coarse, two by two, in a few shades */
+void glass_chunky(uint32_t *px, int w, int h);
+
+/* Muse's and Lore's colors while it is on, in place of their Colors */
+void glass_look(int mat, cl_look *l);
 
 /* A console's color, light enough to read on it: a Master System's red wasn't */
 unsigned glass_ink(unsigned rgb);
