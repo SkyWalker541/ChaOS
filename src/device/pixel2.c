@@ -1028,6 +1028,8 @@ bool  plat_clock_settable(void) { return false; }
 void  plat_boot_reached(void) { }
 bool  plat_sticks_cal(plat_stick_cal out[4]) { memset(out, 0, sizeof *out * 4); return false; }
 void  plat_sticks_reload(void) { }
+void  plat_sticks_feel(stick_feel out[2]) { out[0] = out[1] = (stick_feel)STICK_FEEL_USUAL; }
+void  plat_sticks_idle(bool on) { (void)on; }
 float plat_stick_axis(const plat_stick_cal *c, const int raw[4]) { (void)c; (void)raw; return 0; }
 
 /* ---- battery ---- */

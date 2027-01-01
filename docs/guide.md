@@ -105,12 +105,27 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
   console had it.
 - **ANALOG Button** (a PlayStation game's menu): the DualShock's ANALOG
   button, below.
-- **Calibrate Sticks** (MENU > System Settings, on the Pro only): each
-  stick's middle, its ends, and which way is up. The sticks work the right
-  way round without it; calibrating fine-tunes them.
+- **Sticks** (MENU > System Settings, on the Pro only). **Calibrate Sticks**
+  learns each stick's middle, its ends, and which way is up; every step waits
+  for A, L1 or R1. The sticks work the right way round without it;
+  calibrating fine-tunes them. **Left Stick** and **Right Stick** each have a
+  page of their own, which shows the stick as you push it, how far that is and
+  what a game gets for it, in percent:
+  - **Dead Zone**, 0 to 50% (12% to begin with): that much of a push is
+    nothing. Make it larger if a game moves by itself, smaller to have it
+    answer sooner.
+  - **Full Push At**, 60 to 100%: from there on, a game sees the stick pushed
+    all the way.
+  - **Response**: Linear, Precise 1 to 10 (finer near the middle) or Quick 1 to
+    10 (more of the way, sooner).
+  - **Same for the other stick**, and **Back to Normal**.
+
+  They are for every console's games and Dreamcast (which has one stick), and
+  for ports but for Response; a port with a dead zone of its own adds it.
 - **Button Test** and **Screen Test** (System Settings, on every Brick):
-  every button, and on the Pro both sticks and L3 and R3, shown as they're
-  pressed and written to the log; and the panel, pattern by pattern.
+  every button, where it is on the device, with the mute slider, and on the Pro
+  Home, both sticks and L3 and R3, shown as they're pressed and written to the
+  log; and the panel, pattern by pattern. Home does nothing else yet.
 
 | | |
 |---|---|

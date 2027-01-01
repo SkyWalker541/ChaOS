@@ -60,6 +60,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "sleepoff.h"
 #include "tagindex.h"
 #include "playlist.h"
+#include "portsticks.h"
 #include "museart.h"
 #include "artfind.h"
 #include "muselib.h"
@@ -14112,7 +14113,7 @@ static void about_screen(app *a)
 	}
 }
 
-static void sticks_screen(app *a);   /* ChaOS: Calibrate Sticks, below */
+static void stickpage_screen(app *a);   /* ChaOS: Calibrate Sticks, below */
 static void btntest_screen(app *a);  /* ChaOS: Hardware Test, below */
 static void scrtest_screen(app *a);
 
@@ -14971,7 +14972,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_SHELVES:      page_screen(a, &g_shelf_page); break;
 	case PM_STATS:        if (stats_screen(a)) return MENU_DONE; break;
 	case PM_CONTROLS:     controls_screen(a); break;
-	case PM_STICKS:       sticks_screen(a); break;
+	case PM_STICKS:       stickpage_screen(a); break;
 	case PM_BTNTEST:      btntest_screen(a); break;
 	case PM_SCRTEST:      scrtest_screen(a); break;
 	case PM_PORTS:        pm_get(a); break;
@@ -26046,8 +26047,15 @@ static void port_launch(app *a, int o, const char *romfile, const char *title)
 		int k = 1;
 
 		if (map) {
+			stick_feel feel[2];
+
 			snprintf(sk, sizeof sk, "CHAOS_STICKS=%s", map);
 			envkv[k++] = sk;
+			/* a dead zone set by the player: SDL keeps to the axes' flat
+			 * zones only when it is told to. A port with an SDL or a dead
+			 * zone of its own still has its own. */
+			plat_sticks_feel(feel);
+			if (feel[0].dead != 12 || feel[1].dead != 12) envkv[k++] = "SDL_LINUX_JOYSTICK_DEADZONES=1";
 		}
 		/* ChaOS: Controls Layout (padlayout.h), for run.sh's CHAOS_PAD */
 		if (pad_layout_for(romfile) == PAD_NINTENDO) envkv[k++] = "CHAOS_PAD_LAYOUT=nintendo";
@@ -26655,7 +26663,7 @@ static int dc_run(app *a)
 	char ud[LIB_PATH + 32], card[LIB_PATH + 32], root[CFG_STR + 32], pv[LIB_PATH + 32], pvenv[LIB_PATH + 64];
 	char st[LIB_PATH * 2], rs[LIB_PATH * 2 + 32], xs[LIB_PATH * 2 + 32], spec[512];
 	char *argv[4];
-	const char *envkv[13];
+	const char *envkv[16];
 	static game_entry game;
 	const char *tag, *why = "";
 	int o, k = 0, rc, r = RES_DEAD;
@@ -26733,7 +26741,16 @@ static int dc_run(app *a)
 		static char sk[160];
 		const char *map = plat_port_sticks(true), *se = port_sink_env(), *fe = port_follow_env();
 
-		if (map) { snprintf(sk, sizeof sk, "CHAOS_STICKS=%s", map); envkv[k++] = sk; }
+		if (map) {
+			static char fl[48];
+			stick_feel feel[2];
+
+			snprintf(sk, sizeof sk, "CHAOS_STICKS=%s", map);
+			envkv[k++] = sk;
+			plat_sticks_feel(feel);
+			snprintf(fl, sizeof fl, "CHAOS_STICK_FEEL=%d,%d,%d", feel[0].dead, feel[0].full, feel[0].curve);
+			envkv[k++] = fl;
+		}
 		if (se) envkv[k++] = se;
 		if (fe) envkv[k++] = fe;
 	}
@@ -27531,8 +27548,62 @@ static const char *const STK_WHY[] = {
 };
 
 static int g_sticks_shot = -1;   /* --sticks STEP: one frame of a step */
+static int g_stickpage_shot;     /* --stickpage ROW */
 static bool shot_gmstick;         /* --gmstick: the in-game menu with the Brick Pro's row */
 static const char *shot_shnotice;  /* --shader-notice grid: the grid's notice (grid_notice) */
+
+static SDL_Color accent_ink(void)
+{
+	unsigned c = menu_accent();
+
+	return (SDL_Color){ (Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, 255 };
+}
+
+/* A stick as it is: its round, the dead zone in the middle of it (`dead` its
+ * share, 0 none shown), its full push (`full`, a ring when it is short of the
+ * edge), and where it is pushed to, in `c`. With `game`, what a
+ * game is given for it too, a ring that the stick's own dot runs ahead of or
+ * behind. Shared by Calibrate Sticks, Sticks and Button Test. */
+static void stick_dial(SDL_Renderer *r, int cx, int cy, int rad, float x, float y, float dead,
+                       float full, const float *game, bool lit, SDL_Color c)
+{
+	int in = rad - 16, k, dz = (int)(dead * (float)in + 0.5f);
+	float far = sqrtf(x * x + y * y);
+
+	if (far > 1) { x /= far; y /= far; }
+#define DISC(X, Y, R, ...) ui_round_rect(r, &(SDL_Rect){ (X) - (R), (Y) - (R), 2 * (R), 2 * (R) }, (R), (SDL_Color){ __VA_ARGS__ })
+	if (lit) DISC(cx, cy, rad + 3, c.r, c.g, c.b, 90);
+	else     DISC(cx, cy, rad + 2, 255, 255, 255, 26);
+	DISC(cx, cy, rad, 20, 23, 32, 255);
+	DISC(cx, cy, rad - 1, 255, 255, 255, lit ? 20 : 10);
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, 255, 255, 255, 34);
+	for (k = 0; k < 4; k++) {        /* ticks at the four ends, not a cross through the middle */
+		int dx = k == 0 ? -1 : k == 1 ? 1 : 0, dy = k == 2 ? -1 : k == 3 ? 1 : 0;
+
+		SDL_RenderDrawLine(r, cx + dx * (rad - 4), cy + dy * (rad - 4), cx + dx * (rad - 16), cy + dy * (rad - 16));
+	}
+	if (full < 0.995f) {
+		int fr = (int)(full * (float)in + 0.5f);
+
+		DISC(cx, cy, fr + 1, 120, 220, 150, 110);
+		DISC(cx, cy, fr - 1, 30, 33, 42, 255);
+	}
+	if (dz > 1) { DISC(cx, cy, dz + 1, 255, 200, 90, 120); DISC(cx, cy, dz, 52, 46, 40, 255); }
+	else DISC(cx, cy, 3, 255, 255, 255, 60);
+	if (game) {
+		int gx = cx + (int)(game[0] * (float)in), gy = cy + (int)(game[1] * (float)in);
+
+		DISC(gx, gy, 15, c.r, c.g, c.b, 70);
+	}
+	{
+		int kx = cx + (int)(x * (float)in), ky = cy + (int)(y * (float)in), kr = rad > 80 ? 13 : 10;
+
+		DISC(kx, ky, kr + 4, c.r, c.g, c.b, 50);
+		DISC(kx, ky, kr, c.r, c.g, c.b, 255);
+	}
+#undef DISC
+}
 
 static void stk_draw(app *a, const stk_state *st, const int raw[4])
 {
@@ -27555,17 +27626,11 @@ static void stk_draw(app *a, const stk_state *st, const int raw[4])
 		float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw);
 		bool lit = (s == 0 && (step == STK_LUP || step == STK_LRIGHT)) ||
 		           (s == 1 && (step == STK_RUP || step == STK_RRIGHT)) || step == STK_EDGES || step == STK_REST;
-		SDL_Rect ring = { cx - r, cy - r, 2 * r, 2 * r };
-		int dx = cx + (int)(x * (r - 18)), dy = cy + (int)(y * (r - 18));
 
-		ui_round_rect(a->r, &ring, r, (SDL_Color){ 255, 255, 255, (Uint8)(lit ? 30 : 12) });
-		SDL_SetRenderDrawColor(a->r, 255, 255, 255, 50);
-		SDL_RenderDrawLine(a->r, cx - r + 10, cy, cx + r - 10, cy);
-		SDL_RenderDrawLine(a->r, cx, cy - r + 10, cx, cy + r - 10);
-		ui_round_rect(a->r, &(SDL_Rect){ dx - 14, dy - 14, 28, 28 }, 14,
-		              /* green: far enough, a press is taken */
-		              lit && ready ? (SDL_Color){ 120, 220, 150, 255 } :
-		              lit ? (SDL_Color){ 0x3D, 0xD6, 0xFF, 255 } : (SDL_Color){ 160, 160, 170, 255 });
+		stick_dial(a->r, cx, cy, r, x, y, 0, 1, NULL, lit,
+		           /* green: far enough, a press is taken */
+		           lit && ready ? (SDL_Color){ 120, 220, 150, 255 } :
+		           lit ? accent_ink() : (SDL_Color){ 130, 133, 145, 255 });
 		ui_text(a->r, fs, s ? "Right" : "Left", cx, cy + r + 12, 0, UI_TEXT_DIM);
 	}
 	nl = wrap_text(fm, say, panel.w - 120, lines, 2);
@@ -27587,24 +27652,54 @@ static void stk_draw(app *a, const stk_state *st, const int raw[4])
 	if (st->say != STK_SAY_NONE)
 		ui_text(a->r, fs, STK_WHY[st->say], panel.x + panel.w / 2, cy + r + 24 + ls + 16 + nl * (lm + 4) + 12, 0,
 		        (SDL_Color){ 0xFF, 0xC8, 0x5A, 255 });
+	for (k = 0; k < 6; k++) {          /* how far along, a mark a step */
+		SDL_Color c = k < step || step == STK_DONE ? (SDL_Color){ 120, 220, 150, 255 } : k == step ? accent_ink()
+		            : (SDL_Color){ 255, 255, 255, 36 };
+
+		ui_round_rect(a->r, &(SDL_Rect){ panel.x + panel.w / 2 - 6 * 27 + k * 54 + 4, panel.y + panel.h - 92, 46, 6 }, 3, c);
+	}
 	pm_footer(a, step == STK_DONE ? "A B: done" : stk_is_push(step) ? "L1 R1 A: next   B: back" : "A: next   B: back");
 	pm_frame_end(a);
 }
 
-/* The calibration as sticks.cfg has it */
-static bool stk_save(const stk_axis *c)
+/* sticks.cfg written again: the calibration `c`, or NULL for the one it has
+ * (none, before the first), and each stick's dead zone */
+static bool stk_save(const stk_axis *c, const stick_feel feel[2])
 {
 	static const char *const name[4] = { "lx", "ly", "rx", "ry" };
-	char p[LIB_PATH + 32], tmp[LIB_PATH + 40];
+	char p[LIB_PATH + 32], tmp[LIB_PATH + 40], keep[4][96] = { "" };
 	FILE *f;
 	int i;
 
 	snprintf(p, sizeof p, "%s/sticks.cfg", P_USERDATA);
 	snprintf(tmp, sizeof tmp, "%s.part", p);
+	if (!c && (f = fopen(p, "r"))) {
+		char line[96];
+
+		while (fgets(line, sizeof line, f))
+			for (i = 0; i < 4; i++)
+				if (!strncmp(line, name[i], 2) && line[2] == ' ') {
+					line[strcspn(line, "\r\n")] = '\0';
+					snprintf(keep[i], sizeof keep[i], "%s", line);
+				}
+		fclose(f);
+	}
 	if (!(f = fopen(tmp, "w"))) return false;
-	fprintf(f, "# ChaOS: the Brick Pro's sticks (MENU > System Settings > Calibrate Sticks).\n"
-	           "# A direction: its raw axis; raw at the left or up end, at rest, at the right or down end\n");
-	for (i = 0; i < 4; i++) fprintf(f, "%s %d %d %d %d\n", name[i], c[i].idx, c[i].neg, c[i].mid, c[i].pos);
+	fprintf(f, "# ChaOS: the Brick Pro's sticks (MENU > System Settings > Sticks).\n"
+	           "# A direction: its raw axis; raw at the left or up end, at rest, at the right or down end\n"
+	           "# How each stick feels (src/portsticks.h): d its dead zone, f its full push, c its response\n");
+	for (i = 0; i < 4; i++) {
+		if (c) fprintf(f, "%s %d %d %d %d\n", name[i], c[i].idx, c[i].neg, c[i].mid, c[i].pos);
+		else if (keep[i][0]) fprintf(f, "%s\n", keep[i]);
+	}
+	for (i = 0; i < 2; i++) {
+		const stick_feel usual = STICK_FEEL_USUAL;
+		char side = i ? 'r' : 'l';
+
+		if (feel[i].dead != usual.dead)   fprintf(f, "d%c %d\n", side, feel[i].dead);
+		if (feel[i].full != usual.full)   fprintf(f, "f%c %d\n", side, feel[i].full);
+		if (feel[i].curve != usual.curve) fprintf(f, "c%c %d\n", side, feel[i].curve);
+	}
 	if (fclose(f) != 0) { unlink(tmp); return false; }
 	if (rename(tmp, p) != 0) return false;
 	sync();
@@ -27648,7 +27743,10 @@ static void sticks_screen(app *a)
 		    (stk_is_push(st.step) && (a->in.pressed[IN_L1] || a->in.pressed[IN_R1]))) {
 			if (st.step == STK_DONE) break;
 			if (stk_press(&st, raw)) {
-				if (stk_save(st.live)) {
+				stick_feel feel[2];
+
+				plat_sticks_feel(feel);
+				if (stk_save(st.live, feel)) {
 					plat_sticks_reload();
 					plat_sticks_cal(cal);
 					for (i = 0; i < 4; i++)
@@ -27671,6 +27769,278 @@ static void sticks_screen(app *a)
 	memset(&a->in, 0, sizeof a->in);
 }
 
+/* ChaOS: System Settings > Sticks, on a Brick Pro (the maintainer, 2026-12-31;
+ * the goal MCON's app): Calibrate Sticks, and a page for each stick, where its
+ * dead zone, its full push and its response are set to the percent and shown to
+ * scale as they are: the stick on its round, the line from push to what a game
+ * is given, and both in numbers. For games and Dreamcast, and but for the
+ * response for ports; the menus keep clear of a wide dead zone (portsticks.h).
+ * The left stick moves no row here, or it couldn't be tried. */
+enum { SP_CAL, SP_LEFT, SP_RIGHT };
+enum { SF_DEAD, SF_FULL, SF_CURVE, SF_COPY, SF_USUAL };
+
+static const char *stick_curve_name(int c, char *out, size_t n)
+{
+	if (!c) snprintf(out, n, "Linear");
+	else snprintf(out, n, "%s %d", c > 0 ? "Precise" : "Quick", abs(c));
+	return out;
+}
+
+static int stickpage_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	static char val[2][40];
+	stick_feel feel[2];
+	char c[16];
+	int i, n = 0;
+
+	(void)ctx; (void)max;
+	plat_sticks_feel(feel);
+	*heading = "Sticks";
+	rows[n] = (menu_row){ "Calibrate Sticks", NULL, true, .opens = true, .id = MENU_ID(SP_CAL) };
+	rows[n++].hint = "Their middles, their ends, which way is up";
+	for (i = 0; i < 2; i++) {
+		snprintf(val[i], sizeof val[i], "%d%%, %s", feel[i].dead, stick_curve_name(feel[i].curve, c, sizeof c));
+		rows[n] = (menu_row){ i ? "Right Stick" : "Left Stick", val[i], true, .opens = true, .id = MENU_ID(i ? SP_RIGHT : SP_LEFT) };
+		rows[n++].hint = "Its dead zone, full push and response";
+	}
+	return n;
+}
+
+/* One stick's page; ctx the stick, 0 or 1 */
+static int stickfeel_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	static char val[3][24];
+	int s = *(int *)ctx, n = 0;
+	stick_feel feel[2];
+
+	(void)max;
+	plat_sticks_feel(feel);
+	*heading = s ? "Right Stick" : "Left Stick";
+	snprintf(val[0], sizeof val[0], "%d%%", feel[s].dead);
+	snprintf(val[1], sizeof val[1], "%d%%", feel[s].full);
+	stick_curve_name(feel[s].curve, val[2], sizeof val[2]);
+	rows[n] = (menu_row){ "Dead Zone", val[0], true, .id = MENU_ID(SF_DEAD) };
+	rows[n++].hint = "This much of a push is nothing. Larger stops drift";
+	rows[n] = (menu_row){ "Full Push At", val[1], true, .id = MENU_ID(SF_FULL) };
+	rows[n++].hint = "From here on, a game sees it all the way";
+	rows[n] = (menu_row){ "Response", val[2], true, .id = MENU_ID(SF_CURVE) };
+	rows[n++].hint = feel[s].curve > 0 ? "Finer near the middle. Not in ports" : feel[s].curve < 0 ? "More of the way, sooner. Not in ports"
+	                                   : "Right: finer. Left: quicker. Not in ports";
+	rows[n] = (menu_row){ s ? "Same for the Left Stick" : "Same for the Right Stick", NULL, true, .id = MENU_ID(SF_COPY) };
+	rows[n++].hint = "A gives the other stick these three";
+	rows[n] = (menu_row){ "Back to Normal", NULL, true, .id = MENU_ID(SF_USUAL) };
+	rows[n++].hint = "A: dead zone 12%, full push 100%, Linear";
+	return n;
+}
+
+static menu_result stickfeel_key(app *a, void *ctx, in_button key, int sel)
+{
+	int s = *(int *)ctx, k = menu_id(), d = key == IN_LEFT ? -1 : key == IN_RIGHT ? 1 : 0;
+	stick_feel feel[2], was[2];
+
+	(void)sel;
+	plat_sticks_feel(feel);
+	memcpy(was, feel, sizeof was);
+#define HELD(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
+	switch (k) {
+	case SF_DEAD:  feel[s].dead  = HELD(feel[s].dead + d, 0, STICK_DEAD_MAX); break;
+	case SF_FULL:  feel[s].full  = HELD(feel[s].full + d, STICK_FULL_MIN, 100); break;
+	case SF_CURVE: feel[s].curve = HELD(feel[s].curve + d, -STICK_CURVE_MAX, STICK_CURVE_MAX); break;
+	case SF_COPY:  if (key == IN_ACCEPT) feel[!s] = feel[s]; break;
+	case SF_USUAL: if (key == IN_ACCEPT) feel[s] = (stick_feel)STICK_FEEL_USUAL; break;
+	default: return MENU_STAY;
+	}
+#undef HELD
+	if (!memcmp(was, feel, sizeof was)) return MENU_STAY;
+	if (stk_save(NULL, feel)) plat_sticks_reload();
+	else pick_say(a, s ? "Right Stick" : "Left Stick", "Couldn't save it to the card", MENU_ACCENT);
+	return MENU_STAY;
+}
+
+static void stick_rows(app *a, const menu_row *rows, int n, int sel, int y0, int rh, ui_font_role font)
+{
+	SDL_Rect panel = PM_PANEL;
+	TTF_Font *f = ui_font(font);
+	int lh = ui_font_line(font), k;
+
+	for (k = 0; k < n; k++) {
+		SDL_Rect q = { panel.x + 40, y0 + k * rh, panel.w - 80, rh - 2 };
+		int ty = q.y + (q.h - lh) / 2, vx = q.x + q.w - 24;
+
+		if (k == sel) ui_round_rect(a->r, &q, 12, (SDL_Color){ 255, 255, 255, 34 });
+		ui_text(a->r, f, rows[k].label, q.x + 24, ty, -1, k == sel ? UI_TEXT : UI_TEXT_DIM);
+		if (rows[k].opens) {
+			ui_text(a->r, f, "\xe2\x80\xba", vx, ty, 1, k == sel ? accent_ink() : UI_TEXT_DIM);
+			vx -= 34;
+		}
+		if (rows[k].value) ui_text(a->r, f, rows[k].value, vx, ty, 1, k == sel ? accent_ink() : UI_TEXT_DIM);
+	}
+	pm_footer(a, rows[sel].hint ? rows[sel].hint : "");
+}
+
+static void stickpage_draw(app *a, const menu_row *rows, int n, int sel, const plat_stick_cal cal[4], const int raw[4])
+{
+	SDL_Rect panel = PM_PANEL;
+	TTF_Font *fs = ui_font(UI_F_META);
+	int rad = 118, cy = panel.y + 84 + 24 + rad, s;
+	stick_feel feel[2];
+
+	plat_sticks_feel(feel);
+	pm_frame_begin(a, MENU_ACCENT, "Sticks", NULL);
+	for (s = 0; s < 2; s++) {
+		int cx = panel.x + panel.w / 2 + (s ? 180 : -180);
+		float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw), g[2];
+		double v[2];
+		char t[40];
+		bool out;
+
+		stick_shape(&feel[s], x, y, v);
+		g[0] = (float)v[0]; g[1] = (float)v[1];
+		out = v[0] != 0 || v[1] != 0;
+		stick_dial(a->r, cx, cy, rad, x, y, (float)feel[s].dead / 100.0f, (float)feel[s].full / 100.0f, out ? g : NULL, out,
+		           out ? accent_ink() : (SDL_Color){ 150, 153, 165, 255 });
+		snprintf(t, sizeof t, "%s  %d%%", s ? "Right" : "Left", (int)(fmin(1.0, hypot(v[0], v[1])) * 100 + 0.5));
+		ui_text(a->r, fs, t, cx, cy + rad + 10, 0, out ? UI_TEXT : UI_TEXT_DIM);
+	}
+	stick_rows(a, rows, n, sel, cy + rad + 66, 60, UI_F_MENU);
+	pm_frame_end(a);
+}
+
+/* One stick's page: the stick, the line from push to game, and the numbers */
+static void stickfeel_draw(app *a, const menu_row *rows, int n, int sel, int s, const plat_stick_cal cal[4], const int raw[4])
+{
+	SDL_Rect panel = PM_PANEL;
+	SDL_Renderer *r = a->r;
+	TTF_Font *fs = ui_font(UI_F_META), *fb = ui_font(UI_F_LABEL);
+	int ls = ui_font_line(UI_F_META), lb = ui_font_line(UI_F_LABEL), rad = 124, top = panel.y + 84 + 20;
+	int cx = panel.x + 52 + rad, cy = top + rad, k;
+	const int G = 2 * rad;                                   /* the graph, as tall as the stick */
+	SDL_Rect g = { panel.x + 368, top, G, G };
+	stick_feel feel[2];
+	float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw), gp[2];
+	double v[2], far = fmin(1.0, hypot(x, y)), got;
+	SDL_Color ink = accent_ink();
+	char t[24];
+	bool out;
+
+	plat_sticks_feel(feel);
+	stick_shape(&feel[s], x, y, v);
+	gp[0] = (float)v[0]; gp[1] = (float)v[1];
+	got = fmin(1.0, hypot(v[0], v[1]));
+	out = got > 0;
+	pm_frame_begin(a, MENU_ACCENT, s ? "Right Stick" : "Left Stick", NULL);
+	stick_dial(r, cx, cy, rad, x, y, (float)feel[s].dead / 100.0f, (float)feel[s].full / 100.0f, out ? gp : NULL, out,
+	           out ? ink : (SDL_Color){ 150, 153, 165, 255 });
+
+	/* across, how far it is pushed; up, what a game is given */
+	ui_round_rect(r, &(SDL_Rect){ g.x - 2, g.y - 2, g.w + 4, g.h + 4 }, 10, (SDL_Color){ 255, 255, 255, 26 });
+	ui_round_rect(r, &g, 9, (SDL_Color){ 20, 23, 32, 255 });
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	if (feel[s].dead) {
+		SDL_SetRenderDrawColor(r, 255, 200, 90, 40);
+		SDL_RenderFillRect(r, &(SDL_Rect){ g.x, g.y, G * feel[s].dead / 100, G });
+	}
+	if (feel[s].full < 100) {
+		int fx = G * feel[s].full / 100;
+
+		SDL_SetRenderDrawColor(r, 120, 220, 150, 36);
+		SDL_RenderFillRect(r, &(SDL_Rect){ g.x + fx, g.y, G - fx, G });
+	}
+	SDL_SetRenderDrawColor(r, 255, 255, 255, 18);
+	for (k = 1; k < 4; k++) {
+		SDL_RenderDrawLine(r, g.x + k * G / 4, g.y, g.x + k * G / 4, g.y + G - 1);
+		SDL_RenderDrawLine(r, g.x, g.y + k * G / 4, g.x + G - 1, g.y + k * G / 4);
+	}
+	SDL_SetRenderDrawColor(r, ink.r, ink.g, ink.b, 255);
+	for (k = 0; k < G - 1; k++) {
+		int y1 = g.y + G - 3 - (int)(stick_answer(&feel[s], (double)k / (G - 1)) * (G - 5));
+		int y2 = g.y + G - 3 - (int)(stick_answer(&feel[s], (double)(k + 1) / (G - 1)) * (G - 5));
+
+		SDL_RenderFillRect(r, &(SDL_Rect){ g.x + k, y2 < y1 ? y2 - 1 : y1 - 1, 2, abs(y1 - y2) + 3 });
+	}
+	{
+		int px = g.x + (int)(far * (G - 1)), py = g.y + G - 3 - (int)(got * (G - 5));
+
+		SDL_SetRenderDrawColor(r, 255, 255, 255, 60);
+		SDL_RenderDrawLine(r, px, py, px, g.y + G - 1);
+		SDL_RenderDrawLine(r, g.x, py, px, py);
+		ui_round_rect(r, &(SDL_Rect){ px - 7, py - 7, 14, 14 }, 7, UI_TEXT);
+	}
+
+	{	/* the two in numbers */
+		int nx = (g.x + G + panel.x + panel.w) / 2 - 4;
+
+		ui_text(r, fs, "Pushed", nx, top + 6, 0, UI_TEXT_DIM);
+		snprintf(t, sizeof t, "%d%%", (int)(far * 100 + 0.5));
+		ui_text(r, fb, t, nx, top + 6 + ls, 0, UI_TEXT);
+		ui_text(r, fs, "Game gets", nx, top + 22 + ls + lb, 0, UI_TEXT_DIM);
+		snprintf(t, sizeof t, "%d%%", (int)(got * 100 + 0.5));
+		ui_text(r, fb, t, nx, top + 22 + 2 * ls + lb, 0, out ? ink : UI_TEXT_DIM);
+	}
+	stick_rows(a, rows, n, sel, top + G + 22, 52, UI_F_META);
+	pm_frame_end(a);
+}
+
+/* Sticks (`s` -1), or one stick's page */
+static void stick_pages(app *a, int s)
+{
+	menu_row rows[8];
+	const char *heading;
+	plat_stick_cal cal[4];
+	int raw[4] = { 0 }, sel = 0, n, k;
+
+	if (g_stickpage_shot > 0) {      /* a screenshot: both pushed; 10 and up, one stick's page */
+		static const plat_stick_cal c[4] = { { 0, 350, 2048, 3750 }, { 1, 350, 2048, 3750 }, { 2, 350, 2048, 3750 }, { 3, 350, 2048, 3750 } };
+		static const int at[4] = { 3000, 1500, 2120, 2000 };
+
+		plat_sticks_reload();
+		s = g_stickpage_shot / 10 - 1;
+		n = s < 0 ? stickpage_build(NULL, rows, 8, &heading) : stickfeel_build(&s, rows, 8, &heading);
+		sel = g_stickpage_shot % 10 % n;
+		if (s < 0) stickpage_draw(a, rows, n, sel, c, at); else stickfeel_draw(a, rows, n, sel, s, c, at);
+		return;
+	}
+	plat_sticks_idle(true);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (a->running) {
+		static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
+
+		plat_input_poll(&a->in);
+		plat_sticks(raw);
+		plat_sticks_cal(cal);
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
+		if (menu_or_home(a)) { g_menu_closing = true; break; }
+		if (a->in.pressed[IN_BACK]) break;
+		n = s < 0 ? stickpage_build(NULL, rows, 8, &heading) : stickfeel_build(&s, rows, 8, &heading);
+		if (in_repeat(&a->in, IN_UP))   sel = (sel + n - 1) % n;
+		if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % n;
+		for (k = 0; k < 3; k++) {
+			if (!(KEYS[k] == IN_ACCEPT ? a->in.pressed[IN_ACCEPT] : in_repeat(&a->in, KEYS[k]))) continue;
+			g_menu_id = rows[sel].id - 1;
+			if (s >= 0) stickfeel_key(a, &s, KEYS[k], sel);
+			else if (KEYS[k] == IN_ACCEPT) {
+				if (g_menu_id == SP_CAL) sticks_screen(a); else stick_pages(a, g_menu_id == SP_RIGHT);
+				plat_sticks_idle(true);
+			}
+			g_menu_id = -1;
+			n = s < 0 ? stickpage_build(NULL, rows, 8, &heading) : stickfeel_build(&s, rows, 8, &heading);
+			break;
+		}
+		if (!a->running || g_menu_closing) break;
+		if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
+		if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
+		if (s < 0) stickpage_draw(a, rows, n, sel, cal, raw); else stickfeel_draw(a, rows, n, sel, s, cal, raw);
+		SDL_Delay(4);
+	}
+	plat_sticks_idle(false);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+static void stickpage_screen(app *a) { stick_pages(a, -1); }
+
 /* ---- ChaOS: Hardware Test (hwtest.h) -------------------------------------
  *
  * Button Test: every button the device has, lit while it's down and ticked
@@ -27685,59 +28055,113 @@ static const int HWT_IN[HWT_COUNT] = {
 	IN_UP, IN_DOWN, IN_LEFT, IN_RIGHT, IN_ACCEPT, IN_BACK, IN_X, IN_Y,
 	IN_L1, IN_R1, IN_L2, IN_R2, IN_L3, IN_R3,
 	IN_SELECT, IN_START, IN_MENU, IN_F1, IN_F2,
-	IN_VOLUP, IN_VOLDN, IN_BRIGHTUP, IN_BRIGHTDN, IN_POWER
+	IN_VOLUP, IN_VOLDN, IN_POWER, IN_HOME
 };
 static int g_btntest_shot = -1, g_scrtest_shot = -1;   /* --btntest, --scrtest N */
+
+/* WHERE EACH IS, AS ON THE DEVICE (the maintainer, 2026-12-31), its screen
+ * squeezed to a strip: the shoulders over the top, L1 and R1 the outer ones;
+ * volume and Home down the left side, the mute switch and Power down the right;
+ * F1 and F2 under the screen, the d-pad and the four buttons to either side,
+ * the Pro's sticks below and nearer the middle, and Menu, Select and Start
+ * along the bottom, which comes up on a Brick with no sticks. Centres, from the
+ * panel's middle and its first line; a stick's click is its own dial's. */
+enum { HWS_PILL, HWS_ARM, HWS_ROUND, HWS_DIAL };
+#define HWT_RAISE 104        /* how far a Brick's bottom row comes up */
+static const struct { short x, y, w, h; char shape; } HWT_AT[HWT_COUNT] = {
+	[HWT_L1]     = { -262,  24, 124,  42, HWS_PILL },  [HWT_L2]    = { -126,  24, 124,  42, HWS_PILL },
+	[HWT_R2]     = {  126,  24, 124,  42, HWS_PILL },  [HWT_R1]    = {  262,  24, 124,  42, HWS_PILL },
+	[HWT_VOLUP]  = { -406, 126, 116,  46, HWS_PILL },  [HWT_VOLDN] = { -406, 182, 116,  46, HWS_PILL },
+	[HWT_HOME]   = { -406, 262, 116,  46, HWS_PILL },  [HWT_POWER] = {  406, 200, 116,  46, HWS_PILL },
+	[HWT_F1]     = {  -56, 212, 100,  38, HWS_PILL },  [HWT_F2]    = {   56, 212, 100,  38, HWS_PILL },
+	[HWT_UP]     = { -220, 236,  50,  50, HWS_ARM },   [HWT_DOWN]  = { -220, 336,  50,  50, HWS_ARM },
+	[HWT_LEFT]   = { -270, 286,  50,  50, HWS_ARM },   [HWT_RIGHT] = { -170, 286,  50,  50, HWS_ARM },
+	[HWT_A]      = {  278, 286,  58,  58, HWS_ROUND }, [HWT_B]     = {  220, 342,  58,  58, HWS_ROUND },
+	[HWT_X]      = {  220, 230,  58,  58, HWS_ROUND }, [HWT_Y]     = {  162, 286,  58,  58, HWS_ROUND },
+	[HWT_L3]     = { -112, 412,   0,   0, HWS_DIAL },  [HWT_R3]    = {  112, 412,   0,   0, HWS_DIAL },
+	[HWT_MENU]   = { -126, 512, 116,  42, HWS_PILL },  [HWT_SELECT] = {   0, 512, 116,  42, HWS_PILL },
+	[HWT_START]  = {  126, 512, 116,  42, HWS_PILL },
+};
 
 static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT_COUNT], bool sticks,
                          const plat_stick_cal *cal, const int raw[4], float leave)
 {
 	SDL_Rect panel = PM_PANEL;
 	TTF_Font *fs = ui_font(UI_F_META);
-	int cols = 5, tw = (panel.w - 80) / cols, th = 50, x0 = panel.x + 40, y0 = panel.y + 92;
-	int b, k = 0, total = hwtest_total(sticks), got = 0;
-	char meta[24], miss[8];
+	int ls = ui_font_line(UI_F_META), mx = panel.x + panel.w / 2, y0 = panel.y + 90 + (sticks ? 0 : HWT_RAISE / 2);
+	int b, total = hwtest_total(sticks), got = 0;
+	const SDL_Color on = accent_ink(), was = { 52, 128, 82, 255 };
+	char meta[24];
 
 	for (b = 0; b < HWT_COUNT; b++) if (seen[b] && (sticks || !hwtest_sticks_only(b))) got++;
-	snprintf(meta, sizeof meta, "%d of %d", got, total);
+	snprintf(meta, sizeof meta, got == total ? "All %d" : "%d of %d", got == total ? total : got, total);
 	pm_frame_begin(a, MENU_ACCENT, "Button Test", meta);
-	for (b = 0; b < HWT_COUNT; b++) {
-		SDL_Rect t;
-		SDL_Color c = down[b] ? (SDL_Color){ 0x3D, 0xD6, 0xFF, 255 }
-		            : seen[b] ? (SDL_Color){ 60, 150, 90, 255 } : (SDL_Color){ 255, 255, 255, 22 };
+	{	/* the device, its screen, and the d-pad's middle, so its arms are one cross */
+		SDL_Rect body = { mx - 338, y0 + 54, 676, sticks ? 492 : 492 - HWT_RAISE }, glass = { mx - 250, y0 + 70, 500, 112 };
 
-		if (hwtest_sticks_only(b) && !sticks) continue;
-		t = (SDL_Rect){ x0 + (k % cols) * tw + 4, y0 + (k / cols) * (th + 8), tw - 8, th };
-		ui_round_rect(a->r, &t, 10, c);
-		ui_text(a->r, fs, HWT_NAME[b], t.x + t.w / 2, t.y + (th - ui_font_line(UI_F_META)) / 2, 0,
-		        down[b] || seen[b] ? UI_TEXT : UI_TEXT_DIM);
-		k++;
+		ui_round_rect(a->r, &(SDL_Rect){ body.x - 2, body.y - 2, body.w + 4, body.h + 4 }, 30, (SDL_Color){ 62, 66, 78, 255 });
+		ui_round_rect(a->r, &body, 28, (SDL_Color){ 28, 31, 40, 255 });
+		ui_round_rect(a->r, &glass, 10, (SDL_Color){ 12, 14, 20, 255 });
+		ui_round_rect(a->r, &(SDL_Rect){ mx + HWT_AT[HWT_UP].x - 26, y0 + HWT_AT[HWT_LEFT].y - 26, 52, 52 }, 2, (SDL_Color){ 46, 49, 58, 255 });
+	}
+	{	/* the slider, which is a switch and no button: lit while it mutes, and not counted */
+		SDL_Rect t = { mx + 348, y0 + 103, 116, 46 };
+		bool m = g_btntest_shot < 0 && plat_muted();
+
+		ui_round_rect(a->r, &(SDL_Rect){ t.x - 2, t.y - 2, t.w + 4, t.h + 4 }, 12, m ? on : (SDL_Color){ 74, 78, 90, 255 });
+		ui_round_rect(a->r, &t, 10, m ? on : (SDL_Color){ 46, 49, 58, 255 });
+		ui_text(a->r, fs, "Mute", t.x + t.w / 2, t.y + (t.h - ls) / 2, 0, m ? (SDL_Color){ 16, 18, 26, 255 } : UI_TEXT_DIM);
+	}
+	for (b = 0; b < HWT_COUNT; b++) {
+		int w = HWT_AT[b].w, h = HWT_AT[b].h, cx = mx + HWT_AT[b].x, cy = y0 + HWT_AT[b].y -
+		         (!sticks && (b == HWT_MENU || b == HWT_SELECT || b == HWT_START) ? HWT_RAISE : 0);
+		int rad = HWT_AT[b].shape == HWS_ARM ? 10 : h / 2;
+		SDL_Rect t = { cx - w / 2, cy - h / 2, w, h }, rim = { t.x - 2, t.y - 2, t.w + 4, t.h + 4 };
+		SDL_Color ink = down[b] ? (SDL_Color){ 16, 18, 26, 255 } : seen[b] ? UI_TEXT : UI_TEXT_DIM;
+
+		if (HWT_AT[b].shape == HWS_DIAL || (hwtest_sticks_only(b) && !sticks)) continue;
+		if (down[b]) ui_glow(a->r, &t, menu_accent(), 110, 1.7f);
+		ui_round_rect(a->r, &rim, rad + 2, down[b] ? on : seen[b] ? (SDL_Color){ 96, 200, 132, 255 } : (SDL_Color){ 74, 78, 90, 255 });
+		ui_round_rect(a->r, &t, rad, down[b] ? on : seen[b] ? was : (SDL_Color){ 46, 49, 58, 255 });
+		if (HWT_AT[b].shape == HWS_ARM) {   /* an arrow, drawn: the face has none */
+			int dx = b == HWT_LEFT ? -1 : b == HWT_RIGHT ? 1 : 0, dy = b == HWT_UP ? -1 : b == HWT_DOWN ? 1 : 0, k;
+
+			SDL_SetRenderDrawColor(a->r, ink.r, ink.g, ink.b, 255);
+			for (k = 0; k < 14; k++) {
+				int px = cx + dx * (7 - k), py = cy + dy * (7 - k);
+
+				if (dx) SDL_RenderDrawLine(a->r, px, cy - k, px, cy + k);
+				else    SDL_RenderDrawLine(a->r, cx - k, py, cx + k, py);
+			}
+		} else {
+			ui_text(a->r, fs, HWT_NAME[b], cx, cy - ls / 2, 0, ink);
+		}
 	}
 	if (sticks) {
-		int r = 62, cy = y0 + ((k + cols - 1) / cols) * (th + 8) + r + 16, s;
+		stick_feel feel[2];
+		int s;
 
+		plat_sticks_feel(feel);
 		for (s = 0; s < 2; s++) {
-			int cx = panel.x + panel.w / 2 + (s ? 190 : -190);
+			int click = s ? HWT_R3 : HWT_L3, cx = mx + HWT_AT[click].x, cy = y0 + HWT_AT[click].y, rad = 62;
 			float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw);
 			char v[48];
 
-			ui_round_rect(a->r, &(SDL_Rect){ cx - r, cy - r, 2 * r, 2 * r }, r, (SDL_Color){ 255, 255, 255, 22 });
-			ui_round_rect(a->r, &(SDL_Rect){ cx + (int)(x * (r - 12)) - 10, cy + (int)(y * (r - 12)) - 10, 20, 20 },
-			              10, (SDL_Color){ 0x3D, 0xD6, 0xFF, 255 });
-			snprintf(v, sizeof v, "%s  %d, %d", s ? "Right" : "Left", raw[cal[s * 2].idx], raw[cal[s * 2 + 1].idx]);
-			ui_text(a->r, fs, v, cx, cy + r + 6, 0, UI_TEXT_DIM);
+			stick_dial(a->r, cx, cy, rad, x, y, (float)feel[s].dead / 100.0f, 1, NULL, down[click] || seen[click],
+			           down[click] ? on : seen[click] ? (SDL_Color){ 96, 200, 132, 255 } : (SDL_Color){ 0x9A, 0x9E, 0xB0, 255 });
+			ui_text(a->r, fs, HWT_NAME[click], cx + (s ? rad + 30 : -rad - 30), cy - ls / 2 + 14, 0, down[click] || seen[click] ? UI_TEXT : UI_TEXT_DIM);
+			/* the raw numbers, for a report */
+			snprintf(v, sizeof v, "%s %d, %d", s ? "Right" : "Left", raw[cal[s * 2].idx], raw[cal[s * 2 + 1].idx]);
+			ui_text(a->r, fs, v, mx, y0 + 126 - ls + s * (ls + 2), 0, UI_TEXT_DIM);
 		}
 	}
-	(void)miss;
 	if (leave > 0) {
-		int bw = 240, by = panel.y + panel.h - 92;
+		int bw = 300, by = y0 + 166;   /* on the drawn screen */
 
-		SDL_SetRenderDrawColor(a->r, 255, 255, 255, 30);
-		SDL_RenderFillRect(a->r, &(SDL_Rect){ panel.x + (panel.w - bw) / 2, by, bw, 8 });
-		SDL_SetRenderDrawColor(a->r, 0x3D, 0xD6, 0xFF, 255);
-		SDL_RenderFillRect(a->r, &(SDL_Rect){ panel.x + (panel.w - bw) / 2, by, (int)(bw * leave), 8 });
+		ui_round_rect(a->r, &(SDL_Rect){ mx - bw / 2, by, bw, 8 }, 4, (SDL_Color){ 255, 255, 255, 36 });
+		ui_round_rect(a->r, &(SDL_Rect){ mx - bw / 2, by, 8 + (int)((float)(bw - 8) * leave), 8 }, 4, on);
 	}
-	pm_footer(a, "Press every button. Hold Select+Start to leave");
+	pm_footer(a, "Press every button. Hold Select + Start to leave");
 	pm_frame_end(a);
 }
 
@@ -27754,9 +28178,9 @@ static void btntest_screen(app *a)
 	for (i = 0; i < 4; i++) lo[i] = hi[i] = raw[i];
 	if (g_btntest_shot >= 0) {
 		/* a screenshot: some seen, one down */
-		for (b = 0; b < HWT_COUNT; b++) seen[b] = b < g_btntest_shot;
+		for (b = 0; b < HWT_COUNT; b++) seen[b] = b < g_btntest_shot % 100;   /* 100 and up: a Brick */
 		down[HWT_A] = true;
-		btntest_draw(a, seen, down, true, (plat_stick_cal[4]){ { 0, 350, 2048, 3750 }, { 1, 350, 2048, 3750 },
+		btntest_draw(a, seen, down, g_btntest_shot < 100, (plat_stick_cal[4]){ { 0, 350, 2048, 3750 }, { 1, 350, 2048, 3750 },
 		             { 2, 350, 2048, 3750 }, { 3, 350, 2048, 3750 } }, (int[4]){ 2048, 900, 2900, 2048 }, 0);
 		return;
 	}
@@ -27773,9 +28197,11 @@ static void btntest_screen(app *a)
 		}
 		if (a->in.quit_requested) { a->running = false; break; }
 		for (b = 0; b < HWT_COUNT; b++) {
-			bool d = a->in.down[HWT_IN[b]] || a->in.pressed[HWT_IN[b]];
+			/* a volume button with MENU held is brightness: still that button */
+			int alt = b == HWT_VOLUP ? IN_BRIGHTUP : b == HWT_VOLDN ? IN_BRIGHTDN : HWT_IN[b];
+			bool d = a->in.down[HWT_IN[b]] || a->in.pressed[HWT_IN[b]] || a->in.down[alt] || a->in.pressed[alt];
 
-			if (a->in.pressed[HWT_IN[b]]) {
+			if (a->in.pressed[HWT_IN[b]] || a->in.pressed[alt]) {
 				if (!seen[b]) fprintf(stderr, "hwtest: %s, first press\n", HWT_NAME[b]);
 				seen[b] = true;
 			}
@@ -38085,6 +38511,69 @@ static int logging_check(app *a)
 	return bad;
 }
 
+/* System Settings > Sticks, each row pressed: each stick's dead zone its own,
+ * round and back to Normal, and the calibration kept as it is */
+static int sticks_page_check(app *a)
+{
+	char p[LIB_PATH + 32], line[96];
+	int i, k, bad = 0, lines = 0;
+	menu_row rows[8];
+	const char *heading;
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/sticks.cfg", P_USERDATA);
+	if (!(f = fopen(p, "w"))) return 1;
+	fprintf(f, "lx 0 2834 2005 1272\nly 1 2961 2027 1331\nrx 2 3118 2070 1010\nry 3 3153 2054 1101\n");
+	fclose(f);
+	plat_sticks_reload();
+	for (k = 0; k < 2; k++) {
+		stick_feel was[2], now[2], usual = STICK_FEEL_USUAL;
+		int n = stickfeel_build(&k, rows, 8, &heading), q;
+
+		for (i = 0; i < n; i++) {
+			const int *w, *v;
+			int diff = 0, which = -1;
+
+			g_menu_id = rows[i].id - 1;
+			if (g_menu_id > SF_CURVE) continue;
+			plat_sticks_feel(was);
+			stickfeel_key(a, &k, IN_LEFT, i);
+			plat_sticks_feel(now);
+			w = (const int *)was; v = (const int *)now;
+			for (q = 0; q < 6; q++) if (w[q] != v[q]) { diff++; which = q; }
+			if (diff != 1 || which != k * 3 + g_menu_id) { printf("FAIL %s, %s: moved %d, the last %d\n", heading, rows[i].label, diff, which); bad = 1; }
+			/* to each end, and no further */
+			for (q = 0; q < 120; q++) stickfeel_key(a, &k, IN_RIGHT, i);
+			plat_sticks_feel(now);
+			if (((const int *)now)[k * 3 + g_menu_id] != (g_menu_id == SF_DEAD ? STICK_DEAD_MAX : g_menu_id == SF_FULL ? 100 : STICK_CURVE_MAX)) {
+				printf("FAIL %s, %s: its far end\n", heading, rows[i].label); bad = 1; }
+			for (q = 0; q < 120; q++) stickfeel_key(a, &k, IN_LEFT, i);
+			plat_sticks_feel(now);
+			if (((const int *)now)[k * 3 + g_menu_id] != (g_menu_id == SF_DEAD ? 0 : g_menu_id == SF_FULL ? STICK_FULL_MIN : -STICK_CURVE_MAX)) {
+				printf("FAIL %s, %s: its near end\n", heading, rows[i].label); bad = 1; }
+		}
+		g_menu_id = SF_COPY;
+		stickfeel_key(a, &k, IN_ACCEPT, 0);
+		plat_sticks_feel(now);
+		if (memcmp(&now[0], &now[1], sizeof now[0]) || now[0].curve != -STICK_CURVE_MAX) { printf("FAIL %s: not the same for the other\n", heading); bad = 1; }
+		g_menu_id = SF_USUAL;
+		stickfeel_key(a, &k, IN_ACCEPT, 0);
+		plat_sticks_feel(now);
+		if (memcmp(&now[k], &usual, sizeof usual) || !memcmp(&now[!k], &usual, sizeof usual)) { printf("FAIL %s: not back to the usual alone\n", heading); bad = 1; }
+		g_menu_id = SF_COPY;
+		stickfeel_key(a, &k, IN_ACCEPT, 0);      /* both the usual again */
+	}
+	if ((f = fopen(p, "r"))) {
+		while (fgets(line, sizeof line, f)) lines += !strcmp(line, "lx 0 2834 2005 1272\n") || !strcmp(line, "ry 3 3153 2054 1101\n");
+		fclose(f);
+	}
+	if (lines != 2) { printf("FAIL the calibration was changed by a dead zone\n"); bad = 1; }
+	unlink(p);
+	g_menu_id = -1;
+	if (!bad) printf("ok   Sticks: each row its own, and the calibration kept\n");
+	return bad;
+}
+
 /* Notifications: each row turns its own and nothing else, is kept, and is
  * what the pill goes by; every notice with a switch has a row */
 static unsigned notices_state(void)
@@ -38728,7 +39217,7 @@ static void take_shot(app *a)
 {
 	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
-	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a));
+	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
 	if (g_muse_menu_check) exit(muse_menu_check(a));
 	if (g_list_under_check) exit(list_under_check(a));
@@ -38938,6 +39427,7 @@ static void take_shot(app *a)
 	}
 	if (g_sticks_shot >= 0) sticks_screen(a);
 	if (g_btntest_shot >= 0) btntest_screen(a);
+	if (g_stickpage_shot) stickpage_screen(a);
 	if (g_scrtest_shot >= 0) scrtest_screen(a);
 	if (g_arrange_shot) {
 		arrange_ctx c = { .a = a, .held = g_arrange_shot - 1 };
@@ -39408,6 +39898,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--port-low")) g_port_low = true;   /* with it: the battery's panel */
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
 		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--stickpage") && i + 1 < argc) g_stickpage_shot = atoi(argv[++i]);
 		/* ChaOS: Hardware Test, --btntest SEEN (that many ticked), --scrtest PATTERN */
 		else if (!strcmp(argv[i], "--btntest") && i + 1 < argc) g_btntest_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--scrtest") && i + 1 < argc) g_scrtest_shot = atoi(argv[++i]);

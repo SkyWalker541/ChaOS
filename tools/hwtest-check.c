@@ -13,16 +13,16 @@ int main(void)
 	char miss[256];
 	int b;
 
-	CHECK(hwtest_total(false) == HWT_COUNT - 2 && hwtest_total(true) == HWT_COUNT, "the totals");
+	CHECK(hwtest_total(false) == HWT_COUNT - 3 && hwtest_total(true) == HWT_COUNT, "the totals");
 	for (b = 0; b < HWT_COUNT; b++) seen[b] = true;
-	seen[HWT_L3] = seen[HWT_R3] = false;
-	CHECK(hwtest_summary(seen, false, miss, sizeof miss) == HWT_COUNT - 2 && !miss[0],
-	      "a Brick with every button seen still asked for L3 and R3");
-	CHECK(hwtest_summary(seen, true, miss, sizeof miss) == HWT_COUNT - 2 && !strcmp(miss, "L3, R3"),
-	      "a Brick Pro's missing stick clicks weren't named");
+	seen[HWT_L3] = seen[HWT_R3] = seen[HWT_HOME] = false;
+	CHECK(hwtest_summary(seen, false, miss, sizeof miss) == HWT_COUNT - 3 && !miss[0],
+	      "a Brick with every button seen still asked for L3, R3 and Home");
+	CHECK(hwtest_summary(seen, true, miss, sizeof miss) == HWT_COUNT - 3 && !strcmp(miss, "L3, R3, Home"),
+	      "a Brick Pro's missing stick clicks and Home weren't named");
 	seen[HWT_F2] = false;
 	hwtest_summary(seen, true, miss, sizeof miss);
-	CHECK(!strcmp(miss, "L3, R3, F2"), "a missing F2 wasn't named in order");
+	CHECK(!strcmp(miss, "L3, R3, F2, Home"), "a missing F2 wasn't named in order");
 	for (b = 0; b < HWT_COUNT; b++) seen[b] = false;
 	hwtest_summary(seen, true, miss, 16);
 	CHECK(strlen(miss) < 16, "the list ran past its room");

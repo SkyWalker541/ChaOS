@@ -336,7 +336,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * is chosen here on both. */
 	full[PM_CLOCK]        = (menu_row){ "Date & Time", u->clock,  true  };
 	full[PM_SLEEP]        = (menu_row){ "Auto Off",  b->c,      true  };
-	full[PM_STICKS]       = (menu_row){ "Calibrate Sticks", NULL, true, true };
+	full[PM_STICKS]       = (menu_row){ "Sticks", NULL, true, true };
 	full[PM_BTNTEST]      = (menu_row){ "Button Test", NULL, true, true };
 	full[PM_SCRTEST]      = (menu_row){ "Screen Test", NULL, true, true };
 	/* Both change how the shelf looks and nothing about what is on it. They
@@ -420,7 +420,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHOWBATT].hint     = "The battery at the top of the menus";
 	full[PM_NOTICES].hint      = "Hides a message on the shelf, not its work";
 	full[PM_SLEEP].hint        = "Power off after this long with no buttons pressed";
-	full[PM_STICKS].hint       = "Their middles, their ends, which way is up";
+	full[PM_STICKS].hint       = "Calibrating them, and their dead zones";
 	full[PM_BTNTEST].hint      = "Every button and stick, shown and logged";
 	full[PM_SCRTEST].hint      = "Colors, edges and refresh, shown and logged";
 	full[PM_APPEARANCE].hint   = "Theme, layout, menu color and the shelves";

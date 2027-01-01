@@ -78,6 +78,7 @@ static const struct { int code; in_button b; } keymap[] = {
 	{ BTN_TL2, IN_L2 },           { BTN_TR2, IN_R2 },
 	/* ChaOS: the Brick Pro's L3 and R3 (ChaOS's plastron patch 0054) */
 	{ BTN_TRIGGER_HAPPY1, IN_L3 }, { BTN_TRIGGER_HAPPY2, IN_R3 },
+	{ KEY_HOMEPAGE, IN_HOME },           /* ChaOS: the Brick Pro's, under its volume keys */
 };
 #endif
 
@@ -471,6 +472,8 @@ static const int stick_abs[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
 #endif
 static int  g_raw[4];
 static plat_stick_cal g_cal[4];
+static stick_feel g_feel[2] = { STICK_FEEL_USUAL, STICK_FEEL_USUAL };   /* the left's, the right's (portsticks.h) */
+static bool g_stick_idle;              /* the left stick moves no menu: a page that shows the sticks */
 static unsigned g_stick_dirs;          /* the d-pad directions the left stick holds */
 /* ChaOS: and the ones the d-pad itself holds, so letting go of one doesn't let
  * go of a direction the other still holds (left, right, up, down) */
@@ -498,11 +501,13 @@ static void sticks_load(void)
 		}
 	}
 	snprintf(path, sizeof path, "%s/sticks.cfg", P_USERDATA);
+	g_feel[0] = g_feel[1] = (stick_feel)STICK_FEEL_USUAL;
 	if (!(f = fopen(path, "r"))) return;
 	while (fgets(line, sizeof line, f)) {
 		char n[8];
 		int idx, neg, mid, pos;
 
+		if (stick_feel_line(line, g_feel)) continue;
 		if (sscanf(line, "%7s %d %d %d %d", n, &idx, &neg, &mid, &pos) != 5) continue;
 		if (idx < 0 || idx > 3 || neg == mid || pos == mid) continue;
 		for (i = 0; i < 4; i++)
@@ -616,13 +621,17 @@ bool plat_sticks(int raw[4])
 	return g_sticks;
 }
 
-void plat_sticks_reload(void) { if (g_sticks) sticks_load(); }
+/* (on a device with none there is nothing to read; the checks' host has the file) */
+void plat_sticks_reload(void) { if (g_sticks || fd_pad < 0) sticks_load(); }
 
 bool plat_sticks_cal(plat_stick_cal out[4])
 {
 	memcpy(out, g_cal, sizeof g_cal);
 	return g_sticks;
 }
+
+void plat_sticks_feel(stick_feel out[2]) { memcpy(out, g_feel, sizeof g_feel); }
+void plat_sticks_idle(bool on) { g_stick_idle = on; }
 
 /* A direction, -1 to 1 */
 float plat_stick_axis(const plat_stick_cal *c, const int raw[4])
@@ -706,7 +715,7 @@ const char *plat_port_sticks(bool on)
 			cal[i].idx = g_cal[i].idx; cal[i].neg = g_cal[i].neg;
 			cal[i].mid = g_cal[i].mid; cal[i].pos = g_cal[i].pos;
 		}
-		if (!portsticks_build(cal, sdl_axis, map, sizeof map, range, set)) return NULL;
+		if (!portsticks_build(cal, sdl_axis, g_feel, map, sizeof map, range, set)) return NULL;
 		for (r = 0; r < 4; r++) {
 			struct input_absinfo ai;
 
@@ -733,8 +742,10 @@ static void sticks_dpad(in_state *st)
 	float v[4] = { -x, x, -y, y };
 	int i;
 
+	if (g_stick_idle) memset(v, 0, sizeof v);
+
 	for (i = 0; i < 4; i++) {
-		bool held = g_stick_dirs & (1u << i), want = held ? v[i] > 0.33f : v[i] > 0.5f;
+		bool held = g_stick_dirs & (1u << i), want = held ? v[i] > portsticks_back(&g_feel[0]) : v[i] > portsticks_push(&g_feel[0]);
 
 		if (want == held) continue;
 		g_stick_dirs ^= 1u << i;

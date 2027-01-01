@@ -74,18 +74,18 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
 *Changes, easiest first*
 - [12] **Dropped (his, 15:48):** MENU + F2 isn't needed, MENU + SELECT saves and
   closes already.
-- [1] **Dreamcast's in-game menu the same as the other consoles'**: only what is
+- [1] **DONE here, not on a Brick.** **Dreamcast's in-game menu the same as the other consoles'**: only what is
   Deadcast's own stays in Options. game_menu hides Display, Shader, Overlay,
   Cheats and Achievements for it; Shader (now in Options) comes out to its own
   row and page. Overlay and Display only if Deadcast can do them.
-- [7] **"Dark Mode" becomes "Colors" for Muse and Lore**, with the reader's
+- [7] **DONE here, not on a Brick.** **"Dark Mode" becomes "Colors" for Muse and Lore**, with the reader's
   (Night, Dusk, Amber, Sepia: RS_COLORS_LIST) beside the light one and ours,
   which gets a name that says what it is (**Charcoal**, his yes, 15:48). The reader
   keeps its own choice, "Match Lore" first. A saved Dark Mode carries over.
   Every screen of Muse and Lore, the drawer and the locked screen in each.
 - [21] **DONE here, not on a Brick.** **The letter popup of the game lists in every Muse and Lore list** where
   it makes sense (his, 16:30): lists in alphabetical order, not an album's tracks or a queue.
-- [4] **The slider is mute again, as TortOS had it; the mini player (the drawer)
+- [4] **DONE here, not on a Brick.** **The slider is mute again, as TortOS had it; the mini player (the drawer)
   opens and closes with MENU + F1.** Told to him: a slider left down is a
   muted Brick after the update, so say it on screen and in the notes; F1
   rewinds in a game, so MENU + F1 must not; F1+F2 still locks in Muse; it
@@ -96,16 +96,17 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   Dreamcast too). Read as: only the slider mutes, Volume Up + Down no longer
   does; confirm it with him. Guide, website, README and tutorial text name
   the slider. Undoes part of 2.9.4 and 2.9.6-test.
-- [11a] **Dead zone for each stick, its own setting beside Calibrate Sticks**
+- [11a] **DONE here, not on a Brick** (System Settings > Sticks: a page a stick, his word 16:52 and 16:56, MCON's app the goal: dead zone, full push and response to the percent, drawn live; round, where it was each way by itself; games, Dreamcast, and but for the response ports. Ask how his feel at 12%, and for a picture of MCON's own page). **Dead zone for each stick, its own setting beside Calibrate Sticks**
   (Brick Pro only). Today the games' is a fixed eighth (Diatom port/brick.c)
   and the menus' is half; ports and Dreamcast take theirs from sticks.cfg's
   ranges. One setting for all of them.
-- [2] **Dreamcast: the strength of Scanlines and of the Grille, to set.**
+- [2] **DONE here, not on a Brick.** **Dreamcast: the strength of Scanlines and of the Grille, to set.**
 - [3] **Every shader made for the Bricks: 1024 x 768, the PowerVR GPU, the same
   in all three.** Go through each one there is, and each new one. Each looked
   at at the size it is really drawn at (Dreamcast's Scanlines drew nothing at
   its 480 rows, and pictures made at 768 hid it), at every console's own
-  height, with its cost on a Brick. Credit, licence, and whether ChaOS changed
+  height, with its cost on a Brick. **And (his, 16:47): every setting a shader's author
+  meant players to change has a row in the Shader menu; its inner ones don't.** Credit, licence, and whether ChaOS changed
   it, for each (CREDITS.md, the website, the file itself). Diatom loads two
   cores that aren't for commercial use: no GPL shader in it.
 - [6] **Overlays by Electrical_Ride7461 (Reddit), with permission to use and
@@ -116,7 +117,7 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   Harlequin's gameboy shader (GPL-3.0-or-later): slot's licenses/shaders.txt says so, and no GPL shader
   goes in Diatom. Proposed to him: each overlay brings its screen colours and
   one of our own LCD shaders with it, and can still be mixed with any. His readme isn't shipped.
-- [15] **Button Test and Calibrate Sticks as good-looking as the rest.** With
+- [15] **DONE here, not on a Brick.** **Button Test and Calibrate Sticks as good-looking as the rest.** With
   [13]'s: only the buttons this device has (already so for L3 and R3, on the
   Pro alone), and the Pro's Home button added. His: this one is what keeps
   Pre-Release ahead of Public. Ask: do 2.9.6-test's new shaders go to Public then?
@@ -127,13 +128,13 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   the kernel to do it, or his word for an exception.
 - [13] **The Brick Pro's Home button** (below the volume keys; the other Bricks
   have none): ideas only, to talk about. His first: quick stick LED colours,
-  Breathing, lights that follow the stick. brick-pad doesn't report it by any
-  name we know: find its pin first. After [14].
+  Breathing, lights that follow the stick. Its pin is found (PH18, in TrimUI's trimui_inputd; patch 0063)
+  and Button Test shows it; it does nothing else yet. What it is for: after [14].
 
-- [17] **Whisper Mode's longer range for everyone, the row gone** (his yes, 16:20):
+- [17] **DONE here, not on a Brick.** **Whisper Mode's longer range for everyone, the row gone** (his yes, 16:20):
   the same ladder with 8 rungs under it, 28 for 20. Each card's saved level +8 once, and a
   Bluetooth headset's share kept for the old rungs, the new ones under them.
-- [18] **Screenshots with the game's shader and overlay** (his, 16:20; not if it
+- [18] **DONE here, not on a Brick.** **Screenshots with the game's shader and overlay** (his, 16:20; not if it
   causes trouble): find which way of taking one strips them.
 
 Suggested as releases: 2.9.8-test the bugs, [1], [7], [4] and [11a];

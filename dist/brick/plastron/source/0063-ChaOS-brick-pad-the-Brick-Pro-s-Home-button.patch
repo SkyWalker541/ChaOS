@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:00:00 -0800
+Subject: [PATCH] ChaOS: brick-pad: the Brick Pro's Home button
+
+The Pro's Home, under its volume keys, is on PH18 (TrimUI's own input daemon
+has it there, firmware 1.1.1, and sends KEY_HOMEPAGE), which on a Brick is
+the backlight's enable. Reported as KEY_HOMEPAGE, on a Pro alone; without
+the pin the pad goes on with no Home.
+
+---
+--- a/drivers/input/joystick/brick-pad.c
++++ b/drivers/input/joystick/brick-pad.c
+@@ -76,6 +76,10 @@
+ 	/* the Brick Pro's: the sticks pressed in */
+ 	{ PE(7),  BTN_TRIGGER_HAPPY1, "L3" },
+ 	{ PE(8),  BTN_TRIGGER_HAPPY2, "R3" },
++	/* and its Home, under the volume keys, which the Brick has not: PH18,
++	 * the Brick's backlight enable, which the Pro has on PH11. The last, as
++	 * the pad goes on without it if the pin can't be had. */
++	{ PH(18), KEY_HOMEPAGE,       "Home" },
+ };
+ 
+ static struct input_dev *pad;
+@@ -217,6 +221,11 @@
+ 	brick_pad_codes(pro);
+ 	for (i = 0; i < nbuttons; i++) {
+ 		err = gpio_request_one(buttons[i].gpio, GPIOF_IN, buttons[i].name);
++		if (err && buttons[i].code == KEY_HOMEPAGE) {
++			pr_warn("brick-pad: no Home button: %d\n", err);
++			nbuttons = i;
++			break;
++		}
+ 		if (err) {
+ 			pr_err("brick-pad: pin %d (%s): %d\n", buttons[i].gpio, buttons[i].name, err);
+ 			brick_pad_free_gpios(i);

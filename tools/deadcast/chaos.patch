@@ -2179,7 +2179,7 @@ index 605e4d1..63782ba 100644
  	std::unique_ptr<QuadDrawer> quadDrawer;
  	std::unique_ptr<QuadDrawer> quadRotateDrawer;
 diff --git a/core/sdl/sdl.cpp b/core/sdl/sdl.cpp
-index a3a891c..14f1ae7 100644
+index a3a891c..ebd6bc6 100644
 --- a/core/sdl/sdl.cpp
 +++ b/core/sdl/sdl.cpp
 @@ -13,6 +13,8 @@
@@ -2191,7 +2191,7 @@ index a3a891c..14f1ae7 100644
  #include "sdl_gamepad.h"
  #include "sdl_keyboard.h"
  #include "sdl_keyboard_mac.h"
-@@ -314,9 +316,173 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
+@@ -314,9 +316,202 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
  	return mouse;
  }
  
@@ -2204,6 +2204,8 @@ index a3a891c..14f1ae7 100644
 +{
 +struct Stick { int axis = -1; bool flipped = false; };
 +static Stick stickX, stickY;
++// how the left stick feels, from $CHAOS_STICK_FEEL ("dead,full,response", chaos src/portsticks.h); none: as it was
++static struct { bool set = false; float dead = 0.f, full = 1.f, power = 1.f; } feel;
 +static Uint32 menuAt;
 +static bool menuUsed;
 +
@@ -2226,6 +2228,30 @@ index a3a891c..14f1ae7 100644
 +	};
 +	find("leftx", stickX);
 +	find("lefty", stickY);
++	int dead, full, curve;
++	const char *say = getenv("CHAOS_STICK_FEEL");
++	if (say != nullptr && sscanf(say, "%d,%d,%d", &dead, &full, &curve) == 3)
++	{
++		feel.set = true;
++		feel.dead = std::clamp(dead, 0, 50) / 100.f;
++		feel.full = std::clamp(full, 60, 100) / 100.f;
++		feel.power = std::pow(2.f, std::clamp(curve, -10, 10) / 10.f);
++	}
++}
++
++// the left stick by how it feels: a round dead zone, nothing inside, and from its edge on what Deadcast's own tenth
++// (gamepad_device.cpp, round too) then starts at, so the two aren't one after the other. `raw` is both axes as the
++// pad has them, `out` as the game is to
++static void shaped(const int raw[2], int out[2])
++{
++	const float x = raw[0] / 32767.f, y = raw[1] / 32767.f;
++	const float far = std::sqrt(x * x + y * y);
++	float k = 1.f;
++	if (feel.set && far <= 1.f)
++		k = far <= feel.dead || far <= 0.f ? 0.f
++			: (0.1f + 0.9f * std::pow(std::min(1.f, (far - feel.dead) / (feel.full - feel.dead)), feel.power)) / far;
++	for (int i = 0; i < 2; i++)
++		out[i] = std::clamp((int)(raw[i] * k), -32768, 32767);
 +}
 +
 +// with ChaOS's launcher there (deadcast/launcher.h): the buttons through the player's Button Mapping, MENU's
@@ -2238,16 +2264,19 @@ index a3a891c..14f1ae7 100644
 +static void launcherEvent(SDLGamepad& pad, const SDL_Event& event)
 +{
 +	namespace launcher = deadcast::launcher;
-+	static int axes[2];
++	static int axes[2], raw[2];
 +
 +	if (event.type == SDL_JOYAXISMOTION)
 +	{
 +		for (const auto& [stick, code] : { std::make_pair(stickX, 0), std::make_pair(stickY, 1) })
 +			if (stick.axis == event.jaxis.axis)
 +			{
-+				axes[code] = stick.flipped ? std::min(32767, -event.jaxis.value) : event.jaxis.value;
++				raw[code] = stick.flipped ? std::min(32767, -event.jaxis.value) : event.jaxis.value;
++				shaped(raw, axes);
 +				if (!launcher::stickIsDpad())
-+					pad.gamepad_axis_input(code, axes[code]);
++					for (int i = 0; i < 2; i++)		// both: how far one goes moves the other
++						if (i == code || feel.set)
++							pad.gamepad_axis_input(i, axes[i]);
 +				if (std::abs(axes[code]) > 8000)
 +					launcher::activity();
 +				launcher::stickAsDpad(axes[0], axes[1], press, &pad);
@@ -2365,7 +2394,7 @@ index a3a891c..14f1ae7 100644
  	switch (event.type)
  	{
  	case SDL_JOYBUTTONDOWN:
-@@ -431,6 +597,9 @@ void input_sdl_pad_close()
+@@ -431,6 +626,9 @@ void input_sdl_pad_close()
  void input_sdl_handle()
  {
  	SDLGamepad::UpdateRumble();

@@ -22,6 +22,7 @@
 #ifndef CHAOS_PORTSTICKS_H
 #define CHAOS_PORTSTICKS_H
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,14 +54,79 @@ static inline void portsticks_default(portsticks_cal *c, int axis, int rest)
 	c->pos = rest - PORTSTICKS_DEFAULT_REACH;   /* the right or down end */
 }
 
+/* HOW A STICK FEELS, each its own (the maintainer, 2026-12-31: as thorough as
+ * MCON's app, and shown as it is). Three numbers, lines of sticks.cfg, only
+ * those that aren't the usual:
+ *
+ *     dl 12    the left's dead zone: that much of a hundred from rest is nothing
+ *     fl 100   its full push: from there on it is all the way
+ *     cl 0     its response between the two: 1 to 10 Precise, finer near the
+ *              middle, -1 to -10 Quick, more of it sooner; 0 straight
+ *
+ * and dr, fr and cr the right's. Every ChaOS before passes over them, as they
+ * aren't five fields long. The same in chaos src/portsticks.h and chaos-diatom
+ * port/port_sticks.h: keep them in step. */
+typedef struct { int dead, full, curve; } stick_feel;
+#define STICK_FEEL_USUAL { 12, 100, 0 }
+#define STICK_DEAD_MAX  50
+#define STICK_FULL_MIN  60
+#define STICK_CURVE_MAX 10
+
+/* True for one of those lines. A number out of its range is the usual one. */
+static inline int stick_feel_line(const char *line, stick_feel feel[2])
+{
+	const stick_feel usual = STICK_FEEL_USUAL;
+	char what, side, end;
+	int v, r;
+
+	if (sscanf(line, "%c%c %d%c", &what, &side, &v, &end) < 3 || (side != 'l' && side != 'r')) return 0;
+	r = side == 'r';
+	if (what == 'd')      feel[r].dead  = v >= 0 && v <= STICK_DEAD_MAX ? v : usual.dead;
+	else if (what == 'f') feel[r].full  = v >= STICK_FULL_MIN && v <= 100 ? v : usual.full;
+	else if (what == 'c') feel[r].curve = v >= -STICK_CURVE_MAX && v <= STICK_CURVE_MAX ? v : usual.curve;
+	else return 0;
+	return 1;
+}
+
+/* How far of the way a push `far` of the way (0 to 1) is, by its feel */
+static inline double stick_answer(const stick_feel *f, double far)
+{
+	double d = f->dead / 100.0, e = f->full / 100.0, m;
+
+	if (far <= d || far <= 0) return 0;
+	m = (far - d) / (e - d);
+	if (m >= 1) return 1;
+	return f->curve ? pow(m, pow(2.0, f->curve / 10.0)) : m;
+}
+
+/* A stick at x, y, -1 to 1 each. The dead zone is round, by how far the stick
+ * is from rest whichever way, and what is past it starts from nothing. It was
+ * taken from each direction by itself until 2.9.7-test: a push nearly straight
+ * lost its small half, so a walk or an aim caught on the four directions. */
+static inline void stick_shape(const stick_feel *f, double x, double y, double out[2])
+{
+	double far = sqrt(x * x + y * y), k = far > 0 ? stick_answer(f, far) / far : 0;
+
+	/* a corner of a square gate is past the round: both as far as they are */
+	if (far > 1) k = 1;
+	out[0] = x * k;
+	out[1] = y * k;
+}
+
+/* In the menus, how far the left stick is pushed to press a direction, and how
+ * near it comes back to let go: past half and under a third, further out with
+ * a dead zone that would reach them */
+static inline float portsticks_push(const stick_feel *f) { return f->dead + 15 > 50 ? (float)(f->dead + 15) / 100.0f : 0.5f; }
+static inline float portsticks_back(const stick_feel *f) { return f->dead > 33 ? (float)f->dead / 100.0f : 0.33f; }
+
 /* For the four sticks' calibrations (lx, ly, rx, ry, as sticks.cfg), with
  * sdl_axis[r] SDL's number for raw axis r (-1 when SDL won't have it): the
  * mapping's fields into `out` ("leftx:a0,lefty:a1~," and so on, each ending
  * in a comma, empty when none), and each raw axis's range into `range`
  * (set[r] true for those to change). The number of sticks' axes mapped. */
 static inline int portsticks_build(const portsticks_cal cal[4], const int sdl_axis[4],
-                                   char *out, size_t n, portsticks_range range[4],
-                                   int set[4])
+                                   const stick_feel feel[2], char *out, size_t n,
+                                   portsticks_range range[4], int set[4])
 {
 	static const char *const field[4] = { "leftx", "lefty", "rightx", "righty" };
 	size_t used = 0;
@@ -81,9 +147,10 @@ static inline int portsticks_build(const portsticks_cal cal[4], const int sdl_ax
 		             c->pos < c->mid ? "~" : "");
 		if (w < 0 || (size_t)w >= n - used) { out[used] = '\0'; break; }
 		used += (size_t)w;
-		range[r].min = c->mid - span;
-		range[r].max = c->mid + span;
-		range[r].flat = span / 12;
+		/* its full push and its dead zone; SDL has no response of its own */
+		range[r].min = c->mid - span * feel[i / 2].full / 100;
+		range[r].max = c->mid + span * feel[i / 2].full / 100;
+		range[r].flat = span * feel[i / 2].dead / 100;
 		set[r] = 1;
 		mapped++;
 	}

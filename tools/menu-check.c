@@ -595,16 +595,16 @@ static void tortos_menu_online(void)
 	/* Controls needs nothing of the device - no network, no account, no
 	 * card - so it is live in every state this menu can be in, and it sits
 	 * with About at the end where the rows you only read live. */
-	printf("Calibrate Sticks:\n");
+	printf("Sticks:\n");
 	{
 		sys_ui p = u;
 
 		p.sys_page = true;
 		n = sys_menu_build(&p, rows, &b, &heading);
-		ck(n == SYS_ROWS && !has_label(rows, n, "Calibrate Sticks"), "not on a Brick");
+		ck(n == SYS_ROWS && !has_label(rows, n, "Sticks"), "not on a Brick");
 		p.sticks = true;
 		n = sys_menu_build(&p, rows, &b, &heading);
-		ck(n == SYS_ROWS + 1 && has_label(rows, n, "Calibrate Sticks") &&
+		ck(n == SYS_ROWS + 1 && has_label(rows, n, "Sticks") &&
 		   (*by_id(&p, rows, n, PM_STICKS)).opens, "on a Brick Pro, on System Settings, opening its page");
 		/* ChaOS: Top USB-C Port, only where the kernel has that port */
 		ck(!has_label(rows, n, "Top USB-C Port"), "no Top USB-C Port without one");

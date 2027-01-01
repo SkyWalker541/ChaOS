@@ -1235,7 +1235,7 @@ check-portsticks: build-native/portsticks-check
 
 build-native/portsticks-check: tools/portsticks-check.c src/portsticks.h FORCE
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/portsticks-check.c
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/portsticks-check.c -lm
 
 # ChaOS: power off's logo in every framebuffer page (src/fbhold.h)
 check-fbhold: build-native/fbhold-check

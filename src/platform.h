@@ -2,6 +2,7 @@
 #ifndef TORTOS_PLATFORM_H
 #define TORTOS_PLATFORM_H
 
+#include "portsticks.h"
 #include <SDL.h>
 #include <stdbool.h>
 #include <time.h>
@@ -47,6 +48,7 @@ typedef enum {
 	                    * in games; with both held, Muse's pocket lock */
 	IN_L3, IN_R3,      /* ChaOS: the Brick Pro's stick clicks; nothing in the
 	                    * launcher's menus asks for them but Hardware Test */
+	IN_HOME,      /* ChaOS: the Brick Pro's own, for Button Test; it does nothing else yet */
 	IN_COUNT,
 	IN_NONE = -1,
 } in_button;
@@ -590,6 +592,10 @@ bool  plat_is_brick_pro(void);
 void  plat_input_debug(bool on);
 bool  plat_sticks_cal(plat_stick_cal out[4]);
 void  plat_sticks_reload(void);
+/* ChaOS: how each stick feels (portsticks.h) */
+void  plat_sticks_feel(stick_feel out[2]);
+/* The left stick moves no menu while it is on: the page shows the sticks */
+void  plat_sticks_idle(bool on);
 float plat_stick_axis(const plat_stick_cal *c, const int raw[4]);
 /* ChaOS: the sticks for a port, as PortMaster expects them (portsticks.h):
  * on, the SDL mapping's stick fields ("leftx:a0,..."), the axes' ranges set
