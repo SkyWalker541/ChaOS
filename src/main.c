@@ -28600,6 +28600,7 @@ static void lights_battery(int pct, power_state pw)
 	g_lights_pct = pct;
 	g_lights_pw = pw;
 	lights_poll();
+	if (g_lights_up) plat_lights_note();
 }
 
 /* From the shelves, each frame: only a comparison until one has changed */

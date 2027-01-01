@@ -413,6 +413,7 @@ bool plat_lights_ok(void);
 bool plat_lights_load(bool on);
 bool plat_lights_up(void);             /* whether it is in, from a launcher before this one too */
 bool plat_lights_scene(const char *scene);
+void plat_lights_note(void);           /* into the log: whether they have power and were sent */
 bool plat_lights_flash(int ms, const char *scene);
 void plat_top_usb(bool on);
 

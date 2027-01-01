@@ -1733,6 +1733,27 @@ bool plat_lights_load(bool on)
 	return ok;
 }
 
+/* What the driver finds of the lights' supply and its controller, into the log
+ * when that has changed: a light that is told to come on and doesn't has only
+ * this to say why */
+void plat_lights_note(void)
+{
+	static char was[256];
+	static int said;
+	char b[256];
+	int fd = said < 12 ? open(LIGHTS_DIR "/health", O_RDONLY | O_CLOEXEC) : -1;
+	ssize_t n = fd >= 0 ? read(fd, b, sizeof b - 1) : 0;
+
+	if (fd >= 0) close(fd);
+	if (n <= 0) return;
+	b[n] = '\0';
+	b[strcspn(b, "\n")] = '\0';
+	if (!strcmp(b, was)) return;
+	snprintf(was, sizeof was, "%s", b);
+	said++;
+	fprintf(stderr, "lights: %s\n", b);
+}
+
 bool plat_lights_scene(const char *scene)
 {
 	static bool said;
@@ -2638,6 +2659,7 @@ bool plat_lights_ok(void) { return getenv("TORTOS_LIGHTS") != NULL; }
 static void lights_sticks(void) { }
 bool plat_lights_load(bool on) { (void)on; return true; }
 bool plat_lights_up(void) { return false; }
+void plat_lights_note(void) { }
 bool plat_lights_scene(const char *scene) { (void)scene; return true; }
 bool plat_lights_flash(int ms, const char *scene) { (void)ms; (void)scene; return true; }
 bool plat_top_usb_ok(void) { return false; }

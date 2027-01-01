@@ -958,6 +958,7 @@ void plat_cable_slow_charge(bool on) { (void)on; }
 bool plat_lights_ok(void) { return false; }   /* ChaOS: it has side lights of its own (TortOS) */
 bool plat_lights_load(bool on) { (void)on; return false; }
 bool plat_lights_up(void) { return false; }
+void plat_lights_note(void) { }
 bool plat_lights_scene(const char *scene) { (void)scene; return false; }
 bool plat_lights_flash(int ms, const char *scene) { (void)ms; (void)scene; return false; }
 bool plat_top_usb_ok(void) { return false; }   /* one port */
