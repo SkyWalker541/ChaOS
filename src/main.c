@@ -30050,8 +30050,8 @@ static void st_words(app *a, const st_ctx *c, int test, int step)
 	if (test == ST_STUCK) snprintf(foot, sizeof foot, "D-pad: move    X: hide    B: back");
 	else snprintf(foot, sizeof foot, "%sUp/Down: light    X: hide    B: back", t->steps > 1 ? "Left/Right: next    " : "");
 	if (getenv("TORTOS_FITSPY") && (ui_text_width(fm, t->look) > q.w - 40 || ui_text_width(fs, foot) > q.w - 40 || ui_text_width(fs, top) > q.w - 40))
-		fprintf(stderr, "BUBBLE OUT Screen Test: %s, step %d: wider than its panel\n", t->name, step + 1);
-	else if (getenv("TORTOS_FITSPY")) fprintf(stderr, "BUBBLE ok Screen Test\n");
+		fprintf(stdout, "BUBBLE OUT Screen Test: %s, step %d: wider than its panel\n", t->name, step + 1);
+	else if (getenv("TORTOS_FITSPY")) fprintf(stdout, "BUBBLE ok Screen Test\n");
 	ui_panel(a->r, &q, MENU_RADIUS, MENU_ACCENT);
 	ui_text(a->r, fs, top, TORTOS_SCREEN_W / 2, y, 0, UI_TEXT_DIM);
 	y += ui_font_line(UI_F_META) + 12;

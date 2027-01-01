@@ -2,6 +2,7 @@
 /* ChaOS: Muse's and Lore's drawer, the parts with no screen (src/drawer.c):
  * the blur behind it and the mix of two pictures. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "drawer.h"
@@ -26,6 +27,17 @@ int main(void)
 	ck(up && (out[5 * 16 + 7] & 255) > 40 && (out[5 * 16 + 8] & 255) < 215, "an edge becomes a slope");
 	ck(!(out[5 * 16 + 8] & 0xFFFF00u), "in its own color");
 
+	/* and a see-through page over it: clear shows all of the ground, solid none
+	 * of it, and half is half, its own color in it once */
+	{
+		const uint32_t page[4] = { 0x00000000u, 0xFF112233u, 0x80402010u, 0xFFFFFFFFu };
+		const uint32_t ground[4] = { 0xFF8090A0u, 0xFF8090A0u, 0xFF808080u, 0xFFFFFFFFu };
+		uint32_t o[4];
+
+		drawer_over(o, 16, page, 16, ground, 16, 4, 1);
+		ck(o[0] == 0xFF8090A0u && o[1] == 0xFF112233u && o[3] == 0xFFFFFFFFu, "clear is the ground, solid the page");
+		ck(abs((int)(o[2] >> 16 & 255) - 0x80) <= 1 && abs((int)(o[2] >> 8 & 255) - 0x60) <= 1 && abs((int)(o[2] & 255) - 0x50) <= 1, "half is half");
+	}
 	/* Dreamcast's: between two pictures, but where the page goes over them */
 	{
 		static uint32_t a[64 * 48], b[64 * 48], o[70 * 48];

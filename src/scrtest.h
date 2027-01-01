@@ -19,8 +19,8 @@ typedef struct {
 static const st_test ST_TEST[ST_TESTS] = {
 	[ST_DEAD]   = { "Dead Pixels",  "A dot that stays dark, or stays lit", 5, { "Black", "White", "Red", "Green", "Blue" },
 	                "Look for a dot of the wrong color" },
-	[ST_LEAK]   = { "Light Leaks",  "Best in a dark room", 1, { "Black, brightness all the way up" },
-	                "Light at an edge or corner. A little is usual" },
+	[ST_LEAK]   = { "Light Leaks",  "Best in a dark room", 1, { "Black, at full light" },
+	                "Light at the edges. A little is usual" },
 	[ST_EVEN]   = { "Even Light",   "One gray all over, or patches", 4, { "Dark gray", "Gray", "Light gray", "White" },
 	                "Look for patches, tints and dark corners" },
 	[ST_SHADES] = { "Shades",       "The darkest and the lightest ones", 2, { "Darkest", "Lightest" },
