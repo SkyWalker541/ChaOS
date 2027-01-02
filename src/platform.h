@@ -65,6 +65,11 @@ bool plat_video_init(void);
 void plat_video_quit(void);
 SDL_Renderer *plat_renderer(void);
 unsigned plat_now_ms(void);
+/* ChaOS: now, to be kept as "since when", 0 meaning not. Never later than now:
+ * "| 1" was a millisecond ahead half the time, and asked about in that same
+ * millisecond "now - then" went round to 49 days (a MENU + F1 taken for an old
+ * one, a stopping game for a stuck one: 2027-01-01). */
+static inline unsigned ms_mark(unsigned now) { return now ? now : 1; }
 
 /* The screen, as TortOS draws it: always TORTOS_SCREEN_W x TORTOS_SCREEN_H,
  * landscape. Every frame is shown with plat_present, and drawing goes back to

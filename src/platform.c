@@ -535,7 +535,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			 * back; held for PORT_POWER_HOLD_MS, power powers off. */
 			press = device_power_event(&power_down);
 			if (power_down) {
-				if (!power_since) power_since = SDL_GetTicks() | 1;
+				if (!power_since) power_since = ms_mark(SDL_GetTicks());
 			} else {
 				power_since = 0;
 			}

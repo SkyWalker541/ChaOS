@@ -2081,6 +2081,8 @@ static const struct { const char *key; int glyph; } MUSE_MODES[MUQ_MODES] = {
 static struct {
 	int          album;
 	bool         done;
+	bool         stand;     /* ChaOS: the card made for none, until its picture comes */
+	unsigned     since;     /* and when it was first found without one */
 	SDL_Texture *tex;
 } g_np = { .album = -1 };
 
@@ -4319,7 +4321,7 @@ static void on_hotkey(const char *l)
 	if (!k) return;
 	k += 4;
 	if (!strncmp(k, "muted", 5)) { st_note("Mute switch is on", "Turn it off first", NULL, 1800); return; }
-	if (!strncmp(k, "player", 6)) { g_drawer_want = plat_now_ms() | 1; return; }   /* MENU + F1 */
+	if (!strncmp(k, "player", 6)) { g_drawer_want = ms_mark(plat_now_ms()); return; }   /* MENU + F1 */
 	if (!g_st.base[0]) return;
 	if (strstr(l, "states=0")) {
 		st_note("Save State", "This game can't save states", NULL, 1500);
@@ -16595,7 +16597,8 @@ static void np_forget(void)
 	if (g_np.tex) SDL_DestroyTexture(g_np.tex);
 	g_np.tex = NULL;
 	g_np.album = -1;
-	g_np.done = false;
+	g_np.done = g_np.stand = false;
+	g_np.since = 0;
 }
 
 /* Bring the Now Playing cover up to date with album `al`, which may be -1 for
@@ -16610,21 +16613,34 @@ static void np_cover(app *a, int al)
 	if (cover_file(al, path, sizeof path)) {
 		unsigned t0 = plat_now_ms();
 
-		g_np.tex = load_cover(a->r, path, g_muse.albums[al].book, 0);
+		SDL_Texture *t = load_cover(a->r, path, g_muse.albums[al].book, 0);
+
+		/* (made before the card goes, so never the same pointer: the page
+		 * is drawn again when that changes) */
+		if (t && g_np.stand) { np_forget(); g_np.album = al; }
+		if (t) g_np.tex = t;
 		fprintf(stderr, "muse: cover for %s in %u ms\n", g_muse.albums[al].name,
 		        plat_now_ms() - t0);
 		/* There, and not a picture: the card, as for an album with none. */
-		if (!g_np.tex) g_cov[al].st = COV_NONE;
+		if (!t) g_cov[al].st = COV_NONE;
 	}
-	if (!g_np.tex && g_cov[al].st == COV_NONE) {
+	/* ChaOS: and while Muse is asked, never an empty square: it stayed one
+	 * for as long as no answer came, and for good for Singles with no picture
+	 * of its own, which is never asked for (the maintainer, 2027-01-01). Its
+	 * picture takes the card's place when it comes; the third of a second is
+	 * so a card isn't seen for the moment an answer usually takes. */
+	if (!g_np.since) g_np.since = ms_mark(plat_now_ms());
+	if (!g_np.tex && ((g_cov && g_cov[al].st == COV_NONE) || plat_now_ms() - g_np.since >= 300)) {
 		const ml_book_names *bn = book_names(al);
 
 		g_np.tex = bn ? ui_make_book_cover(a->r, bn->author, bn->title, LORE_ACCENT, 0, &w, &h)
 		              : ui_make_cover(a->r, g_muse.albums[al].name,
 		                              g_muse.albums[al].book ? LORE_ACCENT : MUSE_ACCENT,
 		                              0, &w, &h);
+		g_np.stand = g_np.tex != NULL;
 	}
-	g_np.done = g_np.tex != NULL;
+	g_np.done = g_np.tex && (!g_np.stand || (g_cov && g_cov[al].st == COV_NONE) ||
+	                         (g_muse.albums[al].singles && !g_muse.albums[al].tagged));
 }
 
 /* ChaOS: Now Playing's cover for `track`: a Singles song's own picture when
@@ -22949,8 +22965,73 @@ static void muse_kind_keep(bool books)
 	if ((db_get_int(db_dev(), MUSE_KIND_KEY, 0) != 0) != books) db_set_int(db_dev(), MUSE_KIND_KEY, books ? 1 : 0);
 }
 
+/* ChaOS: the list what is playing came from, as the places that lead to it
+ * from the top menu, into st[1] on: how many, 0 for none. Muse opens on Now
+ * Playing, and B from there went to the top menu: a player in a genre had to
+ * find it again (the maintainer, 2027-01-01). By what the queue is
+ * (MUSIC_QUEUE); the genre's, composer's or playlist's place is looked up by
+ * its name, as the lists can have changed since. */
+static int cl_queue_places(cl_place *st)
+{
+	char q[160];
+	const char *name = strchr(q, '\t');
+	const mu_now *mn = musec_now();
+	const char *track = musec_track(mn->index);
+	int i, al;
+
+	if (!track || musec_is_book()) return 0;
+	db_get_str(db_dev(), MUSIC_QUEUE, q, sizeof q, "");
+	name = strchr(q, '\t');
+	if (!strcmp(q, "songs")) { st[1] = (cl_place){ CL_SONGS, 0, 0, 0 }; return 1; }
+	if (name && (!strncmp(q, "genre\t", 6) || !strncmp(q, "composer\t", 9))) {
+		const bool g = q[0] == 'g';
+		const unsigned t0 = plat_now_ms();
+		char **l;
+
+		/* the lists are made once the tags are read through: soon after a
+		 * start they may not be yet, so for a moment, here */
+		while (!g_ti_ready && ti_loaded() && plat_now_ms() - t0 < 400) ti_step(50);
+		if (!g_ti_ready) return 0;
+		l = g ? g_ti_genres : g_ti_composers;
+		for (i = 0; i < (g ? g_ti_ngenres : g_ti_ncomposers); i++)
+			if (!strcasecmp(l[i], name + 1)) {
+				st[1] = (cl_place){ g ? CL_GENRES : CL_COMPOSERS, 0, i, i >= CL_ROWS ? i - CL_ROWS / 2 : 0 };
+				st[2] = (cl_place){ g ? CL_GENRE : CL_COMPOSER, i, 0, 0 };
+				return 2;
+			}
+		return 0;
+	}
+	if (name && !strncmp(q, "playlist\t", 9)) {
+		if (!pl_exists(g_muse_root, name + 1)) return 0;
+		pls_refresh();
+		for (i = 0; i < g_pls.n; i++)
+			if (!strcmp(g_pls.names[i], name + 1)) {
+				snprintf(g_cl_open, sizeof g_cl_open, "%s", g_pls.names[i]);
+				st[1] = (cl_place){ CL_PLAYLISTS, 0, i, i >= CL_ROWS ? i - CL_ROWS / 2 : 0 };
+				st[2] = (cl_place){ CL_PLAYLIST, 0, 0, 0 };
+				return 2;
+			}
+		return 0;
+	}
+	if ((al = ml_album_of(&g_muse, track)) < 0 || g_muse.albums[al].book) return 0;
+	st[1] = (cl_place){ CL_TRACKS, al, 0, 0 };
+	return 1;
+}
+
+/* The song playing, by its track, or -1 */
+static int cl_playing_track(void)
+{
+	const char *track = musec_track(musec_now()->index);
+	int al = track ? ml_album_of(&g_muse, track) : -1, i;
+
+	for (i = 0; al >= 0 && i < g_muse.albums[al].n; i++)
+		if (!strcmp(g_muse.tracks[g_muse.albums[al].first + i].path, track)) return g_muse.albums[al].first + i;
+	return -1;
+}
+
 static void muse_classic_screen(app *a, bool now, bool books)
 {
+	int find = -1;                      /* ChaOS: the song to be on, in the list it came from */
 	int prev_screen = a->screen, prev_sys = a->sys_cursor, muse, depth = 0, n, i;
 	char prev_tag[sizeof a->sys.systems[0].tag] = "";
 	cl_place stack[CL_DEPTH + 1];
@@ -23011,6 +23092,8 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			sysview *nv = muse_shelf_refind(a, books);
 
 			if (nv) v = nv; else done = true;
+		} else if (!books && (depth = cl_queue_places(stack)) > 0) {
+			find = cl_playing_track();
 		}
 	}
 	plat_input_flush();
@@ -23076,6 +23159,15 @@ static void muse_classic_screen(app *a, bool now, bool books)
 						p->first = p->sel >= CL_ROWS / 2 ? p->sel - CL_ROWS / 2 : 0;
 					break;
 				}
+		}
+		if (find >= 0) {
+			for (i = 0; i < n; i++)
+				if (rows[i].id == find) {
+					p->sel = i;
+					p->first = i >= CL_ROWS ? i - CL_ROWS / 2 : 0;
+					break;
+				}
+			find = -1;
 		}
 		if (p->sel >= n) p->sel = n ? n - 1 : 0;
 
@@ -27367,7 +27459,7 @@ static void dc_tick(void)
 	if (up) plat_volume_nudge(+1);
 	if (dn) plat_volume_nudge(-1);
 	if ((up || dn) && plat_port_volume_hook) plat_port_volume_hook();   /* a headset's too */
-	if (in.pressed[IN_F1] && plat_menu_held()) g_drawer_want = plat_now_ms() | 1;    /* MENU + F1 */
+	if (in.pressed[IN_F1] && plat_menu_held()) g_drawer_want = ms_mark(plat_now_ms());    /* MENU + F1 */
 	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 	plat_osd_port();
@@ -27464,7 +27556,7 @@ static void dc_menu(app *a, const char *title)
 	}
 	plat_soft_show(false);
 	ends = plat_run_power_pressed() || (shown && !g_dc_menu_resumed);
-	if (ends) g_dc_stop_at = plat_now_ms() | 1;
+	if (ends) g_dc_stop_at = ms_mark(plat_now_ms());
 	/* ending, it shows nothing more: the game isn't seen again on the way out */
 	if (shown && ends) dc_say(a, title, "Saving...");
 	else device_fb_native(false);
@@ -28968,7 +29060,7 @@ static void lights_poll(void)
 
 		if (!g_lights_up || (failed && plat_now_ms() - failed < 60000)) return;
 		told[0] = '\0';
-		failed = plat_lights_load(false) ? 0 : plat_now_ms() | 1;
+		failed = plat_lights_load(false) ? 0 : ms_mark(plat_now_ms());
 		g_lights_up = failed != 0;
 		if (failed) plat_lights_scene("");
 		return;
@@ -28977,7 +29069,7 @@ static void lights_poll(void)
 		static unsigned tried;           /* one that won't load isn't tried at every look */
 
 		if (tried && plat_now_ms() - tried < 60000) return;
-		tried = plat_now_ms() | 1;
+		tried = ms_mark(plat_now_ms());
 		if (!plat_lights_load(true)) return;
 		g_lights_up = true;
 		told[0] = '\0';
@@ -41033,6 +41125,102 @@ static int muse_menu_check(app *a)
 		}
 		g_text_books = had;
 		g_cl_books = kind;
+	}
+	/* B from Now Playing goes to the list the song came from, on the song:
+	 * it went to the top menu (the maintainer, 2027-01-01) */
+	{
+		int al, first = -1, k2;
+		const char *paths[2];
+		char was[160];
+
+		for (al = 0; al < g_muse.nalbums && first < 0; al++)
+			if (!g_muse.albums[al].book && g_muse.albums[al].n >= 2) first = g_muse.albums[al].first;
+		al--;
+		MMC(first >= 0, "an album to play");
+		if (first >= 0) {
+			static const struct { const char *q; int n; cl_level lv[2]; } Q[] = {
+				{ "songs", 1, { CL_SONGS } },
+				{ "tracks", 1, { CL_TRACKS } },
+				{ "", 1, { CL_TRACKS } },
+				{ "genre\tRock", 2, { CL_GENRES, CL_GENRE } },
+				{ "composer\tBach", 2, { CL_COMPOSERS, CL_COMPOSER } },
+				{ "genre\tGone", 0, { CL_ROOT } },
+				{ "playlist\tGone", 0, { CL_ROOT } },
+			};
+			size_t k;
+
+			for (k2 = 0; k2 < 2; k2++) {
+				file_tags t;
+				struct stat st;
+				char full[LIB_PATH * 2];
+
+				paths[k2] = g_muse.tracks[first + k2].path;
+				memset(&t, 0, sizeof t);
+				snprintf(t.genre, sizeof t.genre, "Rock");
+				snprintf(t.composer, sizeof t.composer, "Bach");
+				snprintf(t.title, sizeof t.title, "Song");      /* one with none is read again (ti_step) */
+				snprintf(full, sizeof full, "%s/%s", g_muse_root, paths[k2]);
+				if (ti_loaded() && stat(full, &st) == 0)
+					ti_put(&g_ti, paths[k2], (long long)st.st_size, (long long)st.st_mtime, &t);
+			}
+			musec_cue(paths, 2, 1, 0, false, 1.0, "", "");
+			db_get_str(db_dev(), MUSIC_QUEUE, was, sizeof was, "");
+			for (k = 0; k < sizeof Q / sizeof Q[0]; k++) {
+				cl_place st[CL_DEPTH + 1];
+				cl_row r[64];
+				int d, j, n = 0;
+				bool on = false, right;
+
+				db_set_str(db_dev(), MUSIC_QUEUE, Q[k].q);
+				memset(st, 0, sizeof st);
+				d = cl_queue_places(st);
+				right = d == Q[k].n;
+				for (j = 0; right && j < d; j++) right = st[j + 1].lv == Q[k].lv[j];
+				if (right && d) {
+					n = cl_build(&a->view[muse_card(a, false)], &st[d], r, 64);
+					for (j = 0; j < n && j < 64; j++) on |= r[j].id == cl_playing_track();
+					if (d == 2) {       /* and the list before it is on the one it leads to */
+						int m = cl_build(&a->view[muse_card(a, false)], &st[1], r, 64);
+
+						on = on && st[1].sel < m && r[st[1].sel].id == st[2].arg;
+					}
+				}
+				MMC(right && (d == 0 || (on && cl_playing_track() == first + 1)), "B from Now Playing, playing \"%s\": %s",
+				    Q[k].q, d ? "its list, with the song in it" : "the top menu, as that list is gone");
+			}
+			/* and its cover: never an empty square while no answer comes
+			 * (none does here), and its picture once there is one */
+			{
+				char base[LIB_PATH * 2], pic[LIB_PATH * 2 + 8];
+				SDL_Surface *im = SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32, SDL_PIXELFORMAT_ARGB8888);
+				bool card, now;
+
+				np_forget();
+				g_cov[al].st = COV_ASKED;
+				g_cov[al].asked_ms = plat_now_ms();
+				np_cover(a, al);
+				now = g_np.tex != NULL;
+				g_np.since -= 400;
+				np_cover(a, al);
+				card = g_np.tex && g_np.stand;
+				ml_cover_base(g_muse_root, &g_muse, al, base, sizeof base);
+				snprintf(pic, sizeof pic, "%s", base);
+				*strrchr(pic, '/') = '\0';
+				mkdir(pic, 0755);
+				snprintf(pic, sizeof pic, "%s.jpg", base);
+				if (im) SDL_SaveBMP(im, pic);
+				SDL_FreeSurface(im);
+				g_cov[al].st = COV_UNKNOWN;
+				np_cover(a, al);
+				MMC(!now && card && g_np.tex && !g_np.stand && g_np.done,
+				    "a cover with no answer: a card for it, and its picture when it comes");
+				remove(pic);
+				g_cov[al].st = COV_UNKNOWN;
+				np_forget();
+			}
+			db_set_str(db_dev(), MUSIC_QUEUE, was);
+			musec_stop();
+		}
 	}
 	/* L1, R1, L2 and R2 through a list as through the game list, moving the
 	 * list and nothing else: the maintainer, 2026-12-26 */

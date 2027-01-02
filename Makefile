@@ -1180,6 +1180,8 @@ check-clcolors: FORCE
 # ChaOS: a strncmp against a literal counts that literal (Take Screenshot lost
 # the shader and the overlay to one that didn't)
 check-strncmp: FORCE
+	@# a time kept as "now | 1" is ahead of now half the time (ms_mark, platform.h)
+	@if grep -nE '(plat_now_ms|SDL_GetTicks)\(\) *\| *1' src/*.c src/*.h src/device/*.c; then echo "times: use ms_mark (platform.h)" >&2; exit 1; fi
 	@python3 tools/strncmp-lint.py
 
 # ChaOS: the Brick's lights: what each setting asks of them (src/lights.c), and

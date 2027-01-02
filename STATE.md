@@ -13,6 +13,17 @@ is true now, not a history (the log keeps that).
 
 ## On track
 
+**FIRST: neither draft (2.9.6, 2.9.8-test) is to be published. The next are Public 2.9.7 and Pre-Release 2.9.9-test, from `wip/glass`, once he
+has tried test image 1 of 2.9.7.** What he found in 2.9.6 (17:02, 17:09) and what it was:
+- **A game that froze and wouldn't close:** the game's own pause. His saved state in the same core: its clock stands until START. Beside SELECT, START went
+  to the game with MENU down; letting go of MENU opened the menu, and Continue went back to a paused game. That START came from a slip on MENU + SELECT
+  is the likely reading, not shown: presses aren't logged. START is hidden while MENU is down now (Diatom 0.9.41).
+- **Found on the way, fixed, not what he saw:** a button could stay down after the pad's queue ran over, and presses were lost while a volume key was held.
+- **And:** a time kept as `plat_now_ms() | 1` was a millisecond ahead half the time, and asked about in the same millisecond read as 49 days ago: a
+  MENU + F1 could be dropped, a Dreamcast game told to stop could be ended at once, a port frozen with the screen off could power off on a tap. ms_mark now.
+- **Music lost its list:** B from Now Playing went to the top menu. It goes to the genre, composer, playlist, songs or album it came from, on the song.
+- **A blank cover in the mini player:** an empty square while Muse had no answer. A card now, until the picture comes. Which song it was isn't known.
+
 **Where it is (2027-01-01, 16:00): new drafts on his word (15:07, 15:26); the old two (2.9.5, 2.9.7-test) he deleted, never
 published. Public 2.9.6 has everything: Glass, Lights, the slider as mute, all the shaders with Reflective LCD and
 Electrical_Ride7461's overlays, the sticks, Screen Test, Colors. Pre-Release 2.9.8-test is the same and the Brick Pro's Home
