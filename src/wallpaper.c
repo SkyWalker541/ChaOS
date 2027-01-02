@@ -8,35 +8,12 @@
 #include <string.h>
 #include <strings.h>
 
-const wall_own WALLS[WALLS_OURS] = {
-	{ "Echo.jpg",        "classic" },
-	{ "Fold.jpg",        "classic" },
-	{ "Cut Paper.jpg",   "classic" },
-	{ "Studio.jpg",      "fancy" },
-	{ "Silk.jpg",        "fancy" },
-	{ "Ridges.jpg",      "media" },
-	{ "Grooves.jpg",     "media" },
-	{ "Scatter.png",     "pixel" },
-	{ "Grid.png",        "pixel" },
-	{ "Bricks.png",      "pixel" },
-	{ "Loot.png",        "pixel" },
-	{ "Drift.png",       "pixelbig" },
-	{ "Tube.jpg",        "pixelbig" },
-	{ "Warp.png",        "pixelbig" },
-	{ "Frames.png",      "pixelburst" },
-	{ "Dither.png",      "pixelburst" },
-	{ "Foothills.png",   "pixelburst" },
-	{ "Skyline.png",     "pixelburst" },
+const char *const WALLS[WALLS_OURS] = {
+	"Silk.jpg", "Studio.jpg", "Cut Paper.jpg", "Fold.jpg", "Echo.jpg", "Ridges.jpg", "Grooves.jpg",
+	"Tube.jpg", "Grid.png", "Scatter.png", "Drift.png", "Bricks.png", "Warp.png", "Frames.png", "Dither.png",
 };
 
-const char *wall_theme(const char *name)
-{
-	int i;
-
-	if (strncmp(name, WALL_OURS, sizeof WALL_OURS - 1)) return NULL;
-	for (i = 0; i < WALLS_OURS; i++) if (!strcmp(name + sizeof WALL_OURS - 1, WALLS[i].file)) return WALLS[i].theme;
-	return NULL;
-}
+bool wall_ours(const char *name) { return !strncmp(name, WALL_OURS, sizeof WALL_OURS - 1); }
 
 static bool is_picture(const char *name)
 {
@@ -72,7 +49,7 @@ void wall_label(const char *name, char *out, size_t n)
 {
 	const char *dot;
 
-	if (!strncmp(name, WALL_OURS, sizeof WALL_OURS - 1)) name += sizeof WALL_OURS - 1;
+	if (wall_ours(name)) name += sizeof WALL_OURS - 1;
 	dot = strrchr(name, '.');
 	snprintf(out, n, "%.*s", dot && dot != name ? (int)(dot - name) : (int)strlen(name), name);
 }

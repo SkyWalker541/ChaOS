@@ -479,8 +479,7 @@ games' own shelves stay as they are.
 
 - **Wallpaper**: on or off.
 - **Picture**: look through them full screen. Left and right go through them, A
-  chooses, B goes back. ChaOS's own come first, each made for a theme and good with
-  any; then yours.
+  chooses, B goes back. ChaOS's own come first, then yours.
 - **Brightness**: the wallpaper's own, 10% to 100%. **Glow**, in Appearance, is the
   light behind the cards, 100% down to Off.
 

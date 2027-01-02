@@ -5501,7 +5501,7 @@ static int wall_worker(void *arg)
  * in the card's Wallpapers/, by name alone */
 static void wall_path(const char *name, char *out, size_t n)
 {
-	if (!strncmp(name, WALL_OURS, sizeof WALL_OURS - 1)) snprintf(out, n, "%s/wallpapers/%s", P_ROOT, name + sizeof WALL_OURS - 1);
+	if (wall_ours(name)) snprintf(out, n, "%s/wallpapers/%s", P_ROOT, name + sizeof WALL_OURS - 1);
 	else snprintf(out, n, "%s/%s/%s", P_CARD, WALL_DIR, name);
 }
 
@@ -5620,7 +5620,7 @@ static void shelf_words(app *a, TTF_Font *f, const char *s, int x, int y, int al
  * bottom as the plain background does; a picture of the player's is left alone */
 static void wall_wash(app *a)
 {
-	if (wall_theme(g_wall_file)) shelf_glow(a, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 }, a->tint, 34, 1.7f);
+	if (wall_ours(g_wall_file)) shelf_glow(a, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 }, a->tint, 34, 1.7f);
 }
 
 static void draw_background(app *a)
@@ -24668,7 +24668,7 @@ static void wallpaper_load(void)
 	g_wall_bright = db_get_int(db_dev(), "wallpaper.bright", 100);
 	if (g_wall_bright < 10 || g_wall_bright > 100) g_wall_bright = 100;
 	db_get_str(db_dev(), "wallpaper.file", g_wall_file, sizeof g_wall_file, "");
-	if (strchr(strncmp(g_wall_file, WALL_OURS, sizeof WALL_OURS - 1) ? g_wall_file : g_wall_file + sizeof WALL_OURS - 1, '/')) g_wall_file[0] = '\0';
+	if (strchr(!wall_ours(g_wall_file) ? g_wall_file : g_wall_file + sizeof WALL_OURS - 1, '/')) g_wall_file[0] = '\0';
 }
 
 static void wall_choose(const char *name)
@@ -24688,7 +24688,7 @@ static int wall_names(char (*names)[WALL_NAME], int max)
 	for (i = 0; i < WALLS_OURS && n < max; i++) {
 		char p[LIB_PATH * 2 + WALL_NAME];
 
-		snprintf(names[n], WALL_NAME, WALL_OURS "%s", WALLS[i].file);
+		snprintf(names[n], WALL_NAME, WALL_OURS "%s", WALLS[i]);
 		wall_path(names[n], p, sizeof p);
 		if (file_nonempty(p)) n++;
 	}
@@ -24724,10 +24724,6 @@ static void wall_view_draw(app *a, SDL_Texture *t, const char *name, int sel, in
 	if (state < 0) ui_text(a->r, fm, "This picture can't be opened", TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - lm, 0, UI_TEXT_DIM);
 	if (shown <= 0.0f) return;
 	wall_label(name, label, sizeof label);
-	if (wall_theme(name))      /* which theme it was drawn for; it goes with any */
-		for (w = 0; w < CARD_SET_COUNT; w++)
-			if (!strcmp(CARD_SETS[w].id, wall_theme(name)))
-				snprintf(label + strlen(label), sizeof label - strlen(label), ", for %s", CARD_SETS[w].name);
 	ui_fit_text(fm, label, say, sizeof say, most);
 	snprintf(note, sizeof note, "%s%d of %d%s     %sB  Back", sel > 0 ? "\xE2\x80\xB9  " : "", sel + 1, n,
 	         sel < n - 1 ? "  \xE2\x80\xBA" : "", state < 0 ? "" : !strcmp(name, g_wall_file) && g_wall_on ? "Chosen     " : "A  Choose     ");
@@ -24759,8 +24755,7 @@ static void wall_view(app *a)
 	int sel = 0, i;
 
 	if (n <= 0) { free(names); pick_say(a, "Wallpaper", WALL_NONE_SAY, MENU_ACCENT); return; }
-	/* on the one chosen, or else the first made for this theme */
-	for (i = n - 1; i >= 0; i--) if (wall_theme(names[i]) && !strcmp(wall_theme(names[i]), CARD_SETS[g_cards].id)) sel = i;
+	/* on the one chosen, or else the first */
 	for (i = 0; i < n; i++) if (!strcmp(names[i], g_wall_file)) sel = i;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);

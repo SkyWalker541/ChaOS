@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* ChaOS: Appearance > Wallpaper and Glow (src/wallpaper.c): which files are
  * pictures, how one is turned, cropped and made the screen's size, and that
- * every one that ships is there, the screen's own size, and credited to a theme. */
+ * every one that ships is there, the screen's own size, and listed. */
 #include "../src/wallpaper.h"
-#include "../src/cards.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -146,26 +145,23 @@ int main(void)
 		static unsigned char head[65536];
 		FILE *f;
 		size_t n;
-		bool theme = false;
-		int k;
 
-		snprintf(p, sizeof p, "res/wallpapers/%s", WALLS[i].file);
+		snprintf(p, sizeof p, "res/wallpapers/%s", WALLS[i]);
 		n = (f = fopen(p, "rb")) ? fread(head, 1, sizeof head, f) : 0;
 		if (f) fclose(f);
-		for (k = 0; k < CARD_SET_COUNT; k++) if (!strcmp(CARD_SETS[k].id, WALLS[i].theme)) theme = true;
-		snprintf(s, sizeof s, WALL_OURS "%s", WALLS[i].file);
-		if (!n || !wall_peek(head, n, &w, &h, &t, &prog) || w != 1024 || h != 768 || t != 1 || !theme || !wall_theme(s) || strcmp(wall_theme(s), WALLS[i].theme)) {
+		snprintf(s, sizeof s, WALL_OURS "%s", WALLS[i]);
+		if (!n || !wall_peek(head, n, &w, &h, &t, &prog) || w != 1024 || h != 768 || t != 1 || !wall_ours(s)) {
 			printf("  FAIL  %s\n", p);
 			ok = false;
 		}
 	}
-	ck(ok && wall_list("res/wallpapers", names, 8) == 8, "each is there, 1024 by 768, for a theme there is");
+	ck(ok && wall_list("res/wallpapers", names, 8) == 8, "each is there, 1024 by 768");
 	{
 		static char all[WALL_MAX][WALL_NAME];
 
 		ck(wall_list("res/wallpapers", all, WALL_MAX) == WALLS_OURS, "and none is there that isn't listed");
 	}
-	ck(!wall_theme("Deep Space.png"), "the player's own of the same name is the player's");
+	ck(!wall_ours("Silk.jpg"), "the player's own of the same name is the player's");
 	if (bad) { printf("%d FAILED\n", bad); return 1; }
 	printf("all ok\n");
 	return 0;

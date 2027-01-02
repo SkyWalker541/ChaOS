@@ -15,8 +15,8 @@ is true now, not a history (the log keeps that).
 
 **Where it is (2027-01-01, 19:05): Public 2.9.6 and Pre-Release 2.9.8-test are published, by him.** Public has everything but the Brick Pro's Home
 button, which Pre-Release adds and which nobody has tried on a Pro that we know of. Next: **2.9.9-test, on
-`wip/wallpaper`** (2027-01-02, asked for): Appearance > Glow and Wallpaper (home shelf alone, its own Brightness, `Wallpapers/` on the card, 13 of
-ChaOS's own: he is choosing which to keep), F1 or F2 to the base menu in a game's menus and in Muse, Lore and the mini player, and the SuperGrafx fix.
+`wip/wallpaper`** (2027-01-02, asked for): Appearance > Glow and Wallpaper (home shelf alone, its own Brightness, `Wallpapers/` on the card, 15 of
+ChaOS's own, for any theme), F1 or F2 to the base menu in a game's menus and in Muse, Lore and the mini player, and the SuperGrafx fix.
 At release: the website (Appearance, the buttons table, the Beetle SuperGrafx credit and shelf table) and README's Home line. Then what players report,
 bugs first. What he found in 2.9.6's draft
 (17:02, 17:09) and what it was:

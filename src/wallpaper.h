@@ -26,15 +26,12 @@
  * Returns how many; 0 for none or no folder. */
 int wall_list(const char *dir, char (*names)[WALL_NAME], int max);
 
-/* ChaOS's own, drawn by tools/make-wallpapers.py into res/wallpapers, each to
- * go with a theme (its id, as it is kept): known by this before their name,
- * which no file of the player's can have */
+/* ChaOS's own, drawn by tools/make-wallpapers.py into res/wallpapers, for any
+ * theme: known by this before their name, which no file of the player's can have */
 #define WALL_OURS "chaos/"
-typedef struct { const char *file, *theme; } wall_own;
-#define WALLS_OURS 18
-extern const wall_own WALLS[WALLS_OURS];
-/* The theme's id, or NULL for one of the player's */
-const char *wall_theme(const char *name);
+#define WALLS_OURS 15
+extern const char *const WALLS[WALLS_OURS];
+bool wall_ours(const char *name);
 
 /* A name as the menus say it: less its extension */
 void wall_label(const char *name, char *out, size_t n);
