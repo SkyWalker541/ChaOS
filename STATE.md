@@ -19,6 +19,8 @@ has tried test image 1 of 2.9.7.** What he found in 2.9.6 (17:02, 17:09) and wha
   to the game with MENU down; letting go of MENU opened the menu, and Continue went back to a paused game. That START came from a slip on MENU + SELECT
   is the likely reading, not shown: presses aren't logged. START is hidden while MENU is down now (Diatom 0.9.41).
 - **Found on the way, fixed, not what he saw:** a button could stay down after the pad's queue ran over, and presses were lost while a volume key was held.
+- **And:** a time kept as `plat_now_ms() | 1` was a millisecond ahead half the time, and asked about in the same millisecond read as 49 days ago: a
+  MENU + F1 could be dropped, a Dreamcast game told to stop could be ended at once, a port frozen with the screen off could power off on a tap. ms_mark now.
 - **Music lost its list:** B from Now Playing went to the top menu. It goes to the genre, composer, playlist, songs or album it came from, on the song.
 - **A blank cover in the mini player:** an empty square while Muse had no answer. A card now, until the picture comes. Which song it was isn't known.
 

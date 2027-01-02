@@ -538,7 +538,7 @@ int plat_run_port(char *const argv[], const char *const envkv[], const char *wor
 			home = !press && !paused && plat_port_home_asks && in.pressed[IN_HOME];
 			press = press || home;
 			if (power_down) {
-				if (!power_since) power_since = SDL_GetTicks() | 1;
+				if (!power_since) power_since = ms_mark(SDL_GetTicks());
 			} else {
 				power_since = 0;
 			}

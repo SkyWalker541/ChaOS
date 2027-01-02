@@ -4323,7 +4323,7 @@ static void on_hotkey(const char *l)
 	if (!k) return;
 	k += 4;
 	if (!strncmp(k, "muted", 5)) { st_note("Mute switch is on", "Turn it off first", NULL, 1800); return; }
-	if (!strncmp(k, "player", 6)) { g_drawer_want = plat_now_ms() | 1; return; }   /* MENU + F1 */
+	if (!strncmp(k, "player", 6)) { g_drawer_want = ms_mark(plat_now_ms()); return; }   /* MENU + F1 */
 	if (!g_st.base[0]) return;
 	if (strstr(l, "states=0")) {
 		st_note("Save State", "This game can't save states", NULL, 1500);
@@ -16683,7 +16683,7 @@ static void np_cover(app *a, int al)
 	 * of its own, which is never asked for (the maintainer, 2027-01-01). Its
 	 * picture takes the card's place when it comes; the third of a second is
 	 * so a card isn't seen for the moment an answer usually takes. */
-	if (!g_np.since) g_np.since = plat_now_ms() | 1;
+	if (!g_np.since) g_np.since = ms_mark(plat_now_ms());
 	if (!g_np.tex && ((g_cov && g_cov[al].st == COV_NONE) || plat_now_ms() - g_np.since >= 300)) {
 		const ml_book_names *bn = book_names(al);
 
@@ -27517,11 +27517,11 @@ static void dc_tick(void)
 	if (up) plat_volume_nudge(+1);
 	if (dn) plat_volume_nudge(-1);
 	if ((up || dn) && plat_port_volume_hook) plat_port_volume_hook();   /* a headset's too */
-	if ((in.pressed[IN_F1] && plat_menu_held()) || home_is(&in, HK_PLAYER)) g_drawer_want = plat_now_ms() | 1;    /* MENU + F1 */
+	if ((in.pressed[IN_F1] && plat_menu_held()) || home_is(&in, HK_PLAYER)) g_drawer_want = ms_mark(plat_now_ms());    /* MENU + F1 */
 	if (home_is(&in, HK_HOME) && !g_dc_stop_at) {      /* as Quit in its menu */
 		fprintf(stderr, "dreamcast: Home, saving and quitting\n");
 		plat_resident_line("STOP");
-		g_dc_stop_at = plat_now_ms() | 1;
+		g_dc_stop_at = ms_mark(plat_now_ms());
 	}
 	if (in_repeat(&in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 	if (in_repeat(&in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
@@ -27619,7 +27619,7 @@ static void dc_menu(app *a, const char *title)
 	}
 	plat_soft_show(false);
 	ends = plat_run_power_pressed() || (shown && !g_dc_menu_resumed);
-	if (ends) g_dc_stop_at = plat_now_ms() | 1;
+	if (ends) g_dc_stop_at = ms_mark(plat_now_ms());
 	/* ending, it shows nothing more: the game isn't seen again on the way out */
 	if (shown && ends) dc_say(a, title, "Saving...");
 	else device_fb_native(false);
@@ -29123,7 +29123,7 @@ static void lights_poll(void)
 
 		if (!g_lights_up || (failed && plat_now_ms() - failed < 60000)) return;
 		told[0] = '\0';
-		failed = plat_lights_load(false) ? 0 : plat_now_ms() | 1;
+		failed = plat_lights_load(false) ? 0 : ms_mark(plat_now_ms());
 		g_lights_up = failed != 0;
 		if (failed) plat_lights_scene("");
 		return;
@@ -29132,7 +29132,7 @@ static void lights_poll(void)
 		static unsigned tried;           /* one that won't load isn't tried at every look */
 
 		if (tried && plat_now_ms() - tried < 60000) return;
-		tried = plat_now_ms() | 1;
+		tried = ms_mark(plat_now_ms());
 		if (!plat_lights_load(true)) return;
 		g_lights_up = true;
 		told[0] = '\0';
