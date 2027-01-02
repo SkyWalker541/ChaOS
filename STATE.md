@@ -1311,6 +1311,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 **Known bugs:**
 
+- **SuperGrafx (.sgx) games are listed but probably can't play** (found 2027-01-01, not run): systems.cfg and the website name .sgx, and the
+  TurboGrafx core on the card (PCE Fast) neither lists it nor names SuperGrafx. Run one; then either a core that plays it or take .sgx off both.
+
 - **A wired USB-C headset's microphone is heard in its own earphones** (a
   player, 2026-12-25): Apple's USB-C EarPods, and 3.5 mm ones through Apple's
   adapter. **FIXED on `wip/next-2.9.6` (2026-12-25), separately reviewed, not
@@ -2212,6 +2215,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   the player's BIOS, disc swapping and saves looked at), then arcade and Neo Geo (FBNeo), WonderSwan and Color, 32X (PicoDrive), Lynx, Pokemon Mini,
   Atari 2600. Whole-number sizes on 1024x768: Sega CD, 32X and Neo Geo 320x224 x3; WonderSwan 224x144 x4; Lynx 160x102 x6; Pokemon Mini 96x64 x10;
   DS 256x192 x4 (one screen, exactly the panel) or both stacked x2. Each new core: its license and speed on a Brick first.
+- **With the cores already on the card, asked 2027-01-01 (read from the cores, none run):** Sega CD (bios_CD_U/E/J.bin) and SG-1000 (.sg) in Genesis
+  Plus GX; NAOMI (naomi.zip) and Atomiswave in Deadcast; Famicom Disk System plays from the NES shelf already, a shelf of its own is all it lacks;
+  Super Game Boy colors and borders in mGBA; Satellaview and Sufami Turbo in Snes9x 2010, little worth it. 32X needs PicoDrive.
 - **A DS emulator of our own, asked 2027-01-01:** not from nothing; melonDS (GPLv3, has an ARM64 JIT) timed on a Brick first, then lightened if it
   is close. SeedlessDS is public and quick on weak handhelds, but its core is rebuilt from DraStic, which is closed: not used unless DraStic's author
   agrees, whatever its own license says.
