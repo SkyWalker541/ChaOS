@@ -24975,7 +24975,7 @@ static int wallpaper_page_check(app *a)
 
 /* ---- ChaOS: Appearance > CRT Filter (crtfilter.h) --------------------------- */
 static crt_set g_crt_set[CRT_LOOKS];      /* each look's own */
-static int g_crt_corners, g_crt_bright = 100;
+static int g_crt_corners, g_crt_bright = CRT_BRIGHT_USUAL;
 
 /* Over a frame that is ready to be shown (plat_over_hook): one picture, multiplied
  * in. Made again only when a setting or the renderer has changed */
@@ -25044,7 +25044,6 @@ static void crt_keep(void)
 	db_set_int(db_dev(), crt_db(g_crt, "lines"), s->lines);
 	db_set_int(db_dev(), crt_db(g_crt, "linesize"), s->line_size);
 	db_set_int(db_dev(), crt_db(g_crt, "mask"), s->mask);
-	db_set_int(db_dev(), crt_db(g_crt, "masksize"), s->mask_size);
 }
 
 static void crt_load(void)
@@ -25057,54 +25056,41 @@ static void crt_load(void)
 	for (i = 1; i < CRT_LOOKS; i++) {
 		const crt_set u = CRT_LOOK[i].usual;
 
-		g_crt_set[i].lines = crt_db_get(i, "lines", u.lines, 0, 100);
+		g_crt_set[i].lines = crt_db_get(i, "lines", u.lines, 0, CRT_STEPS - 1);
 		g_crt_set[i].line_size = crt_db_get(i, "linesize", u.line_size, 0, CRT_LINE_SIZES - 1);
-		g_crt_set[i].mask = crt_db_get(i, "mask", u.mask, 0, 100);
-		g_crt_set[i].mask_size = crt_db_get(i, "masksize", u.mask_size, 0, 1);
+		g_crt_set[i].mask = crt_db_get(i, "mask", u.mask, 0, CRT_STEPS - 1);
 	}
 	g_crt_corners = db_get_int(db_dev(), "crt.corners", 0);
-	if (g_crt_corners < 0 || g_crt_corners > 100) g_crt_corners = 0;
-	g_crt_bright = db_get_int(db_dev(), "crt.bright", 100);
-	if (g_crt_bright < 50 || g_crt_bright > 150) g_crt_bright = 100;
+	if (g_crt_corners < 0 || g_crt_corners >= CRT_CORNERS) g_crt_corners = 0;
+	g_crt_bright = db_get_int(db_dev(), "crt.bright", CRT_BRIGHT_USUAL);
+	if (g_crt_bright < 0 || g_crt_bright >= CRT_BRIGHTS) g_crt_bright = CRT_BRIGHT_USUAL;
 	plat_over_hook = crt_over;
 }
 
-enum { CT_LOOK, CT_LINES, CT_LINE_SIZE, CT_MASK, CT_MASK_SIZE, CT_CORNERS, CT_BRIGHT, CT_USUAL, CT_ROWS };
-typedef struct { char lines[8], mask[8], mask_size[24], corners[8], bright[8]; } crt_ctx;
-
-static const char *crt_pc(char out[8], int v)
-{
-	snprintf(out, 8, v ? "%d%%" : "Off", v);
-	return out;
-}
+enum { CT_LOOK, CT_LINES, CT_LINE_SIZE, CT_MASK, CT_CORNERS, CT_BRIGHT, CT_USUAL, CT_ROWS };
 
 static int crt_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
-	crt_ctx *c = ctx;
 	const crt_look *l = &CRT_LOOK[g_crt];
 	const crt_set *s = &g_crt_set[g_crt];
 	int n = 0;
 
-	(void)max;
+	(void)ctx; (void)max;
 	*heading = "CRT Filter";
 	rows[n++] = (menu_row){ "Filter", l->name, true, .cycles = true, .id = MENU_ID(CT_LOOK), .hint = l->hint };
 	if (!g_crt) return n;      /* the rest are about it */
-	rows[n++] = (menu_row){ "Scanlines", crt_pc(c->lines, s->lines), true, .cycles = true, .id = MENU_ID(CT_LINES),
+	rows[n++] = (menu_row){ "Scanlines", CRT_STEP[s->lines], true, .cycles = true, .id = MENU_ID(CT_LINES),
 	                        .hint = "How dark it is between them" };
 	rows[n++] = (menu_row){ "Scanline Size", CRT_LINE_SIZE[s->line_size].name, true, .cycles = true, .id = MENU_ID(CT_LINE_SIZE),
-	                        .hint = "Larger is fewer, as on an older television" };
-	if (l->mask) {
-		snprintf(c->mask_size, sizeof c->mask_size, "%.*s Size", (int)strcspn(l->mask, "s"), l->mask);      /* Dot Size, of Dots */
-		rows[n++] = (menu_row){ l->mask, crt_pc(c->mask, s->mask), true, .cycles = true, .id = MENU_ID(CT_MASK),
-		                        .hint = "How strong the red, green and blue are" };
-		rows[n++] = (menu_row){ c->mask_size, s->mask_size ? "Large" : "Fine", true, .cycles = true, .id = MENU_ID(CT_MASK_SIZE),
-		                        .hint = "Large shows the colors; Fine blends them" };
-	}
-	rows[n++] = (menu_row){ "Dark Corners", crt_pc(c->corners, g_crt_corners), true, .cycles = true, .id = MENU_ID(CT_CORNERS),
+	                        .hint = "Large is fewer, as on an older television" };
+	if (l->mask) rows[n++] = (menu_row){ l->mask, CRT_STEP[s->mask], true, .cycles = true, .id = MENU_ID(CT_MASK),
+	                                     .hint = "How strong the red, green and blue are" };
+	rows[n++] = (menu_row){ "Dark Corners", CRT_CORNER[g_crt_corners].name, true, .cycles = true, .id = MENU_ID(CT_CORNERS),
 	                        .hint = "As on a tube. The Tube wallpapers have theirs" };
-	rows[n++] = (menu_row){ "Brightness", crt_pc(c->bright, g_crt_bright), true, .cycles = true, .id = MENU_ID(CT_BRIGHT),
-	                        .hint = "100% is as light as with no filter" };
-	rows[n++] = (menu_row){ "Reset", NULL, memcmp(s, &l->usual, sizeof *s) != 0 || g_crt_corners || g_crt_bright != 100, .id = MENU_ID(CT_USUAL), .hint = "This filter as it came" };
+	rows[n++] = (menu_row){ "Brightness", CRT_BRIGHT[g_crt_bright].name, true, .cycles = true, .id = MENU_ID(CT_BRIGHT),
+	                        .hint = "Normal is as light as with no filter" };
+	rows[n++] = (menu_row){ "Reset", NULL, memcmp(s, &l->usual, sizeof *s) != 0 || g_crt_corners || g_crt_bright != CRT_BRIGHT_USUAL,
+	                        .id = MENU_ID(CT_USUAL), .hint = "This filter as it came" };
 	return n;
 }
 
@@ -25117,17 +25103,16 @@ static menu_result crt_key(app *a, void *ctx, in_button key, int sel)
 	if (!d) return MENU_STAY;
 	switch (menu_id()) {
 	case CT_LOOK:      g_crt = (g_crt + d + CRT_LOOKS) % CRT_LOOKS; break;
-	case CT_LINES:     s->lines = crt_step(s->lines, d, 0, 100); break;
+	case CT_LINES:     s->lines = (s->lines + d + CRT_STEPS) % CRT_STEPS; break;
 	case CT_LINE_SIZE: s->line_size = (s->line_size + d + CRT_LINE_SIZES) % CRT_LINE_SIZES; break;
-	case CT_MASK:      s->mask = crt_step(s->mask, d, 0, 100); break;
-	case CT_MASK_SIZE: s->mask_size = !s->mask_size; break;
-	case CT_CORNERS:   g_crt_corners = crt_step(g_crt_corners, d, 0, 100); break;
-	case CT_BRIGHT:    g_crt_bright = crt_step(g_crt_bright, d, 50, 150); break;
+	case CT_MASK:      s->mask = (s->mask + d + CRT_STEPS) % CRT_STEPS; break;
+	case CT_CORNERS:   g_crt_corners = (g_crt_corners + d + CRT_CORNERS) % CRT_CORNERS; break;
+	case CT_BRIGHT:    g_crt_bright = (g_crt_bright + d + CRT_BRIGHTS) % CRT_BRIGHTS; break;
 	case CT_USUAL:
 		if (key != IN_ACCEPT) return MENU_STAY;
 		*s = CRT_LOOK[g_crt].usual;
 		g_crt_corners = 0;
-		g_crt_bright = 100;
+		g_crt_bright = CRT_BRIGHT_USUAL;
 		break;
 	default: return MENU_STAY;
 	}
@@ -25137,10 +25122,9 @@ static menu_result crt_key(app *a, void *ctx, in_button key, int sel)
 
 static void crt_screen(app *a)
 {
-	crt_ctx c;
 	menu_style st = { .fixed_w = menu_std_width(a), .accent = MENU_ACCENT, .follow_tint = a->screen != SCREEN_SYSTEMS, .status = true };
 
-	menu_run(a, &st, crt_build, crt_key, &c);
+	menu_run(a, &st, crt_build, crt_key, NULL);
 }
 
 /* --crt N, for a picture: the page, on row N; 9, the screen as it is. Either with
@@ -25155,10 +25139,9 @@ static void crt_shot(app *a)
 	int x, y, k;
 
 	if (g_crt_shot < 9) {
-		crt_ctx c;
 		menu_row rows[CT_ROWS];
 		const char *h;
-		int m = crt_build(&c, rows, CT_ROWS, &h);
+		int m = crt_build(NULL, rows, CT_ROWS, &h);
 
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
@@ -25186,52 +25169,45 @@ static void crt_shot(app *a)
 	SDL_FreeSurface(f);
 }
 
-/* --menu-ids: every row of CRT Filter's page, of every look, with each key from
- * many settings: each moves its own and nothing else, and comes back from the card */
+/* --menu-ids: every row of CRT Filter's page, of every look, with each key, from
+ * every step: each moves its own and nothing else, and comes back from the card */
 static int crt_page_check(app *a)
 {
 	static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
+	static const int OF[CT_ROWS] = { CRT_LOOKS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_CORNERS, CRT_BRIGHTS, 1 };
+	static const char *const WORD[CT_ROWS] = { "Filter", "Scanlines", "Scanline Size", NULL, "Dark Corners", "Brightness", "Reset" };
 	const int was = g_crt, was_c = g_crt_corners, was_b = g_crt_bright;
 	crt_set was_s[CRT_LOOKS];
 	int look, v, k, r, i, bad = 0, pressed = 0;
 
 	memcpy(was_s, g_crt_set, sizeof was_s);
-	for (look = 0; look < CRT_LOOKS; look++) for (v = 0; v <= 100; v += 10) for (k = 0; k < 3; k++) for (r = 0; r < CT_ROWS; r++) {
-		static const char *const WORD[CT_ROWS] = { "Filter", "Scanlines", "Scanline Size", NULL, NULL, "Dark Corners", "Brightness", "Reset" };
+	for (look = 0; look < CRT_LOOKS; look++) for (v = 0; v < 12; v++) for (k = 0; k < 3; k++) for (r = 0; r < CT_ROWS; r++) {
 		const int d = k == 0 ? -1 : 1;
 		int want[CT_ROWS], got[CT_ROWS], n, id;
-		crt_ctx x;
 		menu_row rows[CT_ROWS];
 		const char *h;
 		bool same = true;
 
+#define CRT_NOW(o) do { const crt_set *q = &g_crt_set[look]; (o)[0] = g_crt; (o)[1] = q->lines; (o)[2] = q->line_size; \
+	(o)[3] = q->mask; (o)[4] = g_crt_corners; (o)[5] = g_crt_bright; (o)[6] = 0; } while (0)
 		g_crt = look;
-		g_crt_set[look] = (crt_set){ v, v / 10 % 3, 100 - v, v / 10 % 2 };
-		g_crt_corners = (v + 30) % 110;
-		g_crt_bright = 50 + v;
-		n = crt_build(&x, rows, CT_ROWS, &h);
-		if (n != (!look ? 1 : CRT_LOOK[look].mask ? CT_ROWS : CT_ROWS - 2)) bad++;
+		g_crt_set[look] = (crt_set){ v % CRT_STEPS, v % CRT_LINE_SIZES, (v / 3) % CRT_STEPS };
+		g_crt_corners = v % CRT_CORNERS;
+		g_crt_bright = (v + 1) % CRT_BRIGHTS;
+		n = crt_build(NULL, rows, CT_ROWS, &h);
+		if (n != (!look ? 1 : CRT_LOOK[look].mask ? CT_ROWS : CT_ROWS - 1)) bad++;
 		if (r >= n) continue;
 		id = rows[r].id - 1;
-		if (WORD[id] ? strcmp(rows[r].label, WORD[id]) != 0 : strncmp(rows[r].label, CRT_LOOK[look].mask, strcspn(CRT_LOOK[look].mask, "s")) != 0) bad++;
-#define CRT_NOW(o) do { const crt_set *q = &g_crt_set[look]; (o)[0] = g_crt; (o)[1] = q->lines; (o)[2] = q->line_size; \
-	(o)[3] = q->mask; (o)[4] = q->mask_size; (o)[5] = g_crt_corners; (o)[6] = g_crt_bright; (o)[7] = 0; } while (0)
+		if (strcmp(rows[r].label, WORD[id] ? WORD[id] : CRT_LOOK[look].mask) != 0) bad++;
 		CRT_NOW(want);
-		switch (id) {
-		case CT_LOOK:      want[id] = (look + d + CRT_LOOKS) % CRT_LOOKS; break;
-		case CT_LINE_SIZE: want[id] = (want[id] + d + 3) % 3; break;
-		case CT_MASK_SIZE: want[id] = !want[id]; break;
-		case CT_BRIGHT:    want[id] = (want[id] - 50 + d * 10 + 110) % 110 + 50; break;
-		case CT_USUAL:
-			if (KEYS[k] != IN_ACCEPT) break;
-			want[1] = CRT_LOOK[look].usual.lines; want[2] = CRT_LOOK[look].usual.line_size;
-			want[3] = CRT_LOOK[look].usual.mask; want[4] = CRT_LOOK[look].usual.mask_size;
-			want[5] = 0; want[6] = 100;
-			break;
-		default:           want[id] = (want[id] + d * 10 + 110) % 110; break;
+		if (id != CT_USUAL) want[id] = (want[id] + d + OF[id]) % OF[id];
+		else if (KEYS[k] == IN_ACCEPT) {
+			const crt_set u = CRT_LOOK[look].usual;
+
+			want[1] = u.lines; want[2] = u.line_size; want[3] = u.mask; want[4] = 0; want[5] = CRT_BRIGHT_USUAL;
 		}
 		g_menu_id = id;
-		crt_key(a, &x, KEYS[k], r);
+		crt_key(a, NULL, KEYS[k], r);
 		pressed++;
 		CRT_NOW(got);
 		for (i = 0; i < CT_ROWS; i++) if (got[i] != want[i]) same = false;

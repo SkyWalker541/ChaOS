@@ -4,13 +4,19 @@
 #include <string.h>
 
 const crt_look CRT_LOOK[CRT_LOOKS] = {
-	{ "off",      "Off",                "A television's screen over ChaOS's own", NULL, { 0, 0, 0, 0 } },
-	{ "lines",    "Scanlines",          "The lines a television draws in", NULL, { 60, 0, 0, 0 } },
-	{ "grille",   "Scanlines + Grille", "And its stripes of red, green and blue", "Grille", { 60, 0, 50, 0 } },
-	{ "phosphor", "CRT Phosphor",       "Dots of red, green and blue, in turn", "Dots", { 60, 0, 60, 1 } },
-	{ "arcade",   "Arcade",             "An arcade monitor's: bigger lines and slots", "Slots", { 80, 1, 60, 0 } },
+	{ "off",      "Off",                "A television's screen over ChaOS's own", NULL, 1, { 0, 0, 0 } },
+	{ "lines",    "Scanlines",          "The lines a television draws in", NULL, 1, { 1, 0, 0 } },
+	{ "grille",   "Scanlines + Grille", "And its stripes of red, green and blue", "Grille", 1, { 1, 0, 1 } },
+	{ "phosphor", "CRT Phosphor",       "Dots of red, green and blue, in turn", "Dots", 2, { 1, 0, 1 } },
+	{ "arcade",   "Arcade",             "An arcade monitor's: bigger lines and slots", "Slots", 1, { 2, 1, 1 } },
 };
-const struct crt_size CRT_LINE_SIZE[CRT_LINE_SIZES] = { { "Fine", 3 }, { "Medium", 4 }, { "Large", 6 } };
+/* As strong as they go before color shows at the edges of small words, and as
+ * large before the lines cut through them */
+const char *const CRT_STEP[CRT_STEPS] = { "Light", "Medium", "Strong" };
+static const float LINES[CRT_STEPS] = { .35f, .50f, .65f }, MASK[CRT_STEPS] = { .25f, .40f, .55f };
+const crt_step CRT_LINE_SIZE[CRT_LINE_SIZES] = { { "Fine", 3 }, { "Large", 4 } };      /* pixels to a line */
+const crt_step CRT_CORNER[CRT_CORNERS] = { { "Off", 0 }, { "Light", 25 }, { "Medium", 45 }, { "Strong", 65 } };
+const crt_step CRT_BRIGHT[CRT_BRIGHTS] = { { "Soft", 85 }, { "Normal", 100 }, { "Bright", 115 } };      /* of the light without it */
 
 int crt_look_of(const char *id)
 {
@@ -18,31 +24,25 @@ int crt_look_of(const char *id)
 	return CRT_OFF;
 }
 
-int crt_step(int now, int d, int least, int most)
-{
-	now += d * 10;
-	return now > most ? least : now < least ? most : now;
-}
-
 /* One tile of it, as much light as each part of each pixel gives. Whole pixels,
  * always: a line or a stripe that fell between two would beat against the panel's
- * own. 6 across holds both sizes of a set of three; 24 down, two lines of each size. */
+ * own. 6 across holds both sizes of a set of three; 24 down, lines of each. */
 #define TW 6
 #define TH 24
 static float line_at(int size, int y)
 {
-	static const float FINE[3] = { .86f, 1, .04f }, MID[4] = { .62f, 1, .80f, .02f }, BIG[6] = { .50f, .88f, 1, .88f, .50f, .02f };
+	static const float FINE[3] = { .86f, 1, .04f }, LARGE[4] = { .62f, 1, .80f, .02f };
 
-	return size == 0 ? FINE[y % 3] : size == 1 ? MID[y % 4] : BIG[y % 6];
+	return size ? LARGE[y % 4] : FINE[y % 3];
 }
 
 /* Whether this pixel is the phosphor of color c: 1, or what spills to it */
 static float mask_at(int look, const crt_set *s, int x, int y, int c)
 {
-	const int dot = s->mask_size ? 2 : 1, line = CRT_LINE_SIZE[s->line_size].px, row = y / line % 2;
+	const int dot = CRT_LOOK[look].dot, line = CRT_LINE_SIZE[s->line_size].v, row = y / line % 2;
 	float v;
 
-	if (look == CRT_PHOSPHOR) x += row * (s->mask_size ? 3 : 2);      /* every second row of dots set off */
+	if (look == CRT_PHOSPHOR) x += row * 3;      /* every second row of dots set off */
 	v = x / dot % 3 == c ? 1 : .05f;
 	/* a slot's bar, across every second set of three, by turns */
 	if (look == CRT_ARCADE && y % line == 0 && (x / (dot * 3) + row) % 2) v *= .40f;
@@ -58,8 +58,8 @@ static float smooth(float a, float b, float v)
 
 void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s, int corners, int bright)
 {
-	const float kl = (float)s->lines / 100, km = CRT_LOOK[look].mask ? (float)s->mask / 100 : 0;
-	const float dark = .85f * (float)corners / 100;
+	const float kl = LINES[s->lines], km = CRT_LOOK[look].mask ? MASK[s->mask] : 0;
+	const float dark = .85f * (float)CRT_CORNER[corners].v / 100;
 	float t[TH][TW][3], sum = 0, even;
 	int x, y, c;
 
@@ -67,7 +67,7 @@ void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s,
 		t[y][x][c] = (1 - kl + kl * line_at(s->line_size, y)) * (1 - km + km * mask_at(look, s, x, y, c));
 		sum += t[y][x][c];
 	}
-	even = (float)(TH * TW * 3) / sum * (float)bright / 100;
+	even = (float)(TH * TW * 3) / sum * (float)CRT_BRIGHT[bright].v / 100;
 	for (y = 0; y < TH; y++) for (x = 0; x < TW; x++) for (c = 0; c < 3; c++) {
 		float v = powf(t[y][x][c] * even, 1 / 2.2f) * CRT_ONE;
 

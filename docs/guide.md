@@ -480,11 +480,11 @@ menu or the mini player over it. Off to begin with; the menu itself shows each c
 
 - **Filter**: Scanlines, Scanlines + Grille, CRT Phosphor or Arcade. Each keeps
   settings of its own.
-- **Scanlines**: how dark it is between them, and **Scanline Size**, how large they are.
-- **Grille**, **Dots** or **Slots**: how strong the red, green and blue are, and their size.
-- **Dark Corners**: as on a tube, with any wallpaper or none. The Tube wallpapers have
+- **Scanlines**: Light, Medium or Strong, and **Scanline Size**, Fine or Large.
+- **Grille**, **Dots** or **Slots**: how strong the red, green and blue are.
+- **Dark Corners**: Off, Light, Medium or Strong, as on a tube, with any wallpaper or none. The Tube wallpapers have
   theirs already; **Tube Glow** is the one without lines, for use with a filter.
-- **Brightness**: 100% is as light as with no filter.
+- **Brightness**: Normal is as light as with no filter; Soft and Bright are a step to each side.
 - **Reset**: this filter as it came.
 
 A screenshot (MENU + X) is taken without it.
