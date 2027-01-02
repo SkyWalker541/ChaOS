@@ -10,7 +10,7 @@
 
 const char *const WALLS[WALLS_OURS] = {
 	"Silk.jpg", "Studio.jpg", "Cut Paper.jpg", "Fold.jpg", "Echo.jpg", "Ridges.jpg", "Grooves.jpg",
-	"Tube.jpg", "Grid.png", "Scatter.png", "Drift.png", "Bricks.png", "Warp.png", "Frames.png", "Dither.png",
+	"Tube.jpg", "Tube Glow.jpg", "Grid.png", "Scatter.png", "Drift.png", "Bricks.png", "Warp.png", "Frames.png", "Dither.png",
 };
 
 bool wall_ours(const char *name) { return !strncmp(name, WALL_OURS, sizeof WALL_OURS - 1); }

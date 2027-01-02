@@ -232,6 +232,21 @@ def tube():
     save("Tube", im * edge[..., None])
 
 
+def tube_glow():
+    """Tube without its lines and dots: the same lit glass, for a screen that
+    has them over it already (a CRT filter), or for who wants it plain"""
+    cx, cy = (X - W / 2) / (W / 2), (Y - H / 2) / (H / 2)
+    r2 = cx ** 2 + cy ** 2
+    lum = (44 + 40 * np.exp(-r2 * .95)) * .82 * (1 - .50 * smooth(.6, 2.0, r2))
+    im = lum[..., None] * np.array([.86, .96, 1.14])
+    sheen = np.exp(-((cy + .98 + .16 * cx ** 2) / .30) ** 2)
+    im += (sheen * 8)[..., None] * np.array([.90, .97, 1.12])
+    edge = np.minimum(1 - np.abs(cx) ** 6 * .35, 1 - np.abs(cy) ** 6 * .35)
+    im *= edge[..., None]
+    im += np.random.default_rng(8).uniform(-.9, .9, (H, W))[..., None]              # no bands in the dark
+    save("Tube Glow", im)
+
+
 def frames():
     """Frames inside frames, from the edges of the screen in, their corners in steps"""
     k = np.full((PH, PW), 17.0)
@@ -298,7 +313,7 @@ def warp():
 
 
 ALL = {"echo": echo, "fold": fold, "paper": paper, "studio": studio, "silk": silk, "ridges": ridges, "grooves": grooves,
-       "scatter": scatter, "grid": grid, "drift": drift, "tube": tube, "frames": frames, "dither": dither,
+       "scatter": scatter, "grid": grid, "drift": drift, "tube": tube, "tubeglow": tube_glow, "frames": frames, "dither": dither,
        "bricks": bricks, "warp": warp}
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
