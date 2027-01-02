@@ -523,7 +523,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_COLOR].hint        = "The color of the menus";
 	full[PM_GLASS].hint        = "See-through, as the clear handhelds were";
 	full[PM_GLOW].hint         = "How bright the light behind the systems is";
-	full[PM_CRT].hint          = "An old TV look for ChaOS, never on your games";
+	full[PM_CRT].hint          = "An old TV look for ChaOS, never as you play";
 	full[PM_WALLPAPER].hint    = "A picture behind your home shelf";
 	full[PM_SHELF_FAV].hint    = "Favorites on the systems row. Y still marks games";
 	full[PM_RECENT].hint       = "Your last 12 games, as a shelf on the systems row";

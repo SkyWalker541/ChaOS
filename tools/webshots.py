@@ -107,7 +107,7 @@ SHOTS = {
     "pro-stick":         (PN, ["--stickpage", "10"]),
     "pro-lights":        (PN, ["--lights", "21"]),
     # Pre-Release's own: taken only from that build, as Public has no such row
-    "pro-home":          (PN, ["--syspage", "9"]),
+    "pro-home":          (PN, ["--page", "13", "1"]),
     # Glass and Lights
     "glass-menu":        (FP, ["--glass", "purple", "--sys", MS, "--menu", "4"]),
     "glass-game":        (FP, ["--glass", "ice", "--sys", GBA, "--screen", "games", "--gmenu", "1"]),
@@ -120,7 +120,7 @@ SHOTS = {
     "screentest":        (PN, ["--scrtest", "903"]),
     # a console's menu and the in-game menu
     "sysmenu":           (PN, ["--sys", MS, "--screen", "games", "--menu", "0"]),
-    "performance":       (PN, ["--sys", MS, "--screen", "games", "--menu", "9"]),
+    "performance":       (PN, ["--sys", MS, "--screen", "games", "--menu", "6"]),
     "ports-layout":      (PN, ["--sys", PORTS, "--screen", "games", "--menu", "6"]),
     "slots":             (PN, ["--sys", GBA, "--slots", "1"]),
     "gmenu-cheats":      (PN, ["--sys", NES, "--screen", "games", "--gmenu", "11"]),

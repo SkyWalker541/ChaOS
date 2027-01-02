@@ -83,9 +83,11 @@ void plat_present(void);
  * log of how smoothly they came, every twenty seconds of them; NULL for none */
 void plat_frames_of(const char *what);
 /* ChaOS: what goes over every frame as it is shown (Appearance > CRT Filter),
- * after a screenshot has been taken of it. Not over the CPU's own pictures: those
- * are all a game's or a port's. The Brick's alone */
+ * after a screenshot has been taken of it. And the same for the pictures the CPU
+ * shows by itself: what each of its pixels goes through (crt_through), the screen's
+ * size, or NULL for none. The Brick's alone */
 extern void (*plat_over_hook)(SDL_Renderer *r);
+extern const uint32_t *(*plat_over_soft)(void);
 /* ChaOS: the frame on show now kept there: every plat_present after does
  * nothing. Power off's logo, which a screen still running under it (a menu
  * returning, the shelf's next frame) drew over again for a moment before

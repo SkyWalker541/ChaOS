@@ -2,9 +2,12 @@
 
 #include <math.h>
 #include <string.h>
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
 
 const crt_look CRT_LOOK[CRT_LOOKS] = {
-	{ "off",      "Off",                "An old TV look for ChaOS, never on your games", NULL, 1, { 0, 0, 0 } },
+	{ "off",      "Off",                "An old TV look for ChaOS, never as you play", NULL, 1, { 0, 0, 0 } },
 	{ "lines",    "Scanlines",          "Thin dark lines across the screen", NULL, 1, { 1, 1, 0 } },
 	{ "grille",   "Scanlines + Grille", "With thin red, green and blue stripes", "Grille", 2, { 1, 1, 1 } },
 	{ "phosphor", "CRT Phosphor",       "With tiny red, green and blue dots", "Dots", 2, { 1, 1, 1 } },
@@ -94,5 +97,31 @@ void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s,
 			to[x] = 0xff000000u | (uint32_t)(v[0] * e + .5f) << 16 | (uint32_t)(v[1] * e + .5f) << 8 |
 			        (uint32_t)(v[2] * e + .5f);
 		}
+	}
+}
+
+void crt_through(uint32_t *to, const uint32_t *from, const uint32_t *picture, int n)
+{
+	int i = 0;
+
+#ifdef __aarch64__
+	const uint32x4_t solid = vdupq_n_u32(0xff000000u);
+
+	for (; i + 4 <= n; i += 4) {
+		const uint8x16_t a = vreinterpretq_u8_u32(vld1q_u32(from + i)), b = vreinterpretq_u8_u32(vld1q_u32(picture + i));
+		const uint8x8_t lo = vqshrn_n_u16(vmull_u8(vget_low_u8(a), vget_low_u8(b)), 7);
+
+		vst1q_u32(to + i, vorrq_u32(vreinterpretq_u32_u8(vqshrn_high_n_u16(lo, vmull_high_u8(a, b), 7)), solid));
+	}
+#endif
+	for (; i < n; i++) {
+		uint32_t out = 0xff000000u;
+
+		for (int c = 0; c < 24; c += 8) {
+			const uint32_t v = (from[i] >> c & 255) * (picture[i] >> c & 255) >> 7;
+
+			out |= (v > 255 ? 255 : v) << c;
+		}
+		to[i] = out;
 	}
 }

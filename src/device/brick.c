@@ -3,6 +3,7 @@
  * different devices, the LEDs, the codec, the panel backlight, the battery,
  * and where things live on its card. Everything here is what makes a Brick a
  * Brick; the rest of TortOS reaches it through platform.h and device.h. */
+#include "crtfilter.h"
 #include "displayer.h"
 #include "atomic.h"
 #include "audioout.h"
@@ -138,6 +139,7 @@ unsigned plat_soft_frames(void) { return soft_frames; }
 static void soft_present(void)
 {
 	unsigned page = soft_fb.v.yoffset / soft_fb.v.yres;
+	const uint32_t *over;
 	uint8_t *to;
 	int x, y;
 
@@ -146,10 +148,12 @@ static void soft_present(void)
 	soft_frames++;
 	page = page ? 0 : 1;
 	to = soft_fb.mem + (size_t)page * soft_fb.v.yres * soft_fb.stride;
+	over = plat_over_soft ? plat_over_soft() : NULL;
 	for (y = 0; y < soft->h; y++) {
 		uint32_t *d = (uint32_t *)(to + (size_t)y * soft_fb.stride);
 		const uint32_t *p = (const uint32_t *)((const uint8_t *)soft->pixels + (size_t)y * soft->pitch);
 
+		if (over) { crt_through(d, p, over + (size_t)y * soft->w, soft->w); continue; }
 		/* opaque: the display engine reads the top byte as alpha */
 		for (x = 0; x < soft->w; x++) d[x] = p[x] | 0xff000000u;
 	}
@@ -320,6 +324,7 @@ void plat_present_hold(void)
 		s = NULL;
 	}
 #endif
+	plat_over_soft = NULL;
 	plat_over_hook = NULL;   /* ChaOS: the logo as it is, here as in the framebuffer */
 	plat_present();
 	plat_present_freeze();

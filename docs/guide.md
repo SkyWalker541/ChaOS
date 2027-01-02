@@ -106,7 +106,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
   console had it.
 - **ANALOG Button** (a PlayStation game's menu): the DualShock's ANALOG
   button, below.
-- **Sticks** (MENU > System Settings, on the Pro only). **Calibrate Sticks**
+- **Stick Settings** (MENU > System Settings > Sticks & Home Button, on the Pro only). **Calibrate Sticks**
   learns each stick's middle, its ends, and which way is up; every step waits
   for A, L1 or R1. The sticks work the right way round without it;
   calibrating fine-tunes them. **Left Stick** and **Right Stick** each have a
@@ -123,11 +123,11 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 
   They are for every console's games and Dreamcast (which has one stick), and
   for ports but for Response; a port with a dead zone of its own adds it.
-- **Button Test** (System Settings, on every Brick):
+- **Button Test** (System Settings > Hardware Test, on every Brick):
   a picture of your device, each button on it lit while it's down and green once
   it has been seen, the last one's name on its screen, with the mute slider, and
   on the Pro Home, both sticks and L3 and R3, all of it written to the log.
-- **Screen Test** (System Settings), for the Brick's 3.2 inch screen and the Brick Pro's 3.95:
+- **Screen Test** (System Settings > Hardware Test), for the Brick's 3.2 inch screen and the Brick Pro's 3.95:
   Dead Pixels, Light Leaks, Even Light, Shades, Smooth Color, Sharpness, Edges,
   Motion, Game Pixels (each console's, at its Integer size) and Wake a Stuck
   Pixel. Each says what to look for. Left and Right go through its pictures, Up
@@ -146,13 +146,13 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **Y** | favorite it - Favorites is a shelf of its own. Nothing on Muse's or Lore's shelf |
 | **Volume rocker** | volume, everywhere, including in game |
 | **F1 or F2** (alone) | Home: out of every menu, back to the shelves. Inside a system, back to the systems row. In a game's menus, one press goes to the In-Game Menu, from however deep; in Muse and Lore, the mini player too, to their own menu. In a game they rewind and fast forward, and in Muse and Lore both held lock the screen |
-| **Home** (Brick Pro) | what you set in System Settings > **Home Button**: **Go Home** (to begin with: to the shelves; in a game it saves and ends it, as MENU+SELECT; in a port or PICO-8 it asks first, as power does), **Mini Player** (Muse or Lore, over a game too), **Fast Forward** (as F2, in a game; not Dreamcast, ports or PICO-8) or **Nothing** |
+| **Home** (Brick Pro) | what you set in System Settings > Sticks & Home Button > **Home Button**: **Go Home** (to begin with: to the shelves; in a game it saves and ends it, as MENU+SELECT; in a port or PICO-8 it asks first, as power does), **Mini Player** (Muse or Lore, over a game too), **Fast Forward** (as F2, in a game; not Dreamcast, ports or PICO-8) or **Nothing** |
 | **MENU+volume up/down** | brighter / dimmer, everywhere, including in game |
 | **MENU+X** | a screenshot, everywhere, including in games and ports (below) |
 | **MENU** (on the systems row) | the main menu - settings that are about the firmware |
 | **MENU** (inside a system) | that system's menu, below |
 | **MENU** (in `Cubic`) | always the main menu; B is the system's |
-| **MENU** (in game) | the in-game menu: Continue, Save, Load, Display, Cheats, RetroAchievements, Reset, Quit. It opens when you let go, so MENU can be held for the chords below |
+| **MENU** (in game) | the in-game menu: Continue, Save, Load, Screenshots, Display (Display Mode, Shader, Overlay, Crop Overscan), Controls, Cheats, RetroAchievements, Reset, Quit. It opens when you let go, so MENU can be held for the chords below |
 | **MENU+R1** / **MENU+L1** (in game) | save a state to the current slot / load it (below) |
 | **MENU+Left/Right** (in game) | change the current slot |
 | **F2** / **F1** (in game) | fast forward: 2x, 3x, 4x, then back to normal / rewind, held, when it's on |
@@ -202,7 +202,7 @@ console inside it, the running game in a game. Inside any of them MENU closes
 the whole menu at once - from Play Time or Wi-Fi straight back to where you
 were, or back into the game - and B goes back one screen at a time.
 
-**The device carries this table itself**, under **MENU > Controls**: seven pages
+**The device carries this table itself**, under **MENU > Help > Controls**: seven pages
 that left and right step through - moving, the shelf, the menus (ChaOS's: A,
 B, left and right to change a setting, and Y held in the in-game menu to see
 the game behind it), Now Playing, Muse's and Lore's lists, a book, and the buttons that work anywhere. ChaOS calls it
@@ -223,35 +223,39 @@ than any one console:
 | **Wi-Fi & Bluetooth** | a page with both, each showing its own state there |
 | **Wi-Fi** (Wi-Fi & Bluetooth) | the network's name when connected, or why it is not. WPA2 and WPA3 networks both join, whatever is in the name |
 | **Bluetooth** (Wi-Fi & Bluetooth) | the connected headset, or `not connected` - pair, connect and forget |
-| **System Settings** | a page of the device's own settings: the sound, the clock, the status line and Auto Off |
-| **Audio Output** (System Settings) | `Auto` or `Speaker`, and where Auto landed - see **Audio** below |
-| **Audio Channels** (System Settings) | `stereo`, `mono`, `mono left` or `mono right` - see **Audio** below |
-| **Date & Time** (System Settings) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
-| **Show Clock** (System Settings) | `On` or `Off` - the time at the top of every menu |
-| **Show Battery** (System Settings) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
+| **System Settings** | a page of the device's own settings: **Sound**, **Clock & Battery**, **Notifications**, **Auto Power Off**, **Hardware Test** and, on a Brick Pro, **Sticks & Home Button** |
+| **Audio Output** (System Settings > Sound) | `Auto` or `Speaker`, and where Auto landed - see **Audio** below |
+| **Audio Channels** (System Settings > Sound) | `stereo`, `mono`, `mono left` or `mono right` - see **Audio** below |
+| **Date & Time** (System Settings > Clock & Battery) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
+| **Show Clock** (System Settings > Clock & Battery) | `On` or `Off` - the time at the top of every menu |
+| **Show Battery** (System Settings > Clock & Battery) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
 | **Notifications** (System Settings) | the small messages at the top of the shelf, each `On` or `Off`: **Syncthing Syncing**, **Games from RomM**, **Update Available**, **Update Downloading** and **Favorites**. Off hides the message only: the sync or the download goes on. **B** on the main row hides the one that is up until it is done (not with a card layout that shows consoles and games at once, where **B** is the games' menu). If a game from RomM doesn't come, that is always said |
 | **Battery Warnings** (System Settings > Notifications) | when the low battery dot shows (5% to 30%, 10% to start) and when it starts to blink (Auto, which goes by the battery itself, or a percentage under the first), and whether each shows over your games too. At 2% ChaOS saves your game and turns off, whatever these say |
 | **Update Available Dot** (System Settings > Notifications) | `On` or `Off` - a dot beside **Updates** while a newer ChaOS is waiting |
-| **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
-| **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
-| **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
-| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Shelf Glow** (how strong the light behind the cards is, 100% down to Off), **UI CRT Filter** (a television's screen over all of ChaOS: see [UI CRT Filter](#ui-crt-filter)), **Shelf Wallpaper** (a picture behind the home shelf, in any theme: see [Shelf Wallpaper](#shelf-wallpaper)), **Lights**, and Shelves |
-| **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, **Show Game Count** (how many games, under each console), Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
-| **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
+| **Update Channels** (Help > About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
+| **Logging** (Help > About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
+| **Auto Power Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
+| **Appearance** | how ChaOS looks, on its own page: **UI Theme & Direction** (UI Theme, UI Direction, Transition Speed), **Menu Color & Glass**, **Shelf Background** (Shelf Wallpaper, Shelf Glow), **UI CRT Filter** (a television's screen over all of ChaOS: see [UI CRT Filter](#ui-crt-filter)), **Shelves** and **LED Lights** |
+| **Menu Glass** (Menu Color & Glass) | see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look. Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own |
+| **Shelf Wallpaper** (Shelf Background) | a picture behind the home shelf, in any theme: see [Shelf Wallpaper](#shelf-wallpaper). With Pixel Burst, which has no glow, it is on Appearance itself |
+| **Shelf Glow** (Shelf Background) | how strong the light behind the systems is, 100% down to Off |
+| **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, **Show Game Count** (how many games, under each console), **Show or Hide Shelves** (Favorites, Recently Played, Muse and Lore), Shelf Order and Arrange Shelves |
+| **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. In Appearance > UI Theme & Direction |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
-| **Show Favorites** (Shelves) | `On` or `Off` - whether the Favorites shelf appears on the systems row. Off, Y still marks favorites, and they come back when it's on |
-| **Show Recently Played** (Shelves) | `On` or `Off` - whether the Recently Played shelf appears on the systems row. It lists the last twelve games played, across every system, and is hidden until something has been played |
-| **Show Muse** (Shelves) | `On` or `Off` - whether Muse's shelf appears on the systems row. SELECT opens Muse either way |
-| **Show Lore** (Shelves) | `On` or `Off` - whether Lore's shelf appears on the systems row. START opens Lore either way |
+| **Show Favorites** (Show or Hide Shelves) | `On` or `Off` - whether the Favorites shelf appears on the systems row. Off, Y still marks favorites, and they come back when it's on |
+| **Show Recently Played** (Show or Hide Shelves) | `On` or `Off` - whether the Recently Played shelf appears on the systems row. It lists the last twelve games played, across every system, and is hidden until something has been played |
+| **Show Muse** (Show or Hide Shelves) | `On` or `Off` - whether Muse's shelf appears on the systems row. SELECT opens Muse either way |
+| **Show Lore** (Show or Hide Shelves) | `On` or `Off` - whether Lore's shelf appears on the systems row. START opens Lore either way |
 | **Shelf Order** (Shelves) | `Release Date` (as `systems.cfg` lists them), `A to Z`, or `By Maker` (NEC, Nintendo, Sega, SNK, Sony; each maker's home consoles, then its handhelds, so the Game Boys sit together), or `Custom`. Favorites, Recently Played, Lore and Muse keep their places, and Ports is last unless Custom puts it elsewhere |
 | **Game List View** (Shelves) | `Normal` (the cards), `List`, `List + Art Left` or `List + Art Right`: the list beside the selected game's cover, as big as the list's height allows and at most 42% of the screen wide, keeping its shape; the names take the rest, with a gap before the art. A name too long for its room is cut with an ellipsis, and the selected one slides |
 | **Show Shelf Name** (Shelves, under Game List View, with Normal only) | On: in card view, the console's name comes up for a moment after the other axis turns to its shelf. Off: just the pan |
 | **Arrange Shelves** (Shelves) | Your own order: A picks a console up, up and down move it, A puts it down. Leaving sets Shelf Order to `Custom`. A console that gets its first games later goes at the end |
-| **Box Art** | fetch what the whole library is missing |
-| **RetroAchievements** | the account, or `sign in` |
+| **Games** | a page for your games: **Get Box Art**, **RetroAchievements**, **Get PortMaster** (until it is installed), and RomM, Get Homebrew, Syncthing and Organize Games: see [Games](#games-chaos) |
+| **Get Box Art** (Games) | fetch what the whole library is missing |
+| **RetroAchievements** (Games) | the account, or `sign in` |
 | **Updates** | a newer ChaOS, and installing it; a dot beside it while one is waiting (unless **Update Available Dot** is off) |
-| **Controls** | every button and what it does, a page per place |
-| **About ChaOS** | version, address, battery, uptime |
+| **Controls** (Help) | every button and what it does, a page per place |
+| **About ChaOS** (Help) | version, address, battery, uptime |
 
 On the Pixel 2, which has no radio of its own, the rows that need Wi-Fi are
 there only while a USB Wi-Fi adapter is plugged in: Wi-Fi, Box Art, RetroAchievements
@@ -301,10 +305,11 @@ The system menu opens on a shelf of games and applies to that system alone:
 | **Games** | how many the shelf found |
 | **Core** | which libretro core runs them |
 | **Sort By** | left/right; `Name`, `Play Time`, `Last Played` or `Recently Added` |
+| **Display** | a page for how the games look: Display Mode, Aspect Shape, Shader, Overlay and Crop Overscan |
 | **Display Mode** | left/right cycles `Integer`, `Aspect` and `Stretch`; saved the moment it changes |
 | **Aspect Shape** (ChaOS) | NES and SNES at `Aspect` only - `TV`, the shape a television gave them (the default), or `Square Pixels`, the game's own pixels at the screen's full height: 8:7 on most games. In the in-game menu too |
 | **Crop Overscan** (ChaOS) | NES, TurboGrafx-16 and Master System only - trims the edges an old TV hid; see below |
-| **Box Art** | fetch what this system is missing, and nothing else |
+| **Get Box Art** | fetch what this system is missing, and nothing else |
 | **Rescan Folder** | read the card again, for ROMs that arrived since boot |
 
 On Favorites the menu is only Games and Sort By. The rest is about one
@@ -329,7 +334,7 @@ never while a game plays (it remembers what it has read, so a look reads
 only new files). When it finds some, the shelf asks *"N Game Boy games are
 in the wrong folder for their cartridge. Move them, saves and all?"*, with
 **Move Them** and **Not Now**. Not Now is remembered, and those games aren't
-asked about again. **MENU > ROM Management > Mono and Color Games** lists every
+asked about again. **MENU > Games > Organize Games > Sort Mono & Color Games** lists every
 one, whether asked about or not: A on a game moves it, **Move All** moves them
 all. A game moves with its box art, save states, cheats, favorite, play time,
 Recently Played place, scraped info and RomM record; its saves are already in
@@ -475,8 +480,8 @@ volume, so the line says what it is without a glyph or a number on it.
 ## UI CRT Filter
 
 **Appearance > UI CRT Filter** puts a television's screen over all of ChaOS: the shelves,
-the menus, Muse and Lore. Games, ports and PICO-8 never have it, nor does a game's own
-menu or the mini player over it. Off to begin with; the menu itself shows each change.
+the menus, Muse and Lore. A game, a port or PICO-8 never has it as you play. Off to
+begin with; the menu itself shows each change.
 
 - **Filter**: Scanlines, Scanlines + Grille, CRT Phosphor or Arcade. Each keeps
   settings of its own.
@@ -485,13 +490,17 @@ menu or the mini player over it. Off to begin with; the menu itself shows each c
 - **Dark Corners**: Off, Light, Medium or Strong, as on a tube, with any wallpaper or none. The Tube wallpapers have
   theirs already; **Tube Glow** is the one without lines, for use with a filter.
 - **Brightness**: Normal is as light as with no filter; Soft and Bright are a step to each side.
+- **In Games**: the filter over the whole screen while a game's menu is open, or the
+  power menu over a port or PICO-8, and while the mini player is: each on or off, each
+  with Dark Corners of its own (**Same** is as everywhere else). Back in the game, it is
+  gone.
 - **Reset This Filter**: its settings as they came.
 
 A screenshot (MENU + X) is taken without it.
 
 ## Shelf Wallpaper
 
-**Appearance > Shelf Wallpaper** puts a picture behind the home shelf, in any theme. Your
+**Appearance > Shelf Background > Shelf Wallpaper** puts a picture behind the home shelf, in any theme. Your
 games' own shelves stay as they are.
 
 - **Wallpaper**: on or off.
@@ -507,7 +516,7 @@ where the shelf's words are.
 
 ## Lights (ChaOS)
 
-**Appearance > Lights**, on the Brick and the Brick Pro. They are off until
+**Appearance > LED Lights**, on the Brick and the Brick Pro. They are off until
 you turn them on. The picture beside the settings shows what each light is
 doing.
 
@@ -550,7 +559,7 @@ Sound can come out of four places, and ChaOS picks in a fixed order:
 speaker.**
 
 The adapter works on both: the USB-C port takes one the moment it is plugged
-in. That is the Brick's bottom one; **Top USB-C Port** (System Settings, ChaOS)
+in. That is the Brick's bottom one; **Top USB-C Port** (System Settings > Sound, ChaOS)
 turns on the top one for it too. Bluetooth is the Brick's; the Pixel 2 has none.
 
 A Bluetooth headset that takes no volume from the Brick is turned down by ChaOS
@@ -637,7 +646,7 @@ does not wait for the launcher to notice the headset is gone.
 
 Muse plays the music on the card and Lore the audiobooks, each with a card of
 its own at the end of the shelf, Lore's before Muse's. A card is there when the
-card has music, or books, and its Show switch (Appearance > Shelves) is on.
+card has music, or books, and its Show switch (Appearance > Shelves > Show or Hide Shelves) is on.
 Muse's card opens Muse the same as SELECT does, and Lore's opens Lore the same
 as START does: Now Playing when something of its kind is playing or paused,
 and otherwise its menus.
@@ -687,7 +696,7 @@ adds the song to a playlist or changes its artwork (in a book with its text, X s
 Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
 Screen**, **Glass**, **Colors**, **Album Art** and
 **Rescan Folder**; Lore's has **Reading Size** in place of Album Art. A, Left
-and Right change a row. **Glass** is whether Muse and Lore wear Appearance's Glass; with it off they have their own **Colors**, one choice for both: Light, Charcoal, Night, Dusk, Amber or Sepia. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
+and Right change a row. **Glass** is whether Muse and Lore wear Appearance's Menu Glass; with it off they have their own **Colors**, one choice for both: Light, Charcoal, Night, Dusk, Amber or Sepia. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
 for the albums with none (or a small one), and for Singles by each song's
 artist and album tags, showing what it is looking up, how far it has got and
 what it found; it needs Wi-Fi, and B stops it.
@@ -710,7 +719,7 @@ edit keeps the rest of a file as it was.
 minutes: A on it steps through them and back to Off, and the row counts the
 minutes left. When it runs out the music or book pauses and, a few seconds
 later, the Brick turns off with its place kept, as an iPod went to sleep,
-whatever Auto Off is set to; a button pressed in those seconds keeps it on,
+whatever Auto Power Off is set to; a button pressed in those seconds keeps it on,
 paused. The timer is off again after a power-off. Run out while a port or a
 game held the music, the music stays paused when it ends and the Brick
 stays on.
@@ -806,7 +815,7 @@ told apart. A on one opens its page, where you left it:
 | **B** | back to Lore |
 
 The place is kept as you read, and when you leave or the Brick turns off. A book
-left at its last words is finished, and opens at its start. Auto Off waits
+left at its last words is finished, and opens at its start. Auto Power Off waits
 while autoread runs, and music plays on under a book. Pictures and tables aren't
 shown, and a book with copy protection can't be opened. Ebooks aren't in the
 drawer over a game, which is too small for a page.
@@ -846,7 +855,7 @@ press in a pocket can't turn the Brick off. Held for three seconds, power
 still turns it off, with the place saved. Hold F1+F2 again to
 unlock. On the Pixel 2, which has no F1 or F2, it is FUNCTION with both volume
 keys, held for a second, to lock and to unlock. If the music stays paused
-past Auto Off, the Brick turns itself off, with the music's place or a
+past Auto Power Off, the Brick turns itself off, with the music's place or a
 book's saved.
 
 With something playing or paused, SELECT - or START, for a book - goes
@@ -887,7 +896,7 @@ a second. **MENU + F1** is the quick way to Muse and Lore mid-game, and SELECT o
 An album's tracks are a list over its shelf, the one playing or paused marked
 so. A on a track plays the album from there and opens Now Playing; on
 the track already playing it just opens Now Playing. The shoulders and the
-d-pad's sides do what they do on Now Playing. Auto Off waits while music plays,
+d-pad's sides do what they do on Now Playing. Auto Power Off waits while music plays,
 the way it does on the charger.
 
 Covers come from the music. The first time an album is shown, Muse takes the
@@ -1078,7 +1087,7 @@ This Disc always does exactly what the console would.
 ### Convert Discs to CHD (ChaOS)
 
 A `.chd` is a whole disc in one file, often half the size, and it loads faster
-from a card. **MENU > ROM Management > Convert Discs to CHD** lists the
+from a card. **MENU > Games > Organize Games > Convert Discs to CHD** lists the
 PlayStation and Dreamcast games that aren't one yet: a `.cue` with its `.bin`
 files, a `.gdi` with its tracks, a PlayStation `.iso`, and any of those in a
 `.zip`. **Convert All** does every one, or press **A** on a game. ChaOS also asks
@@ -1203,7 +1212,7 @@ where a game would be saved and the Brick turned off, the port is asked to end
 what it hasn't saved by then is lost.
 
 PortMaster's own files say what device a port is on and how to run it.
-**MENU > Get PortMaster** downloads them into `Roms/Ports/PortMaster/`, and
+**MENU > Games > Get PortMaster** downloads them into `Roms/Ports/PortMaster/`, and
 nothing about ports is on the card before that; the PortMaster card on the
 Ports shelf then browses its catalog, installs ports with their runtimes and
 libraries, and removes them, keeping their saves if asked. A copy already there with no `control.txt` is kept,
@@ -1269,11 +1278,12 @@ is decoded at full size whenever its card comes into view.
 
 Pressing A on a game with an autosave does not start it, it continues it.
 
-## ROM Management (ChaOS)
+## Games (ChaOS)
 
-**MENU > ROM Management** is a page of its own, for the ways games and saves
-reach the Brick and for tidying them: RomM, Get Homebrew, Syncthing, Sort Game
-Boy Games and Multi-Disc Games. RomM, Get Homebrew and Syncthing need Wi-Fi.
+**MENU > Games** is a page of its own, for the ways games and saves
+reach the Brick, their box art and achievements, and **Organize Games** for
+tidying them: Sort Mono & Color Games (Game Boy and Neo Geo Pocket), Multi-Disc
+Games and Convert Discs to CHD. All but Organize Games need Wi-Fi.
 
 **RomM** is a game library you run on your own computer or NAS
 (https://romm.app): sign in, browse its games by console and download them onto
@@ -1406,7 +1416,7 @@ this. If it finds any, it asks **Combine** or **Not Now** (remembered).
 - A disc is told by its name: *Disc 2*, *Disk 2 of 3*, *CD2*, *Disc B*. One disc
   alone, or two copies of the same disc (a USA and a Europe disc 1), are left
   alone, and so is a game whose folder name is already taken.
-- **MENU > ROM Management > Multi-Disc Games** lists them any time: A combines
+- **MENU > Games > Organize Games > Multi-Disc Games** lists them any time: A combines
   one, **Combine All** the lot.
 
 ### Syncthing

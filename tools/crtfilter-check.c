@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define W 1024
@@ -139,6 +140,24 @@ int main(void)
 		was = h;
 	}
 	ck(apart, "each look is a look of its own");
+	{
+		static uint32_t from[259], to[260];
+		bool near = true;
+		int n;
+
+		for (n = 0; n <= 259; n += n < 9 ? 1 : 50) {      /* every length, for what does four at once */
+			for (i = 0; i < n; i++) from[i] = (uint32_t)(i * 7919 + n) * 2654435761u;
+			to[n] = 0x12345678;
+			crt_through(to, from, px + 40, n);
+			if (to[n] != 0x12345678) near = false;
+			for (i = 0; i < n; i++) for (c = 0; c < 24; c += 8) {
+				const int g = (int)((from[i] >> c & 255) * (px[40 + i] >> c & 255) * 2 / 255), want = g > 255 ? 255 : g;
+
+				if (abs((int)(to[i] >> c & 255) - want) > 2 || to[i] >> 24 != 255) near = false;
+			}
+		}
+		ck(near, "what the CPU shows goes through it as what the GPU does");
+	}
 	ck(crt_look_of("grille") == CRT_GRILLE && crt_look_of("no such") == CRT_OFF, "a look the card names, and one it doesn't have");
 	printf(bad ? "%d FAILED\n" : "all ok\n", bad);
 	return bad != 0;

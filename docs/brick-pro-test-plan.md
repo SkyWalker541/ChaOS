@@ -26,7 +26,7 @@ The Brick Pro's controls, and the name each has in ChaOS:
    - The boot logo shows and the shelf appears: Pro Detect chose the Pro's
      device tree and panel (a white screen means it didn't).
    - chaos.log: `input: two sticks (Brick Pro)`.
-2. **MENU > System Settings > Screen Test.**
+2. **MENU > System Settings > Hardware Test > Screen Test.**
    - Page 1: the panel's size, depth and refresh. chaos.log: `hwtest: screen: ...`.
    - Red, Green, Blue, White, Black: no dead or stuck pixels, even colour.
    - Gradients: smooth, no banding steps or colour cast.
@@ -44,9 +44,9 @@ The Brick Pro's controls, and the name each has in ChaOS:
 
 ## 2. Every button in ChaOS's menus
 
-1. **MENU > System Settings > Calibrate Sticks**: follow it through. Then
+1. **MENU > System Settings > Sticks & Home Button > Stick Settings > Calibrate Sticks**: follow it through. Then
    check `.userdata/brick/sticks.cfg` was written.
-2. **MENU > System Settings > Button Test**: press every button once,
+2. **MENU > System Settings > Hardware Test > Button Test**: press every button once,
    including L3, R3, M1 (shows F1), M2 (F2), Vol +/-, Menu + Vol (Bright),
    and Power. Each lights while held and turns green. Move both sticks to
    every edge. Hold Select + Start to leave.

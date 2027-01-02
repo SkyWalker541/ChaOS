@@ -17,7 +17,10 @@ is true now, not a history (the log keeps that).
 button, which Pre-Release adds and which nobody has tried on a Pro that we know of. Next: **2.9.9-test, on
 `wip/wallpaper`** (2027-01-02, asked for): Appearance > Glow and Wallpaper (home shelf alone, its own Brightness, `Wallpapers/` on the card, 16 of
 ChaOS's own, for any theme), UI CRT Filter (crtfilter.h: over every launcher frame by `plat_over_hook`, never a game's; all of it set in steps that were each tried), F1 or F2 to the base menu in a game's menus and in Muse, Lore and the mini player, and the SuperGrafx fix.
-At release: the website (Appearance, the buttons table, the Beetle SuperGrafx credit and shelf table) and README's Home line. Then what players report,
+**The menus are grouped** (05:47, his yes at 06:00): pages in one table (sys_menu.c, PAGES and HOME), 8 rows at most, a page never for one row; a game's menu has
+Screenshots, Display and Controls pages. Renamed: Games (was ROM Management), Menu Glass, LED Lights, Stick Settings, Auto Power Off, Sort Mono & Color Games, Get Box Art.
+**UI CRT Filter in games** (06:10): over the whole screen with a game's menus, a port's power menu and the mini player, each on or off with its own corners; never the game.
+At release: every menu path on the website and in README (ROM Management, Lights, Glass, Sticks, Controls, About), webshots.py's rows, the website (Appearance, the buttons table, the Beetle SuperGrafx credit and shelf table) and README's Home line. Then what players report,
 bugs first. What he found in 2.9.6's draft
 (17:02, 17:09) and what it was:
 - **A game that froze and wouldn't close:** the game's own pause. His saved state in the same core: its clock stands until START. Beside SELECT, START went
@@ -2211,14 +2214,6 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **The menus grouped, asked 2027-01-02 (05:47), the plan with him for a yes:** no page longer than about eight rows. Main menu 12 to 8: Play Time,
-  ChaOS Transfer, Games (Box Art, RetroAchievements, Get PortMaster, RomM, Get Homebrew, Syncthing, Organize Games), Appearance, Wi-Fi & Bluetooth,
-  System Settings, Updates, Help (Controls, About). Appearance 10 to 6: Theme, Menus, Background, CRT Filter, Shelves, Lights. System Settings 10 (12 on
-  a Pro) to 5: Sound, Clock & Battery, Power & Notices, Sticks & Home Button (Pro), Hardware Test. A console's and a game's menu: a Display page, and a
-  Controls page. Guide, website and Controls page with it, and every row pressed by check-menu-keys.
-  **And names that say what they are for (05:53, his):** done for the new rows (UI CRT Filter, Shelf Glow, Shelf Wallpaper). With the grouping, proposed:
-  Glass > Menu Glass, Lights > LED Lights, Sticks > Stick Calibration, Auto Off > Auto Power Off, Channels' and Top USB-C's as they are, Mono and Color
-  Games > Sort Game Boy Games, Box Art > Get Box Art. The hint line says the rest.
 - **GameCube (Dolphin), asked 2027-01-01: no.** Dolphin asks 2 GB of memory at least and a flagship phone's chip; both Bricks have 1 GB and four
   Cortex-A53 (A133P). **PSP (PPSSPP), then N64, are the ones to look at**, each a program of its own as Deadcast is; a trial first, on a Brick.
   **Static recompilation, asked the same day:** the game's code is turned into C ahead of time, one game at a time. N64Recomp (N64) is the one that

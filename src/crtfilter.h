@@ -45,4 +45,8 @@ int crt_look_of(const char *id);                      /* CRT_OFF when it is none
 #define CRT_ONE 127.5f
 void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s, int corners, int bright);
 
+/* `from` through the picture into `to`, `n` pixels, opaque: what the GPU does, for
+ * the pictures the CPU puts on the panel itself (Dreamcast's menus, a port's) */
+void crt_through(uint32_t *to, const uint32_t *from, const uint32_t *picture, int n);
+
 #endif

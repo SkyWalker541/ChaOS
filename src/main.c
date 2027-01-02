@@ -266,7 +266,15 @@ static void lights_screen(app *a);
 static void wallpaper_screen(app *a);
 static void crt_screen(app *a);
 static int  g_crt;                     /* ChaOS: CRT Filter (crtfilter.h) */
-static int  g_crt_off;                 /* and how many screens it isn't over are open */
+/* ChaOS: what is on the screen, for the filter over all of it. A game's menus (the
+ * power menu over a port too) and the mini player over one are the player's to choose
+ * (the maintainer, 2027-01-02); never the game itself, nor the Screen Test, whose
+ * colors are to be true. CRT_HERE says so until its block ends. */
+typedef enum { CRT_AT_CHAOS, CRT_AT_MENU, CRT_AT_MINI, CRT_AT_NONE } crt_place;
+static crt_place g_crt_at;
+static void crt_back(crt_place *was) { g_crt_at = *was; }
+#define CRT_HERE(at) crt_place crt_guard_ __attribute__((cleanup(crt_back), unused)) = g_crt_at; g_crt_at = (at)
+static bool crt_on(void);
 static void wallpaper_load(void);
 static lights_cfg g_lights;
 static void romm_screen(app *a);
@@ -6496,7 +6504,7 @@ static const char *frames_word(bool menu)
 	static bool seen;
 
 	if (g_glass) seen = true;
-	if (g_crt && !g_crt_off) return ui_glass() ? menu ? "crt filter and glass, a menu" : "crt filter and glass, a shelf" :
+	if (crt_on()) return ui_glass() ? menu ? "crt filter and glass, a menu" : "crt filter and glass, a shelf" :
 	                                menu ? "crt filter, a menu" : "crt filter, a shelf";
 	if (!seen) return NULL;
 	return ui_glass() ? menu ? "glass, a menu" : "glass, a shelf" : menu ? "no glass, a menu" : "no glass, a shelf";
@@ -8663,10 +8671,6 @@ static int g_home_off;
 static bool g_home_quit;
 static bool home_is(const in_state *in, home_key k) { return in->pressed[IN_HOME] && g_home_key == (int)k; }
 static void home_on(int *p) { (void)p; g_home_off--; }
-/* ChaOS: CRT Filter isn't over a game's own menu and mini player, where the game
- * shows with its own shader, or the Screen Test, whose colors are to be true */
-static void crt_on_again(int *p) { (void)p; g_crt_off--; }
-#define CRT_KEEP_OFF int crt_guard_ __attribute__((cleanup(crt_on_again), unused)) = (g_crt_off++, 0)
 #define HOME_OFF int home_guard_ __attribute__((cleanup(home_on), unused)) = (g_home_off++, 0)
 
 static bool f_alone(const in_state *in)
@@ -24939,6 +24943,43 @@ static int wallpaper_page_check(app *a)
 /* ---- ChaOS: Appearance > CRT Filter (crtfilter.h) --------------------------- */
 static crt_set g_crt_set[CRT_LOOKS];      /* each look's own */
 static int g_crt_corners, g_crt_bright = CRT_BRIGHT_USUAL;
+/* over a game's menus, and the mini player over one: whether, and with what corners,
+ * CRT_CORNERS the same as everywhere */
+static struct { bool on; int corners; } g_crt_game[2] = { { true, CRT_CORNERS }, { true, CRT_CORNERS } };
+
+static bool crt_on(void)
+{
+	return g_crt && g_crt_at != CRT_AT_NONE && (g_crt_at == CRT_AT_CHAOS || g_crt_game[g_crt_at == CRT_AT_MINI].on);
+}
+
+static int crt_corners_now(void)
+{
+	const int c = g_crt_at == CRT_AT_MENU || g_crt_at == CRT_AT_MINI ? g_crt_game[g_crt_at == CRT_AT_MINI].corners : CRT_CORNERS;
+
+	return c < CRT_CORNERS ? c : g_crt_corners;
+}
+
+typedef struct { int look, corners, bright; crt_set s; } crt_made;
+static bool crt_same(const crt_made *m, int corners)
+{
+	return m->look == g_crt && m->corners == corners && m->bright == g_crt_bright && !memcmp(&m->s, &g_crt_set[g_crt], sizeof m->s);
+}
+
+/* The same for the pictures the CPU shows (plat_over_soft): kept while a Dreamcast
+ * game or a port is about, and given back on the shelves (crt_over) */
+static uint32_t *g_crt_px;
+static const uint32_t *crt_soft(void)
+{
+	static crt_made made;
+	const int corners = crt_corners_now();
+
+	if (!crt_on()) return NULL;
+	if (g_crt_px && crt_same(&made, corners)) return g_crt_px;
+	if (!g_crt_px && !(g_crt_px = malloc((size_t)TORTOS_SCREEN_W * TORTOS_SCREEN_H * 4))) return NULL;
+	crt_make(g_crt_px, TORTOS_SCREEN_W, TORTOS_SCREEN_H, TORTOS_SCREEN_W * 4, g_crt, &g_crt_set[g_crt], corners, g_crt_bright);
+	made = (crt_made){ g_crt, corners, g_crt_bright, g_crt_set[g_crt] };
+	return g_crt_px;
+}
 
 /* Over a frame that is ready to be shown (plat_over_hook): one picture, multiplied
  * in. Made again only when a setting or the renderer has changed */
@@ -24946,22 +24987,22 @@ static void crt_over(SDL_Renderer *r)
 {
 	static SDL_Texture *t;
 	static unsigned made_for;
-	static struct { int look, corners, bright; crt_set s; } made;
+	static crt_made made;
 	static bool refused, said;
-	const crt_set *const cs = &g_crt_set[g_crt];
+	const int corners = crt_corners_now();
 	SDL_BlendMode twice = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_DST_COLOR, SDL_BLENDFACTOR_SRC_COLOR, SDL_BLENDOPERATION_ADD,
 	                                                 SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
 	SDL_Surface *s;
 
-	if (!g_crt || g_crt_off || refused) return;
-	if (!t || made_for != ui_gen() || made.look != g_crt || made.corners != g_crt_corners || made.bright != g_crt_bright ||
-	    memcmp(&made.s, cs, sizeof *cs) != 0) {
+	if (g_crt_px && g_crt_at == CRT_AT_CHAOS) { free(g_crt_px); g_crt_px = NULL; }
+	if (!crt_on() || refused) return;
+	if (!t || made_for != ui_gen() || !crt_same(&made, corners)) {
 		const unsigned t0 = plat_now_ms();
 
 		if (t && made_for == ui_gen()) SDL_DestroyTexture(t);      /* (or it went with its renderer) */
 		t = NULL;
 		if (!(s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888))) return;
-		crt_make(s->pixels, s->w, s->h, s->pitch, g_crt, &g_crt_set[g_crt], g_crt_corners, g_crt_bright);
+		crt_make(s->pixels, s->w, s->h, s->pitch, g_crt, &g_crt_set[g_crt], corners, g_crt_bright);
 		t = SDL_CreateTextureFromSurface(r, s);
 		SDL_FreeSurface(s);
 		if (!t) return;
@@ -24974,7 +25015,7 @@ static void crt_over(SDL_Renderer *r)
 			return;
 		}
 		made_for = ui_gen();
-		made.look = g_crt; made.corners = g_crt_corners; made.bright = g_crt_bright; made.s = *cs;
+		made = (crt_made){ g_crt, corners, g_crt_bright, g_crt_set[g_crt] };
 		if (!said) fprintf(stderr, "crt filter: %s, made in %u ms\n", CRT_LOOK[g_crt].name, plat_now_ms() - t0);
 		said = true;      /* (not for each press of a setting) */
 	}
@@ -25003,6 +25044,10 @@ static void crt_keep(void)
 	db_set_str(db_dev(), "crt", CRT_LOOK[g_crt].id);
 	db_set_int(db_dev(), "crt.corners", g_crt_corners);
 	db_set_int(db_dev(), "crt.bright", g_crt_bright);
+	db_set_int(db_dev(), "crt.menus", g_crt_game[0].on);
+	db_set_int(db_dev(), "crt.menus.corners", g_crt_game[0].corners);
+	db_set_int(db_dev(), "crt.mini", g_crt_game[1].on);
+	db_set_int(db_dev(), "crt.mini.corners", g_crt_game[1].corners);
 	if (!g_crt) return;
 	db_set_int(db_dev(), crt_db(g_crt, "lines"), s->lines);
 	db_set_int(db_dev(), crt_db(g_crt, "linesize"), s->line_size);
@@ -25027,10 +25072,16 @@ static void crt_load(void)
 	if (g_crt_corners < 0 || g_crt_corners >= CRT_CORNERS) g_crt_corners = 0;
 	g_crt_bright = db_get_int(db_dev(), "crt.bright", CRT_BRIGHT_USUAL);
 	if (g_crt_bright < 0 || g_crt_bright >= CRT_BRIGHTS) g_crt_bright = CRT_BRIGHT_USUAL;
+	for (i = 0; i < 2; i++) {
+		g_crt_game[i].on = db_get_int(db_dev(), i ? "crt.mini" : "crt.menus", 1) != 0;
+		g_crt_game[i].corners = db_get_int(db_dev(), i ? "crt.mini.corners" : "crt.menus.corners", CRT_CORNERS);
+		if (g_crt_game[i].corners < 0 || g_crt_game[i].corners > CRT_CORNERS) g_crt_game[i].corners = CRT_CORNERS;
+	}
 	plat_over_hook = crt_over;
+	plat_over_soft = crt_soft;
 }
 
-enum { CT_LOOK, CT_LINES, CT_LINE_SIZE, CT_MASK, CT_CORNERS, CT_BRIGHT, CT_USUAL, CT_ROWS };
+enum { CT_LOOK, CT_LINES, CT_LINE_SIZE, CT_MASK, CT_CORNERS, CT_BRIGHT, CT_GAMES, CT_USUAL, CT_ROWS };
 
 static int crt_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
@@ -25052,9 +25103,46 @@ static int crt_build(void *ctx, menu_row *rows, int max, const char **heading)
 	                        .hint = "Darker at the edges, as an old TV is" };
 	rows[n++] = (menu_row){ "Brightness", CRT_BRIGHT[g_crt_bright].name, true, .cycles = true, .id = MENU_ID(CT_BRIGHT),
 	                        .hint = "Normal is as light as with no filter" };
+	rows[n++] = (menu_row){ "In Games", NULL, true, .opens = true, .id = MENU_ID(CT_GAMES),
+	                        .hint = "Over a game's menus and the mini player" };
 	rows[n++] = (menu_row){ "Reset This Filter", NULL, memcmp(s, &l->usual, sizeof *s) != 0 || g_crt_corners || g_crt_bright != CRT_BRIGHT_USUAL,
 	                        .id = MENU_ID(CT_USUAL), .hint = "Puts its settings back as they came" };
 	return n;
+}
+
+/* Its In Games page: the game's menus, then the mini player */
+enum { CG_MENUS, CG_MENUS_CORNERS, CG_MINI, CG_MINI_CORNERS, CG_ROWS };
+
+static int crt_games_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	static const char *const LABEL[CG_ROWS] = { "In-Game Menus", "In-Game Menu Corners", "Mini Player", "Mini Player Corners" };
+	static const char *const HINT[CG_ROWS] = { "Over the whole screen, the power menu's too", "Dark Corners there. Same is as everywhere else",
+	                                           "Over the whole screen while it is open", "Dark Corners there. Same is as everywhere else" };
+	int n;
+
+	(void)ctx; (void)max;
+	*heading = "UI CRT Filter in Games";
+	for (n = 0; n < CG_ROWS; n++) {
+		const int c = g_crt_game[n / 2].corners;
+
+		if (n % 2) rows[n] = (menu_row){ LABEL[n], c == CRT_CORNERS ? "Same" : CRT_CORNER[c].name, g_crt_game[n / 2].on, .cycles = g_crt_game[n / 2].on };
+		else rows[n] = (menu_row){ LABEL[n], g_crt_game[n / 2].on ? "On" : "Off", true, .toggle = true };
+		rows[n].id = MENU_ID(n);
+		rows[n].hint = HINT[n];
+	}
+	return n;
+}
+
+static menu_result crt_games_key(app *a, void *ctx, in_button key, int sel)
+{
+	const int d = key == IN_LEFT ? -1 : key == IN_RIGHT || key == IN_ACCEPT ? 1 : 0, id = menu_id();
+
+	(void)a; (void)ctx; (void)sel;
+	if (!d || id < 0 || id >= CG_ROWS) return MENU_STAY;
+	if (id % 2) g_crt_game[id / 2].corners = (g_crt_game[id / 2].corners + d + CRT_CORNERS + 1) % (CRT_CORNERS + 1);
+	else g_crt_game[id / 2].on = !g_crt_game[id / 2].on;
+	crt_keep();
+	return MENU_STAY;
 }
 
 static menu_result crt_key(app *a, void *ctx, in_button key, int sel)
@@ -25062,9 +25150,14 @@ static menu_result crt_key(app *a, void *ctx, in_button key, int sel)
 	const int d = key == IN_LEFT ? -1 : key == IN_RIGHT || key == IN_ACCEPT ? 1 : 0;
 	crt_set *s = &g_crt_set[g_crt];
 
-	(void)a; (void)ctx; (void)sel;
+	(void)ctx; (void)sel;
 	if (!d) return MENU_STAY;
 	switch (menu_id()) {
+	case CT_GAMES:
+		if (key == IN_ACCEPT)
+			menu_run(a, &(menu_style){ .fixed_w = menu_std_width(a), .accent = MENU_ACCENT, .follow_tint = a->screen != SCREEN_SYSTEMS, .status = true },
+			         crt_games_build, crt_games_key, NULL);
+		return MENU_STAY;
 	case CT_LOOK:      g_crt = (g_crt + d + CRT_LOOKS) % CRT_LOOKS; break;
 	case CT_LINES:     s->lines = (s->lines + d + CRT_STEPS) % CRT_STEPS; break;
 	case CT_LINE_SIZE: s->line_size = (s->line_size + d + CRT_LINE_SIZES) % CRT_LINE_SIZES; break;
@@ -25097,10 +25190,6 @@ static int g_crt_shot = -1;
 
 static void crt_shot(app *a)
 {
-	SDL_Surface *s, *f;
-	SDL_Texture *t;
-	int x, y, k;
-
 	if (g_crt_shot < 9) {
 		menu_row rows[CT_ROWS];
 		const char *h;
@@ -25112,7 +25201,15 @@ static void crt_shot(app *a)
 		g_menu_status = true;
 		menu_draw(a, h, rows, m, g_crt_shot < m ? g_crt_shot : 0, menu_std_width(a), MENU_ACCENT);
 	}
-	if (!g_crt) return;
+}
+
+static void crt_shot_over(app *a)
+{
+	SDL_Surface *s, *f;
+	SDL_Texture *t;
+	int x, y, k;
+
+	if (!g_crt || g_crt_shot < 0) return;
 	s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
 	f = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
 	if (s && f && SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0) {
@@ -25137,8 +25234,8 @@ static void crt_shot(app *a)
 static int crt_page_check(app *a)
 {
 	static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
-	static const int OF[CT_ROWS] = { CRT_LOOKS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_CORNERS, CRT_BRIGHTS, 1 };
-	static const char *const WORD[CT_ROWS] = { "Filter", "Scanlines", "Scanline Size", NULL, "Dark Corners", "Brightness", "Reset This Filter" };
+	static const int OF[CT_ROWS] = { CRT_LOOKS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_CORNERS, CRT_BRIGHTS, 1, 1 };
+	static const char *const WORD[CT_ROWS] = { "Filter", "Scanlines", "Scanline Size", NULL, "Dark Corners", "Brightness", "In Games", "Reset This Filter" };
 	const int was = g_crt, was_c = g_crt_corners, was_b = g_crt_bright;
 	crt_set was_s[CRT_LOOKS];
 	int look, v, k, r, i, bad = 0, pressed = 0;
@@ -25152,7 +25249,7 @@ static int crt_page_check(app *a)
 		bool same = true;
 
 #define CRT_NOW(o) do { const crt_set *q = &g_crt_set[look]; (o)[0] = g_crt; (o)[1] = q->lines; (o)[2] = q->line_size; \
-	(o)[3] = q->mask; (o)[4] = g_crt_corners; (o)[5] = g_crt_bright; (o)[6] = 0; } while (0)
+	(o)[3] = q->mask; (o)[4] = g_crt_corners; (o)[5] = g_crt_bright; (o)[6] = (o)[7] = 0; } while (0)
 		g_crt = look;
 		g_crt_set[look] = (crt_set){ v % CRT_STEPS, v % CRT_LINE_SIZES, (v / 3) % CRT_STEPS };
 		g_crt_corners = v % CRT_CORNERS;
@@ -25161,6 +25258,7 @@ static int crt_page_check(app *a)
 		if (n != (!look ? 1 : CRT_LOOK[look].mask ? CT_ROWS : CT_ROWS - 1)) bad++;
 		if (r >= n) continue;
 		id = rows[r].id - 1;
+		if (id == CT_GAMES && KEYS[k] == IN_ACCEPT) continue;      /* (opens its page) */
 		if (strcmp(rows[r].label, WORD[id] ? WORD[id] : CRT_LOOK[look].mask) != 0) bad++;
 		CRT_NOW(want);
 		if (id != CT_USUAL) want[id] = (want[id] + d + OF[id]) % OF[id];
@@ -25174,7 +25272,7 @@ static int crt_page_check(app *a)
 		pressed++;
 		CRT_NOW(got);
 		for (i = 0; i < CT_ROWS; i++) if (got[i] != want[i]) same = false;
-		if (same && id != CT_LOOK && look && !(id == CT_USUAL && KEYS[k] != IN_ACCEPT)) {      /* as the next start has it */
+		if (same && id != CT_LOOK && id != CT_GAMES && look && !(id == CT_USUAL && KEYS[k] != IN_ACCEPT)) {      /* as the next start has it */
 			crt_load();
 			CRT_NOW(got);
 			for (i = 0; i < CT_ROWS; i++) if (got[i] != want[i]) same = false;
@@ -25188,6 +25286,46 @@ static int crt_page_check(app *a)
 	for (g_crt = 1; g_crt < CRT_LOOKS; g_crt++) crt_keep();
 	g_crt = was;
 	crt_keep();
+	/* and In Games': each of its four alone, and where each is asked for */
+	{
+		const int was_look = g_crt;
+
+		for (v = 0; v < 100; v++) for (k = 0; k < 3; k++) for (r = 0; r < CG_ROWS; r++) {
+			const int d = k == 0 ? -1 : 1;
+			int want[CG_ROWS] = { v & 1, v / 4 % 5, v >> 1 & 1, v / 20 }, got[CG_ROWS];
+			menu_row rows[CG_ROWS];
+			const char *h;
+
+			g_crt_game[0].on = want[0]; g_crt_game[0].corners = want[1]; g_crt_game[1].on = want[2]; g_crt_game[1].corners = want[3];
+			if (crt_games_build(NULL, rows, CG_ROWS, &h) != CG_ROWS || rows[r].id != MENU_ID(r) || rows[1].live != (want[0] != 0) || rows[3].live != (want[2] != 0)) bad++;
+			want[r] = r % 2 ? (want[r] + d + 5) % 5 : !want[r];
+			g_menu_id = rows[r].id - 1;
+			crt_games_key(a, NULL, KEYS[k], r);
+			for (i = 0; i < 2; i++) {
+				got[0] = g_crt_game[0].on; got[1] = g_crt_game[0].corners; got[2] = g_crt_game[1].on; got[3] = g_crt_game[1].corners;
+				if (memcmp(got, want, sizeof want)) { printf("FAIL crt filter in games: \"%s\" changed something else, or nothing\n", rows[r].label); bad++; break; }
+				crt_load();
+			}
+			pressed++;
+			g_crt = CRT_GRILLE; g_crt_corners = 2;
+			{
+				bool wrong = !crt_on() || crt_corners_now() != 2;
+
+				{ CRT_HERE(CRT_AT_MENU); wrong |= crt_on() != (got[0] != 0) || crt_corners_now() != (got[1] < CRT_CORNERS ? got[1] : 2);
+				  { CRT_HERE(CRT_AT_MINI); wrong |= crt_on() != (got[2] != 0) || crt_corners_now() != (got[3] < CRT_CORNERS ? got[3] : 2);
+				    { CRT_HERE(CRT_AT_NONE); wrong |= crt_on(); } wrong |= crt_on() != (got[2] != 0); }
+				  wrong |= crt_on() != (got[0] != 0); }
+				wrong |= !crt_on();
+				if (wrong) { printf("FAIL crt filter in games: not where it was asked for\n"); bad++; }
+			}
+			g_crt = was_look;
+		}
+		g_menu_id = -1;
+		g_crt_game[0].on = g_crt_game[1].on = true;
+		g_crt_game[0].corners = g_crt_game[1].corners = CRT_CORNERS;
+		g_crt_corners = was_c;
+		crt_keep();
+	}
 	if (!bad) printf("ok   CRT Filter: %d presses, each its own setting alone\n", pressed);
 	return bad;
 }
@@ -26800,6 +26938,7 @@ static SDL_Surface *gm_picture(void)
  * the game's picture too, where Diatom draws nothing. */
 static bool gm_show_picture(app *a, SDL_Texture *t)
 {
+	CRT_HERE(CRT_AT_NONE);      /* the game's own picture, as it goes on */
 	int i;
 
 	if (!t) return false;
@@ -26868,7 +27007,7 @@ static void gm_hand_back(app *a, bool resume, bool drew)
 static void game_menu(app *a)
 {
 	HOME_OFF;   /* F1 and F2 are the game's here */
-	CRT_KEEP_OFF;
+	CRT_HERE(CRT_AT_MENU);
 	gm_ctx c = { 0 };
 	SDL_Surface *was;
 	unsigned told;
@@ -27094,7 +27233,7 @@ static void mini_behind(app *a, SDL_Surface *s)
  * `was` is the picture that opened over, or NULL when it no longer looks so. */
 static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 {
-	CRT_KEEP_OFF;
+	CRT_HERE(CRT_AT_MINI);
 	HOME_OFF;   /* F1 and F2 together lock the screen, as in Muse */
 	Uint32 t0 = plat_now_ms();
 	const mu_now *mn = musec_now();
@@ -27394,6 +27533,7 @@ static const char *port_how(int how)
 static int port_power_prompt(void *ctx)
 {
 #ifdef __linux__
+	CRT_HERE(CRT_AT_MENU);
 	app *a = ctx;
 	struct fb_var_screeninfo var;
 	struct fb_fix_screeninfo fix;
@@ -27444,6 +27584,7 @@ static int port_power_prompt(void *ctx)
 		bool down;
 
 		if (drawn != sel) {
+			const uint32_t *over = plat_over_soft ? plat_over_soft() : NULL;
 			int pi;
 
 			for (pi = 0; pi < pages; pi++) {
@@ -27461,6 +27602,7 @@ static int port_power_prompt(void *ctx)
 					const uint32_t *p = (const uint32_t *)((uint8_t *)fr->pixels + (size_t)y * fr->pitch);
 					int x;
 
+					if (over) { crt_through(d, p, over + (size_t)y * TORTOS_SCREEN_W, TORTOS_SCREEN_W); continue; }
 					/* opaque: the display engine reads the top byte as alpha */
 					for (x = 0; x < TORTOS_SCREEN_W; x++) d[x] = p[x] | 0xff000000u;
 				}
@@ -31288,7 +31430,7 @@ static menu_result st_key(app *a, void *ctx, in_button key, int sel)
 
 static void scrtest_screen(app *a)
 {
-	CRT_KEEP_OFF;
+	CRT_HERE(CRT_AT_NONE);
 	st_ctx c = { .words = true };
 
 	st_about(&c);
@@ -43316,6 +43458,7 @@ shot_done:
 		}
 	}
 	if (out) {
+		crt_shot_over(a);      /* ChaOS: over whatever was drawn */
 		/* Read BEFORE presenting: the backbuffer is invalid afterwards. */
 		SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_RGBA32,
 		                     out->pixels, out->pitch);
