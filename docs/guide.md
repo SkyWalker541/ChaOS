@@ -488,8 +488,8 @@ begin with; the menu itself shows each change.
   settings of its own.
 - **Scanlines**: Light, Medium or Strong, and **Scanline Size**, Fine, Medium or Large.
 - **Grille**, **Dots** or **Slots**: how strong the red, green and blue are.
-- **Dark Corners**: Off, Light, Medium or Strong, as on a tube, with any wallpaper or none. The Tube wallpapers have
-  theirs already; **Tube Glow** is the one without lines, for use with a filter.
+- **Dark Corners**: Off, Light, Medium or Strong, as on a tube, with any wallpaper or none. The Tube
+  wallpaper, made to go with a filter, has its own already.
 - **Brightness**: Normal is as light as with no filter; Soft and Bright are a step to each side.
 - **In Games**: the filter over the whole screen while a game's menu is open, or the
   power menu over a port or PICO-8, and while the mini player is: each on or off, each

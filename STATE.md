@@ -15,12 +15,12 @@ is true now, not a history (the log keeps that).
 
 **Where it is (2027-01-01, 19:05): Public 2.9.6 and Pre-Release 2.9.8-test are published, by him.** Public has everything but the Brick Pro's Home
 button, which Pre-Release adds and which nobody has tried on a Pro that we know of. Next: **2.9.9-test, on
-`wip/wallpaper`** (2027-01-02, asked for): Appearance > Glow and Wallpaper (home shelf alone, its own Brightness, `Wallpapers/` on the card, 16 of
+`wip/wallpaper`** (2027-01-02, asked for): Appearance > Glow and Wallpaper (home shelf alone, its own Brightness, `Wallpapers/` on the card, 15 of
 ChaOS's own, for any theme), UI CRT Filter (crtfilter.h: over every launcher frame by `plat_over_hook`, never a game's; all of it set in steps that were each tried), F1 or F2 to the base menu in a game's menus and in Muse, Lore and the mini player, and the SuperGrafx fix.
 **The menus are grouped** (05:47, his yes at 06:00): pages in one table (sys_menu.c, PAGES and HOME), 8 rows at most, a page never for one row; a game's menu has
 Screenshots, Display and Controls pages. Renamed: Games (was ROM Management), Menu Glass, LED Lights, Stick Settings, Auto Power Off, Sort Mono & Color Games, Get Box Art.
 **UI CRT Filter in games** (06:10): over the whole screen with a game's menus, a port's power menu and the mini player, each on or off with its own corners; never the game.
-**F1 and F2 in the main menu** (06:53): to its first page, as in a game's, no longer out to the shelves (the website says shelves). **Switches** (06:51): the word, full or hollow.
+**F1 and F2 in the main menu** (06:53): to its first page, as in a game's, no longer out to the shelves (the website says shelves). TortOS Cyan is gone from Menu Color (the website's swatches have it). **Switches** (06:51): the word, full or hollow.
 **Controls** (06:34): the device drawn with every button named, 13 pages, the chosen line's buttons lit (hw_device, which Button Test draws with; controls.c).
 At release: every menu path on the website and in README (ROM Management, Lights, Glass, Sticks, Controls, About), webshots.py's rows, the website (Appearance, the buttons table, the Beetle SuperGrafx credit and shelf table) and README's Home line. Then what players report,
 bugs first. What he found in 2.9.6's draft

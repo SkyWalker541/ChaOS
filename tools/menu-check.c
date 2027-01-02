@@ -2368,12 +2368,13 @@ static void heavy_looks(void)
  * has it now, and every one can be told from the panel (22,24,32) it marks */
 static void menu_colors(void)
 {
-	static const char *const old[] = { "chaos", "cyan", "cream", "tortos", "lime", "gold", "red", "pink", "purple", "blue" };
+	static const char *const old[] = { "chaos", "cyan", "cream", "lime", "gold", "red", "pink", "purple", "blue" };
 	int i, j;
 
 	printf("menu colors:\n");
 	for (i = 0; i < (int)(sizeof old / sizeof *old); i++)
 		ck(!strcmp(MENU_COLORS[menu_color_index(old[i])].id, old[i]), old[i]);
+	ck(!strcmp(MENU_COLORS[menu_color_index("tortos")].id, "cyan"), "a card with TortOS Cyan has ChaOS Cyan");
 	ck(menu_color_index("nothing") == 0 && menu_color_index("") == 0, "one not known is ChaOS Orange");
 	for (i = 0; i < MENU_COLOR_COUNT; i++) {
 		const menu_color *c = &MENU_COLORS[i];

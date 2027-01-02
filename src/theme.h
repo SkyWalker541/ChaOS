@@ -5,13 +5,15 @@
  * Chosen in MENU > Menu Color and kept in the device database as "menu_color",
  * by id, so a renamed or reordered list keeps everyone's choice. ChaOS, the
  * logo's orange, is the default; ChaOS Cyan and Cream are the logo's other
- * two colors; TortOS Cyan is the accent ChaOS started from.
+ * two colors. TortOS Cyan, the accent ChaOS started from, was on the list until
+ * 2.9.9 and was all but ChaOS Cyan: a card that has it has that now.
  *
  * Pure, so tools/menu-check.c can link it. */
 #ifndef CHAOS_THEME_H
 #define CHAOS_THEME_H
 
 #include <stdbool.h>
+#include <string.h>
 
 typedef struct {
 	const char *id;      /* what is stored */
@@ -31,7 +33,6 @@ static const menu_color MENU_COLORS[] = {
 	{ .id = "chaos",       .name = "ChaOS Orange", .rgb = 0xFF7A2Fu },
 	{ .id = "cyan",        .name = "ChaOS Cyan",   .rgb = 0x39C5D6u },
 	{ .id = "cream",       .name = "Cream",        .rgb = 0xF4EAD5u },
-	{ .id = "tortos",      .name = "TortOS Cyan",  .rgb = 0x3DD6FFu },
 	{ .id = "red",         .name = "Red",          .rgb = 0xFF4F5Au },
 	{ .id = "coral",       .name = "Coral",        .rgb = 0xFF8A73u },
 	{ .id = "copper",      .name = "Copper",       .rgb = 0xD08A5Au },
@@ -59,6 +60,8 @@ static const menu_color MENU_COLORS[] = {
 static inline int menu_color_index(const char *id)
 {
 	int i;
+
+	if (id && !strcmp(id, "tortos")) id = "cyan";      /* (no longer on the list) */
 	for (i = 0; id && i < MENU_COLOR_COUNT; i++) {
 		const char *a = MENU_COLORS[i].id, *b = id;
 		while (*a && *a == *b) { a++; b++; }

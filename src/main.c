@@ -6939,7 +6939,7 @@ static void power_off(app *a)
 #define MENU_RADIUS 20
 /* The launcher's one accent: its menus, the systems row and their chrome.
  * ChaOS: chosen in MENU > Menu Color (src/theme.h), ChaOS Orange unless
- * changed; TortOS's was its cyan, 0x3DD6FF, which is still on the list. */
+ * changed; TortOS's was its cyan, 0x3DD6FF. */
 static int g_menu_color;
 #define MENU_ACCENT (MENU_COLORS[g_menu_color].rgb)
 static unsigned menu_accent(void) { return MENU_ACCENT; }

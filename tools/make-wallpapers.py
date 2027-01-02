@@ -207,34 +207,9 @@ def drift():
 
 
 def tube():
-    """A television's tube, on, with nothing on it, edge to edge: its phosphors, the
-    lines the beam draws and the curve of its glass"""
-    cx, cy = (X - W / 2) / (W / 2), (Y - H / 2) / (H / 2)
-    r2 = cx ** 2 + cy ** 2
-    sy = cy * (1 + .036 * cx ** 2)                                  # where each line goes, on curved glass
-    lines = 184
-    ph = (sy * .5 + .5) * lines
-    beam = np.exp(-(((ph % 1) - .5) / .27) ** 2)
-    # dark grey, as black is on a lit tube, brighter in the middle
-    lum = 44 + 40 * np.exp(-r2 * .95) + 3.5 * np.sin(ph * .11 + 1.2)
-    # red, green and blue, 3 to a dot, each dot half a step below the last
-    col = X.astype(int) % 6
-    slot = ((Y.astype(int) + (X.astype(int) // 6 % 2) * 4) % 8) >= 7
-    mask = np.stack([np.isin(col, (0, 1)), np.isin(col, (2, 3)), np.isin(col, (4, 5))], -1).astype(float)
-    mask = (.30 + 1.45 * mask) * np.where(slot, .55, 1)[..., None]
-    lit = (lum * (.30 + .95 * beam))[..., None] * mask * np.array([.86, .96, 1.14])
-    glow = np.stack([gaussian_filter(lit[..., k], 10) for k in range(3)], -1)      # it spreads in the glass
-    im = (lit * .80 + glow * .42) * (1 - .50 * smooth(.6, 2.0, r2))[..., None]
-    # a faint, soft light along the top of the glass, and nothing else in it
-    sheen = np.exp(-((cy + .98 + .16 * cx ** 2) / .30) ** 2)
-    im += (sheen * 8)[..., None] * np.array([.90, .97, 1.12])
-    edge = np.minimum(1 - np.abs(cx) ** 6 * .35, 1 - np.abs(cy) ** 6 * .35)         # the glass turning away
-    save("Tube", im * edge[..., None])
-
-
-def tube_glow():
-    """Tube without its lines and dots: the same lit glass, for a screen that
-    has them over it already (a CRT filter), or for who wants it plain"""
+    """A television's tube, on, with nothing on it, edge to edge: its lit glass, darker
+    at the corners. No lines or dots: UI CRT Filter has those (the maintainer,
+    2027-01-02)"""
     cx, cy = (X - W / 2) / (W / 2), (Y - H / 2) / (H / 2)
     r2 = cx ** 2 + cy ** 2
     lum = (44 + 40 * np.exp(-r2 * .95)) * .82 * (1 - .50 * smooth(.6, 2.0, r2))
@@ -244,7 +219,7 @@ def tube_glow():
     edge = np.minimum(1 - np.abs(cx) ** 6 * .35, 1 - np.abs(cy) ** 6 * .35)
     im *= edge[..., None]
     im += np.random.default_rng(8).uniform(-.9, .9, (H, W))[..., None]              # no bands in the dark
-    save("Tube Glow", im)
+    save("Tube", im)
 
 
 def frames():
@@ -313,7 +288,7 @@ def warp():
 
 
 ALL = {"echo": echo, "fold": fold, "paper": paper, "studio": studio, "silk": silk, "ridges": ridges, "grooves": grooves,
-       "scatter": scatter, "grid": grid, "drift": drift, "tube": tube, "tubeglow": tube_glow, "frames": frames, "dither": dither,
+       "scatter": scatter, "grid": grid, "drift": drift, "tube": tube, "frames": frames, "dither": dither,
        "bricks": bricks, "warp": warp}
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

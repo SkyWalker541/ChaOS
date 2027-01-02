@@ -29,7 +29,7 @@ int wall_list(const char *dir, char (*names)[WALL_NAME], int max);
 /* ChaOS's own, drawn by tools/make-wallpapers.py into res/wallpapers, for any
  * theme: known by this before their name, which no file of the player's can have */
 #define WALL_OURS "chaos/"
-#define WALLS_OURS 16
+#define WALLS_OURS 15
 extern const char *const WALLS[WALLS_OURS];
 bool wall_ours(const char *name);
 
