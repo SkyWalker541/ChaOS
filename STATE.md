@@ -16,7 +16,7 @@ is true now, not a history (the log keeps that).
 **Where it is (2027-01-01, 19:05): Public 2.9.6 and Pre-Release 2.9.8-test are published, by him.** Public has everything but the Brick Pro's Home
 button, which Pre-Release adds and which nobody has tried on a Pro that we know of. Next: **2.9.9-test, on
 `wip/wallpaper`** (2027-01-02, asked for): Appearance > Glow and Wallpaper (home shelf alone, its own Brightness, `Wallpapers/` on the card, 16 of
-ChaOS's own, for any theme), F1 or F2 to the base menu in a game's menus and in Muse, Lore and the mini player, and the SuperGrafx fix.
+ChaOS's own, for any theme), CRT Filter (crtfilter.h: over every launcher frame by `plat_over_hook`, never a game's; all of it adjustable), F1 or F2 to the base menu in a game's menus and in Muse, Lore and the mini player, and the SuperGrafx fix.
 At release: the website (Appearance, the buttons table, the Beetle SuperGrafx credit and shelf table) and README's Home line. Then what players report,
 bugs first. What he found in 2.9.6's draft
 (17:02, 17:09) and what it was:
@@ -2211,11 +2211,11 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
-- **CRT Filter, asked 2027-01-02:** a CRT look over the launcher's every screen, beside Theme in Appearance: Off, Scanlines, Scanlines + Grille,
-  CRT Phosphor and the like; never over a game, a port or PICO-8. Possible: every launcher frame passes through `plat_present` (src/device/brick.c),
-  so it is one picture multiplied over the frame, after `plat_shot_frame` (screenshots stay clean). Dimming made up for with a doubling blend.
-  Curved glass and bloom need the frame drawn to a texture first, every frame: dearer, tried on a Brick before it is offered. To settle: a game's
-  own menu and the mini player (proposed: off, as the game's own shader shows behind them); Screen Test without it; small text at each look.
+- **The menus grouped, asked 2027-01-02 (05:47), the plan with him for a yes:** no page longer than about eight rows. Main menu 12 to 8: Play Time,
+  ChaOS Transfer, Games (Box Art, RetroAchievements, Get PortMaster, RomM, Get Homebrew, Syncthing, Organize Games), Appearance, Wi-Fi & Bluetooth,
+  System Settings, Updates, Help (Controls, About). Appearance 10 to 6: Theme, Menus, Background, CRT Filter, Shelves, Lights. System Settings 10 (12 on
+  a Pro) to 5: Sound, Clock & Battery, Power & Notices, Sticks & Home Button (Pro), Hardware Test. A console's and a game's menu: a Display page, and a
+  Controls page. Guide, website and Controls page with it, and every row pressed by check-menu-keys.
 - **GameCube (Dolphin), asked 2027-01-01: no.** Dolphin asks 2 GB of memory at least and a flagship phone's chip; both Bricks have 1 GB and four
   Cortex-A53 (A133P). **PSP (PPSSPP), then N64, are the ones to look at**, each a program of its own as Deadcast is; a trial first, on a Brick.
   **Static recompilation, asked the same day:** the game's code is turned into C ahead of time, one game at a time. N64Recomp (N64) is the one that

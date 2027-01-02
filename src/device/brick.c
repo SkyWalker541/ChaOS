@@ -269,6 +269,7 @@ void plat_present(void)
 		shown = true;
 	}
 	plat_shot_frame(ren);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
+	if (plat_over_hook) plat_over_hook(ren);
 	SDL_RenderPresent(ren);
 	frames_note();
 }
@@ -319,6 +320,7 @@ void plat_present_hold(void)
 		s = NULL;
 	}
 #endif
+	plat_over_hook = NULL;   /* ChaOS: the logo as it is, here as in the framebuffer */
 	plat_present();
 	plat_present_freeze();
 #ifdef __linux__

@@ -86,6 +86,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "remap.h"
 #include "shots.h"
 #include "wallpaper.h"
+#include "crtfilter.h"
 #include "itch.h"
 #include "lbox.h"
 #include "itchdl.h"
@@ -263,6 +264,9 @@ static void lights_unlocked(void);
 static void lights_load(void);
 static void lights_screen(app *a);
 static void wallpaper_screen(app *a);
+static void crt_screen(app *a);
+static int  g_crt;                     /* ChaOS: CRT Filter (crtfilter.h) */
+static int  g_crt_off;                 /* and how many screens it isn't over are open */
 static void wallpaper_load(void);
 static lights_cfg g_lights;
 static void romm_screen(app *a);
@@ -6499,6 +6503,8 @@ static const char *frames_word(bool menu)
 	static bool seen;
 
 	if (g_glass) seen = true;
+	if (g_crt && !g_crt_off) return ui_glass() ? menu ? "crt filter and glass, a menu" : "crt filter and glass, a shelf" :
+	                                menu ? "crt filter, a menu" : "crt filter, a shelf";
 	if (!seen) return NULL;
 	return ui_glass() ? menu ? "glass, a menu" : "glass, a shelf" : menu ? "no glass, a menu" : "no glass, a shelf";
 }
@@ -8567,6 +8573,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.glow = glow;
 		}
 		u.wallpaper = g_wall_on ? "On" : "Off";
+		u.crt = CRT_LOOK[g_crt].name;
 		u.update    = upd_row_value();
 		u.auto_off  = a->auto_off;
 		{
@@ -8666,6 +8673,10 @@ static int g_home_off;
 static bool g_home_quit;
 static bool home_is(const in_state *in, home_key k) { return in->pressed[IN_HOME] && g_home_key == (int)k; }
 static void home_on(int *p) { (void)p; g_home_off--; }
+/* ChaOS: CRT Filter isn't over a game's own menu and mini player, where the game
+ * shows with its own shader, or the Screen Test, whose colors are to be true */
+static void crt_on_again(int *p) { (void)p; g_crt_off--; }
+#define CRT_KEEP_OFF int crt_guard_ __attribute__((cleanup(crt_on_again), unused)) = (g_crt_off++, 0)
 #define HOME_OFF int home_guard_ __attribute__((cleanup(home_on), unused)) = (g_home_off++, 0)
 
 static bool f_alone(const in_state *in)
@@ -15839,6 +15850,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_STICKS:       stickpage_screen(a); break;
 	case PM_LIGHTS:       lights_screen(a); break;
 	case PM_WALLPAPER:    wallpaper_screen(a); break;
+	case PM_CRT:          crt_screen(a); break;
 	case PM_BTNTEST:      btntest_screen(a); break;
 	case PM_SCRTEST:      scrtest_screen(a); break;
 	case PM_PORTS:        pm_get(a); break;
@@ -24961,6 +24973,286 @@ static int wallpaper_page_check(app *a)
 	return bad;
 }
 
+/* ---- ChaOS: Appearance > CRT Filter (crtfilter.h) --------------------------- */
+static crt_set g_crt_set[CRT_LOOKS];      /* each look's own */
+static int g_crt_corners, g_crt_bright = 100;
+
+/* Over a frame that is ready to be shown (plat_over_hook): one picture, multiplied
+ * in. Made again only when a setting or the renderer has changed */
+static void crt_over(SDL_Renderer *r)
+{
+	static SDL_Texture *t;
+	static unsigned made_for;
+	static struct { int look, corners, bright; crt_set s; } made;
+	static bool refused, said;
+	const crt_set *const cs = &g_crt_set[g_crt];
+	SDL_BlendMode twice = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_DST_COLOR, SDL_BLENDFACTOR_SRC_COLOR, SDL_BLENDOPERATION_ADD,
+	                                                 SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+	SDL_Surface *s;
+
+	if (!g_crt || g_crt_off || refused) return;
+	if (!t || made_for != ui_gen() || made.look != g_crt || made.corners != g_crt_corners || made.bright != g_crt_bright ||
+	    memcmp(&made.s, cs, sizeof *cs) != 0) {
+		const unsigned t0 = plat_now_ms();
+
+		if (t && made_for == ui_gen()) SDL_DestroyTexture(t);      /* (or it went with its renderer) */
+		t = NULL;
+		if (!(s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888))) return;
+		crt_make(s->pixels, s->w, s->h, s->pitch, g_crt, &g_crt_set[g_crt], g_crt_corners, g_crt_bright);
+		t = SDL_CreateTextureFromSurface(r, s);
+		SDL_FreeSurface(s);
+		if (!t) return;
+		SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);
+		if (SDL_SetTextureBlendMode(t, twice) != 0) {
+			fprintf(stderr, "crt filter: can't be drawn here: %s\n", SDL_GetError());
+			SDL_DestroyTexture(t);
+			t = NULL;
+			refused = true;
+			return;
+		}
+		made_for = ui_gen();
+		made.look = g_crt; made.corners = g_crt_corners; made.bright = g_crt_bright; made.s = *cs;
+		if (!said) fprintf(stderr, "crt filter: %s, made in %u ms\n", CRT_LOOK[g_crt].name, plat_now_ms() - t0);
+		said = true;      /* (not for each press of a setting) */
+	}
+	SDL_RenderCopy(r, t, NULL, NULL);
+}
+
+static const char *crt_db(int look, const char *what)
+{
+	static char key[48];
+
+	snprintf(key, sizeof key, "crt.%s.%s", CRT_LOOK[look].id, what);
+	return key;
+}
+
+static int crt_db_get(int look, const char *what, int usual, int least, int most)
+{
+	const int v = db_get_int(db_dev(), crt_db(look, what), usual);
+
+	return v < least || v > most ? usual : v;
+}
+
+static void crt_keep(void)
+{
+	const crt_set *s = &g_crt_set[g_crt];
+
+	db_set_str(db_dev(), "crt", CRT_LOOK[g_crt].id);
+	db_set_int(db_dev(), "crt.corners", g_crt_corners);
+	db_set_int(db_dev(), "crt.bright", g_crt_bright);
+	if (!g_crt) return;
+	db_set_int(db_dev(), crt_db(g_crt, "lines"), s->lines);
+	db_set_int(db_dev(), crt_db(g_crt, "linesize"), s->line_size);
+	db_set_int(db_dev(), crt_db(g_crt, "mask"), s->mask);
+	db_set_int(db_dev(), crt_db(g_crt, "masksize"), s->mask_size);
+}
+
+static void crt_load(void)
+{
+	char v[16];
+	int i;
+
+	db_get_str(db_dev(), "crt", v, sizeof v, "off");
+	g_crt = crt_look_of(v);
+	for (i = 1; i < CRT_LOOKS; i++) {
+		const crt_set u = CRT_LOOK[i].usual;
+
+		g_crt_set[i].lines = crt_db_get(i, "lines", u.lines, 0, 100);
+		g_crt_set[i].line_size = crt_db_get(i, "linesize", u.line_size, 0, CRT_LINE_SIZES - 1);
+		g_crt_set[i].mask = crt_db_get(i, "mask", u.mask, 0, 100);
+		g_crt_set[i].mask_size = crt_db_get(i, "masksize", u.mask_size, 0, 1);
+	}
+	g_crt_corners = db_get_int(db_dev(), "crt.corners", 0);
+	if (g_crt_corners < 0 || g_crt_corners > 100) g_crt_corners = 0;
+	g_crt_bright = db_get_int(db_dev(), "crt.bright", 100);
+	if (g_crt_bright < 50 || g_crt_bright > 150) g_crt_bright = 100;
+	plat_over_hook = crt_over;
+}
+
+enum { CT_LOOK, CT_LINES, CT_LINE_SIZE, CT_MASK, CT_MASK_SIZE, CT_CORNERS, CT_BRIGHT, CT_USUAL, CT_ROWS };
+typedef struct { char lines[8], mask[8], mask_size[24], corners[8], bright[8]; } crt_ctx;
+
+static const char *crt_pc(char out[8], int v)
+{
+	snprintf(out, 8, v ? "%d%%" : "Off", v);
+	return out;
+}
+
+static int crt_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	crt_ctx *c = ctx;
+	const crt_look *l = &CRT_LOOK[g_crt];
+	const crt_set *s = &g_crt_set[g_crt];
+	int n = 0;
+
+	(void)max;
+	*heading = "CRT Filter";
+	rows[n++] = (menu_row){ "Filter", l->name, true, .cycles = true, .id = MENU_ID(CT_LOOK), .hint = l->hint };
+	if (!g_crt) return n;      /* the rest are about it */
+	rows[n++] = (menu_row){ "Scanlines", crt_pc(c->lines, s->lines), true, .cycles = true, .id = MENU_ID(CT_LINES),
+	                        .hint = "How dark it is between them" };
+	rows[n++] = (menu_row){ "Scanline Size", CRT_LINE_SIZE[s->line_size].name, true, .cycles = true, .id = MENU_ID(CT_LINE_SIZE),
+	                        .hint = "Larger is fewer, as on an older television" };
+	if (l->mask) {
+		snprintf(c->mask_size, sizeof c->mask_size, "%.*s Size", (int)strcspn(l->mask, "s"), l->mask);      /* Dot Size, of Dots */
+		rows[n++] = (menu_row){ l->mask, crt_pc(c->mask, s->mask), true, .cycles = true, .id = MENU_ID(CT_MASK),
+		                        .hint = "How strong the red, green and blue are" };
+		rows[n++] = (menu_row){ c->mask_size, s->mask_size ? "Large" : "Fine", true, .cycles = true, .id = MENU_ID(CT_MASK_SIZE),
+		                        .hint = "Large shows the colors; Fine blends them" };
+	}
+	rows[n++] = (menu_row){ "Dark Corners", crt_pc(c->corners, g_crt_corners), true, .cycles = true, .id = MENU_ID(CT_CORNERS),
+	                        .hint = "As on a tube. The Tube wallpapers have theirs" };
+	rows[n++] = (menu_row){ "Brightness", crt_pc(c->bright, g_crt_bright), true, .cycles = true, .id = MENU_ID(CT_BRIGHT),
+	                        .hint = "100% is as light as with no filter" };
+	rows[n++] = (menu_row){ "Reset", NULL, memcmp(s, &l->usual, sizeof *s) != 0 || g_crt_corners || g_crt_bright != 100, .id = MENU_ID(CT_USUAL), .hint = "This filter as it came" };
+	return n;
+}
+
+static menu_result crt_key(app *a, void *ctx, in_button key, int sel)
+{
+	const int d = key == IN_LEFT ? -1 : key == IN_RIGHT || key == IN_ACCEPT ? 1 : 0;
+	crt_set *s = &g_crt_set[g_crt];
+
+	(void)a; (void)ctx; (void)sel;
+	if (!d) return MENU_STAY;
+	switch (menu_id()) {
+	case CT_LOOK:      g_crt = (g_crt + d + CRT_LOOKS) % CRT_LOOKS; break;
+	case CT_LINES:     s->lines = crt_step(s->lines, d, 0, 100); break;
+	case CT_LINE_SIZE: s->line_size = (s->line_size + d + CRT_LINE_SIZES) % CRT_LINE_SIZES; break;
+	case CT_MASK:      s->mask = crt_step(s->mask, d, 0, 100); break;
+	case CT_MASK_SIZE: s->mask_size = !s->mask_size; break;
+	case CT_CORNERS:   g_crt_corners = crt_step(g_crt_corners, d, 0, 100); break;
+	case CT_BRIGHT:    g_crt_bright = crt_step(g_crt_bright, d, 50, 150); break;
+	case CT_USUAL:
+		if (key != IN_ACCEPT) return MENU_STAY;
+		*s = CRT_LOOK[g_crt].usual;
+		g_crt_corners = 0;
+		g_crt_bright = 100;
+		break;
+	default: return MENU_STAY;
+	}
+	crt_keep();
+	return MENU_STAY;
+}
+
+static void crt_screen(app *a)
+{
+	crt_ctx c;
+	menu_style st = { .fixed_w = menu_std_width(a), .accent = MENU_ACCENT, .follow_tint = a->screen != SCREEN_SYSTEMS, .status = true };
+
+	menu_run(a, &st, crt_build, crt_key, &c);
+}
+
+/* --crt N, for a picture: the page, on row N; 9, the screen as it is. Either with
+ * the filter over it, which a picture is otherwise taken without. The desktop's
+ * renderer hasn't the blend, so the same sum is done here */
+static int g_crt_shot = -1;
+
+static void crt_shot(app *a)
+{
+	SDL_Surface *s, *f;
+	SDL_Texture *t;
+	int x, y, k;
+
+	if (g_crt_shot < 9) {
+		crt_ctx c;
+		menu_row rows[CT_ROWS];
+		const char *h;
+		int m = crt_build(&c, rows, CT_ROWS, &h);
+
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		g_menu_status = true;
+		menu_draw(a, h, rows, m, g_crt_shot < m ? g_crt_shot : 0, menu_std_width(a), MENU_ACCENT);
+	}
+	if (!g_crt) return;
+	s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+	f = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (s && f && SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0) {
+		crt_make(f->pixels, f->w, f->h, f->pitch, g_crt, &g_crt_set[g_crt], g_crt_corners, g_crt_bright);
+		for (y = 0; y < s->h; y++) for (x = 0; x < s->w * 4; x++) {
+			Uint8 *p = (Uint8 *)s->pixels + y * s->pitch + x;
+
+			k = *p * ((Uint8 *)f->pixels)[y * f->pitch + x] * 2 / 255;
+			*p = (Uint8)(x % 4 == 3 || k > 255 ? 255 : k);
+		}
+		if ((t = SDL_CreateTextureFromSurface(a->r, s))) {
+			SDL_RenderCopy(a->r, t, NULL, NULL);
+			SDL_DestroyTexture(t);
+		}
+	}
+	SDL_FreeSurface(s);
+	SDL_FreeSurface(f);
+}
+
+/* --menu-ids: every row of CRT Filter's page, of every look, with each key from
+ * many settings: each moves its own and nothing else, and comes back from the card */
+static int crt_page_check(app *a)
+{
+	static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
+	const int was = g_crt, was_c = g_crt_corners, was_b = g_crt_bright;
+	crt_set was_s[CRT_LOOKS];
+	int look, v, k, r, i, bad = 0, pressed = 0;
+
+	memcpy(was_s, g_crt_set, sizeof was_s);
+	for (look = 0; look < CRT_LOOKS; look++) for (v = 0; v <= 100; v += 10) for (k = 0; k < 3; k++) for (r = 0; r < CT_ROWS; r++) {
+		static const char *const WORD[CT_ROWS] = { "Filter", "Scanlines", "Scanline Size", NULL, NULL, "Dark Corners", "Brightness", "Reset" };
+		const int d = k == 0 ? -1 : 1;
+		int want[CT_ROWS], got[CT_ROWS], n, id;
+		crt_ctx x;
+		menu_row rows[CT_ROWS];
+		const char *h;
+		bool same = true;
+
+		g_crt = look;
+		g_crt_set[look] = (crt_set){ v, v / 10 % 3, 100 - v, v / 10 % 2 };
+		g_crt_corners = (v + 30) % 110;
+		g_crt_bright = 50 + v;
+		n = crt_build(&x, rows, CT_ROWS, &h);
+		if (n != (!look ? 1 : CRT_LOOK[look].mask ? CT_ROWS : CT_ROWS - 2)) bad++;
+		if (r >= n) continue;
+		id = rows[r].id - 1;
+		if (WORD[id] ? strcmp(rows[r].label, WORD[id]) != 0 : strncmp(rows[r].label, CRT_LOOK[look].mask, strcspn(CRT_LOOK[look].mask, "s")) != 0) bad++;
+#define CRT_NOW(o) do { const crt_set *q = &g_crt_set[look]; (o)[0] = g_crt; (o)[1] = q->lines; (o)[2] = q->line_size; \
+	(o)[3] = q->mask; (o)[4] = q->mask_size; (o)[5] = g_crt_corners; (o)[6] = g_crt_bright; (o)[7] = 0; } while (0)
+		CRT_NOW(want);
+		switch (id) {
+		case CT_LOOK:      want[id] = (look + d + CRT_LOOKS) % CRT_LOOKS; break;
+		case CT_LINE_SIZE: want[id] = (want[id] + d + 3) % 3; break;
+		case CT_MASK_SIZE: want[id] = !want[id]; break;
+		case CT_BRIGHT:    want[id] = (want[id] - 50 + d * 10 + 110) % 110 + 50; break;
+		case CT_USUAL:
+			if (KEYS[k] != IN_ACCEPT) break;
+			want[1] = CRT_LOOK[look].usual.lines; want[2] = CRT_LOOK[look].usual.line_size;
+			want[3] = CRT_LOOK[look].usual.mask; want[4] = CRT_LOOK[look].usual.mask_size;
+			want[5] = 0; want[6] = 100;
+			break;
+		default:           want[id] = (want[id] + d * 10 + 110) % 110; break;
+		}
+		g_menu_id = id;
+		crt_key(a, &x, KEYS[k], r);
+		pressed++;
+		CRT_NOW(got);
+		for (i = 0; i < CT_ROWS; i++) if (got[i] != want[i]) same = false;
+		if (same && id != CT_LOOK && look && !(id == CT_USUAL && KEYS[k] != IN_ACCEPT)) {      /* as the next start has it */
+			crt_load();
+			CRT_NOW(got);
+			for (i = 0; i < CT_ROWS; i++) if (got[i] != want[i]) same = false;
+		}
+#undef CRT_NOW
+		if (!same) { printf("FAIL crt filter: \"%s\" changed something else, or nothing\n", rows[r].label); bad++; }
+	}
+	g_menu_id = -1;
+	memcpy(g_crt_set, was_s, sizeof was_s);
+	g_crt_corners = was_c; g_crt_bright = was_b;
+	for (g_crt = 1; g_crt < CRT_LOOKS; g_crt++) crt_keep();
+	g_crt = was;
+	crt_keep();
+	if (!bad) printf("ok   CRT Filter: %d presses, each its own setting alone\n", pressed);
+	return bad;
+}
+
 #define DCO_MAX 16   /* ChaOS: Deadcast's settings, 11 today */
 
 /* The in-game menu's context. `resume` is what the epilogue turns on: whether
@@ -26621,6 +26913,7 @@ static void gm_hand_back(app *a, bool resume, bool drew)
 static void game_menu(app *a)
 {
 	HOME_OFF;   /* F1 and F2 are the game's here */
+	CRT_KEEP_OFF;
 	gm_ctx c = { 0 };
 	SDL_Surface *was;
 	unsigned told;
@@ -26846,6 +27139,7 @@ static void mini_behind(app *a, SDL_Surface *s)
  * `was` is the picture that opened over, or NULL when it no longer looks so. */
 static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 {
+	CRT_KEEP_OFF;
 	HOME_OFF;   /* F1 and F2 together lock the screen, as in Muse */
 	Uint32 t0 = plat_now_ms();
 	const mu_now *mn = musec_now();
@@ -31039,6 +31333,7 @@ static menu_result st_key(app *a, void *ctx, in_button key, int sel)
 
 static void scrtest_screen(app *a)
 {
+	CRT_KEEP_OFF;
 	st_ctx c = { .words = true };
 
 	st_about(&c);
@@ -42449,7 +42744,7 @@ static void take_shot(app *a)
 {
 	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
-	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a) | lights_page_check(a) | wallpaper_page_check(a));
+	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a) | lights_page_check(a) | wallpaper_page_check(a) | crt_page_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
 	if (g_muse_menu_check) exit(muse_menu_check(a));
 	if (g_list_under_check) exit(list_under_check(a));
@@ -42664,6 +42959,7 @@ static void take_shot(app *a)
 	if (g_stickpage_shot) stickpage_screen(a);
 	if (g_lights_shot) lights_screen(a);
 	if (g_wallpaper_shot >= 0) wallpaper_shot(a);
+	if (g_crt_shot >= 0) crt_shot(a);
 	if (g_scrtest_shot >= 0) scrtest_screen(a);
 	if (g_arrange_shot) {
 		arrange_ctx c = { .a = a, .held = g_arrange_shot - 1 };
@@ -43142,6 +43438,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--port-low")) g_port_low = true;   /* with it: the battery's panel */
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
 		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--crt") && i + 1 < argc) g_crt_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--wallpaper") && i + 1 < argc) g_wallpaper_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--lights") && i + 1 < argc) g_lights_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--stickpage") && i + 1 < argc) g_stickpage_shot = atoi(argv[++i]);
@@ -43923,6 +44220,7 @@ int main(int argc, char *argv[])
 		g_glass = glass_index(set);
 		if (shot_glass) g_glass = glass_index(shot_glass);
 		wallpaper_load();
+		crt_load();
 		if (shot_path) wall_tend(true);
 		pn_speed_load();
 		db_get_str(db_dev(), "game_view", set, sizeof set, "normal");

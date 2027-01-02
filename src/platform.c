@@ -751,6 +751,7 @@ static void osd_draw_words(SDL_Renderer *r)
 
 /* ---- ChaOS: MENU + X, a screenshot (platform.h) ---- */
 bool (*plat_shot_hook)(SDL_Surface *s);
+void (*plat_over_hook)(SDL_Renderer *r);
 static bool   shot_asked;
 static Uint32 shot_asked_at;
 

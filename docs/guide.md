@@ -235,7 +235,7 @@ than any one console:
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
-| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Glow** (how strong the light behind the cards is, 100% down to Off), **Wallpaper** (a picture behind the home shelf, in any theme: see [Wallpaper](#wallpaper)), **Lights**, and Shelves |
+| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Glow** (how strong the light behind the cards is, 100% down to Off), **CRT Filter** (a television's screen over all of ChaOS: see [CRT Filter](#crt-filter)), **Wallpaper** (a picture behind the home shelf, in any theme: see [Wallpaper](#wallpaper)), **Lights**, and Shelves |
 | **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, **Show Game Count** (how many games, under each console), Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
 | **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
@@ -471,6 +471,23 @@ the launcher, in a game, in the in-game menu, and over a port, PICO-8 or a
 Dreamcast game. One firmware, one piece of
 feedback - tinted by which of the two it is, warm for brightness and cyan for
 volume, so the line says what it is without a glyph or a number on it.
+
+## CRT Filter
+
+**Appearance > CRT Filter** puts a television's screen over all of ChaOS: the shelves,
+the menus, Muse and Lore. Games, ports and PICO-8 never have it, nor does a game's own
+menu or the mini player over it. Off to begin with; the menu itself shows each change.
+
+- **Filter**: Scanlines, Scanlines + Grille, CRT Phosphor or Arcade. Each keeps
+  settings of its own.
+- **Scanlines**: how dark it is between them, and **Scanline Size**, how large they are.
+- **Grille**, **Dots** or **Slots**: how strong the red, green and blue are, and their size.
+- **Dark Corners**: as on a tube, with any wallpaper or none. The Tube wallpapers have
+  theirs already; **Tube Glow** is the one without lines, for use with a filter.
+- **Brightness**: 100% is as light as with no filter.
+- **Reset**: this filter as it came.
+
+A screenshot (MENU + X) is taken without it.
 
 ## Wallpaper
 

@@ -22,7 +22,7 @@ CHECKS = check-display check-cheevos check-hare check-httpd check-idle check-rah
          check-db check-stats check-sort check-bt check-radio check-notices check-ss \
          check-muselib check-tags check-epub check-readpage check-readstyle check-musesink check-musec check-musedec check-musequeue check-museart check-artfind check-controls check-logpack \
          check-clock check-update check-remap check-shots check-pixfont \
-         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-glass check-bubbles check-reader-look check-shelfcolors check-displayer check-lights check-brickleds check-wallpaper check-supergrafx
+         check-release check-updater check-chaos-names check-itch check-itchdl check-hbcat check-discset check-cover check-ports check-portset check-portenv check-portmap check-portold check-portfit check-portsys check-portmount check-armhf check-romm check-cheats check-overscan check-pico8 check-syncthing check-gamecore check-gbsort check-lbox check-picload check-config check-menu-keys check-menu-hints check-menu-lint check-pro-detect check-proamp check-protrim check-logcat check-perf check-pm-gui-art check-cleanup check-fbhold check-portsticks check-cpumode check-alsafix check-portaudio check-btloop check-bluetooth-state check-datapart check-testimage check-keep check-wifilock check-shelf-switch check-hwtest check-strncmp check-clcolors check-btvol check-stickcal check-stslot check-battlog check-power check-portbatt check-battery check-ovlfit check-rommbak check-rommsync check-rommurl check-portfollow check-cardsets check-webcounts check-credits check-list-under check-pico8stick check-shoulder check-sleepoff check-muse-menu check-tagindex check-playlist check-teecap check-names check-pcsxcard check-resumepick check-dreamcast check-cdconv check-usbrole check-drawer check-glass check-bubbles check-reader-look check-shelfcolors check-displayer check-lights check-brickleds check-wallpaper check-crtfilter check-supergrafx
 
 check: check-sevenz
 	@fail=0; for c in $(CHECKS); do \
@@ -295,6 +295,13 @@ check-wallpaper: FORCE
 	@$(CC) -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover -D_GNU_SOURCE -Isrc \
 		-o build-native/wallpaper-check tools/wallpaper-check.c src/wallpaper.c
 	@./build-native/wallpaper-check
+
+# CRT Filter's picture (src/crtfilter.c), at every setting
+check-crtfilter: FORCE
+	@mkdir -p build-native
+	@$(CC) -std=gnu11 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover -D_GNU_SOURCE -Isrc \
+		-o build-native/crtfilter-check tools/crtfilter-check.c src/crtfilter.c -lm
+	@./build-native/crtfilter-check
 
 # Glass, the menus' look (tools/glass-check.c): its plastics, and that words read on each
 check-glass: FORCE

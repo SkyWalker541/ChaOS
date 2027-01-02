@@ -60,7 +60,7 @@ int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 		 * row for each page */
 		{
 			bool look = r == PM_THEME || r == PM_DIR || r == PM_SPEED || r == PM_COLOR || r == PM_GLASS ||
-			            r == PM_GLOW || r == PM_WALLPAPER ||
+			            r == PM_GLOW || r == PM_WALLPAPER || r == PM_CRT ||
 			            r == PM_LIGHTS || r == PM_SHELVES;   /* Shelves opens from Appearance */
 			bool shelf = r == PM_LISTVIEW || r == PM_SHELF_NAME || r == PM_SHELF_COUNT || r == PM_SHELF_ORDER ||
 			             r == PM_SHELF_ARRANGE || r == PM_SHELF_FAV || r == PM_RECENT ||
@@ -384,6 +384,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_COLOR]        = (menu_row){ "Menu Color", u->menu_color, true };
 	full[PM_GLASS]        = (menu_row){ "Glass", u->glass ? u->glass : "Off", true };
 	full[PM_GLOW]         = (menu_row){ "Glow", u->glow, true, .cycles = true };
+	full[PM_CRT]          = (menu_row){ "CRT Filter", u->crt ? u->crt : "Off", true, .opens = true };
 	full[PM_WALLPAPER]    = (menu_row){ "Wallpaper", u->wallpaper ? u->wallpaper : "Off", true, .opens = true };
 	/* Not "Sleep". The device has no suspend and is not getting one. This
 	 * powers off, and resume-into-game brings you back where you were, which
@@ -453,6 +454,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_COLOR].hint        = "The color of the menus";
 	full[PM_GLASS].hint        = "See-through, as the clear handhelds were";
 	full[PM_GLOW].hint         = "The light behind the cards";
+	full[PM_CRT].hint          = "A television's screen over all of ChaOS";
 	full[PM_WALLPAPER].hint    = "A picture behind your home shelf";
 	full[PM_SHELF_FAV].hint    = "Favorites on the systems row. Y still marks games";
 	full[PM_RECENT].hint       = "Your last 12 games, as a shelf on the systems row";
