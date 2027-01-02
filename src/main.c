@@ -265,7 +265,8 @@ static void lights_load(void);
 static void lights_screen(app *a);
 static void wallpaper_screen(app *a);
 static void crt_screen(app *a);
-static int  g_crt;                     /* ChaOS: CRT Filter (crtfilter.h) */
+static int  g_crt;                     /* ChaOS: UI CRT Filter (crtfilter.h): the look over the screen, 0 for off */
+static int  g_crt_style = CRT_GRILLE;  /* and the one chosen, off too */
 /* ChaOS: what is on the screen, for the filter over all of it. A game's menus (the
  * power menu over a port too) and the mini player over one are the player's to choose
  * (the maintainer, 2027-01-02); never the game itself, nor the Screen Test, whose
@@ -8511,7 +8512,8 @@ static int menu_build(app *a, screen_id screen, int sys,
 			          : a->view[sys].look.on ? "On" : "Off";
 			u.overlay = u.fav || u.muse ? NULL : overlay_label(a, sys, ovl, sizeof ovl);
 			u.dmode   = DMODES[a->view[sys].dmode].label;
-			u.shape   = shape_shown(a, sys) ? SHAPES[a->view[sys].square] : NULL;
+			u.shape   = shape_console(sc->tag) ? SHAPES[a->view[sys].square] : NULL;
+			u.shape_rests = !shape_shown(a, sys);
 			u.no_overlays = !u.fav && !u.muse && overlay_none_at_all(a, sys);
 			u.overlay_hint = u.fav || u.muse ? NULL : overlay_hint(a, sys);
 			u.shader_blocked = !u.fav && !u.muse && overlay_blocks_shader(a, sys);
@@ -8581,7 +8583,6 @@ static int menu_build(app *a, screen_id screen, int sys,
 			u.glow = glow;
 		}
 		u.wallpaper = g_wall_on ? "On" : "Off";
-		u.crt = CRT_LOOK[g_crt].name;
 		u.update    = upd_row_value();
 		u.auto_off  = a->auto_off;
 		{
@@ -25044,19 +25045,19 @@ static int crt_db_get(int look, const char *what, int usual, int least, int most
 
 static void crt_keep(void)
 {
-	const crt_set *s = &g_crt_set[g_crt];
+	const crt_set *s = &g_crt_set[g_crt_style];
 
 	db_set_str(db_dev(), "crt", CRT_LOOK[g_crt].id);
+	db_set_str(db_dev(), "crt.style", CRT_LOOK[g_crt_style].id);
 	db_set_int(db_dev(), "crt.corners", g_crt_corners);
 	db_set_int(db_dev(), "crt.bright", g_crt_bright);
 	db_set_int(db_dev(), "crt.menus", g_crt_game[0].on);
 	db_set_int(db_dev(), "crt.menus.corners", g_crt_game[0].corners);
 	db_set_int(db_dev(), "crt.mini", g_crt_game[1].on);
 	db_set_int(db_dev(), "crt.mini.corners", g_crt_game[1].corners);
-	if (!g_crt) return;
-	db_set_int(db_dev(), crt_db(g_crt, "lines"), s->lines);
-	db_set_int(db_dev(), crt_db(g_crt, "linesize"), s->line_size);
-	db_set_int(db_dev(), crt_db(g_crt, "mask"), s->mask);
+	db_set_int(db_dev(), crt_db(g_crt_style, "lines"), s->lines);
+	db_set_int(db_dev(), crt_db(g_crt_style, "linesize"), s->line_size);
+	db_set_int(db_dev(), crt_db(g_crt_style, "mask"), s->mask);
 }
 
 static void crt_load(void)
@@ -25066,6 +25067,8 @@ static void crt_load(void)
 
 	db_get_str(db_dev(), "crt", v, sizeof v, "off");
 	g_crt = crt_look_of(v);
+	db_get_str(db_dev(), "crt.style", v, sizeof v, "");
+	g_crt_style = g_crt ? g_crt : crt_look_of(v) ? crt_look_of(v) : CRT_GRILLE;
 	for (i = 1; i < CRT_LOOKS; i++) {
 		const crt_set u = CRT_LOOK[i].usual;
 
@@ -25087,32 +25090,50 @@ static void crt_load(void)
 	notice_over = crt_notice;
 }
 
-enum { CT_LOOK, CT_LINES, CT_LINE_SIZE, CT_MASK, CT_CORNERS, CT_BRIGHT, CT_GAMES, CT_USUAL, CT_ROWS };
+/* Its page: the switch, the style, and what every style has; each style's own are on
+ * a page under it. The switch is a row of its own, and every row stays as any is
+ * changed (the maintainer, 2027-01-02: Off was one of the styles, and passing it shut
+ * the page to one row, as if it had been left) */
+enum { CT_ON, CT_STYLE, CT_CUSTOM, CT_CORNERS, CT_GAMES, CT_ROWS };
 
 static int crt_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
-	const crt_look *l = &CRT_LOOK[g_crt];
-	const crt_set *s = &g_crt_set[g_crt];
+	const bool on = g_crt != CRT_OFF;
 	int n = 0;
 
 	(void)ctx; (void)max;
 	*heading = "UI CRT Filter";
-	rows[n++] = (menu_row){ "Filter", l->name, true, .cycles = true, .id = MENU_ID(CT_LOOK), .hint = l->hint };
-	if (!g_crt) return n;      /* the rest are about it */
-	rows[n++] = (menu_row){ "Scanlines", CRT_STEP[s->lines], true, .cycles = true, .id = MENU_ID(CT_LINES),
-	                        .hint = "How dark the lines across the screen are" };
-	rows[n++] = (menu_row){ "Scanline Size", CRT_LINE_SIZE[s->line_size].name, true, .cycles = true, .id = MENU_ID(CT_LINE_SIZE),
-	                        .hint = "Large has fewer, thicker lines" };
-	if (l->mask) rows[n++] = (menu_row){ l->mask, CRT_STEP[s->mask], true, .cycles = true, .id = MENU_ID(CT_MASK),
-	                                     .hint = "How strong the red, green and blue are" };
-	rows[n++] = (menu_row){ "Dark Corners", CRT_CORNER[g_crt_corners].name, true, .cycles = true, .id = MENU_ID(CT_CORNERS),
+	rows[n++] = (menu_row){ "Filter", on ? "On" : "Off", true, .toggle = true, .id = MENU_ID(CT_ON),
+	                        .hint = "An old TV look for ChaOS, never as you play" };
+	rows[n++] = (menu_row){ "Style", CRT_LOOK[g_crt_style].name, on, .cycles = true, .id = MENU_ID(CT_STYLE), .hint = CRT_LOOK[g_crt_style].hint };
+	rows[n++] = (menu_row){ "Customize", NULL, on, .opens = true, .id = MENU_ID(CT_CUSTOM),
+	                        .hint = "This style's lines, colors and brightness" };
+	rows[n++] = (menu_row){ "Dark Corners", CRT_CORNER[g_crt_corners].name, on, .cycles = true, .id = MENU_ID(CT_CORNERS),
 	                        .hint = "Darker at the edges, as an old TV is" };
-	rows[n++] = (menu_row){ "Brightness", CRT_BRIGHT[g_crt_bright].name, true, .cycles = true, .id = MENU_ID(CT_BRIGHT),
-	                        .hint = "Normal is as light as with no filter" };
-	rows[n++] = (menu_row){ "In Games", NULL, true, .opens = true, .id = MENU_ID(CT_GAMES),
+	rows[n++] = (menu_row){ "In Games", NULL, on, .opens = true, .id = MENU_ID(CT_GAMES),
 	                        .hint = "Over a game's menus and the mini player" };
-	rows[n++] = (menu_row){ "Reset This Filter", NULL, memcmp(s, &l->usual, sizeof *s) != 0 || g_crt_corners || g_crt_bright != CRT_BRIGHT_USUAL,
-	                        .id = MENU_ID(CT_USUAL), .hint = "Puts its settings back as they came" };
+	return n;
+}
+
+enum { CC_LINES, CC_LINE_SIZE, CC_MASK, CC_BRIGHT, CC_USUAL, CC_ROWS };
+
+static int crt_custom_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	const crt_look *l = &CRT_LOOK[g_crt_style];
+	const crt_set *s = &g_crt_set[g_crt_style];
+	int n = 0;
+
+	(void)ctx; (void)max;
+	*heading = l->name;
+	rows[n++] = (menu_row){ "Scanlines", CRT_STEP[s->lines], true, .cycles = true, .id = MENU_ID(CC_LINES),
+	                        .hint = "How dark the lines across the screen are" };
+	rows[n++] = (menu_row){ "Scanline Size", CRT_LINE_SIZE[s->line_size].name, true, .cycles = true, .id = MENU_ID(CC_LINE_SIZE),
+	                        .hint = "Large has fewer, thicker lines" };
+	rows[n++] = (menu_row){ l->mask ? l->mask : "Grille", l->mask ? CRT_STEP[s->mask] : "None", l->mask != NULL, .cycles = l->mask != NULL,
+	                        .id = MENU_ID(CC_MASK), .hint = "How strong the red, green and blue are" };
+	rows[n++] = (menu_row){ "Brightness", CRT_BRIGHT[g_crt_bright].name, true, .cycles = true, .id = MENU_ID(CC_BRIGHT),
+	                        .hint = "Normal is as light as with no filter" };
+	rows[n++] = (menu_row){ "Reset to Recommended", NULL, true, .id = MENU_ID(CC_USUAL), .hint = "Puts these back as they came" };
 	return n;
 }
 
@@ -25151,31 +25172,44 @@ static menu_result crt_games_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_STAY;
 }
 
-static menu_result crt_key(app *a, void *ctx, in_button key, int sel)
+static menu_result crt_custom_key(app *a, void *ctx, in_button key, int sel)
 {
 	const int d = key == IN_LEFT ? -1 : key == IN_RIGHT || key == IN_ACCEPT ? 1 : 0;
-	crt_set *s = &g_crt_set[g_crt];
+	crt_set *s = &g_crt_set[g_crt_style];
 
-	(void)ctx; (void)sel;
+	(void)a; (void)ctx; (void)sel;
 	if (!d) return MENU_STAY;
 	switch (menu_id()) {
-	case CT_GAMES:
-		if (key == IN_ACCEPT)
-			menu_run(a, &(menu_style){ .fixed_w = menu_std_width(a), .accent = MENU_ACCENT, .follow_tint = a->screen != SCREEN_SYSTEMS, .status = true },
-			         crt_games_build, crt_games_key, NULL);
-		return MENU_STAY;
-	case CT_LOOK:      g_crt = (g_crt + d + CRT_LOOKS) % CRT_LOOKS; break;
-	case CT_LINES:     s->lines = (s->lines + d + CRT_STEPS) % CRT_STEPS; break;
-	case CT_LINE_SIZE: s->line_size = (s->line_size + d + CRT_LINE_SIZES) % CRT_LINE_SIZES; break;
-	case CT_MASK:      s->mask = (s->mask + d + CRT_STEPS) % CRT_STEPS; break;
-	case CT_CORNERS:   g_crt_corners = (g_crt_corners + d + CRT_CORNERS) % CRT_CORNERS; break;
-	case CT_BRIGHT:    g_crt_bright = (g_crt_bright + d + CRT_BRIGHTS) % CRT_BRIGHTS; break;
-	case CT_USUAL:
+	case CC_LINES:     s->lines = (s->lines + d + CRT_STEPS) % CRT_STEPS; break;
+	case CC_LINE_SIZE: s->line_size = (s->line_size + d + CRT_LINE_SIZES) % CRT_LINE_SIZES; break;
+	case CC_MASK:      if (CRT_LOOK[g_crt_style].mask) s->mask = (s->mask + d + CRT_STEPS) % CRT_STEPS; break;
+	case CC_BRIGHT:    g_crt_bright = (g_crt_bright + d + CRT_BRIGHTS) % CRT_BRIGHTS; break;
+	case CC_USUAL:
 		if (key != IN_ACCEPT) return MENU_STAY;
-		*s = CRT_LOOK[g_crt].usual;
-		g_crt_corners = 0;
+		*s = CRT_LOOK[g_crt_style].usual;
 		g_crt_bright = CRT_BRIGHT_USUAL;
 		break;
+	default: return MENU_STAY;
+	}
+	crt_keep();
+	return MENU_STAY;
+}
+
+static menu_result crt_key(app *a, void *ctx, in_button key, int sel)
+{
+	const int d = key == IN_LEFT ? -1 : key == IN_RIGHT || key == IN_ACCEPT ? 1 : 0, id = menu_id();
+
+	(void)ctx; (void)sel;
+	if (!d || (!g_crt && id != CT_ON)) return MENU_STAY;
+	switch (id) {
+	case CT_CUSTOM: case CT_GAMES:
+		if (key == IN_ACCEPT)
+			menu_run(a, &(menu_style){ .fixed_w = menu_std_width(a), .accent = MENU_ACCENT, .follow_tint = a->screen != SCREEN_SYSTEMS, .status = true },
+			         id == CT_GAMES ? crt_games_build : crt_custom_build, id == CT_GAMES ? crt_games_key : crt_custom_key, NULL);
+		return MENU_STAY;
+	case CT_ON:      g_crt = g_crt ? CRT_OFF : g_crt_style; break;
+	case CT_STYLE:   g_crt = g_crt_style = (g_crt_style - 1 + d + CRT_LOOKS - 1) % (CRT_LOOKS - 1) + 1; break;      /* (Off is the switch's) */
+	case CT_CORNERS: g_crt_corners = (g_crt_corners + d + CRT_CORNERS) % CRT_CORNERS; break;
 	default: return MENU_STAY;
 	}
 	crt_keep();
@@ -25189,23 +25223,25 @@ static void crt_screen(app *a)
 	menu_run(a, &st, crt_build, crt_key, NULL);
 }
 
-/* --crt N, for a picture: the page, on row N; 9, the screen as it is. Either with
+/* --crt N, for a picture: the page, on row N; 10 and more, Customize, on row N - 10; 9,
+ * the screen as it is. Either with
  * the filter over it, which a picture is otherwise taken without. The desktop's
  * renderer hasn't the blend, so the same sum is done here */
 static int g_crt_shot = -1;
 
 static void crt_shot(app *a)
 {
-	if (g_crt_shot < 9) {
-		menu_row rows[CT_ROWS];
+	if (g_crt_shot != 9) {
+		menu_row rows[CC_ROWS + CT_ROWS];
 		const char *h;
-		int m = crt_build(NULL, rows, CT_ROWS, &h);
+		const int at = g_crt_shot % 10;
+		int m = g_crt_shot >= 10 ? crt_custom_build(NULL, rows, CC_ROWS, &h) : crt_build(NULL, rows, CT_ROWS, &h);
 
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
 		g_menu_status = true;
-		menu_draw(a, h, rows, m, g_crt_shot < m ? g_crt_shot : 0, menu_std_width(a), MENU_ACCENT);
+		menu_draw(a, h, rows, m, at < m ? at : 0, menu_std_width(a), MENU_ACCENT);
 	}
 }
 
@@ -25235,53 +25271,58 @@ static void crt_shot_over(app *a)
 	SDL_FreeSurface(f);
 }
 
-/* --menu-ids: every row of CRT Filter's page, of every look, with each key, from
- * every step: each moves its own and nothing else, and comes back from the card */
+/* --menu-ids: every row of UI CRT Filter's page and of Customize, of every style, on
+ * and off, with each key, from every step: each moves its own and nothing else, and
+ * comes back from the card */
 static int crt_page_check(app *a)
 {
 	static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
-	static const int OF[CT_ROWS] = { CRT_LOOKS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_CORNERS, CRT_BRIGHTS, 1, 1 };
-	static const char *const WORD[CT_ROWS] = { "Filter", "Scanlines", "Scanline Size", NULL, "Dark Corners", "Brightness", "In Games", "Reset This Filter" };
-	const int was = g_crt, was_c = g_crt_corners, was_b = g_crt_bright;
+	enum { V_ON, V_STYLE, V_CORNERS, V_LINES, V_SIZE, V_MASK, V_BRIGHT, V_COUNT };
+	static const int MAIN[CT_ROWS] = { V_ON, V_STYLE, -1, V_CORNERS, -1 }, CUSTOM[CC_ROWS] = { V_LINES, V_SIZE, V_MASK, V_BRIGHT, -2 };
+	static const int OF[V_COUNT] = { 2, CRT_LOOKS - 1, CRT_CORNERS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_BRIGHTS };
+	const int was = g_crt, was_y = g_crt_style, was_c = g_crt_corners, was_b = g_crt_bright;
 	crt_set was_s[CRT_LOOKS];
-	int look, v, k, r, i, bad = 0, pressed = 0;
+	int look, v, k, r, i, on, page, bad = 0, pressed = 0;
 
 	memcpy(was_s, g_crt_set, sizeof was_s);
-	for (look = 0; look < CRT_LOOKS; look++) for (v = 0; v < 12; v++) for (k = 0; k < 3; k++) for (r = 0; r < CT_ROWS; r++) {
-		const int d = k == 0 ? -1 : 1;
-		int want[CT_ROWS], got[CT_ROWS], n, id;
-		menu_row rows[CT_ROWS];
+	for (page = 0; page < 2; page++) for (on = 0; on < 2; on++) for (look = 1; look < CRT_LOOKS; look++)
+	for (v = 0; v < 12; v++) for (k = 0; k < 3; k++) for (r = 0; r < (page ? CC_ROWS : CT_ROWS); r++) {
+		const int d = k == 0 ? -1 : 1, what = page ? CUSTOM[r] : MAIN[r];
+		int want[V_COUNT], got[V_COUNT], n;
+		menu_row rows[CC_ROWS + CT_ROWS];
 		const char *h;
 		bool same = true;
 
-#define CRT_NOW(o) do { const crt_set *q = &g_crt_set[look]; (o)[0] = g_crt; (o)[1] = q->lines; (o)[2] = q->line_size; \
-	(o)[3] = q->mask; (o)[4] = g_crt_corners; (o)[5] = g_crt_bright; (o)[6] = (o)[7] = 0; } while (0)
-		g_crt = look;
+		if (page && !on) continue;
+#define CRT_NOW(o) do { const crt_set *q = &g_crt_set[look]; (o)[V_ON] = g_crt != 0; (o)[V_STYLE] = g_crt_style - 1; (o)[V_LINES] = q->lines; \
+	(o)[V_SIZE] = q->line_size; (o)[V_MASK] = q->mask; (o)[V_CORNERS] = g_crt_corners; (o)[V_BRIGHT] = g_crt_bright; } while (0)
+		g_crt_style = look;
+		g_crt = on ? look : CRT_OFF;
 		g_crt_set[look] = (crt_set){ v % CRT_STEPS, v % CRT_LINE_SIZES, (v / 3) % CRT_STEPS };
 		g_crt_corners = v % CRT_CORNERS;
 		g_crt_bright = (v + 1) % CRT_BRIGHTS;
-		n = crt_build(NULL, rows, CT_ROWS, &h);
-		if (n != (!look ? 1 : CRT_LOOK[look].mask ? CT_ROWS : CT_ROWS - 1)) bad++;
-		if (r >= n) continue;
-		id = rows[r].id - 1;
-		if (id == CT_GAMES && KEYS[k] == IN_ACCEPT) continue;      /* (opens its page) */
-		if (strcmp(rows[r].label, WORD[id] ? WORD[id] : CRT_LOOK[look].mask) != 0) bad++;
+		n = page ? crt_custom_build(NULL, rows, CC_ROWS, &h) : crt_build(NULL, rows, CT_ROWS, &h);
+		if (n != (page ? CC_ROWS : CT_ROWS) || rows[r].id != MENU_ID(r) ||
+		    rows[r].live != (page ? r != CC_MASK || CRT_LOOK[look].mask : on || r == CT_ON)) { printf("FAIL crt filter: its rows\n"); bad++; }
+		if (what == -1 && KEYS[k] == IN_ACCEPT && on) continue;      /* (opens its page) */
 		CRT_NOW(want);
-		if (id != CT_USUAL) want[id] = (want[id] + d + OF[id]) % OF[id];
-		else if (KEYS[k] == IN_ACCEPT) {
+		if (what >= 0 && rows[r].live) want[what] = (want[what] + d + OF[what]) % OF[what];
+		else if (what == -2 && KEYS[k] == IN_ACCEPT) {
 			const crt_set u = CRT_LOOK[look].usual;
 
-			want[1] = u.lines; want[2] = u.line_size; want[3] = u.mask; want[4] = 0; want[5] = CRT_BRIGHT_USUAL;
+			want[V_LINES] = u.lines; want[V_SIZE] = u.line_size; want[V_MASK] = u.mask; want[V_BRIGHT] = CRT_BRIGHT_USUAL;
 		}
-		g_menu_id = id;
-		crt_key(a, NULL, KEYS[k], r);
+		if (what == V_STYLE && rows[r].live) g_crt_set[want[V_STYLE] + 1] = g_crt_set[look];      /* (each has its own) */
+		g_menu_id = r;
+		if ((page ? crt_custom_key : crt_key)(a, NULL, KEYS[k], r) != MENU_STAY) bad++;
 		pressed++;
 		CRT_NOW(got);
-		for (i = 0; i < CT_ROWS; i++) if (got[i] != want[i]) same = false;
-		if (same && id != CT_LOOK && id != CT_GAMES && look && !(id == CT_USUAL && KEYS[k] != IN_ACCEPT)) {      /* as the next start has it */
+		if (memcmp(got, want, sizeof got) || (g_crt && g_crt != g_crt_style)) same = false;
+		if (same && what >= 0 && rows[r].live) {      /* as the next start has it */
 			crt_load();
 			CRT_NOW(got);
-			for (i = 0; i < CT_ROWS; i++) if (got[i] != want[i]) same = false;
+			if (what == V_STYLE) for (i = V_LINES; i <= V_MASK; i++) got[i] = want[i];
+			if (memcmp(got, want, sizeof got)) same = false;
 		}
 #undef CRT_NOW
 		if (!same) { printf("FAIL crt filter: \"%s\" changed something else, or nothing\n", rows[r].label); bad++; }
@@ -25289,8 +25330,9 @@ static int crt_page_check(app *a)
 	g_menu_id = -1;
 	memcpy(g_crt_set, was_s, sizeof was_s);
 	g_crt_corners = was_c; g_crt_bright = was_b;
-	for (g_crt = 1; g_crt < CRT_LOOKS; g_crt++) crt_keep();
+	for (g_crt = g_crt_style = 1; g_crt_style < CRT_LOOKS; g_crt_style++) crt_keep();
 	g_crt = was;
+	g_crt_style = was_y;
 	crt_keep();
 	/* and In Games': each of its four alone, and where each is asked for */
 	{
@@ -25630,8 +25672,12 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 		/* ChaOS: rows this game hasn't - Cheats for a game with none to
 		 * get, Crop Overscan for a console that can't crop - left out;
 		 * gm_key counts past the gaps */
-		/* asked each time: Display Mode, a row up, brings it and takes it away */
-		c->hide[GM_SHAPE] = c->hide[GM_DISPLAY] || !shape_shown(c->a, gm_owner(c->a));
+		/* and Aspect Shape rests, where it is, at a Display Mode that doesn't use it */
+		c->hide[GM_SHAPE] = c->hide[GM_DISPLAY] || !shape_console(c->a->sys.systems[gm_owner(c->a)].tag);
+		if (!shape_shown(c->a, gm_owner(c->a))) {
+			rows[GM_SHAPE].value = "Aspect only";
+			rows[GM_SHAPE].live = rows[GM_SHAPE].cycles = false;
+		}
 		if (c->page != GMP_MAIN) *heading = c->page == GMP_SHOTS ? "Screenshots" : c->page == GMP_LOOK ? "Display" : "Controls";
 		return gm_drop_hidden(rows, n, c->hide, c->page);
 	}
@@ -26284,17 +26330,19 @@ static int dco_at(const plat_option *o)
 
 /* Which page a setting is on: the TV's look on Shader, as every console's is,
  * the rest on Options. And a strength only with what it is the strength of. */
-static bool dco_shown(const dco_ctx *c, int i)
+static bool dco_shown(const dco_ctx *c, int i, bool *rests)
 {
 	const char *k = c->o[i].key;
 	bool look = !strcmp(k, "rend.ScreenEffect"), lines = !strcmp(k, "rend.ScanlineStrength"),
 	     grille = !strcmp(k, "rend.GrilleStrength");
 	int j, effect = 0;
 
+	*rests = false;
 	if (!look && !lines && !grille) return !c->shader;
 	if (!c->shader) return false;
 	for (j = 0; j < c->n; j++) if (!strcmp(c->o[j].key, "rend.ScreenEffect")) effect = c->o[j].value;
-	return look || (lines && effect > 0) || (grille && effect == 2);
+	*rests = !look && !(lines && effect > 0) && !(grille && effect == 2);      /* there, dim: nothing for it to do */
+	return true;
 }
 
 static int dco_build(void *ctx, menu_row *rows, int max, const char **heading)
@@ -26304,12 +26352,15 @@ static int dco_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	*heading = c->shader ? "Shader" : "Options";
 	for (i = 0; i < c->n && n < max - 2; i++) {
-		if (!dco_shown(c, i)) continue;
+		bool rests;
+
+		if (!dco_shown(c, i, &rests)) continue;
 		if (!dco_nth(c->o[i].labels, dco_at(&c->o[i]), c->val[i], sizeof c->val[i]) || dco_at(&c->o[i]) < 0)
 			snprintf(c->val[i], sizeof c->val[i], "%d", c->o[i].value);
 		rows[n++] = (menu_row){ c->o[i].name, c->val[i], true, .toggle = c->o[i].flag, .cycles = !c->o[i].flag,
 		                        .hint = c->o[i].desc, .id = MENU_ID(i) };
 		if (!strcmp(c->o[i].key, "rend.ScreenEffect")) rows[n - 1].label = "Style";
+		if (rests) rows[n - 1].live = false;
 	}
 	if (c->shader) {
 		rows[n++] = MENU_RULE;
@@ -26341,6 +26392,7 @@ static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
 {
 	dco_ctx *c = ctx;
 	int id = menu_id(), at, k = 0;
+	bool rests = false;
 	char v[16];
 
 	(void)sel;
@@ -26348,7 +26400,7 @@ static menu_result dco_key(app *a, void *ctx, in_button key, int sel)
 		if (key == IN_ACCEPT) c->cleared = plat_resident_line("CLEARSHADERS");
 		return MENU_STAY;
 	}
-	if (id < 0 || id >= c->n || !dco_shown(c, id) || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT)) return MENU_STAY;
+	if (id < 0 || id >= c->n || !dco_shown(c, id, &rests) || rests || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT)) return MENU_STAY;
 	/* once a press, never as it is held: each may draw the game again, which
 	 * takes longer than a held key waits, and three choices went round and
 	 * round past Off (2.9.6-test) */
@@ -26624,6 +26676,13 @@ typedef struct {
 
 static int shader_speed_rows(shader_ctx *c, menu_row *rows, int n);
 
+/* A row with nothing to do as the others are set: there, and dim */
+static void shader_rests(shader_ctx *c, menu_row *rows, int n)
+{
+	c->ids[n] = SH_NONE;
+	rows[n].live = false;      /* (its arrows' room stays, so nothing beside it moves) */
+}
+
 static int shader_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	shader_ctx *c = ctx;
@@ -26647,20 +26706,21 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 		                        .hint = c->refused || (!ls->on && overlay_blocks_shader(c->a, c->sys))
 		                              ? SHADER_BLOCKED_HINT
 		                              : "A screen effect: a CRT, or a handheld's LCD" };
-		if (ls->on) {
+		/* off, all of it stays where it is, dim: a page that shut to one row read as
+		 * being thrown out of it (the maintainer, 2027-01-02) */
+		{
 			/* which of the shaders for its kind of screen (look.c) */
 			if (style != LP_COUNT) {
 				c->ids[n] = SH_NONE + 1 + (int)style;
-				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), true, .cycles = true,
+				rows[n++] = (menu_row){ "Style", look_style_name(lc, ls), ls->on, .cycles = true,
 				                        .hint = look_param_hint(ls, style) };
 			}
 			n = shader_speed_rows(c, rows, n);
 			if (sh != LS_PT) {
 				look_param ps[LP_COUNT];
-				int k, np = look_group_rows(ls, sh, LG_PAGE, ps);
+				int k, np = look_group_all(ls, sh, LG_PAGE, ps);
 
-				/* Smooth and Sharp Pixels have no settings */
-				if (np) { c->ids[n] = SH_NONE; rows[n++] = MENU_RULE; }
+				c->ids[n] = SH_NONE; rows[n++] = MENU_RULE;
 				for (k = 0; k < np; k++) {
 					c->ids[n] = SH_NONE + 1 + (int)ps[k];
 					look_format(ls, ps[k], c->vals[n], sizeof c->vals[n]);
@@ -26668,13 +26728,16 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 			                     .toggle = look_param_is_switch(ps[k]),
 			                     .cycles = !look_param_is_switch(ps[k]),
 			                     .hint = look_param_hint(ls, ps[k]) };
+					if (!ls->on || !look_param_shown(ls, ps[k])) shader_rests(c, rows, n);
 					n++;
 				}
+				/* Smooth and Sharp Pixels: the page as tall, and why it is short */
+				if (!np) { c->ids[n] = SH_NONE; rows[n++] = (menu_row){ "Nothing to set for this one", NULL, false }; }
 			}
 			if (sh == LS_PT) {
 				c->ids[n] = SH_SYSTEM;
 				look_format(ls, LP_GAME_SYSTEM, c->vals[n], sizeof c->vals[n]);
-				rows[n] = (menu_row){ "Game System", c->vals[n], true, .cycles = true,
+				rows[n] = (menu_row){ "Game System", c->vals[n], ls->on, .cycles = true,
 				                      .hint = look_param_hint(ls, LP_GAME_SYSTEM) };
 				n++;
 				c->ids[n] = SH_NONE; rows[n++] = MENU_RULE;
@@ -26685,18 +26748,18 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 				};
 				c->ids[n] = SH_GROUP + g;
 				look_format(ls, SUMMARY[g], c->vals[n], sizeof c->vals[n]);
-				rows[n] = (menu_row){ look_group_label((look_group)g), c->vals[n], true, true,
+				rows[n] = (menu_row){ look_group_label((look_group)g), c->vals[n], ls->on, true,
 				                      .hint = look_group_hint((look_group)g) };
 				n++;
 			}
 			c->ids[n] = SH_NONE; rows[n++] = MENU_RULE;
 			c->ids[n] = SH_RESET;
-			rows[n++] = (menu_row){ "Reset to Recommended", NULL, true,
+			rows[n++] = (menu_row){ "Reset to Recommended", NULL, ls->on,
 			                        .hint = "This console's recommended settings" };
 		}
 	} else {
 		look_param ps[LP_COUNT];
-		int k, np = look_group_rows(ls, sh, (look_group)c->group, ps);
+		int k, np = look_group_all(ls, sh, (look_group)c->group, ps);
 
 		snprintf(c->heading, sizeof c->heading, "%s", look_group_label((look_group)c->group));
 		for (k = 0; k < np; k++) {
@@ -26706,6 +26769,7 @@ static int shader_build(void *ctx, menu_row *rows, int max, const char **heading
 			                     .toggle = look_param_is_switch(ps[k]),
 			                     .cycles = !look_param_is_switch(ps[k]),
 			                     .hint = look_param_hint(ls, ps[k]) };
+			if (!look_param_shown(ls, ps[k])) shader_rests(c, rows, n);
 			n++;
 		}
 	}
@@ -26727,7 +26791,14 @@ static int shader_speed_rows(shader_ctx *c, menu_row *rows, int n)
 	plat_shade_speed sp;
 	char *v;
 
-	if (!c->game || !plat_resident_shade_speed(&sp)) return n;
+	if (!c->game) return n;
+	if (!c->a->view[c->sys].look.on || !plat_resident_shade_speed(&sp)) {      /* nothing measured: their places kept */
+		static const char *const NAME[3] = { "Speed", "Shader Time", "Frame Time" };
+		int k;
+
+		for (k = 0; k < 3; k++) { c->ids[n] = SH_NONE; rows[n++] = (menu_row){ NAME[k], "--", false }; }
+		return n;
+	}
 	v = c->vals[n];
 	if (sp.busy_ms < 0)
 		snprintf(v, sizeof c->vals[n], "%s", "Unknown");
@@ -26742,9 +26813,10 @@ static int shader_speed_rows(shader_ctx *c, menu_row *rows, int n)
 	snprintf(v, sizeof c->vals[n], "%.1f ms", sp.shade_ms);
 	c->ids[n] = SH_NONE;
 	rows[n++] = (menu_row){ "Shader Time", v, false, .hint = "How long the shader takes each frame" };
-	if (sp.busy_ms >= 0) {
+	{
 		v = c->vals[n];
-		snprintf(v, sizeof c->vals[n], "%.1f of %.1f ms", sp.busy_ms, sp.frame_ms);
+		if (sp.busy_ms < 0) snprintf(v, sizeof c->vals[n], "--");
+		else snprintf(v, sizeof c->vals[n], "%.1f of %.1f ms", sp.busy_ms, sp.frame_ms);
 		c->ids[n] = SH_NONE;
 		rows[n++] = (menu_row){ "Frame Time", v, false, .hint = "The whole frame, against its time budget" };
 	}
@@ -30477,22 +30549,29 @@ static int lights_build(void *ctx, menu_row *rows, int max, const char **heading
 		k = u->zone == LFX_ZONES ? LFX_BAR : u->zone;
 		*heading = u->zone == LFX_ZONES ? "All Lights" : lights_zone_name(u->zone, g_lights_pro);
 		ROW(LT_EFFECT, "Effect", lights_effect_name(z->effect), lights_effect_hint(z->effect), .cycles = true);
-		if (lights_one_color(z->effect)) {
+		/* every row there is, whatever the effect: one it has no use for is dim */
+#define RESTS(ID, LABEL) (ROW(ID, LABEL, "None", "", .opens = false), rows[n - 1].live = false)
+		if (!lights_one_color(z->effect)) RESTS(LT_A, "Color");
+		else {
 			u->hues[n] = 1; u->hue[n][0] = picked ? z->a : s[k].a;
 			ROW(LT_A, z->effect == LFX_LEAN ? "Push Color" : lights_two_colors(z->effect) ? "First Color" : "Color", "", picked ? "A to pick one" : "Picking one sets Colors to The Style's", .opens = true);
 		}
-		if (lights_two_colors(z->effect)) {
+		if (!lights_two_colors(z->effect)) RESTS(LT_B, "Second Color");
+		else {
 			u->hues[n] = 1; u->hue[n][0] = picked ? z->b : s[k].b;
 			ROW(LT_B, z->effect == LFX_LEAN ? "Ring Color" : "Second Color", "", picked ? "A to pick one" : "Picking one sets Colors to The Style's", .opens = true);
 		}
-		if (lights_has_speed(z->effect)) {
+		if (!lights_has_speed(z->effect)) RESTS(LT_SPEED, "Speed");
+		else {
 			snprintf(u->val[n], sizeof u->val[n], "%d", z->speed);
 			ROW(LT_SPEED, "Speed", u->val[n], "1 is slow, 10 is fast", .cycles = true);
 		}
-		if (z->effect != LFX_OFF) {
+		if (z->effect == LFX_OFF) RESTS(LT_ZBRIGHT, "Brightness");
+		else {
 			snprintf(u->val[n], sizeof u->val[n], "%d%%", z->bright);
 			ROW(LT_ZBRIGHT, "Brightness", u->val[n], "Against the others, under the whole's", .cycles = true);
 		}
+#undef RESTS
 		if (u->zone != LFX_ZONES) ROW(LT_COPY, "Copy to All Lights", NULL, "A gives every light these", .opens = false);
 		break;
 	}
@@ -30572,12 +30651,13 @@ static void lights_rows(app *a, const lights_ui *u, const menu_row *rows, int n,
 
 	for (k = 0; k < n; k++) {
 		const SDL_Rect q = { side.x, side.y + k * rh, side.w, rh - 4 };
-		const SDL_Color ink = k == sel ? accent_ink() : UI_TEXT_DIM;
+		const SDL_Color rests = { UI_TEXT_DIM.r, UI_TEXT_DIM.g, UI_TEXT_DIM.b, 150 };      /* nothing for it to do */
+		const SDL_Color ink = !rows[k].live ? rests : k == sel ? accent_ink() : UI_TEXT_DIM;
 		const int ty = q.y + q.h / 2 - ui_font_mid(UI_F_META);
 		int vx = q.x + q.w - 22;
 
 		if (k == sel) row_plate(a, &q, 12);
-		ui_text(a->r, f, rows[k].label, q.x + 22, ty, -1, k == sel ? UI_TEXT : UI_TEXT_DIM);
+		ui_text(a->r, f, rows[k].label, q.x + 22, ty, -1, !rows[k].live ? rests : k == sel ? UI_TEXT : UI_TEXT_DIM);
 		if (rows[k].toggle) {
 			draw_switch(a->r, f, vx, (float)q.y + (float)q.h / 2, ty, k == sel ? UI_TEXT : UI_TEXT_DIM, lh, !strcmp(rows[k].value, "On"), true, menu_accent());
 			continue;
@@ -30771,8 +30851,8 @@ static void lights_pages(app *a, int page, int zone, bool second)
 			n = lights_build(&u, rows, 10, &heading);
 			if (sel >= n) sel = n - 1;
 			if (!shot) {
-				if (in_repeat(&a->in, IN_UP))   sel = (sel + n - 1) % n;
-				if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % n;
+				if (in_repeat(&a->in, IN_UP))   sel = menu_step_sel(rows, n, sel, -1);
+				if (in_repeat(&a->in, IN_DOWN)) sel = menu_step_sel(rows, n, sel, +1);
 				for (k = 0; k < 3; k++) {
 					if (!(KEYS[k] == IN_ACCEPT ? a->in.pressed[IN_ACCEPT] : in_repeat(&a->in, KEYS[k]))) continue;
 					g_menu_id = rows[sel].id - 1;
@@ -30905,7 +30985,7 @@ static int lights_page_check(app *a)
 				lights_cfg want;
 				bool ok = true;
 
-				if (rows[k].opens) continue;
+				if (rows[k].opens || !rows[k].live) continue;
 				g_lights = base;
 				g_menu_id = id;
 				lights_key(a, &u, id == LT_COPY ? IN_ACCEPT : IN_RIGHT, k);
@@ -31689,7 +31769,13 @@ static int sth_build(void *ctx, menu_row *rows, int max, const char **heading)
 	ROW(0, ((menu_row){ "Syncthing", sth_on() ? "On" : "Off", true }));
 	rows[n - 1].toggle = true;
 	rows[n - 1].hint = "Runs on the shelf, stopped during games";
-	if (!sth_on()) return n;
+	if (!sth_on()) {
+		ROW(-1, MENU_RULE);
+		ROW(-1, MENU_NOTE("Saves, games and BIOS, kept"));
+		ROW(-1, MENU_NOTE("the same on all your devices"));
+		ROW(-1, MENU_NOTE("Nothing runs while you play"));
+		return n;
+	}
 	if (!run) {
 		/* stopped, by itself: its last words, and the switch to try again */
 		{
@@ -41641,7 +41727,7 @@ static int display_check(app *a)
 					for (r = 0; r < n; r++) {
 						int id = rows[r].id - 1;
 
-						if (rows[r].id <= 0 || id >= 5) continue;
+						if (rows[r].id <= 0 || id >= 5 || !rows[r].live) continue;      /* (dim: there, with nothing to do) */
 						seen |= 1 << id;
 						opts[1].value = s;
 						for (k = 0; k < 5; k++) was[k] = opts[k].value;
@@ -42112,6 +42198,132 @@ static int notices_page_check(app *a)
 	}
 	if (seen != want + 1) { printf("FAIL notifications: %d switches, not %d\n", seen, want + 1); bad = 1; }
 	g_menu_id = -1;
+	return bad;
+}
+
+/* --menu-ids: A PAGE KEEPS ITS ROWS. Every value there is to change on `build`'s page,
+ * round each way, each time as it was found: the page is never left by it, and has as
+ * many rows after as before, each where it was. UI CRT Filter shut to one row at Off,
+ * and so did five others at some choice of theirs (the maintainer, 2027-01-02) */
+static int steady(app *a, const char *what, menu_build_fn build, menu_key_fn on_key, void *ctx, int *pressed)
+{
+	static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
+	menu_row rows[MENU_RUN_ROWS];
+	const char *h;
+	int ids[MENU_RUN_ROWS], n0 = build(ctx, rows, MENU_RUN_ROWS, &h), most = n0, r, k, i, j, bad = 0;
+
+	for (r = 0; r < most; r++) for (k = 0; k < 3; k++) for (i = 0; i < 14; i++) {
+		int n = build(ctx, rows, MENU_RUN_ROWS, &h);
+		/* each shader's Style has settings of its own; still a page, never a row or two */
+		const bool style = on_key == shader_key && r < n && rows[r].label && !strcmp(rows[r].label, "Style");
+
+		if (!i) for (n0 = n, j = 0; j < n; j++) ids[j] = rows[j].id;
+		if (n > most) most = n;
+
+		if (r >= n || !rows[r].live || rows[r].opens || !(rows[r].toggle || rows[r].cycles)) break;
+		g_menu_id = rows[r].id - 1;
+		memset(&a->in, 0, sizeof a->in);
+		a->in.pressed[KEYS[k]] = true;
+		if (on_key(a, ctx, KEYS[k], r) != MENU_STAY) { printf("FAIL %s: \"%s\" left the page\n", what, rows[r].label); bad++; }
+		(*pressed)++;
+		n = build(ctx, rows, MENU_RUN_ROWS, &h);
+		for (j = 0; j < n && j < n0 && rows[j].id == ids[j]; j++) { }
+		if (style ? n < 6 : n != n0 || j != n || !rows[r].live) {
+			printf("FAIL %s: \"%s\" at %s: %d rows, and there were %d\n", what, rows[r].label ? rows[r].label : "", rows[r].value ? rows[r].value : "", n, n0);
+			bad++;
+			break;
+		}
+	}
+	g_menu_id = -1;
+	memset(&a->in, 0, sizeof a->in);
+	return bad;
+}
+
+/* every page of settings that is main.c's own (the system menus' are in menu-check.c) */
+static int steady_check(app *a)
+{
+	const lights_cfg was_l = g_lights;
+	const bool was_pro = g_lights_pro;
+	int bad = 0, pressed = 0, shaders = 0, i, k, z;
+
+	bad += steady(a, "Shelf Wallpaper", wall_build, wall_key, &(wall_ctx){ 0 }, &pressed);
+	for (i = 0; i < 2; i++) {
+		g_crt_style = CRT_LINES;
+		g_crt = i ? g_crt_style : CRT_OFF;
+		bad += steady(a, "UI CRT Filter", crt_build, crt_key, NULL, &pressed);
+	}
+	for (i = 1; i < CRT_LOOKS; i++) { g_crt = g_crt_style = i; bad += steady(a, "UI CRT Filter, Customize", crt_custom_build, crt_custom_key, NULL, &pressed); }
+	bad += steady(a, "UI CRT Filter in Games", crt_games_build, crt_games_key, NULL, &pressed);
+	bad += steady(a, "Battery Warnings", bw_build, bw_key, NULL, &pressed);
+	bad += steady(a, "Notifications", notices_build, notices_key, NULL, &pressed);
+	bad += steady(a, "Logging", log_build, log_key, NULL, &pressed);
+	for (i = 0; i < 2; i++) {
+		g_lights_pro = i;
+		bad += steady(a, "LED Lights", lights_build, lights_key, &(lights_ui){ .page = LP_MAIN }, &pressed);
+		bad += steady(a, "LED Lights, Alerts", lights_build, lights_key, &(lights_ui){ .page = LP_TELLS }, &pressed);
+		for (z = 0; z <= LFX_ZONES; z++)
+			if (z == LFX_ZONES || lights_zone_name(z, g_lights_pro))
+				bad += steady(a, "LED Lights, one light", lights_build, lights_key, &(lights_ui){ .page = LP_PART, .zone = z }, &pressed);
+	}
+	g_lights = was_l;
+	g_lights_pro = was_pro;
+	for (i = 0; i < a->sys.count; i++) {
+		const look_console lc = look_console_of(a->sys.systems[i].tag);
+		const look_settings was = a->view[i].look;
+		gm_ctx *g;
+
+		if (lc == LOOK_NONE) continue;
+		shaders++;
+		if ((g = calloc(1, sizeof *g))) {
+			g->a = a;
+			for (k = 0; k < 4; k++) {
+				/* (a game's page is the shelf's and the three figures: its keys need the game) */
+				static shader_ctx c;
+				menu_row rows[MENU_RUN_ROWS];
+				const char *h;
+				int n[2], j;
+
+				memset(&c, 0, sizeof c);
+				c.a = a; c.sys = i; c.group = -1; c.last_sel = -1;
+				a->view[i].look.on = k & 1;
+				if (k < 2) { bad += steady(a, "Shader", shader_build, shader_key, &c, &pressed); continue; }
+				c.game = g;
+				for (j = 0; j < 2; j++) { a->view[i].look.on = j; n[j] = shader_build(&c, rows, MENU_RUN_ROWS, &h); }
+				if (n[0] != n[1]) { printf("FAIL Shader in a game: %d rows off, %d on\n", n[0], n[1]); bad++; }
+			}
+			a->view[i].look.on = true;
+			for (k = 0; look_active_shader(lc, &a->view[i].look) == LS_PT && k < LG_COUNT; k++) {
+				static shader_ctx c;
+
+				memset(&c, 0, sizeof c);
+				c.a = a; c.sys = i; c.group = k; c.last_sel = -1;
+				bad += steady(a, "Shader, one of PT's pages", shader_build, shader_key, &c, &pressed);
+			}
+			free(g);
+		}
+		a->view[i].look = was;
+		look_save(a, i);
+	}
+	{
+		static dco_ctx d;
+		static plat_option o[3];
+		static const char *const KEY[3] = { "rend.ScreenEffect", "rend.ScanlineStrength", "rend.GrilleStrength" };
+
+		memset(&d, 0, sizeof d);
+		memset(o, 0, sizeof o);
+		for (i = 0; i < 3; i++) {
+			snprintf(o[i].key, sizeof o[i].key, "%s", KEY[i]);
+			snprintf(o[i].name, sizeof o[i].name, "%s", KEY[i]);
+			snprintf(o[i].values, sizeof o[i].values, "0|1|2");
+			snprintf(o[i].labels, sizeof o[i].labels, "Off|Scanlines|Scanlines + Grille");
+		}
+		d.o = o;
+		d.n = 3;
+		d.shader = true;
+		bad += steady(a, "Dreamcast's Shader", dco_build, dco_key, &d, &pressed);
+	}
+	if (!shaders) { printf("FAIL Shader: no console here has one to check\n"); bad++; }
+	if (!bad) printf("ok   every value of every settings page, %d presses, %d consoles' shaders: the page stays, and so do its rows\n", pressed, shaders);
 	return bad;
 }
 
@@ -43012,7 +43224,7 @@ static void take_shot(app *a)
 {
 	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
-	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a) | lights_page_check(a) | wallpaper_page_check(a) | crt_page_check(a));
+	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a) | lights_page_check(a) | wallpaper_page_check(a) | crt_page_check(a) | steady_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
 	if (g_muse_menu_check) exit(muse_menu_check(a));
 	if (g_list_under_check) exit(list_under_check(a));

@@ -249,7 +249,7 @@ than any one console:
 | **Show Lore** (Show or Hide Shelves) | `On` or `Off` - whether Lore's shelf appears on the systems row. START opens Lore either way |
 | **Shelf Order** (Shelves) | `Release Date` (as `systems.cfg` lists them), `A to Z`, or `By Maker` (NEC, Nintendo, Sega, SNK, Sony; each maker's home consoles, then its handhelds, so the Game Boys sit together), or `Custom`. Favorites, Recently Played, Lore and Muse keep their places, and Ports is last unless Custom puts it elsewhere |
 | **Game List View** (Shelves) | `Normal` (the cards), `List`, `List + Art Left` or `List + Art Right`: the list beside the selected game's cover, as big as the list's height allows and at most 42% of the screen wide, keeping its shape; the names take the rest, with a gap before the art. A name too long for its room is cut with an ellipsis, and the selected one slides |
-| **Show Shelf Name** (Shelves, under Game List View, with Normal only) | On: in card view, the console's name comes up for a moment after the other axis turns to its shelf. Off: just the pan |
+| **Show Shelf Name** (Shelves, under Game List View; dim with a list, which names its own shelf) | On: in card view, the console's name comes up for a moment after the other axis turns to its shelf. Off: just the pan |
 | **Arrange Shelves** (Shelves) | Your own order: A picks a console up, up and down move it, A puts it down. Leaving sets Shelf Order to `Custom`. A console that gets its first games later goes at the end |
 | **Games** | a page for your games: **Get Box Art**, **RetroAchievements**, **Get PortMaster** (until it is installed), and RomM, Get Homebrew, Syncthing and Organize Games: see [Games](#games-chaos) |
 | **Get Box Art** (Games) | fetch what the whole library is missing |
@@ -484,18 +484,18 @@ volume, so the line says what it is without a glyph or a number on it.
 the menus, Muse and Lore. A game, a port or PICO-8 never has it as you play. Off to
 begin with; the menu itself shows each change.
 
-- **Filter**: Scanlines, Scanlines + Grille, CRT Phosphor or Arcade. Each keeps
-  settings of its own.
-- **Scanlines**: Light, Medium or Strong, and **Scanline Size**, Fine, Medium or Large.
-- **Grille**, **Dots** or **Slots**: how strong the red, green and blue are.
+- **Filter**: On or Off. What is under it stays as you set it.
+- **Style**: Scanlines, Scanlines + Grille, CRT Phosphor or Arcade.
+- **Customize**: the style's own settings, kept for each: **Scanlines** (Light, Medium or
+  Strong), **Scanline Size** (Fine, Medium or Large), **Grille**, **Dots** or **Slots** (how
+  strong the red, green and blue are), **Brightness** (Normal is as light as with no filter;
+  Soft and Bright are a step to each side) and **Reset to Recommended**.
 - **Dark Corners**: Off, Light, Medium or Strong, as on a tube, with any wallpaper or none. The Tube
   wallpaper, made to go with a filter, has its own already.
-- **Brightness**: Normal is as light as with no filter; Soft and Bright are a step to each side.
 - **In Games**: the filter over the whole screen while a game's menu is open, or the
   power menu over a port or PICO-8, and while the mini player is: each on or off, each
   with Dark Corners of its own (**Same** is as everywhere else). Popups over a game (State
   Saved, Mute) have it with In-Game Menus on; the game itself never does.
-- **Reset This Filter**: its settings as they came.
 
 A screenshot (MENU + X) is what is on the screen, the filter included. **Take Screenshot** in a game's
 menu is the game alone, without it.

@@ -156,6 +156,9 @@ bool look_param_shown(const look_settings *s, look_param p);
 /* A group's rows that are shown, in order, of shader sh's parameters (for
  * LG_PAGE, the rows on its own page). Returns how many. */
 int look_group_rows(const look_settings *s, look_shader sh, look_group g, look_param *out);
+/* and all that this Style has there, with those that wait on another (look_param_shown
+ * false), so that a page keeps its rows as they are changed */
+int look_group_all(const look_settings *s, look_shader sh, look_group g, look_param *out);
 
 /* The Style row's parameter for a console: which of its shaders draws it.
  * LP_COUNT for a console with none. */

@@ -73,7 +73,10 @@ menu_page sys_menu_page_opened(pm_row r)
 	return MP_COUNT;
 }
 
-/* Whether this device, as it is now, has the row at all */
+/* Whether this device, as it is now, has the row at all. Never by a setting on the
+ * row's own page: a row that came and went as another was changed made the page
+ * jump, and read as being thrown out of it (the maintainer, 2027-01-02). One that
+ * has nothing to do just now stays, dim, and says why */
 static bool row_there(const sys_ui *u, pm_row r)
 {
 	menu_page p = sys_menu_page_opened(r);
@@ -101,11 +104,8 @@ static bool row_there(const sys_ui *u, pm_row r)
 	/* ChaOS: Get PortMaster only until it is: then the Ports shelf has
 	 * it, with its update and its uninstall */
 	if (u->pm_have && r == PM_PORTS) return false;
-	/* ChaOS: only with the ChaOS pixel themes, the ones that move */
-	if (!u->name_speed && r == PM_SPEED) return false;
 	if (!u->list_view && r == PM_LISTVIEW) return false;
-	/* ChaOS: the shelf's name is for the cards; the List says it */
-	if (r == PM_SHELF_NAME && (!u->list_view || strcmp(u->list_view, "Normal"))) return false;
+	if (r == PM_SHELF_NAME && !u->list_view) return false;
 	if (!u->top_usb && r == PM_TOPUSB) return false;
 	if (!u->glow && r == PM_GLOW) return false;
 	if (!u->lights && r == PM_LIGHTS) return false;
@@ -265,6 +265,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		                              u->dmode ? u->dmode : "Integer", true };
 		full[SM_SHAPE]   = (menu_row){ "Aspect Shape", u->shape ? u->shape : "TV", true, .cycles = true,
 		                              .hint = "TV, or square pixels: 8:7 on most games" };
+		if (u->shape_rests) { full[SM_SHAPE].value = "Aspect only"; full[SM_SHAPE].live = full[SM_SHAPE].cycles = false; }
 		full[SM_SHADER]  = (menu_row){ "Shader",        u->shader,   true, !u->shader_blocked };
 		full[SM_OVERLAY] = (menu_row){ "Overlay",
 		                              u->overlay ? u->overlay : "None", true };
@@ -419,7 +420,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_THEME]        = (menu_row){ "UI Theme",  u->cards,     true };
 	full[PM_DIR]          = (menu_row){ "UI Direction", u->cards_dir, true };
 	/* ChaOS: how fast the pixel names form, for this direction alone */
-	full[PM_SPEED]        = (menu_row){ "Transition Speed", u->name_speed, true };
+	full[PM_SPEED]        = (menu_row){ "Transition Speed", u->name_speed ? u->name_speed : "Pixel themes", u->name_speed != NULL };
 	full[PM_LISTVIEW]     = (menu_row){ "Game List View", u->list_view, true };
 	/* ChaOS: switches - whether each shelf that isn't a console shows on
 	 * the systems row (each still only while it has something on it). Off,
@@ -434,14 +435,19 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_ORDER]  = (menu_row){ "Shelf Order", u->shelf_order ? u->shelf_order : "Release Date", true };
 	full[PM_SHELF_ORDER].cycles = true;
 	full[PM_SHELF_ARRANGE] = (menu_row){ "Arrange Shelves", NULL, true, .opens = true };
+	/* the shelf's name is for the cards; the List says it */
 	full[PM_SHELF_NAME]   = (menu_row){ "Show Shelf Name", u->shelf_name ? u->shelf_name : "On", true, .toggle = true };
+	if (u->list_view && strcmp(u->list_view, "Normal")) {
+		full[PM_SHELF_NAME].value = "Cards only";
+		full[PM_SHELF_NAME].live = full[PM_SHELF_NAME].toggle = false;
+	}
 	/* ChaOS: how many games a console has, under it (the maintainer, 2027-01-01) */
 	full[PM_SHELF_COUNT]  = (menu_row){ "Show Game Count", u->shelf_count ? u->shelf_count : "On", true, .toggle = true };
 	/* ChaOS: the menus' accent, beside the other two rows about the look. */
 	full[PM_COLOR]        = (menu_row){ "Menu Color", u->menu_color, true };
 	full[PM_GLASS]        = (menu_row){ "Menu Glass", u->glass ? u->glass : "Off", true };
 	full[PM_GLOW]         = (menu_row){ "Shelf Glow", u->glow, true, .cycles = true };
-	full[PM_CRT]          = (menu_row){ "UI CRT Filter", u->crt ? u->crt : "Off", true, .opens = true };
+	full[PM_CRT]          = (menu_row){ "UI CRT Filter", NULL, true, .opens = true };      /* its switch is on its page */
 	full[PM_WALLPAPER]    = (menu_row){ "Shelf Wallpaper", u->wallpaper ? u->wallpaper : "Off", true, .opens = true };
 	/* Not "Sleep". The device has no suspend and is not getting one. This
 	 * powers off, and resume-into-game brings you back where you were, which
@@ -557,7 +563,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_HOMEBREW].opens = full[PM_DISCSETS].opens = full[PM_CDCONV].opens = true;
 	/* ChaOS: the rows left and right go round (menu.h, cycles) */
 	full[PM_AUDIO].cycles = full[PM_CHANNELS].cycles = full[PM_SLEEP].cycles = true;
-	full[PM_THEME].cycles = full[PM_DIR].cycles = full[PM_SPEED].cycles = true;
+	full[PM_THEME].cycles = full[PM_DIR].cycles = true;
+	full[PM_SPEED].cycles = u->name_speed != NULL;
 	full[PM_LISTVIEW].cycles = full[PM_COLOR].cycles = true;
 	full[PM_GLASS].cycles = true;
 	{

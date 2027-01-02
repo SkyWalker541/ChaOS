@@ -265,7 +265,6 @@ typedef struct {
 	const char *glass;       /* ChaOS: Glass, its plastic (glass.h); NULL on Muse's menu while it is off */
 	const char *glow;        /* ChaOS: Glow, "70%" or "Off"; NULL where the theme has none */
 	const char *wallpaper;   /* ChaOS: Wallpaper, "On" or "Off" */
-	const char *crt;         /* ChaOS: CRT Filter, its look or "Off" */
 	bool        cl_glass;    /* ChaOS: Muse and Lore wear it too */
 	const char *home_key, *home_hint;      /* ChaOS: the Brick Pro's Home button; NULL with none */
 	const char *menu_color;  /* ChaOS: the menus' accent's name, from theme.h */
@@ -275,6 +274,7 @@ typedef struct {
 	const char *layout;      /* ChaOS: Ports' Controls Layout (padlayout.h); NULL reads Xbox */
 	const char *overscan;    /* ChaOS: Crop Overscan's choice, NULL for no row */
 	const char *shape;       /* ChaOS: Aspect Shape's, NULL for no row */
+	bool        shape_rests; /* ChaOS: and only Aspect uses it, which Display Mode isn't at */
 	/* ChaOS: a shelf whose games run outside the emulator (PICO-8): none
 	 * of its rows about the picture (but Overlay), the buttons, rewind or
 	 * box art */

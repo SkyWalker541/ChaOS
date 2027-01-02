@@ -299,7 +299,6 @@ static void tortos_menu_offline(void)
 	u.glass = "Off";
 	u.glow = "100%";
 	u.wallpaper = "Off";
-	u.crt = "Off";
 	u.auto_off = 120;
 	u.clock = "Oct 3, 6:12 AM";
 	n = sys_menu_build(&u, rows, &b, &heading);
@@ -315,7 +314,7 @@ static void tortos_menu_offline(void)
 	   "the Appearance page holds the look's pages, under its own heading");
 	ck(!strcmp(val(by_id(&u, rows, n, PM_GLASS)), "Off") && (*by_id(&u, rows, n, PM_GLASS)).live, "Glass says its plastic");
 	ck(!strcmp(val(by_id(&u, rows, n, PM_GLOW)), "100%") && by_id(&u, rows, n, PM_GLOW)->cycles, "Glow says how much");
-	ck(!strcmp(val(by_id(&u, rows, n, PM_CRT)), "Off") && by_id(&u, rows, n, PM_CRT)->opens, "CRT Filter says which, and opens its page");
+	ck(!by_id(&u, rows, n, PM_CRT)->value && by_id(&u, rows, n, PM_CRT)->opens && !by_id(&u, rows, n, PM_CRT)->toggle, "UI CRT Filter only opens its page, where its switch is");
 	ck(!strcmp(val(by_id(&u, rows, n, PM_WALLPAPER)), "Off") && by_id(&u, rows, n, PM_WALLPAPER)->opens, "Wallpaper says whether, and opens its page");
 	{
 		sys_ui q = u;
@@ -567,7 +566,7 @@ static void tortos_menu_online(void)
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(has_label(rows, n, "Game List View") && !strcmp(val(by_id(&u, rows, n, PM_LISTVIEW)), "List"),
 	   "there otherwise, saying which");
-	ck(!has_label(rows, n, "Show Shelf Name"), "Show Shelf Name only with Normal: the List names its shelf");
+	ck(has_label(rows, n, "Show Shelf Name") && !by_id(&u, rows, n, PM_SHELF_NAME)->live, "Show Shelf Name stays with the List, dim: the List names its shelf");
 	u.list_view = "Normal";
 	n = sys_menu_build(&u, rows, &b, &heading);
 	{
@@ -584,8 +583,8 @@ static void tortos_menu_online(void)
 	u.glow = "100%";
 	u.name_speed = NULL;
 	n = sys_menu_build(&u, rows, &b, &heading);
-	ck(n == 2 && !has_label(rows, n, "Transition Speed"),
-	   "not there with a theme that does not move");
+	ck(n == 3 && !by_id(&u, rows, n, PM_SPEED)->live && !by_id(&u, rows, n, PM_SPEED)->cycles,
+	   "dim with a theme that does not move, and in its place");
 	u.name_speed = "Fast";
 	n = sys_menu_build(&u, rows, &b, &heading);
 	ck(n == 3 && has_label(rows, n, "Transition Speed") &&
@@ -1184,7 +1183,7 @@ static bool has_label(const menu_row *rows, int n, const char *label)
 static void pages_ck(void)
 {
 	static const char *const SAY[1] = { "On" };
-	bool once = true, reached = true, no_lone = true, short_ = true, told = true, same = true;
+	bool steady = true, once = true, reached = true, no_lone = true, short_ = true, told = true, same = true;
 	int st, p, i, k, most = 0;
 
 	printf("the menu's pages, in every state:\n");
@@ -1236,6 +1235,28 @@ static void pages_ck(void)
 			if (rows_on[p] == 1 && p != MP_NET && p != MP_GAMES) no_lone = false;
 		}
 	}
+	/* A setting changed moves no row of the page it is on (the maintainer, 2027-01-02) */
+	for (st = 0; st < 2; st++) {
+		static const struct { bool games, look; menu_page p; } ON[] = { { .p = MP_THEME }, { .p = MP_SHELVES }, { true, true, MP_MAIN } };
+		sys_ui u;
+		menu_row rows[2][MENU_MAX_ROWS];
+		menu_bufs b;
+		const char *h;
+		int n[2], w;
+
+		for (p = 0; p < 3; p++) {
+			for (w = 0; w < 2; w++) {
+				memset(&u, 0, sizeof u);
+				u.games = ON[p].games; u.look_page = ON[p].look; u.page = ON[p].p;
+				u.sys_name = "NES"; u.sys_core = "x"; u.shader = "On"; u.shape = "TV"; u.overscan = st ? "Off" : NULL;
+				u.name_speed = w ? "Fast" : NULL; u.list_view = w ? "Normal" : "List"; u.shape_rests = !w; u.no_overlays = !w;
+				n[w] = sys_menu_build(&u, rows[w], &b, &h);
+			}
+			for (i = 0; n[0] == n[1] && i < n[0]; i++) if (rows[0][i].id != rows[1][i].id) steady = false;
+			if (n[0] != n[1]) steady = false;
+		}
+	}
+	ck(steady, "a setting changed adds no row to its page and takes none away");
 	ck(once, "each row a device has is on one page, once");
 	ck(reached, "each page has one row that opens it, and is reached from the first");
 	ck(no_lone, "no page for a single row (but Wi-Fi & Bluetooth's and Games' own)");
@@ -1273,7 +1294,6 @@ static void radio_less(void)
 	u.glass = "Off";
 	u.glow = "100%";
 	u.wallpaper = "Off";
-	u.crt = "Off";
 	u.shader = "On";
 	printf("a device with both radios:\n");
 	k = sys_menu_tortos_rows(&u, pm);

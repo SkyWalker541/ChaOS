@@ -601,6 +601,23 @@ int look_group_rows(const look_settings *s, look_shader sh, look_group g, look_p
 	return n;
 }
 
+int look_group_all(const look_settings *s, look_shader sh, look_group g, look_param *out)
+{
+	int n = 0;
+	size_t i;
+
+	for (i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++) {
+		const look_param p = ORDER[i];
+
+		if (look_params[p].shader != sh || look_params[p].group != g || other_style(s, p)) continue;
+		/* gone, or with a row of their own */
+		if (p == LP_DOT_SIZE || p == LP_DOT_SOFTNESS || p == LP_DOT_GAP_OPACITY || p == LP_DOT_MIN_BRIGHTNESS ||
+		    p == LP_PT_STYLE || p == LP_LCD_STYLE) continue;
+		out[n++] = p;
+	}
+	return n;
+}
+
 bool look_write_cfg(const char *path, look_console c, const look_settings *s)
 {
 	look_shader act = look_active_shader(c, s);
