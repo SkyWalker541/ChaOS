@@ -2208,6 +2208,10 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   **Static recompilation, asked the same day:** the game's code is turned into C ahead of time, one game at a time. N64Recomp (N64) is the one that
   could suit a Brick, if a lighter renderer than RT64 can be used (not tried); GameCube's (DolRecomp, gcrecomp) fixes the processor, not the graphics.
   After PSP and plain N64. Players would build from their own copy: no game code in ChaOS.
+- **More systems that suit the Brick, asked 2027-01-01 (none tried):** Sega CD first (Genesis Plus GX, already on the card, plays it; needs a shelf,
+  the player's BIOS, disc swapping and saves looked at), then arcade and Neo Geo (FBNeo), WonderSwan and Color, 32X (PicoDrive), Lynx, Pokemon Mini,
+  Atari 2600. Whole-number sizes on 1024x768: Sega CD, 32X and Neo Geo 320x224 x3; WonderSwan 224x144 x4; Lynx 160x102 x6; Pokemon Mini 96x64 x10;
+  DS 256x192 x4 (one screen, exactly the panel) or both stacked x2. Each new core: its license and speed on a Brick first.
 
 - **Dreamcast saves faster** (he asked why they are slow, 2026-12-31). A state is
   about 26 MB of memory, packed with zlib's usual level (Deadcast's
