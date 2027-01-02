@@ -136,6 +136,8 @@ static void show_screen(void)
  * Then the splash is ended. Its logo is off the screen by then, so nothing
  * shows; and gone, it leaves SDL nothing to restore when TortOS exits, which
  * had put the logo back up at power-off. */
+void plat_frames_of(const char *what) { (void)what; }
+
 void plat_present(void)
 {
 	static bool shown;
@@ -165,7 +167,7 @@ void plat_present_hold(void)
 }
 
 /* ChaOS: no sticks on the Pixel 2 (platform.h) */
-const char *plat_port_sticks(bool on) { (void)on; return NULL; }
+const char *plat_port_sticks(int how) { (void)how; return NULL; }
 void plat_port_opaque(bool on) { (void)on; }
 void plat_port_opaque_keep(int pid) { (void)pid; }
 bool device_note_ready(void) { return false; }
@@ -953,17 +955,21 @@ void plat_cable_reconnect(void)
  * Brick's trouble while charging, though it hasn't been tried charging hard
  * from low either. */
 void plat_cable_slow_charge(bool on) { (void)on; }
+bool plat_lights_ok(void) { return false; }   /* ChaOS: it has side lights of its own (TortOS) */
+bool plat_lights_load(bool on) { (void)on; return false; }
+bool plat_lights_up(void) { return false; }
+void plat_lights_note(void) { }
+bool plat_lights_scene(const char *scene) { (void)scene; return false; }
+bool plat_lights_flash(int ms, const char *scene) { (void)ms; (void)scene; return false; }
 bool plat_top_usb_ok(void) { return false; }   /* one port */
 void plat_top_usb(bool on) { (void)on; }
 
 /* No mute switch on this device. */
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
-bool plat_has_slider(void) { return false; }
-void plat_mute_set(bool on) { (void)on; }
-void plat_mute_keys_begin(void) { }
-bool plat_mute_keys(void) { return false; }
-bool plat_slider_down(void) { return false; }
+bool plat_menu_held(void) { return false; }
+bool plat_chord_held(void) { return false; }
+void plat_keys_plain(bool on) { (void)on; }
 
 void device_levels_forget(void) { jack_was = -1; }
 
@@ -971,9 +977,6 @@ int plat_volume_get(void)     { return cur_vol; }
 /* No night ladder on this device: the menu row is not offered, and the
  * ladder stays the ordinary one. */
 int plat_volume_max(void) { return PLAT_VOL_MAX; }
-bool plat_volume_night_ok(void) { return false; }
-bool plat_volume_night_get(void) { return false; }
-void plat_volume_night(bool on) { (void)on; }
 int plat_brightness_get(void) { return cur_bright; }
 
 void plat_volume_nudge(int delta)
@@ -996,6 +999,13 @@ void plat_volume_set_pct(int pct)
 	if (mixer_fd < 0) return;
 	apply_volume(clampi((pct * VOL_MAX + 50) / 100, 0, VOL_MAX));
 	levels_save();
+}
+
+/* ChaOS: for now, and not kept: the Screen Test's, so that a Brick that goes
+ * off during one starts at the player's own level */
+void plat_brightness_show(int level)
+{
+	apply_brightness(clampi(level, 0, BRIGHT_MAX));
 }
 
 void plat_brightness_set(int level)
@@ -1036,6 +1046,8 @@ bool  plat_clock_settable(void) { return false; }
 void  plat_boot_reached(void) { }
 bool  plat_sticks_cal(plat_stick_cal out[4]) { memset(out, 0, sizeof *out * 4); return false; }
 void  plat_sticks_reload(void) { }
+void  plat_sticks_feel(stick_feel out[2]) { out[0] = out[1] = (stick_feel)STICK_FEEL_USUAL; }
+void  plat_sticks_idle(bool on) { (void)on; }
 float plat_stick_axis(const plat_stick_cal *c, const int raw[4]) { (void)c; (void)raw; return 0; }
 
 /* ---- battery ---- */

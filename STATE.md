@@ -13,16 +13,15 @@ is true now, not a history (the log keeps that).
 
 ## On track
 
-**Where it is (2027-01-01, 05:30): both drafts made on his word (04:46): Pre-Release 2.9.7-test
-(`testing`, from `wip/after-2.9.6`) and Public 2.9.5 (`main`, from `wip/public-2.9.5`). Nothing is
-published, and nothing is until he says: he tests them first.** Anything wrong: new drafts.
-- **Public 2.9.5 is 2.9.4 with:** 2.9.6-test's shader styles and every shader's faster code (Diatom 0.9.39);
-  the held button, Power in Dreamcast, Calibrate Sticks by button, the charging light, the top USB-C port, Volume
-  Fix, the ports' black screen; the new website, which goes live when it is published. **Not in it:** the slider
-  as mute, Lights, the stick pages and Button Test, Colors, the longer volume, Songs by title, Reflective LCD,
-  the new overlays. Its boot files are new (PLASTRON_REV p9): to be started on a Brick as well as a Pro.
-- **A card with test image 6 or 2.9.6-test won't take Public 2.9.5's files** (each counts as 2.9.5 too): try it on
-  a card with a Public release, or a fresh one. 2.9.7-test goes over all of them.
+**Where it is (2027-01-01, 16:00): new drafts on his word (15:07, 15:26); the old two (2.9.5, 2.9.7-test) he deleted, never
+published. Public 2.9.6 has everything: Glass, Lights, the slider as mute, all the shaders with Reflective LCD and
+Electrical_Ride7461's overlays, the sticks, Screen Test, Colors. Pre-Release 2.9.8-test is the same and the Brick Pro's Home
+button.** Both are drafts; he tests and publishes. Anything wrong: new drafts.
+- **The Home button is a commit of its own** (`The Brick Pro's Home button`, and any fix to it): it is what `main` doesn't have.
+  Its four (his, 15:34): Go Home, Mini Player, Fast Forward, Nothing. Diatom 0.9.40 is in both: without SETHOME its Home does nothing.
+- **Reflective LCD's makers:** Prashant Vaibhav said yes; the credits say "inspired by the work of", his word. Keep it at that.
+- **Its next, proposed:** GameMaker ports that save in `gamedata` inside the port's folder: their saves into Saves/Ports, a change of its own.
+- **Only a Brick can say:** Home in a game, a port and Dreamcast; Glass's speed in Dreamcast; the ten screen tests.
 - **First on a Brick, in this order:** Light Test (the order, the colors and the 5 V are read from
   TrimUI's kernel, never seen lit); lights in a game, in Dreamcast, charging, off again; a GBA game with
   Reflective LCD (`shade: Reflective LCD ... ms`, about 6 wanted, it was 11.7 to 17.8) and its Shadow
@@ -34,6 +33,38 @@ published, and nothing is until he says: he tests them first.** Anything wrong: 
   written by hand overflows); Smooth on a 480-line PlayStation picture is about a frame's 10 ms at worst.
 - GitHub's check-armhf failed once (ceae0b9): its sound check ran dry on a busy machine, in every
   go; passed on the next two commits.
+
+**GLASS (2027-01-01, his word at 09:20 and 09:22): on `wip/glass`, from `wip/after-2.9.6`; test image 7 of
+2.9.7-test. Not in either draft.** Appearance > Glass, Off to begin with, five plastics: see-through menus over what is
+behind them, blurred once as a menu opens. An option beside today's look, never instead of it. **His plan, if it runs smooth on a
+Brick: Glass is the next Pre-Release's item, and Lights moves to Public.** Neither is done until he says.
+- **Painted a frame** (screenfuls, counted here): menus 3.3, were 5.3; in a game 2.1, were 3.8; the systems 2.6, were 2.1; games
+  2.3, were 1.8. Off, 72 screens are the same to the pixel as before it.
+- **Only a Brick can say it is smooth.** Once Glass has been on, the log has `frames: glass, a menu: 60.0 a second, N of 1200
+  late` and the same for no glass, and `glass: what is behind a menu, ready in N ms`.
+- **Test image 11 (14:29, his):** Muse's and Lore's own **Glass** switch (on: Appearance's; off: their Colors), the reader's own (off to begin
+  with; of the book's paper, whatever Appearance has), headings in the rows' own letters but in Pixel Burst, the circuit traces gone, and Menu
+  Color seen on the menu as it is chosen (it kept the color it opened with).
+  **And in it (14:40, 14:43):** every shelf a color of its own (check-shelfcolors; twelve changed, cards with them by tools/recolorcards.py; the
+  lights' "Each Console's" follows by itself), the lights, the stick pages and Glass credited, and his rule: **a book's words are only ever in the
+  reader's own fonts (Eric's four, the player's choice), never the theme's.** The Y menu, bars and Chapters may be.
+- **Test image 10 (13:22, his):** image 9 had Muse and Lore in separate panes, the art in none, and Now Playing small: each page is **one
+  window** now, its parts marked off by thin lines, and Now Playing's cover is larger and in the middle (with Glass only).
+  **An open ebook is an e-reader (13:29):** its page, Y options and Chapters are flat and in the reader's Colors, never Glass; "Match Muse & Lore"
+  is their Colors setting. Lists, audiobooks and a read-along book's words keep Glass.
+- **Test image 9 (12:02 to 12:37, his):** Glass in Muse and Lore and a pixel cut of it for Pixel Burst; the List's title in the
+  List's letters; Show Game Count (Appearance > Shelves); every arrow and word inside its bubble and on its middle (check-bubbles);
+  **Lights in Appearance**; the Controls page brought up to date, and kept so with each test and release, as the website is (CLAUDE.md, all three).
+- **The lights light on his Brick Pro (image 8):** PD11 wasn't on, and our driver took it to be. Each stick's four are at the corners, in the
+  order top left, bottom left, bottom right, top right (his eyes). Said of one stick: the other is taken to be the same. **Both drafts'
+  Lights have neither fix: 2.9.7-test has to be made again before it is published.**
+- **His log of image 7:** shelves with Glass 60.2 a second, menus 60, its blur 40 to 74 ms once as a menu opens; one page at 40, taken to
+  be Lights (1,100 lines a frame; the device is painted once now).
+- **Left:** Dreamcast's menu (a process of its own) keeps the usual look; the see-through cartridges of the mockup aren't made.
+- **Next after image 9 (his, 2027-01-01, 12:20): Screen Test made over, for the Brick and the Brick Pro's own screens** (each
+  one's panel, size and timings; what a player looks for: dead or stuck pixels, backlight bleed, banding, gamma, tearing, edges).
+- **Waiting for his word:** Reflective LCD out of the drafts until its authors answer, or not; what the Home button does; whether
+  2.9.5's list is right. Licenses put right on the work branches (Diatom's added files MPL-2.0, as it is): neither draft has that.
 
 **THE MAINTAINER'S LIST (2026-12-31, 15:39), for the next chats.** His rules
 for it: bugs first, then easiest to hardest; LEDs and the new shaders and
@@ -144,7 +175,8 @@ what ChaOS ships; his readme isn't shipped. [13] waits until [14] is in.
   brings its screen and leaving it puts the player's shader back. His readme isn't shipped.
   **Before a release, the maintainer's word:** his shaders were read to match them, and the colors
   and response numbers are theirs, rounded; slot (Prashant Vaibhav) and Harlequin are
-  GPL-3.0. **Settled by him (2027-01-01): it ships, noted as heavily inspired by the originals** (CREDITS.md, the guide, the website, Diatom's THIRD-PARTY.md). If either author objects, it comes out.
+  GPL-3.0. **Prashant Vaibhav said yes (2027-01-01); Harlequin is written to and not heard from.** hi-ban, Pokefan531 (the colors' response), TWB64,
+  PixelShift and BGB are credited now; Pokefan531's license wasn't looked at (the page wouldn't open). **Settled by him (2027-01-01): it ships, noted as heavily inspired by the originals** (CREDITS.md, the guide, the website, Diatom's THIRD-PARTY.md). If either author objects, it comes out.
   His log (19:47): 11.7 to 17.8 ms on GBA, a game at 51.9 of 59.7: made over, 2.2 times less work. Shadow Direction added (his, 19:51).
 - [15] **DONE here, not on a Brick** (Button Test again 2027-01-01, on Lights' picture of the device, his idea; image 6). **Button Test and Calibrate Sticks as good-looking as the rest.** With
   [13]'s: only the buttons this device has (already so for L3 and R3, on the

@@ -55,6 +55,11 @@ that adds a feature and breaks another is not done.
   exception, the maintainer's (2026-12-02): Bluetooth's reconnect loop runs
   as TortOS intends, dialing a remembered headset during games too, so it
   comes back mid-game; ChaOS changes it only where ChaOS needs to.
+- **The Controls page is always current** (the maintainer, 2027-01-01: "very
+  important, just like the website"): every test image and release has what
+  every button does now, in MENU > Controls (the chaos repository's
+  `src/controls.c`, `make check-controls`), in docs/guide.md and on the
+  website. A button that changes, or a new one, changes all three with it.
 - Menus never overflow (`make check-menus`; `TORTOS_FITSPY=1` lists cut text).
 - **A row always does what it says, however many rows are around it.** The
   regression this project keeps having: a menu acts on rows by position
@@ -122,10 +127,8 @@ that adds a feature and breaks another is not done.
   from GitHub, tries it on a Brick and publishes it there, or says "publish
   <version>" in chat (`gh release edit v<version> --draft=false`). Publishing
   is the release: the testing channel's pointer moves then
-  (`release-published.yml`), and the website deploys then (`pages.yml` on
-  main, started by release-published.yml; it holds while a Public draft
-  waits, and while main's own version
-  has no published release).
+  (`release-published.yml`), and the website deploys then (`pages.yml`,
+  which holds while a Public draft waits).
 - Commits are authored `SkyWalker541 <178531074+SkyWalker541@users.noreply.github.com>`,
   committed with `GIT_COMMITTER_NAME=Claude GIT_COMMITTER_EMAIL=noreply@anthropic.com`,
   and end with the session's attribution trailers.

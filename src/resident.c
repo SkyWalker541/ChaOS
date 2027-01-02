@@ -623,6 +623,7 @@ const char *plat_resident_error(void) { return d_error; }
 
 /* ChaOS: the panel at the last pause, or "" when Diatom sent none. */
 const char *plat_resident_last_glass(void) { return d_glass; }
+void plat_resident_set_glass(const char *path) { snprintf(d_glass, sizeof d_glass, "%s", path); }
 
 static void d_note_level(const char *l);
 static void d_note_audio(const char *l);
@@ -1025,14 +1026,12 @@ static int diatom_wait(void)
 	int autostop_s = getenv("TORTOS_AUTOSTOP_S") ? atoi(getenv("TORTOS_AUTOSTOP_S")) : 0;
 
 	device_power_pressed();          /* drain stale presses */
-	plat_mute_keys_begin();
 
 	for (;;) {
 		char *l;
 
 		if (dsock < 0) return RES_DEAD;
-		/* MUTE IS READ DURING A GAME TOO (ChaOS: its two keys, not the switch,
-		 * which is Muse's and Lore's drawer's), and this is the half
+		/* THE SWITCH IS READ DURING A GAME TOO, and this is the half
 		 * that matters: a player reaching for it is almost always reaching
 		 * for it because a game is loud. plat_input_poll is not called from
 		 * here, so without this it does nothing for as long as
@@ -1045,7 +1044,6 @@ static int diatom_wait(void)
 		 * The cut reaches the game's audio because HpSpeaker Switch sits
 		 * below the mixer: measured 2026-09-16 by muting a tone played from a
 		 * second process while Diatom held the dmix slave. */
-		if (!d_other[0]) plat_mute_keys();   /* Dreamcast's tick reads them itself */
 		{
 			/* Dreamcast's level is the launcher's, not Deadcast's, which
 			 * knows no SETMUTE: this side puts the level back too */
@@ -1066,8 +1064,8 @@ static int diatom_wait(void)
 				snprintf(d_preview, sizeof d_preview, "%s", l + 13);
 				d_glass[0] = '\0';   /* this pause's, until GLASS says */
 			}
-			else if (strncmp(l, "GLASS\tpath=", 12) == 0)
-				snprintf(d_glass, sizeof d_glass, "%s", l + 12);
+			else if (strncmp(l, "GLASS\tpath=", 11) == 0)
+				snprintf(d_glass, sizeof d_glass, "%s", l + 11);
 			else if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 			else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 			else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);

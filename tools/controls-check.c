@@ -32,8 +32,9 @@ static void ck(int cond, const char *what)
  * written with no air around the slash - "L1/R1", not "L1 / R1". */
 static const char *const BUTTONS[] = {
 	"Up/Down", "Left/Right", "A", "B", "X", "Y", "L1/R1", "L2/R2",
-	"MENU", "SELECT/START", "POWER", "Volume rocker", "MENU+Vol", "F1+F2",
+	"MENU", "SELECT/START", "POWER", "Volume rocker", "Volume/Slider", "MENU+Vol", "F1+F2",
 	"F1 or F2", "M1+M2", "M1 or M2", "FN+Vol", "FN+both Vol", "L2+R2",
+	"MENU+X", "Left stick",
 };
 #define NBUTTONS ((int)(sizeof BUTTONS / sizeof BUTTONS[0]))
 
@@ -50,9 +51,12 @@ static int other_devices(const char *b)
 	if (!strncmp(b, "M1", 2)) return 1;
 	/* ChaOS: the Brick's brightness is MENU+Vol now; F1 and F2 are rewind
 	 * and fast forward, on a console's own page */
-	return pixel ? !strcmp(b, "MENU+Vol") || !strncmp(b, "F1", 2) ||
+	/* the Brick has a slider, which mutes: the two share a row there */
+	/* ChaOS: the Brick Pro's alone */
+	if (!strcmp(b, "Left stick")) return !pro;
+	return pixel ? !strcmp(b, "MENU+X") || !strcmp(b, "MENU+Vol") || !strcmp(b, "Volume/Slider") || !strncmp(b, "F1", 2) ||
 	               !strncmp(b, "M1", 2)
-	             : !strcmp(b, "FN+Vol") || !strcmp(b, "FN+both Vol") ||
+	             : !strcmp(b, "Volume rocker") || !strcmp(b, "FN+Vol") || !strcmp(b, "FN+both Vol") ||
 	               !strcmp(b, "L2+R2");
 }
 
@@ -278,7 +282,7 @@ static void pages_are_named(void)
 	int p, q;
 
 	printf("the pages\n");
-	ck(CTL_PAGES == 6, "six pages: a game's buttons are on its console's Controls");
+	ck(CTL_PAGES == 7, "seven pages: a game's buttons are on its console's Controls");
 	for (p = 0; p < CTL_PAGES; p++) {
 		ck(ctl_page_name((ctl_page)p) && ctl_page_name((ctl_page)p)[0],
 		   "every page is named");
@@ -315,7 +319,8 @@ static void pagers_and_consoles(void)
 		gb.value[i] = i < 4 || i >= 8 ? "A" : "None";
 		md.value[i] = "C";
 	}
-	ck(ctl_console_pages(&gb) == 4, "six Game Boy buttons: two pages of them and two of shortcuts");
+	/* MENU + F1, the mini player, made its eight shortcuts nine (2.9.7-test) */
+	ck(ctl_console_pages(&gb) == 5, "six Game Boy buttons: two pages of them and three of shortcuts");
 	/* 2.8.5-test: the three state chords made rewind's nine shortcuts three
 	 * pages of three */
 	ck(ctl_console_pages(&md) == 6, "ten Genesis buttons: three, and three of shortcuts (rewind on)");
@@ -402,6 +407,7 @@ int main(void)
 		pro = d == 2;
 		ctl_set_fn_volume(pixel);
 		ctl_set_battery_lights(pixel);
+		ctl_set_sticks(pro);
 		printf("on the %s:\n", pixel ? "Pixel 2" : pro ? "Brick Pro" : "Brick");
 		every_button_somewhere();
 		no_page_repeats();

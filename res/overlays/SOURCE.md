@@ -57,6 +57,26 @@ From 2.8.8-test, his grids again (laid over the game), and his PICO-8 overlay
 | Game Boy Color | OG Warm PixelPop | GBC/768p/SkyWalker541/native/BRICK_NATIVE_GBC_OG_WARM_PIXELPOP.png |
 | PICO-8 | Fantasy Console | P8/768p/SkyWalker541/Native/Pico8.png |
 
+## Electrical_Ride7461
+
+By Electrical_Ride7461 (https://www.reddit.com/user/Electrical_Ride7461), from
+their TrimUI Brick LCD 1.2.1, used and changeable with their permission (the
+maintainer, 2026-12-31). The pictures unchanged, renamed for the menu, all for
+Display Mode Integer:
+
+| Console | Name in ChaOS | File in TrimUI Brick LCD |
+| :--- | :--- | :--- |
+| Game Boy | Electrical_Ride7461 - Frost | Overlays/GB/Brick-GB-Frost1280.png |
+| Game Boy | Electrical_Ride7461 - Galaxy | Overlays/GB/Brick-GB-Galaxy.png |
+| Game Boy | Electrical_Ride7461 - Light | Overlays/GB/Brick-GB-Light.png |
+| Game Boy | Electrical_Ride7461 - Pocket | Overlays/GB/Brick-GB-Pocket.png |
+| Game Boy Color | Electrical_Ride7461 - Lime | Overlays/GBC/Brick-GBC-Lime.png |
+| Game Boy Advance | Electrical_Ride7461 - Minimal | Overlays/MGBA/Brick-GBA-Minimal.png |
+| Game Boy Advance | Electrical_Ride7461 - Rainbow | Overlays/MGBA/Brick-GBA-Rainbow.png |
+
+Their shaders, which these were drawn to go with, aren't here: ChaOS's own
+shaders go with them.
+
 ## KrutzOtrem
 
 By KrutzOtrem, under the MIT License (LICENSE-KrutzOtrem.txt, the copy in each

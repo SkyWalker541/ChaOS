@@ -93,6 +93,18 @@ SHOTS = {
     # the Brick Pro's own screens
     "pro-sticks":        (PN, ["--sticks", "1"]),
     "pro-btntest":       (PN, ["--btntest", "14"]),
+    "pro-stick":         (PN, ["--stickpage", "10"]),
+    "pro-lights":        (PN, ["--lights", "21"]),
+    # Glass and Lights
+    "glass-menu":        (FP, ["--glass", "purple", "--sys", MS, "--menu", "4"]),
+    "glass-game":        (FP, ["--glass", "ice", "--sys", GBA, "--screen", "games", "--gmenu", "1"]),
+    "glass-muse":        (FP, ["--glass", "purple", "--cl", "0,0,0,2"]),
+    "glass-np":          (FP, ["--glass", "smoke", "--nowplaying", "1", "2", "71"]),
+    "glass-pixelburst":  (PB, ["--glass", "crt", "--sys", MS, "--menu", "4"]),
+    "glass-book":        (FP, ["--cl", "1,92,14,2"]),
+    "lights":            (PN, ["--lights", "11"]),
+    "lights-custom":     (PN, ["--lights", "21"]),
+    "screentest":        (PN, ["--scrtest", "903"]),
     # a console's menu and the in-game menu
     "sysmenu":           (PN, ["--sys", MS, "--screen", "games", "--menu", "0"]),
     "performance":       (PN, ["--sys", MS, "--screen", "games", "--menu", "9"]),
@@ -142,6 +154,10 @@ def shot(name, kv, flags):
                TORTOS_CARD=f"{STAGE}/card", TORTOS_USERDATA=f"{STAGE}/ud",
                TORTOS_SHARED=f"{STAGE}/root", TORTOS_FONT=os.path.join(ROOT, "res/fonts/menu.ttf"),
                SDL_VIDEODRIVER="offscreen")
+    if name.startswith("pro-"):
+        env["TORTOS_LIGHTS"] = "pro"
+    elif name.startswith("lights"):
+        env["TORTOS_LIGHTS"] = "brick"
     with open("/tmp/tortos_fake_batt", "w") as f:
         f.write("76\n")
     try:

@@ -66,36 +66,31 @@ card is the thing to wipe before it goes to anyone else.
 
 ## Controls and menus
 
-### The slider: Muse and Lore over a game (ChaOS)
+### The slider mutes
 
-**While you play, move the slider switch down and Muse or Lore slides down over it;
-move it up and the game goes on.** The game pauses behind it, blurred. Only the
-slider opens and closes the drawer, and where the slider is always says whether
-it is there:
+**The slider switch is mute: down, the sound is off; up, it is back**, on the
+shelves and in every game, port and player. Where it is always says which, at
+start too, so a Brick that is silent from the moment it turns on has its slider
+down. A volume button pressed meanwhile changes nothing and says that the mute
+switch is on. A Brick without the slider has the volume buttons, which go down
+to silent.
 
-- in the in-game menu the slider does nothing; leave the menu with it down and
-  the drawer opens;
-- a game started with the slider down opens with the drawer over it;
-- turned off with the drawer open, the Brick comes back to it, the game still
-  paused behind. If the slider was moved up meanwhile, it comes back to the
-  in-game menu, as always.
+### The mini player: Muse and Lore over a game (ChaOS)
 
-The drawer is for choosing what to play and playing it: Now Playing, Cover
+**While you play, press MENU and F1 together and Muse or Lore slides down over
+the game; press them again and the game goes on.** The game pauses behind it,
+blurred.
+
+It is for choosing what to play and playing it: Now Playing, Cover
 Flow, artists, albums, songs, genres, composers, playlists, books, authors and
 chapters, Shuffle Songs and the Sleep Timer, with the same buttons as in Muse
 and Lore. **SELECT** and **START** change between the two, **B** goes back, and
-**F1+F2** lock the screen while something plays; locked, the slider waits
-for the unlock too, so a pocket can't start the game. If it was moved up
-meanwhile, unlocking brings the in-game menu, the game still paused. Settings, artwork, changing
+**F1+F2** lock the screen while something plays. Settings, artwork, changing
 playlists and a read-along book's words are in the full-screen Muse and Lore,
 which SELECT and START open from the shelves and from the in-game menu.
 
 It is there in every console's games, Dreamcast's too. Ports and PICO-8 stop
-the music, so the slider does nothing in them.
-
-**Mute** is Volume Up and Volume Down pressed together, anywhere, games and
-ports included. Do it again, or press either one alone, and the sound is back.
-The slider no longer mutes.
+the music, so it isn't in them. F1 alone still rewinds.
 
 ### The Brick Pro (ChaOS)
 
@@ -110,12 +105,33 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
   console had it.
 - **ANALOG Button** (a PlayStation game's menu): the DualShock's ANALOG
   button, below.
-- **Calibrate Sticks** (MENU > System Settings, on the Pro only): each
-  stick's middle, its ends, and which way is up. The sticks work the right
-  way round without it; calibrating fine-tunes them.
-- **Button Test** and **Screen Test** (System Settings, on every Brick):
-  every button, and on the Pro both sticks and L3 and R3, shown as they're
-  pressed and written to the log; and the panel, pattern by pattern.
+- **Sticks** (MENU > System Settings, on the Pro only). **Calibrate Sticks**
+  learns each stick's middle, its ends, and which way is up; every step waits
+  for A, L1 or R1. The sticks work the right way round without it;
+  calibrating fine-tunes them. **Left Stick** and **Right Stick** each have a
+  page of their own, which shows the stick as you push it, how far that is and
+  what a game gets for it, in percent:
+  - **Dead Zone**, 0 to 50% (8% to begin with): that much of a push is
+    nothing. Make it larger if a game moves by itself, smaller to have it
+    answer sooner.
+  - **Full Push At**, 60 to 100% (97%): from there on, a game sees the stick pushed
+    all the way.
+  - **Response**: Linear, Precise 1 to 10 (finer near the middle) or Quick 1 to
+    10 (more of the way, sooner). Precise 2 to begin with.
+  - **Same for the other stick**, and **Back to Normal**.
+
+  They are for every console's games and Dreamcast (which has one stick), and
+  for ports but for Response; a port with a dead zone of its own adds it.
+- **Button Test** (System Settings, on every Brick):
+  a picture of your device, each button on it lit while it's down and green once
+  it has been seen, the last one's name on its screen, with the mute slider, and
+  on the Pro Home, both sticks and L3 and R3, all of it written to the log.
+- **Screen Test** (System Settings), for the Brick's 3.2 inch screen and the Brick Pro's 3.95:
+  Dead Pixels, Light Leaks, Even Light, Shades, Smooth Color, Sharpness, Edges,
+  Motion, Game Pixels (each console's, at its Integer size) and Wake a Stuck
+  Pixel. Each says what to look for. Left and Right go through its pictures, Up
+  and Down change the brightness for the test alone, X hides the words, and B
+  goes back. Motion counts the pictures that came late, in the log too.
 
 | | |
 |---|---|
@@ -140,7 +156,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **F2** / **F1** (in game) | fast forward: 2x, 3x, 4x, then back to normal / rewind, held, when it's on |
 | **MENU+SELECT** (in game) | save and quit, back to the shelf |
 | **MENU** (inside any menu) | closes the whole menu, however deep in it you are. B goes back one screen |
-| **SELECT** | Muse, the music player, from anywhere but a running game, the in-game menu included. Again to close it. In a game, the slider |
+| **SELECT** | Muse, the music player, from anywhere but a running game, the in-game menu included. Again to close it. In a game, **MENU + F1** opens the mini player |
 | **START** | Lore, the audiobook player, the same way. Inside either, the other button switches to the other |
 | **POWER** | powers off. In a game, the game is saved first |
 
@@ -184,10 +200,10 @@ console inside it, the running game in a game. Inside any of them MENU closes
 the whole menu at once - from Play Time or Wi-Fi straight back to where you
 were, or back into the game - and B goes back one screen at a time.
 
-**The device carries this table itself**, under **MENU > Controls**: five pages
+**The device carries this table itself**, under **MENU > Controls**: seven pages
 that left and right step through - moving, the shelf, the menus (ChaOS's: A,
 B, left and right to change a setting, and Y held in the in-game menu to see
-the game behind it), Muse, and the buttons that work anywhere. ChaOS calls it
+the game behind it), Now Playing, Muse's and Lore's lists, a book, and the buttons that work anywhere. ChaOS calls it
 Main Menu Controls; a game's buttons are on its console's own Controls (GB
 Controls, Genesis Controls), from the in-game menu and the console's menu,
 with Button Mapping under it. It is the copy that is always to hand, and the one
@@ -208,7 +224,6 @@ than any one console:
 | **System Settings** | a page of the device's own settings: the sound, the clock, the status line and Auto Off |
 | **Audio Output** (System Settings) | `Auto` or `Speaker`, and where Auto landed - see **Audio** below |
 | **Audio Channels** (System Settings) | `stereo`, `mono`, `mono left` or `mono right` - see **Audio** below |
-| **Whisper Mode** (System Settings) | `On` or `Off`, on the Brick only - eight quieter volume steps under the floor (its hint reads "quieter volume"), see **Whisper Mode** below |
 | **Date & Time** (System Settings) | the clock, the time zone and 12- or 24-hour, set with left and right - see below |
 | **Show Clock** (System Settings) | `On` or `Off` - the time at the top of every menu |
 | **Show Battery** (System Settings) | `Icon`, `Percent`, `Icon and percent` or `Off` - the battery at the top of every menu |
@@ -218,8 +233,8 @@ than any one console:
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
-| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, and Shelves |
-| **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
+| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Lights**, and Shelves |
+| **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, **Show Game Count** (how many games, under each console), Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
 | **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
 | **Show Favorites** (Shelves) | `On` or `Off` - whether the Favorites shelf appears on the systems row. Off, Y still marks favorites, and they come back when it's on |
@@ -328,10 +343,10 @@ Recommended goes back to the console's own:
 | Consoles | Styles |
 |---|---|
 | NES, SNES, Genesis, Master System, TurboGrafx-16, PlayStation | crt-lottes-fast, Scanlines, Soft CRT, Bright CRT, Smooth, Sharp Pixels |
-| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, LCD Grid, Dot, Sharp Pixels |
-| Game Gear, Neo Geo Pocket and Color | lcd3x, LCD Grid, Dot, Sharp Pixels |
+| Game Boy, Color, Advance | PT SkyWalker541, lcd3x, LCD Grid, Dot, Sharp Pixels, Reflective LCD |
+| Game Gear, Neo Geo Pocket and Color | lcd3x, LCD Grid, Dot, Sharp Pixels, Reflective LCD |
 
-Soft CRT, Bright CRT and LCD Grid are ChaOS's own. Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
+Soft CRT, Bright CRT, LCD Grid and Reflective LCD are ChaOS's own. Reflective LCD is an unlit screen, with ink, gaps and a soft shadow behind each dark pixel, inspired by the work of Electrical_Ride7461, Prashant Vaibhav and Harlequin, in six looks: **Galaxy**, **Pocket**, **Light** and **Frost** in one color, **Lime** and **Rainbow** in the game's. Choosing one of Electrical_Ride7461's overlays turns on the look it was drawn for, and choosing another overlay puts your shader back. You can also mix them as you like on the Shader page. Smooth rounds off the jagged edges of 2D games. Sharp Pixels is no effect: it
 keeps every pixel the same size at Aspect and Stretch. Dreamcast's is in a
 game's MENU, under **Options > Shader**: Scanlines, or Scanlines + Grille.
 
@@ -455,6 +470,43 @@ Dreamcast game. One firmware, one piece of
 feedback - tinted by which of the two it is, warm for brightness and cyan for
 volume, so the line says what it is without a glyph or a number on it.
 
+## Lights (ChaOS)
+
+**Appearance > Lights**, on the Brick and the Brick Pro. They are off until
+you turn them on. The picture beside the settings shows what each light is
+doing.
+
+- **Style**: twelve to choose from, or **My Own**, which is what you set under
+  Customize.
+- **Brightness**: of all of them together.
+- **Colors**: the style's, your Menu Color, or **Each Console's**, which follows
+  the shelf you are on and the game you play.
+- **Customize**: each light by itself, or all at once: the top bar, F1, F2, and
+  the shoulders; on the Brick Pro also a ring round each stick. Each has an
+  effect, one or two colors, a speed and a brightness. Changing one makes the
+  style your own, with the rest of it as it was.
+- **In Games**: the same, dimmer, or off. Off, only a battery about to run out
+  still shows.
+- **Alerts**: the top bar breathes red when the battery is low, fills up while
+  it charges, and there is a moment of gold for an achievement. Each can be
+  turned off; charging can take all the lights.
+
+| Effect | |
+|---|---|
+| Solid, Gradient | Still: one color, or the first to the second |
+| Breathe, Heartbeat | One color, in and out |
+| Blend | From one color to the other and back |
+| Rainbow, Wave | Every color in turn, together or moving across |
+| Comet, Sparkle, Ember | The first color over the second: running along, in glints, as a fire |
+| On Press | Lights up with every button you press but Power |
+| Stick | On the Brick Pro: brightens as the stick is pushed |
+| Direction | On the Brick Pro, for a stick's own ring: the ring in one color, and the side you push to in another |
+| Battery | As much of it lit as there is charge |
+
+In a color, **X** is for fine tuning: its hue, how strong it is and how light.
+**A** keeps it and **B** puts back the one before. Picking one sets **Colors** to
+The Style's, so that it is the one you see.
+
 ## Audio
 
 Sound can come out of four places, and ChaOS picks in a fixed order:
@@ -489,12 +541,9 @@ only, with the other silent, on headphones, a Bluetooth headset or a USB-C
 adapter. On the speaker they play as `mono`, since a speaker is not on one
 ear. It covers games and Muse alike, and takes effect as you change it.
 
-**Whisper Mode** adds eight steps under the quietest level of the volume scale,
-for listening late without the speaker's floor being too loud. The steps are
-the same size as the normal ones, so the scale grows downward. Switching it on
-or off keeps the loudness you have, so nothing jumps. On headphones the floor
-is the register's own limit, so the extra steps there are finer rather than
-quieter. It is on the Brick only.
+The volume scale has 28 steps, the lowest eight of them for listening late.
+On headphones the floor is the hardware's own limit, so the lowest steps there
+are finer rather than quieter.
 
 The wired jack has its own volume range, not the speaker's. The two are about
 9 dB apart, and the level is re-mapped the moment a cable goes in or out, so
@@ -601,9 +650,9 @@ adds the song to a playlist or changes its artwork (in a book with its text, X s
 
 **Settings** (MENU opens it too, anywhere in Muse or Lore): **Play Order** (In
 Order, Repeat All, Repeat One, Shuffle), the count, **Sort By**, **Lock
-Screen**, **Dark Mode**, **Album Art** and
+Screen**, **Glass**, **Colors**, **Album Art** and
 **Rescan Folder**; Lore's has **Reading Size** in place of Album Art. A, Left
-and Right change a row. **Dark Mode** draws Muse and Lore, both, in dark colors. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
+and Right change a row. **Glass** is whether Muse and Lore wear Appearance's Glass; with it off they have their own **Colors**, one choice for both: Light, Charcoal, Night, Dusk, Amber or Sepia. **Album Art** looks up covers on MusicBrainz and the Cover Art Archive
 for the albums with none (or a small one), and for Singles by each song's
 artist and album tags, showing what it is looking up, how far it has got and
 what it found; it needs Wi-Fi, and B stops it.
@@ -718,7 +767,7 @@ told apart. A on one opens its page, where you left it:
 | **L1/R1** | the chapter before or after |
 | **A** | **autoread**: the page scrolls by itself, the line being read held halfway down. A again pauses it; moving the page by hand stops it |
 | **X** | how far through the book you are and the minutes left in the chapter |
-| **Y** | the options, for every book: **Font** (Literata, Crimson Pro, Atkinson Hyperlegible, Inter), **Size**, **Colors** (Match Lore, which follows Dark Mode, Night, Dusk, Amber, Sepia), **Autoread Speed** (200 to 600 words a minute) and **Chapters** |
+| **Y** | the options, for every book: **Font** (Literata, Crimson Pro, Atkinson Hyperlegible, Inter), **Size**, **Colors** (Match Muse & Lore, which follows their Colors, or Night, Dusk, Amber, Sepia), **Glass** (the options and bars as frosted paper, in the book's colors; off to begin with, and nothing to do with Appearance's), **Autoread Speed** (200 to 600 words a minute) and **Chapters** |
 | **B** | back to Lore |
 
 The place is kept as you read, and when you leave or the Brick turns off. A book
@@ -798,7 +847,7 @@ with the song that ended the last. The mode is kept across restarts.
 **While music plays, a running game is silent.** Only the game's own sound:
 the music, the volume keys and mute all carry on as before. Pause
 the music, or let the album end, and the game is heard again within a tenth of
-a second. The slider is the quick way to Muse and Lore mid-game, and SELECT or START in the in-game menu opens them in full.
+a second. **MENU + F1** is the quick way to Muse and Lore mid-game, and SELECT or START in the in-game menu opens them in full.
 
 An album's tracks are a list over its shelf, the one playing or paused marked
 so. A on a track plays the album from there and opens Now Playing; on
@@ -1040,8 +1089,8 @@ computer.
   Syncthing carries them. RomM's sync doesn't.
 - **More than one disc**: a folder of the discs and an `.m3u`, as for the
   PlayStation, and **Disc** in the in-game menu.
-- **Music plays on** into the game, which is quiet while it does, and the
-  slider opens the Muse and Lore drawer, as in every console's games. SELECT
+- **Music plays on** into the game, which is quiet while it does, and **MENU +
+  F1** opens the mini player, as in every console's games. SELECT
   and START open them in full from the in-game menu.
 - **Performance** (MENU on the shelf, or X on a game) sets the CPU's speed.
   Overlays, ChaOS's shaders, Display Mode, cheats, rewind and achievements

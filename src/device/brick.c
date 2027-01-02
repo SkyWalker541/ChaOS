@@ -6,12 +6,12 @@
 #include "displayer.h"
 #include "atomic.h"
 #include "audioout.h"
-#include "drawer.h"
 #include "db.h"
 #include "device.h"
 #include "fbhold.h"
 #include "portsticks.h"
 #include "platform.h"
+#include "volrungs.h"
 #include "fits.h"
 
 #include <errno.h>
@@ -23,6 +23,7 @@
 #include <linux/input.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #endif
 #include <signal.h>
 #include <stdio.h>
@@ -78,6 +79,7 @@ static const struct { int code; in_button b; } keymap[] = {
 	{ BTN_TL2, IN_L2 },           { BTN_TR2, IN_R2 },
 	/* ChaOS: the Brick Pro's L3 and R3 (ChaOS's plastron patch 0054) */
 	{ BTN_TRIGGER_HAPPY1, IN_L3 }, { BTN_TRIGGER_HAPPY2, IN_R3 },
+	{ KEY_HOMEPAGE, IN_HOME },           /* ChaOS: the Brick Pro's, under its volume keys */
 };
 #endif
 
@@ -199,6 +201,47 @@ bool plat_soft_show(bool on)
 #endif
 }
 
+/* ChaOS: how smoothly frames come, by what they are of. A frame is timed from
+ * the one before it, where both are of the same thing: a shelf at rest draws
+ * none, and says so (render). */
+#define FRAME_KINDS 6
+static struct { const char *of; unsigned n, late; uint64_t sum; unsigned worst; } frames[FRAME_KINDS];
+static const char *frames_of;
+static int frames_said;
+
+void plat_frames_of(const char *what) { frames_of = what; }
+
+static void frames_note(void)
+{
+	static uint64_t was;
+	static const char *was_of;
+	struct timespec t;
+	const char *of = frames_of;
+	uint64_t now;
+	unsigned d;
+	int i;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	now = (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
+	d = of != was_of || now - was > 2000000 ? 0 : (unsigned)(now - was);
+	was = now;
+	was_of = of;
+	frames_of = NULL;            /* each says what it is */
+	if (!of || !d || frames_said >= 60) return;
+	for (i = 0; i < FRAME_KINDS - 1 && frames[i].of && frames[i].of != of; i++) ;
+	if (frames[i].of != of) { memset(&frames[i], 0, sizeof frames[i]); frames[i].of = of; }
+	frames[i].n++;
+	frames[i].sum += d;
+	if (d > 20000) frames[i].late++;      /* one a screen missed, at 60 a second */
+	if (d > frames[i].worst) frames[i].worst = d;
+	if (frames[i].n < 1200) return;
+	fprintf(stderr, "frames: %s: %.1f a second, %u of %u late, the longest %.1f ms\n", of,
+	        frames[i].n * 1e6 / (double)frames[i].sum, frames[i].late, frames[i].n, frames[i].worst / 1000.0);
+	frames_said++;
+	memset(&frames[i], 0, sizeof frames[i]);
+	frames[i].of = of;
+}
+
 void plat_present(void)
 {
 	static bool shown;
@@ -227,6 +270,7 @@ void plat_present(void)
 	}
 	plat_shot_frame(ren);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
 	SDL_RenderPresent(ren);
+	frames_note();
 }
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, NULL); }
 
@@ -471,11 +515,15 @@ static const int stick_abs[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
 #endif
 static int  g_raw[4];
 static plat_stick_cal g_cal[4];
+static stick_feel g_feel[2] = { STICK_FEEL_USUAL, STICK_FEEL_USUAL };   /* the left's, the right's (portsticks.h) */
+static bool g_stick_idle;              /* the left stick moves no menu: a page that shows the sticks */
 static unsigned g_stick_dirs;          /* the d-pad directions the left stick holds */
 /* ChaOS: and the ones the d-pad itself holds, so letting go of one doesn't let
  * go of a direction the other still holds (left, right, up, down) */
 static unsigned g_pad_dirs;
 static const in_button dir_btn[4] = { IN_LEFT, IN_RIGHT, IN_UP, IN_DOWN };
+
+static void lights_sticks(void);   /* the lights that answer to them */
 
 static void sticks_load(void)
 {
@@ -498,11 +546,13 @@ static void sticks_load(void)
 		}
 	}
 	snprintf(path, sizeof path, "%s/sticks.cfg", P_USERDATA);
-	if (!(f = fopen(path, "r"))) return;
+	g_feel[0] = g_feel[1] = (stick_feel)STICK_FEEL_USUAL;
+	if (!(f = fopen(path, "r"))) { lights_sticks(); return; }
 	while (fgets(line, sizeof line, f)) {
 		char n[8];
 		int idx, neg, mid, pos;
 
+		if (stick_feel_line(line, g_feel)) continue;
 		if (sscanf(line, "%7s %d %d %d %d", n, &idx, &neg, &mid, &pos) != 5) continue;
 		if (idx < 0 || idx > 3 || neg == mid || pos == mid) continue;
 		for (i = 0; i < 4; i++)
@@ -511,6 +561,7 @@ static void sticks_load(void)
 			}
 	}
 	fclose(f);
+	lights_sticks();
 }
 
 /* ChaOS: the fallback kernel (dist/brick/plastron/source/boot.cmd). The
@@ -616,13 +667,17 @@ bool plat_sticks(int raw[4])
 	return g_sticks;
 }
 
-void plat_sticks_reload(void) { if (g_sticks) sticks_load(); }
+/* (on a device with none there is nothing to read; the checks' host has the file) */
+void plat_sticks_reload(void) { if (g_sticks || fd_pad < 0) sticks_load(); }
 
 bool plat_sticks_cal(plat_stick_cal out[4])
 {
 	memcpy(out, g_cal, sizeof g_cal);
 	return g_sticks;
 }
+
+void plat_sticks_feel(stick_feel out[2]) { memcpy(out, g_feel, sizeof g_feel); }
+void plat_sticks_idle(bool on) { g_stick_idle = on; }
 
 /* A direction, -1 to 1 */
 float plat_stick_axis(const plat_stick_cal *c, const int raw[4])
@@ -670,7 +725,7 @@ bool plat_panel_info(char *out, size_t n, double *hz)
 /* ChaOS: the sticks for a port (portsticks.h): the mapping's fields for
  * SDL, and each axis's range set around its calibrated middle until the port
  * ends. NULL with no sticks, or on the way back. */
-const char *plat_port_sticks(bool on)
+const char *plat_port_sticks(int how)
 {
 	static char map[128];
 #ifdef __linux__
@@ -678,7 +733,7 @@ const char *plat_port_sticks(bool on)
 	static int was_set[4];
 	int i;
 
-	if (!on) {
+	if (how == PORT_STICKS_BACK) {
 		for (i = 0; i < 4; i++)
 			if (was_set[i] && fd_pad >= 0) ioctl(fd_pad, EVIOCSABS(stick_abs[i]), &saved[i]);
 		memset(was_set, 0, sizeof was_set);
@@ -689,6 +744,7 @@ const char *plat_port_sticks(bool on)
 		unsigned long abs_bits[NLONGS(ABS_MAX)];
 		portsticks_cal cal[4];
 		portsticks_range range[4];
+		const stick_feel plain[2] = { { 8, 100, 0 }, { 8, 100, 0 } };
 		int sdl_axis[4], set[4], code, n = 0, r;
 
 		/* SDL's numbering: every axis the device has, in ABS order, the
@@ -706,7 +762,7 @@ const char *plat_port_sticks(bool on)
 			cal[i].idx = g_cal[i].idx; cal[i].neg = g_cal[i].neg;
 			cal[i].mid = g_cal[i].mid; cal[i].pos = g_cal[i].pos;
 		}
-		if (!portsticks_build(cal, sdl_axis, map, sizeof map, range, set)) return NULL;
+		if (!portsticks_build(cal, sdl_axis, how == PORT_STICKS_PLAIN ? plain : g_feel, map, sizeof map, range, set)) return NULL;
 		for (r = 0; r < 4; r++) {
 			struct input_absinfo ai;
 
@@ -721,7 +777,7 @@ const char *plat_port_sticks(bool on)
 		return map;
 	}
 #else
-	(void)on;
+	(void)how;
 	(void)map;
 	return NULL;
 #endif
@@ -733,8 +789,10 @@ static void sticks_dpad(in_state *st)
 	float v[4] = { -x, x, -y, y };
 	int i;
 
+	if (g_stick_idle) memset(v, 0, sizeof v);
+
 	for (i = 0; i < 4; i++) {
-		bool held = g_stick_dirs & (1u << i), want = held ? v[i] > 0.33f : v[i] > 0.5f;
+		bool held = g_stick_dirs & (1u << i), want = held ? v[i] > portsticks_back(&g_feel[0]) : v[i] > portsticks_push(&g_feel[0]);
 
 		if (want == held) continue;
 		g_stick_dirs ^= 1u << i;
@@ -806,6 +864,7 @@ static void key_in(in_state *st, int code, bool down)
 				plat_set_btn(st, keymap[i].b, down || (g_stick_dirs & (1u << k)));
 				return;
 			}
+			if (down && menu_held && keymap[i].b == IN_F1) menu_chorded = true;   /* MENU + F1, the player */
 			plat_set_btn(st, keymap[i].b, down);
 			return;
 		}
@@ -853,6 +912,37 @@ static void pad_resync(in_state *st)
 }
 #endif
 
+#ifdef __linux__
+static bool pad_key_down(int code)
+{
+	unsigned long held[NLONGS(KEY_MAX)] = { 0 };
+
+	return fd_pad >= 0 && ioctl(fd_pad, EVIOCGKEY(sizeof held), held) >= 0 && BIT_IS_SET(held, code);
+}
+#endif
+
+/* As the kernel has it as well: a screen that opens forgets what was held
+ * before it (plat_input_flush), and MENU kept down through F1 twice is still
+ * MENU + F1 the second time */
+bool plat_menu_held(void)
+{
+#ifdef __linux__
+	return menu_held || pad_key_down(BTN_MODE);
+#else
+	return false;
+#endif
+}
+
+bool plat_chord_held(void)
+{
+#ifdef __linux__
+	return pad_key_down(BTN_MODE) || pad_key_down(BTN_THUMBL);
+#else
+	return false;
+#endif
+}
+
+
 static void poll_fd(int fd, in_state *st)
 {
 #ifdef __linux__
@@ -881,36 +971,23 @@ static void poll_fd(int fd, in_state *st)
 #endif
 }
 
-/* ChaOS: MUTE, Volume Up and Down together, on every screen and in ports: the
- * second key down is the chord, whichever it is. The first has moved the level
- * a step by then: it goes back. Neither does anything more until it is let go
- * of. And one of them alone, let go of, brings the sound back when it is
- * muted, as anywhere: a level rising with nothing heard reads as broken. */
-static void mute_chord(in_state *st, bool say)
-{
-	static int before = -1;      /* the level as the first key went down */
-	static bool alone;           /* one key, while muted */
-	bool up = st->down[IN_VOLUP], dn = st->down[IN_VOLDN];
+/* ChaOS: with the slider on mute a volume key moves nothing, here and in ports:
+ * the level is as it was when the sound comes back. It is said, for a player
+ * who doesn't know why it is silent. And the slider, as it moves. */
+static bool g_keys_plain;
+static int  g_mute_told = -1;       /* as last said, here or by a game's own notice (plat_mute_poll) */
+void plat_keys_plain(bool on) { g_keys_plain = on; }
 
-	if (st->pressed[IN_VOLUP] || st->pressed[IN_VOLDN]) {
-		if (up && dn) {
-			if (before >= 0) plat_volume_nudge(before - plat_volume_get());
-			before = -1;
-			alone = false;
-			plat_mute_set(!plat_muted());
-			if (say) plat_osd_say(plat_muted() ? "Mute\nOn" : "Mute\nOff");
-			st->pressed[IN_VOLUP] = st->pressed[IN_VOLDN] = false;
-			st->down[IN_VOLUP] = st->down[IN_VOLDN] = false;
-		} else {
-			before = plat_volume_get();
-			alone = plat_muted();
-		}
-	} else if (alone && !up && !dn) {
-		alone = false;
-		plat_mute_set(false);
-		if (say) plat_osd_say("Mute\nOff");
-	}
-	if (!up && !dn) before = -1;     /* never a level from an earlier press */
+static void mute_keys_said(in_state *st)
+{
+	int now = plat_muted();
+	const int was = g_mute_told;
+
+	if (g_keys_plain) { g_mute_told = now; return; }
+	if (was >= 0 && was != now) plat_osd_say(now ? "Mute\nOn" : "Mute\nOff");
+	else if (now && (was < 0 || st->pressed[IN_VOLUP] || st->pressed[IN_VOLDN])) plat_osd_say(PLAT_MUTED_SAY);
+	g_mute_told = now;
+	if (now) st->pressed[IN_VOLUP] = st->pressed[IN_VOLDN] = st->down[IN_VOLUP] = st->down[IN_VOLDN] = false;
 }
 
 void device_child_poll(in_state *st)
@@ -919,7 +996,7 @@ void device_child_poll(in_state *st)
 	menu_tap_end(st);
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
-	mute_chord(st, true);       /* said over a port's screen by plat_osd_port */
+	mute_keys_said(st);         /* said over a port's screen by plat_osd_port */
 }
 
 /* ChaOS: whether any button is down now, asked of the kernel: for a panel that
@@ -1023,82 +1100,13 @@ void plat_input_poll(in_state *st)
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
 	poll_fd(fd_power, st);
-	mute_chord(st, true);
+	mute_keys_said(st);
 }
 
 /* The launcher and Diatom take turns on one framebuffer here, so there is
  * nothing to hand over. */
 void device_display_release(void) { }
 void device_display_take(void) { }
-
-/* ChaOS: the same chord while a game runs on Diatom, which has the volume keys:
- * a second reader of them here, for the two together alone, and one alone
- * while muted. Diatom has moved the level a step each way by then. True when
- * mute changed. Called ten times a second; it reads what is waiting, no more. */
-#ifdef __linux__
-static mute_keys mk;
-
-static bool key_held(int fd, int code)
-{
-	unsigned long b[NLONGS(KEY_MAX)] = { 0 };
-
-	return fd >= 0 && ioctl(fd, EVIOCGKEY(sizeof b), b) >= 0 && BIT_IS_SET(b, code);
-}
-
-static void mute_keys_held(void)
-{
-	mk.up   = key_held(fd_pad, KEY_VOLUMEUP) || key_held(fd_keys, KEY_VOLUMEUP);
-	mk.dn   = key_held(fd_pad, KEY_VOLUMEDOWN) || key_held(fd_keys, KEY_VOLUMEDOWN);
-	mk.menu = key_held(fd_pad, BTN_MODE);
-	mk.alone = false;
-}
-
-/* As a game starts or goes on: a key let go of in the menu was read there, and
- * one thought still held made the other alone the chord (the separate review) */
-void plat_mute_keys_begin(void)
-{
-	struct input_event ev[32];
-
-	while (fd_pad >= 0 && read(fd_pad, ev, sizeof ev) > 0) { }
-	while (fd_keys >= 0 && read(fd_keys, ev, sizeof ev) > 0) { }
-	mute_keys_held();
-}
-
-/* The volume keys come from the gamepad, whatever else says it has them
- * (fd_pad, fd_keys): both are read, as the rest of this file does */
-bool plat_mute_keys(void)
-{
-	const int fds[2] = { fd_pad, fd_keys };
-	struct input_event ev[32];
-	bool was = plat_muted(), lost = false, both;
-	ssize_t n;
-	int f, i;
-
-	for (f = 0; f < 2; f++)
-		while (fds[f] >= 0 && (n = read(fds[f], ev, sizeof ev)) >= (ssize_t)sizeof ev[0])
-			for (i = 0; i < (int)(n / (ssize_t)sizeof ev[0]); i++) {
-				int k = ev[i].code == KEY_VOLUMEUP ? MUTEK_UP : ev[i].code == KEY_VOLUMEDOWN ? MUTEK_DOWN
-				      : ev[i].code == BTN_MODE ? MUTEK_MENU : -1;
-
-				if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) lost = true;
-				if (lost) continue;       /* what follows a gap can't be told */
-				if (ev[i].type != EV_KEY || k < 0 || ev[i].value == 2) continue;
-				switch (mute_key(&mk, k, ev[i].value == 1, plat_muted())) {
-				case MUTEK_TURN: plat_mute_set(!plat_muted()); break;
-				case MUTEK_OFF:  plat_mute_set(false); break;
-				default: break;
-				}
-			}
-	if (lost) {
-		/* the queue ran over (the Pro's sticks fill it): as they are now,
-		 * and both down that weren't is the chord all the same */
-		both = mk.up && mk.dn;
-		mute_keys_held();
-		if (mk.up && mk.dn && !both && !mk.menu) plat_mute_set(!plat_muted());
-	}
-	return plat_muted() != was;
-}
-#endif
 
 /* The power key's queue, drained: true if a press was in it. The launcher
  * watches power this way while a child or a game owns the screen, which is
@@ -1324,26 +1332,21 @@ struct pl_ctl_tlv {
 #define HP_CTL_QUIET 7                    /* its quiet end, for the cut */
 #define SWAP_CTL     "DAC Swap"           /* 1 crosses left and right */
 #define HPSW_CTL     "Headphone Switch"   /* the headphone stage, which the speaker runs off */
-/* The ladder in use. Ordinarily PLAT_VOL_MAX (21 positions, 0..20, Diatom's
- * scale). Night mode adds PLAT_VOL_NIGHT_EXTRA rungs under the floor. The
- * bottom is the same ladder extended at the same step width, so it is the
- * ordinary bottom scaled by the extra rungs. Headphones cannot go lower than
- * the register's end, so for them the extra rungs are finer instead. Diatom
- * takes the ladder's length from the count it is sent (levels.c), so the two
- * scales agree with no other message. */
+/* The ladder: PLAT_VOL_MAX's rungs, Diatom's scale as TortOS has it, and
+ * ChaOS's PLAT_VOL_NIGHT_EXTRA under them (volrungs.h). The bottom is the same
+ * ladder extended at the same step width, so it is the ordinary bottom scaled
+ * by the extra rungs. Headphones cannot go lower than the register's end, so
+ * for them the extra rungs are finer instead. Diatom takes the ladder's length
+ * from the count it is sent (levels.c), so the two scales agree with no other
+ * message. */
 static void apply_volume(int v);
-static bool night_on;
-static int vol_top(void)
-{
-	return night_on ? PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA : PLAT_VOL_MAX;
-}
+static int vol_top(void) { return PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA; }
 static int vol_bottom(bool hp)
 {
 	int top = hp ? HP_RAW_TOP : SPK_RAW_TOP;
 	int bot = hp ? HP_RAW_BOTTOM : SPK_RAW_BOTTOM;
 	long b;
 
-	if (!night_on) return bot;
 	b = top + ((long)(bot - top) * vol_top() + PLAT_VOL_MAX / 2) / PLAT_VOL_MAX;
 	return b > GAIN_RAW_MAX ? GAIN_RAW_MAX : (int)b;
 }
@@ -1423,8 +1426,8 @@ static void usb_write(long raw)
 		fprintf(stderr, "settings: mixer rejected '%s' = %ld\n", USB_CTL, raw);
 }
 
-/* ChaOS: night mode's extra rungs reach further down at the same step
- * width, as the speaker's do (vol_bottom); off, upstream's window exactly */
+/* ChaOS: the quiet rungs reach further down at the same step
+ * width, as the speaker's do (vol_bottom) */
 static int usb_bottom(void)
 {
 	long b = USB_ATT_TOP + ((long)(USB_ATT_BOTTOM - USB_ATT_TOP) * vol_top() +
@@ -1498,24 +1501,6 @@ static void levels_save(void)
 }
 
 int plat_volume_max(void) { return vol_top(); }
-bool plat_volume_night_get(void) { return night_on; }
-bool plat_volume_night_ok(void) { return true; }
-
-/* The rung is remapped with the ladder so the loudness holds: night adds the
- * extra rungs at the quiet end, and leaving it takes them away, a rung at the
- * floor staying a rung. Silence stays silence. */
-void plat_volume_night(bool on)
-{
-	if (on == night_on) return;
-	if (cur_vol > 0) {
-		if (on) cur_vol += PLAT_VOL_NIGHT_EXTRA;
-		else    cur_vol = cur_vol > PLAT_VOL_NIGHT_EXTRA ? cur_vol - PLAT_VOL_NIGHT_EXTRA : 1;
-	}
-	night_on = on;
-	db_set_int(db_dev(), "volume.night", on ? 1 : 0);
-	if (cur_vol >= 0 && mixer_fd >= 0) apply_volume(clampi(cur_vol, 0, vol_top()));
-	levels_save();
-}
 
 /* Write a control and complain if it does not land. Discarding this return is
  * what cost the project 18 dB for its whole life; see mixer_defaults(). */
@@ -1691,9 +1676,106 @@ bool plat_usb_audio_present(void)
 
 /* The top port is usbrole's to switch (tools/usbrole, top_follow): told what is
  * wanted, and woken by the kernel announcing the extcon again */
+/* ChaOS: the lights (platform.h). The module sits with the buttons' own in the
+ * root; an older root, or a desktop, has none, and no Lights row. */
+#define LIGHTS_KO  "/usr/lib/brick/brick-leds.ko"
+#define LIGHTS_DIR "/sys/kernel/brick_leds"
+
+bool plat_lights_ok(void)
+{
+	static int ok = -1;
+
+	if (ok < 0) ok = (access(LIGHTS_KO, R_OK) == 0 && access("/sys/class/leds/sunxi_led0r", F_OK) == 0) || getenv("TORTOS_LIGHTS");
+	return ok;
+}
+
+static bool lights_write(const char *file, const char *what, size_t n)
+{
+	int fd = open(file, O_WRONLY | O_CLOEXEC);
+	bool ok = fd >= 0 && write(fd, what, n) == (ssize_t)n;
+
+	if (fd >= 0) close(fd);
+	return ok;
+}
+
+/* The sticks as calibrated, for the effect that follows them */
+static void lights_sticks(void)
+{
+	char b[160];
+	int i, n = 0;
+
+	if (!g_sticks || access(LIGHTS_DIR "/sticks", F_OK) != 0) return;
+	for (i = 0; i < 4; i++) n += snprintf(b + n, sizeof b - (size_t)n, "%d %d %d %d\n", g_cal[i].idx, g_cal[i].mid, g_cal[i].neg, g_cal[i].pos);
+	if (!lights_write(LIGHTS_DIR "/sticks", b, (size_t)n)) fprintf(stderr, "lights: the sticks' calibration wasn't taken\n");
+}
+
+bool plat_lights_up(void) { return access(LIGHTS_DIR, F_OK) == 0; }
+
+bool plat_lights_load(bool on)
+{
+	static bool said;
+	bool ok;
+
+	if (on && plat_lights_up()) { lights_sticks(); return true; }      /* (a launcher started again) */
+	if (on) {
+		int fd = open(LIGHTS_KO, O_RDONLY | O_CLOEXEC);
+
+		ok = fd >= 0 && syscall(SYS_finit_module, fd, "", 0) == 0;
+		if (!ok && !said) fprintf(stderr, "lights: their module didn't load: %s\n", strerror(errno));
+		if (fd >= 0) close(fd);
+	} else {
+		ok = syscall(SYS_delete_module, "brick_leds", O_NONBLOCK) == 0;
+		if (!ok) fprintf(stderr, "lights: their module didn't unload: %s\n", strerror(errno));
+	}
+	if (ok) fprintf(stderr, "lights: %s\n", on ? "on" : "off");
+	if (ok && on) lights_sticks();
+	said = !ok;
+	return ok;
+}
+
+/* What the driver finds of the lights' supply and its controller, into the log
+ * when that has changed: a light that is told to come on and doesn't has only
+ * this to say why */
+void plat_lights_note(void)
+{
+	static char was[256];
+	static int looked;      /* a few minutes of them, whatever they say */
+	char b[256];
+	int fd = looked < 40 ? open(LIGHTS_DIR "/health", O_RDONLY | O_CLOEXEC) : -1;
+	ssize_t n = fd >= 0 ? read(fd, b, sizeof b - 1) : 0;
+
+	if (fd >= 0) close(fd);
+	looked++;
+	if (n <= 0) return;
+	b[n] = '\0';
+	b[strcspn(b, "\n")] = '\0';
+	if (!strcmp(b, was)) return;
+	snprintf(was, sizeof was, "%s", b);
+	fprintf(stderr, "lights: %s\n", b);
+}
+
+bool plat_lights_scene(const char *scene)
+{
+	static bool said;
+
+	/* (a write of nothing isn't one: a line's end alone is a dark scene) */
+	if (lights_write(LIGHTS_DIR "/scene", scene[0] ? scene : "\n", scene[0] ? strlen(scene) : 1)) return true;
+	if (!said) fprintf(stderr, "lights: a scene wasn't taken: %s\n", strerror(errno));
+	said = true;
+	return false;
+}
+
+bool plat_lights_flash(int ms, const char *scene)
+{
+	char b[600];
+	int n = snprintf(b, sizeof b, "%d\n%s", ms, scene);
+
+	return n > 0 && n < (int)sizeof b && lights_write(LIGHTS_DIR "/flash", b, (size_t)n);
+}
+
 bool plat_top_usb_ok(void)
 {
-	return access("/sys/devices/platform/soc/5200000.ehci1-controller", F_OK) == 0;
+	return access("/sys/devices/platform/soc/5200000.ehci1-controller", F_OK) == 0 || getenv("TORTOS_TOPUSB");   /* a desktop shot of its row */
 }
 
 void plat_top_usb(bool on)
@@ -1842,36 +1924,19 @@ bool plat_update_handoff(void)
  * told to it, not by both of them reading the same pin. Deciding what a
  * physical control MEANS is the launcher's job; being quiet when asked is the
  * emulator's. */
-/* ChaOS: MUTE IS THE PLAYER'S, NOT THE SWITCH'S (the maintainer, 2026-12-25):
- * the switch opens Muse's and Lore's drawer in a game (src/drawer.h), and mute
- * is Volume Up and Down pressed together. Kept across a power off,
- * as the switch's position was ("volume.mute"). Everything below cuts and
- * brings back the sound just as it did for the switch. */
+/* ChaOS: from 2.9.4 to 2.9.6-test the switch opened Muse's and Lore's drawer and
+ * mute was both volume keys; the switch is mute again, and the drawer is MENU +
+ * F1 (the maintainer, 2026-12-31). Read from its pin, kept nowhere. */
 static bool mute_want;
-
-void plat_mute_set(bool on)
-{
-	if (on == mute_want) return;
-	mute_want = on;
-	db_set_int(db_dev(), "volume.mute", on ? 1 : 0);
-}
 
 bool plat_muted(void) { return mute_want; }
 
-/* The switch: on every Brick, the Pro's on the same pin (tried on one with
- * ChaOS Slider Test, 2026-12-25) */
-bool plat_has_slider(void)
-{
-	if (mute_fd < 0) mute_fd = open(mute_path(), O_RDONLY | O_CLOEXEC);
-	return mute_fd >= 0;
-}
-
-bool plat_slider_down(void) { return mute_switch_down(); }
-
 bool plat_mute_poll(bool own_volume)
 {
-	int now = mute_want ? 1 : 0;
+	int now;
 
+	mute_want = mute_switch_down();
+	now = mute_want ? 1 : 0;
 	if (now == muted) return false;
 	muted = now;
 	/* Out of a game this side is the only writer. Diatom used to be told here
@@ -1885,6 +1950,7 @@ bool plat_mute_poll(bool own_volume)
 		if (cur_vol >= 0) apply_volume(cur_vol);
 		return true;
 	}
+	g_mute_told = now;       /* the game's own notice says it (main.c, drawer_game_tick) */
 	/* DURING A GAME, ONLY THE CUT - never this side's level.
 	 *
 	 * apply_volume would write GAIN_CTL from cur_vol, which is this side's
@@ -1987,8 +2053,17 @@ void plat_settings_init(void)
 				if (abs(bright_ladder[i] - raw) < abs(bright_ladder[b] - raw)) b = i;
 		}
 	}
-	night_on   = db_get_int(db_dev(), "volume.night", 0) != 0;
-	mute_want  = db_get_int(db_dev(), "volume.mute", 0) != 0;
+	/* ChaOS: once, a rung saved before the quiet ones were everyone's */
+	if (!db_get_int(db_dev(), "volume.night", 0)) {
+		int w = vol_widen(v, false, PLAT_VOL_NIGHT_EXTRA);
+
+		/* said first: cut short between the two, quieter, never louder */
+		db_set_int(db_dev(), "volume.night", 1);
+		if (w != v) db_set_int(db_dev(), "volume", w);
+		fprintf(stderr, "settings: eight quieter volume steps, level %d is %d now\n", v, w);
+		v = w;
+	}
+	mute_want  = mute_switch_down();
 	muted      = mute_want ? 1 : 0;      /* so the first level written is cut too */
 	cur_vol    = v >= 0 ? clampi(v, 0, vol_top())  : -1;
 	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : BRIGHT_MAX / 2;
@@ -2556,12 +2631,8 @@ void device_fb_settle(bool before, bool keep) { (void)before; (void)keep; }
  * (mk/native.mk). There is no codec and no display engine here, so the
  * settings are state and nothing more - enough that the OSD draws and the
  * levels the launcher reports are consistent. */
-static bool night_on;
-int plat_volume_max(void) { return night_on ? PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA : PLAT_VOL_MAX; }
-bool plat_volume_night_get(void) { return night_on; }
-bool plat_volume_night_ok(void) { return true; }
-void plat_volume_night(bool on) { night_on = on; }
-#define VOL_MAX    (night_on ? PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA : PLAT_VOL_MAX)
+int plat_volume_max(void) { return PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA; }
+#define VOL_MAX    (PLAT_VOL_MAX + PLAT_VOL_NIGHT_EXTRA)
 #define BRIGHT_MAX PLAT_BRIGHT_MAX
 static int cur_vol = 8, cur_bright = 7;
 static int mixer_fd = 0, disp_fd = 0;    /* "present", so the nudges run */
@@ -2573,13 +2644,8 @@ static void apply_brightness(int b) { cur_bright = b; }
 void plat_audio_jack_poll(void) { }
 /* And no switch to flip. */
 static bool mute_want;
-void plat_mute_set(bool on) { mute_want = on; }
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return mute_want; }
-bool plat_has_slider(void) { return false; }
-void plat_mute_keys_begin(void) { }
-bool plat_mute_keys(void) { return false; }
-bool plat_slider_down(void) { return false; }
 bool plat_headphones_present(void) { return false; }
 bool plat_usb_audio_present(void) { return false; }
 bool plat_cable_link(char *addr, size_t n)
@@ -2589,7 +2655,14 @@ bool plat_cable_link(char *addr, size_t n)
 }
 void plat_cable_reconnect(void) { }
 void plat_cable_slow_charge(bool on) { (void)on; }
-bool plat_top_usb_ok(void) { return getenv("TORTOS_TOPUSB") != NULL; }   /* a desktop shot of the row */
+bool plat_lights_ok(void) { return getenv("TORTOS_LIGHTS") != NULL; }
+static void lights_sticks(void) { }
+bool plat_lights_load(bool on) { (void)on; return true; }
+bool plat_lights_up(void) { return false; }
+void plat_lights_note(void) { }
+bool plat_lights_scene(const char *scene) { (void)scene; return true; }
+bool plat_lights_flash(int ms, const char *scene) { (void)ms; (void)scene; return true; }
+bool plat_top_usb_ok(void) { return false; }
 void plat_top_usb(bool on) { (void)on; }
 bool plat_update_handoff(void) { return false; }
 static void jack_forget(void) { }
@@ -2640,6 +2713,14 @@ void plat_volume_set_pct(int pct)
 	if (mixer_fd < 0) return;
 	apply_volume(clampi((pct * vol_top() + 50) / 100, 0, vol_top()));
 	levels_save();
+}
+
+/* ChaOS: for now, and not kept: the Screen Test's, so that a Brick that goes
+ * off during one starts at the player's own level */
+void plat_brightness_show(int level)
+{
+	if (disp_fd < 0) return;
+	apply_brightness(clampi(level, 0, BRIGHT_MAX));
 }
 
 void plat_brightness_set(int level)

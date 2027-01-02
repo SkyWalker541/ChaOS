@@ -37,7 +37,8 @@ License 1.1 (`Licenses/*-OFL.txt` on the card):
 **Diatom** by **Eric Reinsmidt** - https://github.com/ericreinsmidt/diatom
 
 The libretro frontend games run in. Licence: **Mozilla Public License 2.0**
-(MIT up to 2026-10-25). Files this fork changes stay MPL-2.0 and are published.
+(MIT up to 2026-10-25). Files this fork changes or adds are MPL-2.0 too and are
+published.
 Diatom carries, under their own licences:
 - `libretro.h`, Copyright (C) 2010-2024 The RetroArch team, MIT-style licence
   scoped to that header;
@@ -111,12 +112,13 @@ choice, ported the same way (ChaOS-diatom, `shaders/scan/`). Licence:
 **public domain**, as its header says.
 
 **Soft CRT**, **Bright CRT** and Dreamcast's **Scanlines + Grille** are ChaOS's
-own. **Reflective LCD** is ChaOS's code, **heavily inspired by the originals**:
-the six screens **Electrical_Ride7461** designed for the Brick, whose shaders
-are after "Authentic" in **slot** by **Prashant Vaibhav**
-(https://github.com/pvaibhav/slot), itself after the Game Boy shader by
-**Harlequin** (https://github.com/HarlequinVG/shaders). It was written to look
-as theirs do, and its colors and response are after theirs.
+own. **Reflective LCD** is ChaOS's own code, **inspired by the work of**
+**Electrical_Ride7461**, whose six screens for the Brick it is after,
+**Prashant Vaibhav** (slot, https://github.com/pvaibhav/slot), and **Harlequin**
+(https://github.com/HarlequinVG/shaders) and **hi-ban**, with colors after
+measurements by **Pokefan531**
+(https://github.com/Pokefan531/Handheld-Colorspace-Shaders) and references by
+**TWB64**, **PixelShift** and **BGB** (https://bgb.bircd.org).
 **LCD Grid** is ChaOS's, worked from Gigaherz's lcd3x without its
 color stripes (ChaOS-diatom, `shaders/tv/` and `shaders/lcd/`).
 
@@ -166,7 +168,7 @@ KrutzOtrem, in `res/overlays/LICENSE-KrutzOtrem.txt`.
 **Brick overlays** by **Electrical_Ride7461** - https://www.reddit.com/user/Electrical_Ride7461.
 The seven of their TrimUI Brick LCD 1.2.1 for Game Boy, Game Boy Color and
 Game Boy Advance, named "Electrical_Ride7461 - <design>" in the menu, pictures
-unchanged; which file is which is in `res/overlays/SOURCE.md`. In Pre-Release, from 2.9.7-test. Used and
+unchanged; which file is which is in `res/overlays/SOURCE.md`. Used and
 changeable with their permission (2026-12-31).
 
 ## Names and logos
@@ -189,8 +191,8 @@ its authors' work.
 | mGBA | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba |
 | Snes9x 2010 | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 |
 | Genesis Plus GX | Genesis, Master System, Game Gear | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX |
-| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast, on Pre-Release (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
-| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD, on Pre-Release (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
+| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
+| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
 
 **Snes9x 2010 and Genesis Plus GX forbid commercial use.** This OS may not be
 sold, put behind a paywall, or shipped with a device that is sold.
@@ -255,6 +257,9 @@ Programs ports ask the Brick for, which it hasn't got. Each one's licence text g
 - **The rest of the libraries ports count on**, in the image's `/usr/lib` too, with **stat** and sha256sum (GNU coreutils), GNU **find**, **grep** and **tar** (GPL-3.0-or-later), **bzip2** and **rsync** (GPL-3.0-or-later): X11's, Wayland's and PulseAudio's client libraries, cairo, pixman, fontconfig, OpenSSL 1.1, ICU, libevdev, libtheora and about a hundred more, and the **DejaVu** fonts, each under its own licence, unchanged from **Ubuntu** 20.04's packages (SDL 1.2, as **sdl12-compat**, from 24.04 and **{fmt}** from 25.10); and, built by ChaOS, **FFmpeg** 4.4.2 (https://ffmpeg.org, LGPL-2.1-or-later, its own decoders alone) and **ICU** 63's data (Unicode's licence). `dist/brick/portset/PACKAGES.txt` lists every package and library, `SOURCES.txt` every source, all of which are in each release's sources archive; the licences are in `Licenses/ports/` on the card. Built by `tools/build-portset.sh`.
 - **For ports whose program is 32-bit alone**, the same from Ubuntu 20.04's 32-bit packages: the **GNU C Library** (LGPL-2.1-or-later), GCC's **libstdc++** and libgcc (GPL-3.0 with the runtime exception), **OpenAL Soft** (LGPL-2.0-or-later), FreeType, OpenSSL, **SDL2_ttf** (zlib), **Vorbis** and **Ogg** (BSD-3-Clause), **libmodplug** (public domain) and about forty more, unchanged (`dist/brick/portset/PACKAGES32.txt`); **alsa-lib** 1.2.2 (LGPL-2.1-or-later), built from Ubuntu's source with the name of one setting changed; and **SDL2** and **SDL2_mixer** as ChaOS builds them for ports. Their licences are in `Licenses/ports/32-bit/` on the card. What draws and plays for them, `tools/gl32` and `tools/snd32`, is ChaOS's. Built by `tools/build-armhf.sh`.
 - **ChaOS's own pieces that load inside a game** (its screen and sound helpers' halves, and two small ALSA libraries) are GPL-3.0-or-later like the rest of ChaOS, with an additional permission under section 7, at the head of each source file, to be loaded by any program.
+- **The lights** (Appearance > Lights, and their kernel module) are ChaOS's own code. What the lights are, their order, their colors' order, how bright they may go and the pin that powers them were learned from **TrimUI**'s own kernel for the Brick and Brick Pro (https://github.com/trimui), and **spruce** (https://github.com/spruceUI/spruceOS), with its team's permission, is where that pin was confirmed. **Direction**, a stick's ring showing the way it is pushed, is after **CRKD**'s controllers. No code of theirs is in it.
+- **The stick pages** (Sticks: dead zone, full push and response, drawn live) were made with the **MCON** controller's app as the one to live up to. Nothing of it is used.
+- **Glass** (Appearance) is ChaOS's own drawing, after two ideas: the see-through handhelds of the late nineties, **Nintendo**'s Atomic Purple above all, and **Apple**'s Liquid Glass.
 - **spruce** (https://github.com/spruceUI/spruceOS), with its team's kind permission: the guide to which libraries ports need on a Brick, from the set spruce ships with its PortMaster, and to telling PortMaster how many sticks a device has. No file of spruce's is in ChaOS.
 - **GNU bash** 5.1.16 (https://www.gnu.org/software/bash/, GPL-3.0-or-later): `/bin/bash` in the image, unchanged, for ports. Its licence is `Licenses/bash.txt` on the card and its source is in each release's sources archive (`dist/brick/bash-source.tar.xz`, built by `tools/build-bash.sh`).
 - **squashfs-tools** 4.6.1's **unsquashfs** (https://github.com/plougher/squashfs-tools, GPL-2.0-or-later), built static with **zlib** 1.3.1 (zlib licence), **xz** 5.6.3 (0BSD and public domain), **Zstandard** 1.5.6 (BSD) and **LZ4** 1.10.0 (BSD-2-Clause): unpacks ports' runtimes on the card (`TortOS/ports/bin/unsquashfs`), unchanged. Its licence is `Licenses/squashfs-tools.txt` on the card and its source is in each release's sources archive (`dist/brick/unsquashfs-source.tar.xz`, built by `tools/build-unsquashfs.sh`).
@@ -336,7 +341,7 @@ website credits is in this file, which goes on every card (`make check-credits`)
 - **FriBidi**: https://github.com/fribidi/fribidi
 - **rsync**: https://rsync.samba.org
 - **Ubuntu**: https://ubuntu.com
-- **MAME (chdman, on Pre-Release)**: https://www.mamedev.org
+- **MAME (chdman)**: https://www.mamedev.org
 
 ---
 

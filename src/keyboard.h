@@ -2,6 +2,7 @@
 #ifndef TORTOS_KEYBOARD_H
 #define TORTOS_KEYBOARD_H
 
+#include "clcolors.h"
 #include <SDL.h>
 #include <stdbool.h>
 
@@ -51,10 +52,9 @@ kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
                     char *buf, int cap, unsigned accent,
                     kb_backdrop backdrop, kb_idle idle, void *ctx);
 
-/* ChaOS: draw the next prompts in Muse Classic's look, light or with its Dark
- * Mode, or as always. The caller sets it back when done. */
-typedef enum { KB_USUAL, KB_CLASSIC, KB_CLASSIC_DARK } kb_colors;
-void kb_light(kb_colors c);
+/* ChaOS: draw the next prompts in Muse's and Lore's Colors (clcolors.h), or,
+ * NULL, as always. The caller sets it back when done. */
+void kb_classic(const cl_look *l);
 
 /* ChaOS: a picture of a computer's keyboard, to choose one key from: Button
  * Mapping for ports (portmap.h, whose keys these are). `key` is the seed and

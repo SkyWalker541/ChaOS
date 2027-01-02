@@ -41,7 +41,7 @@ typedef struct {
 
 #define RS_FONT_COUNT   4
 #define RS_COLORS_COUNT 5
-#define RS_COLORS_OWN   0      /* ChaOS: Lore's own, light or dark with its Dark Mode: made by whoever draws */
+#define RS_COLORS_OWN   0      /* ChaOS: Lore's own, as its Colors are: made by whoever draws */
 
 extern const rs_font   RS_FONT_LIST[RS_FONT_COUNT];
 extern const rs_size   RS_SIZE_LIST[RS_SIZES];
@@ -50,6 +50,7 @@ extern const rs_colors RS_COLORS_LIST[RS_COLORS_COUNT];
 #define RS_KEY_FONT   "read.font"
 #define RS_KEY_SIZE   "read.size"
 #define RS_KEY_COLORS "read.colors"
+#define RS_KEY_GLASS  "read.glass"
 #define RS_KEY_SPEED  "read.speed"
 
 /* Autoscroll, in words a minute */

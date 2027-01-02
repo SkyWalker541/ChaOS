@@ -6,7 +6,7 @@ beside them until 2026-11-13, found by nothing, so the shelf drew its
 generated card in every set.
 
 Same standing arrangement as tools/genfavcard.py: not a console, so it is
-generated, in TortOS's cyan (tools/markdef.py's CYAN), on tools/cardstyle.py -
+generated, in Recently Played's own aqua, on tools/cardstyle.py -
 the drawn set's own stock, rule and tracked name.
 
 The mark is the Fancy Pants card's wall clock drawn flat: its rounded-square
@@ -23,8 +23,9 @@ import sys
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from markdef import CYAN  # noqa: E402
 import cardstyle  # noqa: E402
+
+AQUA = (0x22, 0xE0, 0xDA)        # REC_ACCENT, src/main.c (TortOS's cyan until 2027-01-01)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "res", "cards", "classic", "RECENT.png")
@@ -78,7 +79,7 @@ def fancy():
     n = 384 * SS
     im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    clock(d, n // 2, n // 2, 369 * SS / 300, CYAN + (255,), (0, 0, 0, 0))
+    clock(d, n // 2, n // 2, 369 * SS / 300, AQUA + (255,), (0, 0, 0, 0))
     im = im.resize((384, 384), Image.LANCZOS)
     im.save(FANCY)
     print(FANCY, im.size, "ink", im.getchannel("A").getbbox())
@@ -86,7 +87,7 @@ def fancy():
 
 def main():
     # 285px across at 0.95, as the heart and the round console marks are
-    im = cardstyle.card(tuple(CYAN), "RECENTLY PLAYED",
+    im = cardstyle.card(AQUA, "RECENTLY PLAYED",
                         lambda d, cx, cy, k, fill, cut: clock(d, cx, cy, 0.95 * k, fill, cut))
     im.save(OUT)
     print(OUT, os.path.getsize(OUT), "bytes")

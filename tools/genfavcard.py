@@ -31,11 +31,12 @@ import sys
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from markdef import CYAN, heart  # noqa: E402
+from markdef import heart  # noqa: E402
 import cardstyle  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "res", "cards", "classic", "FAVORITES.png")
+ROSE = (0xFF, 0x45, 0x80)        # FAV_ACCENT, src/main.c (TortOS's cyan until 2027-01-01)
 
 
 
@@ -51,7 +52,7 @@ def mark(d, cx, cy, k, fill, cut, scale=0.95):
 
 
 def main():
-    im = cardstyle.card(tuple(CYAN), "FAVORITES", mark)
+    im = cardstyle.card(ROSE, "FAVORITES", mark)
     im.save(OUT)
     print(OUT, os.path.getsize(OUT), "bytes")
 

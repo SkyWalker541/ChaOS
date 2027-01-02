@@ -91,32 +91,27 @@ static void del_left(kb_state *k)
 #define KEY_GAP     6
 
 /* ChaOS: the colours, the dark set as it always was, or Muse Classic's
- * light one (kb_light) for naming a playlist in Classic */
+ * Colors (kb_classic) for naming a playlist there */
 typedef struct { SDL_Color chip, chip_ink, chip_dim, field, ink, key, key_sel, key_ink, key_sel_ink,
                  dim, bg, edge; } kb_look;
 static const kb_look KB_DARK = {
 	{ 52, 56, 70, 255 }, UI_TEXT_SOFT, UI_TEXT_DIM, { 16, 18, 26, 255 }, UI_TEXT,
 	{ 32, 35, 46, 255 }, { 62, 68, 86, 255 }, UI_TEXT_SOFT, UI_TEXT, UI_TEXT_DIM, { 0 }, { 0 } };
-static const kb_look KB_LIGHT = {
-	{ 0xD4, 0xD4, 0xCF, 255 }, { 0x1C, 0x1C, 0x1E, 255 }, { 0x6A, 0x6A, 0x68, 255 },
-	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x1C, 0x1C, 0x1E, 255 },
-	{ 0xE2, 0xE2, 0xDE, 255 }, { 0x9C, 0x9E, 0xA4, 255 }, { 0x1C, 0x1C, 0x1E, 255 },
-	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x6A, 0x6A, 0x68, 255 },
-	{ 0xF4, 0xF4, 0xF1, 255 }, { 0xBE, 0xBE, 0xB8, 255 } };
-/* and the same with Muse's and Lore's Dark Mode (main.c's CL_DARK_P) */
-static const kb_look KB_GRAPHITE = {
-	{ 0x3C, 0x3C, 0x43, 255 }, { 0xEC, 0xEC, 0xEE, 255 }, { 0x9A, 0x9A, 0xA2, 255 },
-	{ 0x0E, 0x0E, 0x10, 255 }, { 0xEC, 0xEC, 0xEE, 255 },
-	{ 0x24, 0x24, 0x29, 255 }, { 0x55, 0x5A, 0x66, 255 }, { 0xEC, 0xEC, 0xEE, 255 },
-	{ 0xFF, 0xFF, 0xFF, 255 }, { 0x9A, 0x9A, 0xA2, 255 },
-	{ 0x16, 0x16, 0x19, 255 }, { 0x3C, 0x3C, 0x43, 255 } };
-static kb_colors kb_is;
+static const cl_look *kb_cl;   /* Muse's and Lore's colors, or NULL for the usual */
 static const kb_look *look(void)
 {
-	return kb_is == KB_CLASSIC ? &KB_LIGHT : kb_is == KB_CLASSIC_DARK ? &KB_GRAPHITE : &KB_DARK;
+	static kb_look k;
+
+	if (!kb_cl) return &KB_DARK;
+#define C(v) ((SDL_Color){ (Uint8)((v) >> 16), (Uint8)((v) >> 8), (Uint8)(v), 255 })
+	k = (kb_look){ C(kb_cl->chip), C(kb_cl->ink), C(kb_cl->soft), C(kb_cl->field), C(kb_cl->ink),
+	               C(kb_cl->bar), C(kb_cl->hi), C(kb_cl->ink), C(kb_cl->hi_ink), C(kb_cl->soft),
+	               C(kb_cl->bg), C(kb_cl->rule) };
+#undef C
+	return &k;
 }
 
-void kb_light(kb_colors c) { kb_is = c; }
+void kb_classic(const cl_look *l) { kb_cl = l; }
 
 static void draw_hint(SDL_Renderer *r, int x, int y, const char *btn,
                       const char *label)
@@ -161,7 +156,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 
 	const kb_look *L = look();
 
-	if (kb_is != KB_USUAL) {
+	if (kb_cl) {
 		/* a plain white-grey card with a grey edge, no glow */
 		SDL_Rect edge = { panel.x - 2, panel.y - 2, panel.w + 4, panel.h + 4 };
 
@@ -173,7 +168,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 	}
 
 	ui_text(r, ui_font(UI_F_LABEL), title, panel.x + PANEL_W / 2,
-	        panel.y + 22, 0, kb_is != KB_USUAL ? L->ink : UI_TEXT_SOFT);
+	        panel.y + 22, 0, kb_cl ? L->ink : UI_TEXT_SOFT);
 
 	/* The field. Always in clear - see the note in keyboard.h.
 	 *
@@ -235,7 +230,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 			               KEY_W, KEY_H };
 			bool sel = (k->row == i && k->col == c);
 			ui_round_rect(r, &q, 8, sel ? L->key_sel : L->key);
-			ui_text(r, fk, lbl, q.x + KEY_W / 2, q.y + 12, 0,
+			ui_text(r, fk, lbl, q.x + KEY_W / 2, q.y + KEY_H / 2 - ui_font_mid(UI_F_MENU), 0,
 			        sel ? L->key_sel_ink : L->key_ink);
 		}
 	}
@@ -246,7 +241,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		               KB_COLS * KEY_W + (KB_COLS - 1) * KEY_GAP, KEY_H - 12 };
 		bool sel = (k->row == ROW_SPACE);
 		ui_round_rect(r, &q, 8, sel ? L->key_sel : L->key);
-		ui_text(r, ui_font(UI_F_META), "space", q.x + q.w / 2, q.y + 8, 0,
+		ui_text(r, ui_font(UI_F_META), "space", q.x + q.w / 2, q.y + q.h / 2 - ui_font_mid(UI_F_META), 0,
 		        sel ? L->key_sel_ink : L->dim);
 	}
 

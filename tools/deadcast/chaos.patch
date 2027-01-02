@@ -247,26 +247,30 @@ index 786583e..5b3a14e 100644
  
  void StartAudioRecording(bool eight_khz);
 diff --git a/core/cfg/option.cpp b/core/cfg/option.cpp
-index 4417a29..87aea76 100644
+index 4417a29..9cd7554 100644
 --- a/core/cfg/option.cpp
 +++ b/core/cfg/option.cpp
-@@ -106,6 +106,7 @@ Option<bool> VSync("rend.vsync", true);
+@@ -106,6 +106,9 @@ Option<bool> VSync("rend.vsync", true);
  Option<int64_t> PixelBufferSize("rend.PixelBufferSize", 512_MB);
  Option<int> AnisotropicFiltering("rend.AnisotropicFiltering", 1);
  Option<int> TextureFiltering("rend.TextureFiltering", 0); // Default
 +Option<int> ScreenEffect("rend.ScreenEffect", 0);	// ChaOS: 1 scanlines, 2 with a grille
++Option<int> ScanlineStrength("rend.ScanlineStrength", 100);	// ChaOS: percent, of each
++Option<int> GrilleStrength("rend.GrilleStrength", 100);
  Option<bool> ThreadedRendering("rend.ThreadedRendering", true);
  Option<bool> VblankPacing("");
  Option<bool> DupeFrames("rend.DupeFrames", false);
 diff --git a/core/cfg/option.h b/core/cfg/option.h
-index 3264a25..0e2fd76 100644
+index 3264a25..61dca5d 100644
 --- a/core/cfg/option.h
 +++ b/core/cfg/option.h
-@@ -488,6 +488,7 @@ extern Option<bool> LinearInterpolation;
+@@ -488,6 +488,9 @@ extern Option<bool> LinearInterpolation;
  extern Option<bool> VSync;
  extern Option<int64_t> PixelBufferSize;
  extern Option<int> AnisotropicFiltering;
 +extern Option<int> ScreenEffect;	// ChaOS
++extern Option<int> ScanlineStrength;	// ChaOS
++extern Option<int> GrilleStrength;	// ChaOS
  extern Option<int> TextureFiltering; // 0: default, 1: force nearest, 2: force linear
  extern Option<bool> ThreadedRendering;
  extern Option<bool> VblankPacing;
@@ -348,10 +352,10 @@ index e1ad4df..304fae9 100644
  bool beforeLoad(const std::string& stateFile, std::string& error);
 diff --git a/core/deadcast/launcher.cpp b/core/deadcast/launcher.cpp
 new file mode 100644
-index 0000000..22ffe3a
+index 0000000..1fd97cb
 --- /dev/null
 +++ b/core/deadcast/launcher.cpp
-@@ -0,0 +1,1025 @@
+@@ -0,0 +1,1032 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast. See launcher.h.
 +#include "launcher.h"
@@ -405,6 +409,7 @@ index 0000000..22ffe3a
 +
 +// the main loop's
 +bool isPaused = false;
++unsigned pauseCount;
 +bool resuming = false, quitting = false, restarting = false;	// asked while paused; done once the screen is ours
 +bool running = false;
 +std::atomic<bool> redrawing { false }, gone { false };
@@ -1085,6 +1090,11 @@ index 0000000..22ffe3a
 +	return pressingStick;
 +}
 +
++unsigned pauses()
++{
++	return pauseCount;
++}
++
 +bool paused()
 +{
 +	return isPaused;
@@ -1110,6 +1120,7 @@ index 0000000..22ffe3a
 +	letGo();
 +	shaders::save();
 +	isPaused = true;
++	pauseCount++;
 +	resuming = quitting = restarting = false;
 +	// asked for again and none drawn (a game that is loading): the page last shown may hold the launcher's menu
 +	if (!redrawing || context->framesShown() > redrawFrom)
@@ -1379,10 +1390,10 @@ index 0000000..22ffe3a
 +}
 diff --git a/core/deadcast/launcher.h b/core/deadcast/launcher.h
 new file mode 100644
-index 0000000..f32e10d
+index 0000000..cc2b397
 --- /dev/null
 +++ b/core/deadcast/launcher.h
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,72 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ChaOS (https://github.com/SkyWalker541/ChaOS), for its build of Deadcast.
 +//
@@ -1416,6 +1427,8 @@ index 0000000..f32e10d
 +// MENU, or the launcher's PAUSE: the game is stopped (emu.stop()), its frame written for the menu's background
 +bool pause();
 +bool paused();
++// how many times the game has paused: what is held is unknown after each, as the launcher had the pad
++unsigned pauses();
 +// REDRAW: two frames played unheard and not put on the screen, for the menu's picture to show a changed option; and
 +// whether a page of fb0 holds the menu meanwhile, so isn't drawn into
 +bool redraw();
@@ -1552,16 +1565,20 @@ index 3d25c0f..7faa6bb 100644
  	repeatedFrames++;
  	return true;
 diff --git a/core/deadcast/rows.cpp b/core/deadcast/rows.cpp
-index add47b2..d4aa23f 100644
+index add47b2..aaae645 100644
 --- a/core/deadcast/rows.cpp
 +++ b/core/deadcast/rows.cpp
-@@ -87,6 +87,9 @@ const std::vector<Page>& pages()
+@@ -87,6 +87,13 @@ const std::vector<Page>& pages()
  			row(config::ShowFPS, "Show FPS", "Frame rate overlay."),
  			row(config::TextureFiltering, "Texture Filter", "Texture smoothing.",
  					{ { "Default", 0 }, { "Nearest", 1 }, { "Linear", 2 } }),
 +			// ChaOS: a television, drawn as the frame goes to the screen (quad_tv.frag)
 +			row(config::ScreenEffect, "Shader", "The look of a TV.",
 +					{ { "Off", 0 }, { "Scanlines", 1 }, { "Scanlines + Grille", 2 } }),
++			row(config::ScanlineStrength, "Scanlines", "How dark the gaps between lines are.",
++					{ { "25%", 25 }, { "50%", 50 }, { "75%", 75 }, { "100%", 100 }, { "125%", 125 }, { "150%", 150 } }),
++			row(config::GrilleStrength, "Grille", "How much color the screen's columns have.",
++					{ { "25%", 25 }, { "50%", 50 }, { "75%", 75 }, { "100%", 100 }, { "125%", 125 }, { "150%", 150 } }),
  			row(config::Sh4Clock, "SH-4 CPU Frequency", "Overclock. Can smooth some games.",
  					{ { "Default", 200 }, { "240 MHz", 240 } }),
  			row(config::ThreadedAudio, "Threaded Audio", "Turning off can fix some games."),
@@ -2040,7 +2057,7 @@ index 0c750b8..86a0f3b 100644
  };
 diff --git a/core/rend/vulkan/shaders/quad_tv.frag b/core/rend/vulkan/shaders/quad_tv.frag
 new file mode 100644
-index 0000000..4d3b9a6
+index 0000000..e0465bd
 --- /dev/null
 +++ b/core/rend/vulkan/shaders/quad_tv.frag
 @@ -0,0 +1,33 @@
@@ -2056,7 +2073,7 @@ index 0000000..4d3b9a6
 +
 +layout (push_constant) uniform pushBlock
 +{
-+	vec4 color;
++	vec4 strength;	// x the scanlines', y the grille's: 1 as they were made, 0 none
 +} pushConstants;
 +
 +layout (location = 0) in vec2 inUV;
@@ -2064,21 +2081,21 @@ index 0000000..4d3b9a6
 +
 +void main()
 +{
-+	vec3 c = pushConstants.color.rgb * texture(tex, inUV).rgb;
++	vec3 c = texture(tex, inUV).rgb;
 +	// 0 on a line, 1 halfway to the next. The quarter puts them on the rows of the Brick's 480-row page: without it
 +	// both of a line's two rows fell halfway down the slope, every row was as dark, and no line showed
 +	float gap = abs(fract(inUV.y * 240.0 + 0.25) * 2.0 - 1.0);
 +	gap = gap * gap * (3.0 - 2.0 * gap);
 +	float bright = max(c.r, max(c.g, c.b));
-+	c *= 1.14 - gap * (0.62 - 0.34 * bright);
++	c *= 1.0 + pushConstants.strength.x * (0.14 - gap * (0.62 - 0.34 * bright));
 +#if GRILLE == 1
 +	vec3 lit = vec3(equal(ivec3(int(gl_FragCoord.x) % 3), ivec3(0, 1, 2)));
-+	c *= 0.90 + 0.22 * lit;
++	c *= 1.0 + pushConstants.strength.y * (0.22 * lit - 0.10);
 +#endif
-+	FragColor = vec4(c, pushConstants.color.a);
++	FragColor = vec4(c, 1.0);
 +}
 diff --git a/core/rend/vulkan/vulkan_context.cpp b/core/rend/vulkan/vulkan_context.cpp
-index 2f75500..d6d4763 100644
+index 2f75500..078f22d 100644
 --- a/core/rend/vulkan/vulkan_context.cpp
 +++ b/core/rend/vulkan/vulkan_context.cpp
 @@ -256,6 +256,8 @@ bool VulkanContext::InitDevice()
@@ -2118,7 +2135,21 @@ index 2f75500..d6d4763 100644
  	else
  		quadPipeline->BindPipeline(commandBuffer);
  
-@@ -613,7 +620,7 @@ u32 VulkanContext::NewDirectFrame()
+@@ -523,7 +530,12 @@ void VulkanContext::DrawFrame(vk::ImageView imageView, const vk::Extent2D& exten
+ 	if (config::Rotate90)
+ 		quadRotateDrawer->Draw(commandBuffer, imageView, vtx, !config::LinearInterpolation);
+ 	else
+-		quadDrawer->Draw(commandBuffer, imageView, vtx, !config::LinearInterpolation);
++	{
++		// ChaOS: the television's strengths, where its pass has the color every other draw here leaves white
++		const float tv[4] = { config::ScanlineStrength / 100.f, config::GrilleStrength / 100.f, 0.f, 1.f };
++		quadDrawer->Draw(commandBuffer, imageView, vtx, !config::LinearInterpolation,
++				config::ScreenEffect == 1 || config::ScreenEffect == 2 ? tv : nullptr);
++	}
+ }
+ 
+ void VulkanContext::WaitIdle() const
+@@ -613,7 +625,7 @@ u32 VulkanContext::NewDirectFrame()
  	recreateSwapChainIfNeeded();
  	if (!IsValid())
  		throw InvalidVulkanContext();
@@ -2127,7 +2158,7 @@ index 2f75500..d6d4763 100644
  	pagesTaken++;
  	const unsigned long long waitStart = pageTimer.active() ? perfNow() : 0;
  	perfTrace('n');
-@@ -710,6 +717,8 @@ void VulkanContext::term()
+@@ -710,6 +722,8 @@ void VulkanContext::term()
  	quadDrawer.reset();
  	quadPipeline.reset();
  	quadPipelineWithAlpha.reset();
@@ -2157,7 +2188,7 @@ index 605e4d1..63782ba 100644
  	std::unique_ptr<QuadDrawer> quadDrawer;
  	std::unique_ptr<QuadDrawer> quadRotateDrawer;
 diff --git a/core/sdl/sdl.cpp b/core/sdl/sdl.cpp
-index a3a891c..14f1ae7 100644
+index a3a891c..2f44362 100644
 --- a/core/sdl/sdl.cpp
 +++ b/core/sdl/sdl.cpp
 @@ -13,6 +13,8 @@
@@ -2169,7 +2200,7 @@ index a3a891c..14f1ae7 100644
  #include "sdl_gamepad.h"
  #include "sdl_keyboard.h"
  #include "sdl_keyboard_mac.h"
-@@ -314,9 +316,173 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
+@@ -314,9 +316,210 @@ static std::shared_ptr<SDLMouse> getMouse(u32 mouseId)
  	return mouse;
  }
  
@@ -2182,6 +2213,8 @@ index a3a891c..14f1ae7 100644
 +{
 +struct Stick { int axis = -1; bool flipped = false; };
 +static Stick stickX, stickY;
++// how the left stick feels, from $CHAOS_STICK_FEEL ("dead,full,response", chaos src/portsticks.h); none: as it was
++static struct { bool set = false; float dead = 0.f, full = 1.f, power = 1.f; } feel;
 +static Uint32 menuAt;
 +static bool menuUsed;
 +
@@ -2204,6 +2237,30 @@ index a3a891c..14f1ae7 100644
 +	};
 +	find("leftx", stickX);
 +	find("lefty", stickY);
++	int dead, full, curve;
++	const char *say = getenv("CHAOS_STICK_FEEL");
++	if (say != nullptr && sscanf(say, "%d,%d,%d", &dead, &full, &curve) == 3)
++	{
++		feel.set = true;
++		feel.dead = std::clamp(dead, 0, 50) / 100.f;
++		feel.full = std::clamp(full, 60, 100) / 100.f;
++		feel.power = std::pow(2.f, std::clamp(curve, -10, 10) / 10.f);
++	}
++}
++
++// the left stick by how it feels: a round dead zone, nothing inside, and from its edge on what Deadcast's own tenth
++// (gamepad_device.cpp, round too) then starts at, so the two aren't one after the other. `raw` is both axes as the
++// pad has them, `out` as the game is to
++static void shaped(const int raw[2], int out[2])
++{
++	const float x = raw[0] / 32767.f, y = raw[1] / 32767.f;
++	const float far = std::sqrt(x * x + y * y);
++	float k = 1.f;
++	if (feel.set && far <= 1.f)
++		k = far <= feel.dead || far <= 0.f ? 0.f
++			: (0.1f + 0.9f * std::pow(std::min(1.f, (far - feel.dead) / (feel.full - feel.dead)), feel.power)) / far;
++	for (int i = 0; i < 2; i++)
++		out[i] = std::clamp((int)(raw[i] * k), -32768, 32767);
 +}
 +
 +// with ChaOS's launcher there (deadcast/launcher.h): the buttons through the player's Button Mapping, MENU's
@@ -2216,16 +2273,19 @@ index a3a891c..14f1ae7 100644
 +static void launcherEvent(SDLGamepad& pad, const SDL_Event& event)
 +{
 +	namespace launcher = deadcast::launcher;
-+	static int axes[2];
++	static int axes[2], raw[2];
 +
 +	if (event.type == SDL_JOYAXISMOTION)
 +	{
 +		for (const auto& [stick, code] : { std::make_pair(stickX, 0), std::make_pair(stickY, 1) })
 +			if (stick.axis == event.jaxis.axis)
 +			{
-+				axes[code] = stick.flipped ? std::min(32767, -event.jaxis.value) : event.jaxis.value;
++				raw[code] = stick.flipped ? std::min(32767, -event.jaxis.value) : event.jaxis.value;
++				shaped(raw, axes);
 +				if (!launcher::stickIsDpad())
-+					pad.gamepad_axis_input(code, axes[code]);
++					for (int i = 0; i < 2; i++)		// both: how far one goes moves the other
++						if (i == code || feel.set)
++							pad.gamepad_axis_input(i, axes[i]);
 +				if (std::abs(axes[code]) > 8000)
 +					launcher::activity();
 +				launcher::stickAsDpad(axes[0], axes[1], press, &pad);
@@ -2237,6 +2297,14 @@ index a3a891c..14f1ae7 100644
 +	const bool down = event.type == SDL_JOYBUTTONDOWN;
 +	const int button = event.jbutton.button;	// A, B, X, Y, L1, R1, L2, R2, Select, Start, MENU, F1, F2, up, down, left, right
 +	launcher::activity();
++	// MENU let go of while the launcher had the pad (MENU and F1 is its player): not held since
++	static unsigned seenPauses;
++	if (seenPauses != launcher::pauses())
++	{
++		seenPauses = launcher::pauses();
++		menuAt = 0;
++		menuUsed = false;
++	}
 +	if (launcher::paused())
 +		return;
 +	if (button == 10)
@@ -2343,7 +2411,7 @@ index a3a891c..14f1ae7 100644
  	switch (event.type)
  	{
  	case SDL_JOYBUTTONDOWN:
-@@ -431,6 +597,9 @@ void input_sdl_pad_close()
+@@ -431,6 +634,9 @@ void input_sdl_pad_close()
  void input_sdl_handle()
  {
  	SDLGamepad::UpdateRumble();

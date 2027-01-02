@@ -41,17 +41,18 @@ typedef enum {
 	 * (net_page), and System Settings (sys_page) - the sound, the clock, the
 	 * status line's clock and battery, Auto Off */
 	PM_NETPAGE, PM_WIFI, PM_BT,
-	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_TOPUSB, PM_NIGHT, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_NOTICES,
+	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_TOPUSB, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_NOTICES,
 	PM_SLEEP,
 	/* ChaOS: on the Brick Pro only, its sticks taught to ChaOS */
 	PM_STICKS,
 	/* ChaOS: Hardware Test, on every device: every button and stick, then
 	 * the screen, shown and logged, for a new device or a bug report */
 	PM_BTNTEST, PM_SCRTEST,
-	PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR,
+	PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR, PM_GLASS,
+	PM_LIGHTS,      /* ChaOS: the Brick's own, a part of its look (the maintainer, 2027-01-01) */
 	/* ChaOS: Shelves, a page of its own under Appearance: how a shelf of games
 	 * shows, and which shelves there are and in what order */
-	PM_SHELVES, PM_LISTVIEW, PM_SHELF_NAME,
+	PM_SHELVES, PM_LISTVIEW, PM_SHELF_NAME, PM_SHELF_COUNT,
 	/* ChaOS: which of the shelves that aren't consoles are on the systems row */
 	PM_SHELF_FAV, PM_RECENT, PM_SHELF_MUSE, PM_SHELF_LORE, PM_SHELF_ORDER, PM_SHELF_ARRANGE,
 	PM_SCRAPE, PM_ACHIEVEMENTS, PM_SS,
@@ -135,15 +136,16 @@ typedef enum {
  * Lore's one look. Reading Size is Lore's alone. */
 typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN,
                SMM_TEXT /* ChaOS: Lore's Reading Size, books only */,
-               SMM_DARK /* ChaOS: Dark Mode, Muse's and Lore's together */ } sm_muse_row;
-#define SM_MUSE_ROWS 6
+               SMM_COLORS /* ChaOS: Colors, Muse's and Lore's together */,
+               SMM_GLASS  /* and whether they wear Appearance's Glass */ } sm_muse_row;
+#define SM_MUSE_ROWS 7
 
 /* Muse's rows in order, for Lore's books or Muse's music. Returns how many.
  * The build and the key handler both ask this, so the two cannot disagree
  * about what row 2 is. */
 int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out);
 
-#define MENU_MAX_ROWS 46
+#define MENU_MAX_ROWS 48
 
 /* The array every caller declares must hold every row a build can produce, and
  * on 2026-09-16 it stopped: PM_ROWS went to 13 against a cap of 12 when the
@@ -186,7 +188,7 @@ typedef struct {
 	bool muse;               /* or Muse's or Lore's; see SM_MUSE_ROWS */
 	bool muse_books;         /* and it is Lore's, the books */
 	bool muse_playing;       /* and music is playing, so it can lock */
-	const char *dark;        /* ChaOS: Muse's and Lore's Dark Mode, "On" or "Off" */
+	const char *colors;      /* ChaOS: Muse's and Lore's Colors, by name; NULL is Light */
 	const char *text_size;   /* ChaOS: Lore's read-along words, "Small", "Medium", "Large" */
 
 	/* What the device HAS, rather than what state it is in. A radio that is
@@ -236,9 +238,9 @@ typedef struct {
 	const char *lore_shelf;
 	const char *shelf_order;   /* ChaOS: Shelf Order's value */
 	const char *shelf_name;    /* ChaOS: Show Shelf Name, "On" or "Off" */
+	const char *shelf_count;   /* ChaOS: Show Game Count, "On" or "Off" */
+	const char *lights;      /* ChaOS: Lights, "On" or "Off"; NULL where there are none */
 	const char *top_usb;     /* ChaOS: Top USB-C Port, "On" or "Off"; NULL where there is none */
-	const char *night;       /* ChaOS: Whisper Mode (volume.night), "On" or "Off" */
-	bool        night_ok;    /* the device has a night ladder to offer */
 	/* ChaOS: the Appearance page, not the menu. It holds the look rows and
 	 * the menu holds Appearance in their place; the row list and the key
 	 * mapping read this the same way, so they cannot disagree. */
@@ -254,6 +256,8 @@ typedef struct {
 	bool        update_new;  /* ChaOS: an update is waiting: a dot on Updates */
 	const char *update_dot;  /* ChaOS: whether that dot is wanted, "On" or "Off" */
 	const char *sync;        /* ChaOS: Syncthing's state, sync_row_value */
+	const char *glass;       /* ChaOS: Glass, its plastic (glass.h); NULL on Muse's menu while it is off */
+	bool        cl_glass;    /* ChaOS: Muse and Lore wear it too */
 	const char *menu_color;  /* ChaOS: the menus' accent's name, from theme.h */
 	const char *update;      /* ChaOS: Updates' value, upd_row_value */
 	bool        rewind;      /* ChaOS: this console keeps states to rewind to */

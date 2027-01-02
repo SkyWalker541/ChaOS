@@ -2,6 +2,7 @@
 #ifndef TORTOS_PLATFORM_H
 #define TORTOS_PLATFORM_H
 
+#include "portsticks.h"
 #include <SDL.h>
 #include <stdbool.h>
 #include <time.h>
@@ -47,6 +48,7 @@ typedef enum {
 	                    * in games; with both held, Muse's pocket lock */
 	IN_L3, IN_R3,      /* ChaOS: the Brick Pro's stick clicks; nothing in the
 	                    * launcher's menus asks for them but Hardware Test */
+	IN_HOME,      /* ChaOS: the Brick Pro's own, for Button Test; it does nothing else yet */
 	IN_COUNT,
 	IN_NONE = -1,
 } in_button;
@@ -72,6 +74,9 @@ unsigned plat_now_ms(void);
  * whose panel is another size or turned draws into a texture of this size
  * instead, and fits it to the panel at present. */
 void plat_present(void);
+/* ChaOS: what the next frame is of ("glass, a menu"), for a line in the
+ * log of how smoothly they came, every twenty seconds of them; NULL for none */
+void plat_frames_of(const char *what);
 /* ChaOS: the frame on show now kept there: every plat_present after does
  * nothing. Power off's logo, which a screen still running under it (a menu
  * returning, the shelf's next frame) drew over again for a moment before
@@ -291,6 +296,8 @@ const char *plat_resident_error(void);
 /* ChaOS: the panel as it stood at the last pause - the game with its
  * shader and overlay, no menu - or "" when Diatom sent none. */
 const char *plat_resident_last_glass(void);
+/* ChaOS: the same, for a game whose program doesn't write one (Dreamcast) */
+void plat_resident_set_glass(const char *path);
 /* ChaOS. The shader settings file and the overlay file the next game is sent
  * before its RUN (SETSHADER and SETBEZEL), "" or NULL for none. */
 /* `dx`, `dy`: an off-centre overlay's window, the picture drawn there;
@@ -381,8 +388,9 @@ void plat_request_poweroff(void);
  * table that only the settings code can see. */
 #define PLAT_VOL_MAX     20   /* 21 positions, 0..20 */
 #define PLAT_BRIGHT_MAX  11   /* a 12-rung geometric ladder, 0..11 */
-/* Night mode adds this many quieter rungs under the ladder's floor, each the
- * width of an ordinary step, so the floor goes down and the steps stay put. */
+/* ChaOS: and this many quieter rungs under the ladder's floor (volrungs.h;
+ * Whisper Mode's until 2.9.7-test), each the width of an ordinary step, so the
+ * floor goes down and the steps stay put. */
 #define PLAT_VOL_NIGHT_EXTRA 8
 
 /* Levels come from the settings database: seeded from the shipped defaults on
@@ -392,25 +400,29 @@ void plat_request_poweroff(void);
  * place, and now the precedence has nowhere to disagree with itself. */
 void plat_settings_init(void);
 int  plat_volume_get(void);
-/* The top rung of the ladder in use: PLAT_VOL_MAX, or more in night mode. */
+/* The top rung of the ladder in use: PLAT_VOL_MAX and the quiet ones. */
 int  plat_volume_max(void);
-/* Whether this device has a night ladder at all. */
-bool plat_volume_night_ok(void);
 /* ChaOS: the Brick's top USB-C port, a host with a 5 V switch of its own: whether
  * this kernel has it, and powered or not (the player's, "usb.top"). Off to
  * begin with: nothing tells a plug is in, so on is on for good. */
 bool plat_top_usb_ok(void);
+/* ChaOS: the Brick's lights, through their kernel module (brick-leds.ko,
+ * lights.h): whether this device has them; the module put in, or taken out with
+ * them dark; what they are to do, and for `ms` something else. */
+bool plat_lights_ok(void);
+bool plat_lights_load(bool on);
+bool plat_lights_up(void);             /* whether it is in, from a launcher before this one too */
+bool plat_lights_scene(const char *scene);
+void plat_lights_note(void);           /* into the log: whether they have power and were sent */
+bool plat_lights_flash(int ms, const char *scene);
 void plat_top_usb(bool on);
 
-/* Night mode on or off, from the device database's "volume.night". The rung
- * moves with it, so the loudness holds and the saved rung follows. */
-void plat_volume_night(bool on);
-bool plat_volume_night_get(void);
 int  plat_brightness_get(void);
 void plat_volume_nudge(int delta);
 void plat_brightness_nudge(int delta);
 void plat_volume_set_pct(int pct);
 void plat_brightness_set(int level);
+void plat_brightness_show(int level);   /* ChaOS: for now, not kept */
 
 /* The panel's backlight off or on, leaving the brightness level as it was -
  * Muse's pocket lock. Off is the display engine's own switch, not a black
@@ -425,21 +437,22 @@ void plat_backlight(bool on);
  * A no-op on the host. */
 void plat_audio_jack_poll(void);
 
-/* Mute. ChaOS: the player's, not the switch's (src/device/brick.c): set here,
- * and by Volume Up and Down together on every screen. plat_mute_poll applies a
- * change, and returns true on the frame it did, so a caller can tell a running
- * game. */
+/* Mute is the slider switch, where a device has one (the maintainer,
+ * 2026-12-31; TortOS's way, and ChaOS's until 2.9.4): where it is says whether
+ * the sound is cut, at start and at wake too, and nothing else does.
+ * plat_mute_poll reads it, and returns true on the frame it changed, so a
+ * caller can tell a running game. A volume key while it is down moves nothing
+ * and says so (PLAT_MUTED_SAY). */
+#define PLAT_MUTED_SAY "Mute switch is on\nTurn it off first"
 /* `own_volume` is false while a game is running: Diatom owns the level then,
  * so only the speaker switch may be touched and never the gain. */
 bool plat_mute_poll(bool own_volume);
 bool plat_muted(void);
-void plat_mute_set(bool on);
-void plat_mute_keys_begin(void);  /* the keys as they are held now, nothing older */
-bool plat_mute_keys(void);      /* the two keys, while a game runs on Diatom */
-/* ChaOS: the slider switch, which opens Muse's and Lore's drawer in a game: whether the device has
- * one, and whether it is down now, read from its pin. */
-bool plat_has_slider(void);
-bool plat_slider_down(void);
+/* ChaOS: MENU is held now: a button pressed with it is a chord's */
+bool plat_menu_held(void);
+bool plat_chord_held(void);          /* MENU or F1, as the kernel has them */
+/* Button Test: the volume keys are buttons like any other, muted or not */
+void plat_keys_plain(bool on);
 
 /* Is a cable in the headphone jack? SW_HEADPHONE_INSERT on the codec's input
  * node, the same switch the volume ladder above already follows.
@@ -595,11 +608,16 @@ bool  plat_is_brick_pro(void);
 void  plat_input_debug(bool on);
 bool  plat_sticks_cal(plat_stick_cal out[4]);
 void  plat_sticks_reload(void);
+/* ChaOS: how each stick feels (portsticks.h) */
+void  plat_sticks_feel(stick_feel out[2]);
+/* The left stick moves no menu while it is on: the page shows the sticks */
+void  plat_sticks_idle(bool on);
 float plat_stick_axis(const plat_stick_cal *c, const int raw[4]);
 /* ChaOS: the sticks for a port, as PortMaster expects them (portsticks.h):
  * on, the SDL mapping's stick fields ("leftx:a0,..."), the axes' ranges set
  * for the port; off, the ranges put back. NULL with no sticks. */
-const char *plat_port_sticks(bool on);
+enum { PORT_STICKS_BACK, PORT_STICKS_PORT, PORT_STICKS_PLAIN };   /* PLAIN: as calibrated, for what shapes them itself (Dreamcast) or only takes directions (PICO-8) */
+const char *plat_port_sticks(int how);
 /* ChaOS: the screen's layer opaque while a port runs, and as it was after. The
  * display blends the picture by its own alpha, over black: a port that leaves
  * alpha under 255 (many do: nothing showed it where they were made) came out

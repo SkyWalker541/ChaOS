@@ -8,15 +8,18 @@
 
 static bool fn_volume;        /* see ctl_set_fn_volume */
 static bool battery_lights;   /* see ctl_set_battery_lights */
+static bool sticks;           /* see ctl_set_sticks */
 
 void ctl_set_fn_volume(bool on) { fn_volume = on; }
 void ctl_set_battery_lights(bool on) { battery_lights = on; }
+void ctl_set_sticks(bool on) { sticks = on; }
 
 static const char *const NAMES[CTL_PAGES] = {
 	[CTL_MOVING]   = "Moving",
 	[CTL_SHELF]    = "On the shelf",
 	[CTL_MENUS]    = "In menus",
-	[CTL_MUSE]     = "In Muse",
+	[CTL_MUSE]     = "Now Playing",
+	[CTL_MUSELIST] = "Muse and Lore",
 	[CTL_BOOK]     = "In a book",
 	[CTL_ANYWHERE] = "Anywhere",
 };
@@ -63,6 +66,9 @@ static int cc_shortcuts(const ctl_console *cc, menu_row *out)
 	out[n++] = (menu_row){ "F2",          "Fast forward",      false };
 	if (cc->rewind)
 		out[n++] = (menu_row){ "F1",      "Rewind, held",      false };
+	/* the mini player; the Pixel 2 has no F1 */
+	if (!fn_volume)
+		out[n++] = (menu_row){ "MENU+F1", "Muse or Lore",      false };
 	out[n++] = (menu_row){ "MENU+X",      "Screenshot",        false };
 	/* ChaOS: the state chords (2.8.5-test), to and from the slot the in-game
 	 * menu's Save and Load show */
@@ -178,6 +184,7 @@ static int moving(ctl_dir dir, menu_row *out)
 	out[n++] = (menu_row){ "L1/R1", "A screenful", false };
 	/* ChaOS: the letter scrub, with its letter shown big */
 	out[n++] = (menu_row){ "L2/R2", "Letter by letter", false };
+	if (sticks) out[n++] = (menu_row){ "Left stick", "As the d-pad", false };
 	return n;
 }
 
@@ -197,6 +204,9 @@ static int shelf(ctl_dir dir, menu_row *out)
 	 * and in one L2 and R2 are the game's */
 	if (battery_lights)
 		out[n++] = (menu_row){ "L2+R2", "Battery level", false };
+	/* everywhere, but Anywhere is full; a console's own page has it for games */
+	else
+		out[n++] = (menu_row){ "MENU+X", "Screenshot, anywhere", false };
 	return n;
 }
 
@@ -248,6 +258,20 @@ static int muse(menu_row *out)
 	return n;
 }
 
+/* ChaOS: their lists (the maintainer, 2027-01-01: this page is to have all
+ * there is): X is the way to playlists and to another cover, on no screen */
+static int muselist(menu_row *out)
+{
+	int n = 0;
+
+	out[n++] = (menu_row){ "A",            "Open or play",      false };
+	out[n++] = (menu_row){ "X",            "Playlists, artwork", false };
+	out[n++] = (menu_row){ "L1/R1",        "A screenful",       false };
+	out[n++] = (menu_row){ "L2/R2",        "Letter by letter",  false };
+	out[n++] = (menu_row){ "SELECT/START", "Close or switch",   false };
+	return n;
+}
+
 /* A book to read in Lore (#110), in Muse's order: A, then the shoulders, then
  * the pad. Five rows are all that fit, and the book's page has six controls,
  * so Up/Down for a line is the one left off: it is what anyone tries first,
@@ -277,7 +301,9 @@ static int anywhere(menu_row *out)
 	 * wherever you are: the settings for whatever is in front of you. In a
 	 * game it is a different menu, and that page says so. */
 	out[n++] = (menu_row){ "MENU",          "Settings",   false };
-	out[n++] = (menu_row){ "Volume rocker", "Sound",      false };
+	/* the slider mutes, where there is one; one row for the two */
+	if (fn_volume) out[n++] = (menu_row){ "Volume rocker", "Sound",      false };
+	else           out[n++] = (menu_row){ "Volume/Slider", "Sound/Mute", false };
 	out[n++] = (menu_row){ fn_volume ? "FN+Vol" : "MENU+Vol", "Brightness", false };
 	out[n++] = (menu_row){ "POWER",         "Turn off",   false };
 	return n;
@@ -291,6 +317,7 @@ int ctl_rows(ctl_page p, ctl_dir dir, menu_row *out)
 	case CTL_SHELF:    n = shelf(dir, out);  break;
 	case CTL_MENUS:    n = menus(out);       break;
 	case CTL_MUSE:     n = muse(out);        break;
+	case CTL_MUSELIST: n = muselist(out);    break;
 	case CTL_BOOK:     n = book(out);        break;
 	case CTL_ANYWHERE: n = anywhere(out);    break;
 	default:           n = moving(dir, out); break;

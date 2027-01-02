@@ -11,7 +11,7 @@ cut, a label knocked out of it with a pixel heart on it, grip ridges under -
 because a PICO-8 game is a cart, and a cart of pixels. Nothing of PICO-8's
 own logo. No strokes, as the deck has none.
 
-THE ACCENT, FF77A8, the pink of PICO-8's sixteen-color palette. The same
+THE ACCENT, FF8FC4, near the pink of PICO-8's sixteen-color palette. The same
 value is the PICO-8 row's accent in config/systems.cfg; change one, change
 the other.
 
@@ -27,7 +27,7 @@ import cardstyle  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLASSIC = os.path.join(ROOT, "res", "cards", "classic", "PICO8.png")
 
-PINK = (0xFF, 0x77, 0xA8)
+PINK = (0xFF, 0x8F, 0xC4)
 SS = 4
 
 # the pixels on the label, a heart of 7x6

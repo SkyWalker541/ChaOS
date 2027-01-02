@@ -105,11 +105,13 @@ install -m 755 "$ROOT/dist/brick/btplayer" "$C/TortOS/btplayer"
 # Only where PLASTRON_REV says this release carries them (from 2.6.0)
 if [ -f "$ROOT/PLASTRON_REV" ]; then
 	P=$ROOT/dist/brick/plastron
-	for f in boot.scr brick.dtb brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4 sunxi_hci.ko ehci-hcd.ko ohci-hcd.ko; do
+	for f in boot.scr brick.dtb brickpro.dtb u-boot-sunxi-with-spl.bin brick-pad.ko Image.lz4 ImagePro.lz4 ImageProSafe.lz4 sunxi_hci.ko ehci-hcd.ko ohci-hcd.ko brick-leds.ko; do
 		[ -f "$P/$f" ] || { echo "no $f in dist/brick/plastron" >&2; exit 1; }
 	done
 	[ -f "$W/root/usr/lib/brick/brick-pad.ko" ] || { echo "no brick-pad.ko in the root: check plastron" >&2; exit 1; }
 	install -m 644 "$P/brick-pad.ko" "$W/root/usr/lib/brick/brick-pad.ko"
+	# The lights: ChaOS's own, and loaded by the launcher only while they are on
+	install -m 644 "$P/brick-leds.ko" "$W/root/usr/lib/brick/brick-leds.ko"
 	# The USB ports' host side, with the second port's (patch 0062): only over
 	# the modules it was made from
 	for m in sunxi_hci:0bd45e18d3aa732bda3f7d0ab5127fa2ca92902667b40a6d76270333f1dee914 \

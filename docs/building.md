@@ -46,6 +46,15 @@ exists because something once broke in a way nothing noticed:
 | `check-cdconv` | disc games made `.chd` files: what is found, playlists and shared tracks, `.zip` files read by ChaOS itself (damaged, lying about their size, or naming a path outside), and that the original is whole when it fails or is stopped; `CHDMAN=<a chdman for this machine>` tries the real one |
 | `check-display` | Display Mode's default for each console, kept and read back, PT at every mode; and Aspect Shape there for NES and SNES at Aspect alone, each row beside it moving only its own setting, on the shelf and in a game |
 | `check-drawer` | Muse's and Lore's drawer (`src/drawer.h`): the slider's place says whether it is open; the blur behind it; and mute's two keys, through `src/device/brick.c` itself |
+| `check-glass` | Glass, the menus' look (`src/glass.h`): each plastic by its name, pieces of every size painted inside their bounds, and a menu's words light enough against each plastic whatever is behind it |
+| `check-shelfcolors` | every shelf's color, the consoles' and ChaOS's own, far enough from every other |
+| `check-reader-look` | an open ebook's options in the book's own colors, the same with Appearance's Glass on as off, and its own Glass its own |
+| `check-bubbles` | the chosen row of each menu, in every theme, with Glass and without: its words and its arrow inside the bubble, and on the middle of it |
+| `check-lights` | The Brick's lights (`src/lights.c`): what every style, effect and alert asks of them, on both devices, charging, low, in a game; that a part's settings are read back as they were kept |
+| `check-brickleds` | Their kernel module, `dist/brick/plastron/source/brick-leds.c` as it is, on a stand-in kernel and light controller: whole pictures only, never with the supply off, nothing sent while nothing moves, and nothing left behind; and that the built module is that source's |
+| `check-drawer` | Muting, a gap in the pad's queue, and a port's screen kept opaque (`plat_port_opaque_keep`) |
+| `check-btvol` | Who turns a Bluetooth headset down, it or ChaOS (`src/btvol.h`) |
+| `check-stickcal` | Calibrate Sticks' steps (`src/stickcal.h`) |
 | `check-displayer` | The volume line over a port (`src/displayer.h`): which layers of the display engine's it asks for, beside whatever else is shown; and that no device's address reaches a log (`src/logaddr.h`) |
 | `check-usbrole` | a USB headset plugged in: its microphone's monitor is off and its music at full, told apart by how the headset says it is wired, not by names; and every other DAC's controls as before |
 | `check-pcsxcard` | the PlayStation core as it ships: resumed, a game has its own memory card and not a new one (every resume used to look like a card swap, which some games won't save after); a card changed since is still new, and an older core's states still load |

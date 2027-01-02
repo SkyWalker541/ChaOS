@@ -4,14 +4,6 @@
 
 #include "drawer.h"
 
-void drawer_slider_failed(drawer_slider *s) { s->wait_up = true; }
-
-bool drawer_slider_step(drawer_slider *s, bool down)
-{
-	if (!down) { s->wait_up = false; return false; }
-	return !s->wait_up;
-}
-
 /* One pass of a box blur along `n` pixels `step` apart, the ends held */
 static void box(const uint32_t *in, uint32_t *out, int n, int step, int radius)
 {
@@ -100,19 +92,33 @@ void drawer_between(uint32_t *out, int pitch, const uint32_t *a, const uint32_t 
 	}
 }
 
-int mute_key(mute_keys *k, int key, bool down, bool muted)
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("O3")))
+#endif
+static void over(uint32_t *restrict out, const uint32_t *restrict p, const uint32_t *restrict g, int n)
 {
-	bool *at = key == MUTEK_UP ? &k->up : &k->dn;
+	int i;
 
-	if (key == MUTEK_MENU) { k->menu = down; return MUTEK_NONE; }
-	if (down && k->menu) { *at = k->alone = false; return MUTEK_NONE; }
-	*at = down;
-	if (down) {
-		if (k->up && k->dn) { k->alone = false; return MUTEK_TURN; }
-		k->alone = muted;
-	} else if (k->alone && !k->up && !k->dn) {
-		k->alone = false;
-		return MUTEK_OFF;
+	for (i = 0; i < n; i++) {
+		const uint32_t s = 255 - (p[i] >> 24), t = s + (s >> 7);      /* of 256: none of it is none */
+		const uint32_t rb = (((g[i] & 0x00FF00FFu) * t) >> 8 & 0x00FF00FFu) + (p[i] & 0x00FF00FFu);
+		const uint32_t gr = ((g[i] >> 8 & 0xFFu) * t >> 8) + (p[i] >> 8 & 0xFFu);
+		/* rounding can take one past the top: held there */
+		const uint32_t r = rb >> 16, b = rb & 0xFFFFu;
+
+		out[i] = 0xFF000000u | (r > 255 ? 255 : r) << 16 | (gr > 255 ? 255 : gr) << 8 | (b > 255 ? 255 : b);
 	}
-	return MUTEK_NONE;
+}
+
+void drawer_over(uint32_t *out, int opitch, const uint32_t *page, int ppitch, const uint32_t *ground, int gpitch,
+                 int w, int h)
+{
+	int y;
+
+	for (y = 0; y < h; y++) {
+		over(out, page, ground, w);
+		out = (uint32_t *)(void *)((uint8_t *)out + opitch);
+		page = (const uint32_t *)(const void *)((const uint8_t *)page + ppitch);
+		ground = (const uint32_t *)(const void *)((const uint8_t *)ground + gpitch);
+	}
 }

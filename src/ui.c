@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "glass.h"
 #include "ui.h"
 #include "names.h"
 #include "uniline.h"
@@ -177,6 +178,10 @@ TTF_Font *ui_font_reading(void)
 static void glyphs_free(void);
 static void digits_free(void);
 
+static void glass_free(void);
+static unsigned g_ui_gen = 1;
+unsigned ui_gen(void) { return g_ui_gen; }
+
 void ui_quit(void)
 {
 	panel_corners_free();
@@ -194,6 +199,8 @@ void ui_quit(void)
 		more_tried[i] = false;
 	}
 	px_tried = px_on = false;
+	glass_free();
+	g_ui_gen++;
 	if (f_mark) { TTF_CloseFont(f_mark); f_mark = NULL; }
 	if (f_over) { TTF_CloseFont(f_over); f_over = NULL; }
 	if (f_reading) { TTF_CloseFont(f_reading); f_reading = NULL; }
@@ -348,6 +355,19 @@ int ui_font_height(ui_font_role role)
 {
 	TTF_Font *f = ui_font(role);
 	return f ? TTF_FontHeight(f) : 0;
+}
+
+/* From a line's top to the middle of its capitals: what is to sit on the middle
+ * of a row, or of the chosen row's bubble. A face's height has more room under
+ * the letters than over them, or less, so half of it is never their middle. */
+int ui_font_mid(ui_font_role role)
+{
+	TTF_Font *f = ui_font(role);
+	int a, b, c, top, d;
+
+	if (!f) return 0;
+	if (TTF_GlyphMetrics(f, 'H', &a, &b, &c, &top, &d) != 0) return TTF_FontHeight(f) / 2;
+	return TTF_FontAscent(f) - top / 2;
 }
 
 /* The faces names.c tries for a line asked for in `f`: `f`, and the theme's
@@ -1239,7 +1259,7 @@ void ui_panel_edge(int mark, unsigned edge, int edge_a)
 static bool edged(unsigned border) { return g_edge.mark >= 0 && border == (unsigned)g_edge.mark; }
 void ui_panel_glow(SDL_Renderer *r, const SDL_Rect *q, unsigned border)
 {
-	if (!edged(border)) ui_glow(r, q, border, 60, 1.5f);
+	if (!edged(border) && !ui_glass()) ui_glow(r, q, border, 60, 1.5f);      /* glass has its shadow */
 }
 
 /* The top left corner, `inner` + the border on a side */
@@ -1342,9 +1362,95 @@ static void panel_draw(SDL_Renderer *r, const SDL_Rect *q, int inner, unsigned b
 	}
 }
 
+/* ---- ChaOS: Glass ---------------------------------------------------------
+ * Each piece is painted once for its size and kept: a frame is a copy of it. */
+#define GLASS_KEPT 10
+static int g_glass_mat;
+static struct glass_kept {
+	SDL_Texture *tex;
+	SDL_Renderer *r;
+	int w, h, rad, kind;     /* kind: 0 a panel, 1 a pill, 2 a lit one; 4 more, Pixel Burst's */
+	unsigned used;
+} g_gk[GLASS_KEPT];
+static unsigned g_gk_clock;
+
+static void glass_free(void)
+{
+	int i;
+
+	for (i = 0; i < GLASS_KEPT; i++) if (g_gk[i].tex) SDL_DestroyTexture(g_gk[i].tex);
+	memset(g_gk, 0, sizeof g_gk);
+}
+
+void ui_set_glass(int mat)
+{
+	if (mat < 0 || mat >= GLASS_ALL) mat = GLASS_OFF;
+	if (mat == g_glass_mat) return;
+	glass_free();
+	g_glass_mat = mat;
+}
+
+int ui_glass(void) { return g_glass_mat; }
+
+static SDL_Texture *glass_tex(SDL_Renderer *r, int w, int h, int rad, int kind)
+{
+	const int W = w + GLASS_PAD * 2, H = h + GLASS_PAD * 2;
+	SDL_Texture *t;
+	uint32_t *px;
+	int i, at = 0;
+
+	if (px_on) kind += 4;
+	for (i = 0; i < GLASS_KEPT; i++) {
+		struct glass_kept *k = &g_gk[i];
+
+		if (k->tex && k->r == r && k->w == w && k->h == h && k->rad == rad && k->kind == kind) {
+			k->used = ++g_gk_clock;
+			return k->tex;
+		}
+		if (g_gk[at].tex && (!k->tex || k->used < g_gk[at].used)) at = i;
+	}
+	if (w < 8 || h < 8 || !(px = malloc((size_t)W * H * sizeof *px))) return NULL;
+	if (kind > 4) glass_pill_px(px, w, h, g_glass_mat, kind == 6);
+	else if (kind == 4) glass_panel_px(px, w, h, g_glass_mat);
+	else if (kind) glass_pill(px, w, h, rad, g_glass_mat, kind == 2);
+	else glass_panel(px, w, h, rad, g_glass_mat);
+	if ((t = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, W, H)))
+		SDL_UpdateTexture(t, NULL, px, W * (int)sizeof *px);
+	free(px);
+	if (!t) return NULL;
+	if (g_gk[at].tex) SDL_DestroyTexture(g_gk[at].tex);
+	g_gk[at] = (struct glass_kept){ t, r, w, h, rad, kind, ++g_gk_clock };
+	return t;
+}
+
+void ui_glass_pill(SDL_Renderer *r, const SDL_Rect *q, int radius, bool lit, int alpha)
+{
+	/* its two ends and a column between, stretched: a row's width changes as
+	 * a cover beside it does, and its height between two kinds of row */
+	const int cap = GLASS_PAD + radius + 4, body = (cap - GLASS_PAD) * 2 + 8, h = (q->h + 2) / 4 * 4;
+	SDL_Texture *t;
+	int y = q->y - GLASS_PAD, H = q->h + GLASS_PAD * 2, left = q->x - GLASS_PAD, W = q->w + GLASS_PAD * 2;
+
+	if (!ui_glass() || alpha <= 0 || W < cap * 2 || !(t = glass_tex(r, body, h, radius, lit ? 2 : 1))) return;
+	SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+	SDL_SetTextureAlphaMod(t, (Uint8)(alpha > 255 ? 255 : alpha));
+	SDL_RenderCopy(r, t, &(SDL_Rect){ 0, 0, cap, h + GLASS_PAD * 2 }, &(SDL_Rect){ left, y, cap, H });
+	SDL_RenderCopy(r, t, &(SDL_Rect){ cap + 2, 0, 2, h + GLASS_PAD * 2 }, &(SDL_Rect){ left + cap, y, W - cap * 2, H });
+	SDL_RenderCopy(r, t, &(SDL_Rect){ body + GLASS_PAD * 2 - cap, 0, cap, h + GLASS_PAD * 2 }, &(SDL_Rect){ left + W - cap, y, cap, H });
+}
+
 static void panel_any(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border,
                       SDL_BlendMode mode)
 {
+	if (ui_glass()) {
+		SDL_Texture *t = glass_tex(r, q->w, q->h, radius, 0);
+
+		if (t) {
+			SDL_SetTextureBlendMode(t, mode);
+			SDL_RenderCopy(r, t, NULL, &(SDL_Rect){ q->x - GLASS_PAD, q->y - GLASS_PAD, q->w + GLASS_PAD * 2, q->h + GLASS_PAD * 2 });
+			return;
+		}
+	}
 	/* ChaOS Pixel Burst: a cream rim, the logo's dark outline inside it, and
 	 * the logo's ground: the handheld's body, cut corners and all */
 	if (px_on) {

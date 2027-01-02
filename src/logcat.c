@@ -48,7 +48,7 @@ static const struct { const char *word; logcat c; } WORDS[] = {
 	{ "window", LOGCAT_SYSTEM }, { "screen texture", LOGCAT_SYSTEM },
 	{ "texload", LOGCAT_SYSTEM }, { "ttf", LOGCAT_SYSTEM }, { "names", LOGCAT_SYSTEM },
 	{ "cube", LOGCAT_SYSTEM }, { "input", LOGCAT_SYSTEM },
-	{ "clock", LOGCAT_SYSTEM },
+	{ "clock", LOGCAT_SYSTEM }, { "frames", LOGCAT_SYSTEM }, { "glass", LOGCAT_SYSTEM },
 	{ "settings", LOGCAT_SYSTEM }, { "setting", LOGCAT_SYSTEM },
 	{ "drawer", LOGCAT_MUSE }, { "lock screen", LOGCAT_SYSTEM },
 	{ "idle", LOGCAT_SYSTEM }, { "lights", LOGCAT_SYSTEM },

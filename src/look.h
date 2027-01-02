@@ -21,7 +21,7 @@
  * and, since 2026-12-26, others for the same kind of screen, on the Style row
  * (look.c's CRT_STYLES, PT_STYLES and LCD_STYLES): Soft CRT and Bright CRT,
  * ChaOS's own, and Smooth for a television; lcd3x, LCD Grid (it without its
- * stripes) and Dot for a handheld's LCD; Sharp Pixels, which is no effect but
+ * stripes), Dot and Reflective LCD (ChaOS's own) for a handheld's LCD; Sharp Pixels, which is no effect but
  * even pixels at any size, for both. The one above is where each starts.
  *
  * This file only names their settings: the table below is each shader's own
@@ -49,7 +49,7 @@ const char  *look_console_name(look_console c);   /* "gb", for Diatom */
 
 /* The shaders. LS_PT is 0 so that the table's PT rows need not say so. */
 typedef enum { LS_PT, LS_CRT, LS_LCD, LS_SOFT, LS_BRIGHT, LS_SMOOTH, LS_GRID, LS_DOT,
-               LS_SHARP, LS_NONE } look_shader;
+               LS_SHARP, LS_REFLECT, LS_NONE } look_shader;
 
 look_shader  look_shader_of(look_console c);
 /* ChaOS: a console's look too heavy for Auto's clocks, so a game left on
@@ -91,6 +91,8 @@ typedef enum {
 	LP_BRIGHT_BRIGHT, LP_BRIGHT_LINES, LP_BRIGHT_GLOW, LP_BRIGHT_MASK, LP_BRIGHT_BLUR,
 	LP_GRID_ROWS, LP_GRID_COLS,
 	LP_DOT_GAMMA, LP_DOT_BLEND,
+	/* Reflective LCD */
+	LP_RF_SCREEN, LP_RF_SHADOW, LP_RF_OFFSET, LP_RF_DIRECTION, LP_RF_GRID, LP_RF_CONTRAST, LP_RF_SPARKLE,
 	LP_COUNT
 } look_param;
 
@@ -185,5 +187,16 @@ bool look_set_named(look_settings *s, const char *name, float v);
 /* The overlay's row text from its file name: "Clean Frame" for
  * "Clean Frame.png". */
 void look_overlay_label(const char *file, char *out, size_t n);
+
+/* ChaOS: the overlays Electrical_Ride7461 drew each for a screen of its own,
+ * which Reflective LCD draws: the two are made as one picture, so choosing the
+ * overlay brings its screen (the maintainer, 2026-12-31: what must go together
+ * goes together, and may be mixed after). look_overlay_screen is that screen
+ * (LP_RF_SCREEN's value) for an overlay's file, or -1 for any other overlay;
+ * look_pair puts it on, false for a console without Reflective LCD; and
+ * look_is_pair says whether it is on, as it was put. */
+int  look_overlay_screen(const char *file);
+bool look_pair(look_console c, look_settings *s, int screen);
+bool look_is_pair(look_console c, const look_settings *s, int screen);
 
 #endif
