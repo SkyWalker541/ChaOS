@@ -191,8 +191,8 @@ its authors' work.
 | mGBA | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba |
 | Snes9x 2010 | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 |
 | Genesis Plus GX | Genesis, Master System, Game Gear | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX |
-| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast, on Pre-Release (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
-| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD, on Pre-Release (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
+| Deadcast 1.3.5 by tyrannotorus, built on Flycast by flyinghead | Dreamcast (ChaOS's own build with its changes, `tools/build-deadcast.sh`; a program of its own, not a core) | GPL-2.0-or-later | https://github.com/tyrannotorus/emulator-dreamcast-deadcast, https://github.com/flyinghead/flycast |
+| chdman, from MAME 0.273 by Aaron Giles and the MAME team | Convert Discs to CHD (`tools/chdman/build.sh`) | BSD-3-Clause | https://github.com/mamedev/mame |
 
 **Snes9x 2010 and Genesis Plus GX forbid commercial use.** This OS may not be
 sold, put behind a paywall, or shipped with a device that is sold.
@@ -341,7 +341,7 @@ website credits is in this file, which goes on every card (`make check-credits`)
 - **FriBidi**: https://github.com/fribidi/fribidi
 - **rsync**: https://rsync.samba.org
 - **Ubuntu**: https://ubuntu.com
-- **MAME (chdman, on Pre-Release)**: https://www.mamedev.org
+- **MAME (chdman)**: https://www.mamedev.org
 
 ---
 
