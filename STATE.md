@@ -2215,6 +2215,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 - **A DS emulator of our own, asked 2027-01-01:** not from nothing; melonDS (GPLv3, has an ARM64 JIT) timed on a Brick first, then lightened if it
   is close. SeedlessDS is public and quick on weak handhelds, but its core is rebuilt from DraStic, which is closed: not used unless DraStic's author
   agrees, whatever its own license says.
+  **Better than all three: DSperate** (beebono, GPLv3; ZyperOS uses it, through thwonp's libretro wrapper, dsperate-lr). Its page: written clean-room
+  from how DraStic works, no DraStic code in it, studied from a build DraStic's author let out; software drawing by default, no BIOS needed, states.
+  A MinUI pak for it exists (josegonzalez). Time this one on a Brick first, in place of melonDS. Credit as its authors ask.
 
 - **Dreamcast saves faster** (he asked why they are slow, 2026-12-31). A state is
   about 26 MB of memory, packed with zlib's usual level (Deadcast's
