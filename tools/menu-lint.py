@@ -28,6 +28,15 @@ BAD = [
     (re.compile(r'\b{v}\s*[<>]=?\s*[A-Z][A-Z0-9_]*\b'), "compares the row number with a named row"),
 ]
 fails = 0
+# A panel drawn in the console's color (a->tint) itself: one opened over a game is to be in
+# the player's Menu Color, so they ask menu_tint(a), which knows (2027-01-02: the save
+# slots, Cheats and Achievements each took the console's for themselves)
+PANEL = re.compile(r'(menu_draw(_ex)?|ui_panel\w*|ui_glow|pick_\w+|confirm_panel|kb_prompt)\s*\(')
+for path in sys.argv[1:]:
+    for m in re.finditer(r'[^;{}]*\ba->tint\b[^;{}]*;', re.sub(r'/\*.*?\*/', lambda c: '\n' * c.group(0).count('\n'), open(path, encoding='utf-8', errors='replace').read(), flags=re.S)):
+        if PANEL.search(m.group(0)) and 'SCREEN_SYSTEMS' not in m.group(0):
+            print(f"  FAIL {path}: a panel in a->tint, for menu_tint(a): {' '.join(m.group(0).split())}")
+            fails += 1
 for path in sys.argv[1:]:
     lines = open(path, encoding='utf-8', errors='replace').read().split('\n')
     i = 0

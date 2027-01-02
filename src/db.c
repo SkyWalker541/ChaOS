@@ -270,6 +270,7 @@ bool db_set_str(db *d, const char *key, const char *val)
 			if (!strcmp(key, "wallpaper.file") && strncmp(val, "chaos/", 6)) hide = true;
 			fprintf(stderr, "setting: %s = %s\n", key, hide ? "(hidden)" : val);
 		}
+		if (same) return true;      /* kept as it is: nothing to write to the card */
 	}
 	/* INSERT OR REPLACE rather than UPSERT: 3.12.2 predates ON CONFLICT,
 	 * and the device is the oldest sqlite this has to run against. */

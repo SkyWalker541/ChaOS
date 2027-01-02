@@ -753,7 +753,7 @@ static void osd_draw_words(SDL_Renderer *r)
 /* ---- ChaOS: MENU + X, a screenshot (platform.h) ---- */
 bool (*plat_shot_hook)(SDL_Surface *s);
 void (*plat_over_hook)(SDL_Renderer *r);
-const uint32_t *(*plat_over_soft)(void);
+const uint32_t *(*plat_over_soft)(int *lines);
 static bool   shot_asked;
 static Uint32 shot_asked_at;
 
@@ -778,7 +778,7 @@ bool plat_shot_take(void)
 	return yes;
 }
 
-void plat_shot_frame(SDL_Renderer *r, const uint32_t *over)
+void plat_shot_frame(SDL_Renderer *r, const uint32_t *over, int lines)
 {
 	SDL_Surface *s;
 	int w = 0, h = 0;
@@ -798,7 +798,7 @@ void plat_shot_frame(SDL_Renderer *r, const uint32_t *over)
 		for (y = 0; y < h; y++) {
 			uint32_t *p = (uint32_t *)((uint8_t *)s->pixels + (size_t)y * s->pitch);
 
-			crt_through(p, p, over + (size_t)y * w, w);
+			crt_through(p, p, over + (size_t)(y % lines) * w, w);
 		}
 	}
 	/* (a PNG with no clearness in it) */

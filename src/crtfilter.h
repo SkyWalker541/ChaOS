@@ -43,6 +43,8 @@ int crt_look_of(const char *id);                      /* CRT_OFF when it is none
 /* The picture, w x h of ARGB8888, `pitch` in bytes: a part of 255 is twice itself,
  * so 128 leaves a color as it is and 255 is the lightest, about 2 */
 #define CRT_ONE 127.5f
+/* with no dark corners, the picture is this many of its own lines over and over */
+#define CRT_REPEATS 24
 void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s, int corners, int bright);
 
 /* `from` through the picture into `to`, `n` pixels, opaque: what the GPU does, for

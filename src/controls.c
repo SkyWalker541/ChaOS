@@ -301,7 +301,7 @@ static int ports(menu_row *out)
 {
 	int n = 0;
 
-	ROW("SELECT+START", "Held: quit");
+	ROW("SELECT+START", "Quit");
 	ROW("POWER", "Resume, close or off");
 	ROW("B/A", "PICO-8's O and X");
 	ROW("Y/X", "PICO-8's O, X again");

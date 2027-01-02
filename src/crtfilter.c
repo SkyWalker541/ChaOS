@@ -33,7 +33,7 @@ int crt_look_of(const char *id)
  * always: a line or a stripe that fell between two would beat against the panel's
  * own. 12 across holds two sets of three, as the slots take turns; 24 down, lines of each. */
 #define TW 12
-#define TH 24
+#define TH CRT_REPEATS
 static float line_at(int size, int y)
 {
 	static const float FINE[3] = { .86f, 1, .04f }, MID[4] = { .62f, 1, .80f, .02f }, LARGE[6] = { .50f, .88f, 1, .88f, .50f, .02f };
@@ -54,11 +54,18 @@ static float mask_at(int look, const crt_set *s, int x, int y, int c)
 	return v;
 }
 
-static float smooth(float a, float b, float v)
+/* Four at a time, as both the Brick's processor and a computer's have it */
+typedef float    four_f __attribute__((vector_size(16)));
+typedef int32_t  four_i __attribute__((vector_size(16)));
+typedef uint32_t four_u __attribute__((vector_size(16)));
+typedef uint8_t  four_b __attribute__((vector_size(4)));
+
+/* One pixel: its three colors, each of 65280, as light as `e` of 32768 */
+static inline uint32_t lit(four_u v, uint32_t e)
 {
-	v = (v - a) / (b - a);
-	v = v < 0 ? 0 : v > 1 ? 1 : v;
-	return v * v * (3 - 2 * v);
+	const four_b b = __builtin_convertvector((v * e + (1u << 22)) >> 23, four_b);
+
+	return (uint32_t)b | 0xff000000u;
 }
 
 void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s, int corners, int bright)
@@ -67,6 +74,7 @@ void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s,
 	const float dark = .85f * (float)CRT_CORNER[corners].v / 100;
 	float t[TH][TW][3], sum = 0, even;
 	uint32_t q[TH][TW][3];
+	four_u q4[TH][TW];
 	int x, y, c;
 
 	for (y = 0; y < TH; y++) for (x = 0; x < TW; x++) for (c = 0; c < 3; c++) {
@@ -80,13 +88,12 @@ void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s,
 		t[y][x][c] = v > 255 ? 255 : v;
 	}
 	/* a line of the screen is a line of the tile, and the corners are the same four
-	 * times over: whole numbers, as this is made as ChaOS starts and as a game's menu
-	 * opens */
+	 * times over: made as ChaOS starts and as a game's menu opens, so quickly */
 	for (y = 0; y < TH; y++) for (x = 0; x < TW; x++) for (c = 0; c < 3; c++) q[y][x][c] = (uint32_t)(t[y][x][c] * 256 + .5f);
-	for (y = 0; y < h; y++) {
+	for (y = 0; y < TH; y++) for (x = 0; x < TW; x++) q4[y][x] = (four_u){ q[y][x][2], q[y][x][1], q[y][x][0], 0 };
+	for (y = 0; y < h && !(dark > 0); y++) {
 		uint32_t *to = (uint32_t *)((uint8_t *)px + (size_t)y * (size_t)pitch);
 
-		if (dark > 0) break;
 		if (y >= TH) { memcpy(to, (uint8_t *)px + (size_t)(y - TH) * (size_t)pitch, (size_t)w * 4); continue; }
 		for (x = 0; x < w; x++) {
 			const uint32_t *v = q[y][x % TW];
@@ -96,21 +103,31 @@ void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s,
 	}
 	for (y = 0; dark > 0 && y < (h + 1) / 2; y++) {
 		const float cy = (2.0f * (float)y + 1) / (float)h - 1, yy = cy * cy, ey = (1 - dark * .28f * yy * yy * yy * yy) * 32768;
-		uint32_t *row[2];
+		uint32_t *top = (uint32_t *)((uint8_t *)px + (size_t)y * (size_t)pitch), *foot = (uint32_t *)((uint8_t *)px + (size_t)(h - 1 - y) * (size_t)pitch);
+		const four_u *qt = (const four_u *)q4[y % TH], *qf = (const four_u *)q4[(h - 1 - y) % TH];
+		int l = 0, r = (w - 1) % TW;
 
-		row[0] = (uint32_t *)((uint8_t *)px + (size_t)y * (size_t)pitch);
-		row[1] = (uint32_t *)((uint8_t *)px + (size_t)(h - 1 - y) * (size_t)pitch);
-		for (x = 0; x < (w + 1) / 2; x++) {
-			const float cx = (2.0f * (float)x + 1) / (float)w - 1, xx = cx * cx;
-			/* dimmer away from the middle, and the glass turning away at its edge */
-			const uint32_t e = (uint32_t)((1 - dark * smooth(.35f, 2.0f, xx + yy)) * (1 - dark * .28f * xx * xx * xx * xx) * ey);
+		/* dimmer away from the middle, and the glass turning away at its edge: four
+		 * pixels of it at a time, then each in the four corners */
+		for (x = 0; x < (w + 1) / 2; x += 4) {
+			const four_f at = { (float)x, (float)(x + 1), (float)(x + 2), (float)(x + 3) };
+			const four_f cx = (2.0f * at + 1) / (float)w - 1, xx = cx * cx;
+			four_f v = ((xx + yy) - .35f) / (2.0f - .35f);
+			union { four_i v; int32_t of[4]; } e;
+			int k;
 
-			for (c = 0; c < 4; c++) {
-				const int ax = c & 1 ? w - 1 - x : x, ay = c & 2 ? h - 1 - y : y;
-				const uint32_t *v = q[ay % TH][ax % TW];
+			v = (four_f)((four_i)v & (v > 0));                                    /* 0 to 1 */
+			v = (four_f)(((four_i)v & (v < 1)) | ((four_i)(four_f){ 1, 1, 1, 1 } & ~(v < 1)));
+			v = v * v * (3 - 2 * v);
+			e.v = __builtin_convertvector((1 - dark * v) * (1 - dark * .28f * xx * xx * xx * xx) * ey, four_i);
+			for (k = 0; k < 4 && x + k < (w + 1) / 2; k++) {
+				const uint32_t m = (uint32_t)e.of[k];
+				const int a = x + k, b = w - 1 - a;
 
-				row[c >> 1][ax] = 0xff000000u | (v[0] * e + (1u << 22)) >> 23 << 16 | (v[1] * e + (1u << 22)) >> 23 << 8 |
-				                  (v[2] * e + (1u << 22)) >> 23;
+				top[a] = lit(qt[l], m);  top[b] = lit(qt[r], m);
+				foot[a] = lit(qf[l], m); foot[b] = lit(qf[r], m);
+				l = l == TW - 1 ? 0 : l + 1;
+				r = r ? r - 1 : TW - 1;
 			}
 		}
 	}

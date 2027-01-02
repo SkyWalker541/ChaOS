@@ -85,9 +85,9 @@ void plat_frames_of(const char *what);
 /* ChaOS: what goes over every frame as it is shown (Appearance > UI CRT
  * Filter), and into a screenshot of it. And the same for the pictures the CPU
  * shows by itself: what each of its pixels goes through (crt_through), the screen's
- * size, or NULL for none. The Brick's alone */
+ * size, of which the first `lines` come over and over; NULL for none. The Brick's alone */
 extern void (*plat_over_hook)(SDL_Renderer *r);
-extern const uint32_t *(*plat_over_soft)(void);
+extern const uint32_t *(*plat_over_soft)(int *lines);
 /* ChaOS: the frame on show now kept there: every plat_present after does
  * nothing. Power off's logo, which a screen still running under it (a menu
  * returning, the shelf's next frame) drew over again for a moment before
@@ -515,8 +515,8 @@ void plat_shot_press(in_state *st);
 bool plat_shot_take(void);                       /* asked, and not yet taken */
 /* plat_present calls it with all that is shown drawn, UI CRT Filter too: a screenshot
  * is what is on the screen (the maintainer, 2027-01-02). `over`: what the CPU's picture
- * goes through on its way there (plat_over_soft), the screen's size; NULL for none */
-void plat_shot_frame(SDL_Renderer *r, const uint32_t *over);
+ * goes through on its way there (plat_over_soft), `lines` of it over and over; NULL for none */
+void plat_shot_frame(SDL_Renderer *r, const uint32_t *over, int lines);
 extern bool (*plat_shot_hook)(SDL_Surface *s);   /* false: not taken, one is being written */
 SDL_Surface *device_fb_frame(void);              /* what the panel shows now; NULL if it can't be read */
 /* ChaOS: the volume line over a port, by the display engine (displayer.h);

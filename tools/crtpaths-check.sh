@@ -20,7 +20,7 @@ run() {      # the filter's look, In-Game Menus, what to run
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
-for k, v in {"crt": sys.argv[2], "crt.menus": sys.argv[3]}.items(): c.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, v))
+for k, v in {"crt": sys.argv[2], "crt.menus": sys.argv[3], "crt.corners": "3"}.items(): c.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, v))
 c.commit()
 P
 	[ "$3" = --dreamcast ] && printf 'A Game.chd\nA Game\n' > /tmp/chaos-dreamcast
@@ -103,6 +103,13 @@ if len(a) == 3 and len(b) == 3:
     # either page may be the one on show
     ck(b[2][0] in [panel(p) for p in load("pw-on")] and b[2][1], "the power menu, pixel for pixel what is on the panel")
 g = shots("gpu")
+# Dark Corners too, in each of them (the maintainer, 2027-01-02)
+def light(i, x0, y0): return sum(sum(i[(y * W + x) * 3:(y * W + x) * 3 + 3]) for y in range(y0, y0 + 24) for x in range(x0, x0 + 24))
+def corners(i): m = light(i, 500, 372); return all(light(i, x, y) < m * .75 for x in (0, W - 24) for y in (0, H - 24))
+if len(a) == 3 and len(b) == 3:
+    ck(corners(b[1][0]) and not corners(a[1][0]), "Dark Corners in a screenshot of a Dreamcast game's menu")
+    ck(corners(b[2][0]) and not corners(b[0][0]), "and of the power menu, and not of the port itself")
+if g and g[0][1]: ck(corners(g[0][0]), "and of the launcher's own screens")
 if "can't be drawn here" in open(f"{sys.argv[1]}/gpu.log").read() or not g: print("  --    the launcher's own screens: no GPU here to say")
 else: ck(rows(g[0][0]) > 2 and g[0][1], "the launcher's own screens with the filter, and said to have it")
 sys.exit(bad != 0)

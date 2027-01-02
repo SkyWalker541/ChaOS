@@ -4,23 +4,54 @@
 
 #include "drawer.h"
 
-/* One pass of a box blur along `n` pixels `step` apart, the ends held */
-static void box(const uint32_t *in, uint32_t *out, int n, int step, int radius)
+/* A pixel's channels side by side, worked on together */
+typedef uint32_t four_u __attribute__((vector_size(16)));
+typedef uint8_t  four_b __attribute__((vector_size(4)));
+
+static inline four_u apart(uint32_t p) { return __builtin_convertvector((four_b)p, four_u); }
+static inline uint32_t together(four_u v) { return (uint32_t)__builtin_convertvector(v, four_b) | 0xFF000000u; }
+
+/* A sum of `size` of them, divided and rounded: by multiplying, exact for these */
+#define OVER(size) (((1u << 20) + (unsigned)(size) - 1) / (unsigned)(size))
+static inline uint32_t mean(four_u sum, unsigned half, unsigned over) { return together(((sum + half) * over) >> 20); }
+
+/* A box blur along a row of `n`, the ends held */
+static void box_along(const uint32_t *in, uint32_t *out, int n, int radius)
 {
-	int c, i, size = 2 * radius + 1;
+	const int size = 2 * radius + 1;
+	const unsigned half = (unsigned)size / 2, by = OVER(size);
+	four_u sum = { 0 };
+	int i;
 
-	for (i = 0; i < n; i++) out[i * step] = 0xFF000000u;
-	for (c = 0; c < 24; c += 8) {
-		unsigned sum = 0;
+	for (i = -radius; i <= radius; i++) sum += apart(in[i < 0 ? 0 : i >= n ? n - 1 : i]);
+	for (i = 0; i < n; i++) {
+		const int gone = i - radius, next = i + radius + 1;
 
-		for (i = -radius; i <= radius; i++)
-			sum += in[(i < 0 ? 0 : i >= n ? n - 1 : i) * step] >> c & 255;
-		for (i = 0; i < n; i++) {
-			int gone = i - radius, next = i + radius + 1;
+		out[i] = mean(sum, half, by);
+		sum += apart(in[next >= n ? n - 1 : next]) - apart(in[gone < 0 ? 0 : gone]);
+	}
+}
 
-			out[i * step] |= (sum + (unsigned)size / 2) / (unsigned)size << c;
-			sum += in[(next >= n ? n - 1 : next) * step] >> c & 255;
-			sum -= in[(gone < 0 ? 0 : gone) * step] >> c & 255;
+/* The same down every column, a row at a time: as the memory lies. `sums` is a row */
+static void box_down(const uint32_t *in, uint32_t *out, int w, int h, int radius, four_u *sums)
+{
+	const int size = 2 * radius + 1;
+	const unsigned half = (unsigned)size / 2, by = OVER(size);
+	int x, y, i;
+
+	memset(sums, 0, (size_t)w * sizeof *sums);
+	for (i = -radius; i <= radius; i++) {
+		const uint32_t *row = in + (size_t)(i < 0 ? 0 : i >= h ? h - 1 : i) * (size_t)w;
+
+		for (x = 0; x < w; x++) sums[x] += apart(row[x]);
+	}
+	for (y = 0; y < h; y++) {
+		const int gone = y - radius, next = y + radius + 1;
+		const uint32_t *add = in + (size_t)(next >= h ? h - 1 : next) * (size_t)w, *sub = in + (size_t)(gone < 0 ? 0 : gone) * (size_t)w;
+
+		for (x = 0; x < w; x++) {
+			*out++ = mean(sums[x], half, by);
+			sums[x] += apart(add[x]) - apart(sub[x]);
 		}
 	}
 }
@@ -29,30 +60,35 @@ bool drawer_blur(const void *px, int pitch, int w, int h, int div, int radius, i
 {
 	int sw = w / div, sh = h / div, x, y, i, j, pass;
 	uint32_t *tmp;
+	four_u *sums;
 
-	if (sw < 1 || sh < 1 || !(tmp = malloc((size_t)sw * (size_t)sh * sizeof *tmp))) return false;
+	if (sw < 1 || sh < 1 || posix_memalign((void **)&sums, sizeof *sums, (size_t)sw * sizeof *sums)) return false;
+	if (!(tmp = malloc((size_t)sw * (size_t)sh * sizeof *tmp))) { free(sums); return false; }
 	for (y = 0; y < sh; y++)
 		for (x = 0; x < sw; x++) {
-			unsigned a = 0, b = 0, c = 0, n = (unsigned)(div * div) * 256u;
+			unsigned ac = 0, b = 0, a, c, n = (unsigned)(div * div) * 256u;
 
+			/* two channels in each: sixteen bits hold the sum of up to 256 */
 			for (j = 0; j < div; j++) {
 				const uint32_t *row = (const uint32_t *)(const void *)
 				                      ((const uint8_t *)px + (size_t)(y * div + j) * (size_t)pitch) + x * div;
 
 				for (i = 0; i < div; i++) {
-					a += row[i] & 255;
+					ac += row[i] & 0x00FF00FFu;
 					b += row[i] >> 8 & 255;
-					c += row[i] >> 16 & 255;
 				}
 			}
-			out[y * sw + x] = 0xFF000000u | c * (unsigned)keep / n << 16 | b * (unsigned)keep / n << 8 |
-			                  a * (unsigned)keep / n;
+			a = ac & 0xFFFF;
+			c = ac >> 16;
+			out[y * sw + x] = n == 4096 ? 0xFF000000u | c * (unsigned)keep >> 12 << 16 | b * (unsigned)keep >> 12 << 8 | a * (unsigned)keep >> 12
+			                            : 0xFF000000u | c * (unsigned)keep / n << 16 | b * (unsigned)keep / n << 8 | a * (unsigned)keep / n;
 		}
 	/* three boxes are near enough a lens's own blur */
 	for (pass = 0; pass < 3; pass++) {
-		for (y = 0; y < sh; y++) box(out + y * sw, tmp + y * sw, sw, 1, radius);
-		for (x = 0; x < sw; x++) box(tmp + x, out + x, sh, sw, radius);
+		for (y = 0; y < sh; y++) box_along(out + y * sw, tmp + y * sw, sw, radius);
+		box_down(tmp, out, sw, sh, radius, sums);
 	}
+	free(sums);
 	free(tmp);
 	return true;
 }

@@ -136,27 +136,81 @@ static struct { int fd; uint8_t *mem; size_t len; unsigned stride; struct fb_var
 static unsigned soft_frames;
 unsigned plat_soft_frames(void) { return soft_frames; }
 
-static void soft_present(void)
+/* A screen's rows, worked on in three parts at once: for what the CPU does to a whole
+ * screen while a game is stopped and its cores are free. The two others sleep between */
+#define HANDS 2
+static struct {
+	SDL_sem *go[HANDS], *done;
+	void (*work)(void *ctx, int from, int until);
+	void *ctx;
+	int rows, hands;
+	bool tried;
+} hands;
+
+static int hands_part(int part) { return hands.rows * part / (hands.hands + 1); }
+
+static int hands_one(void *arg)
+{
+	const int me = (int)(intptr_t)arg;
+
+	for (;;) {
+		if (SDL_SemWait(hands.go[me]) != 0) return 0;
+		hands.work(hands.ctx, hands_part(me + 1), hands_part(me + 2));
+		SDL_SemPost(hands.done);
+	}
+}
+
+/* The main thread's alone */
+static void hands_rows(void (*work)(void *ctx, int from, int until), void *ctx, int rows)
+{
+	int i;
+
+	if (!hands.tried) {
+		hands.tried = true;
+		hands.done = SDL_CreateSemaphore(0);
+		for (i = 0; i < HANDS && hands.done && SDL_GetCPUCount() > i + 1; i++) {
+			SDL_Thread *t = (hands.go[i] = SDL_CreateSemaphore(0)) ? SDL_CreateThread(hands_one, "chaos-rows", (void *)(intptr_t)i) : NULL;
+
+			if (!t) break;
+			SDL_DetachThread(t);
+			hands.hands++;
+		}
+	}
+	hands.work = work;
+	hands.ctx = ctx;
+	hands.rows = rows;
+	for (i = 0; i < hands.hands; i++) SDL_SemPost(hands.go[i]);
+	work(ctx, 0, hands_part(1));
+	for (i = 0; i < hands.hands; i++) SDL_SemWait(hands.done);
+}
+
+/* Dreamcast's menus to the panel, each row through the filter's (crt_through) or as it
+ * is, opaque: the display engine reads the top byte as alpha */
+typedef struct { uint8_t *to; const uint32_t *over; int lines; } soft_ctx;
+
+static void soft_rows(void *ctx, int from, int until)
+{
+	const soft_ctx *c = ctx;
+	int x, y;
+
+	for (y = from; y < until; y++) {
+		uint32_t *d = (uint32_t *)(c->to + (size_t)y * soft_fb.stride);
+		const uint32_t *p = (const uint32_t *)((const uint8_t *)soft->pixels + (size_t)y * soft->pitch);
+
+		if (c->over) crt_through(d, p, c->over + (size_t)(y % c->lines) * soft->w, soft->w);
+		else for (x = 0; x < soft->w; x++) d[x] = p[x] | 0xff000000u;
+	}
+}
+
+static void soft_present(const uint32_t *over, int lines)
 {
 	unsigned page = soft_fb.v.yoffset / soft_fb.v.yres;
-	const uint32_t *over;
-	uint8_t *to;
-	int x, y;
 
 	SDL_RenderFlush(ren);
 	if (!soft_fb.mem) return;
 	soft_frames++;
 	page = page ? 0 : 1;
-	to = soft_fb.mem + (size_t)page * soft_fb.v.yres * soft_fb.stride;
-	over = plat_over_soft ? plat_over_soft() : NULL;
-	for (y = 0; y < soft->h; y++) {
-		uint32_t *d = (uint32_t *)(to + (size_t)y * soft_fb.stride);
-		const uint32_t *p = (const uint32_t *)((const uint8_t *)soft->pixels + (size_t)y * soft->pitch);
-
-		if (over) { crt_through(d, p, over + (size_t)y * soft->w, soft->w); continue; }
-		/* opaque: the display engine reads the top byte as alpha */
-		for (x = 0; x < soft->w; x++) d[x] = p[x] | 0xff000000u;
-	}
+	hands_rows(soft_rows, &(soft_ctx){ soft_fb.mem + (size_t)page * soft_fb.v.yres * soft_fb.stride, over, lines }, soft->h);
 	soft_fb.v.yoffset = page * soft_fb.v.yres;
 	ioctl(soft_fb.fd, FBIOPAN_DISPLAY, &soft_fb.v);   /* waits for the panel's refresh */
 }
@@ -236,6 +290,7 @@ static void frames_note(void)
 	if (frames[i].of != of) { memset(&frames[i], 0, sizeof frames[i]); frames[i].of = of; }
 	frames[i].n++;
 	frames[i].sum += d;
+	if (d > 250000) { fprintf(stderr, "frames: %s: %u ms with none\n", of, d / 1000); frames_said++; }
 	if (d > 20000) frames[i].late++;      /* one a screen missed, at 60 a second */
 	if (d > frames[i].worst) frames[i].worst = d;
 	if (frames[i].n < 1200) return;
@@ -252,7 +307,14 @@ void plat_present(void)
 
 	if (plat_frozen) return;   /* ChaOS: power off's logo stays */
 #ifdef __linux__
-	if (soft) { plat_shot_frame(ren, plat_over_soft ? plat_over_soft() : NULL); soft_present(); return; }
+	if (soft) {
+		int lines = 1;
+		const uint32_t *over = plat_over_soft ? plat_over_soft(&lines) : NULL;
+
+		plat_shot_frame(ren, over, lines);
+		soft_present(over, lines);
+		return;
+	}
 #endif
 
 	if (!shown) {
@@ -273,7 +335,7 @@ void plat_present(void)
 		shown = true;
 	}
 	if (plat_over_hook) plat_over_hook(ren);
-	plat_shot_frame(ren, NULL);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
+	plat_shot_frame(ren, NULL, 1);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
 	SDL_RenderPresent(ren);
 	frames_note();
 }
@@ -2319,6 +2381,19 @@ static void bar_sweep(void)
 		}
 }
 
+/* Read in three parts: this memory is slow to read for one core (29 to 43 ms of a whole
+ * screen, as every pause did; the maintainer's log, 2027-01-02) */
+typedef struct { SDL_Surface *to; const uint8_t *from; size_t stride; } fb_copy;
+
+static void fb_rows(void *ctx, int from, int until)
+{
+	const fb_copy *c = ctx;
+	int y;
+
+	for (y = from; y < until; y++)
+		memcpy((uint8_t *)c->to->pixels + (size_t)y * c->to->pitch, c->from + (size_t)y * c->stride, (size_t)c->to->w * 4);
+}
+
 /* ChaOS: a port's frame, for MENU + X: the page of fb0 the panel is showing.
  * By the display engine's own word (fbhold_shown): a port drawing through the
  * GPU flips pages without fb0's yoffset saying so (port_power_prompt); that
@@ -2328,7 +2403,7 @@ SDL_Surface *device_fb_frame(void)
 	struct fb_var_screeninfo v;
 	struct fb_fix_screeninfo f;
 	struct chaos_disp_layer l;
-	unsigned ch, id, y;
+	unsigned ch, id;
 	size_t off, len;
 	long long shown;
 	SDL_Surface *s = NULL;
@@ -2350,9 +2425,7 @@ SDL_Surface *device_fb_frame(void)
 		/* its top byte is no colour: XRGB, or as fb0 says */
 		if ((s = SDL_CreateRGBSurfaceWithFormat(0, (int)v.xres, (int)v.yres, 32,
 		                                        v.red.offset == 0 ? SDL_PIXELFORMAT_XBGR8888 : SDL_PIXELFORMAT_XRGB8888)))
-			for (y = 0; y < v.yres; y++)
-				memcpy((uint8_t *)s->pixels + (size_t)y * s->pitch, m + off + (size_t)y * f.line_length,
-				       (size_t)v.xres * 4);
+			hands_rows(fb_rows, &(fb_copy){ s, m + off, f.line_length }, (int)v.yres);
 		munmap(m, f.smem_len);
 	}
 	close(fd);

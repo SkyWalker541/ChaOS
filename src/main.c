@@ -1176,6 +1176,16 @@ static int g_game_cpu = -2;
 static void port_cpu_begin(int mode, bool port);   /* with the ports */
 static void port_cpu_end(void);
 static void port_cpu_rest(bool on);
+/* When the clock's floor is let down in a game's menu, 0 not waiting to be: as it, or
+ * Muse or Lore opened from it, draws (gm_backdrop, cl_show), or at once as it opens
+ * anything else, whose screens draw by themselves (the separate review, 2027-01-02) */
+static Uint32 g_gm_rest_at;
+static void gm_rest_tick(bool at_once)
+{
+	if (!g_gm_rest_at || (!at_once && (int)(plat_now_ms() - g_gm_rest_at) < 0)) return;
+	g_gm_rest_at = 0;
+	port_cpu_rest(true);
+}
 
 static int pt_system_of(const app *a, int sys)
 {
@@ -5165,6 +5175,8 @@ static int  g_glass;              /* Appearance > Glass, by GLASS[] */
 /* Muse's and Lore's: Appearance's, unless they have their own Colors */
 static int cl_mat(void) { return g_cl_glass ? g_glass : GLASS_OFF; }
 static bool g_shelf_live;         /* the shelf itself is being drawn, not a menu over it */
+static bool g_shelf_stale;        /* a key was acted on: it may be another shelf now (shelf_kept) */
+static SDL_Texture *g_shelf_to;   /* what it is being drawn in; NULL, the screen (shelf_kept) */
 
 typedef struct { SDL_Texture *tex; SDL_Renderer *r; unsigned gen; uint64_t key, no; unsigned at; } glass_back;      /* no: one that couldn't be made, not tried again each frame */
 static glass_back g_back_shelf, g_back_game, g_back_cl;
@@ -5843,7 +5855,7 @@ static void draw_both(app *a)
 			draw_face_for(a, s1);
 			SDL_RenderFlush(a->r);
 		}
-		if (plan != FACES_NONE) plat_draw_to_screen();
+		if (plan != FACES_NONE) { if (g_shelf_to) SDL_SetRenderTarget(a->r, g_shelf_to); else plat_draw_to_screen(); }
 		cf_draw_cube(a->r, fa, fb, sfrac, TORTOS_SCREEN_W, TORTOS_SCREEN_H,
 		             false, a->sys.systems[s0].accent,
 		             a->sys.systems[s1].accent);
@@ -5882,7 +5894,7 @@ static void draw_both(app *a)
 				draw_games_face(a, v, s, g1);
 				SDL_RenderFlush(a->r);
 			}
-			if (plan != FACES_NONE) plat_draw_to_screen();
+			if (plan != FACES_NONE) { if (g_shelf_to) SDL_SetRenderTarget(a->r, g_shelf_to); else plat_draw_to_screen(); }
 			cf_draw_cube(a->r, fa, fb, gfrac, TORTOS_SCREEN_W,
 			             TORTOS_SCREEN_H, true,
 			             a->sys.systems[a->sys_cursor].accent,
@@ -6520,6 +6532,79 @@ static const char *frames_word(bool menu)
 	return ui_glass() ? menu ? "glass, a menu" : "glass, a shelf" : menu ? "no glass, a menu" : "no glass, a shelf";
 }
 
+/* What the shelf under a menu is a picture of */
+static uint64_t shelf_under(const app *a)
+{
+	const sysview *v = &a->view[a->sys_cursor];
+	uint64_t k = 14695981039346656037ull;
+
+	k = glass_mix(k, (uint64_t)a->screen + 1);
+	k = glass_mix(k, (uint64_t)a->sys_cursor + 1);
+	k = glass_mix(k, (uint64_t)v->cursor + 1);
+	k = glass_mix(k, (uint64_t)(g_cards * 64 + g_dir * 8 + g_list_view));
+	k = glass_mix(k, (uint64_t)g_glass);
+	k = glass_mix(k, (uint64_t)a->sys.count);
+	k = glass_mix(k, (uint64_t)(g_glow * 1000 + g_wall_bright * 2 + g_wall_on));
+	return glass_mix(k, (uint64_t)g_wall.no);
+}
+
+/* Without Glass, the shelf under a menu drawn once and kept, as Glass's is, and copied
+ * that much darker (g_back_dark): a wallpaper, the glow, the cards and the dark over
+ * them were each the whole screen or near it, every frame, and with UI CRT Filter over
+ * it all a tall menu came at 47 to 53 a second (the maintainer's log, 2027-01-02). Drawn
+ * again when it has something to move (redraw_at, which everything on a shelf that moves
+ * says), after any key a menu acts on, whatever it opened or set, as cards come in, and once a second. For the menus
+ * that say how dark it is to be; true when it is on the screen. */
+static void draw_shelf(app *a);
+
+static bool shelf_kept(app *a)
+{
+	static SDL_Texture *t;
+	static unsigned made_for, gen, at;
+	static uint64_t key;
+	static Uint32 until;
+	const Uint8 m = (Uint8)(255 - g_back_dark);
+	const unsigned now = plat_now_ms();
+	uint64_t k = glass_mix(shelf_under(a), a->tint + 1);
+	bool again;
+	int i;
+
+	for (i = 0; i < a->sys.count; i++) k = glass_mix(k, a->sys_tex[i] != NULL);
+	if (made_for != ui_gen()) { t = NULL; key = 0; made_for = ui_gen(); }      /* went with its renderer */
+	if (!t) {
+		if (!(t = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, TORTOS_SCREEN_W, TORTOS_SCREEN_H))) return false;
+		SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+		key = 0;
+	}
+	again = !key || key != k || gen != g_tex_gen || now >= until || now - at >= 1000;
+	if (again || g_shelf_stale) {
+		g_shelf_stale = false;
+		const Uint32 was = g_redraw_at;
+		const int dark = g_back_dark;
+
+		if (SDL_SetRenderTarget(a->r, t) != 0) return false;
+		g_shelf_to = t;
+		g_redraw_at = REDRAW_NEVER;
+		g_back_dark = 0;
+		g_shelf_live = true;
+		draw_shelf(a);
+		g_shelf_live = false;
+		g_back_dark = dark;
+		until = g_redraw_at;
+		g_redraw_at = was;
+		g_shelf_to = NULL;
+		plat_draw_to_screen();
+		key = k;
+		gen = g_tex_gen;
+		at = now;
+	}
+	SDL_SetTextureColorMod(t, m, m, m);
+	if (SDL_RenderCopy(a->r, t, NULL, NULL) != 0) { key = 0; return false; }
+	g_back_darked = true;
+	g_back_dark = 0;
+	return true;
+}
+
 static void draw_shelf(app *a)
 {
 	bool taking = g_glass_taking;      /* for Glass: without what is there for a moment only */
@@ -6548,17 +6633,8 @@ static void draw_shelf(app *a)
 		}
 	/* ChaOS: Glass: a menu over it has it soft, as it was when it opened */
 	if (ui_glass() && !g_shelf_live && a->sys.count > 0 && !SDL_GetRenderTarget(a->r)) {
-		const sysview *v = &a->view[a->sys_cursor];
-		uint64_t k = 14695981039346656037ull;
+		const uint64_t k = shelf_under(a);
 
-		k = glass_mix(k, (uint64_t)a->screen + 1);
-		k = glass_mix(k, (uint64_t)a->sys_cursor + 1);
-		k = glass_mix(k, (uint64_t)v->cursor + 1);
-		k = glass_mix(k, (uint64_t)(g_cards * 64 + g_dir * 8 + g_list_view));
-		k = glass_mix(k, (uint64_t)g_glass);
-		k = glass_mix(k, (uint64_t)a->sys.count);
-		k = glass_mix(k, (uint64_t)(g_glow * 1000 + g_wall_bright * 2 + g_wall_on));
-		k = glass_mix(k, (uint64_t)g_wall.no);
 		/* the cards still coming in, four times a second at most */
 		if (g_back_shelf.key && g_back_gen != g_tex_gen && plat_now_ms() - g_back_shelf.at > 250) g_back_shelf.key = 0;
 		if (g_back_shelf.key != k || !glass_put(a, &g_back_shelf)) {
@@ -6575,6 +6651,7 @@ static void draw_shelf(app *a)
 		draw_low_battery_chrome(a->r);      /* it blinks */
 		return;
 	}
+	if (!ui_glass() && !g_shelf_live && g_back_dark > 0 && a->sys.count > 0 && !SDL_GetRenderTarget(a->r) && shelf_kept(a)) return;
 	draw_background(a);
 	/* An empty card is only the background here: the welcome draws over it
 	 * from render, so a menu opened over it doesn't sit on a second panel. */
@@ -6953,6 +7030,10 @@ static void power_off(app *a)
 static int g_menu_color;
 #define MENU_ACCENT (MENU_COLORS[g_menu_color].rgb)
 static unsigned menu_accent(void) { return MENU_ACCENT; }
+/* What a menu that goes by where it was opened is in: a console's own color on its
+ * shelf, and over a game the player's Menu Color, as the rest of ChaOS's menus are
+ * (the maintainer, 2027-01-02) */
+static unsigned menu_tint(const app *a) { return g_game_menu_up ? MENU_ACCENT : a->tint; }
 
 /* The color chosen, given to what draws with it: the panels and the notices
  * over a game */
@@ -9007,7 +9088,7 @@ static menu_frame *g_menu_top;
  * 2027-01-01: it only showed once the menu was opened again) */
 static unsigned frame_accent(const app *a, const menu_frame *f)
 {
-	if (f->st->follow_tint) return a->tint;
+	if (f->st->follow_tint) return menu_tint(a);
 	return f->st->accent == MENU_COLORS[f->color].rgb ? MENU_ACCENT : f->st->accent;
 }
 
@@ -9109,10 +9190,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * triggered: holding A on a row that opens a screen should open it
 		 * once. Sent before the press loop below, which skips them. */
 		if (on_key && in_repeat(&a->in, IN_LEFT))
-			if ((MENU_SET_ID(), 1) && on_key(a, ctx, IN_LEFT, sel) == MENU_DONE)
+			if ((MENU_SET_ID(), g_shelf_stale = true) && on_key(a, ctx, IN_LEFT, sel) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 		if (on_key && in_repeat(&a->in, IN_RIGHT))
-			if ((MENU_SET_ID(), 1) && on_key(a, ctx, IN_RIGHT, sel) == MENU_DONE)
+			if ((MENU_SET_ID(), g_shelf_stale = true) && on_key(a, ctx, IN_RIGHT, sel) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 		if (!a->running) return MENU_LEFT_GONE;
 
@@ -9124,7 +9205,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			if (b == IN_UP || b == IN_DOWN || b == IN_BACK || b == IN_MENU
 			    || b == IN_POWER || b == IN_VOLUP || b == IN_VOLDN
 			    || b == IN_BRIGHTUP || b == IN_BRIGHTDN) continue;
-			if (on_key && (MENU_SET_ID(), 1) && on_key(a, ctx, (in_button)b, sel) == MENU_DONE)
+			if (on_key && (MENU_SET_ID(), g_shelf_stale = true) && on_key(a, ctx, (in_button)b, sel) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 			if (!a->running) return MENU_LEFT_GONE;
 			/* The screen it opened was left with MENU: out of this one too,
@@ -9177,7 +9258,9 @@ static menu_exit menu_run(app *a, const menu_style *st,
 	memset(&a->in, 0, sizeof a->in);
 
 	g_menu_top = &me;
+	g_shelf_stale = true;
 	how = menu_run_body(a, st, build, on_key, ctx);
+	g_shelf_stale = true;
 	g_menu_top = me.up;
 
 	plat_input_flush();
@@ -16109,14 +16192,14 @@ static void slot_draw(app *a, const slot_view *sv, int sel)
 	img.x = area.x + (area.w - img.w) / 2;
 	img.y = area.y + (area.h - img.h) / 2;
 
-	ui_glow(a->r, &img, a->tint, 85, 1.35f);
+	ui_glow(a->r, &img, menu_tint(a), 85, 1.35f);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	/* ChaOS: the menus' own border (ui_panel_frame), its gradient and width.
 	 * The thumbnail itself is drawn at full brightness below.
 	 *
 	 * Rounded outside, square inside: the corner radius belongs to the chrome,
 	 * and rounding the image would mean clipping the game's own pixels. */
-	ui_panel_frame(a->r, &img, a->tint);
+	ui_panel_frame(a->r, &img, menu_tint(a));
 	if (sv->thumb[sel]) {
 		SDL_SetTextureColorMod(sv->thumb[sel], 255, 255, 255);
 		SDL_RenderCopy(a->r, sv->thumb[sel], NULL, &img);
@@ -16153,8 +16236,8 @@ static void slot_draw(app *a, const slot_view *sv, int sel)
 			int r2  = 12;
 			SDL_Rect d = { x0 + i * dw - r2, y - r2, r2 * 2, r2 * 2 };
 			SDL_Color c = i == sel
-				? (SDL_Color){ (Uint8)(a->tint >> 16), (Uint8)(a->tint >> 8),
-				               (Uint8)a->tint, 255 }
+				? (SDL_Color){ (Uint8)(menu_tint(a) >> 16), (Uint8)(menu_tint(a) >> 8),
+				               (Uint8)menu_tint(a), 255 }
 				: (SDL_Color){ 90, 94, 110, can ? 255 : 90 };
 			ui_round_rect(a->r, &d, r2 / 2, c);
 		}
@@ -16575,7 +16658,7 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 		}
 
 		chv_backdrop(a, bg, over_shelf);
-		menu_draw_ex(a, c->title, rows, n, -1, fixed, a->tint, vcols, false, 0);
+		menu_draw_ex(a, c->title, rows, n, -1, fixed, menu_tint(a), vcols, false, 0);
 		plat_present();
 		SDL_Delay(8);
 	}
@@ -17491,6 +17574,7 @@ static void cl_page(app *a)
 /* And shown, with the volume's line over it. The first one slides down. */
 static void cl_show(app *a)
 {
+	gm_rest_tick(false);
 	g_back_cl.key = g_back_cl.no = 0;
 	draw_letter_popup(a);      /* in the drawer, in the drawer's own page */
 	if (!g_mini.on) {
@@ -24429,7 +24513,7 @@ static void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 		/* visits_all: every achievement can be opened, earned or not, so
 		 * `live` here is about color and not about reach. */
 		g_menu_status = true;   /* a main page: the clock and battery */
-		menu_draw_ex(a, heading, rows, n, sel, menu_std_width(a), a->tint,
+		menu_draw_ex(a, heading, rows, n, sel, menu_std_width(a), menu_tint(a),
 		             vcols, true, 0);
 		g_menu_status = false;
 		plat_present();
@@ -24637,6 +24721,8 @@ static void wallpaper_load(void)
 	g_wall_bright = db_get_int(db_dev(), "wallpaper.bright", 100);
 	if (g_wall_bright < 10 || g_wall_bright > 100) g_wall_bright = 100;
 	db_get_str(db_dev(), "wallpaper.file", g_wall_file, sizeof g_wall_file, "");
+	/* (test images 3 to 5 of 2.9.9-test had Tube as two) */
+	if (!strcmp(g_wall_file, WALL_OURS "Tube Glow.jpg")) snprintf(g_wall_file, sizeof g_wall_file, WALL_OURS "Tube.jpg");
 	if (strchr(!wall_ours(g_wall_file) ? g_wall_file : g_wall_file + sizeof WALL_OURS - 1, '/')) g_wall_file[0] = '\0';
 }
 
@@ -24932,7 +25018,8 @@ static int wallpaper_page_check(app *a)
 
 /* ---- ChaOS: Appearance > CRT Filter (crtfilter.h) --------------------------- */
 static crt_set g_crt_set[CRT_LOOKS];      /* each look's own */
-static int g_crt_corners, g_crt_bright = CRT_BRIGHT_USUAL;
+static int g_crt_corners, g_crt_brights[CRT_LOOKS] = { CRT_BRIGHT_USUAL, CRT_BRIGHT_USUAL, CRT_BRIGHT_USUAL, CRT_BRIGHT_USUAL, CRT_BRIGHT_USUAL };
+#define g_crt_bright g_crt_brights[g_crt_style]      /* the style's, as its lines are */
 /* over a game's menus, and the mini player over one: whether, and with what corners,
  * CRT_CORNERS the same as everywhere */
 static struct { bool on; int corners; } g_crt_game[2] = { { true, CRT_CORNERS }, { true, CRT_CORNERS } };
@@ -24959,11 +25046,12 @@ static bool crt_same(const crt_made *m, int corners)
 /* The same for the pictures the CPU shows (plat_over_soft): kept while a Dreamcast
  * game or a port is about, and given back on the shelves (crt_over) */
 static uint32_t *g_crt_px;
-static const uint32_t *crt_soft(void)
+static const uint32_t *crt_soft(int *lines)
 {
 	static crt_made made;
 	const int corners = crt_corners_now();
 
+	*lines = corners ? TORTOS_SCREEN_H : CRT_REPEATS;
 	if (!crt_on()) return NULL;
 	if (g_crt_px && crt_same(&made, corners)) return g_crt_px;
 	if (!g_crt_px && !(g_crt_px = malloc((size_t)TORTOS_SCREEN_W * TORTOS_SCREEN_H * 4))) return NULL;
@@ -24972,45 +25060,112 @@ static const uint32_t *crt_soft(void)
 	return g_crt_px;
 }
 
+/* One made ahead, on a thread: ChaOS's as the settings are read, while the screen is
+ * still opening, and then any other a game's menus or the mini player will want. Only
+ * the main thread asks and takes */
+static struct { SDL_Thread *th; SDL_atomic_t done; SDL_Surface *s; crt_made what; } g_crt_ahead;
+
+static int crt_ahead_work(void *arg)
+{
+	const crt_made *w = &g_crt_ahead.what;
+	SDL_Surface *s = g_crt_ahead.s;
+
+	(void)arg;
+	crt_make(s->pixels, s->w, s->h, s->pitch, w->look, &w->s, w->corners, w->bright);
+	SDL_AtomicSet(&g_crt_ahead.done, 1);
+	return 0;
+}
+
+/* What was being made, waited for; NULL for none, or one of settings since changed */
+static SDL_Surface *crt_ahead_take(int *corners)
+{
+	SDL_Surface *s = g_crt_ahead.s;
+
+	if (!g_crt_ahead.th) return NULL;
+	SDL_WaitThread(g_crt_ahead.th, NULL);
+	g_crt_ahead.th = NULL;
+	g_crt_ahead.s = NULL;
+	*corners = g_crt_ahead.what.corners;
+	if (crt_same(&g_crt_ahead.what, *corners)) return s;
+	SDL_FreeSurface(s);
+	return NULL;
+}
+
+static void crt_ahead(int corners)
+{
+	if (!g_crt || g_crt_ahead.th || corners < 0 || corners >= CRT_CORNERS) return;
+	if (!(g_crt_ahead.s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888))) return;
+	g_crt_ahead.what = (crt_made){ g_crt, corners, g_crt_bright, g_crt_set[g_crt] };
+	SDL_AtomicSet(&g_crt_ahead.done, 0);
+	if (!(g_crt_ahead.th = SDL_CreateThread(crt_ahead_work, "chaos-crt", NULL))) { SDL_FreeSurface(g_crt_ahead.s); g_crt_ahead.s = NULL; }
+}
+
 /* Over a frame that is ready to be shown (plat_over_hook): one picture, multiplied
- * in. Made again only when a setting or the renderer has changed */
+ * in. Made only when a setting or the renderer has changed, and one kept for each of
+ * the corners asked for (ChaOS's, a game's menus', the mini player's), so that going
+ * from one to another makes none: it took 32 to 40 ms of a Brick's, each way */
 static void crt_over(SDL_Renderer *r)
 {
-	static SDL_Texture *t;
+	static struct { SDL_Texture *t; crt_made made; } kept[CRT_CORNERS], *p;
 	static unsigned made_for;
-	static crt_made made;
 	static bool refused, said;
 	const int corners = crt_corners_now();
-	SDL_BlendMode twice = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_DST_COLOR, SDL_BLENDFACTOR_SRC_COLOR, SDL_BLENDOPERATION_ADD,
-	                                                 SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
-	SDL_Surface *s;
+	int i, of = corners;
 
 	if (g_crt_px && g_crt_at == CRT_AT_CHAOS) { free(g_crt_px); g_crt_px = NULL; }
 	if (!crt_on() || refused) return;
-	if (!t || made_for != ui_gen() || !crt_same(&made, corners)) {
+	if (made_for != ui_gen()) { memset(kept, 0, sizeof kept); made_for = ui_gen(); }      /* (they went with their renderer) */
+#define CRT_KEPT(c) (kept[c].t && crt_same(&kept[c].made, c))
+	/* the one it needs, or one made ahead that is ready */
+	if (!CRT_KEPT(corners) || (g_crt_ahead.th && SDL_AtomicGet(&g_crt_ahead.done))) {
 		const unsigned t0 = plat_now_ms();
+		const SDL_BlendMode twice = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_DST_COLOR, SDL_BLENDFACTOR_SRC_COLOR, SDL_BLENDOPERATION_ADD,
+		                                                       SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+		SDL_Surface *s = crt_ahead_take(&of);
+		const bool ahead = s != NULL;
+		unsigned t1;
 
-		if (t && made_for == ui_gen()) SDL_DestroyTexture(t);      /* (or it went with its renderer) */
-		t = NULL;
-		if (!(s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888))) return;
-		crt_make(s->pixels, s->w, s->h, s->pitch, g_crt, &g_crt_set[g_crt], corners, g_crt_bright);
-		t = SDL_CreateTextureFromSurface(r, s);
-		SDL_FreeSurface(s);
-		if (!t) return;
-		SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);
-		if (SDL_SetTextureBlendMode(t, twice) != 0) {
-			fprintf(stderr, "crt filter: can't be drawn here: %s\n", SDL_GetError());
-			SDL_DestroyTexture(t);
-			t = NULL;
-			refused = true;
-			return;
+		/* those of settings gone by, and of corners nothing has now */
+		for (i = 0; i < CRT_CORNERS; i++)
+			if (kept[i].t && i != corners && (!CRT_KEPT(i) || (i != g_crt_corners && i != g_crt_game[0].corners && i != g_crt_game[1].corners))) {
+				SDL_DestroyTexture(kept[i].t);
+				kept[i].t = NULL;
+			}
+		for (;;) {
+			if (!s) {
+				of = corners;
+				if (!(s = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888))) return;
+				crt_make(s->pixels, s->w, s->h, s->pitch, g_crt, &g_crt_set[g_crt], of, g_crt_bright);
+			}
+			t1 = plat_now_ms();
+			p = &kept[of];
+			if (!p->t && (p->t = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, s->w, s->h))) {
+				SDL_SetTextureScaleMode(p->t, SDL_ScaleModeNearest);
+				if (SDL_SetTextureBlendMode(p->t, twice) != 0) {
+					fprintf(stderr, "crt filter: can't be drawn here: %s\n", SDL_GetError());
+					SDL_DestroyTexture(p->t);
+					p->t = NULL;
+					refused = true;
+				}
+			}
+			if (p->t) SDL_UpdateTexture(p->t, NULL, s->pixels, s->pitch);
+			SDL_FreeSurface(s);
+			s = NULL;
+			if (!p->t) return;
+			p->made = (crt_made){ g_crt, of, g_crt_bright, g_crt_set[g_crt] };
+			if (!said) fprintf(stderr, "crt filter: %s, %s %u ms, and %u to the GPU\n", CRT_LOOK[g_crt].name, ahead ? "made ahead, waited for" : "made in", t1 - t0, plat_now_ms() - t1);
+			said = true;      /* (not for each press of a setting) */
+			if (CRT_KEPT(corners)) break;      /* (else what was ready was another's) */
 		}
-		made_for = ui_gen();
-		made = (crt_made){ g_crt, corners, g_crt_bright, g_crt_set[g_crt] };
-		if (!said) fprintf(stderr, "crt filter: %s, made in %u ms\n", CRT_LOOK[g_crt].name, plat_now_ms() - t0);
-		said = true;      /* (not for each press of a setting) */
 	}
-	SDL_RenderCopy(r, t, NULL, NULL);
+	SDL_RenderCopy(r, kept[corners].t, NULL, NULL);
+	/* and the next that a pause or the mini player will want */
+	for (i = 0; i < 2 && !g_crt_ahead.th; i++) {
+		const int c = g_crt_game[i].corners < CRT_CORNERS ? g_crt_game[i].corners : g_crt_corners;
+
+		if (g_crt_game[i].on && !CRT_KEPT(c)) crt_ahead(c);
+	}
+#undef CRT_KEPT
 }
 
 /* A popup over a running game (notice_over), State Saved or a port's Mute: In-Game
@@ -25019,19 +25174,16 @@ static void crt_over(SDL_Renderer *r)
 static void crt_notice(unsigned char *px, int w, int h)
 {
 	CRT_HERE(CRT_AT_MENU);
-	uint32_t *pic, *p = (uint32_t *)px;
-	size_t i;
-	const size_t n = (size_t)w * (size_t)h;
+	/* (its lines over and over: no more of it is made) */
+	uint32_t *pic, *p = (uint32_t *)px, *line;
+	int x, y;
 
-	if (!crt_on() || !(pic = malloc(n * 4))) return;
-	crt_make(pic, w, h, w * 4, g_crt, &g_crt_set[g_crt], 0, g_crt_bright);
-	for (i = 0; i < n; i++) {
-		const uint32_t alpha = p[i] & 0xff000000u;
-		uint32_t to;
-
-		if (!alpha) continue;
-		crt_through(&to, &p[i], &pic[i], 1);
-		p[i] = (to & 0x00ffffffu) | alpha;
+	if (!crt_on() || w <= 0 || h <= 0 || !(pic = malloc((size_t)w * (CRT_REPEATS + 1) * 4))) return;
+	line = pic + (size_t)w * CRT_REPEATS;
+	crt_make(pic, w, CRT_REPEATS, w * 4, g_crt, &g_crt_set[g_crt], 0, g_crt_bright);
+	for (y = 0; y < h; y++, p += w) {
+		crt_through(line, p, pic + (size_t)w * (y % CRT_REPEATS), w);
+		for (x = 0; x < w; x++) p[x] = (line[x] & 0x00ffffffu) | (p[x] & 0xff000000u);
 	}
 	free(pic);
 }
@@ -25058,7 +25210,6 @@ static void crt_keep(void)
 	db_set_str(db_dev(), "crt", CRT_LOOK[g_crt].id);
 	db_set_str(db_dev(), "crt.style", CRT_LOOK[g_crt_style].id);
 	db_set_int(db_dev(), "crt.corners", g_crt_corners);
-	db_set_int(db_dev(), "crt.bright", g_crt_bright);
 	db_set_int(db_dev(), "crt.books", g_crt_books);
 	db_set_int(db_dev(), "crt.menus", g_crt_game[0].on);
 	db_set_int(db_dev(), "crt.menus.corners", g_crt_game[0].corners);
@@ -25067,8 +25218,11 @@ static void crt_keep(void)
 	db_set_int(db_dev(), crt_db(g_crt_style, "lines"), s->lines);
 	db_set_int(db_dev(), crt_db(g_crt_style, "linesize"), s->line_size);
 	db_set_int(db_dev(), crt_db(g_crt_style, "mask"), s->mask);
+	db_set_int(db_dev(), crt_db(g_crt_style, "bright"), g_crt_bright);
 }
 
+/* a Dreamcast game's process, which has no GPU, wants none made ahead */
+static bool g_crt_no_ahead;
 static void crt_load(void)
 {
 	char v[16];
@@ -25084,11 +25238,12 @@ static void crt_load(void)
 		g_crt_set[i].lines = crt_db_get(i, "lines", u.lines, 0, CRT_STEPS - 1);
 		g_crt_set[i].line_size = crt_db_get(i, "linesize", u.line_size, 0, CRT_LINE_SIZES - 1);
 		g_crt_set[i].mask = crt_db_get(i, "mask", u.mask, 0, CRT_STEPS - 1);
+		/* (one for them all in the first test images) */
+		g_crt_brights[i] = crt_db_get(i, "bright", db_get_int(db_dev(), "crt.bright", CRT_BRIGHT_USUAL), 0, CRT_BRIGHTS - 1);
+		if (g_crt_brights[i] < 0 || g_crt_brights[i] >= CRT_BRIGHTS) g_crt_brights[i] = CRT_BRIGHT_USUAL;
 	}
 	g_crt_corners = db_get_int(db_dev(), "crt.corners", 0);
 	if (g_crt_corners < 0 || g_crt_corners >= CRT_CORNERS) g_crt_corners = 0;
-	g_crt_bright = db_get_int(db_dev(), "crt.bright", CRT_BRIGHT_USUAL);
-	if (g_crt_bright < 0 || g_crt_bright >= CRT_BRIGHTS) g_crt_bright = CRT_BRIGHT_USUAL;
 	g_crt_books = db_get_int(db_dev(), "crt.books", 0) != 0;
 	for (i = 0; i < 2; i++) {
 		g_crt_game[i].on = db_get_int(db_dev(), i ? "crt.mini" : "crt.menus", 1) != 0;
@@ -25098,6 +25253,7 @@ static void crt_load(void)
 	plat_over_hook = crt_over;
 	plat_over_soft = crt_soft;
 	notice_over = crt_notice;
+	if (!g_crt_ahead.th && !g_crt_no_ahead) crt_ahead(g_crt_corners);
 }
 
 /* Its page: the switch, the style, and what every style has; each style's own are on
@@ -25294,11 +25450,13 @@ static int crt_page_check(app *a)
 	static const int MAIN[CT_ROWS] = { V_ON, V_STYLE, -1, V_CORNERS, -1, V_BOOKS }, CUSTOM[CC_ROWS] = { V_LINES, V_SIZE, V_MASK, V_BRIGHT, -2 };
 	static const int OF[V_COUNT] = { 2, CRT_LOOKS - 1, CRT_CORNERS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_BRIGHTS, 2 };
 	const bool was_r = g_crt_books;
-	const int was = g_crt, was_y = g_crt_style, was_c = g_crt_corners, was_b = g_crt_bright;
+	const int was = g_crt, was_y = g_crt_style, was_c = g_crt_corners;
+	int was_b[CRT_LOOKS];
 	crt_set was_s[CRT_LOOKS];
 	int look, v, k, r, i, on, page, bad = 0, pressed = 0;
 
 	memcpy(was_s, g_crt_set, sizeof was_s);
+	memcpy(was_b, g_crt_brights, sizeof was_b);
 	for (page = 0; page < 2; page++) for (on = 0; on < 2; on++) for (look = 1; look < CRT_LOOKS; look++)
 	for (v = 0; v < 12; v++) for (k = 0; k < 3; k++) for (r = 0; r < (page ? CC_ROWS : CT_ROWS); r++) {
 		const int d = k == 0 ? -1 : 1, what = page ? CUSTOM[r] : MAIN[r];
@@ -25327,7 +25485,7 @@ static int crt_page_check(app *a)
 
 			want[V_LINES] = u.lines; want[V_SIZE] = u.line_size; want[V_MASK] = u.mask; want[V_BRIGHT] = CRT_BRIGHT_USUAL;
 		}
-		if (what == V_STYLE && rows[r].live) g_crt_set[want[V_STYLE] + 1] = g_crt_set[look];      /* (each has its own) */
+		if (what == V_STYLE && rows[r].live) { g_crt_set[want[V_STYLE] + 1] = g_crt_set[look]; g_crt_brights[want[V_STYLE] + 1] = g_crt_brights[look]; }      /* (each has its own) */
 		g_menu_id = r;
 		if ((page ? crt_custom_key : crt_key)(a, NULL, KEYS[k], r) != MENU_STAY) bad++;
 		pressed++;
@@ -25336,7 +25494,7 @@ static int crt_page_check(app *a)
 		if (same && what >= 0 && rows[r].live) {      /* as the next start has it */
 			crt_load();
 			CRT_NOW(got);
-			if (what == V_STYLE) for (i = V_LINES; i <= V_MASK; i++) got[i] = want[i];
+			if (what == V_STYLE) for (i = V_LINES; i <= V_BRIGHT; i++) got[i] = want[i];
 			if (memcmp(got, want, sizeof got)) same = false;
 		}
 #undef CRT_NOW
@@ -25353,7 +25511,7 @@ static int crt_page_check(app *a)
 	}
 	g_menu_id = -1;
 	memcpy(g_crt_set, was_s, sizeof was_s);
-	g_crt_corners = was_c; g_crt_bright = was_b; g_crt_books = was_r;
+	g_crt_corners = was_c; memcpy(g_crt_brights, was_b, sizeof was_b); g_crt_books = was_r;
 	for (g_crt = g_crt_style = 1; g_crt_style < CRT_LOOKS; g_crt_style++) crt_keep();
 	g_crt = was;
 	g_crt_style = was_y;
@@ -25614,7 +25772,7 @@ static void notice_shot(app *a, int sys, bool grid)
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 	SDL_RenderFillRect(a->r, NULL);
-	menu_draw(a, heading, rows, n, n - 1, menu_shelf_width(a), a->tint);
+	menu_draw(a, heading, rows, n, n - 1, menu_shelf_width(a), menu_tint(a));
 }
 
 static void gm_send_display(gm_ctx *c);
@@ -25740,6 +25898,8 @@ static void gm_soft(gm_ctx *c)
 static void gm_backdrop(app *a, void *ctx)
 {
 	gm_ctx *c = ctx;
+
+	gm_rest_tick(false);
 
 	/* ChaOS: Dreamcast's, the whole screen's size and dimmed already
 	 * (gm_load_bg): one copy, where the CPU draws it all */
@@ -25879,7 +26039,7 @@ static void cht_frame(app *a, gm_ctx *g, const char *heading, const menu_row *ro
 {
 	gm_backdrop(a, g);
 	g_menu_status = true;   /* a main page: the clock and battery */
-	menu_draw(a, heading, rows, n, sel, g->st.fixed_w, a->tint);
+	menu_draw(a, heading, rows, n, sel, g->st.fixed_w, menu_tint(a));
 	g_menu_status = false;
 	draw_letter_popup(a);
 	plat_draw_osd(a->r);
@@ -26521,6 +26681,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 	if (key != IN_ACCEPT) return MENU_STAY;
+	if (sel != GM_CONTINUE) gm_rest_tick(true);
 
 	/* ChaOS: a page of it, over the same paused game. B comes back here; anything
 	 * that closed it otherwise (back to the game, the power off) closes this too */
@@ -26991,11 +27152,13 @@ static void shader_shot(app *a, int group, int sel)
 		static gm_ctx g;
 		if (shot_speed) c.game = &g;   /* only its being there is asked */
 	}
+	g_game_menu_up = c.game != NULL;
 	n = shader_build(&c, rows, MENU_RUN_ROWS, &heading);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 	SDL_RenderFillRect(a->r, NULL);
-	menu_draw(a, heading, rows, n, sel, shader_width(a, c.sys, menu_shelf_width(a)), a->tint);
+	menu_draw(a, heading, rows, n, sel, shader_width(a, c.sys, menu_shelf_width(a)), menu_tint(a));
+	g_game_menu_up = false;
 }
 
 /* When a pause can be taken to have a frame of the game under it; 0 not yet */
@@ -27112,15 +27275,17 @@ static void game_menu(app *a)
 	CRT_HERE(CRT_AT_MENU);
 	gm_ctx c = { 0 };
 	SDL_Surface *was;
-	unsigned told;
+	const unsigned t_open = plat_now_ms();
+	unsigned told, t_back;
 
 	g_drawer_want = 0;
 
 	c.a = a;
-	/* ChaOS: paused, its raised floor rests - but not for Dreamcast, whose
-	 * menu the CPU draws alone: at 408 MHz it lagged (the maintainer,
-	 * 2026-12-25) */
-	if (!g_dc_play) port_cpu_rest(true);
+	/* ChaOS: paused, its raised floor rests, once the menu is up (gm_backdrop): the
+	 * picture read and the menu made ready were at the slow clock. But not for
+	 * Dreamcast, whose menu the CPU draws alone: at 408 MHz it lagged (the
+	 * maintainer, 2026-12-25) */
+	g_gm_rest_at = g_dc_play ? 0 : ms_mark(plat_now_ms() + 400);
 	c.shots = gm_count_shots();
 	{
 		sysview *sv = &a->view[a->sys_cursor];
@@ -27202,11 +27367,15 @@ static void game_menu(app *a)
 	g_game_menu_up = true;      /* the Sleep Timer pauses here, never powers off */
 	g_home_quit = g_gm_top = false;
 	sleepoff_cancel(&g_sleep_off);
+	fprintf(stderr, "game: its menu ready in %u ms\n", plat_now_ms() - t_open);
 	if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
+	t_back = plat_now_ms();
 	g_menu_closing = false;
 	g_game_menu_up = false;
 	g_home_quit = false;
+	g_gm_rest_at = 0;
+	if (c.resume) port_cpu_rest(false);      /* before its picture is put back */
 
 	if (c.bg) SDL_DestroyTexture(c.bg);
 	if (c.dim) SDL_DestroyTexture(c.dim);
@@ -27224,6 +27393,7 @@ static void game_menu(app *a)
 	}
 	SDL_FreeSurface(was);
 	gm_hand_back(a, c.resume, true);
+	if (c.resume) fprintf(stderr, "game: let go on in %u ms\n", plat_now_ms() - t_back);
 }
 
 /* ---- ChaOS: the drawer over a game ------------------------------------------
@@ -27689,7 +27859,8 @@ static int port_power_prompt(void *ctx)
 		bool down;
 
 		if (drawn != sel) {
-			const uint32_t *over = plat_over_soft ? plat_over_soft() : NULL;
+			int lines = 1;
+			const uint32_t *over = plat_over_soft ? plat_over_soft(&lines) : NULL;
 			int pi;
 
 			for (pi = 0; pi < pages; pi++) {
@@ -27707,7 +27878,7 @@ static int port_power_prompt(void *ctx)
 					const uint32_t *p = (const uint32_t *)((uint8_t *)fr->pixels + (size_t)y * fr->pitch);
 					int x;
 
-					if (over) { crt_through(d, p, over + (size_t)y * TORTOS_SCREEN_W, TORTOS_SCREEN_W); continue; }
+					if (over) { crt_through(d, p, over + (size_t)(y % lines) * TORTOS_SCREEN_W, TORTOS_SCREEN_W); continue; }
 					/* opaque: the display engine reads the top byte as alpha */
 					for (x = 0; x < TORTOS_SCREEN_W; x++) d[x] = p[x] | 0xff000000u;
 				}
@@ -29050,7 +29221,7 @@ static void dc_afterwards(app *a)
 		muse_restore(book);
 		if (musec_now()->state == MU_PAUSED) musec_toggle();
 	}
-	if (say[0]) pick_say(a, "Dreamcast", say, a->tint);
+	if (say[0]) pick_say(a, "Dreamcast", say, menu_tint(a));
 }
 
 /* ---- ChaOS: PortMaster's helpers -----------------------------------------
@@ -40907,7 +41078,9 @@ static void shot_draw_slots(app *a)
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 185);
 	SDL_RenderFillRect(a->r, NULL);
+	g_game_menu_up = true;      /* (they are only ever over a game) */
 	slot_draw(a, &sv, shot_slot_sel);
+	g_game_menu_up = false;
 	for (i = 0; i <= GM_SLOTS; i++)
 		if (sv.thumb[i]) SDL_DestroyTexture(sv.thumb[i]);
 }
@@ -42706,6 +42879,28 @@ static int muse_menu_check(app *a)
 
 		g_menu_color = menu_color_step(c0, 1);
 		MMC(frame_accent(a, &f) == MENU_ACCENT && frame_accent(a, &g) == 0x123456, "Menu Color shows on the menu that is open");
+		/* over a game, every one is in it, in each color; on a console's shelf, the console's */
+		{
+			const bool up = g_game_menu_up;
+			const unsigned was = a->tint;
+			menu_style gm = { .follow_tint = true };
+			menu_frame m = { .st = &gm };
+			int i;
+			bool in = true, out = true;
+
+			a->tint = 0x123456;
+			for (i = 0; i < 40; i++) {
+				g_menu_color = menu_color_step(g_menu_color, 1);
+				g_game_menu_up = true;
+				in = in && frame_accent(a, &m) == MENU_ACCENT && menu_tint(a) == MENU_ACCENT;
+				g_game_menu_up = false;
+				out = out && frame_accent(a, &m) == 0x123456;
+			}
+			g_game_menu_up = up;
+			a->tint = was;
+			MMC(in, "a game's menus are in Menu Color, whatever the console");
+			MMC(out, "a console's own menu is in the console's");
+		}
 		g_menu_color = c0;
 	}
 	/* Y's options on an ebook's page: each row steps its own and no other */
@@ -43589,7 +43784,7 @@ static void take_shot(app *a)
 #endif
 			hide[GM_DISC] = g_disc_n < 2;
 			hide[GM_OVERSCAN] = !os_for(a->sys.systems[gm_owner(a)].tag);
-			hide[GM_SHAPE] = !shape_shown(a, gm_owner(a));
+			hide[GM_SHAPE] = !shape_console(a->sys.systems[gm_owner(a)].tag);
 			hide[GM_STICK] = hide[GM_ANALOG] = !shot_gmstick;
 			hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = !shot_gmundo;
 			gn = gm_drop_hidden(rows, gn, hide, (gm_page)shot_gmpage);
@@ -43830,7 +44025,7 @@ shot_done:
 		 * differently from the screen is a picture of something that does not
 		 * exist. It used to call menu_draw with a width of 0. */
 		menu_draw_ex(a, head, rows, cn, shot_cheevos_sel, menu_std_width(a),
-		             a->tint, vcols, true, 0);
+		             menu_tint(a), vcols, true, 0);
 	}
 	if (shot_notice) {
 		char dt[512];
@@ -44739,6 +44934,7 @@ int main(int argc, char *argv[])
 		g_cards = cards_index(mc);      /* a pixel theme's font */
 		db_get_str(db_dev(), "glass", mc, sizeof mc, "off");
 		g_glass = glass_index(mc);
+		g_crt_no_ahead = true;
 		crt_load();                     /* (2.9.9-test's image 6 had none here) */
 		rc = dc_run(&a);
 		db_shutdown();
