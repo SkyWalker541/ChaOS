@@ -208,7 +208,7 @@ def drift():
 
 def tube():
     """A television's tube, on, with nothing on it, edge to edge: its phosphors, the
-    lines the beam draws, the curve of its glass, and the room in it"""
+    lines the beam draws and the curve of its glass"""
     cx, cy = (X - W / 2) / (W / 2), (Y - H / 2) / (H / 2)
     r2 = cx ** 2 + cy ** 2
     sy = cy * (1 + .036 * cx ** 2)                                  # where each line goes, on curved glass
@@ -225,12 +225,9 @@ def tube():
     lit = (lum * (.30 + .95 * beam))[..., None] * mask * np.array([.86, .96, 1.14])
     glow = np.stack([gaussian_filter(lit[..., k], 10) for k in range(3)], -1)      # it spreads in the glass
     im = (lit * .80 + glow * .42) * (1 - .50 * smooth(.6, 2.0, r2))[..., None]
-    # a window in it, curved as the glass is, and a soft sweep of light
-    wx, wy = cx + .70 + .10 * cy ** 2, cy + .68 + .10 * cx ** 2
-    pane = smooth(.17, .135, np.abs(wx)) * smooth(.185, .15, np.abs(wy))
-    pane *= (1 - .85 * smooth(.016, .008, np.abs(wx))) * (1 - .85 * smooth(.018, .010, np.abs(wy + .02)))
+    # a faint, soft light along the top of the glass, and nothing else in it
     sheen = np.exp(-((cy + .98 + .16 * cx ** 2) / .30) ** 2)
-    im += (gaussian_filter(pane, 2.6) * 17 + sheen * 11)[..., None] * np.array([.90, .97, 1.12])
+    im += (sheen * 8)[..., None] * np.array([.90, .97, 1.12])
     edge = np.minimum(1 - np.abs(cx) ** 6 * .35, 1 - np.abs(cy) ** 6 * .35)         # the glass turning away
     save("Tube", im * edge[..., None])
 
