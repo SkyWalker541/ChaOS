@@ -17,6 +17,9 @@ is true now, not a history (the log keeps that).
 published. Public 2.9.6 has everything: Glass, Lights, the slider as mute, all the shaders with Reflective LCD and
 Electrical_Ride7461's overlays, the sticks, Screen Test, Colors. Pre-Release 2.9.8-test is the same and the Brick Pro's Home
 button.** Both are drafts; he tests and publishes. Anything wrong: new drafts.
+- **The website is held against both** (his word, 16:16: every picture and line matches what goes live): tools/webshots.py takes
+  Public's pictures from `main`'s build and Pre-Release's own (the Home Button row) from `testing`'s, refuses a stage with other
+  shelves, and its build (CHAOS_SHOTS, never the Brick's) has a real Brick's rows. It went wrong by one shelf on 2027-01-01.
 - **The Home button is a commit of its own** (`The Brick Pro's Home button`, and any fix to it): it is what `main` doesn't have.
   Its four (his, 15:34): Go Home, Mini Player, Fast Forward, Nothing. Diatom 0.9.40 is in both: without SETHOME its Home does nothing.
 - **Reflective LCD's makers:** Prashant Vaibhav said yes; the credits say "inspired by the work of", his word. Keep it at that.
