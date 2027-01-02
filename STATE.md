@@ -2205,6 +2205,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 - **GameCube (Dolphin), asked 2027-01-01: no.** Dolphin asks 2 GB of memory at least and a flagship phone's chip; both Bricks have 1 GB and four
   Cortex-A53 (A133P). **PSP (PPSSPP), then N64, are the ones to look at**, each a program of its own as Deadcast is; a trial first, on a Brick.
+  **Static recompilation, asked the same day:** the game's code is turned into C ahead of time, one game at a time. N64Recomp (N64) is the one that
+  could suit a Brick, if a lighter renderer than RT64 can be used (not tried); GameCube's (DolRecomp, gcrecomp) fixes the processor, not the graphics.
+  After PSP and plain N64. Players would build from their own copy: no game code in ChaOS.
 
 - **Dreamcast saves faster** (he asked why they are slow, 2026-12-31). A state is
   about 26 MB of memory, packed with zlib's usual level (Deadcast's
