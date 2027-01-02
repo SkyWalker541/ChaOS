@@ -35,7 +35,7 @@ static const struct { const char *word; logcat c; } WORDS[] = {
 	{ "shelf", LOGCAT_GAMES }, { "shelves", LOGCAT_GAMES },
 	{ "fav", LOGCAT_GAMES }, { "map", LOGCAT_GAMES },
 	{ "coreopts", LOGCAT_GAMES }, { "display mode", LOGCAT_GAMES },
-	{ "overlay", LOGCAT_GAMES }, { "overlays", LOGCAT_GAMES },
+	{ "launch", LOGCAT_GAMES }, { "overlay", LOGCAT_GAMES }, { "overlays", LOGCAT_GAMES },
 	{ "screenshot", LOGCAT_GAMES },
 
 	{ "muse", LOGCAT_MUSE }, { "lore", LOGCAT_MUSE },   /* Lore is Muse's player */
@@ -48,7 +48,7 @@ static const struct { const char *word; logcat c; } WORDS[] = {
 	{ "window", LOGCAT_SYSTEM }, { "screen texture", LOGCAT_SYSTEM },
 	{ "texload", LOGCAT_SYSTEM }, { "ttf", LOGCAT_SYSTEM }, { "names", LOGCAT_SYSTEM },
 	{ "cube", LOGCAT_SYSTEM }, { "input", LOGCAT_SYSTEM },
-	{ "clock", LOGCAT_SYSTEM }, { "frames", LOGCAT_SYSTEM }, { "glass", LOGCAT_SYSTEM },
+	{ "clock", LOGCAT_SYSTEM }, { "frames", LOGCAT_SYSTEM }, { "glass", LOGCAT_SYSTEM }, { "wallpaper", LOGCAT_SYSTEM },
 	{ "settings", LOGCAT_SYSTEM }, { "setting", LOGCAT_SYSTEM },
 	{ "drawer", LOGCAT_MUSE }, { "lock screen", LOGCAT_SYSTEM },
 	{ "idle", LOGCAT_SYSTEM }, { "lights", LOGCAT_SYSTEM },

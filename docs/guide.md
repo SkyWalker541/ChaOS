@@ -84,7 +84,8 @@ blurred.
 It is for choosing what to play and playing it: Now Playing, Cover
 Flow, artists, albums, songs, genres, composers, playlists, books, authors and
 chapters, Shuffle Songs and the Sleep Timer, with the same buttons as in Muse
-and Lore. **SELECT** and **START** change between the two, **B** goes back, and
+and Lore. **SELECT** and **START** change between the two, **B** goes back,
+**F1** or **F2** goes straight to their menu (the paused game isn't sent them), and
 **F1+F2** lock the screen while something plays. Settings, artwork, changing
 playlists and a read-along book's words are in the full-screen Muse and Lore,
 which SELECT and START open from the shelves and from the in-game menu.
@@ -144,7 +145,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **X** | game info for the card under the cursor |
 | **Y** | favorite it - Favorites is a shelf of its own. Nothing on Muse's or Lore's shelf |
 | **Volume rocker** | volume, everywhere, including in game |
-| **F1 or F2** (alone) | Home: out of every menu, back to the shelves. Inside a system, back to the systems row. Not in a game, where they rewind and fast forward, nor in Muse or Lore, where both held lock the screen |
+| **F1 or F2** (alone) | Home: out of every menu, back to the shelves. Inside a system, back to the systems row. In a game's menus, one press goes to the In-Game Menu, from however deep; in Muse and Lore, the mini player too, to their own menu. In a game they rewind and fast forward, and in Muse and Lore both held lock the screen |
 | **Home** (Brick Pro) | what you set in System Settings > **Home Button**: **Go Home** (to begin with: to the shelves; in a game it saves and ends it, as MENU+SELECT; in a port or PICO-8 it asks first, as power does), **Mini Player** (Muse or Lore, over a game too), **Fast Forward** (as F2, in a game; not Dreamcast, ports or PICO-8) or **Nothing** |
 | **MENU+volume up/down** | brighter / dimmer, everywhere, including in game |
 | **MENU+X** | a screenshot, everywhere, including in games and ports (below) |
@@ -234,7 +235,7 @@ than any one console:
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
-| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Lights**, and Shelves |
+| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Glow** (how strong the light behind the cards is, 100% down to Off), **Wallpaper** (a picture behind the home shelf, in any theme: see [Wallpaper](#wallpaper)), **Lights**, and Shelves |
 | **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, **Show Game Count** (how many games, under each console), Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
 | **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
@@ -470,6 +471,23 @@ the launcher, in a game, in the in-game menu, and over a port, PICO-8 or a
 Dreamcast game. One firmware, one piece of
 feedback - tinted by which of the two it is, warm for brightness and cyan for
 volume, so the line says what it is without a glyph or a number on it.
+
+## Wallpaper
+
+**Appearance > Wallpaper** puts a picture behind the home shelf, in any theme. Your
+games' own shelves stay as they are.
+
+- **Wallpaper**: on or off.
+- **Picture**: look through them full screen. Left and right go through them, A
+  chooses, B goes back. ChaOS's own come first, each made for a theme and good with
+  any; then yours.
+- **Brightness**: the wallpaper's own, 10% to 100%. **Glow**, in Appearance, is the
+  light behind the cards, 100% down to Off.
+
+Yours go in `Wallpapers` on the card, as PNG or JPG files, from a computer or ChaOS
+Transfer. The screen is 1024x768; another size fills it from its middle, and a phone's
+photo is turned the right way up. Yours is darkened a little at the top and bottom,
+where the shelf's words are.
 
 ## Lights (ChaOS)
 

@@ -77,6 +77,8 @@ void xfer_init(const char *roms_dir, const char *card_dir,
 	add_root("cheats", "Cheats", "%s/Cheats", card_dir, false);
 	/* ChaOS: PICO-8, the player's own copy of it (pico8.h) */
 	add_root("pico8", "PICO-8", "%s/PICO-8", card_dir, false);
+	/* ChaOS: pictures for behind the shelves (wallpaper.h) */
+	add_root("wallpapers", "Wallpapers", "%s/Wallpapers", card_dir, false);
 }
 
 int xfer_root_count(void) { return g_nroots; }

@@ -14,7 +14,11 @@ is true now, not a history (the log keeps that).
 ## On track
 
 **Where it is (2027-01-01, 19:05): Public 2.9.6 and Pre-Release 2.9.8-test are published, by him.** Public has everything but the Brick Pro's Home
-button, which Pre-Release adds and which nobody has tried on a Pro that we know of. Next: what players report, bugs first. What he found in 2.9.6's draft
+button, which Pre-Release adds and which nobody has tried on a Pro that we know of. Next: **2.9.9-test, on
+`wip/wallpaper`** (2027-01-02, asked for): Appearance > Glow and Wallpaper (home shelf alone, its own Brightness, `Wallpapers/` on the card, 13 of
+ChaOS's own: he is choosing which to keep), F1 or F2 to the base menu in a game's menus and in Muse, Lore and the mini player, and the SuperGrafx fix.
+At release: the website (Appearance, the buttons table, the Beetle SuperGrafx credit and shelf table) and README's Home line. Then what players report,
+bugs first. What he found in 2.9.6's draft
 (17:02, 17:09) and what it was:
 - **A game that froze and wouldn't close:** the game's own pause. His saved state in the same core: its clock stands until START. Beside SELECT, START went
   to the game with MENU down; letting go of MENU opened the menu, and Continue went back to a paused game. That START came from a slip on MENU + SELECT
@@ -1311,10 +1315,9 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 **Known bugs:**
 
-- **SuperGrafx games don't play: CONFIRMED** (2027-01-01, his Daimakaimura, as .pce, 60 s in the card's own PCE Fast here: a blank white screen,
-  never changing). Beetle SuperGrafx (GPLv2, v1.29.0) plays it, .pce or .sgx alike, into the first level. Fix proposed: that core for these games
-  alone, known by checksum as they are usually named .pce (the core knows six), .sgx too; every other TurboGrafx game keeps PCE Fast, and so its
-  states. To look at: zips, the 512-byte header, a second game in one core (ZyperOS patches that), speed on a Brick.
+- **SuperGrafx games: fixed on `wip/wallpaper`** (2027-01-02), for 2.9.9-test: Beetle SuperGrafx (`tools/build-supergrafx.sh`) for the five by
+  their contents, and for .sgx (`gc_supergrafx`); every other TurboGrafx game keeps PCE Fast and its states. His Daimakaimura plays in our build here;
+  not tried on a Brick.
 
 - **A wired USB-C headset's microphone is heard in its own earphones** (a
   player, 2026-12-25): Apple's USB-C EarPods, and 3.5 mm ones through Apple's

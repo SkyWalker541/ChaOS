@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 
 #include "../src/gamecore.h"
 
@@ -179,6 +180,56 @@ int main(void)
 			}
 		CK(shipped_opt("GB", "mgba_gb_colors") && !strcmp(shipped_opt("GB", "mgba_gb_colors"), "DMG Green"),
 		   "the Game Boy shelf's DMG Green, which leaving PT sends again, wasn't found in src/db.c");
+	}
+
+	/* ChaOS: which TurboGrafx games are a SuperGrafx's (gc_supergrafx). Nobody's
+	 * game is here, so the five's checksums are made: 512 KB or 1 MB of nothing
+	 * with the four bytes at its end that give it that CRC. */
+	{
+		static const struct { unsigned crc; int kb; int is; } G[] = {
+			{ 0xb486a8ed, 1024, 1 }, { 0x4c2126b0, 1024, 1 }, { 0x8c4588e2, 1024, 1 }, { 0x1f041166, 512, 1 }, { 0x3b13af61, 512, 1 },
+			{ 0xbebfe042, 1024, 0 }, { 0x12345678, 1024, 0 }, { 0xb486a8ec, 1024, 0 },
+		};
+		static unsigned char big[1024 * 1024 + 512];
+		unsigned t[256], i, k, j;
+		char p[600], z[1400];
+
+		for (i = 0; i < 256; i++) for (t[i] = i, k = 0; k < 8; k++) t[i] = t[i] & 1 ? t[i] >> 1 ^ 0xEDB88320u : t[i] >> 1;
+		for (i = 0; i < sizeof G / sizeof *G; i++) {
+			const size_t n = (size_t)G[i].kb * 1024;
+			unsigned a, want = ~G[i].crc;
+			static const char *const EXT[] = { "pce", "PCE", "sgx" };
+			int e, head;
+			FILE *f;
+
+			memset(big, 0, sizeof big);
+			for (k = 0; k < 4; k++) {       /* back from the CRC wanted, a byte at a time */
+				for (j = 0; j < 256 && t[j] >> 24 != want >> 24; j++) ;
+				want = (want ^ t[j]) << 8 | j;
+			}
+			a = ~(unsigned)crc32(0, big + 512, (uInt)(n - 4));
+			want ^= a;
+			for (k = 0; k < 4; k++) big[512 + n - 4 + k] = (unsigned char)(want >> (8 * k));
+			CK(crc32(0, big + 512, (uInt)n) == G[i].crc, "the made game %u has CRC %08lx", i, crc32(0, big + 512, (uInt)n));
+			for (e = 0; e < 3; e++) for (head = 0; head < 2; head++) {
+				const int is = G[i].is || (e == 2 && G[i].crc != 0xbebfe042);
+
+				snprintf(p, sizeof p, "%s/g.%s", d, EXT[e]);
+				f = fopen(p, "wb");
+				fwrite(big + (head ? 0 : 512), 1, n + (head ? 512 : 0), f);
+				fclose(f);
+				CK(gc_supergrafx(p) == is, "%08x as .%s, header %d: %d", G[i].crc, EXT[e], head, gc_supergrafx(p));
+				snprintf(z, sizeof z, "cd %s && rm -f g.zip && echo hi > a.txt && zip -q g.zip a.txt g.%s", d, EXT[e]);
+				CK(system(z) == 0, "zip");
+				snprintf(z, sizeof z, "%s/g.zip", d);
+				CK(gc_supergrafx(z) == is, "%08x as .%s in a .zip, header %d", G[i].crc, EXT[e], head);
+				remove(p);
+			}
+		}
+		snprintf(p, sizeof p, "%s/none.pce", d);
+		CK(!gc_supergrafx(p) && !gc_supergrafx(NULL), "a game that isn't there");
+		snprintf(p, sizeof p, "%s/g.cue", d);
+		CK(!gc_supergrafx(p), "a disc");
 	}
 
 	snprintf(cmd, sizeof cmd, "rm -rf %s", d);

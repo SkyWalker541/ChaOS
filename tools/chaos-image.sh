@@ -190,6 +190,9 @@ fi
 [ -d "$C/TortOS/cores" ] || { echo "no cores folder in this image: check the PlayStation core" >&2; exit 1; }
 [ ! -e "$C/TortOS/cores/pcsx_rearmed_libretro.so" ] || { echo "TortOS ships PCSX-ReARMed now: check which to use" >&2; exit 1; }
 install -m 755 "$ROOT/dist/brick/pcsx_rearmed_libretro.so" "$C/TortOS/cores/pcsx_rearmed_libretro.so"
+# ChaOS: SuperGrafx games, on Beetle SuperGrafx (tools/build-supergrafx.sh)
+[ ! -e "$C/TortOS/cores/mednafen_supergrafx_libretro.so" ] || { echo "TortOS ships Beetle SuperGrafx now: check which to use" >&2; exit 1; }
+install -m 755 "$ROOT/dist/brick/mednafen_supergrafx_libretro.so" "$C/TortOS/cores/mednafen_supergrafx_libretro.so"
 # ChaOS: ports (src/ports.h). PortMaster's standard places, so its ports and
 # its own app work unchanged: bash at /bin/bash (the root has only BusyBox's
 # sh), /roms for the card's Roms (the card is case-blind, so /roms/ports is
@@ -367,6 +370,9 @@ chmod 644 "$C/Licenses/ChaOS-chdman.txt"
 # the core; its source is in the sources archive
 tar -xJOf "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" pcsx_rearmed-7b0e8f8f/COPYING > "$C/Licenses/ChaOS-PCSX-ReARMed.md"
 chmod 644 "$C/Licenses/ChaOS-PCSX-ReARMed.md"
+# Beetle SuperGrafx's (GPL-2.0), the same way
+tar -xJOf "$ROOT/dist/brick/supergrafx-source.tar.xz" beetle-supergrafx-9c11dcd2/COPYING > "$C/Licenses/ChaOS-Beetle-SuperGrafx.md"
+chmod 644 "$C/Licenses/ChaOS-Beetle-SuperGrafx.md"
 # and the port libraries' licenses, each project's own text
 mkdir -p "$C/Licenses/ports"
 for p in "ogg COPYING" "vorbis COPYING" "flac COPYING.Xiph" "flac COPYING.GPL" "opus COPYING" \
@@ -395,6 +401,11 @@ rm -rf "$C/TortOS/overlays"
 cp -R "$ROOT/res/overlays" "$C/TortOS/overlays"
 find "$C/TortOS/overlays" -type d -exec chmod 755 {} +
 find "$C/TortOS/overlays" -type f -exec chmod 644 {} +
+# ChaOS's own wallpapers (src/wallpaper.h); the player's are in the card's Wallpapers/
+rm -rf "$C/TortOS/wallpapers"
+cp -R "$ROOT/res/wallpapers" "$C/TortOS/wallpapers"
+chmod 755 "$C/TortOS/wallpapers"
+chmod 644 "$C/TortOS/wallpapers/"*
 # ChaOS Transfer's page: the launcher serves it off the card, so it is the
 # card's copy that has to be ChaOS's (mk/payload.sh does the same)
 rm -f "$C/TortOS/res/web/"*.html "$C/TortOS/res/web/"*.svg "$C/TortOS/res/web/"*.js "$C/TortOS/res/web/"*.css
@@ -584,10 +595,10 @@ SYS_ID=$(cd "$W/root" && find . -path ./usr/share/tortos/card -prune -o \( -type
 echo "$SYS_ID" > "$C/ChaOS/SYSTEM"
 chmod 644 "$C/ChaOS/SYSTEM"
 if [ -n "$APP_OUT" ]; then
-	# TortOS's cores stay out; ChaOS's PlayStation core goes in, so a small
-	# update brings it
+	# TortOS's cores stay out; ChaOS's own go in, PlayStation's and the
+	# SuperGrafx's, so a small update brings them
 	EXCL=$(cd "$C" && for f in ChaOS/cores/*; do
-		[ "$f" = ChaOS/cores/pcsx_rearmed_libretro.so ] || printf -- '--exclude=%s ' "$f"; done)
+		[ "$f" = ChaOS/cores/pcsx_rearmed_libretro.so ] || [ "$f" = ChaOS/cores/mednafen_supergrafx_libretro.so ] || printf -- '--exclude=%s ' "$f"; done)
 	# shellcheck disable=SC2086
 	tar -C "$C" --owner=0 --group=0 --sort=name $EXCL -cf - ChaOS \
 		$(cd "$C" && ls Licenses/ChaOS*.md 2>/dev/null) | xz -T0 -9 > "$APP_OUT"

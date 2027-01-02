@@ -266,6 +266,8 @@ bool db_set_str(db *d, const char *key, const char *val)
 			int k;
 
 			for (k = 0; secret[k] && !hide; k++) if (strcasestr(key, secret[k])) hide = true;
+			/* nor the name of a player's own picture (wallpaper.h) */
+			if (!strcmp(key, "wallpaper.file") && strncmp(val, "chaos/", 6)) hide = true;
 			fprintf(stderr, "setting: %s = %s\n", key, hide ? "(hidden)" : val);
 		}
 	}

@@ -592,9 +592,10 @@ static void draw_card(SDL_Renderer *r, SDL_Texture *tex, int tw, int th,
 	}
 	if (lay->reflect <= 0.0f) f = 0.0f;      /* a layout with none */
 	Uint8 ra = (Uint8)(alpha * 90 / 255);
+	const Uint8 lit = lay->solid ? (Uint8)(alpha > 230 ? 255 : alpha + 25) : 255, see = lay->solid ? 255 : alpha;
 	SDL_Color body[4] = {
-		{ 255, 255, 255, alpha }, { 255, 255, 255, alpha },
-		{ 255, 255, 255, alpha }, { 255, 255, 255, alpha },
+		{ lit, lit, lit, see }, { lit, lit, lit, see },
+		{ lit, lit, lit, see }, { lit, lit, lit, see },
 	};
 
 	for (int i = 0; i < n; i++) {

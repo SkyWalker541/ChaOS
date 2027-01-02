@@ -185,6 +185,7 @@ its authors' work.
 | Core | Systems | Licence | Source |
 |------|---------|---------|--------|
 | FCEUmm | NES | GPL-2.0-or-later | https://github.com/libretro/libretro-fceumm |
+| Beetle SuperGrafx | SuperGrafx games (ChaOS's own build, `tools/build-supergrafx.sh`; its second-game crash was found by Tarik Caramanico for **ZyperOS**) | GPL-2.0 | https://github.com/libretro/beetle-supergrafx-libretro |
 | Beetle PCE Fast | TurboGrafx-16 and CD | GPL-2.0 | https://github.com/libretro/beetle-pce-fast-libretro |
 | Beetle NeoPop | Neo Geo Pocket and Color | GPL-2.0 | https://github.com/libretro/beetle-ngp-libretro |
 | PCSX-ReARMed | PlayStation (ChaOS's own build, `tools/build-pcsx.sh`) | GPL-2.0 | https://github.com/libretro/pcsx_rearmed |
@@ -259,6 +260,7 @@ Programs ports ask the Brick for, which it hasn't got. Each one's licence text g
 - **ChaOS's own pieces that load inside a game** (its screen and sound helpers' halves, and two small ALSA libraries) are GPL-3.0-or-later like the rest of ChaOS, with an additional permission under section 7, at the head of each source file, to be loaded by any program.
 - **The lights** (Appearance > Lights, and their kernel module) are ChaOS's own code. What the lights are, their order, their colors' order, how bright they may go and the pin that powers them were learned from **TrimUI**'s own kernel for the Brick and Brick Pro (https://github.com/trimui), and **spruce** (https://github.com/spruceUI/spruceOS), with its team's permission, is where that pin was confirmed. **Direction**, a stick's ring showing the way it is pushed, is after **CRKD**'s controllers. No code of theirs is in it.
 - **The stick pages** (Sticks: dead zone, full push and response, drawn live) were made with the **MCON** controller's app as the one to live up to. Nothing of it is used.
+- **The wallpapers** that come with ChaOS are its own drawing (`tools/make-wallpapers.py`).
 - **Glass** (Appearance) is ChaOS's own drawing, after two ideas: the see-through handhelds of the late nineties, **Nintendo**'s Atomic Purple above all, and **Apple**'s Liquid Glass.
 - **spruce** (https://github.com/spruceUI/spruceOS), with its team's kind permission: the guide to which libraries ports need on a Brick, from the set spruce ships with its PortMaster, and to telling PortMaster how many sticks a device has. No file of spruce's is in ChaOS.
 - **GNU bash** 5.1.16 (https://www.gnu.org/software/bash/, GPL-3.0-or-later): `/bin/bash` in the image, unchanged, for ports. Its licence is `Licenses/bash.txt` on the card and its source is in each release's sources archive (`dist/brick/bash-source.tar.xz`, built by `tools/build-bash.sh`).

@@ -11,6 +11,8 @@
 #include <strings.h>
 #include <zlib.h>
 
+#define HUCARD_MOST (4u * 1024 * 1024)
+
 static int ends(const char *s, const char *t)
 {
 	size_t a = strlen(s), b = strlen(t);
@@ -131,6 +133,93 @@ int gc_ngp_color(const char *rom)
 	if (catalog == 51 && sub == 33) mode = 0x00;          /* Dokodemo Mahjong (J): mono */
 	/* the core plays any mode but 0 in color (mem.c: 0x87E2 from 0x6F95) */
 	return mode ? 0x80 : 0x00;
+}
+
+static int pce_name(const char *n) { return ends(n, ".pce") || ends(n, ".sgx"); }
+
+/* A HuCard's CRC as Beetle takes it: without a copier's 512 bytes before it. 0 for
+ * none read. Of a card's size only: the largest of the five is 1 MB. */
+static uint32_t hucard_crc(const char *rom, size_t size)
+{
+	unsigned char *d = malloc(size);
+	uint32_t crc = 0;
+
+	if (d && game_head(rom, pce_name, size, d, size)) {
+		const size_t skip = size % 1024 == 512 ? 512 : 0;
+
+		crc = (uint32_t)crc32(0, d + skip, (uInt)(size - skip));
+	}
+	free(d);
+	return crc;
+}
+
+/* The size of the HuCard in a file or in an archive, and whether it is named .sgx */
+static size_t hucard_size(const char *rom, bool *sgx)
+{
+	size_t n = 0;
+	FILE *f;
+
+	*sgx = ends(rom, ".sgx");
+	if (sevenz_is(rom)) {
+		unsigned char *d = NULL;
+		char name[256] = "";
+
+		if (sevenz_largest(rom, HUCARD_MOST, &d, &n, name, sizeof name) && pce_name(name)) *sgx = ends(name, ".sgx");
+		else n = 0;
+		free(d);
+		return n;
+	}
+	if (!(f = fopen(rom, "rb"))) return 0;
+	if (ends(rom, ".zip")) {        /* from its list, at the end: a size is always there */
+		unsigned char t[65558], h[46];
+		long all, at;
+		size_t got, i;
+		unsigned count;
+
+		fseek(f, 0, SEEK_END);
+		all = ftell(f);
+		at = all > (long)sizeof t ? all - (long)sizeof t : 0;
+		fseek(f, at, SEEK_SET);
+		got = fread(t, 1, sizeof t, f);
+		for (i = got >= 22 ? got - 22 : 0; i > 0 && le32(t + i) != 0x06054b50; i--) ;
+		if (got >= 22 && le32(t + i) == 0x06054b50) {
+			count = le16(t + i + 10);
+			fseek(f, (long)le32(t + i + 16), SEEK_SET);
+			while (count-- && fread(h, 1, 46, f) == 46 && le32(h) == 0x02014b50) {
+				char name[256];
+				const unsigned nl = le16(h + 28);
+				const size_t k = nl < sizeof name ? nl : sizeof name - 1;
+
+				if (fread(name, 1, k, f) != k) break;
+				name[k] = '\0';
+				if (pce_name(name)) { n = le32(h + 24); *sgx = ends(name, ".sgx"); break; }
+				if (fseek(f, (long)(nl - k) + le16(h + 30) + le16(h + 32), SEEK_CUR)) break;
+			}
+		}
+	} else if (pce_name(rom) && !fseek(f, 0, SEEK_END)) n = (size_t)ftell(f);
+	fclose(f);
+	return n <= HUCARD_MOST ? n : 0;
+}
+
+bool gc_supergrafx(const char *rom)
+{
+	static const uint32_t ONLY[] = {
+		0x4c2126b0,     /* Aldynes */
+		0x8c4588e2,     /* 1941: Counter Attack */
+		0x1f041166,     /* Madou King Granzort */
+		0xb486a8ed,     /* Daimakaimura */
+		0x3b13af61,     /* Battle Ace */
+	};
+	bool sgx;
+	size_t n, i;
+	uint32_t crc;
+
+	if (!rom || !(n = hucard_size(rom, &sgx))) return false;
+	/* the five are 512 KB and 1 MB: no other is read */
+	if (!sgx && n / 1024 != 512 && n / 1024 != 1024) return false;
+	if (!(crc = hucard_crc(rom, n))) return false;
+	for (i = 0; i < sizeof ONLY / sizeof *ONLY; i++) if (crc == ONLY[i]) return true;
+	return sgx && crc != 0xbebfe042;       /* Darius Plus */
 }
 
 int gc_options(const char *tag, const char *rom, int pt_system, char out[GC_MAX][GC_LEN])

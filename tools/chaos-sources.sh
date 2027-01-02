@@ -43,6 +43,7 @@ cp "$ROOT/dist/brick/portset/PACKAGES.txt" "$ROOT/dist/brick/portset/PACKAGES32.
 cp "$ROOT/dist/brick/unsquashfs-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/chdman-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/pcsx_rearmed-source.tar.xz" "$S/"
+cp "$ROOT/dist/brick/supergrafx-source.tar.xz" "$S/"
 cp "$ROOT/dist/brick/deadcast-source.tar.xz" "$ROOT/dist/brick/gpu119-source.tar.xz" \
    "$ROOT/tools/deadcast/gpu-km-dc-bridge-layout.patch" "$ROOT/tools/deadcast/gpu-km-dc-bridge-destroy.patch" \
    "$ROOT/tools/deadcast/gpu-km-power.patch" "$S/"
@@ -108,6 +109,11 @@ ChaOS $V for the TrimUI Brick: the source of everything in its card image.
       and utf8proc in it are under their own licenses, all there), static, in
       ChaOS: disc games are made .chd files with it. build.sh builds it.
 
+  supergrafx-source.tar.xz
+      Beetle SuperGrafx, the core SuperGrafx games play on
+      (mednafen_supergrafx_libretro.so), at libretro/beetle-supergrafx-libretro
+      9c11dcd2, with ChaOS's patch (tools/supergrafx; tools/build-supergrafx.sh
+      builds it). GPL-2.0. https://github.com/libretro/beetle-supergrafx-libretro
   pcsx_rearmed-source.tar.xz
       PCSX-ReARMed, the PlayStation core (pcsx_rearmed_libretro.so), at
       libretro/pcsx_rearmed 7b0e8f8f, with ChaOS's patches (tools/pcsx;

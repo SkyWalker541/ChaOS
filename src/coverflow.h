@@ -83,6 +83,9 @@ typedef struct {
 	 * `step`: Classic's Cover Flow has its side covers close together and
 	 * away from the middle one. 0 on every shelf. */
 	float gap;
+	/* ChaOS: the cards at the sides darker and solid, not see-through: over a
+	 * wallpaper, whose picture showed through their art. */
+	bool solid;
 } cf_layout;
 
 extern const cf_layout CF_LAYOUT_SYSTEMS;

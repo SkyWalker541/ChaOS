@@ -74,7 +74,7 @@ int main(void)
 	printf("xfer: what the browser can reach\n");
 
 	printf("  the roots:\n");
-	CHECK(xfer_root_count() == 11, "expected 11 roots, got %d", xfer_root_count());
+	CHECK(xfer_root_count() == 12, "expected 12 roots, got %d", xfer_root_count());
 	CHECK(xfer_root_at(0) && !strcmp(xfer_root_at(0)->path, "/mnt/SDCARD/Roms"),
 	      "roms root wrong: %s", xfer_root_at(0) ? xfer_root_at(0)->path : "(none)");
 	CHECK(xfer_root_at(1) && !strcmp(xfer_root_at(1)->path, "/mnt/SDCARD/Music"),
@@ -99,7 +99,9 @@ int main(void)
 	      "cheats root wrong: %s", xfer_root_at(9) ? xfer_root_at(9)->path : "(none)");
 	CHECK(xfer_root_at(10) && !strcmp(xfer_root_at(10)->path, "/mnt/SDCARD/PICO-8"),
 	      "pico8 root wrong: %s", xfer_root_at(10) ? xfer_root_at(10)->path : "(none)");
-	CHECK(xfer_root_at(11) == NULL, "a twelfth root appeared");
+	CHECK(xfer_root_at(11) && !strcmp(xfer_root_at(11)->path, "/mnt/SDCARD/Wallpapers"),
+	      "wallpapers root wrong: %s", xfer_root_at(11) ? xfer_root_at(11)->path : "(none)");
+	CHECK(xfer_root_at(12) == NULL, "a thirteenth root appeared");
 
 	/* ChaOS: what ChaOS keeps, which the page neither lists nor changes */
 	/* ChaOS: what ChaOS relies on, which the page warns about */

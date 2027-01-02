@@ -1,0 +1,13 @@
+ChaOS: the second game in one run of the core has sound buffers of its own,
+which are only given their memory when the sound's rate is new. The core kept
+the last rate from game to game, so the second game's were never given any, and
+its first sound was written through a null pointer. Diatom keeps a core loaded
+between games. The rate is forgotten with the game. Found by Tarik Caramanico
+for ZyperOS (mk/patches/mednafen_supergrafx-second-game.patch), who says it
+so; tools/supergrafx-check.sh plays two games in one run.
+--- a/libretro.cpp
++++ b/libretro.cpp
+@@ -1426,2 +1426,3 @@
+    MDFNGameInfo = NULL;
++   last_sound_rate = 0;
+ 

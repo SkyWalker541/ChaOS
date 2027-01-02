@@ -231,9 +231,10 @@ static int menus(menu_row *out)
 	/* Only the in-game menu has a game behind it, so it needs no footnote;
 	 * the footnote it had gave its line to Home (six lines is the page) */
 	out[n++] = (menu_row){ CTL_PEEK_NAME, "Held: see the game", false };
-	/* Home: either one alone, out of every menu (not a game's, not Muse's).
+	/* Home: either one alone, out of every menu; a game's menus, to the first
+	 * of them (menu_leaving), as Muse's and Lore's own page says of theirs.
 	 * The Pixel 2 has no F1 or F2; MENU does the same there */
-	if (!fn_volume) out[n++] = (menu_row){ "F1 or F2", "Home: the shelves", false };
+	if (!fn_volume) out[n++] = (menu_row){ "F1 or F2", "Home, or game's menu", false };
 	/* the Brick Pro's own, as System Settings has it */
 	if (home_does) out[n++] = (menu_row){ "Home", home_does, false };
 	return n;
@@ -273,11 +274,14 @@ static int muselist(menu_row *out)
 {
 	int n = 0;
 
-	out[n++] = (menu_row){ "A",            "Open or play",      false };
+	/* (A opens, as the Menus page says; six lines is the page) */
+	if (fn_volume) out[n++] = (menu_row){ "A", "Open or play", false };
 	out[n++] = (menu_row){ "X",            "Playlists, artwork", false };
 	out[n++] = (menu_row){ "L1/R1",        "A screenful",       false };
 	out[n++] = (menu_row){ "L2/R2",        "Letter by letter",  false };
 	out[n++] = (menu_row){ "SELECT/START", "Close or switch",   false };
+	/* (the Pixel 2 has no F1 or F2) */
+	if (!fn_volume) out[n++] = (menu_row){ "F1 or F2", "Back to the menu", false };
 	return n;
 }
 

@@ -2,6 +2,8 @@
 #ifndef CHAOS_GAMECORE_H
 #define CHAOS_GAMECORE_H
 
+#include <stdbool.h>
+
 /* ChaOS: core options for one game, sent after its folder's (platform.c's
  * coreopt.<tag>.*), so they win.
  *
@@ -65,5 +67,13 @@ int gc_cgb_flag(const char *rom);
  * a .zip or the largest in a .7z; -1 if it can't be read or its header isn't
  * SNK's */
 int gc_ngp_color(const char *rom);
+
+/* ChaOS: whether a TurboGrafx game is a SuperGrafx's, which the shelf's core
+ * can't play (a white screen, 2027-01-01) and Beetle SuperGrafx can: one of the
+ * five made for it, by its contents, as they are usually named .pce, in a .zip
+ * or .7z too; or any other named .sgx (a translation). Darius Plus plays on
+ * both, so it stays where its save states are. */
+bool gc_supergrafx(const char *rom);
+#define SUPERGRAFX_CORE "mednafen_supergrafx"
 
 #endif

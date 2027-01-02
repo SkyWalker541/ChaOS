@@ -85,6 +85,7 @@ static void os_cycle(const char *tag, int d, bool live);
 #include "update.h"
 #include "remap.h"
 #include "shots.h"
+#include "wallpaper.h"
 #include "itch.h"
 #include "lbox.h"
 #include "itchdl.h"
@@ -261,6 +262,8 @@ static void lights_game(bool on, unsigned hue);
 static void lights_unlocked(void);
 static void lights_load(void);
 static void lights_screen(app *a);
+static void wallpaper_screen(app *a);
+static void wallpaper_load(void);
 static lights_cfg g_lights;
 static void romm_screen(app *a);
 static void rinst_drop(void);          /* and the games sent from its page */
@@ -692,6 +695,9 @@ static void overlay_dirs_ensure(const app *a)
 	/* ChaOS: and Cheats/, a folder per console that has a cheat list, so
 	 * ChaOS Transfer can put the player's own .cht files there */
 	snprintf(d, sizeof d, "%s/Cheats", P_CARD);
+	mkdir(d, 0755);
+	/* and Wallpapers/, for Appearance > Wallpaper */
+	snprintf(d, sizeof d, "%s/%s", P_CARD, WALL_DIR);
 	mkdir(d, 0755);
 	for (i = 0; i < a->sys.count; i++) {
 		if (!a->sys.systems[i].folder[0] || !art_collection(a->sys.systems[i].folder, 0) ||
@@ -5274,6 +5280,7 @@ static void glass_art_make(app *a, SDL_Texture *to, SDL_Texture *art)
 }
 
 #define GROUND_KEEP (~(uint64_t)0)      /* as it is */
+static int      g_ground_light = 100;      /* Appearance > Glow, for the shelves' own */
 static unsigned g_ground_wait;            /* ms until it has something to move; for the loops of Muse and Lore */
 
 static void glass_ground(app *a, SDL_Texture *t, uint64_t k, unsigned wait)
@@ -5343,8 +5350,14 @@ static void glass_ground(app *a, SDL_Texture *t, uint64_t k, unsigned wait)
 	else f = 1.0f;
 	/* under the last one: the one before, while it fades, or the color */
 	if (none || f < 1.0f || !art[cur]) {
+		if (g_ground_light < 100) {
+			SDL_SetRenderDrawColor(a->r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
+			SDL_RenderClear(a->r);
+		}
 		SDL_SetTextureColorMod(light, (Uint8)(a->tint >> 16), (Uint8)(a->tint >> 8), (Uint8)a->tint);
-		SDL_RenderCopy(a->r, light, NULL, NULL);
+		SDL_SetTextureBlendMode(light, g_ground_light < 100 ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+		SDL_SetTextureAlphaMod(light, (Uint8)(g_ground_light * 255 / 100));
+		if (g_ground_light > 0) SDL_RenderCopy(a->r, light, NULL, NULL);
 	}
 	for (i = 0; i < 2; i++) {
 		SDL_Texture *p = art[i ? cur : !cur];
@@ -5359,6 +5372,8 @@ static void glass_ground(app *a, SDL_Texture *t, uint64_t k, unsigned wait)
 	}
 }
 
+static int g_glow;
+
 static void glass_shelf_ground(app *a)
 {
 	SDL_Texture *t = NULL;
@@ -5372,7 +5387,9 @@ static void glass_shelf_ground(app *a)
 			k = glass_mix(glass_mix(glass_mix(14695981039346656037ull, (uint64_t)a->sys_cursor + 1), (uint64_t)v->cursor + 1), (uint64_t)(uintptr_t)t + g_art_gen);
 		else if (v->list.count > 0) wait = 400;      /* its art may still be coming in */
 	}
+	g_ground_light = g_glow;
 	glass_ground(a, t, k, wait);
+	g_ground_light = 100;
 }
 
 /* A few words in a pill of it, as the shelf's count is */
@@ -5403,20 +5420,228 @@ static void row_plate(app *a, const SDL_Rect *q, int radius)
 	else ui_round_rect(a->r, q, radius, (SDL_Color){ 255, 255, 255, 34 });
 }
 
+/* ---- ChaOS: Appearance > Wallpaper ------------------------------------------
+ *
+ * A picture of the player's own behind the shelves, in any theme. It is opened
+ * and made the screen's size on a thread of its own, so that neither the boot
+ * nor a menu waits for a phone's photo, and kept that size in memory: nothing is
+ * opened again after a game. Brightness is its color as it is copied, and the
+ * darker top and bottom are in the picture, so neither costs a frame anything. */
+static bool g_wall_on;
+static int  g_wall_bright = 100;         /* percent, its own: Glow is the cards' light */
+static char g_wall_file[WALL_NAME];      /* its name in Wallpapers/, or none chosen */
+
+typedef struct {
+	SDL_Thread  *t;
+	SDL_atomic_t done;
+	char         path[LIB_PATH * 2 + WALL_NAME];
+	SDL_Surface *s;                  /* made, or NULL when it couldn't be */
+} wall_job;
+
+static const uint32_t *wall_surface_row(void *ctx, int y)
+{
+	struct { SDL_Surface *s; uint32_t *row; } *c = ctx;
+	const Uint8 *from = (const Uint8 *)c->s->pixels + (size_t)y * c->s->pitch;
+
+	if (c->s->format->format == SDL_PIXELFORMAT_ARGB8888) return (const uint32_t *)from;
+	SDL_ConvertPixels(c->s->w, 1, c->s->format->format, from, c->s->pitch, SDL_PIXELFORMAT_ARGB8888, c->row, c->s->w * 4);
+	return c->row;
+}
+
+/* The picture, ready for the screen; NULL for one that can't be opened */
+static SDL_Surface *wall_open(const char *path)
+{
+	char ours[LIB_PATH];
+	struct { SDL_Surface *s; uint32_t *row; } c = { NULL, NULL };
+	SDL_Surface *out = NULL;
+	unsigned char *head = malloc(256 * 1024);      /* past an EXIF block and its thumbnail */
+	FILE *f = head ? fopen(path, "rb") : NULL;
+	size_t n = f ? fread(head, 1, 256 * 1024, f) : 0;
+	int w = 0, h = 0, turn = 1;
+	const bool ok = n && wall_peek(head, n, &w, &h, &turn) && (long long)w * h <= WALL_MOST_PIXELS;
+
+	if (f) fclose(f);
+	free(head);
+	snprintf(ours, sizeof ours, "%s/wallpapers/", P_ROOT);
+	if (!ok || !(c.s = IMG_Load(path))) return NULL;
+	if (SDL_ISPIXELFORMAT_INDEXED(c.s->format->format)) {
+		SDL_Surface *conv = SDL_ConvertSurfaceFormat(c.s, SDL_PIXELFORMAT_ARGB8888, 0);
+
+		SDL_FreeSurface(c.s);
+		if (!(c.s = conv)) return NULL;
+	}
+	if ((c.row = malloc((size_t)c.s->w * 4)) &&
+	    (out = SDL_CreateRGBSurfaceWithFormat(0, TORTOS_SCREEN_W, TORTOS_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888)) &&
+	    (out->pitch != TORTOS_SCREEN_W * 4 ||
+	     !wall_make(wall_surface_row, &c, c.s->w, c.s->h, turn, 0xFF000000u | UI_BG_R << 16 | UI_BG_G << 8 | UI_BG_B,
+	                out->pixels, TORTOS_SCREEN_W, TORTOS_SCREEN_H, strncmp(path, ours, strlen(ours)) != 0))) {
+		SDL_FreeSurface(out);
+		out = NULL;
+	}
+	free(c.row);
+	SDL_FreeSurface(c.s);
+	return out;
+}
+
+static int wall_worker(void *arg)
+{
+	wall_job *j = arg;
+	const unsigned t0 = plat_now_ms();
+
+	j->s = wall_open(j->path);
+	/* not its name, which is the player's own */
+	fprintf(stderr, "wallpaper: %s in %u ms\n", j->s ? "ready" : "a picture that can't be opened", plat_now_ms() - t0);
+	SDL_AtomicSet(&j->done, 1);
+	return 0;
+}
+
+/* ChaOS's own ship with it, in its folder ("chaos/Name.png"); the player's are
+ * in the card's Wallpapers/, by name alone */
+static void wall_path(const char *name, char *out, size_t n)
+{
+	if (!strncmp(name, WALL_OURS, sizeof WALL_OURS - 1)) snprintf(out, n, "%s/wallpapers/%s", P_ROOT, name + sizeof WALL_OURS - 1);
+	else snprintf(out, n, "%s/%s/%s", P_CARD, WALL_DIR, name);
+}
+
+/* Begins `path`, unless one is being made already: true when it began */
+static bool wall_begin(wall_job *j, const char *path)
+{
+	if (j->t) return false;
+	snprintf(j->path, sizeof j->path, "%s", path);
+	j->s = NULL;
+	SDL_AtomicSet(&j->done, 0);
+	if (!(j->t = SDL_CreateThread(wall_worker, "chaos-wallpaper", j))) { (void)wall_worker(j); return true; }
+	return true;
+}
+
+/* Whether the one begun is made, its thread gone; `wait` for it */
+static bool wall_ended(wall_job *j, bool wait)
+{
+	if (!wait && !SDL_AtomicGet(&j->done)) return false;
+	if (j->t) SDL_WaitThread(j->t, NULL);
+	j->t = NULL;
+	return true;
+}
+
+static struct {
+	wall_job     job;
+	bool         busy;
+	char         path[LIB_PATH * 2 + WALL_NAME];      /* whose `s` is, NULL when it couldn't be opened */
+	SDL_Surface *s;
+	SDL_Texture *t;
+	unsigned     made_for, no, at;       /* no: counts the changes; at: when it came */
+} g_wall;
+
+static void wall_take(SDL_Surface *s, const char *path)
+{
+	SDL_FreeSurface(g_wall.s);
+	if (g_wall.t && g_wall.made_for == ui_gen()) SDL_DestroyTexture(g_wall.t);
+	g_wall.t = NULL;
+	g_wall.s = s;
+	snprintf(g_wall.path, sizeof g_wall.path, "%s", path);
+	g_wall.no++;
+	g_wall.at = plat_now_ms();
+}
+
+/* The one chosen, asked for when it isn't the one here, and taken when it is
+ * ready. `wait` is for a picture of the screen (--shot). */
+static void wall_tend(bool wait)
+{
+	char want[sizeof g_wall.path];
+
+	if (g_wall.busy && wall_ended(&g_wall.job, wait)) {
+		g_wall.busy = false;
+		wall_take(g_wall.job.s, g_wall.job.path);
+		if (wait) g_wall.at -= 1000;      /* no fade in a picture of the screen */
+	}
+	if (!g_wall_on || !g_wall_file[0]) {
+		if (!g_wall.busy && (g_wall.s || g_wall.path[0])) wall_take(NULL, "");      /* its 3 MB, and the texture's */
+		return;
+	}
+	wall_path(g_wall_file, want, sizeof want);
+	if (!g_wall.busy && strcmp(want, g_wall.path)) {
+		g_wall.busy = wall_begin(&g_wall.job, want);
+		if (wait && g_wall.busy) { wall_tend(true); return; }
+	}
+	if (g_wall.busy) redraw_at(plat_now_ms() + 30);
+}
+
+static SDL_Texture *wall_texture(app *a)
+{
+	if (!g_wall.s) return NULL;
+	if (g_wall.t && g_wall.made_for == ui_gen()) return g_wall.t;
+	g_wall.made_for = ui_gen();      /* (the old one went with its renderer) */
+	if ((g_wall.t = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, g_wall.s->w, g_wall.s->h)))
+		SDL_UpdateTexture(g_wall.t, NULL, g_wall.s->pixels, g_wall.s->pitch);
+	return g_wall.t;
+}
+
+/* `t` over the whole screen, as light as Brightness has it */
+static void wall_put(app *a, SDL_Texture *t, float alpha)
+{
+	const Uint8 m = (Uint8)(255 * g_wall_bright / 100);
+
+	SDL_SetTextureColorMod(t, m, m, m);
+	SDL_SetTextureBlendMode(t, alpha < 1.0f ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+	SDL_SetTextureAlphaMod(t, (Uint8)(alpha * 255));
+	SDL_RenderCopy(a->r, t, NULL, NULL);
+}
+
+/* ChaOS: Appearance > Glow: the light behind the cards, of 100 */
+static int g_glow = 100;
+
+static void shelf_glow(app *a, const SDL_Rect *q, unsigned rgb, int alpha, float spread)
+{
+	if (g_glow > 0) ui_glow(a->r, q, rgb, alpha * g_glow / 100, spread);
+}
+
+/* Whether a wallpaper is what the shelf being drawn is over */
+static bool wall_up(const app *a) { return g_wall_on && g_wall.s && a->screen == SCREEN_SYSTEMS; }
+
+/* The home shelf's words, which over a picture have a shadow of their own and
+ * are as light as its name, whatever they are without one */
+static void shelf_words(app *a, TTF_Font *f, const char *s, int x, int y, int align, SDL_Color c, float alpha)
+{
+	if (wall_up(a)) {
+		ui_text(a->r, f, s, x, y + 2, align, ui_fade((SDL_Color){ 0, 0, 0, 170 }, alpha));
+		ui_text(a->r, f, s, x + 1, y + 1, align, ui_fade((SDL_Color){ 0, 0, 0, 120 }, alpha));
+		c = UI_TEXT;
+	}
+	ui_text(a->r, f, s, x, y, align, ui_fade(c, alpha));
+}
+
+/* ChaOS's own are parts of a theme, and take the console's color along the
+ * bottom as the plain background does; a picture of the player's is left alone */
+static void wall_wash(app *a)
+{
+	if (wall_theme(g_wall_file)) shelf_glow(a, &(SDL_Rect){ 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 }, a->tint, 34, 1.7f);
+}
+
 static void draw_background(app *a)
 {
 	SDL_Renderer *r = a->r;
+	/* the home shelf's alone (the maintainer, 2027-01-02) */
+	SDL_Texture *wall = g_wall_on && a->screen == SCREEN_SYSTEMS ? wall_texture(a) : NULL;
 
-	if (ui_glass()) { glass_shelf_ground(a); return; }
-	SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
-	SDL_RenderClear(r);
-	/* A wash of the focused system's color along the bottom edge, so the
-	 * whole screen belongs to the machine you are looking at. Faint enough to
-	 * read as light rather than as a panel. */
-	{
-		SDL_Rect band = { 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 };
-		ui_glow(r, &band, a->tint, 34, 1.7f);
+	if (wall) {
+		const unsigned el = plat_now_ms() - g_wall.at;
+
+		if (el >= 250 || g_shot_still) { wall_put(a, wall, 1.0f); wall_wash(a); return; }
+		redraw_now();      /* it has just come: over what was there */
 	}
+	if (ui_glass()) glass_shelf_ground(a);
+	else {
+		/* A wash of the focused system's color along the bottom edge, so the
+		 * whole screen belongs to the machine you are looking at. Faint enough to
+		 * read as light rather than as a panel. */
+		SDL_Rect band = { 0, TORTOS_SCREEN_H - 240, TORTOS_SCREEN_W, 480 };
+
+		SDL_SetRenderDrawColor(r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
+		SDL_RenderClear(r);
+		shelf_glow(a, &band, a->tint, 34, 1.7f);
+	}
+	if (wall) wall_put(a, wall, (float)(plat_now_ms() - g_wall.at) >= 250 ? 1.0f : (float)(plat_now_ms() - g_wall.at) / 250.0f);
+	if (wall) wall_wash(a);
 }
 
 /* How fast a shelf animates, written every frame from what is about to be
@@ -5701,7 +5926,7 @@ furniture:
 		int w;
 
 		snprintf(cnt, sizeof cnt, "%d / %d", ng > 0 ? v->cursor + 1 : 0, ng);
-		ui_text(a->r, ui_font(UI_F_META), cnt, 24, 700, -1, UI_TEXT_DIM);
+		shelf_words(a, ui_font(UI_F_META), cnt, 24, 700, -1, UI_TEXT_DIM, 1.0f);
 
 		/* THE NAME GETS WHAT THE COUNT LEAVES, rather than a constant 360.
 		 * This is the only place Cubic says which system you are on - no face
@@ -5721,8 +5946,7 @@ furniture:
 			ui_fit_text(ui_font(UI_F_META), s->name, nfit, sizeof nfit, room);
 		}
 		w = ui_text_width(ui_font(UI_F_META), nfit);
-		ui_text(a->r, ui_font(UI_F_META), nfit,
-		        TORTOS_SCREEN_W - 24 - w, 700, -1, UI_TEXT_DIM);
+		shelf_words(a, ui_font(UI_F_META), nfit, TORTOS_SCREEN_W - 24 - w, 700, -1, UI_TEXT_DIM, 1.0f);
 	}
 }
 
@@ -5743,6 +5967,8 @@ static void draw_systems(app *a)
 	cf_layout lay = sys_layout(CARD_DIRS[g_dir].vertical
 	                           ? &CF_LAYOUT_SYSTEMS_V : &CF_LAYOUT_SYSTEMS);
 
+	lay.solid = wall_up(a);
+
 	if (CARDS_BIG(g_cards)) {
 		/* ChaOS Pixel Names: no cards - the name under the cursor flies
 		 * together large in the middle of the screen as the one left
@@ -5760,7 +5986,7 @@ static void draw_systems(app *a)
 		       TORTOS_SCREEN_W, TORTOS_SCREEN_H, TORTOS_SCREEN_H * 44 / 100);
 	} else {
 	cf_focus_rect(&lay, TORTOS_SCREEN_W, TORTOS_SCREEN_H, &focus);
-	ui_glow(a->r, &focus, s->accent, 110, 2.4f);
+	shelf_glow(a, &focus, s->accent, 110, 2.4f);
 	if (cf_draw(&a->cf_sys, a->r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, a->sys.count,
 	            sys_get_tex, a, &lay))
 		redraw_now();
@@ -5803,8 +6029,7 @@ static void draw_systems(app *a)
 		 * 670 and leaves 20px before the count at 690. The card is sized to
 		 * fit ABOVE this rather than this being pushed down to suit the
 		 * card. */
-		ui_text(a->r, ui_font(UI_F_TITLE), nfit, TORTOS_SCREEN_W / 2, 618, 0,
-		        ui_fade(UI_TEXT, label_a));
+		shelf_words(a, ui_font(UI_F_TITLE), nfit, TORTOS_SCREEN_W / 2, 618, 0, UI_TEXT, label_a);
 	}
 
 	if (is_muse(label)) {
@@ -5836,8 +6061,7 @@ static void draw_systems(app *a)
 	}
 	if (g_shelf_count) {
 		glass_words(a, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, label_a);
-		ui_text(a->r, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, 0,
-		        ui_fade(ui_glass() ? UI_TEXT : UI_TEXT_DIM, label_a));
+		shelf_words(a, ui_font(UI_F_META), line, TORTOS_SCREEN_W / 2, 690, 0, ui_glass() ? UI_TEXT : UI_TEXT_DIM, label_a);
 	}
 	(CARD_DIRS[g_dir].vertical ? ui_rail_v : ui_rail)
 		(a->r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, a->cf_sys.pos, a->sys.count,
@@ -6138,7 +6362,7 @@ static void draw_games_face(app *a, sysview *v, const system_cfg *s, int idx)
 	const cf_layout *lay = is_muse(s) ? &CF_LAYOUT_ALBUM_FACE : &CF_LAYOUT_GAME_FACE;
 
 	cf_focus_rect(lay, TORTOS_SCREEN_W, TORTOS_SCREEN_H, &focus);
-	ui_glow(a->r, &focus, s->accent, 100, 2.3f);
+	shelf_glow(a, &focus, s->accent, 100, 2.3f);
 	if (v->list.count > 0) {
 		cf_reset(&one, idx);
 		cf_draw(&one, a->r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, v->list.count,
@@ -6233,7 +6457,7 @@ static void draw_games(app *a)
 	SDL_Rect focus;
 
 	cf_focus_rect(row, TORTOS_SCREEN_W, TORTOS_SCREEN_H, &focus);
-	ui_glow(a->r, &focus, s->accent, 100, 2.3f);
+	shelf_glow(a, &focus, s->accent, 100, 2.3f);
 	if (cf_draw(&v->cf, a->r, TORTOS_SCREEN_W, TORTOS_SCREEN_H, v->list.count,
 	            game_get_tex, a,
 	            !CARD_DIRS[g_dir].vertical ? row
@@ -6289,6 +6513,7 @@ static void draw_shelf(app *a)
 	 * should depend on that not having happened yet. */
 	ui_set_glass(g_glass);
 	texload_drain(a);
+	wall_tend(false);
 	/* And any system card still missing is asked for again: a game list
 	 * draws none, so nothing else would ask, and a full queue turns an ask
 	 * away. Thirteen checks once they are all in. */
@@ -6308,6 +6533,8 @@ static void draw_shelf(app *a)
 		k = glass_mix(k, (uint64_t)(g_cards * 64 + g_dir * 8 + g_list_view));
 		k = glass_mix(k, (uint64_t)g_glass);
 		k = glass_mix(k, (uint64_t)a->sys.count);
+		k = glass_mix(k, (uint64_t)(g_glow * 1000 + g_wall_bright * 2 + g_wall_on));
+		k = glass_mix(k, (uint64_t)g_wall.no);
 		/* the cards still coming in, four times a second at most */
 		if (g_back_shelf.key && g_back_gen != g_tex_gen && plat_now_ms() - g_back_shelf.at > 250) g_back_shelf.key = 0;
 		if (g_back_shelf.key != k || !glass_put(a, &g_back_shelf)) {
@@ -8326,6 +8553,13 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.sync      = sth_row_value();
 		u.menu_color = MENU_COLORS[g_menu_color].name;
 		u.glass = GLASS[g_glass].name;
+		if (!CARDS_PIXEL_UI(g_cards) || ui_glass()) {      /* Pixel Burst has no soft light but Glass's */
+			static char glow[8];
+
+			snprintf(glow, sizeof glow, g_glow ? "%d%%" : "Off", g_glow);
+			u.glow = glow;
+		}
+		u.wallpaper = g_wall_on ? "On" : "Off";
 		u.update    = upd_row_value();
 		u.auto_off  = a->auto_off;
 		{
@@ -8427,12 +8661,52 @@ static bool home_is(const in_state *in, home_key k) { return in->pressed[IN_HOME
 static void home_on(int *p) { (void)p; g_home_off--; }
 #define HOME_OFF int home_guard_ __attribute__((cleanup(home_on), unused)) = (g_home_off++, 0)
 
+static bool f_alone(const in_state *in)
+{
+	return (in->pressed[IN_F1] && !in->down[IN_F2]) || (in->pressed[IN_F2] && !in->down[IN_F1]);
+}
+
 static bool home_pressed(const app *a)
 {
 	if (g_home_off) return false;
-	if (home_is(&a->in, HK_HOME)) return true;
-	return (a->in.pressed[IN_F1] && !a->in.down[IN_F2]) ||
-	       (a->in.pressed[IN_F2] && !a->in.down[IN_F1]);
+	return home_is(&a->in, HK_HOME) || f_alone(&a->in);
+}
+
+/* ChaOS: and where there is a main list of its own to go home to, F1 or F2 goes
+ * to that (the maintainer, 2027-01-02: fewer presses of B out of layered
+ * menus): from any page of a game's menu to the game's menu, and from
+ * anywhere in Muse or Lore, the Mini Player too, to their menu. Each page over
+ * it leaves, as by B, until it is reached. The game is paused under all of
+ * them and is sent neither button.
+ *
+ * In Muse and Lore it is a tap, known as the button comes up: F1 and F2 together
+ * lock the screen, and MENU + F1 closes the Mini Player, and both begin with one
+ * of them going down. */
+static bool g_gm_top;             /* on the way to the game's menu */
+static bool g_gm_root;            /* the page asking is the game's menu itself */
+static bool g_muse_top;           /* on the way to Muse's menu, or Lore's */
+#define HOME_TAP_MS 600
+
+static bool home_tap(const in_state *in, bool menu_held, Uint32 now)
+{
+	static int arm = -1;
+	static Uint32 since;
+	bool tap;
+
+	if (f_alone(in) && !menu_held) { arm = in->pressed[IN_F1] ? IN_F1 : IN_F2; since = now; }
+	if ((in->down[IN_F1] && in->down[IN_F2]) || menu_held) arm = -1;
+	if (arm < 0 || in->down[arm]) return false;
+	tap = now - since < HOME_TAP_MS;
+	arm = -1;
+	return tap;
+}
+
+/* Asked by every loop of Muse's and Lore's as it reads the buttons: on the way to
+ * their menu, B is pressed for it */
+static void muse_top_ask(app *a)
+{
+	if (home_tap(&a->in, plat_menu_held(), plat_now_ms())) g_muse_top = true;
+	if (g_muse_top) a->in.pressed[IN_BACK] = true;
 }
 
 /* MENU, or Home: out of every menu */
@@ -8475,7 +8749,10 @@ static bool menu_leaving(app *a)
 		plat_resident_line("STOP");
 	}
 	if (menu_or_home(a) || g_home_quit) g_menu_closing = true;
-	return a->in.pressed[IN_BACK] || g_menu_closing;
+	if (g_muse_visit) muse_top_ask(a);
+	else if (!g_game_menu_up || g_home_off != 1 || g_gm_root) g_gm_top = false;
+	else if (f_alone(&a->in)) g_gm_top = true;
+	return a->in.pressed[IN_BACK] || g_menu_closing || g_gm_top;
 }
 
 /* A yes/no panel, drawn like wait_panel but answerable.
@@ -8743,7 +9020,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			if (!st->on_power) { power_off(a); return MENU_LEFT_GONE; }
 			if (st->on_power(a, ctx) == MENU_DONE) return MENU_LEFT_GONE;
 		}
-		if (menu_leaving(a))
+		g_gm_root = st->root;
+		b = menu_leaving(a);
+		g_gm_root = false;
+		if (b)
 			return g_home_quit ? MENU_LEFT_GONE : MENU_LEFT_BACK;
 		/* ChaOS: and as the Mini Player, Muse or Lore as SELECT and START */
 		home_player(a);
@@ -15400,6 +15680,13 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 
+	/* ChaOS: the light behind the cards */
+	if (sel == PM_GLOW && (d || key == IN_ACCEPT)) {
+		g_glow = glow_step(g_glow, d ? d : 1);
+		db_set_int(db_dev(), "glow", g_glow);
+		return MENU_STAY;
+	}
+
 	/* ChaOS: Game List View, Normal, List, or List with art left or right */
 	if (sel == PM_LISTVIEW && (d || key == IN_ACCEPT)) {
 		g_list_view = (g_list_view + (d ? d : 1) + GLV_COUNT) % GLV_COUNT;
@@ -15544,6 +15831,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_CONTROLS:     controls_screen(a); break;
 	case PM_STICKS:       stickpage_screen(a); break;
 	case PM_LIGHTS:       lights_screen(a); break;
+	case PM_WALLPAPER:    wallpaper_screen(a); break;
 	case PM_BTNTEST:      btntest_screen(a); break;
 	case PM_SCRTEST:      scrtest_screen(a); break;
 	case PM_PORTS:        pm_get(a); break;
@@ -16041,6 +16329,30 @@ static const char *os_label(const char *tag)
 	return c ? c->c[os_current(c, os_get_db, (void *)tag)].label : NULL;
 }
 
+/* The SuperGrafx's core is the TurboGrafx's under another name, and so are its
+ * options: "pce_fast_last_scanline" is "sgx_last_scanline". Crop Overscan is
+ * kept as the one and sent to it as the other. */
+static bool g_supergrafx;        /* the game started last is a SuperGrafx's */
+
+static const char *os_key_sent(const char *key, char *out, size_t n)
+{
+	if (!g_supergrafx || strncmp(key, "pce_fast_", 9)) return key;
+	snprintf(out, n, "sgx_%s", key + 9);
+	return out;
+}
+
+static int os_supergrafx(const char *tag, char kv[GC_MAX][GC_LEN], int n)
+{
+	const os_console *c = os_for(tag);
+	const int i = c ? os_current(c, os_get_db, (void *)tag) : 0;
+	char key[GC_LEN];
+	int k;
+
+	for (k = 0; c && k < OS_KEYS && c->c[i].key[k] && n < GC_MAX; k++)
+		snprintf(kv[n++], GC_LEN, "%.40s=%.16s", os_key_sent(c->c[i].key[k], key, sizeof key), c->c[i].value[k]);
+	return n;
+}
+
 /* The next choice either way, stored; and to a paused game now, which takes
  * it on as it goes on (the core reads its options each frame) */
 static void os_cycle(const char *tag, int d, bool live)
@@ -16055,7 +16367,11 @@ static void os_cycle(const char *tag, int d, bool live)
 
 		snprintf(key, sizeof key, "coreopt.%s.%s", tag, c->c[i].key[k]);
 		db_set_str(db_lib(), key, c->c[i].value[k]);
-		if (live) plat_resident_line("SETOPT\tkey=%s\tvalue=%s", c->c[i].key[k], c->c[i].value[k]);
+		if (live) {
+			char as[GC_LEN];
+
+			plat_resident_line("SETOPT\tkey=%s\tvalue=%s", os_key_sent(c->c[i].key[k], as, sizeof as), c->c[i].value[k]);
+		}
 	}
 	plat_coreopt_reload();
 }
@@ -17968,6 +18284,7 @@ static muse_exit lore_read_screen(app *a)
 		muse_screen_poll();
 		mn = musec_now();
 		plat_input_poll(&a->in);
+		muse_top_ask(a);      /* F1 or F2: to their menu */
 		touched |= mute_moved();
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
@@ -19050,6 +19367,7 @@ static muse_exit lore_text_screen(app *a, int al)
 
 		muse_screen_poll();
 		plat_input_poll(&a->in);
+		muse_top_ask(a);      /* F1 or F2: to their menu */
 		touched |= mute_moved();
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		g_autoreading = g_tx.auto_on && g_tx.auto_run;
@@ -19343,6 +19661,7 @@ static muse_exit muse_now_screen(app *a)
 		 * there to go back to (cl_queue_places) */
 		if (!musec_is_book()) (void)ti_pass(6);
 		plat_input_poll(&a->in);
+		muse_top_ask(a);      /* F1 or F2: to their menu */
 		touched |= mute_moved();
 		if (mini_shut(&a->in)) { how = MUSE_CLOSE; break; }
 		mini_only(&a->in);
@@ -19764,7 +20083,7 @@ static bool muse_open_kind(app *a, const menu_style *over, void *ctx, bool kind)
 		muse_classic_screen(a, mn->state == MU_PLAYING || mn->state == MU_PAUSED, k);
 	}
 	g_muse_switch = -1;
-	g_muse_visit = false;
+	g_muse_visit = g_muse_top = false;
 	if (g_muse_attach) muse_shelf_detach(a, false);
 	if (g_lore_attach) muse_shelf_detach(a, true);
 	g_muse_attach = g_lore_attach = false;
@@ -21512,6 +21831,7 @@ static int pl_menu_run(app *a, pl_menu *m)
 
 		muse_screen_poll();
 		plat_input_poll(&a->in);
+		muse_top_ask(a);      /* F1 or F2: to their menu */
 		if (a->in.quit_requested || want_quit) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
@@ -22173,6 +22493,7 @@ static muse_exit cl_flow_screen(app *a, bool books)
 		if (cover_answers()) dirty = true;
 		if (texload_drain(a)) dirty = true;      /* a cover for its tile */
 		plat_input_poll(&a->in);
+		muse_top_ask(a);      /* F1 or F2: to their menu */
 		touched |= mute_moved();
 		if (mini_shut(&a->in)) { how = MUSE_CLOSE; break; }
 		mini_only(&a->in);
@@ -22929,6 +23250,7 @@ static muse_exit cl_settings(app *a, bool books)
 
 		muse_screen_poll();
 		plat_input_poll(&a->in);
+		muse_top_ask(a);      /* F1 or F2: to their menu */
 		touched |= mute_moved();
 		if (a->in.quit_requested || want_quit) { a->running = false; how = MUSE_CLOSE; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); how = MUSE_CLOSE; break; }
@@ -23207,12 +23529,22 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			continue;
 		}
 		plat_input_poll(&a->in);
+		muse_top_ask(a);      /* F1 or F2: to their menu */
 		touched |= mute_moved();
 		if (mini_shut(&a->in)) break;
 		mini_only(&a->in);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
 		if (muse_kind_button(a)) break;
+		/* F1 or F2: here, from wherever it was, and no further */
+		if (g_muse_top) {
+			g_muse_top = a->in.pressed[IN_BACK] = false;
+			depth = 0;
+			find = -1;
+			later = false;
+			memset(&drawn, 0xff, sizeof drawn);
+			continue;
+		}
 		for (b = 0; b < IN_COUNT && later; b++) if (a->in.pressed[b]) later = false;
 
 		n = cl_build(v, p, NULL, 0);
@@ -23937,6 +24269,7 @@ static void album_art_screen(app *a)
 		rows[2] = (menu_row){ working ? "B to stop" : "B to close", NULL, false };
 
 		plat_input_poll(&a->in);
+		muse_top_ask(a);      /* F1 or F2: to their menu */
 		if (a->in.quit_requested) { museart_cancel(); a->running = false; return; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			museart_cancel();
@@ -24312,6 +24645,306 @@ static void shots_screen(app *a)
 	db_set_str(db_lib(), key, n > 0 ? names[sel] : "");
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+}
+
+/* ---- ChaOS: Appearance > Wallpaper, its page and its pictures --------------- */
+static void wallpaper_load(void)
+{
+	g_glow = db_get_int(db_dev(), "glow", 100);
+	if (g_glow < 0 || g_glow > 100) g_glow = 100;
+	g_wall_on = db_get_int(db_dev(), "wallpaper", 0) != 0;
+	g_wall_bright = db_get_int(db_dev(), "wallpaper.bright", 100);
+	if (g_wall_bright < 10 || g_wall_bright > 100) g_wall_bright = 100;
+	db_get_str(db_dev(), "wallpaper.file", g_wall_file, sizeof g_wall_file, "");
+	if (strchr(strncmp(g_wall_file, WALL_OURS, sizeof WALL_OURS - 1) ? g_wall_file : g_wall_file + sizeof WALL_OURS - 1, '/')) g_wall_file[0] = '\0';
+}
+
+static void wall_choose(const char *name)
+{
+	snprintf(g_wall_file, sizeof g_wall_file, "%s", name);
+	db_set_str(db_dev(), "wallpaper.file", g_wall_file);
+	g_wall_on = true;
+	db_set_int(db_dev(), "wallpaper", 1);
+}
+
+/* ChaOS's own first, then the player's */
+static int wall_names(char (*names)[WALL_NAME], int max)
+{
+	char dir[LIB_PATH * 2];
+	int n = 0, i;
+
+	for (i = 0; i < WALLS_OURS && n < max; i++) {
+		char p[LIB_PATH * 2 + WALL_NAME];
+
+		snprintf(names[n], WALL_NAME, WALL_OURS "%s", WALLS[i].file);
+		wall_path(names[n], p, sizeof p);
+		if (file_nonempty(p)) n++;
+	}
+	snprintf(dir, sizeof dir, "%s/%s", P_CARD, WALL_DIR);
+	return n + wall_list(dir, names + n, max - n);
+}
+
+static bool wall_there(void)
+{
+	char p[LIB_PATH * 2 + WALL_NAME];
+
+	if (!g_wall_file[0]) return false;
+	wall_path(g_wall_file, p, sizeof p);
+	return file_nonempty(p);
+}
+
+#define WALL_NONE_SAY "Put PNG or JPG pictures in the card's\nWallpapers folder"
+
+/* One picture, as it will be behind the shelves, and the caption the
+ * screenshots have; `state` 0 opening, 1 shown, -1 can't be opened */
+static void wall_view_draw(app *a, SDL_Texture *t, const char *name, int sel, int n, int state, float shown)
+{
+	TTF_Font *fm = ui_font(UI_F_MENU), *fn = ui_font(UI_F_META);
+	const int lm = ui_font_line(UI_F_MENU), ln = ui_font_line(UI_F_META), pad = UI_PANEL_BORDER + 10;
+	const int most = TORTOS_SCREEN_W - 120;
+	char label[WALL_NAME], say[WALL_NAME + 8], note[128];
+	SDL_Rect panel;
+	int w;
+
+	SDL_SetRenderDrawColor(a->r, UI_BG_R, UI_BG_G, UI_BG_B, 255);
+	SDL_RenderClear(a->r);
+	if (t) wall_put(a, t, 1.0f);
+	if (state < 0) ui_text(a->r, fm, "This picture can't be opened", TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H / 2 - lm, 0, UI_TEXT_DIM);
+	if (shown <= 0.0f) return;
+	wall_label(name, label, sizeof label);
+	if (wall_theme(name))      /* which theme it was drawn for; it goes with any */
+		for (w = 0; w < CARD_SET_COUNT; w++)
+			if (!strcmp(CARD_SETS[w].id, wall_theme(name)))
+				snprintf(label + strlen(label), sizeof label - strlen(label), ", for %s", CARD_SETS[w].name);
+	ui_fit_text(fm, label, say, sizeof say, most);
+	snprintf(note, sizeof note, "%s%d of %d%s     %sB  Back", sel > 0 ? "\xE2\x80\xB9  " : "", sel + 1, n,
+	         sel < n - 1 ? "  \xE2\x80\xBA" : "", state < 0 ? "" : !strcmp(name, g_wall_file) && g_wall_on ? "Chosen     " : "A  Choose     ");
+	panel.w = ui_text_width(fn, note);
+	w = ui_text_width(fm, say);
+	if (w > panel.w) panel.w = w;
+	panel.w += pad * 2 + 24;
+	panel.h = lm + ln + pad * 2 + 4;
+	panel.x = (TORTOS_SCREEN_W - panel.w) / 2;
+	/* out through the bottom, as it goes */
+	panel.y = TORTOS_SCREEN_H - 10 - panel.h + (int)((1.0f - shown) * (panel.h + 20));
+	ui_panel(a->r, &panel, MENU_RADIUS, MENU_ACCENT);
+	ui_text(a->r, fm, say, TORTOS_SCREEN_W / 2, panel.y + pad + 2, 0, UI_TEXT);
+	ui_text(a->r, fn, note, TORTOS_SCREEN_W / 2, panel.y + pad + 2 + lm, 0, UI_TEXT_DIM);
+}
+
+/* The pictures one at a time, full screen, as screenshots are looked at: left
+ * and right go through them, A chooses, B goes back. Each is opened on a
+ * thread, so that going past a large one doesn't wait for it. */
+static void wall_view(app *a)
+{
+	char (*names)[WALL_NAME] = malloc(WALL_MAX * sizeof *names);
+	static wall_job job;
+	const int n = names ? wall_names(names, WALL_MAX) : 0;
+	SDL_Texture *tex = NULL;
+	SDL_Surface *s = NULL;
+	char path[sizeof job.path], here[sizeof job.path] = "";      /* whose `s` is */
+	bool busy = false, done = false;
+	Uint32 cap_at = SDL_GetTicks();
+	int sel = 0, i;
+
+	if (n <= 0) { free(names); pick_say(a, "Wallpaper", WALL_NONE_SAY, MENU_ACCENT); return; }
+	/* on the one chosen, or else the first made for this theme */
+	for (i = n - 1; i >= 0; i--) if (wall_theme(names[i]) && !strcmp(wall_theme(names[i]), CARD_SETS[g_cards].id)) sel = i;
+	for (i = 0; i < n; i++) if (!strcmp(names[i], g_wall_file)) sel = i;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!done && !want_quit) {
+		Uint32 el;
+		int state;
+
+		plat_input_poll(&a->in);
+		if (in_repeat(&a->in, IN_LEFT))  { if (sel > 0) sel--;     cap_at = SDL_GetTicks(); }
+		if (in_repeat(&a->in, IN_RIGHT)) { if (sel < n - 1) sel++; cap_at = SDL_GetTicks(); }
+		wall_path(names[sel], path, sizeof path);
+		if (busy && wall_ended(&job, false)) {
+			busy = false;
+			SDL_FreeSurface(s);
+			s = job.s;
+			snprintf(here, sizeof here, "%s", job.path);
+			if (tex) SDL_DestroyTexture(tex);
+			tex = s ? SDL_CreateTextureFromSurface(a->r, s) : NULL;
+			cap_at = SDL_GetTicks();
+		}
+		if (!busy && strcmp(here, path)) busy = wall_begin(&job, path);
+		state = strcmp(here, path) ? 0 : s ? 1 : -1;
+		if (a->in.pressed[IN_ACCEPT] && state >= 0) {
+			wall_choose(names[sel]);
+			if (state == 1) { wall_take(s, here); s = NULL; }      /* the one on screen: not opened twice */
+			done = true;
+		} else if (menu_leaving(a)) done = true;
+		if (a->in.pressed[IN_POWER] || idle_due(a)) {
+			plat_note_power_pressed();
+			plat_resident_line("STOP");
+			done = true;
+		}
+		el = SDL_GetTicks() - cap_at;
+		wall_view_draw(a, tex, names[sel], sel, n, state, el < 2500 || state < 0 ? 1.0f : el < 2800 ? 1.0f - (float)(el - 2500) / 300.0f : 0.0f);
+		plat_present();
+		SDL_Delay(8);
+	}
+	if (busy) { (void)wall_ended(&job, true); SDL_FreeSurface(job.s); }
+	if (tex) SDL_DestroyTexture(tex);
+	SDL_FreeSurface(s);
+	free(names);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+enum { WP_ON, WP_PICK, WP_BRIGHT };
+
+typedef struct { int n; char label[WALL_NAME], bright[8]; } wall_ctx;
+
+static int wall_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	wall_ctx *c = ctx;
+	int n = 0;
+
+	(void)max;
+	*heading = "Wallpaper";
+	rows[n++] = (menu_row){ "Wallpaper", g_wall_on ? "On" : "Off", true, .toggle = true, .id = MENU_ID(WP_ON),
+	                        .hint = "A picture behind your home shelf" };
+	if (wall_there()) wall_label(g_wall_file, c->label, sizeof c->label);
+	else snprintf(c->label, sizeof c->label, "%s", c->n ? "Choose one" : "None yet");
+	rows[n++] = (menu_row){ "Picture", c->label, true, .opens = true, .id = MENU_ID(WP_PICK),
+	                        .hint = c->n ? "Look through them, and choose one" : "Put PNG or JPG files in Wallpapers" };
+	snprintf(c->bright, sizeof c->bright, "%d%%", g_wall_bright);
+	rows[n++] = (menu_row){ "Brightness", c->bright, true, .cycles = true, .id = MENU_ID(WP_BRIGHT),
+	                        .hint = "The wallpaper's own, apart from Glow" };
+	return n;
+}
+
+static menu_result wall_key(app *a, void *ctx, in_button key, int sel)
+{
+	const int d = key == IN_LEFT ? -1 : key == IN_RIGHT ? 1 : 0;
+
+	(void)ctx; (void)sel;
+	if (!d && key != IN_ACCEPT) return MENU_STAY;
+	switch (menu_id()) {
+	case WP_ON:
+		if (!g_wall_on && !wall_there()) {      /* nothing to show yet: to the pictures */
+			wall_view(a);
+			break;
+		}
+		g_wall_on = !g_wall_on;
+		db_set_int(db_dev(), "wallpaper", g_wall_on);
+		break;
+	case WP_PICK:
+		if (key == IN_ACCEPT) wall_view(a);
+		break;
+	case WP_BRIGHT:
+		g_wall_bright = wall_bright_step(g_wall_bright, d ? d : 1);
+		db_set_int(db_dev(), "wallpaper.bright", g_wall_bright);
+		break;
+	default: break;
+	}
+	return MENU_STAY;
+}
+
+static void wallpaper_screen(app *a)
+{
+	char (*names)[WALL_NAME] = malloc(WALL_MAX * sizeof *names);
+	wall_ctx c = { .n = names ? wall_names(names, WALL_MAX) : 0 };
+	menu_style st = { .fixed_w = menu_std_width(a), .accent = MENU_ACCENT, .follow_tint = a->screen != SCREEN_SYSTEMS, .status = true };
+
+	free(names);
+	menu_run(a, &st, wall_build, wall_key, &c);
+}
+
+/* --wallpaper N, for a picture of the screen: the page on row N, or from 10 the
+ * pictures, on the one N - 10 along */
+static int g_wallpaper_shot = -1;
+
+static void wallpaper_shot(app *a)
+{
+	char (*names)[WALL_NAME] = malloc(WALL_MAX * sizeof *names);
+	const int n = names ? wall_names(names, WALL_MAX) : 0, k = g_wallpaper_shot - 10;
+
+	if (k < 0) {
+		wall_ctx c = { .n = n };
+		menu_row rows[4];
+		const char *h;
+		int m = wall_build(&c, rows, 4, &h);
+
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		g_menu_status = true;
+		menu_draw(a, h, rows, m, g_wallpaper_shot < m ? g_wallpaper_shot : 0, menu_std_width(a), MENU_ACCENT);
+	} else if (k < n) {
+		char p[LIB_PATH * 2 + WALL_NAME];
+		SDL_Surface *s;
+		SDL_Texture *t;
+
+		wall_path(names[k], p, sizeof p);
+		s = wall_open(p);
+		t = s ? SDL_CreateTextureFromSurface(a->r, s) : NULL;
+		wall_view_draw(a, t, names[k], k, n, s ? 1 : -1, 1.0f);
+		if (t) SDL_DestroyTexture(t);
+		SDL_FreeSurface(s);
+	}
+	free(names);
+}
+
+/* --menu-ids: Glow, and every row of Wallpaper's page, pressed with each key in
+ * every state: each moves its own setting and nothing else */
+static int wallpaper_page_check(app *a)
+{
+	static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
+	const bool was_on = g_wall_on;
+	const int was_dim = g_wall_bright, was_glow = g_glow;
+	char was_file[WALL_NAME], p[LIB_PATH * 2 + WALL_NAME];
+	int on, dim, k, r, bad = 0, pressed = 0;
+	FILE *f;
+
+	snprintf(was_file, sizeof was_file, "%s", g_wall_file);
+	snprintf(p, sizeof p, "%s/%s", P_CARD, WALL_DIR);
+	mkdir(p, 0755);
+	snprintf(g_wall_file, sizeof g_wall_file, "menu-check.png");
+	wall_path(g_wall_file, p, sizeof p);
+	if ((f = fopen(p, "wb"))) { fputs("x", f); fclose(f); }
+	for (on = 0; on < 2; on++) for (dim = 10; dim <= 100; dim += 10) for (k = 0; k < 3; k++) for (r = 0; r < 4; r++) {
+		wall_ctx c = { .n = 1 };
+		sysmenu_ctx sc = { .a = a, .screen = SCREEN_SYSTEMS };
+		menu_row rows[4];
+		const char *h;
+		int glow = (dim * 7 / 10 * 10) % 110, n = wall_build(&c, rows, 4, &h), d = k == 0 ? -1 : 1;
+		int want_on = on, want_dim = dim, want_glow = glow;
+
+		g_wall_on = on; g_wall_bright = dim; g_glow = glow;
+		if (r == 3) {
+			want_glow = (glow + d * 10 + 110) % 110;
+			g_appearance_page = true;
+			g_menu_id = PM_GLOW;
+			sysmenu_key(a, &sc, KEYS[k], 0);
+			g_appearance_page = false;
+		} else {
+			if (r >= n) { bad++; continue; }
+			g_menu_id = rows[r].id - 1;
+			if (g_menu_id == WP_PICK && KEYS[k] == IN_ACCEPT) continue;      /* (opens the pictures) */
+			if (g_menu_id == WP_ON) want_on = !on;
+			if (g_menu_id == WP_BRIGHT) want_dim = (dim - 10 + d * 10 + 100) % 100 + 10;
+			wall_key(a, &c, KEYS[k], r);
+		}
+		pressed++;
+		if (g_wall_on != want_on || g_wall_bright != want_dim || g_glow != want_glow || strcmp(g_wall_file, "menu-check.png")) {
+			printf("FAIL wallpaper: \"%s\" changed something else, or nothing\n", r == 3 ? "Glow" : rows[r].label);
+			bad++;
+		}
+	}
+	g_menu_id = -1;
+	unlink(p);
+	g_wall_on = was_on; g_wall_bright = was_dim; g_glow = was_glow;
+	snprintf(g_wall_file, sizeof g_wall_file, "%s", was_file);
+	db_set_int(db_dev(), "wallpaper", g_wall_on);
+	db_set_int(db_dev(), "wallpaper.bright", g_wall_bright);
+	db_set_int(db_dev(), "glow", g_glow);
+	if (!bad) printf("ok   Glow and Wallpaper: %d presses, each its own setting alone\n", pressed);
+	return bad;
 }
 
 #define DCO_MAX 16   /* ChaOS: Deadcast's settings, 11 today */
@@ -26063,7 +26696,7 @@ static void game_menu(app *a)
 	g_menu_closing = false;
 	c.st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	g_game_menu_up = true;      /* the Sleep Timer pauses here, never powers off */
-	g_home_quit = false;
+	g_home_quit = g_gm_top = false;
 	sleepoff_cancel(&g_sleep_off);
 	if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
@@ -26117,6 +26750,7 @@ static void mini_empty(app *a, bool books)
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
 		if (muse_kind_button(a)) break;
+		g_muse_top = false;      /* (there is no menu to go to) */
 		(void)muse_keys(a);
 		if ((int)(plat_now_ms() - due) >= 0) {
 			cl_page(a);
@@ -26242,7 +26876,7 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		if (g_muse_switch >= 0) kind = g_muse_switch != 0;
 	}
 	g_muse_switch = -1;
-	g_muse_visit = false;
+	g_muse_visit = g_muse_top = false;
 	if (g_muse_attach) muse_shelf_detach(a, false);
 	if (g_lore_attach) muse_shelf_detach(a, true);
 	g_muse_attach = g_lore_attach = false;
@@ -36923,7 +37557,6 @@ static void launch_game_as(app *a)
 		return;
 	}
 
-	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, s->core);
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
 	/* Captured once, beside the path it goes into: play time is keyed on the
 	 * launch path the same way favorites are, and reading the cursor again
@@ -36931,15 +37564,21 @@ static void launch_game_as(app *a)
 	const char *romfile = v->list.items[v->cursor].file;
 
 	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, s->folder, romfile);
+	/* ChaOS: a SuperGrafx game on a core that has one (gamecore.h) */
+	g_supergrafx = !strcmp(s->tag, "PCE") && gc_supergrafx(rom);
+	if (g_supergrafx) fprintf(stderr, "launch: a SuperGrafx game, on %s\n", SUPERGRAFX_CORE);
+	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, g_supergrafx ? SUPERGRAFX_CORE : s->core);
 	snprintf(save, sizeof save, "%s/Saves", P_CARD);
 	/* ChaOS: this game's own core options - its machine from its header,
 	 * and PT SkyWalker541's settings when PT is the shader (gamecore.h) */
 	{
 		char kv[GC_MAX][GC_LEN];
 
-		plat_coreopt_game((const char (*)[64])kv,
-		                  gc_look_options(s->tag, look_heavy(look_console_of(s->tag), &a->view[o].look), kv,
-		                                  gc_options(s->tag, rom, pt_system_of(a, o), kv)));
+		int n = gc_look_options(s->tag, look_heavy(look_console_of(s->tag), &a->view[o].look), kv,
+		                        gc_options(s->tag, rom, pt_system_of(a, o), kv));
+
+		if (g_supergrafx) n = os_supergrafx(s->tag, kv, n);
+		plat_coreopt_game((const char (*)[64])kv, n);
 		snprintf(g_running_rom, sizeof g_running_rom, "%s", rom);
 		snprintf(g_running_file, sizeof g_running_file, "%s", romfile);
 	}
@@ -41012,6 +41651,64 @@ static int home_check(app *a)
 		if (home_key_index(HOME_KEY[k].id) != k) { printf("FAIL home: %s isn't kept\n", HOME_KEY[k].name); bad = 1; }
 		g_home_key = was;
 	}
+	/* F1 or F2 in a game's menu: every page over it, never the menu itself, and
+	 * never the way out of the game */
+	for (int k = 0; k < 2; k++) {
+		const in_button f = k ? IN_F2 : IN_F1, other = k ? IN_F1 : IN_F2;
+		bool page, next, root, after;
+
+		g_game_menu_up = true;
+		g_home_off = 1;
+		g_menu_closing = g_home_quit = g_gm_top = false;
+		memset(&a->in, 0, sizeof a->in);
+		a->in.pressed[f] = a->in.down[f] = true;
+		page = menu_leaving(a);
+		memset(&a->in, 0, sizeof a->in);
+		next = menu_leaving(a);               /* the page under that one */
+		g_gm_root = true;
+		root = menu_leaving(a);
+		a->in.pressed[f] = a->in.down[f] = true;
+		root = root || menu_leaving(a);       /* and pressed on the menu itself */
+		g_gm_root = false;
+		memset(&a->in, 0, sizeof a->in);
+		after = menu_leaving(a);
+		if (!page || !next || root || after || g_menu_closing || g_home_quit) { printf("FAIL home: F%d in a game's menu\n", k + 1); bad = 1; }
+		a->in.pressed[f] = a->in.down[f] = a->in.down[other] = true;
+		if (menu_leaving(a)) { printf("FAIL home: F1 and F2 together in a game's menu\n"); bad = 1; }
+		g_game_menu_up = false;
+		g_home_off = 0;
+	}
+	/* and in Muse, a tap: not the two together, which lock, nor MENU + F1, which
+	 * closes the Mini Player, nor one held */
+	{
+		static const struct { const char *what; struct { bool f1, f2, menu; int ms; } s[5]; bool tap; } T[] = {
+			{ "F1 tapped", { { 1, 0, 0, 0 }, { 0, 0, 0, 90 } }, true },
+			{ "F2 tapped", { { 0, 1, 0, 0 }, { 0, 1, 0, 50 }, { 0, 0, 0, 90 } }, true },
+			{ "F1 held", { { 1, 0, 0, 0 }, { 1, 0, 0, 700 }, { 0, 0, 0, 800 } }, false },
+			{ "F1, then F2, the lock", { { 1, 0, 0, 0 }, { 1, 1, 0, 60 }, { 0, 1, 0, 300 }, { 0, 0, 0, 350 } }, false },
+			{ "both at once", { { 1, 1, 0, 0 }, { 0, 0, 0, 100 } }, false },
+			{ "MENU + F1", { { 0, 0, 1, 0 }, { 1, 0, 1, 60 }, { 0, 0, 1, 120 }, { 0, 0, 0, 200 } }, false },
+			{ "MENU + F1, MENU let go first", { { 1, 0, 1, 0 }, { 1, 0, 0, 60 }, { 0, 0, 0, 120 } }, false },
+		};
+
+		for (size_t i = 0; i < sizeof T / sizeof *T; i++) {
+			in_state in, was;
+			bool tap = false;
+
+			memset(&was, 0, sizeof was);
+			for (int k = 0; k < 5; k++) {
+				memset(&in, 0, sizeof in);
+				in.down[IN_F1] = T[i].s[k].f1;
+				in.down[IN_F2] = T[i].s[k].f2;
+				in.pressed[IN_F1] = in.down[IN_F1] && !was.down[IN_F1];
+				in.pressed[IN_F2] = in.down[IN_F2] && !was.down[IN_F2];
+				tap |= home_tap(&in, T[i].s[k].menu, (Uint32)(1000 + (T[i].s[k].ms ? T[i].s[k].ms : k ? 900 : 0)));
+				was = in;
+			}
+			if (tap != T[i].tap) { printf("FAIL home: in Muse, %s\n", T[i].what); bad = 1; }
+			else printf("ok home: in Muse, %s\n", T[i].what);
+		}
+	}
 	if (home_key_index("") != HK_HOME || home_key_index("later") != HK_HOME) { printf("FAIL home: what it starts as\n"); bad = 1; }
 	g_home_off = 0; g_menu_closing = false; a->in = keep;
 	return bad;
@@ -41736,7 +42433,7 @@ static void take_shot(app *a)
 {
 	if (g_fit_hints) exit(fit_hints_check());
 	ui_set_pixel(CARDS_PIXEL_UI(g_cards));   /* as the main loop does */
-	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a) | lights_page_check(a));
+	if (g_menu_ids) exit(menu_ids_check(a) | home_check(a) | logging_check(a) | notices_page_check(a) | sticks_page_check(a) | lights_page_check(a) | wallpaper_page_check(a));
 	if (g_shelf_switch_check) exit(shelf_switch_check(a));
 	if (g_muse_menu_check) exit(muse_menu_check(a));
 	if (g_list_under_check) exit(list_under_check(a));
@@ -41950,6 +42647,7 @@ static void take_shot(app *a)
 	if (g_btntest_shot >= 0) btntest_screen(a);
 	if (g_stickpage_shot) stickpage_screen(a);
 	if (g_lights_shot) lights_screen(a);
+	if (g_wallpaper_shot >= 0) wallpaper_shot(a);
 	if (g_scrtest_shot >= 0) scrtest_screen(a);
 	if (g_arrange_shot) {
 		arrange_ctx c = { .a = a, .held = g_arrange_shot - 1 };
@@ -42428,6 +43126,7 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--port-low")) g_port_low = true;   /* with it: the battery's panel */
 		else if (!strcmp(argv[i], "--about")) g_about_shot = true;
 		else if (!strcmp(argv[i], "--sticks") && i + 1 < argc) g_sticks_shot = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--wallpaper") && i + 1 < argc) g_wallpaper_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--lights") && i + 1 < argc) g_lights_shot = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--stickpage") && i + 1 < argc) g_stickpage_shot = atoi(argv[++i]);
 		/* ChaOS: Hardware Test, --btntest SEEN (that many ticked), --scrtest PATTERN */
@@ -43207,6 +43906,8 @@ int main(int argc, char *argv[])
 		db_get_str(db_dev(), "glass", set, sizeof set, "off");
 		g_glass = glass_index(set);
 		if (shot_glass) g_glass = glass_index(shot_glass);
+		wallpaper_load();
+		if (shot_path) wall_tend(true);
 		pn_speed_load();
 		db_get_str(db_dev(), "game_view", set, sizeof set, "normal");
 		for (g_list_view = GLV_COUNT - 1; g_list_view > 0; g_list_view--)

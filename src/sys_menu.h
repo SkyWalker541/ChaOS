@@ -50,6 +50,7 @@ typedef enum {
 	 * the screen, shown and logged, for a new device or a bug report */
 	PM_BTNTEST, PM_SCRTEST,
 	PM_APPEARANCE, PM_THEME, PM_DIR, PM_SPEED, PM_COLOR, PM_GLASS,
+	PM_GLOW, PM_WALLPAPER,      /* ChaOS: the light behind the cards, and a picture there (wallpaper.h) */
 	PM_LIGHTS,      /* ChaOS: the Brick's own, a part of its look (the maintainer, 2027-01-01) */
 	/* ChaOS: Shelves, a page of its own under Appearance: how a shelf of games
 	 * shows, and which shelves there are and in what order */
@@ -146,7 +147,7 @@ typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN,
  * about what row 2 is. */
 int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out);
 
-#define MENU_MAX_ROWS 49
+#define MENU_MAX_ROWS 51
 
 /* The array every caller declares must hold every row a build can produce, and
  * on 2026-09-16 it stopped: PM_ROWS went to 13 against a cap of 12 when the
@@ -258,6 +259,8 @@ typedef struct {
 	const char *update_dot;  /* ChaOS: whether that dot is wanted, "On" or "Off" */
 	const char *sync;        /* ChaOS: Syncthing's state, sync_row_value */
 	const char *glass;       /* ChaOS: Glass, its plastic (glass.h); NULL on Muse's menu while it is off */
+	const char *glow;        /* ChaOS: Glow, "70%" or "Off"; NULL where the theme has none */
+	const char *wallpaper;   /* ChaOS: Wallpaper, "On" or "Off" */
 	bool        cl_glass;    /* ChaOS: Muse and Lore wear it too */
 	const char *home_key, *home_hint;      /* ChaOS: the Brick Pro's Home button; NULL with none */
 	const char *menu_color;  /* ChaOS: the menus' accent's name, from theme.h */
