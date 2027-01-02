@@ -250,6 +250,8 @@ static uint8_t *render(const char *heading, const char *body, SDL_Surface *pic, 
 	return px;
 }
 
+void (*notice_over)(unsigned char *px, int w, int h);
+
 /* To the file Diatom shows */
 static bool put(uint8_t *px, int w, int h, const char *path)
 {
@@ -257,6 +259,7 @@ static bool put(uint8_t *px, int w, int h, const char *path)
 	unsigned char hdr[8];
 
 	if (!f) { free(px); return false; }
+	if (notice_over) notice_over(px, w, h);
 	memcpy(hdr, "DTOV", 4);
 	hdr[4] = (unsigned char)w;  hdr[5] = (unsigned char)(w >> 8);
 	hdr[6] = (unsigned char)h;  hdr[7] = (unsigned char)(h >> 8);
@@ -293,7 +296,10 @@ bool notice_render_pic(const char *heading, const char *body, const char *bmp,
 
 unsigned char *notice_pixels(const char *heading, const char *body, int *w, int *h)
 {
-	return render(heading, body, NULL, w, h);
+	uint8_t *px = render(heading, body, NULL, w, h);
+
+	if (px && notice_over) notice_over(px, *w, *h);
+	return px;
 }
 
 SDL_Texture *notice_texture(SDL_Renderer *r, const char *heading, const char *body)

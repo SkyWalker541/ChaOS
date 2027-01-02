@@ -493,8 +493,8 @@ begin with; the menu itself shows each change.
 - **Brightness**: Normal is as light as with no filter; Soft and Bright are a step to each side.
 - **In Games**: the filter over the whole screen while a game's menu is open, or the
   power menu over a port or PICO-8, and while the mini player is: each on or off, each
-  with Dark Corners of its own (**Same** is as everywhere else). Back in the game, it is
-  gone.
+  with Dark Corners of its own (**Same** is as everywhere else). Popups over a game (State
+  Saved, Mute) have it with In-Game Menus on; the game itself never does.
 - **Reset This Filter**: its settings as they came.
 
 A screenshot (MENU + X) is taken without it.

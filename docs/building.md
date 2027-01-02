@@ -48,6 +48,7 @@ exists because something once broke in a way nothing noticed:
 | `check-drawer` | Muse's and Lore's drawer (`src/drawer.h`): the slider's place says whether it is open; the blur behind it; and mute's two keys, through `src/device/brick.c` itself |
 | `check-wallpaper` | Wallpaper and Glow (`src/wallpaper.h`): which files are pictures, sizes and turns read from damaged ones, each way up and every size made the screen's, and each wallpaper that ships |
 | `check-crtfilter` | CRT Filter (`src/crtfilter.h`): each look at every setting as light as no filter, gray, and whole pixels; Dark Corners dark only there |
+| `check-crtpaths` | the same filter where the CPU draws, each run for real with a file for the Brick's screen (`tools/fakefb.c`): a Dreamcast game's Loading, the power menu over a port or PICO-8, and popups over a running game |
 | `check-glass` | Glass, the menus' look (`src/glass.h`): each plastic by its name, pieces of every size painted inside their bounds, and a menu's words light enough against each plastic whatever is behind it |
 | `check-shelfcolors` | every shelf's color, the consoles' and ChaOS's own, far enough from every other |
 | `check-reader-look` | an open ebook's options in the book's own colors, the same with Appearance's Glass on as off, and its own Glass its own |

@@ -24996,6 +24996,29 @@ static void crt_over(SDL_Renderer *r)
 	SDL_RenderCopy(r, t, NULL, NULL);
 }
 
+/* A popup over a running game (notice_over), State Saved or a port's Mute: In-Game
+ * Menus says whether, as it does for the rest of what ChaOS draws over a game. Its
+ * own size, no corners, and as see-through as it was */
+static void crt_notice(unsigned char *px, int w, int h)
+{
+	CRT_HERE(CRT_AT_MENU);
+	uint32_t *pic, *p = (uint32_t *)px;
+	size_t i;
+	const size_t n = (size_t)w * (size_t)h;
+
+	if (!crt_on() || !(pic = malloc(n * 4))) return;
+	crt_make(pic, w, h, w * 4, g_crt, &g_crt_set[g_crt], 0, g_crt_bright);
+	for (i = 0; i < n; i++) {
+		const uint32_t alpha = p[i] & 0xff000000u;
+		uint32_t to;
+
+		if (!alpha) continue;
+		crt_through(&to, &p[i], &pic[i], 1);
+		p[i] = (to & 0x00ffffffu) | alpha;
+	}
+	free(pic);
+}
+
 static const char *crt_db(int look, const char *what)
 {
 	static char key[48];
@@ -25053,6 +25076,7 @@ static void crt_load(void)
 	}
 	plat_over_hook = crt_over;
 	plat_over_soft = crt_soft;
+	notice_over = crt_notice;
 }
 
 enum { CT_LOOK, CT_LINES, CT_LINE_SIZE, CT_MASK, CT_CORNERS, CT_BRIGHT, CT_GAMES, CT_USUAL, CT_ROWS };
@@ -25090,7 +25114,7 @@ enum { CG_MENUS, CG_MENUS_CORNERS, CG_MINI, CG_MINI_CORNERS, CG_ROWS };
 static int crt_games_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	static const char *const LABEL[CG_ROWS] = { "In-Game Menus", "In-Game Menu Corners", "Mini Player", "Mini Player Corners" };
-	static const char *const HINT[CG_ROWS] = { "Over the whole screen. The power menu has it too", "Dark Corners there. Same: as set for everywhere",
+	static const char *const HINT[CG_ROWS] = { "Over the whole screen. Popups in games have it too", "Dark Corners there. Same: as set for everywhere",
 	                                           "Over the whole screen while it is open", "Dark Corners there. Same: as set for everywhere" };
 	int n;
 
@@ -44406,6 +44430,19 @@ int main(int argc, char *argv[])
 		upd_set_testing(g_test_updates);
 		if (g_status_batt < 0 || g_status_batt >= STATUS_BATT_COUNT) g_status_batt = STATUS_BATT_ICON;
 	}
+#ifdef CHAOS_SHOTS
+	/* for tools/crtpaths-check.sh: a popup as a game has it, then the power menu over
+	 * a port, until it is ended */
+	if (argc == 2 && !strcmp(argv[1], "--port-prompt")) {
+		crt_load();
+		if (!plat_soft_begin()) return 1;
+		a.r = plat_renderer();
+		if (getenv("CHAOS_NOTE") && ui_init(a.r, P_FONT)) notice_render("State Saved", "Slot 1", getenv("CHAOS_NOTE"));
+		ui_quit();
+		port_power_prompt(&a);
+		return 0;
+	}
+#endif
 	if (argc == 2 && !strcmp(argv[1], "--dreamcast")) {
 		char mc[CFG_STR];
 		int rc;
@@ -44417,6 +44454,7 @@ int main(int argc, char *argv[])
 		g_cards = cards_index(mc);      /* a pixel theme's font */
 		db_get_str(db_dev(), "glass", mc, sizeof mc, "off");
 		g_glass = glass_index(mc);
+		crt_load();                     /* (2.9.9-test's image 6 had none here) */
 		rc = dc_run(&a);
 		db_shutdown();
 		return rc;

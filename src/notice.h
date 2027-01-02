@@ -37,6 +37,11 @@ unsigned char *notice_pixels(const char *heading, const char *body, int *w, int 
 
 SDL_Texture *notice_texture(SDL_Renderer *r, const char *heading, const char *body);
 
+/* ChaOS: what a popup shown over a running game goes through last, w x h of
+ * straight-alpha BGRA (UI CRT Filter); not notice_texture's, which the launcher's
+ * own screens show, under the filter over all of them. NULL: nothing */
+extern void (*notice_over)(unsigned char *px, int w, int h);
+
 /* ChaOS: the border's color, the menus' accent (0xRRGGBB). */
 void notice_set_accent(unsigned rgb, int a);   /* and how much of it, 0 to 255 */
 
