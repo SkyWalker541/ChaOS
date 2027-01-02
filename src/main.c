@@ -275,6 +275,11 @@ typedef enum { CRT_AT_CHAOS, CRT_AT_MENU, CRT_AT_MINI, CRT_AT_NONE } crt_place;
 static crt_place g_crt_at;
 static void crt_back(crt_place *was) { g_crt_at = *was; }
 #define CRT_HERE(at) crt_place crt_guard_ __attribute__((cleanup(crt_back), unused)) = g_crt_at; g_crt_at = (at)
+/* and a book's own pages, an ebook's and a read-along book's: the player's too, and
+ * off to begin with, being read for hours (the maintainer, 2027-01-02) */
+static bool g_crt_reading;
+static void crt_read_back(bool *was) { g_crt_reading = *was; }
+#define CRT_READING bool crt_read_ __attribute__((cleanup(crt_read_back), unused)) = g_crt_reading; g_crt_reading = true
 static bool crt_on(void);
 static void wallpaper_load(void);
 static lights_cfg g_lights;
@@ -18369,6 +18374,7 @@ static muse_exit lore_read_screen(app *a)
 			touched = a->in.pressed[b] || a->in.down[b];
 
 		if (touched || memcmp(&shown, &drawn, sizeof shown) || (int)(now - due) >= 0) {
+			CRT_READING;
 			unsigned wait = rd_draw(a, mn, bn && bn->title[0] ? bn->title : g_rd.book.title, cur, page);
 			Uint32 osd;
 
@@ -19541,6 +19547,7 @@ static muse_exit lore_text_screen(app *a, int al)
 			dirty = true;
 		}
 		if (dirty || touched || (mode != TX_READ && (int)(SDL_GetTicks() - due) >= 0)) {
+			CRT_READING;
 			Uint32 osd;
 
 			ui_marquee_wait();
@@ -24930,9 +24937,10 @@ static int g_crt_corners, g_crt_bright = CRT_BRIGHT_USUAL;
  * CRT_CORNERS the same as everywhere */
 static struct { bool on; int corners; } g_crt_game[2] = { { true, CRT_CORNERS }, { true, CRT_CORNERS } };
 
+static bool g_crt_books;        /* over a book's pages too */
 static bool crt_on(void)
 {
-	return g_crt && g_crt_at != CRT_AT_NONE && (g_crt_at == CRT_AT_CHAOS || g_crt_game[g_crt_at == CRT_AT_MINI].on);
+	return g_crt && (!g_crt_reading || g_crt_books) && g_crt_at != CRT_AT_NONE && (g_crt_at == CRT_AT_CHAOS || g_crt_game[g_crt_at == CRT_AT_MINI].on);
 }
 
 static int crt_corners_now(void)
@@ -25051,6 +25059,7 @@ static void crt_keep(void)
 	db_set_str(db_dev(), "crt.style", CRT_LOOK[g_crt_style].id);
 	db_set_int(db_dev(), "crt.corners", g_crt_corners);
 	db_set_int(db_dev(), "crt.bright", g_crt_bright);
+	db_set_int(db_dev(), "crt.books", g_crt_books);
 	db_set_int(db_dev(), "crt.menus", g_crt_game[0].on);
 	db_set_int(db_dev(), "crt.menus.corners", g_crt_game[0].corners);
 	db_set_int(db_dev(), "crt.mini", g_crt_game[1].on);
@@ -25080,6 +25089,7 @@ static void crt_load(void)
 	if (g_crt_corners < 0 || g_crt_corners >= CRT_CORNERS) g_crt_corners = 0;
 	g_crt_bright = db_get_int(db_dev(), "crt.bright", CRT_BRIGHT_USUAL);
 	if (g_crt_bright < 0 || g_crt_bright >= CRT_BRIGHTS) g_crt_bright = CRT_BRIGHT_USUAL;
+	g_crt_books = db_get_int(db_dev(), "crt.books", 0) != 0;
 	for (i = 0; i < 2; i++) {
 		g_crt_game[i].on = db_get_int(db_dev(), i ? "crt.mini" : "crt.menus", 1) != 0;
 		g_crt_game[i].corners = db_get_int(db_dev(), i ? "crt.mini.corners" : "crt.menus.corners", CRT_CORNERS);
@@ -25094,7 +25104,7 @@ static void crt_load(void)
  * a page under it. The switch is a row of its own, and every row stays as any is
  * changed (the maintainer, 2027-01-02: Off was one of the styles, and passing it shut
  * the page to one row, as if it had been left) */
-enum { CT_ON, CT_STYLE, CT_CUSTOM, CT_CORNERS, CT_GAMES, CT_ROWS };
+enum { CT_ON, CT_STYLE, CT_CUSTOM, CT_CORNERS, CT_GAMES, CT_BOOKS, CT_ROWS };
 
 static int crt_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
@@ -25112,6 +25122,8 @@ static int crt_build(void *ctx, menu_row *rows, int max, const char **heading)
 	                        .hint = "Darker at the edges, as an old TV is" };
 	rows[n++] = (menu_row){ "In Games", NULL, on, .opens = true, .id = MENU_ID(CT_GAMES),
 	                        .hint = "Over a game's menus and the mini player" };
+	rows[n++] = (menu_row){ "In Ebooks", g_crt_books ? "On" : "Off", on, .toggle = true, .id = MENU_ID(CT_BOOKS),
+	                        .hint = "Over a book's pages, as you read" };
 	return n;
 }
 
@@ -25210,6 +25222,7 @@ static menu_result crt_key(app *a, void *ctx, in_button key, int sel)
 	case CT_ON:      g_crt = g_crt ? CRT_OFF : g_crt_style; break;
 	case CT_STYLE:   g_crt = g_crt_style = (g_crt_style - 1 + d + CRT_LOOKS - 1) % (CRT_LOOKS - 1) + 1; break;      /* (Off is the switch's) */
 	case CT_CORNERS: g_crt_corners = (g_crt_corners + d + CRT_CORNERS) % CRT_CORNERS; break;
+	case CT_BOOKS:   g_crt_books = !g_crt_books; break;
 	default: return MENU_STAY;
 	}
 	crt_keep();
@@ -25277,9 +25290,10 @@ static void crt_shot_over(app *a)
 static int crt_page_check(app *a)
 {
 	static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
-	enum { V_ON, V_STYLE, V_CORNERS, V_LINES, V_SIZE, V_MASK, V_BRIGHT, V_COUNT };
-	static const int MAIN[CT_ROWS] = { V_ON, V_STYLE, -1, V_CORNERS, -1 }, CUSTOM[CC_ROWS] = { V_LINES, V_SIZE, V_MASK, V_BRIGHT, -2 };
-	static const int OF[V_COUNT] = { 2, CRT_LOOKS - 1, CRT_CORNERS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_BRIGHTS };
+	enum { V_ON, V_STYLE, V_CORNERS, V_LINES, V_SIZE, V_MASK, V_BRIGHT, V_BOOKS, V_COUNT };
+	static const int MAIN[CT_ROWS] = { V_ON, V_STYLE, -1, V_CORNERS, -1, V_BOOKS }, CUSTOM[CC_ROWS] = { V_LINES, V_SIZE, V_MASK, V_BRIGHT, -2 };
+	static const int OF[V_COUNT] = { 2, CRT_LOOKS - 1, CRT_CORNERS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_BRIGHTS, 2 };
+	const bool was_r = g_crt_books;
 	const int was = g_crt, was_y = g_crt_style, was_c = g_crt_corners, was_b = g_crt_bright;
 	crt_set was_s[CRT_LOOKS];
 	int look, v, k, r, i, on, page, bad = 0, pressed = 0;
@@ -25295,12 +25309,13 @@ static int crt_page_check(app *a)
 
 		if (page && !on) continue;
 #define CRT_NOW(o) do { const crt_set *q = &g_crt_set[look]; (o)[V_ON] = g_crt != 0; (o)[V_STYLE] = g_crt_style - 1; (o)[V_LINES] = q->lines; \
-	(o)[V_SIZE] = q->line_size; (o)[V_MASK] = q->mask; (o)[V_CORNERS] = g_crt_corners; (o)[V_BRIGHT] = g_crt_bright; } while (0)
+	(o)[V_SIZE] = q->line_size; (o)[V_MASK] = q->mask; (o)[V_CORNERS] = g_crt_corners; (o)[V_BRIGHT] = g_crt_bright; (o)[V_BOOKS] = g_crt_books; } while (0)
 		g_crt_style = look;
 		g_crt = on ? look : CRT_OFF;
 		g_crt_set[look] = (crt_set){ v % CRT_STEPS, v % CRT_LINE_SIZES, (v / 3) % CRT_STEPS };
 		g_crt_corners = v % CRT_CORNERS;
 		g_crt_bright = (v + 1) % CRT_BRIGHTS;
+		g_crt_books = v & 1;
 		n = page ? crt_custom_build(NULL, rows, CC_ROWS, &h) : crt_build(NULL, rows, CT_ROWS, &h);
 		if (n != (page ? CC_ROWS : CT_ROWS) || rows[r].id != MENU_ID(r) ||
 		    rows[r].live != (page ? r != CC_MASK || CRT_LOOK[look].mask : on || r == CT_ON)) { printf("FAIL crt filter: its rows\n"); bad++; }
@@ -25325,11 +25340,20 @@ static int crt_page_check(app *a)
 			if (memcmp(got, want, sizeof got)) same = false;
 		}
 #undef CRT_NOW
+		/* a book's pages go by their own, and only they; over a game, its menus' too */
+		{
+			CRT_READING;
+			const bool book = crt_on();
+
+			if (book != (g_crt && g_crt_books)) same = false;
+			{ CRT_HERE(CRT_AT_MENU); if (crt_on() != (book && g_crt_game[0].on)) same = false; }
+		}
+		if (crt_on() != (g_crt != 0)) same = false;
 		if (!same) { printf("FAIL crt filter: \"%s\" changed something else, or nothing\n", rows[r].label); bad++; }
 	}
 	g_menu_id = -1;
 	memcpy(g_crt_set, was_s, sizeof was_s);
-	g_crt_corners = was_c; g_crt_bright = was_b;
+	g_crt_corners = was_c; g_crt_bright = was_b; g_crt_books = was_r;
 	for (g_crt = g_crt_style = 1; g_crt_style < CRT_LOOKS; g_crt_style++) crt_keep();
 	g_crt = was;
 	g_crt_style = was_y;

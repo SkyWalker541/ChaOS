@@ -496,6 +496,8 @@ begin with; the menu itself shows each change.
   power menu over a port or PICO-8, and while the mini player is: each on or off, each
   with Dark Corners of its own (**Same** is as everywhere else). Popups over a game (State
   Saved, Mute) have it with In-Game Menus on; the game itself never does.
+- **In Ebooks**: the filter over a book's pages as you read, an ebook's and a read-along
+  book's. Off to begin with. Lore's other screens have it either way.
 
 A screenshot (MENU + X) is what is on the screen, the filter included. **Take Screenshot** in a game's
 menu is the game alone, without it.
