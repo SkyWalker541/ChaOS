@@ -48,7 +48,7 @@ ChaOS is custom firmware for the **TrimUI Brick**, **Brick Hammer** and **Brick 
 | **[Transfer and Wire](https://skywalker541.github.io/ChaOS/#transfer)** | Add games and covers from any browser, over Wi-Fi or the USB cable |
 | **[Updates](https://skywalker541.github.io/ChaOS/#updates)** | Over Wi-Fi, keeping your games, saves and settings. Choose Public Release or Pre-Release in About ChaOS > Update Channels. Pre-Release has the newest updates first; once tested, they come to Public Release |
 
-## New in 2.9.7
+## New in 2.9.6
 
 - **The slider switch is mute again.** If yours is down after the update, there is no sound until you move it up. Muse and Lore over a paused game are on **MENU + F1**.
 - **Glass**, in Appearance: a second look for the whole system, see-through as the clear handhelds were, in five plastics. Off until you choose one. Muse and Lore have a switch of their own for it, and so does an open ebook.

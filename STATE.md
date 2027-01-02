@@ -13,9 +13,10 @@ is true now, not a history (the log keeps that).
 
 ## On track
 
-**Where it is (2027-01-01, 18:00): new drafts, Public 2.9.7 and Pre-Release 2.9.9-test, on his word (17:50); 2.9.6 and 2.9.8-test he deleted,
-never published. He tests and publishes.** Public has everything but the Brick Pro's Home button, which Pre-Release adds. Anything wrong: new
-drafts, one version up each (a card with a draft takes only a higher one), Public first: release.yml counts drafts. What he found in 2.9.6's draft
+**Where it is (2027-01-01, 18:00): new drafts of Public 2.9.6 and Pre-Release 2.9.8-test, on his word (17:50); the first ones he deleted,
+never published, and the numbers are used again (18:03: nobody has them but him). He tests and publishes.** Public has everything but the Brick Pro's Home button, which Pre-Release adds. Anything wrong: new
+drafts with the same numbers; his card, which has the last one, takes a test image of that release first (CHAOS_TEST_IMAGE), then the draft.
+Public first: release.yml counts drafts. What he found in 2.9.6's draft
 (17:02, 17:09) and what it was:
 - **A game that froze and wouldn't close:** the game's own pause. His saved state in the same core: its clock stands until START. Beside SELECT, START went
   to the game with MENU down; letting go of MENU opened the menu, and Continue went back to a paused game. That START came from a slip on MENU + SELECT
