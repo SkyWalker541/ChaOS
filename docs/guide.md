@@ -145,7 +145,7 @@ the Pro's F1 and F2 are the Brick's F1 and F2. What the Pro adds:
 | **X** | game info for the card under the cursor |
 | **Y** | favorite it - Favorites is a shelf of its own. Nothing on Muse's or Lore's shelf |
 | **Volume rocker** | volume, everywhere, including in game |
-| **F1 or F2** (alone) | Home: out of every menu, back to the shelves. Inside a system, back to the systems row. In a game's menus, one press goes to the In-Game Menu, from however deep; in Muse and Lore, the mini player too, to their own menu. In a game they rewind and fast forward, and in Muse and Lore both held lock the screen |
+| **F1 or F2** (alone) | one press to the first page of the menu you are in, from however deep: the main menu, a console's, or a game's. On a shelf of games, back to the systems row; in Muse and Lore, the mini player too, to their own menu. In a game they rewind and fast forward, and in Muse and Lore both held lock the screen |
 | **Home** (Brick Pro) | what you set in System Settings > Sticks & Home Button > **Home Button**: **Go Home** (to begin with: to the shelves; in a game it saves and ends it, as MENU+SELECT; in a port or PICO-8 it asks first, as power does), **Mini Player** (Muse or Lore, over a game too), **Fast Forward** (as F2, in a game; not Dreamcast, ports or PICO-8) or **Nothing** |
 | **MENU+volume up/down** | brighter / dimmer, everywhere, including in game |
 | **MENU+X** | a screenshot, everywhere, including in games and ports (below) |

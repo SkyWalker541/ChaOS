@@ -255,8 +255,8 @@ static int menus(menu_row *out)
 	ROW("Left/Right", "Change a setting");
 	ROW("B", "Back one page");
 	ROW("MENU", "Close the menu");
-	/* Home: either one alone, out of every menu. The Pixel 2 has neither */
-	if (!fn_volume) ROW("F1 or F2", "Back to the shelves");
+	/* either one alone. The Pixel 2 has neither */
+	if (!fn_volume) ROW("F1 or F2", "To its first page");
 	return n;
 }
 
@@ -291,7 +291,7 @@ static int gamemenu(menu_row *out)
 	ROW(CTL_PEEK_NAME, "Held: see the game");
 	ROW("B", "Back one page");
 	ROW("MENU", "Back to the game");
-	if (!fn_volume) ROW("F1 or F2", "Its first page");
+	if (!fn_volume) ROW("F1 or F2", "To its first page");
 	ROW("SELECT/START", "Muse, and Lore");
 	return n;
 }
@@ -332,7 +332,7 @@ static int muselist(menu_row *out)
 	ROW("L2/R2", "To the next letter");
 	ROW("MENU", "Their settings");
 	ROW("SELECT/START", "Close, or switch");
-	if (!fn_volume) ROW("F1 or F2", "Their first page");
+	if (!fn_volume) ROW("F1 or F2", "To their first page");
 	return n;
 }
 

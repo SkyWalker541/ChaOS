@@ -7048,53 +7048,60 @@ static SDL_Color col_mix(SDL_Color a, SDL_Color b, float t)
 	                    (Uint8)(a.a + (b.a - a.a) * t) };
 }
 
-/* ChaOS: an on/off switch for a toggle row (menu_row.toggle), right-aligned
- * at `right`, centred on `cy`, sized from the text: a rounded track, filled
- * with the menu's accent when on, and a knob at the end it is set to.
- * Brighter as the row is selected (`sel`, 0 to 1), as a value's text is. */
-static int menu_switch_w(int text_h) { return text_h * 17 / 10; }
+/* ChaOS: an on/off switch for a toggle row (menu_row.toggle), right-aligned at
+ * `right`, centred on `cy`, sized from the text. Told apart without its color (the
+ * maintainer, 2027-01-02: "hard to tell if they are on or off"): the word beside it,
+ * On a full track of the menu's accent with its knob at the right, Off a hollow one in
+ * a light outline with its knob at the left - as plain on every row as on the one
+ * selected. `word` and `ty` are its row's own ink and line. */
+static int switch_track_w(int text_h) { return text_h * 17 / 10; }
 
-static void draw_switch(SDL_Renderer *r, int right, float cy, int text_h, bool on,
-                        bool live, float sel, unsigned accent)
+static int menu_switch_w(TTF_Font *f, int text_h)
 {
-	int w = menu_switch_w(text_h), h = text_h * 9 / 10, k = h - 6;
-	SDL_Rect track = { right - w, (int)(cy - h / 2.0f), w, h };
-	SDL_Rect knob  = { on ? right - 3 - k : right - w + 3, track.y + 3, k, k };
-	SDL_Color acc = { (Uint8)(accent >> 16), (Uint8)(accent >> 8), (Uint8)accent, 255 };
-	SDL_Color tc, kc;
+	const int on = ui_text_width(f, "On"), off = ui_text_width(f, "Off");
 
-	if (!live) sel = 0.0f;
-	/* ChaOS Pixel Burst: a block switch: a dark slot in the logo's outline,
-	 * the knob cyan at the right when on, orange at the left when off
-	 * (SkyWalker541's call, 2026-11-20: orange is off) */
+	return (on > off ? on : off) + text_h * 2 / 5 + switch_track_w(text_h);
+}
+
+static void draw_switch(SDL_Renderer *r, TTF_Font *f, int right, float cy, int ty, SDL_Color word, int text_h, bool on,
+                        bool live, unsigned accent)
+{
+	const int w = switch_track_w(text_h), h = text_h * 9 / 10, rim = h / 12 > 3 ? h / 12 : 3, in = rim + (h / 12 > 2 ? h / 12 : 2), k = h - in * 2;
+	SDL_Rect track = { right - w, (int)(cy - h / 2.0f), w, h };
+	SDL_Rect knob  = { on ? right - in - k : right - w + in, track.y + in, k, k };
+	const SDL_Color acc = { (Uint8)(accent >> 16), (Uint8)(accent >> 8), (Uint8)accent, 255 }, white = { 250, 250, 252, 255 };
+	const int lum = (acc.r * 54 + acc.g * 183 + acc.b * 19) >> 8;
+	const Uint8 al = live ? 255 : 120;
+	SDL_Color edge, kc;
+
+	if (!on) word.a = (Uint8)(word.a * 7 / 8);
+	ui_text(r, f, on ? "On" : "Off", right - w - text_h * 2 / 5, ty, 1, word);
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	/* ChaOS Pixel Burst: a block switch, in a light outline: cyan, its knob at the
+	 * right, when on; orange, at the left, when off (SkyWalker541's call, 2026-11-20:
+	 * orange is off) */
 	if (ui_pixel()) {
 		int u = h / 8 > 2 ? h / 8 : 2;
-		SDL_Rect in = { track.x + u, track.y + u, track.w - u * 2, track.h - u * 2 };
-		SDL_Rect kb = { on ? in.x + in.w - (in.h - u * 2) - u : in.x + u, in.y + u,
-		                in.h - u * 2, in.h - u * 2 };
+		SDL_Rect in_ = { track.x + u, track.y + u, track.w - u * 2, track.h - u * 2 };
+		SDL_Rect kb = { on ? in_.x + in_.w - (in_.h - u * 2) - u : in_.x + u, in_.y + u,
+		                in_.h - u * 2, in_.h - u * 2 };
 
-		(void)acc;
-		SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-		SDL_SetRenderDrawColor(r, 0x3A, 0x34, 0x46, live ? 255 : 150);
+		SDL_SetRenderDrawColor(r, 0x9A, 0x94, 0xA8, al);
 		SDL_RenderFillRect(r, &track);
-		SDL_SetRenderDrawColor(r, 0x26, 0x32, 0x3C, live ? 255 : 150);
-		SDL_RenderFillRect(r, &in);
-		if (on) SDL_SetRenderDrawColor(r, 0x39, 0xC5, 0xD6, live ? 255 : 150);
-		else    SDL_SetRenderDrawColor(r, 0xFF, 0x7A, 0x2F, live ? 255 : 150);
+		if (on) SDL_SetRenderDrawColor(r, 0x1C, 0x6E, 0x7A, al);
+		else    SDL_SetRenderDrawColor(r, 0x1A, 0x18, 0x22, al);
+		SDL_RenderFillRect(r, &in_);
+		if (on) SDL_SetRenderDrawColor(r, 0x5C, 0xE6, 0xF6, al);
+		else    SDL_SetRenderDrawColor(r, 0xFF, 0x7A, 0x2F, al);
 		SDL_RenderFillRect(r, &kb);
 		return;
 	}
-	if (on) {
-		tc = acc;
-		tc.a = (Uint8)((live ? 170 : 90) + (live ? 85 : 0) * sel);
-		kc = (SDL_Color){ 245, 245, 250, (Uint8)(live ? 255 : 150) };
-	} else {
-		tc = (SDL_Color){ 255, 255, 255, (Uint8)(28 + 22 * sel) };
-		kc = col_mix(UI_TEXT_DIM, UI_TEXT_SOFT, sel);
-		if (!live) kc.a = 150;
-	}
-	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	ui_round_rect(r, &track, h / 2, tc);
+	edge = on ? col_mix(acc, white, 0.35f) : (SDL_Color){ 168, 173, 190, 255 };
+	kc = on ? lum > 165 ? (SDL_Color){ 24, 26, 34, 255 } : white : (SDL_Color){ 168, 173, 190, 255 };      /* (a light accent takes a dark knob) */
+	edge.a = kc.a = al;
+	ui_round_rect(r, &track, h / 2, edge);
+	track = (SDL_Rect){ track.x + rim, track.y + rim, track.w - rim * 2, track.h - rim * 2 };
+	ui_round_rect(r, &track, track.h / 2, on ? (SDL_Color){ acc.r, acc.g, acc.b, 255 } : (SDL_Color){ 20, 22, 30, 255 });
 	ui_round_rect(r, &knob, k / 2, kc);
 }
 
@@ -7340,7 +7347,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		if (!rows[i].label) continue;          /* a rule measures nothing */
 		w = ui_text_width(fm, rows[i].label);
 		if (two_col && rows[i].value && !ROW_IS_NOTE(rows[i]))
-			w += gap + (rows[i].toggle ? menu_switch_w(text_h)
+			w += gap + (rows[i].toggle ? menu_switch_w(fm, text_h)
 			                           : ui_text_width(fm, rows[i].value));
 		if (rows[i].cycles) w += text_h * 3 / 2;   /* the left arrow */
 		if (w > content_w) content_w = w;
@@ -8165,15 +8172,14 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 				g_menu_seen.value_y = ty;
 			}
 
-			if (rows[i].toggle && rows[i].value) vw = menu_switch_w(text_h);
+			if (rows[i].toggle && rows[i].value) vw = menu_switch_w(fm, text_h);
 			if (lw + (vw ? gap + vw : 0) + (rows[i].cycles ? text_h * 3 / 2 : 0) <= content_w) {
 				ui_fit_text(fm, rows[i].label, lbl, sizeof lbl, content_w);
 				ui_text(a->r, fm, lbl, content_x, ty, -1, lc);
 				if (rows[i].value && rows[i].toggle)
-					draw_switch(a->r, content_x + content_w,
-					            y + ROW_H(rows[i]) / 2.0f, text_h,
-					            !strcasecmp(rows[i].value, "on"), rows[i].live,
-					            sel_w, accent);
+					draw_switch(a->r, fm, content_x + content_w,
+					            y + ROW_H(rows[i]) / 2.0f, ty, lc, text_h,
+					            !strcasecmp(rows[i].value, "on"), rows[i].live, accent);
 				else if (rows[i].value)
 					ui_text(a->r, fm, rows[i].value,
 					        content_x + content_w, ty, 1, vc);
@@ -8678,15 +8684,20 @@ static bool f_alone(const in_state *in)
 	return (in->pressed[IN_F1] && !in->down[IN_F2]) || (in->pressed[IN_F2] && !in->down[IN_F1]);
 }
 
+/* A menu opened from the shelves is up: the main menu, or a console's. F1 or F2 goes
+ * to its first page, not out of it (the maintainer, 2027-01-02) */
+static int g_shelf_menu_up;
+
 static bool home_pressed(const app *a)
 {
 	if (g_home_off) return false;
-	return home_is(&a->in, HK_HOME) || f_alone(&a->in);
+	return home_is(&a->in, HK_HOME) || (f_alone(&a->in) && !g_shelf_menu_up);
 }
 
 /* ChaOS: and where there is a main list of its own to go home to, F1 or F2 goes
  * to that (the maintainer, 2027-01-02: fewer presses of B out of layered
- * menus): from any page of a game's menu to the game's menu, and from
+ * menus): from any page of the main menu to its first, and a console's menu's, from any
+ * page of a game's menu to the game's menu, and from
  * anywhere in Muse or Lore, the Mini Player too, to their menu. Each page over
  * it leaves, as by B, until it is reached. The game is paused under all of
  * them and is sent neither button.
@@ -8694,8 +8705,8 @@ static bool home_pressed(const app *a)
  * In Muse and Lore it is a tap, known as the button comes up: F1 and F2 together
  * lock the screen, and MENU + F1 closes the Mini Player, and both begin with one
  * of them going down. */
-static bool g_gm_top;             /* on the way to the game's menu */
-static bool g_gm_root;            /* the page asking is the game's menu itself */
+static bool g_gm_top;             /* on the way to the menu's first page */
+static bool g_gm_root;            /* the page asking is that page itself */
 static bool g_muse_top;           /* on the way to Muse's menu, or Lore's */
 #define HOME_TAP_MS 600
 
@@ -8748,6 +8759,15 @@ static void home_player(app *a)
 	a->in.pressed[books ? IN_START : IN_SELECT] = true;
 }
 
+/* The same for a page with a loop of its own, which B doesn't always leave: MENU or
+ * Home, out of every menu; F1 or F2, to the first page of this one */
+static bool menu_out(app *a)
+{
+	if (menu_or_home(a)) return g_menu_closing = true;
+	if (g_shelf_menu_up && !g_home_off && !g_game_menu_up && f_alone(&a->in)) g_gm_top = true;
+	return g_menu_closing || g_gm_top;
+}
+
 static bool menu_leaving(app *a)
 {
 	/* ChaOS: Home, where it goes home, over a paused game: the game ends,
@@ -8762,7 +8782,7 @@ static bool menu_leaving(app *a)
 	}
 	if (menu_or_home(a) || g_home_quit) g_menu_closing = true;
 	if (g_muse_visit) muse_top_ask(a);
-	else if (!g_game_menu_up || g_home_off != 1 || g_gm_root) g_gm_top = false;
+	else if (!(g_game_menu_up ? g_home_off == 1 : g_shelf_menu_up && !g_home_off) || g_gm_root) g_gm_top = false;
 	else if (f_alone(&a->in)) g_gm_top = true;
 	return a->in.pressed[IN_BACK] || g_menu_closing || g_gm_top;
 }
@@ -14979,7 +14999,7 @@ static int menu_measure(const menu_row *rows, int n, const char *heading)
 		if (!rows[i].label) continue;          /* a rule measures nothing */
 		rw = ui_text_width(fm, rows[i].label);
 		if (two_col && rows[i].value && !ROW_IS_NOTE(rows[i]))
-			rw += gap + (rows[i].toggle ? menu_switch_w(TTF_FontHeight(fm))
+			rw += gap + (rows[i].toggle ? menu_switch_w(fm, TTF_FontHeight(fm))
 			                            : ui_text_width(fm, rows[i].value));
 		if (rows[i].cycles) rw += TTF_FontHeight(fm) * 3 / 2;   /* the left arrow */
 		if (rw > w) w = rw;
@@ -15836,7 +15856,10 @@ static void tortos_menu_for(app *a, int screen)
 	};
 
 	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
+	g_shelf_menu_up++;
 	menu_run(a, &st, sysmenu_build, sysmenu_key, &c);
+	g_shelf_menu_up--;
+	g_gm_top = false;
 }
 
 /* MENU > Appearance: the look rows on their own page, B back to the menu. The
@@ -29751,7 +29774,7 @@ static void sticks_screen(app *a)
 		plat_sticks(raw);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
-		if (menu_or_home(a)) { g_menu_closing = true; break; }
+		if (menu_out(a)) break;
 		if (a->in.pressed[IN_BACK] && !stk_back(&st)) break;
 		stk_track(&st, raw);
 		if (a->in.pressed[IN_ACCEPT] ||
@@ -30026,7 +30049,7 @@ static void stick_pages(app *a, int s)
 		plat_sticks_cal(cal);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
-		if (menu_or_home(a)) { g_menu_closing = true; break; }
+		if (menu_out(a)) break;
 		if (a->in.pressed[IN_BACK]) break;
 		n = s < 0 ? stickpage_build(NULL, rows, 8, &heading) : stickfeel_build(&s, rows, 8, &heading);
 		if (in_repeat(&a->in, IN_UP))   sel = (sel + n - 1) % n;
@@ -30519,7 +30542,7 @@ static void lights_rows(app *a, const lights_ui *u, const menu_row *rows, int n,
 		if (k == sel) row_plate(a, &q, 12);
 		ui_text(a->r, f, rows[k].label, q.x + 22, ty, -1, k == sel ? UI_TEXT : UI_TEXT_DIM);
 		if (rows[k].toggle) {
-			draw_switch(a->r, vx, (float)q.y + (float)q.h / 2, lh, !strcmp(rows[k].value, "On"), true, k == sel ? 1.0f : 0.0f, menu_accent());
+			draw_switch(a->r, f, vx, (float)q.y + (float)q.h / 2, ty, k == sel ? UI_TEXT : UI_TEXT_DIM, lh, !strcmp(rows[k].value, "On"), true, menu_accent());
 			continue;
 		}
 		if (rows[k].opens) { ui_text(a->r, f, "\xe2\x80\xba", vx, ty, 1, ink); vx -= 28; }
@@ -30653,7 +30676,7 @@ static void lights_pages(app *a, int page, int zone, bool second)
 			}
 			if (a->in.quit_requested) { a->running = false; break; }
 			if (a->in.pressed[IN_POWER] || idle_due(a)) { if (page == LP_COLOR) g_lights = as_was; lights_save(); power_off(a); break; }
-			if (menu_or_home(a)) { if (page == LP_COLOR) { g_lights = as_was; lights_poll(); } g_menu_closing = true; break; }
+			if (menu_out(a)) { if (page == LP_COLOR) { g_lights = as_was; lights_poll(); } break; }
 			if (in_repeat(&a->in, IN_VOLUP)) plat_volume_nudge(+1);
 			if (in_repeat(&a->in, IN_VOLDN)) plat_volume_nudge(-1);
 		}
@@ -37235,8 +37258,7 @@ static void hb_game_page(app *a, hb_cat *c, int gi)
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 		if (p.qr) {
 			if (a->in.pressed[IN_Y] || a->in.pressed[IN_BACK]) p.qr = false;
-			if (menu_or_home(a)) g_menu_closing = true;
-			if (g_menu_closing) break;
+			if (menu_out(a)) break;
 			hb_page_draw(a, &p, &pp);
 			SDL_Delay(8);
 			continue;
@@ -42131,14 +42153,16 @@ static int home_check(app *a)
 		if (home_key_index(HOME_KEY[k].id) != k) { printf("FAIL home: %s isn't kept\n", HOME_KEY[k].name); bad = 1; }
 		g_home_key = was;
 	}
-	/* F1 or F2 in a game's menu: every page over it, never the menu itself, and
-	 * never the way out of the game */
-	for (int k = 0; k < 2; k++) {
-		const in_button f = k ? IN_F2 : IN_F1, other = k ? IN_F1 : IN_F2;
+	/* F1 or F2 in the main menu, a console's, and a game's: every page over it, never
+	 * the menu itself, and never the way out of it */
+	for (int k = 0; k < 4; k++) {
+		const bool shelf = k > 1;
+		const in_button f = k & 1 ? IN_F2 : IN_F1, other = k & 1 ? IN_F1 : IN_F2;
 		bool page, next, root, after;
 
-		g_game_menu_up = true;
-		g_home_off = 1;
+		g_game_menu_up = !shelf;
+		g_shelf_menu_up = shelf;
+		g_home_off = !shelf;
 		g_menu_closing = g_home_quit = g_gm_top = false;
 		memset(&a->in, 0, sizeof a->in);
 		a->in.pressed[f] = a->in.down[f] = true;
@@ -42152,10 +42176,35 @@ static int home_check(app *a)
 		g_gm_root = false;
 		memset(&a->in, 0, sizeof a->in);
 		after = menu_leaving(a);
-		if (!page || !next || root || after || g_menu_closing || g_home_quit) { printf("FAIL home: F%d in a game's menu\n", k + 1); bad = 1; }
+		if (!page || !next || root || after || g_menu_closing || g_home_quit) { printf("FAIL home: F%d in %s menu\n", k % 2 + 1, shelf ? "the main" : "a game's"); bad = 1; }
+		else printf("ok home: F%d in %s menu, to its first page\n", k % 2 + 1, shelf ? "the main" : "a game's");
 		a->in.pressed[f] = a->in.down[f] = a->in.down[other] = true;
-		if (menu_leaving(a)) { printf("FAIL home: F1 and F2 together in a game's menu\n"); bad = 1; }
+		if (menu_leaving(a)) { printf("FAIL home: F1 and F2 together in a menu\n"); bad = 1; }
+		if (shelf) {      /* and the same of a page with a loop of its own */
+			g_gm_top = false;
+			memset(&a->in, 0, sizeof a->in);
+			if (menu_out(a)) { printf("FAIL home: a page left with nothing pressed\n"); bad = 1; }
+			a->in.pressed[f] = a->in.down[f] = true;
+			if (!menu_out(a) || g_menu_closing || !g_gm_top) { printf("FAIL home: F%d on a page with its own buttons\n", k % 2 + 1); bad = 1; }
+			g_gm_top = false;
+		}
+		/* MENU still closes the whole of it, and the Home button, as Go Home */
+		memset(&a->in, 0, sizeof a->in);
+		a->in.pressed[IN_MENU] = true;
+		if (!menu_leaving(a) || !g_menu_closing) { printf("FAIL home: MENU doesn't close the whole menu\n"); bad = 1; }
+		if (shelf) {
+			const int was = g_home_key;
+
+			g_menu_closing = false;
+			g_home_key = HK_HOME;
+			memset(&a->in, 0, sizeof a->in);
+			a->in.pressed[IN_HOME] = true;
+			if (!menu_leaving(a) || !g_menu_closing) { printf("FAIL home: the Home button doesn't go home\n"); bad = 1; }
+			g_home_key = was;
+		}
+		g_menu_closing = false;
 		g_game_menu_up = false;
+		g_shelf_menu_up = 0;
 		g_home_off = 0;
 	}
 	/* and in Muse, a tap: not the two together, which lock, nor MENU + F1, which
