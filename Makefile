@@ -505,7 +505,7 @@ build-native/portbatt-check: tools/portbatt-check.c src/platform.c src/platform.
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -D_GNU_SOURCE -O1 -g \
 	      -ffunction-sections -Wl,--gc-sections -Isrc $$(pkg-config --cflags sdl2) \
-	      -o $@ tools/portbatt-check.c src/platform.c $$(pkg-config --libs sdl2)
+	      -o $@ tools/portbatt-check.c src/platform.c src/crtfilter.c $$(pkg-config --libs sdl2) -lm
 
 # what the launcher itself makes of it: Auto Off, the warnings, updates, ports
 check-battery: native

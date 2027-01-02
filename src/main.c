@@ -4124,7 +4124,7 @@ static bool        g_shot_home;       /* the shelves are what is being shown */
 static bool        g_shot_hb;         /* Get Homebrew is open */
 static SDL_Thread *g_shot_thread;
 static bool        g_shot_told;       /* whoever asked says so itself (dc_tick) */
-static struct { SDL_Surface *s; char dir[LIB_PATH * 2]; bool told; } g_shot_job;
+static struct { SDL_Surface *s; char dir[LIB_PATH * 2]; bool told, filtered; } g_shot_job;
 static SDL_atomic_t g_shot_busy;
 static SDL_atomic_t g_shot_kept;      /* and whether the last was, for a Dreamcast game's notice */
 
@@ -4137,7 +4137,9 @@ static int shot_worker(void *arg)
 	if (shots_new_path(g_shot_job.dir, time(NULL), path, sizeof path) && (slash = strrchr(path, '/'))) {
 		/* under a name nothing lists until it is whole */
 		snprintf(tmp, sizeof tmp, "%.*s/.%s.new", (int)(slash - path), path, slash + 1);
-		ok = IMG_SavePNG(g_shot_job.s, tmp) == 0 && rename(tmp, path) == 0;
+		ok = IMG_SavePNG(g_shot_job.s, tmp) == 0;
+		if (ok && g_shot_job.filtered) (void)shots_mark_filtered(tmp);
+		ok = ok && rename(tmp, path) == 0;
 		if (!ok) unlink(tmp);
 	}
 	SDL_FreeSurface(g_shot_job.s);
@@ -4170,6 +4172,8 @@ static bool shot_anywhere(SDL_Surface *s)
 	else if (!shots_place_dir(P_CARD, at, g_shot_job.dir, sizeof g_shot_job.dir)) { SDL_FreeSurface(s); return false; }
 	g_shot_job.s = s;
 	g_shot_job.told = g_shot_told;
+	/* a port or a Dreamcast game being played has none over it, its menus have */
+	g_shot_job.filtered = crt_on() && !(g_shot_port && g_crt_at == CRT_AT_CHAOS);
 	SDL_AtomicSet(&g_shot_busy, 1);
 	if (!(g_shot_thread = SDL_CreateThread(shot_worker, "chaos-shot", NULL))) (void)shot_worker(NULL);
 	return true;
@@ -24547,7 +24551,7 @@ static void shots_screen(app *a)
 	for (i = 0; last[0] && i < n; i++)
 		if (!strcmp(names[i], last)) { sel = i; break; }
 	int tw = 0, th = 0, asking = 0;     /* asking: 0, or 1 + the row on */
-	bool done = false;
+	bool done = false, filtered = false;    /* the one shown has the filter in it */
 	Uint32 cap_at = SDL_GetTicks();     /* when the caption last came up */
 	char path[LIB_PATH * 2 + SHOTS_NAME];
 
@@ -24592,6 +24596,7 @@ static void shots_screen(app *a)
 				tex = SDL_CreateTextureFromSurface(a->r, sf);
 				SDL_FreeSurface(sf);
 			}
+			filtered = shots_filtered(path);
 			if (tex) SDL_QueryTexture(tex, NULL, NULL, &tw, &th);
 			loaded = sel;
 		}
@@ -24603,7 +24608,10 @@ static void shots_screen(app *a)
 			float shown = el < 1500 ? 1.0f : el < 1900 ? 1.0f - (float)(el - 1500) / 400.0f : 0.0f;
 			shots_draw(a, tex, tw, th, names[sel], sel, n, asking, shown);
 		}
-		plat_present();
+		if (filtered) {
+			CRT_HERE(CRT_AT_NONE);      /* it is in the picture: not twice */
+			plat_present();
+		} else plat_present();
 		SDL_Delay(8);
 	}
 	if (tex) SDL_DestroyTexture(tex);
@@ -27612,6 +27620,11 @@ static int port_power_prompt(void *ctx)
 		}
 		usleep(16 * 1000);
 		plat_child_input(&in);
+		if (plat_shot_take() && plat_shot_hook) {      /* MENU + X: this menu, as it is on the panel */
+			SDL_Surface *s = device_fb_frame();
+
+			if (s) (void)plat_shot_hook(s);
+		}
 		/* left open, the battery runs down all the same */
 		if (battery_empty()) { said = 3; break; }
 		if (plat_power_event(&down)) { said = 0; break; }   /* again: back to it */
@@ -44435,8 +44448,43 @@ int main(int argc, char *argv[])
 	 * a port, until it is ended */
 	if (argc == 2 && !strcmp(argv[1], "--port-prompt")) {
 		crt_load();
+		if (getenv("CHAOS_SHOTDIR")) snprintf(g_shots_dir, sizeof g_shots_dir, "%s", getenv("CHAOS_SHOTDIR"));
+		plat_shot_hook = shot_anywhere;
+		g_shot_port = true;
+		if (getenv("CHAOS_SHOTGPU")) {      /* the launcher's own frame, by the GPU where there is one */
+			g_shot_port = false;
+			g_game_menu_up = true;      /* (so it goes to CHAOS_SHOTDIR) */
+			if (!plat_video_init()) return 1;
+			a.r = plat_renderer();
+			SDL_SetRenderDrawColor(a.r, 96, 96, 96, 255);
+			SDL_RenderClear(a.r);
+			plat_shot_press(&a.in);
+			plat_present();
+			shot_finish();
+			return 0;
+		}
 		if (!plat_soft_begin()) return 1;
 		a.r = plat_renderer();
+		if (getenv("CHAOS_SHOTDIR")) {
+			{
+				SDL_Surface *s = device_fb_frame();      /* the port, as it is played */
+
+				if (s) (void)shot_anywhere(s);
+				shot_finish();
+			}
+			{
+				CRT_HERE(CRT_AT_MENU);      /* a Dreamcast game's menu */
+
+				plat_soft_show(true);
+				SDL_SetRenderDrawColor(a.r, 97, 96, 96, 255);
+				SDL_RenderClear(a.r);
+				plat_shot_press(&a.in);
+				plat_present();
+				shot_finish();
+				plat_soft_show(false);
+			}
+			plat_shot_press(&a.in);      /* and the power menu, below */
+		}
 		if (getenv("CHAOS_NOTE") && ui_init(a.r, P_FONT)) notice_render("State Saved", "Slot 1", getenv("CHAOS_NOTE"));
 		ui_quit();
 		port_power_prompt(&a);

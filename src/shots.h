@@ -14,6 +14,7 @@
  *
  * No SDL here: tools/shots-check.c links it. */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <time.h>
 
@@ -40,6 +41,12 @@ int shots_list(const char *dir, char (*names)[SHOTS_NAME], int max);
 /* The path a new one taken at t goes to, the folders made: a name not yet
  * used. False when the folders cannot be made. */
 int shots_new_path(const char *dir, time_t t, char *out, size_t n);
+
+/* One taken with UI CRT Filter in it says so, in a line of the PNG's own text, so the
+ * viewer doesn't put the filter over it twice. Written to a PNG just made; false when
+ * it isn't one, or couldn't be */
+bool shots_mark_filtered(const char *path);
+bool shots_filtered(const char *path);
 
 /* Delete one, and the game's folder and its console's with it once empty.
  * False when the file could not be removed. */

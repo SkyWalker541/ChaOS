@@ -131,3 +131,35 @@ void shots_label(const char *name, char *out, size_t n)
 	}
 	snprintf(out, n, "%s", name);
 }
+
+/* tEXt "ChaOS": "UI CRT Filter", then a PNG's last chunk, each with its CRC */
+static const unsigned char FILTERED[] = {
+	0x00,0x00,0x00,0x13, 't','E','X','t', 'C','h','a','O','S',0, 'U','I',' ','C','R','T',' ','F','i','l','t','e','r', 0xfa,0xe8,0xc7,0x8a,
+	0x00,0x00,0x00,0x00, 'I','E','N','D', 0xae,0x42,0x60,0x82,
+};
+#define PNG_END 12        /* of it, the last chunk */
+
+bool shots_mark_filtered(const char *path)
+{
+	unsigned char end[PNG_END];
+	FILE *f = fopen(path, "r+b");
+	bool ok;
+
+	if (!f) return false;
+	ok = fseek(f, -PNG_END, SEEK_END) == 0 && fread(end, 1, sizeof end, f) == sizeof end &&
+	     !memcmp(end, FILTERED + sizeof FILTERED - PNG_END, PNG_END) &&
+	     fseek(f, -PNG_END, SEEK_END) == 0 && fwrite(FILTERED, 1, sizeof FILTERED, f) == sizeof FILTERED;
+	return (fclose(f) == 0) && ok;
+}
+
+bool shots_filtered(const char *path)
+{
+	unsigned char end[sizeof FILTERED];
+	FILE *f = fopen(path, "rb");
+	bool yes;
+
+	if (!f) return false;
+	yes = fseek(f, -(long)sizeof end, SEEK_END) == 0 && fread(end, 1, sizeof end, f) == sizeof end && !memcmp(end, FILTERED, sizeof end);
+	fclose(f);
+	return yes;
+}

@@ -4,6 +4,7 @@
  * and spawning children, the power-off request and the volume and brightness
  * line. The device itself is in src/device/<name>.c, chosen at build time,
  * and the Diatom transport is in resident.c. */
+#include "crtfilter.h"
 #include "db.h"
 #include "device.h"
 #include "notice.h"
@@ -777,7 +778,7 @@ bool plat_shot_take(void)
 	return yes;
 }
 
-void plat_shot_frame(SDL_Renderer *r)
+void plat_shot_frame(SDL_Renderer *r, const uint32_t *over)
 {
 	SDL_Surface *s;
 	int w = 0, h = 0;
@@ -785,11 +786,27 @@ void plat_shot_frame(SDL_Renderer *r)
 	if (!shot_asked || SDL_GetRenderTarget(r)) return;
 	if (!plat_shot_take() || !plat_shot_hook) return;
 	if (SDL_GetRendererOutputSize(r, &w, &h) != 0 || w <= 0 || h <= 0 ||
-	    !(s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_RGB24))) return;
-	if (SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_RGB24, s->pixels, s->pitch) != 0) {
+	    !(s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_XRGB8888))) return;
+	if (SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_XRGB8888, s->pixels, s->pitch) != 0) {
 		fprintf(stderr, "screenshot: the frame couldn't be read: %s\n", SDL_GetError());
 		SDL_FreeSurface(s);
 		return;
+	}
+	if (over) {
+		int y;
+
+		for (y = 0; y < h; y++) {
+			uint32_t *p = (uint32_t *)((uint8_t *)s->pixels + (size_t)y * s->pitch);
+
+			crt_through(p, p, over + (size_t)y * w, w);
+		}
+	}
+	/* (a PNG with no clearness in it) */
+	{
+		SDL_Surface *c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGB24, 0);
+
+		SDL_FreeSurface(s);
+		if (!(s = c)) return;
 	}
 	plat_shot_hook(s);
 }

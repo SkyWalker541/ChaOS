@@ -20,7 +20,8 @@ ChaOS's own, for any theme), UI CRT Filter (crtfilter.h: over every launcher fra
 **The menus are grouped** (05:47, his yes at 06:00): pages in one table (sys_menu.c, PAGES and HOME), 8 rows at most, a page never for one row; a game's menu has
 Screenshots, Display and Controls pages. Renamed: Games (was ROM Management), Menu Glass, LED Lights, Stick Settings, Auto Power Off, Sort Mono & Color Games, Get Box Art.
 **UI CRT Filter in games** (06:10): over the whole screen with a game's menus, a port's power menu and the mini player, each on or off with its own corners; never the game.
-**Test image 7 is with him** (07:16). Image 6 had no filter anywhere in Dreamcast (a launcher of its own, `--dreamcast`, that never read the filter's settings) nor on popups over a running
+**Test image 8 is with him** (07:30): a screenshot (MENU + X) is what is on the screen, UI CRT Filter too (07:19), marked in the PNG (shots_filtered) so the viewer doesn't filter it twice;
+Take Screenshot in a game's menu stays the game alone, its shader and overlay in it (07:20, 07:22). Test image 7: Image 6 had no filter anywhere in Dreamcast (a launcher of its own, `--dreamcast`, that never read the filter's settings) nor on popups over a running
 game, any system's or port's: both fixed, `check-crtpaths`. A setting the in-game menus use must be read before `dc_run` in main() too.
 **F1 and F2 in the main menu** (06:53): to its first page, as in a game's, no longer out to the shelves (the website says shelves). TortOS Cyan is gone from Menu Color (the website's swatches have it). **Switches** (06:51): the word, full or hollow.
 **Controls** (06:34): the device drawn with every button named, 13 pages, the chosen line's buttons lit (hw_device, which Button Test draws with; controls.c).

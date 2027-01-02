@@ -35,7 +35,7 @@ int ioctl(int fd, unsigned long what, ...)
 		struct fb_var_screeninfo *i = arg;
 
 		memset(i, 0, sizeof *i);
-		i->xres = i->xres_virtual = 1024; i->yres = 768; i->yres_virtual = 1536; i->bits_per_pixel = 32; i->yoffset = at;
+		i->xres = i->xres_virtual = 1024; i->yres = 768; i->yres_virtual = 1536; i->bits_per_pixel = 32; i->yoffset = at; i->red.offset = 16;
 		return 0;
 	}
 	if (what == FBIOGET_FSCREENINFO && fd == fb) {

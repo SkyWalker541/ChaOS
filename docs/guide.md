@@ -497,7 +497,8 @@ begin with; the menu itself shows each change.
   Saved, Mute) have it with In-Game Menus on; the game itself never does.
 - **Reset This Filter**: its settings as they came.
 
-A screenshot (MENU + X) is taken without it.
+A screenshot (MENU + X) is what is on the screen, the filter included. **Take Screenshot** in a game's
+menu is the game alone, without it.
 
 ## Shelf Wallpaper
 

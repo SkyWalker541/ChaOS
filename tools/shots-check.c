@@ -67,6 +67,20 @@ int main(void)
 	ck(n == 3 && !strcmp(names[0], "2026-11-08 18.06.09.png"), "newest first");
 	shots_label(names[0], l, sizeof l);
 	ck(!strcmp(l, "Nov 8, 6:06 PM"), "labelled by when");
+	{
+		/* as the launcher marks one it took with UI CRT Filter: once, a PNG alone */
+		static const unsigned char end[] = { 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82 };
+		char q[600];
+		FILE *f;
+
+		snprintf(q, sizeof q, "%s/%s", dir, names[1]);
+		ck(!shots_mark_filtered(q) && !shots_filtered(q), "what is no PNG isn't marked");
+		f = fopen(q, "wb");
+		for (int k = 0; f && k < 40; k++) fputc(k, f);
+		if (f) { fwrite(end, 1, sizeof end, f); fclose(f); }
+		ck(!shots_filtered(q), "a screenshot without the filter doesn't say it has one");
+		ck(shots_mark_filtered(q) && shots_filtered(q) && stat(q, &st) == 0 && st.st_size == 40 + 31 + 12, "one with it does");
+	}
 	ck(!shots_delete(dir, "../x.png"), "a name with a slash is refused");
 	ck(shots_delete(dir, names[0]) && shots_list(dir, names, 8) == 2, "deleting one");
 	unlink(p);

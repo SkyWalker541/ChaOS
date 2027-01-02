@@ -252,7 +252,7 @@ void plat_present(void)
 
 	if (plat_frozen) return;   /* ChaOS: power off's logo stays */
 #ifdef __linux__
-	if (soft) { plat_shot_frame(ren); soft_present(); return; }
+	if (soft) { plat_shot_frame(ren, plat_over_soft ? plat_over_soft() : NULL); soft_present(); return; }
 #endif
 
 	if (!shown) {
@@ -272,8 +272,8 @@ void plat_present(void)
 #endif
 		shown = true;
 	}
-	plat_shot_frame(ren);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
 	if (plat_over_hook) plat_over_hook(ren);
+	plat_shot_frame(ren, NULL);   /* ChaOS: MENU + X: before the swap, after which it is undefined */
 	SDL_RenderPresent(ren);
 	frames_note();
 }

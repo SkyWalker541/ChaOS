@@ -25,14 +25,16 @@ c.commit()
 P
 	[ "$3" = --dreamcast ] && printf 'A Game.chd\nA Game\n' > /tmp/chaos-dreamcast
 	env FAKEFB="$t/fb" LD_PRELOAD="$t/fakefb.so" TORTOS_ROOT="$t/root" TORTOS_ROMS="$t/roms" TORTOS_CARD="$t/card" TORTOS_USERDATA="$t/ud" \
-	    TORTOS_SHARED="$t/root" TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen CHAOS_NOTE="$t/note" \
+	    TORTOS_SHARED="$t/root" TORTOS_FONT=res/fonts/menu.ttf SDL_VIDEODRIVER=offscreen CHAOS_NOTE="$t/note" CHAOS_SHOTDIR="$t/shots" $5 \
 	    timeout -s KILL 6 ./build-native/tortos $3 > "$t/log" 2>&1 || true
+	mkdir -p "$t/$4.shots"; [ -d "$t/shots" ] && mv "$t"/shots/* "$t/$4.shots/" 2>/dev/null || true
 	rm -f /tmp/chaos-dreamcast /tmp/chaos-dreamcast-after
-	cp "$t/fb" "$t/$4"
+	cp "$t/fb" "$t/$4"; cp "$t/log" "$t/$4.log"
 	[ -f "$t/note" ] && mv "$t/note" "$t/$4.note" || true
 }
 run off 1 --dreamcast dc-off;  run grille 1 --dreamcast dc-on
 run off 1 --port-prompt pw-off; run grille 1 --port-prompt pw-on; run grille 0 --port-prompt pw-no
+run grille 1 --port-prompt gpu "CHAOS_SHOTGPU=1 SDL_RENDER_DRIVER=opengles2 LIBGL_ALWAYS_SOFTWARE=1"
 python3 - "$t" <<'P'
 import sys
 W, H = 1024, 768
@@ -62,6 +64,47 @@ ck(z == o, "and none with In-Game Menus off")
 o, n, z = (open(f"{sys.argv[1]}/{x}.note", "rb").read() for x in ("pw-off", "pw-on", "pw-no"))
 ck(len(o) > 1000 and len(o) == len(n) and o != n and z == o, "a popup over a running game has it, and none with In-Game Menus off")
 ck(o[8 + 3::4] == n[8 + 3::4], "as see-through at its edges as before")
+# screenshots: what is on the screen, the filter too (the maintainer, 2027-01-02)
+import glob, os, struct, zlib
+def png(path):      # a screenshot's pixels, R G B, with Python alone: GitHub has no Pillow
+    d = open(path, "rb").read(); i = 8; z = b""; said = False
+    while i < len(d):
+        n, k = struct.unpack(">I4s", d[i:i + 8]); c = d[i + 8:i + 8 + n]; i += n + 12
+        if k == b"IHDR": w, h, depth, kind = struct.unpack(">IIBB", c[:10]); assert depth == 8 and kind in (2, 6), (depth, kind)
+        elif k == b"IDAT": z += c
+        elif k == b"tEXt": said |= c == b"ChaOS\0UI CRT Filter"; assert zlib.crc32(k + c) == struct.unpack(">I", d[i - 4:i])[0]
+    b = 4 if kind == 6 else 3; z = zlib.decompress(z); line = w * b; up = bytearray(line); out = bytearray()
+    for y in range(h):
+        f = z[y * (line + 1)]; r = bytearray(z[y * (line + 1) + 1:(y + 1) * (line + 1)])
+        if f == 1:
+            for x in range(b, line): r[x] = (r[x] + r[x - b]) & 255
+        elif f == 2:
+            r = bytearray((p + q) & 255 for p, q in zip(r, up))
+        elif f == 3:
+            for x in range(line): r[x] = (r[x] + ((r[x - b] if x >= b else 0) + up[x]) // 2) & 255
+        elif f == 4:
+            for x in range(line):
+                l, u, c = (r[x - b] if x >= b else 0), up[x], (up[x - b] if x >= b else 0)
+                e = l + u - c; pl, pu, pc = abs(e - l), abs(e - u), abs(e - c)
+                r[x] = (r[x] + (l if pl <= pu and pl <= pc else u if pu <= pc else c)) & 255
+        out += r; up = r
+    if b == 4: del out[3::4]
+    return bytes(out), said
+def panel(p):
+    o = bytearray(W * H * 3); o[0::3], o[1::3], o[2::3] = p[2::4], p[1::4], p[0::4]
+    return bytes(o)
+def shots(n): return [png(p) for p in sorted(glob.glob(f"{sys.argv[1]}/{n}.shots/*.png"), key=os.path.getmtime)]
+def rows(i): return len({i[(y * W + 500) * 3:(y * W + 500) * 3 + 3] for y in range(300, 312)})
+a, b = shots("pw-off"), shots("pw-on")
+ck(len(a) == 3 and len(b) == 3, "MENU + X in a port, in a Dreamcast game's menu and in the power menu over a port")
+if len(a) == 3 and len(b) == 3:
+    ck(a[0][0] == b[0][0] and rows(b[0][0]) == 1 and not b[0][1], "the port as it is played, with no filter and not said to have one")
+    ck(rows(a[1][0]) == 1 and rows(b[1][0]) > 2 and b[1][1] and not a[1][1], "a Dreamcast game's menu with its filter, and said to have it")
+    # either page may be the one on show
+    ck(b[2][0] in [panel(p) for p in load("pw-on")] and b[2][1], "the power menu, pixel for pixel what is on the panel")
+g = shots("gpu")
+if "can't be drawn here" in open(f"{sys.argv[1]}/gpu.log").read() or not g: print("  --    the launcher's own screens: no GPU here to say")
+else: ck(rows(g[0][0]) > 2 and g[0][1], "the launcher's own screens with the filter, and said to have it")
 sys.exit(bad != 0)
 P
 echo "all ok"
