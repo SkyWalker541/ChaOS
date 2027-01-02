@@ -697,7 +697,7 @@ goes by the initial of whichever it is: an artist's, or an album's.
 running game: the shelf, every menu, and the in-game menu, where the game
 waits paused underneath. The same button again closes it from any screen
 inside, and the music or the book keeps playing; the other button switches to
-the other. B goes back one screen: Now Playing to the album's tracks, the tracks
+the other. B goes back one screen: Now Playing to the list it is playing from (the genre, composer, playlist, songs or album), the tracks
 to the shelf, and the shelf out of Muse or Lore. The exceptions are ChaOS Transfer and a
 Box Art fetch, which only keep working while they are on screen.
 

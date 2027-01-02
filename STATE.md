@@ -13,8 +13,10 @@ is true now, not a history (the log keeps that).
 
 ## On track
 
-**FIRST: neither draft (2.9.6, 2.9.8-test) is to be published. The next are Public 2.9.7 and Pre-Release 2.9.9-test, from `wip/glass`, once he
-has tried test image 1 of 2.9.7.** What he found in 2.9.6 (17:02, 17:09) and what it was:
+**Where it is (2027-01-01, 18:00): new drafts, Public 2.9.7 and Pre-Release 2.9.9-test, on his word (17:50); 2.9.6 and 2.9.8-test he deleted,
+never published. He tests and publishes.** Public has everything but the Brick Pro's Home button, which Pre-Release adds. Anything wrong: new
+drafts, one version up each (a card with a draft takes only a higher one), Public first: release.yml counts drafts. What he found in 2.9.6's draft
+(17:02, 17:09) and what it was:
 - **A game that froze and wouldn't close:** the game's own pause. His saved state in the same core: its clock stands until START. Beside SELECT, START went
   to the game with MENU down; letting go of MENU opened the menu, and Continue went back to a paused game. That START came from a slip on MENU + SELECT
   is the likely reading, not shown: presses aren't logged. START is hidden while MENU is down now (Diatom 0.9.41).
@@ -24,13 +26,6 @@ has tried test image 1 of 2.9.7.** What he found in 2.9.6 (17:02, 17:09) and wha
 - **Music lost its list:** B from Now Playing went to the top menu. It goes to the genre, composer, playlist, songs or album it came from, on the song.
 - **A blank cover in the mini player:** an empty square while Muse had no answer. A card now, until the picture comes. Which song it was isn't known.
 
-**Where it is (2027-01-01, 16:00): new drafts on his word (15:07, 15:26); the old two (2.9.5, 2.9.7-test) he deleted, never
-published. Public 2.9.6 has everything: Glass, Lights, the slider as mute, all the shaders with Reflective LCD and
-Electrical_Ride7461's overlays, the sticks, Screen Test, Colors. Pre-Release 2.9.8-test is the same and the Brick Pro's Home
-button.** Both are drafts; he tests and publishes. Anything wrong: new drafts.
-- **The website is held against both** (his word, 16:16: every picture and line matches what goes live): tools/webshots.py takes
-  Public's pictures from `main`'s build and Pre-Release's own (the Home Button row) from `testing`'s, refuses a stage with other
-  shelves, and its build (CHAOS_SHOTS, never the Brick's) has a real Brick's rows. It went wrong by one shelf on 2027-01-01.
 - **The Home button is a commit of its own** (`The Brick Pro's Home button`, and any fix to it): it is what `main` doesn't have.
   Its four (his, 15:34): Go Home, Mini Player, Fast Forward, Nothing. Diatom 0.9.40 is in both: without SETHOME its Home does nothing.
 - **Reflective LCD's makers:** Prashant Vaibhav said yes; the credits say "inspired by the work of", his word. Keep it at that.

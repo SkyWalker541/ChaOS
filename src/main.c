@@ -1557,6 +1557,7 @@ static unsigned g_muse_gen;
 static unsigned g_singles_sig;   /* ChaOS: singles_sig when the library was built */
 static bool g_muse_regroup;      /* and a tag pass found it changed */
 static unsigned singles_sig(void);
+static bool ti_pass(unsigned budget_ms);   /* ChaOS: the tags read on, a step */
 
 /* Either of Muse's cards: Lore's books and Muse's music are one player with
  * two shelves (Eric, 2026-11-12), so what is true of a shelf of albums is true
@@ -16678,7 +16679,7 @@ static void np_cover(app *a, int al)
 		/* There, and not a picture: the card, as for an album with none. */
 		if (!t) g_cov[al].st = COV_NONE;
 	}
-	/* ChaOS: and while Muse is asked, never an empty square: it stayed one
+	/* ChaOS: and while Muse is asked, not an empty square: it stayed one
 	 * for as long as no answer came, and for good for Singles with no picture
 	 * of its own, which is never asked for (the maintainer, 2027-01-01). Its
 	 * picture takes the card's place when it comes; the third of a second is
@@ -19338,6 +19339,9 @@ static muse_exit muse_now_screen(app *a)
 		muse_screen_poll();
 		cover_answers();
 		mn = musec_now();
+		/* ChaOS: the tags read on here too, so the genre a song came from is
+		 * there to go back to (cl_queue_places) */
+		if (!musec_is_book()) (void)ti_pass(6);
 		plat_input_poll(&a->in);
 		touched |= mute_moved();
 		if (mini_shut(&a->in)) { how = MUSE_CLOSE; break; }
@@ -20023,6 +20027,15 @@ static bool ti_step(unsigned budget_ms)
 	fprintf(stderr, "muse: tags of %d songs, %d genres, %d composers\n", g_ti.n, g_ti_ngenres,
 	        g_ti_ncomposers);
 	(void)read;
+	return true;
+}
+
+/* ChaOS: a step, and when it was the last, whether Singles' songs are to be
+ * grouped again: every screen that reads the tags on does both */
+static bool ti_pass(unsigned budget_ms)
+{
+	if (!ti_step(budget_ms)) return false;
+	if (singles_sig() != g_singles_sig) g_muse_regroup = true;
 	return true;
 }
 
@@ -23021,59 +23034,6 @@ static void muse_kind_keep(bool books)
 	if ((db_get_int(db_dev(), MUSE_KIND_KEY, 0) != 0) != books) db_set_int(db_dev(), MUSE_KIND_KEY, books ? 1 : 0);
 }
 
-/* ChaOS: the list what is playing came from, as the places that lead to it
- * from the top menu, into st[1] on: how many, 0 for none. Muse opens on Now
- * Playing, and B from there went to the top menu: a player in a genre had to
- * find it again (the maintainer, 2027-01-01). By what the queue is
- * (MUSIC_QUEUE); the genre's, composer's or playlist's place is looked up by
- * its name, as the lists can have changed since. */
-static int cl_queue_places(cl_place *st)
-{
-	char q[160];
-	const char *name = strchr(q, '\t');
-	const mu_now *mn = musec_now();
-	const char *track = musec_track(mn->index);
-	int i, al;
-
-	if (!track || musec_is_book()) return 0;
-	db_get_str(db_dev(), MUSIC_QUEUE, q, sizeof q, "");
-	name = strchr(q, '\t');
-	if (!strcmp(q, "songs")) { st[1] = (cl_place){ CL_SONGS, 0, 0, 0 }; return 1; }
-	if (name && (!strncmp(q, "genre\t", 6) || !strncmp(q, "composer\t", 9))) {
-		const bool g = q[0] == 'g';
-		const unsigned t0 = plat_now_ms();
-		char **l;
-
-		/* the lists are made once the tags are read through: soon after a
-		 * start they may not be yet, so for a moment, here */
-		while (!g_ti_ready && ti_loaded() && plat_now_ms() - t0 < 400) ti_step(50);
-		if (!g_ti_ready) return 0;
-		l = g ? g_ti_genres : g_ti_composers;
-		for (i = 0; i < (g ? g_ti_ngenres : g_ti_ncomposers); i++)
-			if (!strcasecmp(l[i], name + 1)) {
-				st[1] = (cl_place){ g ? CL_GENRES : CL_COMPOSERS, 0, i, i >= CL_ROWS ? i - CL_ROWS / 2 : 0 };
-				st[2] = (cl_place){ g ? CL_GENRE : CL_COMPOSER, i, 0, 0 };
-				return 2;
-			}
-		return 0;
-	}
-	if (name && !strncmp(q, "playlist\t", 9)) {
-		if (!pl_exists(g_muse_root, name + 1)) return 0;
-		pls_refresh();
-		for (i = 0; i < g_pls.n; i++)
-			if (!strcmp(g_pls.names[i], name + 1)) {
-				snprintf(g_cl_open, sizeof g_cl_open, "%s", g_pls.names[i]);
-				st[1] = (cl_place){ CL_PLAYLISTS, 0, i, i >= CL_ROWS ? i - CL_ROWS / 2 : 0 };
-				st[2] = (cl_place){ CL_PLAYLIST, 0, 0, 0 };
-				return 2;
-			}
-		return 0;
-	}
-	if ((al = ml_album_of(&g_muse, track)) < 0 || g_muse.albums[al].book) return 0;
-	st[1] = (cl_place){ CL_TRACKS, al, 0, 0 };
-	return 1;
-}
-
 /* The song playing, by its track, or -1 */
 static int cl_playing_track(void)
 {
@@ -23085,9 +23045,65 @@ static int cl_playing_track(void)
 	return -1;
 }
 
+/* ChaOS: the list what is playing came from, as the places that lead to it
+ * from the top menu, into st[1] on: how many, 0 for none. Muse opens on Now
+ * Playing, and B from there went to the top menu: a player in a genre had to
+ * find it again (the maintainer, 2027-01-01). By what the queue is
+ * (MUSIC_QUEUE); the genre's, composer's or playlist's place is looked up by
+ * its name, as the lists can have changed since. `later`: a genre's or a
+ * composer's, whose lists aren't made yet: ask again once the tags are read. */
+static int cl_queue_places(cl_place *st, bool *later)
+{
+	char q[160];
+	const char *name;
+	const int t = musec_is_book() ? -1 : cl_playing_track();
+	int i, n, al;
+
+	*later = false;
+	if (t < 0) return 0;
+	db_get_str(db_dev(), MUSIC_QUEUE, q, sizeof q, "");
+	name = strchr(q, '\t');
+	if (!strcmp(q, "songs")) { st[1] = (cl_place){ CL_SONGS, 0, 0, 0 }; return 1; }
+	if (name && (!strncmp(q, "genre\t", 6) || !strncmp(q, "composer\t", 9)) && ti_loaded()) {
+		const bool g = q[0] == 'g';
+		char **l = g ? g_ti_genres : g_ti_composers;
+
+		/* the lists are this library's only once its tags are read through
+		 * (ti_pass): before that a place in them can be another genre's */
+		if (!g_ti_ready || g_ti_gen != g_muse_gen) { *later = true; return 0; }
+		n = g ? g_ti_ngenres : g_ti_ncomposers;
+		for (i = 0; i < n && ti_has(t, g, name + 1); i++)
+			if (!strcasecmp(l[i], name + 1)) {
+				st[1] = (cl_place){ g ? CL_GENRES : CL_COMPOSERS, 0, i, i >= CL_ROWS ? i - CL_ROWS / 2 : 0 };
+				st[2] = (cl_place){ g ? CL_GENRE : CL_COMPOSER, i, 0, 0 };
+				return 2;
+			}
+	}
+	if (name && !strncmp(q, "playlist\t", 9) && pl_exists(g_muse_root, name + 1)) {
+		bool in = false;
+
+		n = plc_load(name + 1);
+		for (i = 0; i < n && !in; i++) in = plc_track(i) == t;
+		pls_refresh();
+		for (i = 0; in && i < g_pls.n; i++)
+			if (!strcmp(g_pls.names[i], name + 1)) {
+				snprintf(g_cl_open, sizeof g_cl_open, "%s", g_pls.names[i]);
+				st[1] = (cl_place){ CL_PLAYLISTS, 0, i, i >= CL_ROWS ? i - CL_ROWS / 2 : 0 };
+				st[2] = (cl_place){ CL_PLAYLIST, 0, 0, 0 };
+				return 2;
+			}
+	}
+	/* an album's, or a list that is gone or hasn't the song any more, whose
+	 * queue came back as its album (muse_restore) */
+	if ((al = ml_album_of(&g_muse, g_muse.tracks[t].path)) < 0 || g_muse.albums[al].book) return 0;
+	st[1] = (cl_place){ CL_TRACKS, al, 0, 0 };
+	return 1;
+}
+
 static void muse_classic_screen(app *a, bool now, bool books)
 {
 	int find = -1;                      /* ChaOS: the song to be on, in the list it came from */
+	bool later = false;                 /* and that list not there yet (cl_queue_places) */
 	int prev_screen = a->screen, prev_sys = a->sys_cursor, muse, depth = 0, n, i;
 	char prev_tag[sizeof a->sys.systems[0].tag] = "";
 	cl_place stack[CL_DEPTH + 1];
@@ -23148,7 +23164,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 			sysview *nv = muse_shelf_refind(a, books);
 
 			if (nv) v = nv; else done = true;
-		} else if (!books && (depth = cl_queue_places(stack)) > 0) {
+		} else if (!books && (depth = cl_queue_places(stack, &later)) > 0) {
 			find = cl_playing_track();
 		}
 	}
@@ -23166,9 +23182,15 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		if (cover_answers()) memset(&drawn, 0xff, sizeof drawn);
 		texload_drain(a);
 		/* the tags, a few milliseconds a pass while Muse's is on screen */
-		if (!books && ti_step(6)) {
+		if (!books && ti_pass(6)) {
 			memset(&drawn, 0xff, sizeof drawn);
-			if (singles_sig() != g_singles_sig) g_muse_regroup = true;
+			/* ChaOS: the list asked for as Now Playing was left, there now;
+			 * not under a player who has gone somewhere since */
+			if (later && depth == 0 && !g_muse_regroup && (depth = cl_queue_places(stack, &later)) > 0) {
+				p = &stack[depth];
+				find = cl_playing_track();
+			}
+			later = false;
 		}
 		/* ChaOS: Singles' songs grouped again, the pass having found new
 		 * tags: the library built again, at the top, as Rescan Folder does */
@@ -23191,6 +23213,7 @@ static void muse_classic_screen(app *a, bool now, bool books)
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); break; }
 		if (muse_kind_button(a)) break;
+		for (b = 0; b < IN_COUNT && later; b++) if (a->in.pressed[b]) later = false;
 
 		n = cl_build(v, p, NULL, 0);
 		if (n > cap) {
@@ -41250,8 +41273,8 @@ static int muse_menu_check(app *a)
 				{ "", 1, { CL_TRACKS } },
 				{ "genre\tRock", 2, { CL_GENRES, CL_GENRE } },
 				{ "composer\tBach", 2, { CL_COMPOSERS, CL_COMPOSER } },
-				{ "genre\tGone", 0, { CL_ROOT } },
-				{ "playlist\tGone", 0, { CL_ROOT } },
+				{ "genre\tGone", 1, { CL_TRACKS } },
+				{ "playlist\tGone", 1, { CL_TRACKS } },
 			};
 			size_t k;
 
@@ -41270,16 +41293,30 @@ static int muse_menu_check(app *a)
 					ti_put(&g_ti, paths[k2], (long long)st.st_size, (long long)st.st_mtime, &t);
 			}
 			musec_cue(paths, 2, 1, 0, false, 1.0, "", "");
+			/* before the tags are read through, a genre is waited for: the
+			 * lists then are the library's before (the separate review) */
+			{
+				cl_place st[CL_DEPTH + 1];
+				bool late = false;
+
+				db_get_str(db_dev(), MUSIC_QUEUE, was, sizeof was, "");
+				db_set_str(db_dev(), MUSIC_QUEUE, "genre\tRock");
+				g_ti_ready = true;
+				g_ti_gen = g_muse_gen - 1;
+				MMC(cl_queue_places(st, &late) == 0 && late, "a genre before this library's tags are read: later");
+				db_set_str(db_dev(), MUSIC_QUEUE, was);
+				while (ti_loaded() && !(g_ti_ready && g_ti_gen == g_muse_gen)) ti_pass(50);
+			}
 			db_get_str(db_dev(), MUSIC_QUEUE, was, sizeof was, "");
 			for (k = 0; k < sizeof Q / sizeof Q[0]; k++) {
 				cl_place st[CL_DEPTH + 1];
 				cl_row r[64];
 				int d, j, n = 0;
-				bool on = false, right;
+				bool on = false, right, late = false;
 
 				db_set_str(db_dev(), MUSIC_QUEUE, Q[k].q);
 				memset(st, 0, sizeof st);
-				d = cl_queue_places(st);
+				d = cl_queue_places(st, &late);
 				right = d == Q[k].n;
 				for (j = 0; right && j < d; j++) right = st[j + 1].lv == Q[k].lv[j];
 				if (right && d) {
