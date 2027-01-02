@@ -13,10 +13,8 @@ is true now, not a history (the log keeps that).
 
 ## On track
 
-**Where it is (2027-01-01, 18:00): new drafts of Public 2.9.6 and Pre-Release 2.9.8-test, on his word (17:50); the first ones he deleted,
-never published, and the numbers are used again (18:03: nobody has them but him). He tests and publishes.** Public has everything but the Brick Pro's Home button, which Pre-Release adds. Anything wrong: new
-drafts with the same numbers; his card, which has the last one, takes a test image of that release first (CHAOS_TEST_IMAGE), then the draft.
-Public first: release.yml counts drafts. What he found in 2.9.6's draft
+**Where it is (2027-01-01, 19:05): Public 2.9.6 and Pre-Release 2.9.8-test are published, by him.** Public has everything but the Brick Pro's Home
+button, which Pre-Release adds and which nobody has tried on a Pro that we know of. Next: what players report, bugs first. What he found in 2.9.6's draft
 (17:02, 17:09) and what it was:
 - **A game that froze and wouldn't close:** the game's own pause. His saved state in the same core: its clock stands until START. Beside SELECT, START went
   to the game with MENU down; letting go of MENU opened the menu, and Continue went back to a paused game. That START came from a slip on MENU + SELECT
@@ -2204,6 +2202,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 (`docs/brick-pro-test-plan.md`).
 
 ## Proposed, not yet approved
+
+- **GameCube (Dolphin), asked 2027-01-01: no.** Dolphin asks 2 GB of memory at least and a flagship phone's chip; both Bricks have 1 GB and four
+  Cortex-A53 (A133P). **PSP (PPSSPP), then N64, are the ones to look at**, each a program of its own as Deadcast is; a trial first, on a Brick.
 
 - **Dreamcast saves faster** (he asked why they are slow, 2026-12-31). A state is
   about 26 MB of memory, packed with zlib's usual level (Deadcast's
