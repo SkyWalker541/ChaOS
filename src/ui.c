@@ -1259,7 +1259,31 @@ void ui_panel_edge(int mark, unsigned edge, int edge_a)
 static bool edged(unsigned border) { return g_edge.mark >= 0 && border == (unsigned)g_edge.mark; }
 void ui_panel_glow(SDL_Renderer *r, const SDL_Rect *q, unsigned border)
 {
-	if (!edged(border) && !ui_glass()) ui_glow(r, q, border, 60, 1.5f);      /* glass has its shadow */
+	/* Round the panel alone: under it, all but opaque, the glow isn't seen, and there it
+	 * was half of all that a tall menu painted (2027-01-02). One and a half times the
+	 * panel, it is the whole screen; what is past its edges is left out by the GPU */
+	const int in = 24;      /* past the border and the corners' round */
+	const SDL_Rect hole = { q->x + in, q->y + in, q->w - in * 2, q->h - in * 2 };
+	int w = 0, h = 0, i;
+	SDL_Texture *to = SDL_GetRenderTarget(r);
+
+	if (edged(border) || ui_glass()) return;      /* glass has its shadow */
+	if (to) SDL_QueryTexture(to, NULL, NULL, &w, &h);
+	else SDL_GetRendererOutputSize(r, &w, &h);
+	if (hole.w <= 0 || hole.h <= 0 || w <= 0 || h <= 0 || SDL_RenderIsClipEnabled(r)) { ui_glow(r, q, border, 60, 1.5f); return; }
+	{
+		const SDL_Rect part[4] = {
+			{ 0, 0, w, hole.y }, { 0, hole.y + hole.h, w, h - hole.y - hole.h },
+			{ 0, hole.y, hole.x, hole.h }, { hole.x + hole.w, hole.y, w - hole.x - hole.w, hole.h },
+		};
+
+		for (i = 0; i < 4; i++) {
+			if (part[i].w <= 0 || part[i].h <= 0) continue;
+			SDL_RenderSetClipRect(r, &part[i]);
+			ui_glow(r, q, border, 60, 1.5f);
+		}
+		SDL_RenderSetClipRect(r, NULL);
+	}
 }
 
 /* The top left corner, `inner` + the border on a side */

@@ -263,7 +263,7 @@ bool plat_soft_show(bool on)
  * the one before it, where both are of the same thing: a shelf at rest draws
  * none, and says so (render). */
 #define FRAME_KINDS 9
-static struct { const char *of; unsigned n, late; uint64_t sum; unsigned worst; } frames[FRAME_KINDS];
+static struct { const char *of; unsigned n, late; uint64_t sum, cpu; unsigned worst; } frames[FRAME_KINDS];      /* cpu: this thread's */
 static const char *frames_of;
 static int frames_said;
 
@@ -271,9 +271,10 @@ void plat_frames_of(const char *what) { frames_of = what; }
 
 static void frames_note(void)
 {
-	static uint64_t was;
+	static uint64_t was, was_cpu;
 	static const char *was_of;
 	struct timespec t;
+	uint64_t cpu;
 	const char *of = frames_of;
 	uint64_t now;
 	unsigned d;
@@ -283,6 +284,9 @@ static void frames_note(void)
 	now = (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
 	d = of != was_of || now - was > 2000000 ? 0 : (unsigned)(now - was);
 	was = now;
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+	cpu = (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u - was_cpu;
+	was_cpu += cpu;
 	was_of = of;
 	frames_of = NULL;            /* each says what it is */
 	if (!of || !d || frames_said >= 60) return;
@@ -290,12 +294,14 @@ static void frames_note(void)
 	if (frames[i].of != of) { memset(&frames[i], 0, sizeof frames[i]); frames[i].of = of; }
 	frames[i].n++;
 	frames[i].sum += d;
+	frames[i].cpu += cpu;
 	if (d > 250000) { fprintf(stderr, "frames: %s: %u ms with none\n", of, d / 1000); frames_said++; }
 	if (d > 20000) frames[i].late++;      /* one a screen missed, at 60 a second */
 	if (d > frames[i].worst) frames[i].worst = d;
 	if (frames[i].n < 1200) return;
-	fprintf(stderr, "frames: %s: %.1f a second, %u of %u late, the longest %.1f ms\n", of,
-	        frames[i].n * 1e6 / (double)frames[i].sum, frames[i].late, frames[i].n, frames[i].worst / 1000.0);
+	fprintf(stderr, "frames: %s: %.1f a second, %u of %u late, the longest %.1f ms, %.1f ms of CPU each\n", of,
+	        frames[i].n * 1e6 / (double)frames[i].sum, frames[i].late, frames[i].n, frames[i].worst / 1000.0,
+	        (double)frames[i].cpu / frames[i].n / 1000.0);
 	frames_said++;
 	memset(&frames[i], 0, sizeof frames[i]);
 	frames[i].of = of;

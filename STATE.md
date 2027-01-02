@@ -20,7 +20,9 @@ ChaOS's own, for any theme), UI CRT Filter (crtfilter.h: over every launcher fra
 **The menus are grouped** (05:47, his yes at 06:00): pages in one table (sys_menu.c, PAGES and HOME), 8 rows at most, a page never for one row; a game's menu has
 Screenshots, Display and Controls pages. Renamed: Games (was ROM Management), Menu Glass, LED Lights, Stick Settings, Auto Power Off, Sort Mono & Color Games, Get Box Art.
 **UI CRT Filter in games** (06:10): over the whole screen with a game's menus, a port's power menu and the mini player, each on or off with its own corners; never the game.
-**Test image 11 is with him** (09:10), for timings too. **In-game menus are in Menu Color** (08:22), not the console's: menu_tint, which every panel that can open over a game asks (menu-lint holds them to it);
+**Test image 12 is with him** (09:45), from his tests of image 11: the glow round a menu is painted round it alone (ui_panel_glow: half of all a tall menu painted, under the menu), no fixed 8 ms after each frame (frame_pace), the
+discs asked about only where there can be some (every pause waited over 0.1 s for Diatom's sound), the game's picture from Diatom's file, the overlay kept between pauses. To read on his card: `its menu ready in`, `frames:` with the filter and a
+wallpaper (60 wanted; 48 to 58 on image 11), its `ms of CPU each`. Not separately reviewed yet. Test image 11 (09:10), for timings too: **In-game menus are in Menu Color** (08:22), not the console's: menu_tint, which every panel that can open over a game asks (menu-lint holds them to it);
 a console's own menu on its shelf keeps the console's color (asked him). **Speed** (08:23), from his card's log: the shelf under a menu is kept (shelf_kept), the filter's picture made ahead and one kept per corners
 (crt_ahead, crt_over), whole screens shared over three cores (hands_rows: Dreamcast's menus, the picture read at a pause), the drawer's blur, the clock let down only once the menu is up (gm_rest_tick). **Separately reviewed**, with
 Controls, switches and F1/F2: its seven points fixed but one, harmless (a setting changed may wait for a picture being made). To read on his card: `game: its menu ready in`, `game: let go on in`, `drawer: open`, `dreamcast: the menu was up`, `frames:`. Test image 10: UI CRT Filter > In Ebooks (08:09), off to begin with: a book's own pages (ebooks, a read-along book's words) have no filter unless it is on (CRT_READING). Test image 9: **A page keeps its rows** (07:27, 07:28): UI CRT Filter shut to one row at Off and read as a level back. Its switch is a row of its own on its page
@@ -2224,6 +2226,11 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **In-Game CRT Filter (his, 2027-01-02 09:26, 09:28): the filter over ports and PICO-8 as they are played**, its settings its own, from a row in their power menu. Looked at, not started. **PICO-8:** all of it,
+  through res/pico8/overlay.c, which is in PICO-8 already and draws over each frame (a second picture, multiplied in; the settings read again as the power menu closes). **Ports:** each draws the screen itself (SDL,
+  LÖVE, Godot, mono, 32-bit), and hooking them all risks some of them. The display engine can lay a picture over any of them at no cost to the game (device_note does, for popups), but it can only darken: scanlines and
+  Dark Corners, no colored grille or dots, and no making up the light lost. To be tried first on a Brick: a whole screen's layer with the popups' and the volume line's, and memory bandwidth in a heavy port. The power menu's
+  rows go from three to four: port_power_prompt goes by position (sel 0, 1, 2), to be by id first. After 2.9.9-test, unless he says otherwise.
 - **GameCube (Dolphin), asked 2027-01-01: no.** Dolphin asks 2 GB of memory at least and a flagship phone's chip; both Bricks have 1 GB and four
   Cortex-A53 (A133P). **PSP (PPSSPP), then N64, are the ones to look at**, each a program of its own as Deadcast is; a trial first, on a Brick.
   **Static recompilation, asked the same day:** the game's code is turned into C ahead of time, one game at a time. N64Recomp (N64) is the one that

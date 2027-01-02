@@ -4274,6 +4274,8 @@ static void st_pend(char what, bool note, int slot)
 	g_st.pending_wall = time(NULL);
 }
 
+static unsigned g_st_runs;      /* games started, for what is asked once in each */
+
 /* A game starts: its slots, its current slot - the one it had, or where Save
  * has always opened (the first empty one, game_menu.h) - and nothing to undo */
 static void st_begin(app *a, int o, const game_entry *g)
@@ -4284,6 +4286,7 @@ static void st_begin(app *a, int o, const game_entry *g)
 	char d[CFG_STR * 2];
 	int i, kept;
 
+	g_st_runs++;
 	st_undo_dir(d, sizeof d);
 	st_undo_forget(&g_st.usave, d);   /* and any a power cut left */
 	memset(&g_st, 0, sizeof g_st);
@@ -5174,6 +5177,19 @@ static int  g_glass;              /* Appearance > Glass, by GLASS[] */
 #define CL_GLASS_KEY "muse.glass"
 /* Muse's and Lore's: Appearance's, unless they have their own Colors */
 static int cl_mat(void) { return g_cl_glass ? g_glass : GLASS_OFF; }
+/* After a frame: at least 8 ms from the last one, so that a loop whose frames don't
+ * wait for the screen leaves the CPU some rest. It was 8 ms after every one: half of what
+ * a frame has at 60 a second, on top of the wait for the screen, and a tall menu on
+ * the CPU's slow clock came at 48 (the maintainer's log, 2027-01-02) */
+static void frame_pace(void)
+{
+	static Uint32 was;
+	const Uint32 took = SDL_GetTicks() - was;
+
+	if (took < 8) SDL_Delay(8 - took);
+	was = SDL_GetTicks();
+}
+
 static bool g_shelf_live;         /* the shelf itself is being drawn, not a menu over it */
 static bool g_shelf_stale;        /* a key was acted on: it may be another shelf now (shelf_kept) */
 static SDL_Texture *g_shelf_to;   /* what it is being drawn in; NULL, the screen (shelf_kept) */
@@ -6576,7 +6592,7 @@ static bool shelf_kept(app *a)
 		SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
 		key = 0;
 	}
-	again = !key || key != k || gen != g_tex_gen || now >= until || now - at >= 1000;
+	again = !key || key != k || gen != g_tex_gen || now >= until || now - at >= 5000;
 	if (again || g_shelf_stale) {
 		g_shelf_stale = false;
 		const Uint32 was = g_redraw_at;
@@ -8946,7 +8962,7 @@ static bool confirm_panel_ex(app *a, const char *heading, const char *msg,
 		menu_draw(a, heading, rows, q, sel, 0, MENU_ACCENT);
 		plat_draw_osd(a->r);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 }
 
@@ -9234,7 +9250,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		}
 		plat_draw_osd(a->r);
 		plat_present();
-		if (!g_dc_play) SDL_Delay(8);   /* whose present waits for the screen (soft_present) */
+		frame_pace();
 	}
 	return MENU_LEFT_GONE;
 }
@@ -11220,7 +11236,7 @@ static void art_screen(app *a, const char *only, const char *one,
 				menu_draw(a, head, rows, 2, -1, menu_std_width(a), accent);
 				plat_draw_osd(a->r);
 				plat_present();
-				SDL_Delay(8);
+				frame_pace();
 			}
 			if (!a->running || want_quit) return;
 		}
@@ -11312,7 +11328,7 @@ static void art_screen(app *a, const char *only, const char *one,
 		menu_draw(a, head, rows, nrows, -1, menu_std_width(a), accent);
 		plat_draw_osd(a->r);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 
 	art_cancel();
@@ -11991,7 +12007,7 @@ static char *lb_fetch(const char *url, int secs)
 		menu_draw(a, "LaunchBox", rows, 3, -1, 0, MENU_ACCENT);
 		plat_draw_osd(a->r);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 	if (!ended) {
 		kill(pid, SIGKILL);             /* a page half read is nobody's */
@@ -12631,7 +12647,7 @@ static void bt_screen(app *a)
 		g_menu_status = false;
 		plat_draw_osd(a->r);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 
 	/* On the way out, not while the list is up: `bluetoothctl devices` reads
@@ -12892,7 +12908,7 @@ static bool stats_screen(app *a)
 		g_menu_status = false;
 		plat_draw_osd(a->r);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 	return false;
 }
@@ -15054,7 +15070,7 @@ static void about_screen(app *a)
 		if (g_about_shot) return;
 		plat_draw_osd(a->r);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 }
 
@@ -16355,7 +16371,7 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving, int cur)
 
 		slot_draw(a, &sv, sel);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 
 	for (i = 0; i <= GM_SLOTS; i++)
@@ -16660,7 +16676,7 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 		chv_backdrop(a, bg, over_shelf);
 		menu_draw_ex(a, c->title, rows, n, -1, fixed, menu_tint(a), vcols, false, 0);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 
 	plat_input_flush();
@@ -24425,7 +24441,7 @@ static void synopsis_screen(app *a, const char *title, const char *text,
 		SDL_RenderFillRect(a->r, NULL);
 		menu_draw_ex(a, title, rows, n, -1, fixed, accent, NULL, false, loop_at);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 
 	plat_input_flush();
@@ -24517,7 +24533,7 @@ static void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 		             vcols, true, 0);
 		g_menu_status = false;
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 
 	free(rows);
@@ -24704,7 +24720,7 @@ static void shots_screen(app *a)
 			CRT_HERE(CRT_AT_NONE);      /* it is in the picture: not twice */
 			plat_present();
 		} else plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 	if (tex) SDL_DestroyTexture(tex);
 	db_set_str(db_lib(), key, n > 0 ? names[sel] : "");
@@ -24854,7 +24870,7 @@ static void wall_view(app *a)
 		wall_view_draw(a, state || SDL_GetTicks() - since < 250 ? tex : NULL, names[sel], sel, n, state,
 		               el < 2500 || state <= 0 ? 1.0f : el < 2800 ? 1.0f - (float)(el - 2500) / 300.0f : 0.0f);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 	if (tex) SDL_DestroyTexture(tex);
 	SDL_FreeSurface(s);
@@ -25662,6 +25678,10 @@ static void gm_load_bg(gm_ctx *c)
 
 /* The overlay, from its PNG, for the backdrop: what the game will be under. */
 static unsigned g_ov_gen;        /* counts them: one's address can come back */
+/* Kept from one pause to the next, a PNG the screen's size being slow to read: the
+ * menu's only to draw, never to let go of */
+static SDL_Texture *g_ov_kept;
+static unsigned g_ov_made_for;
 static void gm_load_overlay(gm_ctx *c)
 {
 
@@ -25670,15 +25690,26 @@ static void gm_load_overlay(gm_ctx *c)
 	char path[LIB_PATH * 3], buf[8];
 	SDL_Surface *sf;
 
+	static char kept_path[LIB_PATH * 3];
+	static struct stat kept_st;
+	struct stat st;
+
 	g_ov_gen++;
-	if (c->ov) { SDL_DestroyTexture(c->ov); c->ov = NULL; }
+	c->ov = NULL;
 	if (!overlay_label(a, o, buf, sizeof buf)) return;
 	overlay_dir(a, o, path, sizeof path);
 	snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", a->view[o].overlay);
-	if (!(sf = IMG_Load(path))) return;
-	c->ov = SDL_CreateTextureFromSurface(a->r, sf);
-	SDL_FreeSurface(sf);
-	if (c->ov) SDL_SetTextureBlendMode(c->ov, SDL_BLENDMODE_BLEND);
+	if (g_ov_made_for != ui_gen()) { g_ov_kept = NULL; g_ov_made_for = ui_gen(); }      /* (it went with its renderer) */
+	if (stat(path, &st) != 0) return;
+	if (!g_ov_kept || strcmp(kept_path, path) || st.st_size != kept_st.st_size || st.st_mtime != kept_st.st_mtime) {
+		if (!(sf = IMG_Load(path))) return;
+		if (g_ov_kept) SDL_DestroyTexture(g_ov_kept);
+		if ((g_ov_kept = SDL_CreateTextureFromSurface(a->r, sf))) SDL_SetTextureBlendMode(g_ov_kept, SDL_BLENDMODE_BLEND);
+		SDL_FreeSurface(sf);
+		snprintf(kept_path, sizeof kept_path, "%s", path);
+		kept_st = st;
+	}
+	if (!(c->ov = g_ov_kept)) return;
 	c->ov_over = overlay_chosen_kind(a, o) != OVL_FRAME;
 }
 
@@ -27170,13 +27201,17 @@ static Uint32 g_game_seen_at;
 static SDL_Surface *gm_picture(void)
 {
 	SDL_Surface *f, *s;
+	const char *from = "the screen's";
 	int i, n;
 	Uint32 t0 = plat_now_ms();
 
 	/* paused as it started, as at power on: it may have shown nothing yet,
 	 * and what is on the panel is the boot's logo or the shelf */
 	if (!g_game_seen_at || (int)(plat_now_ms() - g_game_seen_at) < 0) return NULL;
-	if (!(f = device_fb_frame())) return NULL;
+	/* Diatom has read it already, as this pause began, to a file in memory, which is
+	 * far quicker to read than the screen's own memory */
+	if (*plat_resident_last_glass() && (f = SDL_LoadBMP(plat_resident_last_glass()))) from = "Diatom's";
+	else if (!(f = device_fb_frame())) return NULL;
 	s = f->w == TORTOS_SCREEN_W && f->h == TORTOS_SCREEN_H ? SDL_ConvertSurfaceFormat(f, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
 	SDL_FreeSurface(f);
 	if (!s) return NULL;
@@ -27187,7 +27222,7 @@ static SDL_Surface *gm_picture(void)
 		n = ((px[i % 64 * 16 + 5] ^ *(const Uint32 *)s->pixels) & 0xFFFFFF) != 0;
 	}
 	if (!n) { SDL_FreeSurface(s); return NULL; }
-	fprintf(stderr, "game: its picture read in %u ms\n", plat_now_ms() - t0);
+	fprintf(stderr, "game: its picture, %s, read in %u ms\n", from, plat_now_ms() - t0);
 	return s;
 }
 
@@ -27276,7 +27311,7 @@ static void game_menu(app *a)
 	gm_ctx c = { 0 };
 	SDL_Surface *was;
 	const unsigned t_open = plat_now_ms();
-	unsigned told, t_back;
+	unsigned told, t_asked, t_back;
 
 	g_drawer_want = 0;
 
@@ -27302,17 +27337,30 @@ static void game_menu(app *a)
 		{
 			static char known_game[LIB_PATH];
 			static int known_n, known_i;
+			static unsigned known_run;      /* which start of a game it was asked in */
+			static bool known;
+			const char *tag = a->sys.systems[gm_owner(a)].tag;
 			const char *game = sv->list.items[sv->cursor].file;
 			int n = 0, i = -1;
 
-			if (strcmp(known_game, game)) {
+			if (strcmp(known_game, game) || known_run != g_st_runs) {
 				snprintf(known_game, sizeof known_game, "%s", game);
+				known_run = g_st_runs;
 				known_n = 0;
 				known_i = -1;
+				known = false;
 			}
-			if (plat_resident_disc(-1, &n, &i, 3000) && n > 0) {
-				known_n = n;
-				known_i = i;
+			/* Asked only where there can be some, and of a game with one only the
+			 * first time: the answer comes once Diatom has let go of its sound, over a
+			 * tenth of a second that every pause of every game waited (the
+			 * maintainer's log, 2027-01-02). NES is for the Disk System's sides */
+			if ((!known || known_n > 1) && (!strcmp(tag, "PS") || !strcmp(tag, "PCE") || !strcmp(tag, "NES") || g_dc_play) &&
+			    plat_resident_disc(-1, &n, &i, 3000)) {
+				known = true;
+				if (n > 0) {
+					known_n = n;
+					known_i = i;
+				}
 			}
 			g_disc_n = known_n;
 			g_disc_i = known_i;
@@ -27343,6 +27391,7 @@ static void game_menu(app *a)
 			}
 		}
 	}
+	t_asked = plat_now_ms();
 	/* what to go back to, if nothing done here changes how it looks */
 	was = g_dc_play ? NULL : gm_picture();
 	told = plat_resident_told();
@@ -27367,7 +27416,7 @@ static void game_menu(app *a)
 	g_game_menu_up = true;      /* the Sleep Timer pauses here, never powers off */
 	g_home_quit = g_gm_top = false;
 	sleepoff_cancel(&g_sleep_off);
-	fprintf(stderr, "game: its menu ready in %u ms\n", plat_now_ms() - t_open);
+	fprintf(stderr, "game: its menu ready in %u ms, %u of it asking\n", plat_now_ms() - t_open, t_asked - t_open);
 	if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
 	t_back = plat_now_ms();
@@ -27380,7 +27429,6 @@ static void game_menu(app *a)
 	if (c.bg) SDL_DestroyTexture(c.bg);
 	if (c.dim) SDL_DestroyTexture(c.dim);
 	if (c.soft) SDL_DestroyTexture(c.soft);
-	if (c.ov) SDL_DestroyTexture(c.ov);
 
 	/* Diatom told nothing since (a state, a shader, a display mode): the game
 	 * goes on from the very picture it stopped at */
@@ -27466,8 +27514,7 @@ static void mini_behind(app *a, SDL_Surface *s)
 		if (c.bg) SDL_DestroyTexture(c.bg);
 		if (c.dim) SDL_DestroyTexture(c.dim);
 		if (c.soft) SDL_DestroyTexture(c.soft);
-		if (c.ov) SDL_DestroyTexture(c.ov);
-	}
+		}
 	if (!s) return;
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
 	if (g_dc_play && plat_soft_picture() && s->pitch == s->w * 4 &&
@@ -39043,7 +39090,7 @@ static void seq_card(app *a)
 			ui_text(a->r, f, lines[i], panel.x + panel.w / 2,
 			        panel.y + (panel.h - n * line) / 2 + i * line, 0, UI_TEXT);
 		plat_present();
-		SDL_Delay(8);
+		frame_pace();
 	}
 
 	plat_input_flush();
