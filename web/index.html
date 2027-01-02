@@ -58,10 +58,10 @@
   </figure>
 </section>
 
-<a class="pro-banner" href="#brickpro">
+<a class="pro-banner" href="#glass">
   <span class="pro-badge" aria-hidden="true">NEW</span>
-  <span class="pro-banner-text"><b>The Brick Pro is now supported</b>, in Public Release from 2.8.11. Both sticks, the PlayStation's ANALOG button, and one card for either Brick.</span>
-  <span class="pro-banner-go" aria-hidden="true">See what's on the Pro &rarr;</span>
+  <span class="pro-banner-text"><b>Glass and Lights</b>, in 2.9.6. See-through menus in five plastics, and the Brick's own lights in twelve styles.</span>
+  <span class="pro-banner-go" aria-hidden="true">See Glass and Lights &rarr;</span>
 </a>
 
 <section class="glance">
@@ -221,6 +221,7 @@
       <tr><td><kbd>Y</kbd></td><td>Play mode: in order, repeat all, repeat one, shuffle. For a book, its speed</td></tr>
       <tr><td><kbd>X</kbd></td><td>Add to a playlist, or change its artwork. On a read-along book: the words as they're read</td></tr>
       <tr><td><kbd>L2</kbd> <kbd>R2</kbd> in lists</td><td>By letter; <kbd>L1</kbd> <kbd>R1</kbd> a screenful</td></tr>
+      <tr><td>In an ebook</td><td><kbd>A</kbd> autoread, or pause. <kbd>←</kbd> <kbd>→</kbd> a page, <kbd>L1</kbd> <kbd>R1</kbd> a chapter. <kbd>X</kbd> your place and the time left, <kbd>Y</kbd> its options</td></tr>
       <tr><td><kbd>SELECT</kbd> / <kbd>START</kbd></td><td>Its own button closes it; the other switches between Muse and Lore</td></tr>
       <tr><td><kbd>F1</kbd> + <kbd>F2</kbd> (hold)</td><td>Lock the screen, and unlock it</td></tr>
     </table>
@@ -338,7 +339,7 @@
         <li>Settings are kept per console, and survive updates.</li>
       </ul>
     </div>
-    <figure class="device" data-screens='[["chaos-shader","NES: CRT"],["shader-gb","Game Boy: PT"],["sysmenu","Console menu"]]'>
+    <figure class="device" data-screens='[["chaos-shader","NES: CRT"],["shader-gb","Game Boy: PT"],["shader-reflective","Reflective LCD"],["sysmenu","Console menu"]]'>
       <div class="bezel"><img src="img/chaos-shader.webp" alt="" loading="lazy" width="1024" height="768"></div>
       <figcaption class="chips"></figcaption>
     </figure>
@@ -350,8 +351,8 @@
     <thead><tr><th>Consoles</th><th>Styles</th><th>What you can set</th></tr></thead>
     <tbody>
       <tr><td>NES, SNES, Genesis, Master System, TurboGrafx-16, PlayStation</td><td><b>crt-lottes-fast</b> (by Timothy Lottes, adapted by hunterk), the lighter <b>Scanlines</b> (by RiskyJumps), <b>Soft CRT</b> and <b>Bright CRT</b> (ChaOS's own), <b>Smooth</b> (rounds off jagged edges: MMPX, by Morgan McGuire and Mara Gagiu) or <b>Sharp Pixels</b> (no effect, even pixels at any size)</td><td>Mask Type (Grille Lite, Grille, Shadow Mask), Mask Intensity, Scanline Intensity, Sharpness, Curvature, Trinitron-style Curve, Corner Round, CRT Gamma. Scanlines: Brightness and Line Brightness. Soft CRT and Bright CRT: Brightness, Scanline Intensity, Glow, Mask Intensity, Softness.</td></tr>
-      <tr><td>Game Boy, Game Boy Color, Game Boy Advance</td><td><b>PT SkyWalker541</b>, <b>lcd3x</b> (by Gigaherz), <b>LCD Grid</b> (lcd3x without its color stripes), <b>Dot</b> (by Themaister) or <b>Sharp Pixels</b></td><td>Game System (which screen it imitates). Pages for <b>Screen</b> (backing colour, transparency, darken), <b>Pixels</b> (grid or dots, gap colour, line width), <b>Shadows</b> (drop shadow, direction, bezel edge) and <b>Glare and Sheen</b> (light position and drift, sheen bands and ripple).</td></tr>
-      <tr><td>Game Gear, Neo Geo Pocket, Neo Geo Pocket Color</td><td><b>lcd3x</b>, <b>LCD Grid</b>, <b>Dot</b> or <b>Sharp Pixels</b></td><td>lcd3x: Brighten Scanlines, Brighten LCD. LCD Grid: Fade Rows, Fade Columns. Dot: Dot Contrast, Dot Glow.</td></tr>
+      <tr><td>Game Boy, Game Boy Color, Game Boy Advance</td><td><b>PT SkyWalker541</b>, <b>lcd3x</b> (by Gigaherz), <b>LCD Grid</b> (lcd3x without its color stripes), <b>Dot</b> (by Themaister), <b>Sharp Pixels</b> or <b>Reflective LCD</b> (ChaOS's own: an unlit screen)</td><td>Game System (which screen it imitates). Pages for <b>Screen</b> (backing colour, transparency, darken), <b>Pixels</b> (grid or dots, gap colour, line width), <b>Shadows</b> (drop shadow, direction, bezel edge) and <b>Glare and Sheen</b> (light position and drift, sheen bands and ripple).</td></tr>
+      <tr><td>Game Gear, Neo Geo Pocket, Neo Geo Pocket Color</td><td><b>lcd3x</b>, <b>LCD Grid</b>, <b>Dot</b>, <b>Sharp Pixels</b> or <b>Reflective LCD</b></td><td>lcd3x: Brighten Scanlines, Brighten LCD. LCD Grid: Fade Rows, Fade Columns. Dot: Dot Contrast, Dot Glow. Reflective LCD: Screen (Galaxy, Pocket, Light, Frost, Lime or Rainbow), Dot Shadow, its distance and direction, Grid Strength, Contrast, Sparkle.</td></tr>
       <tr><td>Dreamcast</td><td><b>Scanlines</b>, or <b>Scanlines + Grille</b> (ChaOS's own)</td><td>In a game: MENU, <b>Options</b>, <b>Shader</b>.</td></tr>
     </tbody>
   </table>
@@ -437,7 +438,7 @@
       <ul>
         <li><b>Display Mode</b> per console: <b>Integer</b> (whole-number scaling, every pixel the same size), <b>Aspect</b> (as large as the game's shape allows) or <b>Stretch</b> (the whole screen). TV consoles start in Aspect. Every shader works in all three; PT keeps Integer's look in the other two. Changed in a game, it changes as you press.</li>
         <li><b>Overlays</b>: frames drawn around the picture. Included for Game Boy, Game Boy Color and Game Boy Advance (by SkyWalker541, KrutzOtrem and <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>), Game Gear and Neo Geo Pocket Color (by KrutzOtrem), and PICO-8 (by SkyWalker541).</li>
-        <li><b>Grids, tints and shaders</b>: an overlay can lay a pattern over the game (an LCD grid: STN, PixelPop, LCD Grid, DMG Grid) or a plain colour. Every shader draws a pattern of its own, so a grid overlay and a shader never go together: with a shader on, grid overlays aren't in the Overlay list, and with one chosen, the Shader can't be turned on. The rows say so. Frames and colour tints go with any shader.</li>
+        <li><b>Grids, tints and shaders</b>: an overlay can lay a pattern over the game (an LCD grid: STN, PixelPop, LCD Grid, DMG Grid) or a plain colour. Every shader draws a pattern of its own, so a grid overlay and a shader never go together: with a shader on, grid overlays aren't in the Overlay list, and with one chosen, the Shader can't be turned on. The rows say so. Frames and colour tints go with any shader. Electrical_Ride7461's overlays each turn on the Reflective LCD screen they were drawn for; choosing another overlay puts your own shader back.</li>
         <li><b>Add your own</b>: every console has a folder in <code>Overlays/</code>. Use PNGs with a transparent window for the game (<b>1024×768</b>, or another size, which is scaled to fit). An overlay is offered at the Display Mode whose picture its window matches in size; one whose window isn't in the middle has the game moved into it. Your own grids and tints are told apart the same way. The <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a> has many more.</li>
         <li>The included overlays come back after an update if missing. Yours are never touched.</li>
         <li><b>Crop Overscan</b> for NES, TurboGrafx-16 and Master System: trims the edges an old TV hid, where some games leave flickering tiles or a blank column. In the console's menu and the in-game menu; in a game it shows as soon as you go back to it.</li>
@@ -968,6 +969,9 @@
     <div class="pro-grid">
       <div class="pro-card"><h4>The Brick Pro's Home button</h4><p><b>System Settings</b> &gt; <b>Home Button</b>: <b>Go Home</b> saves your game and goes to the shelves, <b>Mini Player</b> brings Muse or Lore over your game, <b>Fast Forward</b> is F2's, and <b>Nothing</b> is for a button you press by accident.</p></div>
     </div>
+    <figure class="device">
+      <div class="bezel"><img src="img/pro-home.webp" alt="System Settings on a Brick Pro, on the Home Button row" loading="lazy" width="1024" height="768"></div>
+    </figure>
   </div>
 </section>
 
@@ -1030,7 +1034,7 @@
     </div>
     <div class="credit">
       <h4>Overlays, art and fonts</h4>
-      <p>Overlays by <a href="https://github.com/SkyWalker541/TrimUI-Brick-Overlays">SkyWalker541</a> (CC0) and <a href="https://github.com/KrutzOtrem/Trimui-Brick-Overlays">KrutzOtrem</a> (MIT), via <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a>, and on Pre-Release by <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>, with their permission. Fancy Pants console photographs by <a href="https://commons.wikimedia.org/wiki/User:Evan-Amos">Evan Amos</a>. Fonts, all under the OFL: <a href="https://github.com/googlefonts/josefinsans">Josefin Sans</a> by Santiago Orozco, <a href="https://github.com/indestructible-type/Jost">Jost</a> by Owen Earl, <a href="https://fonts.google.com/noto">Noto</a> by Google and Adobe, <a href="https://github.com/quiple/galmuri">Galmuri11</a> by Lee Minseo, <a href="https://github.com/Gissio/font_tiny5">Tiny5</a> by Stefan Schmidt, and for ebooks <a href="https://github.com/googlefonts/literata">Literata</a> by TypeTogether, <a href="https://github.com/googlefonts/CrimsonPro">Crimson Pro</a> by Jacques Le Bailly, <a href="https://github.com/googlefonts/atkinson-hyperlegible-next">Atkinson Hyperlegible Next</a> by the Braille Institute and <a href="https://github.com/googlefonts/inter">Inter</a> by Rasmus Andersson.</p>
+      <p>Overlays by <a href="https://github.com/SkyWalker541/TrimUI-Brick-Overlays">SkyWalker541</a> (CC0) and <a href="https://github.com/KrutzOtrem/Trimui-Brick-Overlays">KrutzOtrem</a> (MIT), via <a href="https://github.com/LoveRetro/nextui-community-overlays">NextUI Community Overlays</a>, and <a href="https://www.reddit.com/user/Electrical_Ride7461">Electrical_Ride7461</a>, with their permission. Fancy Pants console photographs by <a href="https://commons.wikimedia.org/wiki/User:Evan-Amos">Evan Amos</a>. Fonts, all under the OFL: <a href="https://github.com/googlefonts/josefinsans">Josefin Sans</a> by Santiago Orozco, <a href="https://github.com/indestructible-type/Jost">Jost</a> by Owen Earl, <a href="https://fonts.google.com/noto">Noto</a> by Google and Adobe, <a href="https://github.com/quiple/galmuri">Galmuri11</a> by Lee Minseo, <a href="https://github.com/Gissio/font_tiny5">Tiny5</a> by Stefan Schmidt, and for ebooks <a href="https://github.com/googlefonts/literata">Literata</a> by TypeTogether, <a href="https://github.com/googlefonts/CrimsonPro">Crimson Pro</a> by Jacques Le Bailly, <a href="https://github.com/googlefonts/atkinson-hyperlegible-next">Atkinson Hyperlegible Next</a> by the Braille Institute and <a href="https://github.com/googlefonts/inter">Inter</a> by Rasmus Andersson.</p>
     </div>
     <div class="credit">
       <h4>Ports</h4>

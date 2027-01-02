@@ -8310,6 +8310,10 @@ static int menu_build(app *a, screen_id screen, int sys,
 
 			u.sticks = plat_sticks(raw);
 		}
+#ifdef CHAOS_SHOTS
+		/* the Brick Pro's rows, for its own pictures (tools/webshots.py) */
+		if (getenv("TORTOS_LIGHTS") && !strcmp(getenv("TORTOS_LIGHTS"), "pro")) u.sticks = true;
+#endif
 		u.show_clock = g_status_clock ? "On" : "Off";
 		u.show_batt  = STATUS_BATT_NAMES[g_status_batt];
 		if (u.sticks) { u.home_key = HOME_KEY[g_home_key].name; u.home_hint = HOME_KEY[g_home_key].hint; }
@@ -41840,6 +41844,9 @@ static void take_shot(app *a)
 		{
 			bool hide[GM_ROWS] = { false };
 
+#ifdef CHAOS_SHOTS
+			hide[GM_OPTIONS] = true;      /* Dreamcast's alone, as game_menu has it */
+#endif
 			hide[GM_DISC] = g_disc_n < 2;
 			hide[GM_OVERSCAN] = !os_for(a->sys.systems[gm_owner(a)].tag);
 			hide[GM_SHAPE] = !shape_shown(a, gm_owner(a));

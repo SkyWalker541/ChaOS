@@ -9,9 +9,11 @@
 # settings it needs (theme, layout, list view) in the stage's database first,
 # and runs under faketime so the clock in the headings is the same in all.
 # chaos-transfer is ChaOS Transfer's PIN page (res/web) in headless Chrome,
-# served as the Brick serves it. gb-sort-ask.webp and gb-sort.webp need ROMs
-# with real headers, so they are taken by hand (the commit that last changed
-# them says how).
+# served as the Brick serves it. gb-sort needs ROMs whose headers say they are
+# in the wrong folder: made for that one picture, and taken away after it.
+#
+# Taken from the Public build, whose version About and Updates show; and
+# PRE, what only Pre-Release has, from that one (its CHAOS_VERSION says).
 #
 # Needs faketime, cwebp, Pillow, ffmpeg and, for chaos-transfer, Chrome.
 import os, sqlite3, subprocess, sys
@@ -27,7 +29,15 @@ FP = {"cards": "fancy"}              # Fancy Pants
 PM = {"cards": "media"}              # Physical Media
 PC = {"cards": "pixel"}              # Pixel Cards
 PB = {"cards": "pixelburst"}         # Pixel Burst
-MS, GB, GBA, PS, NES = "1", "2", "11", "7", "0"   # --sys, release order
+# --sys counts the shelves, by release date. Dreamcast's came to the stage and
+# moved all after it along by one: Lore's picture was Ports', and PortMaster's
+# PICO-8's (2027-01-01). So they are counted from this list, and stage() stops
+# if the stage has others.
+SHELVES = ["NES", "Master System", "Game Boy", "Genesis", "TurboGrafx-16", "Game Gear", "SNES", "PlayStation",
+           "Neo Geo Pocket", "Game Boy Color", "Neo Geo Pocket Color", "Dreamcast", "Game Boy Advance", "PICO-8", "Ports"]
+NES, MS, GB, PS, DC, GBA, PICO8, PORTS = (str(SHELVES.index(s)) for s in (
+    "NES", "Master System", "Game Boy", "PlayStation", "Dreamcast", "Game Boy Advance", "PICO-8", "Ports"))
+LORE = str(len(SHELVES))             # after the consoles
 
 # name: (settings, flags)
 SHOTS = {
@@ -42,9 +52,8 @@ SHOTS = {
     "home-vertical":     ({**PJ, "cards_dir": "vertical"}, ["--sys", MS]),
     "home-cubic":        ({**PJ, "cards_dir": "both"}, ["--sys", MS]),
     "ps-shelf":          (FP, ["--sys", PS]),
-    # dc-shelf is taken by hand: the stage has no Dreamcast games (--sys, on a
-    # stage with some in Roms/Dreamcast)
-    "pico8-shelf":       (FP, ["--sys", "12"]),
+    "dc-shelf":          (FP, ["--sys", DC]),
+    "pico8-shelf":       (FP, ["--sys", PICO8]),
     # a shelf of games
     "games-fancy":       (FP, ["--sys", GB, "--screen", "games"]),
     "games-pixelcards":  (PC, ["--sys", GB, "--screen", "games"]),
@@ -56,12 +65,12 @@ SHOTS = {
     "listview-art-right": ({**PJ, "game_view": "list-art-right"}, ["--sys", GBA, "--screen", "games"]),
     "info":              (PJ, ["--sys", MS, "--screen", "games", "--info"]),
     "ps-games":          (FP, ["--sys", PS, "--screen", "games"]),
-    "pico8-games":       (FP, ["--sys", "12", "--screen", "games"]),
-    "pm-home":           (FP, ["--sys", "13", "--screen", "games"]),
-    "pm-list":           ({**PB, "game_view": "list-art-left"}, ["--sys", "13", "--screen", "games"]),
+    "pico8-games":       (FP, ["--sys", PICO8, "--screen", "games"]),
+    "pm-home":           (FP, ["--sys", PORTS, "--screen", "games"]),
+    "pm-list":           ({**PB, "game_view": "list-art-left"}, ["--sys", PORTS, "--screen", "games"]),
     # Lore and Muse
-    "lore-card":         (PJ, ["--sys", "14"]),
-    "lore-shelf":        (PJ, ["--sys", "14", "--screen", "games"]),
+    "lore-card":         (PJ, ["--sys", LORE]),
+    "lore-shelf":        (PJ, ["--sys", LORE, "--screen", "games"]),
     "lore-np":           (PJ, ["--nowplaying", "4", "1", "74"]),
     "lore-read":         (PJ, ["--nowplaying", "6", "0", "13", "--readalong"]),
     "muse-np":           (PJ, ["--nowplaying", "1", "2", "71"]),
@@ -71,7 +80,7 @@ SHOTS = {
     "menu-pixelburst":   (PB, ["--menu", "0"]),
     "appearance":        (PN, ["--appearance", "0"]),
     "chaos-appearance":  (PN, ["--appearance", "3"]),
-    "shelves":           (PN, ["--shelves", "5"]),
+    "shelves":           (PN, ["--shelves", "6"]),
     "about":             (PN, ["--about"]),
     "updates":           (PN, ["--updates", "0"]),
     "datetime":          (PN, ["--datetime", "0"]),
@@ -87,6 +96,8 @@ SHOTS = {
     "sync":              (PN, ["--sync", "on"]),
     "sync-get":          (PN, ["--sync", "get"]),
     "sync-pair":         (PN, ["--sync", "pair"]),
+    "gb-sort-ask":       (PN, ["--gbask", "3"]),
+    "gb-sort":           (PN, ["--gbsort", "0"]),
     "multidisc-ask":     (PN, ["--dsask", "3"]),
     "multidisc":         (PN, ["--ds", "1"]),
     "power":             (PN, ["--port-power", "0"]),
@@ -95,6 +106,8 @@ SHOTS = {
     "pro-btntest":       (PN, ["--btntest", "14"]),
     "pro-stick":         (PN, ["--stickpage", "10"]),
     "pro-lights":        (PN, ["--lights", "21"]),
+    # Pre-Release's own: taken only from that build, as Public has no such row
+    "pro-home":          (PN, ["--syspage", "9"]),
     # Glass and Lights
     "glass-menu":        (FP, ["--glass", "purple", "--sys", MS, "--menu", "4"]),
     "glass-game":        (FP, ["--glass", "ice", "--sys", GBA, "--screen", "games", "--gmenu", "1"]),
@@ -108,10 +121,10 @@ SHOTS = {
     # a console's menu and the in-game menu
     "sysmenu":           (PN, ["--sys", MS, "--screen", "games", "--menu", "0"]),
     "performance":       (PN, ["--sys", MS, "--screen", "games", "--menu", "9"]),
-    "ports-layout":      (PN, ["--sys", "13", "--screen", "games", "--menu", "6"]),
+    "ports-layout":      (PN, ["--sys", PORTS, "--screen", "games", "--menu", "6"]),
     "slots":             (PN, ["--sys", GBA, "--slots", "1"]),
-    "gmenu-cheats":      (PN, ["--sys", NES, "--screen", "games", "--gmenu", "10"]),
-    "overscan":          (PN, ["--sys", NES, "--screen", "games", "--gmenu", "8"]),
+    "gmenu-cheats":      (PN, ["--sys", NES, "--screen", "games", "--gmenu", "11"]),
+    "overscan":          (PN, ["--sys", NES, "--screen", "games", "--gmenu", "9"]),
     "ps-gm":             (PN, ["--sys", PS, "--screen", "games", "--gmdisc", "2", "--gmenu", "3"]),
     "ps-disc":           (PN, ["--sys", PS, "--screen", "games", "--gmdisc", "2", "--discpage", "1"]),
     "ps-how":            (PN, ["--sys", PS, "--screen", "games", "--gmdisc", "2", "--discpage", "11", "how"]),
@@ -122,20 +135,45 @@ SHOTS = {
     "gmenu":             (PN, ["--sys", GBA, "--screen", "games", "--gmenu", "0"]),
     "chaos-shader":      (PN, ["--sys", NES, "--screen", "games", "--shader", "-1", "3"]),
     "shader-gb":         (PN, ["--sys", GB, "--screen", "games", "--shader", "-1", "0"]),
+    "shader-reflective": ({**PN, "shader.GB.pt_style": "5"}, ["--sys", GB, "--screen", "games", "--shader", "-1", "3"]),
     "shader-gb-speed":   (PN, ["--sys", GB, "--screen", "games", "--shader", "-1", "0", "--speed", "5.2", "11.8", "16.7", "1"]),
     "shader-est":        (PN, ["--sys", GB, "--screen", "games", "--shader", "-1", "0", "--speed", "5.0", "10.9", "16.7", "0"]),
     "speed":             (PN, ["--sys", MS, "--screen", "games", "--shader", "-1", "0", "--speed", "3.1", "9.5", "16.6", "1"]),
 }
 
+PRE = {"pro-home"}
+IS_PRE = "-test" in open(os.path.join(ROOT, "CHAOS_VERSION")).read()
+
 
 def stage():
     subprocess.run(["sh", os.path.join(ROOT, "tools", "mkstage.sh"), STAGE], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "webstage.py"), STAGE], check=True)
+    have = set(os.listdir(os.path.join(STAGE, "roms")))
+    if have != set(SHELVES):
+        sys.exit(f"webshots: the stage's shelves aren't SHELVES: {sorted(have ^ set(SHELVES))}")
+
+
+def misfiled():
+    """Invented games in the wrong folder, by their headers (src/gamecore.c)"""
+    made = []
+    for folder, name, color in (("Game Boy", "Moonlit Hollow.gb", 0xC0), ("Game Boy", "Lantern Light.gb", 0x80),
+                                ("Game Boy Color", "Paper Pilot.gbc", 0), ("Neo Geo Pocket", "Tide Racer.ngp", None)):
+        r = bytearray(0x8000)
+        if color is None:
+            r[0:28] = b"COPYRIGHT BY SNK CORPORATION"
+            r[0x23] = 0x10
+        else:
+            r[0x143] = color
+        made.append(os.path.join(STAGE, "roms", folder, name))
+        with open(made[-1], "wb") as f:
+            f.write(r)
+    return made
 
 
 def settings(kv):
     db = os.path.join(STAGE, "ud", "tortos.db")
-    base = {"cards": "pixelbig", "cards_dir": "horizontal", "game_view": "normal"}
+    base = {"cards": "pixelbig", "cards_dir": "horizontal", "game_view": "normal",
+            "shader.GB.pt_style": "0"}
     base.update(kv)
     c = sqlite3.connect(db)
     c.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
@@ -154,10 +192,10 @@ def shot(name, kv, flags):
                TORTOS_CARD=f"{STAGE}/card", TORTOS_USERDATA=f"{STAGE}/ud",
                TORTOS_SHARED=f"{STAGE}/root", TORTOS_FONT=os.path.join(ROOT, "res/fonts/menu.ttf"),
                SDL_VIDEODRIVER="offscreen")
-    if name.startswith("pro-"):
-        env["TORTOS_LIGHTS"] = "pro"
-    elif name.startswith("lights"):
-        env["TORTOS_LIGHTS"] = "brick"
+    # every Brick has lights, so Appearance has their row
+    env["TORTOS_LIGHTS"] = "pro" if name.startswith("pro-") else "brick"
+    env["TORTOS_TOPUSB"] = "1"       # and the top USB-C port its own
+    made = misfiled() if name == "gb-sort" else []
     with open("/tmp/tortos_fake_batt", "w") as f:
         f.write("76\n")
     try:
@@ -165,6 +203,8 @@ def shot(name, kv, flags):
                             "--shot", png] + flags, env=env, cwd=ROOT, capture_output=True, text=True)
     finally:
         os.remove("/tmp/tortos_fake_batt")
+        for f in made:
+            os.remove(f)
     if not os.path.exists(png) or os.path.getsize(png) == 0:
         sys.exit(f"webshots: {name} failed\n{r.stderr[-800:]}")
     subprocess.run(["cwebp", "-quiet", "-q", "82", png, "-o", os.path.join(OUT, name + ".webp")], check=True)
@@ -194,7 +234,9 @@ def transfer():
 
 
 if __name__ == "__main__":
-    want = sys.argv[1:] or list(SHOTS) + ["chaos-transfer"]
+    want = sys.argv[1:] or (sorted(PRE) if IS_PRE else [n for n in SHOTS if n not in PRE] + ["chaos-transfer"])
+    if any((n in PRE) != IS_PRE for n in want if n != "chaos-transfer"):
+        sys.exit("webshots: the site shows Public's screens, and Pre-Release's only for " + ", ".join(sorted(PRE)))
     stage()
     for n in want:
         if n == "chaos-transfer":
