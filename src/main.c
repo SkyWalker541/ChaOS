@@ -14959,56 +14959,7 @@ static ctl_dir controls_dir(void)
 	return CTL_HORIZONTAL;
 }
 
-/* MENU > Controls: what every button does, a page per place. Read-only like
- * About, and paged with left and right the way Play Time changes its window -
- * the whole list at once is thirty rows nobody reads. */
-static void controls_screen(app *a)
-{
-	ctl_page page = CTL_MOVING;
-	bool done = false;
-
-	ctl_set_fn_volume(plat_brightness_on_volume());
-	ctl_set_battery_lights(plat_battery_lights());
-	ctl_set_sticks(plat_sticks((int[4]){ 0 }));
-	ctl_set_home(plat_sticks((int[4]){ 0 }) ? HOME_KEY[g_home_key].name : NULL);
-
-	while (!done && !want_quit && a->running) {
-		menu_row rows[CTL_MAX_ROWS];
-		char head[80];
-		int n = ctl_rows(page, controls_dir(), rows);
-
-		snprintf(head, sizeof head, "Main Menu Controls");
-
-		plat_input_poll(&a->in);
-		if (a->in.quit_requested) { a->running = false; return; }
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return; }
-		if (menu_leaving(a)) done = true;
-		/* SELECT opens Muse here as it does on every other menu screen -
-		 * which is one of the things this page exists to tell you. */
-		if (a->in.pressed[IN_SELECT]) muse_open(a, NULL, NULL);
-		if (a->in.pressed[IN_START]) lore_open(a, NULL, NULL);
-
-		/* ChaOS: to the ends and no further, as the footer's arrows say */
-		if (in_repeat(&a->in, IN_RIGHT) && page + 1 < CTL_PAGES) page = (ctl_page)(page + 1);
-		if (in_repeat(&a->in, IN_LEFT) && page > 0) page = (ctl_page)(page - 1);
-		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
-		if (in_repeat(&a->in, IN_VOLDN))    plat_volume_nudge(-1);
-		if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
-		if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
-
-		tick_tint(a);
-		draw_shelf(a);
-		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
-		SDL_RenderFillRect(a->r, NULL);
-		g_menu_status = true;   /* a main page: the clock and battery */
-		menu_draw(a, head, rows, n, -1, menu_std_width(a), MENU_ACCENT);
-		g_menu_status = false;
-		plat_draw_osd(a->r);
-		plat_present();
-		SDL_Delay(8);
-	}
-}
+static void controls_screen(app *a);      /* ChaOS: with the device's picture, below (hw_device) */
 
 /* The widest row of one built menu. */
 static int menu_measure(const menu_row *rows, int n, const char *heading)
@@ -31004,6 +30955,82 @@ static int btntest_mid(TTF_Font *f)
 	return TTF_FontAscent(f) - top / 2;
 }
 
+/* The device, its middle at mx and its top at y0, every button named: `k` is its size,
+ * 1 as Button Test has it. Lit while down, green once seen; cal and raw lean the
+ * sticks, NULL at rest. What its drawn screen shows is the caller's: the screen back. */
+static SDL_Rect hw_device(app *a, int mx, int y0, float k, const bool seen[HWT_COUNT], const bool down[HWT_COUNT], bool mute,
+                          bool sticks, const plat_stick_cal *cal, const int *raw)
+{
+#define S(v) ((int)lroundf((float)(v) * k))
+	TTF_Font *fs = ui_font(UI_F_META);
+	const int mid = btntest_mid(fs);
+	const SDL_Rect body = { mx - S(HWT_W / 2), y0, S(HWT_W), S(HWT_H) }, glass = { mx - S(144), y0 + S(20), S(288), S(162) };
+	const SDL_Color on = accent_ink(), name = { 16, 18, 26, 255 };
+	const int side = k < 1 ? 18 : 30;      /* from the edge to the names beside it */
+	int b, pass;
+
+	/* what is behind the body and over its edge, then the body, then what is on it */
+	for (pass = 0; pass < 2; pass++) {
+		if (pass) {
+			ui_round_rect(a->r, &(SDL_Rect){ body.x - 2, body.y - 2, body.w + 4, body.h + 4 }, S(32) + 2, (SDL_Color){ 74, 79, 94, 255 });
+			ui_round_rect(a->r, &body, S(32), (SDL_Color){ 30, 33, 43, 255 });
+			ui_round_rect(a->r, &(SDL_Rect){ glass.x - 4, glass.y - 4, glass.w + 8, glass.h + 8 }, 14, (SDL_Color){ 18, 20, 27, 255 });
+			ui_round_rect(a->r, &glass, 10, (SDL_Color){ 9, 10, 15, 255 });
+			/* the d-pad's middle, so that its arms are one cross */
+			ui_round_rect(a->r, &(SDL_Rect){ mx + S(HWT_AT[HWT_UP].x) - S(20), y0 + S(HWT_AT[HWT_LEFT].y + (sticks ? 0 : HWT_LOWER)) - S(20), S(40), S(40) }, 2, (SDL_Color){ 50, 54, 66, 255 });
+		} else {
+			/* the slider, which is a switch and no button: lit while it mutes, and not counted */
+			const int cy = y0 + S(HWT_AT[HWT_VOLUP].y);      /* across from Vol +, as Power is from Vol - */
+
+			btntest_key(a->r, (SDL_Rect){ body.x + body.w - 4, cy - S(21), 16, S(42) }, 5, false, mute);
+			ui_text(a->r, fs, "Mute", body.x + body.w + side, cy - mid, -1, mute ? k < 1 ? on : UI_TEXT : UI_TEXT_DIM);
+		}
+		for (b = 0; b < HWT_COUNT; b++) {
+			const int shape = HWT_AT[b].shape, w = shape == HWS_EDGE ? HWT_AT[b].w : S(HWT_AT[b].w), h = S(HWT_AT[b].h);
+			const int cx = shape == HWS_EDGE ? HWT_AT[b].x < 0 ? body.x - 4 : body.x + body.w + 4 : mx + S(HWT_AT[b].x * (shape == HWS_BAR && k < 1 ? 1.08f : 1));      /* (small, the three names need the room) */
+			const int cy = y0 + S(HWT_AT[b].y + (!sticks && (shape == HWS_ARM || shape == HWS_ROUND) ? HWT_LOWER : 0));
+			const SDL_Rect t = { cx - w / 2, cy - h / 2, w, h };
+			const SDL_Color ink = down[b] ? name : seen[b] ? UI_TEXT : UI_TEXT_DIM;      /* on it, and beside it: */
+			const SDL_Color by = down[b] ? on : seen[b] ? UI_TEXT : UI_TEXT_DIM;
+
+			if ((shape == HWS_TAB || shape == HWS_EDGE) != !pass || (hwtest_sticks_only(b) && !sticks)) continue;
+			if (shape == HWS_STICK) {     /* in its well, leaning as the stick does */
+				const int s = b == HWT_R3, well = S(74), cap = S(48);
+				float x = cal && raw ? plat_stick_axis(&cal[s * 2], raw) : 0, y = cal && raw ? plat_stick_axis(&cal[s * 2 + 1], raw) : 0, far = hypotf(x, y);
+				SDL_Rect q;
+
+				if (far > 1) { x /= far; y /= far; }
+				ui_round_rect(a->r, &(SDL_Rect){ cx - well / 2, cy - well / 2, well, well }, well / 2, (SDL_Color){ 62, 66, 78, 255 });
+				ui_round_rect(a->r, &(SDL_Rect){ cx - well / 2 + 2, cy - well / 2 + 2, well - 4, well - 4 }, well / 2 - 2, (SDL_Color){ 16, 18, 25, 255 });
+				q = (SDL_Rect){ cx - cap / 2 + (int)(x * 10), cy - cap / 2 + (int)(y * 10), cap, cap };
+				btntest_key(a->r, q, cap / 2, seen[b], down[b]);
+				ui_text(a->r, fs, HWT_NAME[b], q.x + cap / 2, q.y + cap / 2 - mid, 0, ink);
+				continue;
+			}
+			btntest_key(a->r, t, shape == HWS_ARM ? 7 : shape == HWS_EDGE ? 5 : shape == HWS_TAB ? 14 : h / 2, seen[b], down[b]);
+			if (shape == HWS_ARM) {       /* an arrow, drawn: the face has none */
+				int dx = b == HWT_LEFT ? -1 : b == HWT_RIGHT ? 1 : 0, dy = b == HWT_UP ? -1 : b == HWT_DOWN ? 1 : 0, i;
+
+				SDL_SetRenderDrawColor(a->r, ink.r, ink.g, ink.b, 255);
+				for (i = 0; i < 10; i++) {
+					int px = cx + dx * (5 - i), py = cy + dy * (5 - i);
+
+					if (dx) SDL_RenderDrawLine(a->r, px, cy - i, px, cy + i);
+					else    SDL_RenderDrawLine(a->r, cx - i, py, cx + i, py);
+				}
+			} else if (shape == HWS_EDGE) {
+				ui_text(a->r, fs, HWT_NAME[b], HWT_AT[b].x < 0 ? body.x - side : body.x + body.w + side, cy - mid, HWT_AT[b].x < 0 ? 1 : -1, by);
+			} else if (shape == HWS_BAR) {
+				ui_text(a->r, fs, HWT_NAME[b], cx, cy + S(10), 0, by);
+			} else {
+				ui_text(a->r, fs, HWT_NAME[b], cx, (shape == HWS_TAB ? t.y + S(18) : cy) - mid, 0, ink);
+			}
+		}
+	}
+	return glass;
+#undef S
+}
+
 /* `last`: the button pressed last, on the drawn screen, or -1 */
 static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT_COUNT], bool sticks,
                          const plat_stick_cal *cal, const int raw[4], int last, float leave)
@@ -31011,73 +31038,15 @@ static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT
 	const SDL_Rect panel = PM_PANEL;
 	TTF_Font *fs = ui_font(UI_F_META), *ft = ui_font(UI_F_TITLE);
 	const int ls = ui_font_line(UI_F_META), mid = btntest_mid(fs), mx = panel.x + panel.w / 2, y0 = panel.y + 134;
-	const SDL_Rect body = { mx - HWT_W / 2, y0, HWT_W, HWT_H }, glass = { mx - 144, y0 + 20, 288, 162 };
-	const SDL_Color on = accent_ink(), name = { 16, 18, 26, 255 };
-	int b, pass, total = hwtest_total(sticks), got = 0;
+	const SDL_Color on = accent_ink();
+	SDL_Rect glass;
+	int b, total = hwtest_total(sticks), got = 0;
 	char meta[24];
 
 	for (b = 0; b < HWT_COUNT; b++) if (seen[b] && (sticks || !hwtest_sticks_only(b))) got++;
 	snprintf(meta, sizeof meta, got == total ? "All %d" : "%d of %d", got == total ? total : got, total);
 	pm_frame_begin(a, MENU_ACCENT, "Button Test", meta);
-
-	/* what is behind the body and over its edge, then the body, then what is on it */
-	for (pass = 0; pass < 2; pass++) {
-		if (pass) {
-			ui_round_rect(a->r, &(SDL_Rect){ body.x - 2, body.y - 2, body.w + 4, body.h + 4 }, 34, (SDL_Color){ 74, 79, 94, 255 });
-			ui_round_rect(a->r, &body, 32, (SDL_Color){ 30, 33, 43, 255 });
-			ui_round_rect(a->r, &(SDL_Rect){ glass.x - 4, glass.y - 4, glass.w + 8, glass.h + 8 }, 14, (SDL_Color){ 18, 20, 27, 255 });
-			ui_round_rect(a->r, &glass, 10, (SDL_Color){ 9, 10, 15, 255 });
-			/* the d-pad's middle, so that its arms are one cross */
-			ui_round_rect(a->r, &(SDL_Rect){ mx + HWT_AT[HWT_UP].x - 20, y0 + HWT_AT[HWT_LEFT].y + (sticks ? 0 : HWT_LOWER) - 20, 40, 40 }, 2, (SDL_Color){ 50, 54, 66, 255 });
-		} else {
-			/* the slider, which is a switch and no button: lit while it mutes, and not counted */
-			const bool m = g_btntest_shot < 0 && plat_muted();
-			const int cy = y0 + HWT_AT[HWT_VOLUP].y;      /* across from Vol +, as Power is from Vol - */
-
-			btntest_key(a->r, (SDL_Rect){ body.x + body.w - 4, cy - 21, 16, 42 }, 5, false, m);
-			ui_text(a->r, fs, "Mute", body.x + body.w + 30, cy - mid, -1, m ? UI_TEXT : UI_TEXT_DIM);
-		}
-		for (b = 0; b < HWT_COUNT; b++) {
-			const int shape = HWT_AT[b].shape, w = HWT_AT[b].w, h = HWT_AT[b].h, cx = mx + HWT_AT[b].x;
-			const int cy = y0 + HWT_AT[b].y + (!sticks && (shape == HWS_ARM || shape == HWS_ROUND) ? HWT_LOWER : 0);
-			const SDL_Rect t = { cx - w / 2, cy - h / 2, w, h };
-			const SDL_Color ink = down[b] ? name : seen[b] ? UI_TEXT : UI_TEXT_DIM;      /* on it, and beside it: */
-			const SDL_Color by = down[b] ? on : seen[b] ? UI_TEXT : UI_TEXT_DIM;
-
-			if ((shape == HWS_TAB || shape == HWS_EDGE) != !pass || (hwtest_sticks_only(b) && !sticks)) continue;
-			if (shape == HWS_STICK) {     /* in its well, leaning as the stick does */
-				const int s = b == HWT_R3;
-				float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw), far = hypotf(x, y);
-				SDL_Rect k;
-
-				if (far > 1) { x /= far; y /= far; }
-				ui_round_rect(a->r, &(SDL_Rect){ cx - 37, cy - 37, 74, 74 }, 37, (SDL_Color){ 62, 66, 78, 255 });
-				ui_round_rect(a->r, &(SDL_Rect){ cx - 35, cy - 35, 70, 70 }, 35, (SDL_Color){ 16, 18, 25, 255 });
-				k = (SDL_Rect){ cx - 24 + (int)(x * 10), cy - 24 + (int)(y * 10), 48, 48 };
-				btntest_key(a->r, k, 24, seen[b], down[b]);
-				ui_text(a->r, fs, HWT_NAME[b], k.x + 24, k.y + 24 - mid, 0, ink);
-				continue;
-			}
-			btntest_key(a->r, t, shape == HWS_ARM ? 7 : shape == HWS_EDGE ? 5 : shape == HWS_TAB ? 14 : h / 2, seen[b], down[b]);
-			if (shape == HWS_ARM) {       /* an arrow, drawn: the face has none */
-				int dx = b == HWT_LEFT ? -1 : b == HWT_RIGHT ? 1 : 0, dy = b == HWT_UP ? -1 : b == HWT_DOWN ? 1 : 0, k;
-
-				SDL_SetRenderDrawColor(a->r, ink.r, ink.g, ink.b, 255);
-				for (k = 0; k < 10; k++) {
-					int px = cx + dx * (5 - k), py = cy + dy * (5 - k);
-
-					if (dx) SDL_RenderDrawLine(a->r, px, cy - k, px, cy + k);
-					else    SDL_RenderDrawLine(a->r, cx - k, py, cx + k, py);
-				}
-			} else if (shape == HWS_EDGE) {
-				ui_text(a->r, fs, HWT_NAME[b], HWT_AT[b].x < 0 ? body.x - 30 : body.x + body.w + 30, cy - mid, HWT_AT[b].x < 0 ? 1 : -1, by);
-			} else if (shape == HWS_BAR) {
-				ui_text(a->r, fs, HWT_NAME[b], cx, cy + 10, 0, by);
-			} else {
-				ui_text(a->r, fs, HWT_NAME[b], cx, (shape == HWS_TAB ? t.y + 18 : cy) - mid, 0, ink);
-			}
-		}
-	}
+	glass = hw_device(a, mx, y0, 1, seen, down, g_btntest_shot < 0 && plat_muted(), sticks, cal, raw);
 
 	/* the drawn screen has the last one pressed, large */
 	if (last >= 0) ui_text(a->r, ft, HWT_NAME[last], mx, glass.y + glass.h / 2 - btntest_mid(ft), 0, down[last] ? on : UI_TEXT);
@@ -31106,6 +31075,96 @@ static void btntest_draw(app *a, const bool seen[HWT_COUNT], const bool down[HWT
 	}
 	pm_footer(a, "Press every button. Hold Select + Start to leave");
 	pm_frame_end(a);
+}
+
+/* ---- ChaOS: MENU > Help > Controls (controls.h) -------------------------------
+ *
+ * The device this is, with every button named, and beside it what they do, a page
+ * per place: left and right go through the pages, up and down through a page's
+ * rows, and the row it is on lights its buttons on the picture. */
+#define CTL_K 0.84f
+#define CTL_LIST_X 612      /* the words: clear of the picture's own, and of the panel's edge */
+#define CTL_LIST_W 366
+
+static void controls_draw(app *a, ctl_page page, int sel)
+{
+	static const bool none[HWT_COUNT];
+	const SDL_Rect panel = PM_PANEL;
+	const bool sticks = ctl_has_sticks();
+	TTF_Font *fs = ui_font(UI_F_META);
+	const int mx = panel.x + 288, y0 = panel.y + 158, ls = ui_font_line(UI_F_META);
+	const int x = CTL_LIST_X, w = CTL_LIST_W, top = panel.y + 84 + 16, bottom = panel.y + panel.h - 24 - ls - 14;
+	menu_row rows[CTL_MAX_ROWS];
+	const int n = ctl_rows(page, controls_dir(), rows), h = (bottom - top) / CTL_PAGE_MOST;
+	bool down[HWT_COUNT];
+	SDL_Rect glass;
+	unsigned lit;
+	char meta[32];
+	int i;
+
+	snprintf(meta, sizeof meta, "%d of %d", (int)page + 1, (int)CTL_PAGES);
+	pm_frame_begin(a, MENU_ACCENT, ctl_page_name(page), meta);
+	lit = ctl_lit(rows[sel].label);
+	for (i = 0; i < HWT_COUNT; i++) down[i] = lit >> i & 1;
+	glass = hw_device(a, mx, y0, CTL_K, none, down, lit >> CTL_MUTE_BIT & 1, sticks, NULL, NULL);
+	{      /* its name on the drawn screen, as large as there is room for */
+		const ui_font_role F[] = { UI_F_TITLE, UI_F_LABEL, UI_F_MENU, UI_F_META };
+		int f = 0;
+
+		while (f < 3 && ui_text_width(ui_font(F[f]), rows[sel].label) > glass.w - 20) f++;
+		ui_text(a->r, ui_font(F[f]), rows[sel].label, mx, glass.y + glass.h / 2 - btntest_mid(ui_font(F[f])), 0, accent_ink());
+	}
+	ui_text(a->r, fs, sticks ? "Brick Pro" : "Brick", mx, y0 + (int)(HWT_H * CTL_K) + 12, 0, UI_TEXT_DIM);
+	for (i = 0; i < n; i++) {
+		const int y = top + i * h, lm = TTF_FontHeight(fs);
+
+		if (i == sel) ui_round_rect(a->r, &(SDL_Rect){ x - 12, y + 2, w + 14, h - 4 }, 12, (SDL_Color){ 255, 255, 255, 26 });
+		ui_text_marquee(a->r, fs, rows[i].label, x, y + h / 2 - lm + 1, w, 0, i == sel ? accent_ink() : UI_TEXT);
+		ui_text_marquee(a->r, fs, rows[i].value, x, y + h / 2 - 1, w, 0, i == sel ? UI_TEXT : UI_TEXT_DIM);
+	}
+	pm_footer(a, "Left/Right: pages   Up/Down: show a button   B: back");
+}
+
+static void controls_set(void)
+{
+	ctl_set_fn_volume(plat_brightness_on_volume());
+	ctl_set_battery_lights(plat_battery_lights());
+	ctl_set_sticks(plat_sticks((int[4]){ 0 }));
+	ctl_set_home(plat_sticks((int[4]){ 0 }) ? HOME_KEY[g_home_key].name : NULL);
+}
+
+static void controls_screen(app *a)
+{
+	int page = 0, sel = 0;
+	bool done = false;
+
+	controls_set();
+	while (!done && !want_quit && a->running) {
+		menu_row rows[CTL_MAX_ROWS];
+		int n = ctl_rows((ctl_page)page, controls_dir(), rows), was = page;
+
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; return; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return; }
+		if (menu_leaving(a)) done = true;
+		/* SELECT opens Muse here as it does on every other menu screen -
+		 * which is one of the things this page exists to tell you. */
+		if (a->in.pressed[IN_SELECT]) muse_open(a, NULL, NULL);
+		if (a->in.pressed[IN_START]) lore_open(a, NULL, NULL);
+		/* ChaOS: to the ends and no further */
+		if (in_repeat(&a->in, IN_RIGHT) && page + 1 < CTL_PAGES) page++;
+		if (in_repeat(&a->in, IN_LEFT) && page > 0) page--;
+		if (page != was) { sel = 0; n = ctl_rows((ctl_page)page, controls_dir(), rows); }
+		if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % n;
+		if (in_repeat(&a->in, IN_UP)) sel = (sel + n - 1) % n;
+		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
+		if (in_repeat(&a->in, IN_VOLDN))    plat_volume_nudge(-1);
+		if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+		if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
+		controls_draw(a, (ctl_page)page, sel);
+		pm_frame_end(a);
+		SDL_Delay(8);
+	}
 }
 
 static void btntest_screen(app *a)
@@ -42838,6 +42897,24 @@ static int fit_hints_check(void)
 			}
 		}
 	}
+	/* ChaOS: and Controls' words beside its picture, on either device, whichever
+	 * way the shelves run, and whatever Home is set to */
+	for (px = 0; px < 2; px++) for (int pro = 0; pro < 2; pro++) for (int k = 0; k < (pro ? HK_COUNT : 1); k++)
+	for (int dir = 0; dir < 3; dir++) for (int page = 0; page < CTL_PAGES; page++) {
+		menu_row rows[CTL_MAX_ROWS];
+		int m, i, j;
+
+		ui_set_pixel(px != 0);
+		ctl_set_sticks(pro);
+		ctl_set_home(pro ? HOME_KEY[k].name : NULL);
+		m = ctl_rows((ctl_page)page, (ctl_dir)dir, rows);
+		for (i = 0; i < m; i++) for (j = 0; j < 2; j++) {
+			const char *say = j ? rows[i].value : rows[i].label;
+			const int w = ui_text_width(ui_font(UI_F_META), say);
+
+			if (w > CTL_LIST_W) { printf("FAIL Controls, %s: \"%s\" is %d px, over its %d\n", ctl_page_name((ctl_page)page), say, w, CTL_LIST_W); bad++; }
+		}
+	}
 	fclose(f);
 	ui_set_pixel(false);
 	if (!n) { printf("FAIL the list holds no hints\n"); bad++; }
@@ -43269,24 +43346,17 @@ static void take_shot(app *a)
 		menu_draw(a, shot_wait, &row, 1, -1, 0, MENU_ACCENT);
 	}
 	if (shot_info) info_preview(a, true);
-	if (shot_controls >= 0) {
-		menu_row rows[CTL_MAX_ROWS];
-		char head[80];
-		ctl_page p = (ctl_page)(shot_controls % CTL_PAGES);
-		int n;
+	if (shot_controls >= 0) {      /* a page by a hundred and its row; 10000 up, a Brick Pro's */
+		controls_set();
+		if (shot_controls >= 10000) { ctl_set_sticks(true); ctl_set_home(HOME_KEY[g_home_key].name); }
+		{
+			menu_row rows[CTL_MAX_ROWS];
+			const ctl_page cp = (ctl_page)(shot_controls % 10000 / 100 % CTL_PAGES);
 
-		ctl_set_fn_volume(plat_brightness_on_volume());
-		ctl_set_battery_lights(plat_battery_lights());
-	ctl_set_sticks(plat_sticks((int[4]){ 0 }));
-	ctl_set_home(plat_sticks((int[4]){ 0 }) ? HOME_KEY[g_home_key].name : NULL);
-		n = ctl_rows(p, controls_dir(), rows);
-
-		snprintf(head, sizeof head, "Main Menu Controls");
-		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
-		SDL_RenderFillRect(a->r, NULL);
-		menu_draw(a, head, rows, n, -1, menu_std_width(a), MENU_ACCENT);
+			controls_draw(a, cp, shot_controls % 100 % ctl_rows(cp, controls_dir(), rows));
+		}
 	}
+
 	if (shot_bt) {
 		/* ChaOS: --bluetooth: the Bluetooth screen with the stack not running,
 		 * as after a boot with it off; --bluetooth starting: on its way up */

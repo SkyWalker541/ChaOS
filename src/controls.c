@@ -13,23 +13,30 @@ static bool sticks;           /* see ctl_set_sticks */
 void ctl_set_fn_volume(bool on) { fn_volume = on; }
 void ctl_set_battery_lights(bool on) { battery_lights = on; }
 void ctl_set_sticks(bool on) { sticks = on; }
+bool ctl_has_sticks(void) { return sticks; }
 
 static const char *home_does;      /* see ctl_set_home */
 void ctl_set_home(const char *does) { home_does = does; }
 
 static const char *const NAMES[CTL_PAGES] = {
-	[CTL_MOVING]   = "Moving",
-	[CTL_SHELF]    = "On the shelf",
-	[CTL_MENUS]    = "In menus",
-	[CTL_MUSE]     = "Now Playing",
-	[CTL_MUSELIST] = "Muse and Lore",
-	[CTL_BOOK]     = "In a book",
+	[CTL_FRONT]    = "On the front",
+	[CTL_SIDES]    = "On the top and sides",
 	[CTL_ANYWHERE] = "Anywhere",
+	[CTL_MOVING]   = "Moving around",
+	[CTL_SHELF]    = "On the shelves",
+	[CTL_MENUS]    = "In menus",
+	[CTL_GAME]     = "In a game",
+	[CTL_STATES]   = "Save states, in a game",
+	[CTL_GAMEMENU] = "In a game's menu",
+	[CTL_PORTS]    = "In ports and PICO-8",
+	[CTL_MUSE]     = "Now Playing",
+	[CTL_MUSELIST] = "In Muse and Lore",
+	[CTL_BOOK]     = "In an ebook",
 };
 
 const char *ctl_page_name(ctl_page p)
 {
-	return NAMES[(unsigned)p < CTL_PAGES ? p : CTL_MOVING];
+	return NAMES[(unsigned)p < CTL_PAGES ? p : CTL_FRONT];
 }
 
 /* "‹  On the shelf · 2 of 5  ›", the arrows only toward a page there is.
@@ -155,39 +162,72 @@ const char *ctl_console_short(const char *tag, const char *name)
 
 /* A PAIR OF BUTTONS IS WRITTEN "L1/R1", with no air around the slash. Eric's,
  * 2026-09-20: spaced out it reads as two separate things rather than one
- * control with two ends, and it is not how he writes them.
- *
- * EVERY PAGE FITS, so none of them moves while it is being read.
- *
- * The panel holds seven rows under a one-line heading, and the last of the
- * seven is the footer. Six lines of content, measured against the shipped text
- * size 2026-09-19: at eight the footer was drawn half off the panel, and a
- * cursorless list that does not fit scrolls itself, which is right for a
- * synopsis and wrong for a table you are trying to read a button off.
- *
- * That ceiling is why the shelf is two pages. Its seven buttons split where
- * the hand does: the pad and the shoulders get you around, and the four face
- * buttons do something to what you have landed on. */
+ * control with two ends, and it is not how he writes them. "+" is together. */
+#define ROW(b, does) out[n++] = (menu_row){ b, does, false }
+
+/* ChaOS: which is which, before what they do. The Brick Pro's sticks are on its
+ * front; the Pixel 2, which has none of this, is drawn no picture. */
+static int front(menu_row *out)
+{
+	int n = 0;
+
+	ROW("D-pad", "Moves you around");
+	if (sticks) ROW("Sticks", "Pressed in: L3, R3");
+	ROW("A/B", "Choose, and back");
+	ROW("X/Y", "More you can do");
+	if (!fn_volume) ROW("F1/F2", "Shortcuts");
+	ROW("MENU", "Menus, and shortcuts");
+	ROW("SELECT/START", "Music, and books");
+	return n;
+}
+
+static int sides(menu_row *out)
+{
+	int n = 0;
+
+	ROW("L1/R1", "The outer shoulders");
+	ROW("L2/R2", "The inner shoulders");
+	ROW("Volume", "Louder, and quieter");
+	if (home_does) ROW("Home", home_does);
+	if (!fn_volume) ROW("Mute switch", "Sound off");
+	ROW("POWER", "Turn off");
+	return n;
+}
+
+/* (the volume and the mute switch say theirs on the page before) */
+static int anywhere(menu_row *out)
+{
+	int n = 0;
+
+	ROW("SELECT/START", "Muse, and Lore");
+	ROW("MENU", "Menu for this place");
+	ROW(fn_volume ? "FN+Volume" : "MENU+Volume", "Brightness");
+	if (!fn_volume) ROW("MENU+X", "Take a screenshot");
+	if (battery_lights) ROW("L2+R2", "Battery level");
+	if (home_does) ROW("Home", home_does);
+	ROW("POWER", "Save and turn off");
+	return n;
+}
+
 static int moving(ctl_dir dir, menu_row *out)
 {
 	int n = 0;
 
 	/* Which axis does what is the whole of UI Direction. Cubic takes both -
-	 * systems on one, games on the other - so it has no letter jump. */
+	 * systems on one, games on the other. */
 	if (dir == CTL_CUBIC) {
-		out[n++] = (menu_row){ "Up/Down",    "Console",        false };
-		out[n++] = (menu_row){ "Left/Right", "Game",           false };
+		ROW("Up/Down", "The next console");
+		ROW("Left/Right", "The next game");
 	} else if (dir == CTL_VERTICAL) {
-		out[n++] = (menu_row){ "Up/Down",    "Move",           false };
-		out[n++] = (menu_row){ "Left/Right", "Next shelf",     false };
+		ROW("Up/Down", "Along the shelf");
+		ROW("Left/Right", "The next shelf");
 	} else {
-		out[n++] = (menu_row){ "Left/Right", "Move",           false };
-		out[n++] = (menu_row){ "Up/Down",    "Next shelf",     false };
+		ROW("Left/Right", "Along the shelf");
+		ROW("Up/Down", "The next shelf");
 	}
-	out[n++] = (menu_row){ "L1/R1", "A screenful", false };
-	/* ChaOS: the letter scrub, with its letter shown big */
-	out[n++] = (menu_row){ "L2/R2", "Letter by letter", false };
-	if (sticks) out[n++] = (menu_row){ "Left stick", "As the d-pad", false };
+	ROW("L1/R1", "A screenful");
+	ROW("L2/R2", "To the next letter");      /* ChaOS: shown big as it goes */
+	if (sticks) ROW("Left stick", "As the d-pad");
 	return n;
 }
 
@@ -195,48 +235,76 @@ static int shelf(ctl_dir dir, menu_row *out)
 {
 	int n = 0;
 
-	out[n++] = (menu_row){ "A", dir == CTL_CUBIC ? "Start the game"
-	                                             : "Open or play",   false };
+	ROW("A", dir == CTL_CUBIC ? "Start the game" : "Open, or play");
 	/* On the cube there is nowhere to go back to - the cube IS the shelf - so
 	 * B is the console's menu there instead. */
-	out[n++] = (menu_row){ "B", dir == CTL_CUBIC ? "Console's menu"
-	                                             : "Back",           false };
-	out[n++] = (menu_row){ "X", "Game details", false };
-	out[n++] = (menu_row){ "Y", "Favorite",     false };
-	/* Here rather than on Anywhere, which is full: it works outside a game,
-	 * and in one L2 and R2 are the game's */
-	if (battery_lights)
-		out[n++] = (menu_row){ "L2+R2", "Battery level", false };
-	/* everywhere, but Anywhere is full; a console's own page has it for games */
-	else
-		out[n++] = (menu_row){ "MENU+X", "Screenshot, anywhere", false };
+	ROW("B", dir == CTL_CUBIC ? "Console's menu" : "Back");
+	ROW("X", "Game info, box art");
+	ROW("Y", "Add to Favorites");
+	ROW("MENU", dir == CTL_CUBIC ? "The main menu" : "Menu for the shelf");
+	if (!fn_volume) ROW("F1 or F2", "Back to the consoles");
 	return n;
 }
 
-/* ChaOS: the menus' own buttons, which no screen named: A and B are in every
- * menu, Left/Right changes a setting in place (held, it keeps going), and in
- * the in-game menu one button held hides the menu to show the game as the
- * shader and overlay chosen draw it. MENU's row stays on Anywhere. */
 static int menus(menu_row *out)
 {
 	int n = 0;
 
-	/* one row for the two where Home needs the other */
-	if (home_does) out[n++] = (menu_row){ "A/B", "Choose/Back", false };
-	else {
-		out[n++] = (menu_row){ "A", "Choose or open", false };
-		out[n++] = (menu_row){ "B", "Back",           false };
-	}
-	out[n++] = (menu_row){ "Left/Right", "Change a setting", false };
-	/* Only the in-game menu has a game behind it, so it needs no footnote;
-	 * the footnote it had gave its line to Home (six lines is the page) */
-	out[n++] = (menu_row){ CTL_PEEK_NAME, "Held: see the game", false };
-	/* Home: either one alone, out of every menu; a game's menus, to the first
-	 * of them (menu_leaving), as Muse's and Lore's own page says of theirs.
-	 * The Pixel 2 has no F1 or F2; MENU does the same there */
-	if (!fn_volume) out[n++] = (menu_row){ "F1 or F2", "Home, or game's menu", false };
-	/* the Brick Pro's own, as System Settings has it */
-	if (home_does) out[n++] = (menu_row){ "Home", home_does, false };
+	ROW("Up/Down", "Move");
+	ROW("A", "Choose, or open");
+	ROW("Left/Right", "Change a setting");
+	ROW("B", "Back one page");
+	ROW("MENU", "Close the menu");
+	/* Home: either one alone, out of every menu. The Pixel 2 has neither */
+	if (!fn_volume) ROW("F1 or F2", "Back to the shelves");
+	return n;
+}
+
+/* What no mapping changes, as a console's own page has it too (cc_shortcuts) */
+static int game(menu_row *out)
+{
+	int n = 0;
+
+	ROW("MENU", "The game's menu");
+	ROW("MENU+SELECT", "Save and quit");
+	if (!fn_volume) ROW("MENU+F1", "Mini player");
+	ROW("F2", "Fast forward");
+	ROW("F1", "Held: rewind, if on");
+	ROW("POWER", "Save and turn off");
+	return n;
+}
+
+static int states(menu_row *out)
+{
+	int n = 0;
+
+	ROW("MENU+R1", "Save your place");
+	ROW("MENU+L1", "Go back to it");
+	ROW("MENU+Left/Right", "Pick the slot");
+	return n;
+}
+
+static int gamemenu(menu_row *out)
+{
+	int n = 0;
+
+	ROW(CTL_PEEK_NAME, "Held: see the game");
+	ROW("B", "Back one page");
+	ROW("MENU", "Back to the game");
+	if (!fn_volume) ROW("F1 or F2", "Its first page");
+	ROW("SELECT/START", "Muse, and Lore");
+	return n;
+}
+
+/* A port reads the buttons itself; ChaOS keeps only these */
+static int ports(menu_row *out)
+{
+	int n = 0;
+
+	ROW("SELECT+START", "Held: quit");
+	ROW("POWER", "Resume, close or off");
+	ROW("B/A", "PICO-8's O and X");
+	ROW("Y/X", "PICO-8's O, X again");
 	return n;
 }
 
@@ -244,103 +312,95 @@ static int muse(menu_row *out)
 {
 	int n = 0;
 
-	/* A on Muse's SHELF opens an album, which the shelf page already says.
-	 * These are the player's own buttons, the ones a shelf does not have. */
-	out[n++] = (menu_row){ "A",          "Play or pause", false };
-	/* ChaOS: a tap skips, held they seek (src/shoulder.h) */
-	out[n++] = (menu_row){ "L1/R1",      "Previous, next", false };
-	/* Ten seconds a tap and further held - see seek_step in main.c. Said as
-	 * what it does, since the numbers do not fit in a value. */
-	out[n++] = (menu_row){ "Left/Right", "Seek, faster held", false };
-	/* "Mode" rather than "Mode, on Now Playing": you press it on Now Playing,
-	 * where the mark beside the track count changes in front of you. Eric's,
-	 * 2026-09-20 - the rest of that sentence was saying what the screen was
-	 * about to show anyway. "Or speed" since 2026-09-30: on a book, which
-	 * plays in order, Y is its speed instead. */
-	out[n++] = (menu_row){ "Y",          "Mode or speed", false };
-	/* B is not here. It goes back in Muse exactly as it does everywhere else,
-	 * and the shelf's page already says so - and with the rule above the
-	 * footer this page has room for five, not six. */
-	/* The pocket lock. It took SELECT's row: "Close Muse" is SELECT
-	 * doing on Muse what the Anywhere page already says it does. F1/F2 are
-	 * L3/R3 to anyone coming from another CFW; the guide says so. */
-	out[n++] = (menu_row){ fn_volume ? "FN+both Vol" : "F1+F2", "Lock, held", false };
+	ROW("A", "Play, or pause");
+	ROW("L1/R1", "Last, or next track");
+	ROW("Left/Right", "10 seconds, or more");
+	ROW("Y", "Play mode, or speed");
+	ROW("X", "Playlists");
+	ROW("B", "The album's songs");
+	ROW(fn_volume ? "FN+both Volume" : "F1+F2", "Held: lock the screen");
 	return n;
 }
 
-/* ChaOS: their lists (the maintainer, 2027-01-01: this page is to have all
- * there is): X is the way to playlists and to another cover, on no screen */
 static int muselist(menu_row *out)
 {
 	int n = 0;
 
-	/* (A opens, as the Menus page says; six lines is the page) */
-	if (fn_volume) out[n++] = (menu_row){ "A", "Open or play", false };
-	out[n++] = (menu_row){ "X",            "Playlists, artwork", false };
-	out[n++] = (menu_row){ "L1/R1",        "A screenful",       false };
-	out[n++] = (menu_row){ "L2/R2",        "Letter by letter",  false };
-	out[n++] = (menu_row){ "SELECT/START", "Close or switch",   false };
-	/* (the Pixel 2 has no F1 or F2) */
-	if (!fn_volume) out[n++] = (menu_row){ "F1 or F2", "Back to the menu", false };
+	ROW("A", "Open, or play");
+	ROW("X", "Playlists, artwork");
+	ROW("L1/R1", "A screenful");
+	ROW("L2/R2", "To the next letter");
+	ROW("MENU", "Their settings");
+	ROW("SELECT/START", "Close, or switch");
+	if (!fn_volume) ROW("F1 or F2", "Their first page");
 	return n;
 }
 
-/* A book to read in Lore (#110), in Muse's order: A, then the shoulders, then
- * the pad. Five rows are all that fit, and the book's page has six controls,
- * so Up/Down for a line is the one left off: it is what anyone tries first,
- * and the Moving page names it. Eric's pick of two, 2026-12-20. X's value
- * says what the bars show rather than calling them bars. */
+/* A book to read in Lore (#110). X's value says what the bars show rather than
+ * calling them bars. */
 static int book(menu_row *out)
 {
 	int n = 0;
 
-	out[n++] = (menu_row){ "A",          "Autoread or pause",   false };
-	out[n++] = (menu_row){ "L1/R1",      "Chapter",             false };
-	out[n++] = (menu_row){ "Left/Right", "A page",              false };
-	out[n++] = (menu_row){ "X",          "Place and time left", false };
-	out[n++] = (menu_row){ "Y",          "Options",             false };
+	ROW("A", "Autoread on, or off");
+	ROW("Left/Right", "A page");
+	ROW("Up/Down", "A line");
+	ROW("L1/R1", "A chapter");
+	ROW("X", "How much is left");
+	ROW("Y", "Text and chapters");
+	ROW("B", "Back to Lore");
 	return n;
 }
-
-static int anywhere(menu_row *out)
-{
-	int n = 0;
-
-	/* One row for the two, as the page is full (PAGE_MAX, its pager line
-	 * counted): START has been Lore's own button since TortOS 2.3.0, as
-	 * SELECT is Muse's (Eric, 2026-11-12). */
-	out[n++] = (menu_row){ "SELECT/START",  "Muse/Lore",  false };
-	/* MENU is here rather than on a shelf page because it is the same promise
-	 * wherever you are: the settings for whatever is in front of you. In a
-	 * game it is a different menu, and that page says so. */
-	out[n++] = (menu_row){ "MENU",          "Settings",   false };
-	/* the slider mutes, where there is one; one row for the two */
-	if (fn_volume) out[n++] = (menu_row){ "Volume rocker", "Sound",      false };
-	else           out[n++] = (menu_row){ "Volume/Slider", "Sound/Mute", false };
-	out[n++] = (menu_row){ fn_volume ? "FN+Vol" : "MENU+Vol", "Brightness", false };
-	out[n++] = (menu_row){ "POWER",         "Turn off",   false };
-	return n;
-}
+#undef ROW
 
 int ctl_rows(ctl_page p, ctl_dir dir, menu_row *out)
 {
-	int n;
-
 	switch (p) {
-	case CTL_SHELF:    n = shelf(dir, out);  break;
-	case CTL_MENUS:    n = menus(out);       break;
-	case CTL_MUSE:     n = muse(out);        break;
-	case CTL_MUSELIST: n = muselist(out);    break;
-	case CTL_BOOK:     n = book(out);        break;
-	case CTL_ANYWHERE: n = anywhere(out);    break;
-	default:           n = moving(dir, out); break;
+	case CTL_SIDES:    return sides(out);
+	case CTL_ANYWHERE: return anywhere(out);
+	case CTL_MOVING:   return moving(dir, out);
+	case CTL_SHELF:    return shelf(dir, out);
+	case CTL_MENUS:    return menus(out);
+	case CTL_GAME:     return game(out);
+	case CTL_STATES:   return states(out);
+	case CTL_GAMEMENU: return gamemenu(out);
+	case CTL_PORTS:    return ports(out);
+	case CTL_MUSE:     return muse(out);
+	case CTL_MUSELIST: return muselist(out);
+	case CTL_BOOK:     return book(out);
+	default:           return front(out);
 	}
-	/* The page is one of several and says so, under the same rule that
-	 * divides every other list from its footer. Eric's, 2026-09-20. The rule
-	 * is a row here but a thin one, which is what lets these pages keep it
-	 * and still fit. ChaOS: the footer is the pager - the page's name, where
-	 * it is in the set, and an arrow each way there is a page to go to. */
-	out[n++] = MENU_RULE;
-	out[n++] = MENU_NOTE(ctl_pager(ctl_page_name(p), (int)p, CTL_PAGES));
-	return n;
+}
+
+unsigned ctl_lit(const char *label)
+{
+#define B(x) (1u << (x))
+	static const struct { const char *word; unsigned b; } WORDS[] = {
+		{ "D-pad", B(HWT_UP) | B(HWT_DOWN) | B(HWT_LEFT) | B(HWT_RIGHT) },
+		{ "Left stick", B(HWT_L3) }, { "Sticks", B(HWT_L3) | B(HWT_R3) },
+		{ "Up", B(HWT_UP) }, { "Down", B(HWT_DOWN) }, { "Left", B(HWT_LEFT) }, { "Right", B(HWT_RIGHT) },
+		{ "A", B(HWT_A) }, { "B", B(HWT_B) }, { "X", B(HWT_X) }, { "Y", B(HWT_Y) },
+		{ "L1", B(HWT_L1) }, { "R1", B(HWT_R1) }, { "L2", B(HWT_L2) }, { "R2", B(HWT_R2) },
+		{ "F1", B(HWT_F1) }, { "F2", B(HWT_F2) }, { "MENU", B(HWT_MENU) }, { "FN", B(HWT_MENU) },
+		{ "SELECT", B(HWT_SELECT) }, { "START", B(HWT_START) },
+		{ "Volume", B(HWT_VOLUP) | B(HWT_VOLDN) }, { "both Volume", B(HWT_VOLUP) | B(HWT_VOLDN) },
+		{ "Mute switch", B(CTL_MUTE_BIT) }, { "POWER", B(HWT_POWER) }, { "Home", B(HWT_HOME) },
+	};
+#undef B
+	unsigned lit = 0;
+
+	while (label && *label) {
+		const char *or = strstr(label, " or ");
+		size_t w = strcspn(label, "/+"), i;
+
+		if (or && (size_t)(or - label) < w) w = (size_t)(or - label);
+		for (i = 0; i < sizeof WORDS / sizeof *WORDS; i++)
+			if (strlen(WORDS[i].word) == w && !strncmp(WORDS[i].word, label, w)) break;
+		if (i == sizeof WORDS / sizeof *WORDS) return 0;      /* a name of no button */
+		lit |= WORDS[i].b;
+		label += w;
+		if (!strncmp(label, " or ", 4)) label += 4;
+		else if (*label) label++;
+	}
+	return lit;
 }

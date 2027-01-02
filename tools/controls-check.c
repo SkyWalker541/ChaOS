@@ -27,58 +27,14 @@ static void ck(int cond, const char *what)
 	if (!cond) { printf("  FAIL %s\n", what); fails++; }
 }
 
-/* Every button on the Brick that TortOS reads, by the name the pages use.
- * D-pad axes are named as pairs because that is how they are pressed, and
- * written with no air around the slash - "L1/R1", not "L1 / R1". */
-static const char *const BUTTONS[] = {
-	"Up/Down", "Left/Right", "A", "B", "X", "Y", "L1/R1", "L2/R2",
-	"MENU", "SELECT/START", "POWER", "Volume rocker", "Volume/Slider", "MENU+Vol", "F1+F2",
-	"F1 or F2", "Home", "A/B", "M1+M2", "M1 or M2", "FN+Vol", "FN+both Vol", "L2+R2",
-	"MENU+X", "Left stick",
-};
-#define NBUTTONS ((int)(sizeof BUTTONS / sizeof BUTTONS[0]))
-
 /* The Brick's front function keys are FUNCTION with the volume keys on the
  * Pixel 2 (ctl_set_fn_volume): each device's pages name its own, and never
  * the other's. L2+R2 is the Pixel 2's battery level (ctl_set_battery_lights),
  * which the Brick has no lights for. */
 static bool pixel, pro;
-static int other_devices(const char *b)
-{
-	/* ChaOS: the Brick Pro's front keys are M1 and M2 to the code (ChaOS's
-	 * plastron patch 0056 sends them as the Brick's F1 and F2), but a player has the
-	 * same two buttons on both and reads F1 and F2 on both */
-	if (!strncmp(b, "M1", 2)) return 1;
-	/* ChaOS: the Brick's brightness is MENU+Vol now; F1 and F2 are rewind
-	 * and fast forward, on a console's own page */
-	/* the Brick has a slider, which mutes: the two share a row there */
-	/* ChaOS: the Brick Pro's alone */
-	if (!strcmp(b, "Left stick") || !strcmp(b, "Home") || !strcmp(b, "A/B")) return !pro;
-	return pixel ? !strcmp(b, "MENU+X") || !strcmp(b, "MENU+Vol") || !strcmp(b, "Volume/Slider") || !strncmp(b, "F1", 2) ||
-	               !strncmp(b, "M1", 2)
-	             : !strcmp(b, "Volume rocker") || !strcmp(b, "FN+Vol") || !strcmp(b, "FN+both Vol") ||
-	               !strcmp(b, "L2+R2");
-}
 
-/* A ceiling on the value, so a page of rows sits still to be read.
- *
- * Not a measurement of these rows - a button's name is short, so they have
- * more room than the two rows this is drawn from. It is the conservative end
- * of what has been seen on the 800px panel at the shipped text size:
- * "12 KB in / 41 MB out", 20 characters beside the 11 of "Transferred", runs
- * past it and scrolls; "auto (speaker)" beside "Audio Output" sits inside it.
- * Under this and a row is safe whatever it is beside; over it and the shot is
- * what settles it. */
-#define VALUE_MAX 22
-
-/* Rows of TEXT a page can have - its buttons, any note, and the footer - before
- * the panel runs out. The rule is not counted: it is a couple of pixels and the
- * air around them rather than a row's full height.
- *
- * Six, measured 2026-09-19 and again on 2026-09-20 with the rule in place.
- * Eight drew the footer half off the panel; seven with a rule left the last
- * row faded at the window's edge, which is a page that scrolls itself while
- * somebody is reading a button off it. */
+/* Rows of TEXT a console's page can have - its buttons, any note, and the footer -
+ * before the panel runs out (measured 2026-09-19 and 2026-09-20). */
 #define PAGE_MAX 6
 
 /* A note runs the panel's width and is cut at about here: "On Genesis and
@@ -94,142 +50,73 @@ static int u8len(const char *s)
 	return n;
 }
 
-static int is_button(const char *s)
+/* ChaOS: every control there is, by where it works (the maintainer, 2027-01-02: "make
+ * sure all controls are covered"): each on its page, said once there, and every button
+ * the device has lit on its picture by some row. */
+static bool has(ctl_page p, ctl_dir d, const char *label)
 {
-	int i;
-	for (i = 0; i < NBUTTONS; i++) if (!strcmp(BUTTONS[i], s)) return 1;
-	return 0;
+	menu_row rows[CTL_MAX_ROWS];
+	int n = ctl_rows(p, d, rows), i;
+
+	for (i = 0; i < n; i++) if (!strcmp(rows[i].label, label)) return true;
+	return false;
 }
 
-/* How many pages name this button, across every UI direction a page can be
- * drawn in. A button belongs to as many pages as it has meanings - A opens a
- * game on the shelf and pauses a track in Muse - so what matters is that it is
- * on at least one. Written as "exactly one" first, which failed on eight
- * buttons and was the check being wrong about the feature rather than the
- * other way round. */
-static int pages_naming(const char *button)
+static void every_control(void)
 {
-	int p, d, seen = 0;
-
-	for (p = 0; p < CTL_PAGES; p++) {
-		int here = 0;
-
-		for (d = CTL_HORIZONTAL; d <= CTL_CUBIC; d++) {
-			menu_row rows[CTL_MAX_ROWS];
-			int n = ctl_rows((ctl_page)p, (ctl_dir)d, rows), i;
-
-			for (i = 0; i < n; i++)
-				if (rows[i].label && !ROW_IS_NOTE(rows[i]) &&
-				    !strcmp(rows[i].label, button))
-					here = 1;
-		}
-		seen += here;
-	}
-	return seen;
-}
-
-static void every_button_somewhere(void)
-{
-	char msg[128];
-	int i;
-
-	printf("every button is somewhere\n");
-	for (i = 0; i < NBUTTONS; i++) {
-		int seen = pages_naming(BUTTONS[i]);
-
-		if (other_devices(BUTTONS[i])) {
-			snprintf(msg, sizeof msg, "%s is on a page of the wrong device", BUTTONS[i]);
-			ck(seen == 0, msg);
-			continue;
-		}
-
-		/* X / Y is the turbo pair and X and Y are themselves: the game page
-		 * naming the pair does not excuse the shelf page from naming X. */
-		snprintf(msg, sizeof msg, "%s is on no page", BUTTONS[i]);
-		ck(seen >= 1, msg);
-	}
-}
-
-/* And no page says the same button twice, which is how a row gets edited in
- * place and its old wording left underneath. */
-static void no_page_repeats(void)
-{
+	static const struct { ctl_page p; const char *label; bool pro; } WANT[] = {
+		{ CTL_FRONT, "D-pad", 0 }, { CTL_FRONT, "Sticks", 1 }, { CTL_FRONT, "A/B", 0 }, { CTL_FRONT, "X/Y", 0 }, { CTL_FRONT, "F1/F2", 0 },
+		{ CTL_FRONT, "MENU", 0 }, { CTL_FRONT, "SELECT/START", 0 },
+		{ CTL_SIDES, "L1/R1", 0 }, { CTL_SIDES, "L2/R2", 0 }, { CTL_SIDES, "Volume", 0 }, { CTL_SIDES, "Mute switch", 0 }, { CTL_SIDES, "POWER", 0 }, { CTL_SIDES, "Home", 1 },
+		{ CTL_ANYWHERE, "SELECT/START", 0 }, { CTL_ANYWHERE, "MENU", 0 }, { CTL_ANYWHERE, "MENU+Volume", 0 }, { CTL_ANYWHERE, "MENU+X", 0 }, { CTL_ANYWHERE, "POWER", 0 }, { CTL_ANYWHERE, "Home", 1 },
+		{ CTL_MOVING, "Left/Right", 0 }, { CTL_MOVING, "Up/Down", 0 }, { CTL_MOVING, "L1/R1", 0 }, { CTL_MOVING, "L2/R2", 0 }, { CTL_MOVING, "Left stick", 1 },
+		{ CTL_SHELF, "A", 0 }, { CTL_SHELF, "B", 0 }, { CTL_SHELF, "X", 0 }, { CTL_SHELF, "Y", 0 }, { CTL_SHELF, "MENU", 0 }, { CTL_SHELF, "F1 or F2", 0 },
+		{ CTL_MENUS, "Up/Down", 0 }, { CTL_MENUS, "Left/Right", 0 }, { CTL_MENUS, "A", 0 }, { CTL_MENUS, "B", 0 }, { CTL_MENUS, "MENU", 0 }, { CTL_MENUS, "F1 or F2", 0 },
+		{ CTL_GAME, "MENU", 0 }, { CTL_GAME, "MENU+SELECT", 0 }, { CTL_GAME, "MENU+F1", 0 }, { CTL_GAME, "F1", 0 }, { CTL_GAME, "F2", 0 }, { CTL_GAME, "POWER", 0 },
+		{ CTL_STATES, "MENU+R1", 0 }, { CTL_STATES, "MENU+L1", 0 }, { CTL_STATES, "MENU+Left/Right", 0 },
+		{ CTL_GAMEMENU, CTL_PEEK_NAME, 0 }, { CTL_GAMEMENU, "B", 0 }, { CTL_GAMEMENU, "MENU", 0 }, { CTL_GAMEMENU, "F1 or F2", 0 }, { CTL_GAMEMENU, "SELECT/START", 0 },
+		{ CTL_PORTS, "SELECT+START", 0 }, { CTL_PORTS, "POWER", 0 }, { CTL_PORTS, "B/A", 0 }, { CTL_PORTS, "Y/X", 0 },
+		{ CTL_MUSE, "A", 0 }, { CTL_MUSE, "B", 0 }, { CTL_MUSE, "X", 0 }, { CTL_MUSE, "Y", 0 }, { CTL_MUSE, "L1/R1", 0 }, { CTL_MUSE, "Left/Right", 0 }, { CTL_MUSE, "F1+F2", 0 },
+		{ CTL_MUSELIST, "A", 0 }, { CTL_MUSELIST, "X", 0 }, { CTL_MUSELIST, "L1/R1", 0 }, { CTL_MUSELIST, "L2/R2", 0 }, { CTL_MUSELIST, "MENU", 0 }, { CTL_MUSELIST, "SELECT/START", 0 }, { CTL_MUSELIST, "F1 or F2", 0 },
+		{ CTL_BOOK, "A", 0 }, { CTL_BOOK, "B", 0 }, { CTL_BOOK, "X", 0 }, { CTL_BOOK, "Y", 0 }, { CTL_BOOK, "L1/R1", 0 }, { CTL_BOOK, "Left/Right", 0 }, { CTL_BOOK, "Up/Down", 0 },
+	};
 	char msg[160];
-	int p, d;
+	unsigned lit = 0, device = 0;
+	int p, d, i, j;
 
-	printf("no page says a button twice\n");
-	for (p = 0; p < CTL_PAGES; p++)
-		for (d = CTL_HORIZONTAL; d <= CTL_CUBIC; d++) {
-			menu_row rows[CTL_MAX_ROWS];
-			int n = ctl_rows((ctl_page)p, (ctl_dir)d, rows), i, j;
+	printf("every control there is\n");
+	if (!pixel) for (i = 0; i < (int)(sizeof WANT / sizeof *WANT); i++) for (d = CTL_HORIZONTAL; d <= CTL_CUBIC; d++) {
+		snprintf(msg, sizeof msg, "%s: %s, %s", ctl_page_name(WANT[i].p), WANT[i].label, WANT[i].pro ? "the Brick Pro's alone" : "there");
+		ck(has(WANT[i].p, (ctl_dir)d, WANT[i].label) == (pro || !WANT[i].pro), msg);
+	}
+	for (p = 0; p < CTL_PAGES; p++) for (d = CTL_HORIZONTAL; d <= CTL_CUBIC; d++) {
+		menu_row rows[CTL_MAX_ROWS];
+		int n = ctl_rows((ctl_page)p, (ctl_dir)d, rows);
 
-			for (i = 0; i < n; i++) {
-				if (!rows[i].label || ROW_IS_NOTE(rows[i])) continue;
-				for (j = i + 1; j < n; j++) {
-					if (!rows[j].label || ROW_IS_NOTE(rows[j])) continue;
-					snprintf(msg, sizeof msg, "%s names %s twice",
-					         ctl_page_name((ctl_page)p), rows[i].label);
-					ck(strcmp(rows[i].label, rows[j].label) != 0, msg);
-				}
+		snprintf(msg, sizeof msg, "%s: %d rows, and %d fit beside the picture", ctl_page_name((ctl_page)p), n, CTL_PAGE_MOST);
+		ck(n > 0 && n <= CTL_PAGE_MOST, msg);
+		for (i = 0; i < n; i++) {
+			const unsigned on = ctl_lit(rows[i].label);
+
+			snprintf(msg, sizeof msg, "%s: \"%s\" lights nothing on the picture", ctl_page_name((ctl_page)p), rows[i].label);
+			ck(on != 0, msg);
+			lit |= on;
+			snprintf(msg, sizeof msg, "%s: \"%s\" says nothing", ctl_page_name((ctl_page)p), rows[i].label);
+			ck(rows[i].value && rows[i].value[0], msg);
+			snprintf(msg, sizeof msg, "%s: \"%s\" is a button this device hasn't", ctl_page_name((ctl_page)p), rows[i].label);
+			ck(pro || !(on & (1u << HWT_L3 | 1u << HWT_R3 | 1u << HWT_HOME)), msg);
+			ck(strncmp(rows[i].label, "M1", 2) && strncmp(rows[i].label, "M2", 2), "M1 and M2 are the code's names, never a player's");
+			ck(pixel || !strstr(rows[i].label, "FN"), "FUNCTION is the Pixel 2's");
+			for (j = i + 1; j < n; j++) {
+				snprintf(msg, sizeof msg, "%s names %s twice", ctl_page_name((ctl_page)p), rows[i].label);
+				ck(strcmp(rows[i].label, rows[j].label) != 0, msg);
 			}
 		}
-}
-
-static void rows_fit(void)
-{
-	char msg[160];
-	int p, d;
-
-	printf("rows that sit still\n");
-	for (p = 0; p < CTL_PAGES; p++)
-		for (d = CTL_HORIZONTAL; d <= CTL_CUBIC; d++) {
-			menu_row rows[CTL_MAX_ROWS];
-			int n = ctl_rows((ctl_page)p, (ctl_dir)d, rows), i;
-			int rules = 0, notes = 0;
-
-			snprintf(msg, sizeof msg, "%s: %d rows, room for %d",
-			         ctl_page_name((ctl_page)p), n, CTL_MAX_ROWS);
-			ck(n > 0 && n <= CTL_MAX_ROWS, msg);
-			for (i = 0; i < n; i++) {
-				if (!rows[i].label) { rules++; continue; }
-				if (ROW_IS_NOTE(rows[i])) {
-					notes++;
-					snprintf(msg, sizeof msg,
-					         "%s: a note of %d characters, cut after %d",
-					         ctl_page_name((ctl_page)p),
-					         u8len(rows[i].label), NOTE_MAX);
-					ck(u8len(rows[i].label) <= NOTE_MAX, msg);
-					continue;
-				}
-				snprintf(msg, sizeof msg, "%s: \"%s\" is not a button",
-				         ctl_page_name((ctl_page)p), rows[i].label);
-				ck(is_button(rows[i].label), msg);
-				snprintf(msg, sizeof msg, "%s: \"%s\" says nothing",
-				         ctl_page_name((ctl_page)p), rows[i].label);
-				ck(rows[i].value != NULL, msg);
-				if (!rows[i].value) continue;
-				snprintf(msg, sizeof msg,
-				         "%s: \"%s\" value is %d characters, over %d and it scrolls",
-				         ctl_page_name((ctl_page)p), rows[i].label,
-				         (int)strlen(rows[i].value), VALUE_MAX);
-				ck((int)strlen(rows[i].value) <= VALUE_MAX, msg);
-				/* Nothing here is selectable: it is a page to read, and a
-				 * highlight on a row that does nothing when pressed is the
-				 * thing the menu rules forbid. */
-				snprintf(msg, sizeof msg, "%s: \"%s\" is live",
-				         ctl_page_name((ctl_page)p), rows[i].label);
-				ck(!rows[i].live, msg);
-			}
-			snprintf(msg, sizeof msg, "%s: one rule and a footer, got %d and %d",
-			         ctl_page_name((ctl_page)p), rules, notes);
-			ck(rules == 1 && notes >= 1, msg);
-			/* The panel's own ceiling. Over this and the page scrolls
-			 * itself while somebody is reading it - measured 2026-09-19,
-			 * where eight rows drew the footer half off the panel. */
-			snprintf(msg, sizeof msg, "%s: %d rows of text, and %d fit the panel",
-			         ctl_page_name((ctl_page)p), n - rules, PAGE_MAX);
-			ck(n - rules <= PAGE_MAX, msg);
-		}
+	}
+	for (i = 0; i < HWT_COUNT; i++) if (pro || !hwtest_sticks_only(i)) device |= 1u << i;
+	if (!pixel) ck(lit == (device | 1u << CTL_MUTE_BIT), "every button the device has, and its mute switch, is lit by some row");
+	ck(ctl_lit("MENU+Left/Right") == (1u << HWT_MENU | 1u << HWT_LEFT | 1u << HWT_RIGHT) && ctl_lit("F1 or F2") == (1u << HWT_F1 | 1u << HWT_F2) &&
+	   !ctl_lit("No such button"), "a few together light each of them");
 }
 
 /* UI Direction is the whole reason the shelf page takes one: the axes swap,
@@ -239,42 +126,14 @@ static void direction_changes_the_shelf(void)
 	menu_row h[CTL_MAX_ROWS], v[CTL_MAX_ROWS], c[CTL_MAX_ROWS];
 	int nh = ctl_rows(CTL_MOVING, CTL_HORIZONTAL, h);
 	int nv = ctl_rows(CTL_MOVING, CTL_VERTICAL, v);
-	int nc = ctl_rows(CTL_MOVING, CTL_CUBIC, c), i;
-	int jump = 0;
 
+	ctl_rows(CTL_MOVING, CTL_CUBIC, c);
 	printf("the moving page follows UI Direction\n");
 	ck(nh == nv, "horizontal and vertical list the same buttons");
-	ck(!strcmp(h[0].label, "Left/Right") && !strcmp(h[0].value, "Move"),
-	   "horizontal moves along the row");
-	ck(!strcmp(v[0].label, "Up/Down") && !strcmp(v[0].value, "Move"),
-	   "vertical moves up and down");
-	ck(!strcmp(h[1].value, "Next shelf") && !strcmp(v[1].value, "Next shelf"),
-	   "and the other axis goes to the next shelf");
-	for (i = 0; i < nc; i++)
-		if (c[i].value && !ROW_IS_NOTE(c[i]) && strstr(c[i].value, "Jump"))
-			jump = 1;
-	ck(!jump, "Cubic has no letter jump: both axes are taken");
-	ck(nc > 0, "Cubic has a page at all");
-}
-
-/* A book's page in Lore (#110) names the buttons its bars and options do not
- * all show: L1/R1 for a chapter is on no screen of the book at all. */
-static void the_book_page(void)
-{
-	static const char *const want[][2] = {
-		{ "A", "Autoread or pause" }, { "L1/R1", "Chapter" },
-		{ "Left/Right", "A page" }, { "X", "Place and time left" },
-		{ "Y", "Options" },
-	};
-	menu_row rows[CTL_MAX_ROWS];
-	int n = ctl_rows(CTL_BOOK, CTL_HORIZONTAL, rows), i;
-
-	printf("a book's page\n");
-	ck(!strcmp(ctl_page_name(CTL_BOOK), "In a book"), "it is called In a book");
-	ck(n == 7, "five buttons, the rule and the footer");
-	for (i = 0; i < 5 && i < n; i++)
-		ck(rows[i].label && rows[i].value && !strcmp(rows[i].label, want[i][0]) &&
-		   !strcmp(rows[i].value, want[i][1]), "a book's button, in Muse's order");
+	ck(!strcmp(h[0].label, "Left/Right") && !strcmp(h[0].value, "Along the shelf"), "horizontal moves along the row");
+	ck(!strcmp(v[0].label, "Up/Down") && !strcmp(v[0].value, "Along the shelf"), "vertical moves up and down");
+	ck(!strcmp(h[1].value, "The next shelf") && !strcmp(v[1].value, "The next shelf"), "and the other axis goes to the next shelf");
+	ck(strstr(c[0].value, "console") && strstr(c[1].value, "game"), "Cubic takes both");
 }
 
 static void pages_are_named(void)
@@ -282,7 +141,6 @@ static void pages_are_named(void)
 	int p, q;
 
 	printf("the pages\n");
-	ck(CTL_PAGES == 7, "seven pages: a game's buttons are on its console's Controls");
 	for (p = 0; p < CTL_PAGES; p++) {
 		ck(ctl_page_name((ctl_page)p) && ctl_page_name((ctl_page)p)[0],
 		   "every page is named");
@@ -291,7 +149,7 @@ static void pages_are_named(void)
 			   "two pages share a name");
 	}
 	/* Out of range reads as the first page rather than past the table. */
-	ck(!strcmp(ctl_page_name((ctl_page)CTL_PAGES), ctl_page_name(CTL_MOVING)),
+	ck(!strcmp(ctl_page_name((ctl_page)CTL_PAGES), ctl_page_name(CTL_FRONT)),
 	   "a page number out of range is the first one");
 }
 
@@ -400,7 +258,6 @@ int main(void)
 	printf("controls: what MENU > Controls says\n");
 	pagers_and_consoles();
 	pages_are_named();
-	the_book_page();
 	direction_changes_the_shelf();
 	for (int d = 0; d < 3; d++) {
 		pixel = d == 1;
@@ -410,9 +267,7 @@ int main(void)
 		ctl_set_sticks(pro);
 		ctl_set_home(pro ? "Fast Forward" : NULL);
 		printf("on the %s:\n", pixel ? "Pixel 2" : pro ? "Brick Pro" : "Brick");
-		every_button_somewhere();
-		no_page_repeats();
-		rows_fit();
+		every_control();
 	}
 
 	game_keys_by_device();

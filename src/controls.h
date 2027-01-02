@@ -2,6 +2,7 @@
 #ifndef TORTOS_CONTROLS_H
 #define TORTOS_CONTROLS_H
 
+#include "hwtest.h"
 #include "menu.h"
 
 /* Every button, and what it does where: the one place ON THE DEVICE that says
@@ -26,16 +27,20 @@
  * tools/controls-check.c can link it and read what these pages contain
  * without a renderer. */
 
-/* Main Menu Controls: six pages, because six rows is what a panel holds
- * under its heading and the shelf's seven buttons do not fit on one: the pad
- * and the shoulders move you, the face buttons act on what you moved to.
- *
- * ChaOS: what a game's buttons do is not here but on its console's own
- * Controls (ctl_console_rows below), from the in-game menu and the console's
- * menu, so each screen says only what is true where it is opened. */
+/* ChaOS: MENU > Help > Controls: the device drawn with every button named, beside what
+ * they do, a page per place; the row chosen lights its buttons on the picture (the
+ * maintainer, 2027-01-02: for who doesn't know which button is which, and with every
+ * control there is). What a game's own buttons do is on its console's own Controls
+ * (ctl_console_rows below), from the in-game menu and the console's menu. */
 typedef enum {
-	CTL_MOVING, CTL_SHELF, CTL_MENUS, CTL_MUSE, CTL_MUSELIST, CTL_BOOK, CTL_ANYWHERE, CTL_PAGES
+	CTL_FRONT, CTL_SIDES, CTL_ANYWHERE, CTL_MOVING, CTL_SHELF, CTL_MENUS, CTL_GAME, CTL_STATES, CTL_GAMEMENU, CTL_PORTS,
+	CTL_MUSE, CTL_MUSELIST, CTL_BOOK, CTL_PAGES
 } ctl_page;
+
+/* The buttons a row's name is of, a bit for each of hwtest.h's, and one past them for
+ * the mute switch, which is no button */
+#define CTL_MUTE_BIT HWT_COUNT
+unsigned ctl_lit(const char *label);
 
 /* ChaOS: the button held in the in-game menu to see the game without the
  * menu, as every page and note that names it says it. The key itself is
@@ -46,7 +51,9 @@ typedef enum {
 /* Which way the shelves run - UI Direction, as cards.h stores it. */
 typedef enum { CTL_HORIZONTAL, CTL_VERTICAL, CTL_CUBIC } ctl_dir;
 
-/* Room for the longest page and its footer, with a little spare. */
+/* The longest page of Controls, which the picture's height holds, and room for a
+ * console's with its footer */
+#define CTL_PAGE_MOST 7
 #define CTL_MAX_ROWS 10
 
 /* What a page is called, in its footer. */
@@ -76,11 +83,8 @@ const char *ctl_console_short(const char *tag, const char *name);
  * port, one page, nothing live. Returns the row count (at most 8). */
 int ctl_ports_rows(menu_row *out);
 
-/* One page's rows, the rule and footer note included, and how many there are.
- * Every button the Brick has is named on some page, and no page names one
- * twice - what tools/controls-check.c holds this to. A button can appear on
- * two pages when it does two things: A opens a game on the shelf and pauses a
- * track in Muse. */
+/* One page's rows, and how many there are: a button or a few together, and what they
+ * do there. Every button the device has is on some page (tools/controls-check.c). */
 int ctl_rows(ctl_page p, ctl_dir dir, menu_row *out);
 
 /* Whether brightness is FUNCTION with the volume keys, on a device with no
@@ -95,6 +99,7 @@ void ctl_set_fn_volume(bool on);
 void ctl_set_battery_lights(bool on);
 /* ChaOS: the Brick Pro's sticks: the left one moves as the pad does */
 void ctl_set_sticks(bool on);
+bool ctl_has_sticks(void);
 /* ChaOS: and its Home button, by what it is set to (homekey.h); NULL with none */
 void ctl_set_home(const char *does);
 
