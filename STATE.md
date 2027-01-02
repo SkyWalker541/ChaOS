@@ -13,6 +13,15 @@ is true now, not a history (the log keeps that).
 
 ## On track
 
+**FIRST (Known bugs), and neither draft (2.9.6, 2.9.8-test) is published until it is done:**
+- **A game wouldn't close: 2.9.6's draft, his Brick Pro (2027-01-01, 17:02). Cause not found.** Game Boy, music on a headset, the mini player
+  opened and closed: then MENU + SELECT opened the menu, twice, and the menu didn't quit it. The log: Diatom ran at full speed to the end, saw MENU
+  and never SELECT; the launcher's menu was left both times as by MENU or B. So presses were missed in both programs, while MENU, F1 and power got
+  through. Not the lights (off); nothing in the kernel's log about the pad. Two faults found in Diatom's reading, not shown to be this: after
+  SYN_DROPPED the rest of a batch already read is applied over the kernel's newer answer (a button can stay down), and EVIOCGKEY, asked every frame
+  a volume key is held, throws away key events still queued. Asked him: did the d-pad move the menu, was the picture stopped?
+- **The same session: music lost its list, and a cover didn't show in the mini player until he skipped songs.** Not found.
+
 **Where it is (2027-01-01, 16:00): new drafts on his word (15:07, 15:26); the old two (2.9.5, 2.9.7-test) he deleted, never
 published. Public 2.9.6 has everything: Glass, Lights, the slider as mute, all the shaders with Reflective LCD and
 Electrical_Ride7461's overlays, the sticks, Screen Test, Colors. Pre-Release 2.9.8-test is the same and the Brick Pro's Home
