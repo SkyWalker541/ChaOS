@@ -11,6 +11,7 @@
 #define H 768
 static uint32_t px[W * H];
 static int bad;
+static double lines_of[CRT_LOOKS][CRT_LINE_SIZES][CRT_STEPS][CRT_STEPS];
 static void ck(bool ok, const char *what) { printf("  %s  %s\n", ok ? "ok  " : "FAIL", what); if (!ok) bad++; }
 
 /* The light of one color over a part of the screen, through the filter: of white 1 */
@@ -27,11 +28,36 @@ static double through(int x0, int y0, int w, int h, const int rgb[3], int only)
 	return s / (w * h);
 }
 
+/* How much the picture goes lighter and darker every `of` pixels, across or down:
+ * 0 flat, 1 all the way */
+static double swing(int of, bool down, int line)
+{
+	static const int ON[3] = { 90, 90, 90 };
+	double re = 0, im = 0, all = 0;
+
+	for (int i = 0; i < 24; i++) {
+		const double v = down ? through(0, i, 24, 1, ON, -1) : through(i, 0, 1, line, ON, -1);      /* along one line: the next is set off */
+
+		re += v * cos(2 * M_PI * i / of); im += v * sin(2 * M_PI * i / of); all += v;
+	}
+	return 2 * sqrt(re * re + im * im) / all;
+}
+
+/* The least swing an eye sees at that size, `ppi` pixels to the inch, held 35 cm
+ * away (Mannos and Sakrison's curve, its best taken as 1 part in 100) */
+static double least(int of, double ppi)
+{
+	const double f = 2 * 350 * tan(M_PI / 360) / (of * 25.4 / ppi) * .114;
+
+	return .01 / (2.6 * (.0192 + f) * exp(-pow(f, 1.1)) / .98);
+}
+
 int main(void)
 {
 	/* a menu's quiet words on its panel, and the white ones */
 	static const int WORDS[3] = { 150, 154, 172 }, PANEL[3] = { 20, 23, 34 }, WHITE[3] = { 240, 240, 245 }, GRAY[3] = { 90, 90, 90 };
 	bool even = true, gray = true, whole = true, corners = true, apart = true;
+	double seen_lines = 99, seen_mask = 99, apart_l = 99, apart_m = 99, stroke = 99;
 	double worst = 99, far = 99, light = 9, flat = pow(90 / 255.0, 2.2), row[24];
 	int look, l, z, m, c, b, i, j, k;
 	uint32_t was = 0;
@@ -52,13 +78,31 @@ int main(void)
 				row[j] = (through(0, j, 24, 1, WORDS, -1) + .05) / (dark + .05);
 				if (row[j] < worst) worst = row[j];
 			}
+			/* and a letter's upright, three pixels wide, wherever it falls */
+			for (j = 0; j < 12; j++) {
+				const double up = (through(j, 0, 3, 24, WORDS, -1) + .05) / (dark + .05);
+
+				if (up < stroke) stroke = up;
+			}
 			if (b == CRT_BRIGHT_USUAL && through(0, 0, 24, 24, WHITE, -1) / (pow(240 / 255.0, 2.2)) < light)
 				light = through(0, 0, 24, 24, WHITE, -1) / pow(240 / 255.0, 2.2);
 		}
 		crt_make(px, W, H, W * 4, look, &s, 0, CRT_BRIGHT_USUAL);
+		{      /* on the Brick, 400 to the inch; the Pro's 324 are larger, and easier */
+			static double was_m;
+			const int px_line = CRT_LINE_SIZE[z].v, px_set = 3 * CRT_LOOK[look].dot;
+			const double sl = swing(px_line, true, 0) / least(px_line, 400), sm = CRT_LOOK[look].mask ? swing(px_set, false, px_line) / least(px_set, 400) : 99;
+
+			if (sl < seen_lines) seen_lines = sl;
+			if (sm < seen_mask) seen_mask = sm;
+			if (m && CRT_LOOK[look].mask && sm / was_m < apart_m) apart_m = sm / was_m;
+			was_m = sm;
+			lines_of[look][z][m][l] = sl;
+			if (l && sl / lines_of[look][z][m][l - 1] < apart_l) apart_l = sl / lines_of[look][z][m][l - 1];
+		}
 		for (i = 0; i < W * H; i++) if (px[i] >> 24 != 255) whole = false;
-		for (j = 0; j < H - 24; j += 7) for (i = 0; i < W - 6; i += 5)
-			if (px[j * W + i] != px[(j + 24) * W + i] || px[j * W + i] != px[j * W + i + 6]) whole = false;
+		for (j = 0; j < H - 24; j += 7) for (i = 0; i < W - 12; i += 5)
+			if (px[j * W + i] != px[(j + 24) * W + i] || px[j * W + i] != px[j * W + i + 12]) whole = false;
 		for (c = 0, dark = 9; c < CRT_CORNERS; c++) {
 			double mid, edge, words;
 
@@ -80,6 +124,11 @@ int main(void)
 	printf("       words at their worst line %.1f to 1, by a corner %.1f to 1; white keeps %.0f%%\n", worst, far, light * 100);
 	ck(worst >= 3, "a menu's quiet words read on every line, 3 to 1 or better");
 	ck(far >= 3, "and by the darkest corner");
+	ck(stroke >= 4, "a letter's upright reads wherever the stripes fall on it");
+	printf("       on a Brick held 35 cm away: lines %.1f times the least an eye sees, color %.1f; a step up %.0f%% and %.0f%% stronger\n",
+	       seen_lines, seen_mask, apart_l * 100 - 100, apart_m * 100 - 100);
+	ck(seen_lines >= 2.5 && seen_mask >= 2.5, "Light can be seen on a Brick's screen, in every look and size");
+	ck(apart_l >= 1.2 && apart_m >= 1.2, "and each step from the one before it");
 	ck(light >= .8, "white stays white: four fifths of its light or more");
 	for (look = 1; look < CRT_LOOKS; look++) {
 		uint32_t h = 2166136261u;

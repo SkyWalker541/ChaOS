@@ -235,7 +235,7 @@ than any one console:
 | **Update Channels** (About ChaOS) | `Public Release` or `Pre-Release` (asked first) - on Pre-Release, **Updates** also offers test builds (`2.6.0-test1`), which come before a release and can have bugs. On Public Release, only releases. Switching back takes nothing back: the Brick keeps its test build until the next release |
 | **Logging** (About ChaOS) | what goes into the log. `Online`, `Games`, `Muse` and `System` (on) each keep their own lines; off, a group's lines are left out, except any that say something went wrong. `Performance` (off) writes each emulator's RAM and CPU, idle and in game (and the GPU where the kernel reports it), read only as a game starts and ends, never during it. `Emulator Details` (off) keeps each emulator's own messages during a game, and slows some games. `Button Presses` (off) writes every press. `Kernel Log at Off` (on) keeps the card and power errors at each power off, a moment longer to turn off. Errors and updates are always logged. In Download logs, each session's log is named by the date and time it began |
 | **Auto Off** (System Settings) | how long without a button before the device powers itself down; not while it is plugged in, charging or not |
-| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Glow** (how strong the light behind the cards is, 100% down to Off), **CRT Filter** (a television's screen over all of ChaOS: see [CRT Filter](#crt-filter)), **Wallpaper** (a picture behind the home shelf, in any theme: see [Wallpaper](#wallpaper)), **Lights**, and Shelves |
+| **Appearance** | the look settings on their own page: UI Theme, UI Direction, Transition Speed, Menu Color, **Glass** (see-through menus, in one of five plastics, over what is behind them, soft; Off for the usual look; Muse and Lore wear it too unless their own Settings say otherwise, and Pixel Burst has a pixel cut of its own), **Shelf Glow** (how strong the light behind the cards is, 100% down to Off), **UI CRT Filter** (a television's screen over all of ChaOS: see [UI CRT Filter](#ui-crt-filter)), **Shelf Wallpaper** (a picture behind the home shelf, in any theme: see [Shelf Wallpaper](#shelf-wallpaper)), **Lights**, and Shelves |
 | **Shelves** (Appearance) | the shelf settings on their own page: Game List View, Show Shelf Name, **Show Game Count** (how many games, under each console), Shelf Order, Arrange Shelves, Show Favorites, Show Recently Played, Show Muse and Show Lore |
 | **UI Theme** | `Plain Jane`, `Fancy Pants`, `Physical Media`, `ChaOS Pixel Cards`, `ChaOS Pixel Names` or `ChaOS Pixel Burst` - which art the shelves wear, and with Pixel Burst the look of every screen. On the Appearance page |
 | **UI Direction** | `Horizontal`, `Vertical` or `Cubic` - see below |
@@ -472,32 +472,32 @@ Dreamcast game. One firmware, one piece of
 feedback - tinted by which of the two it is, warm for brightness and cyan for
 volume, so the line says what it is without a glyph or a number on it.
 
-## CRT Filter
+## UI CRT Filter
 
-**Appearance > CRT Filter** puts a television's screen over all of ChaOS: the shelves,
+**Appearance > UI CRT Filter** puts a television's screen over all of ChaOS: the shelves,
 the menus, Muse and Lore. Games, ports and PICO-8 never have it, nor does a game's own
 menu or the mini player over it. Off to begin with; the menu itself shows each change.
 
 - **Filter**: Scanlines, Scanlines + Grille, CRT Phosphor or Arcade. Each keeps
   settings of its own.
-- **Scanlines**: Light, Medium or Strong, and **Scanline Size**, Fine or Large.
+- **Scanlines**: Light, Medium or Strong, and **Scanline Size**, Fine, Medium or Large.
 - **Grille**, **Dots** or **Slots**: how strong the red, green and blue are.
 - **Dark Corners**: Off, Light, Medium or Strong, as on a tube, with any wallpaper or none. The Tube wallpapers have
   theirs already; **Tube Glow** is the one without lines, for use with a filter.
 - **Brightness**: Normal is as light as with no filter; Soft and Bright are a step to each side.
-- **Reset**: this filter as it came.
+- **Reset This Filter**: its settings as they came.
 
 A screenshot (MENU + X) is taken without it.
 
-## Wallpaper
+## Shelf Wallpaper
 
-**Appearance > Wallpaper** puts a picture behind the home shelf, in any theme. Your
+**Appearance > Shelf Wallpaper** puts a picture behind the home shelf, in any theme. Your
 games' own shelves stay as they are.
 
 - **Wallpaper**: on or off.
 - **Picture**: look through them full screen. Left and right go through them, A
   chooses, B goes back. ChaOS's own come first, then yours.
-- **Brightness**: the wallpaper's own, 10% to 100%. **Glow**, in Appearance, is the
+- **Brightness**: the wallpaper's own, 10% to 100%. **Shelf Glow**, in Appearance, is the
   light behind the cards, 100% down to Off.
 
 Yours go in `Wallpapers` on the card, as PNG or JPG files, from a computer or ChaOS

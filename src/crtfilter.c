@@ -4,17 +4,19 @@
 #include <string.h>
 
 const crt_look CRT_LOOK[CRT_LOOKS] = {
-	{ "off",      "Off",                "A television's screen over ChaOS's own", NULL, 1, { 0, 0, 0 } },
-	{ "lines",    "Scanlines",          "The lines a television draws in", NULL, 1, { 1, 0, 0 } },
-	{ "grille",   "Scanlines + Grille", "And its stripes of red, green and blue", "Grille", 1, { 1, 0, 1 } },
-	{ "phosphor", "CRT Phosphor",       "Dots of red, green and blue, in turn", "Dots", 2, { 1, 0, 1 } },
-	{ "arcade",   "Arcade",             "An arcade monitor's: bigger lines and slots", "Slots", 1, { 2, 1, 1 } },
+	{ "off",      "Off",                "An old TV look for ChaOS, never on your games", NULL, 1, { 0, 0, 0 } },
+	{ "lines",    "Scanlines",          "Thin dark lines across the screen", NULL, 1, { 1, 1, 0 } },
+	{ "grille",   "Scanlines + Grille", "With thin red, green and blue stripes", "Grille", 2, { 1, 1, 1 } },
+	{ "phosphor", "CRT Phosphor",       "With tiny red, green and blue dots", "Dots", 2, { 1, 1, 1 } },
+	{ "arcade",   "Arcade",             "Bigger lines, as on an arcade cabinet", "Slots", 2, { 2, 2, 1 } },
 };
 /* As strong as they go before color shows at the edges of small words, and as
- * large before the lines cut through them */
+ * large before the lines cut through them; and no finer or fainter than can be seen
+ * on the Brick's 3.2 inches, 400 pixels to one, at arm's length. A color is two
+ * pixels wide for that: one, and a set of three blends to gray */
 const char *const CRT_STEP[CRT_STEPS] = { "Light", "Medium", "Strong" };
 static const float LINES[CRT_STEPS] = { .35f, .50f, .65f }, MASK[CRT_STEPS] = { .25f, .40f, .55f };
-const crt_step CRT_LINE_SIZE[CRT_LINE_SIZES] = { { "Fine", 3 }, { "Large", 4 } };      /* pixels to a line */
+const crt_step CRT_LINE_SIZE[CRT_LINE_SIZES] = { { "Fine", 3 }, { "Medium", 4 }, { "Large", 6 } };      /* pixels to a line */
 const crt_step CRT_CORNER[CRT_CORNERS] = { { "Off", 0 }, { "Light", 25 }, { "Medium", 45 }, { "Strong", 65 } };
 const crt_step CRT_BRIGHT[CRT_BRIGHTS] = { { "Soft", 85 }, { "Normal", 100 }, { "Bright", 115 } };      /* of the light without it */
 
@@ -26,14 +28,14 @@ int crt_look_of(const char *id)
 
 /* One tile of it, as much light as each part of each pixel gives. Whole pixels,
  * always: a line or a stripe that fell between two would beat against the panel's
- * own. 6 across holds both sizes of a set of three; 24 down, lines of each. */
-#define TW 6
+ * own. 12 across holds two sets of three, as the slots take turns; 24 down, lines of each. */
+#define TW 12
 #define TH 24
 static float line_at(int size, int y)
 {
-	static const float FINE[3] = { .86f, 1, .04f }, LARGE[4] = { .62f, 1, .80f, .02f };
+	static const float FINE[3] = { .86f, 1, .04f }, MID[4] = { .62f, 1, .80f, .02f }, LARGE[6] = { .50f, .88f, 1, .88f, .50f, .02f };
 
-	return size ? LARGE[y % 4] : FINE[y % 3];
+	return size == 0 ? FINE[y % 3] : size == 1 ? MID[y % 4] : LARGE[y % 6];
 }
 
 /* Whether this pixel is the phosphor of color c: 1, or what spills to it */

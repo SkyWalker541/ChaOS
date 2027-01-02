@@ -24831,7 +24831,7 @@ static int wall_build(void *ctx, menu_row *rows, int max, const char **heading)
 	int n = 0;
 
 	(void)max;
-	*heading = "Wallpaper";
+	*heading = "Shelf Wallpaper";
 	rows[n++] = (menu_row){ "Wallpaper", g_wall_on ? "On" : "Off", true, .toggle = true, .id = MENU_ID(WP_ON),
 	                        .hint = "A picture behind your home shelf" };
 	if (wall_there()) wall_label(g_wall_file, c->label, sizeof c->label);
@@ -24840,7 +24840,7 @@ static int wall_build(void *ctx, menu_row *rows, int max, const char **heading)
 	                        .hint = c->n ? "Look through them, and choose one" : "Put PNG or JPG files in Wallpapers" };
 	snprintf(c->bright, sizeof c->bright, "%d%%", g_wall_bright);
 	rows[n++] = (menu_row){ "Brightness", c->bright, true, .cycles = true, .id = MENU_ID(WP_BRIGHT),
-	                        .hint = "The wallpaper's own, apart from Glow" };
+	                        .hint = "The wallpaper's own, apart from Shelf Glow" };
 	return n;
 }
 
@@ -25076,21 +25076,21 @@ static int crt_build(void *ctx, menu_row *rows, int max, const char **heading)
 	int n = 0;
 
 	(void)ctx; (void)max;
-	*heading = "CRT Filter";
+	*heading = "UI CRT Filter";
 	rows[n++] = (menu_row){ "Filter", l->name, true, .cycles = true, .id = MENU_ID(CT_LOOK), .hint = l->hint };
 	if (!g_crt) return n;      /* the rest are about it */
 	rows[n++] = (menu_row){ "Scanlines", CRT_STEP[s->lines], true, .cycles = true, .id = MENU_ID(CT_LINES),
-	                        .hint = "How dark it is between them" };
+	                        .hint = "How dark the lines across the screen are" };
 	rows[n++] = (menu_row){ "Scanline Size", CRT_LINE_SIZE[s->line_size].name, true, .cycles = true, .id = MENU_ID(CT_LINE_SIZE),
-	                        .hint = "Large is fewer, as on an older television" };
+	                        .hint = "Large has fewer, thicker lines" };
 	if (l->mask) rows[n++] = (menu_row){ l->mask, CRT_STEP[s->mask], true, .cycles = true, .id = MENU_ID(CT_MASK),
 	                                     .hint = "How strong the red, green and blue are" };
 	rows[n++] = (menu_row){ "Dark Corners", CRT_CORNER[g_crt_corners].name, true, .cycles = true, .id = MENU_ID(CT_CORNERS),
-	                        .hint = "As on a tube. The Tube wallpapers have theirs" };
+	                        .hint = "Darker at the edges, as an old TV is" };
 	rows[n++] = (menu_row){ "Brightness", CRT_BRIGHT[g_crt_bright].name, true, .cycles = true, .id = MENU_ID(CT_BRIGHT),
 	                        .hint = "Normal is as light as with no filter" };
-	rows[n++] = (menu_row){ "Reset", NULL, memcmp(s, &l->usual, sizeof *s) != 0 || g_crt_corners || g_crt_bright != CRT_BRIGHT_USUAL,
-	                        .id = MENU_ID(CT_USUAL), .hint = "This filter as it came" };
+	rows[n++] = (menu_row){ "Reset This Filter", NULL, memcmp(s, &l->usual, sizeof *s) != 0 || g_crt_corners || g_crt_bright != CRT_BRIGHT_USUAL,
+	                        .id = MENU_ID(CT_USUAL), .hint = "Puts its settings back as they came" };
 	return n;
 }
 
@@ -25175,7 +25175,7 @@ static int crt_page_check(app *a)
 {
 	static const in_button KEYS[] = { IN_LEFT, IN_RIGHT, IN_ACCEPT };
 	static const int OF[CT_ROWS] = { CRT_LOOKS, CRT_STEPS, CRT_LINE_SIZES, CRT_STEPS, CRT_CORNERS, CRT_BRIGHTS, 1 };
-	static const char *const WORD[CT_ROWS] = { "Filter", "Scanlines", "Scanline Size", NULL, "Dark Corners", "Brightness", "Reset" };
+	static const char *const WORD[CT_ROWS] = { "Filter", "Scanlines", "Scanline Size", NULL, "Dark Corners", "Brightness", "Reset This Filter" };
 	const int was = g_crt, was_c = g_crt_corners, was_b = g_crt_bright;
 	crt_set was_s[CRT_LOOKS];
 	int look, v, k, r, i, bad = 0, pressed = 0;

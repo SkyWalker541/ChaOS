@@ -29,7 +29,7 @@ typedef struct {
 } crt_look;
 
 #define CRT_STEPS      3         /* Light, Medium, Strong */
-#define CRT_LINE_SIZES 2
+#define CRT_LINE_SIZES 3
 #define CRT_CORNERS    4
 #define CRT_BRIGHTS    3
 #define CRT_BRIGHT_USUAL 1
