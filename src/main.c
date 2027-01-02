@@ -41957,7 +41957,8 @@ static int display_check(app *a)
 #define SHC(c, what) do { if (!(c)) { printf("FAIL %s at %s, %s: %s\n", tag, DMODES[m].name, \
 	in_game ? "in a game" : "its shelf", what); bad++; } } while (0)
 				for (r = 0; r < n; r++) modes += rows[r].label && !strcmp(rows[r].label, "Display Mode");
-				SHC((at >= 0) == (look && has && m == 1), "Aspect Shape there, or not");
+				SHC((at >= 0) == (look && has), "Aspect Shape there, or not");
+				SHC(at < 0 || rows[at].live == (m == 1), "Aspect Shape to be set at Aspect alone, and dim else");
 				SHC(modes == look, "Display Mode on the Display page alone");
 				SHC(!strcmp(display_sent(a, i), DMODES[m].name), "Diatom told the mode as it was");
 				for (r = 0; r < n; r++) {
