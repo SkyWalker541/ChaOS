@@ -208,7 +208,7 @@ bool plat_soft_show(bool on)
 /* ChaOS: how smoothly frames come, by what they are of. A frame is timed from
  * the one before it, where both are of the same thing: a shelf at rest draws
  * none, and says so (render). */
-#define FRAME_KINDS 6
+#define FRAME_KINDS 9
 static struct { const char *of; unsigned n, late; uint64_t sum; unsigned worst; } frames[FRAME_KINDS];
 static const char *frames_of;
 static int frames_said;

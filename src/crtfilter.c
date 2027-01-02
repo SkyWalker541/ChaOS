@@ -66,6 +66,7 @@ void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s,
 	const float kl = LINES[s->lines], km = CRT_LOOK[look].mask ? MASK[s->mask] : 0;
 	const float dark = .85f * (float)CRT_CORNER[corners].v / 100;
 	float t[TH][TW][3], sum = 0, even;
+	uint32_t q[TH][TW][3];
 	int x, y, c;
 
 	for (y = 0; y < TH; y++) for (x = 0; x < TW; x++) for (c = 0; c < 3; c++) {
@@ -78,24 +79,39 @@ void crt_make(uint32_t *px, int w, int h, int pitch, int look, const crt_set *s,
 
 		t[y][x][c] = v > 255 ? 255 : v;
 	}
+	/* a line of the screen is a line of the tile, and the corners are the same four
+	 * times over: whole numbers, as this is made as ChaOS starts and as a game's menu
+	 * opens */
+	for (y = 0; y < TH; y++) for (x = 0; x < TW; x++) for (c = 0; c < 3; c++) q[y][x][c] = (uint32_t)(t[y][x][c] * 256 + .5f);
 	for (y = 0; y < h; y++) {
 		uint32_t *to = (uint32_t *)((uint8_t *)px + (size_t)y * (size_t)pitch);
-		const float cy = (2.0f * (float)y + 1) / (float)h - 1;
 
+		if (dark > 0) break;
+		if (y >= TH) { memcpy(to, (uint8_t *)px + (size_t)(y - TH) * (size_t)pitch, (size_t)w * 4); continue; }
 		for (x = 0; x < w; x++) {
-			const float *v = t[y % TH][x % TW];
-			float e = 1;
+			const uint32_t *v = q[y][x % TW];
 
-			if (dark > 0) {
-				const float cx = (2.0f * (float)x + 1) / (float)w - 1;
-				const float xx = cx * cx, yy = cy * cy;
+			to[x] = 0xff000000u | (v[0] + 128) >> 8 << 16 | (v[1] + 128) >> 8 << 8 | (v[2] + 128) >> 8;
+		}
+	}
+	for (y = 0; dark > 0 && y < (h + 1) / 2; y++) {
+		const float cy = (2.0f * (float)y + 1) / (float)h - 1, yy = cy * cy, ey = (1 - dark * .28f * yy * yy * yy * yy) * 32768;
+		uint32_t *row[2];
 
-				/* dimmer away from the middle, and the glass turning away at its edge */
-				e = (1 - dark * smooth(.35f, 2.0f, xx + yy)) * (1 - dark * .28f * xx * xx * xx * xx) *
-				    (1 - dark * .28f * yy * yy * yy * yy);
+		row[0] = (uint32_t *)((uint8_t *)px + (size_t)y * (size_t)pitch);
+		row[1] = (uint32_t *)((uint8_t *)px + (size_t)(h - 1 - y) * (size_t)pitch);
+		for (x = 0; x < (w + 1) / 2; x++) {
+			const float cx = (2.0f * (float)x + 1) / (float)w - 1, xx = cx * cx;
+			/* dimmer away from the middle, and the glass turning away at its edge */
+			const uint32_t e = (uint32_t)((1 - dark * smooth(.35f, 2.0f, xx + yy)) * (1 - dark * .28f * xx * xx * xx * xx) * ey);
+
+			for (c = 0; c < 4; c++) {
+				const int ax = c & 1 ? w - 1 - x : x, ay = c & 2 ? h - 1 - y : y;
+				const uint32_t *v = q[ay % TH][ax % TW];
+
+				row[c >> 1][ax] = 0xff000000u | (v[0] * e + (1u << 22)) >> 23 << 16 | (v[1] * e + (1u << 22)) >> 23 << 8 |
+				                  (v[2] * e + (1u << 22)) >> 23;
 			}
-			to[x] = 0xff000000u | (uint32_t)(v[0] * e + .5f) << 16 | (uint32_t)(v[1] * e + .5f) << 8 |
-			        (uint32_t)(v[2] * e + .5f);
 		}
 	}
 }

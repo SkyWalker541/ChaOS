@@ -25116,8 +25116,8 @@ enum { CG_MENUS, CG_MENUS_CORNERS, CG_MINI, CG_MINI_CORNERS, CG_ROWS };
 static int crt_games_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	static const char *const LABEL[CG_ROWS] = { "In-Game Menus", "In-Game Menu Corners", "Mini Player", "Mini Player Corners" };
-	static const char *const HINT[CG_ROWS] = { "Over the whole screen, the power menu's too", "Dark Corners there. Same is as everywhere else",
-	                                           "Over the whole screen while it is open", "Dark Corners there. Same is as everywhere else" };
+	static const char *const HINT[CG_ROWS] = { "Over the whole screen. The power menu has it too", "Dark Corners there. Same: as set for everywhere",
+	                                           "Over the whole screen while it is open", "Dark Corners there. Same: as set for everywhere" };
 	int n;
 
 	(void)ctx; (void)max;
@@ -27292,7 +27292,10 @@ static void mini_game(app *a, bool from_menu, SDL_Surface *was)
 		if (g_dc_play && !musec_heard()) aout_apply(false);
 		if (g_mini.seen > 0.0f) mini_slide(a, false);
 		/* its own last picture; or one near it, the drawer gone from it */
-		if (!g_mini.exact || !gm_show_picture(a, g_mini.game)) mini_put(a, 0.0f);
+		if (!g_mini.exact || !gm_show_picture(a, g_mini.game)) {
+			CRT_HERE(CRT_AT_NONE);
+			mini_put(a, 0.0f);
+		}
 	}
 	ui_set_glass(g_glass);
 	g_mini.on = false;
@@ -41724,25 +41727,34 @@ static int display_check(app *a)
 		a->sys_cursor = i;
 		a->screen = SCREEN_GAMES;
 		for (int m = 0; m < DMODE_COUNT; m++)
-			for (in_game = 0; in_game <= 1; in_game++) {
+			/* each menu, and its Display page, which has them: a row looked
+			 * for on the first alone is one never pressed (2027-01-02) */
+			for (int pg = 0; pg < 4; pg++) {
+				const bool look = pg >> 1;
 				static gm_ctx g;
 				menu_row rows[MENU_MAX_ROWS];
 				menu_bufs bufs;
 				const char *heading;
-				int r, n, at = -1;
+				int r, n, at = -1, modes = 0;
 
+				in_game = pg & 1;
 				db_del(db_dev(), skey);
 				shape_load(a, i);
 				a->view[i].dmode = m;
 				memset(&g, 0, sizeof g);
 				g.a = a;
+				g.page = look ? GMP_LOOK : GMP_MAIN;
+				g_look_page = look && !in_game;
 				n = in_game ? gm_menu_build(&g, rows, MENU_MAX_ROWS, &heading)
 				            : menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
+				g_look_page = false;
 				for (r = 0; r < n; r++)
 					if (rows[r].label && !strcmp(rows[r].label, "Aspect Shape")) at = r;
 #define SHC(c, what) do { if (!(c)) { printf("FAIL %s at %s, %s: %s\n", tag, DMODES[m].name, \
 	in_game ? "in a game" : "its shelf", what); bad++; } } while (0)
-				SHC((at >= 0) == (has && m == 1), "Aspect Shape there, or not");
+				for (r = 0; r < n; r++) modes += rows[r].label && !strcmp(rows[r].label, "Display Mode");
+				SHC((at >= 0) == (look && has && m == 1), "Aspect Shape there, or not");
+				SHC(modes == look, "Display Mode on the Display page alone");
 				SHC(!strcmp(display_sent(a, i), DMODES[m].name), "Diatom told the mode as it was");
 				for (r = 0; r < n; r++) {
 					const char *lab = rows[r].label;
