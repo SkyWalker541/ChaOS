@@ -2211,6 +2211,11 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
 
 ## Proposed, not yet approved
 
+- **CRT Filter, asked 2027-01-02:** a CRT look over the launcher's every screen, beside Theme in Appearance: Off, Scanlines, Scanlines + Grille,
+  CRT Phosphor and the like; never over a game, a port or PICO-8. Possible: every launcher frame passes through `plat_present` (src/device/brick.c),
+  so it is one picture multiplied over the frame, after `plat_shot_frame` (screenshots stay clean). Dimming made up for with a doubling blend.
+  Curved glass and bloom need the frame drawn to a texture first, every frame: dearer, tried on a Brick before it is offered. To settle: a game's
+  own menu and the mini player (proposed: off, as the game's own shader shows behind them); Screen Test without it; small text at each look.
 - **GameCube (Dolphin), asked 2027-01-01: no.** Dolphin asks 2 GB of memory at least and a flagship phone's chip; both Bricks have 1 GB and four
   Cortex-A53 (A133P). **PSP (PPSSPP), then N64, are the ones to look at**, each a program of its own as Deadcast is; a trial first, on a Brick.
   **Static recompilation, asked the same day:** the game's code is turned into C ahead of time, one game at a time. N64Recomp (N64) is the one that
