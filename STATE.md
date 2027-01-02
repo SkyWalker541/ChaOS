@@ -2218,6 +2218,10 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   **Better than all three: DSperate** (beebono, GPLv3; ZyperOS uses it, through thwonp's libretro wrapper, dsperate-lr). Its page: written clean-room
   from how DraStic works, no DraStic code in it, studied from a build DraStic's author let out; software drawing by default, no BIOS needed, states.
   A MinUI pak for it exists (josegonzalez). Time this one on a Brick first, in place of melonDS. Credit as its authors ask.
+  ZyperOS's twelve patches to it (GPLv3; each explained in its `mk/build-dsperate.sh`, read 2027-01-01 at dd636b4, on DSperate v3.4.1; 4.4.2 is out,
+  so see which it still needs): speed: thread layout, two 3D bands, rotated backgrounds, no second frame copy, JIT hot and cold code apart; put right:
+  clock, JIT memory kept after a game, 3D threads made at load, 2 GB cap on unpacked zips, language; build: PGO; local wireless flag. Measured on a
+  Pixel 2 (Cortex-A35), not a Brick. Its thread layout runs real-time on three cores: looked at against Diatom's own threads before it is taken.
 
 - **Dreamcast saves faster** (he asked why they are slow, 2026-12-31). A state is
   about 26 MB of memory, packed with zlib's usual level (Deadcast's
