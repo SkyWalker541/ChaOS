@@ -1396,21 +1396,16 @@ static bool g_muse_visit;           /* SELECT or START has either open (muse_ope
 
 /* ChaOS: the status bar, the clock top left and the battery top right, each set
  * in Date & Time. Both are small and out of the way by default. */
-/* ChaOS: the Appearance page is open. Read by the row list (sys_menu.c) and the
- * key mapping alike, so the page's rows and the keys that act on them agree. */
-static bool g_appearance_page;
-static bool g_shelf_page;     /* ChaOS: MENU > Shelves */
-static void page_screen(app *a, bool *flag);
-static void appearance_screen(app *a);
+/* ChaOS: which of the menu's pages is open (sys_menu.h). Read by the row list and
+ * the key mapping alike, so a page's rows and the keys that act on them agree. */
+static menu_page g_page;
+static bool g_look_page;      /* and of a console's menu, its Display page */
+static void page_screen(app *a, menu_page p);
+static void look_page_screen(app *a);
 static void arrange_screen(app *a);   /* Shelves > Arrange Shelves */
 /* The virtual shelves' tags (vshelf_insert) */
 #define VSHELF_FAV "FAV"
 #define VSHELF_REC "REC"
-/* ChaOS: the ROM Management page, RomM and Syncthing (syncthing.h) */
-static bool g_rom_page;
-static void rom_page_screen(app *a);
-/* ChaOS: the Wi-Fi & Bluetooth page, and the System Settings page */
-static bool g_net_page, g_sys_page;
 static bool g_update_dot = true;   /* ChaOS: Update Available Dot, "update.dot" */
 /* ChaOS: System Settings > Battery Warnings. Where the low battery dot
  * starts (battwarn.low, a percentage), where it starts to blink (battwarn.crit:
@@ -1429,8 +1424,6 @@ static int  g_bw_off;
 static const int BW_OFFS[] = { 0, 3, 4, 5, 8, 10 };
 static int battery_game_level(void);   /* below, with battery_level */
 static bool g_test_updates;        /* ChaOS: the Pre-Release channel, "update.testing" */
-static void net_page_screen(app *a);
-static void sys_page_screen(app *a);
 static void sth_screen(app *a);
 static const char *sth_row_value(void);
 /* ChaOS: Game Boy games into their folders (gbsort.h) */
@@ -8464,6 +8457,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 	u.wifi_asking = !menu_wifi_known();
 	u.ssid  = ss;
 	u.games = screen == SCREEN_GAMES;
+	u.look_page = g_look_page;
 	u.no_wifi = !plat_has_wifi();
 	u.no_bt   = !plat_has_bluetooth();
 	u.cable_xfer = plat_cable_link(NULL, 0);
@@ -8543,11 +8537,7 @@ static int menu_build(app *a, screen_id screen, int sys,
 		u.shelf_order = SHELF_ORDER_LABEL[g_shelf_order];
 		u.lights    = plat_lights_ok() ? (g_lights.on ? "On" : "Off") : NULL;
 		u.top_usb   = plat_top_usb_ok() ? (db_get_int(db_dev(), "usb.top", 0) ? "On" : "Off") : NULL;
-		u.appearance = g_appearance_page;
-		u.shelf_page = g_shelf_page;
-		u.rom_page  = g_rom_page;
-		u.net_page  = g_net_page;
-		u.sys_page  = g_sys_page;
+		u.page = g_page;
 		{
 			int raw[4];
 
@@ -9858,7 +9848,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	if (statvfs(P_CARD, &vf) == 0)
 		ABOUT("Card: %.1f GB free of %.1f GB\n",
 		      (double)vf.f_bavail * vf.f_frsize / 1e9, (double)vf.f_blocks * vf.f_frsize / 1e9);
-	ABOUT("Auto Off: %d s\n", g_logs_app ? g_logs_app->auto_off : -1);
+	ABOUT("Auto Power Off: %d s\n", g_logs_app ? g_logs_app->auto_off : -1);
 	ABOUT("Wi-Fi: %s\n", now_ssid[0] ? now_ssid : "not connected");
 	ABOUT("Paired headsets: %d\n", nb);
 	ABOUT("\nShelves:\n");
@@ -15398,8 +15388,7 @@ static void tortos_menu_draw(app *a, int sel)
 	SDL_RenderFillRect(a->r, NULL);
 	/* The shelf's menu is TortOS's own on the systems screen and a system's on
 	 * a game list, which is where it gains rows that belong to that system. */
-	g_menu_root = !g_appearance_page && !g_rom_page &&   /* ChaOS: those are submenus */
-	              !g_net_page && !g_sys_page && !g_shelf_page;
+	g_menu_root = g_page == MP_MAIN && !g_look_page;      /* ChaOS: the others are submenus */
 	g_menu_status = true;   /* a main page: the clock and battery */
 	menu_draw(a, heading, rows, n, sel, menu_shelf_width(a),
 	          a->screen == SCREEN_SYSTEMS ? MENU_ACCENT : a->tint);
@@ -15503,6 +15492,10 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		 * there was two ways to one setting. Overlay: left, right and A go
 		 * through None and the console's PNGs, saved the moment they change,
 		 * as there is no confirm step to hang the write off. */
+		if (sel == SM_LOOK) {
+			if (key == IN_ACCEPT) look_page_screen(a);
+			return MENU_STAY;
+		}
 		if (sel == SM_SHADER) {
 			/* ChaOS: not with a grid overlay in use; the row's hint says so */
 			if (key == IN_ACCEPT && !overlay_blocks_shader(a, a->sys_cursor))
@@ -15841,10 +15834,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_SS:           ss_screen(a); break;
 	case PM_BT:           bt_screen(a); break;
 	case PM_CLOCK:        clock_screen(a); break;
-	case PM_APPEARANCE:   appearance_screen(a); break;
-	case PM_NETPAGE:      net_page_screen(a); break;
-	case PM_SYSPAGE:      sys_page_screen(a); break;
-	case PM_SHELVES:      page_screen(a, &g_shelf_page); break;
 	case PM_STATS:        if (stats_screen(a)) return MENU_DONE; break;
 	case PM_CONTROLS:     controls_screen(a); break;
 	case PM_STICKS:       stickpage_screen(a); break;
@@ -15854,7 +15843,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_BTNTEST:      btntest_screen(a); break;
 	case PM_SCRTEST:      scrtest_screen(a); break;
 	case PM_PORTS:        pm_get(a); break;
-	case PM_ROMMGMT:      rom_page_screen(a); break;
 	case PM_ROMM:         romm_screen(a); break;
 	case PM_HOMEBREW:
 		g_shot_hb = true;
@@ -15867,7 +15855,9 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_CDCONV:       cv_screen(a); break;
 	case PM_UPDATE:       update_screen(a); break;
 	case PM_ABOUT:        about_screen(a); break;
-	default: break;
+	default:
+		if (sys_menu_page_opened((pm_row)sel) != MP_COUNT) page_screen(a, sys_menu_page_opened((pm_row)sel));
+		break;
 	}
 	return MENU_STAY;
 }
@@ -15973,66 +15963,39 @@ static void arrange_screen(app *a)
 	rescan_all(a);
 }
 
-static void appearance_screen(app *a)
+static void page_run(app *a)
 {
 	sysmenu_ctx c;
 	menu_style st = {
 		.fixed_w     = menu_std_width(a),
 		.accent      = MENU_ACCENT,
 		.follow_tint = a->screen != SCREEN_SYSTEMS,
+		.status      = true,   /* a main menu: the clock and battery (g_menu_status) */
 	};
 
 	memset(&c, 0, sizeof c);
 	c.a = a;
 	c.screen = a->screen;
-	g_appearance_page = true;
-	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
 	menu_run(a, &st, sysmenu_build, sysmenu_key, &c);
-	g_appearance_page = false;
 }
 
-/* MENU > ROM Management: RomM and Syncthing on their own page, as
- * Appearance's rows are on theirs */
-static void rom_page_screen(app *a)
+/* ChaOS: one of the menu's pages, over the one it was opened from */
+static void page_screen(app *a, menu_page p)
 {
-	sysmenu_ctx c;
-	menu_style st = {
-		.fixed_w     = menu_std_width(a),
-		.accent      = MENU_ACCENT,
-		.follow_tint = a->screen != SCREEN_SYSTEMS,
-	};
+	const menu_page was = g_page;
 
-	memset(&c, 0, sizeof c);
-	c.a = a;
-	c.screen = a->screen;
-	g_rom_page = true;
-	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
-	menu_run(a, &st, sysmenu_build, sysmenu_key, &c);
-	g_rom_page = false;
+	g_page = p;
+	page_run(a);
+	g_page = was;
 }
 
-/* ChaOS: MENU > Wi-Fi & Bluetooth, and MENU > System Settings, pages of the
- * menu as Appearance is */
-static void page_screen(app *a, bool *flag)
+/* ChaOS: a console's menu's Display page */
+static void look_page_screen(app *a)
 {
-	sysmenu_ctx c;
-	menu_style st = {
-		.fixed_w     = menu_std_width(a),
-		.accent      = MENU_ACCENT,
-		.follow_tint = a->screen != SCREEN_SYSTEMS,
-	};
-
-	memset(&c, 0, sizeof c);
-	c.a = a;
-	c.screen = a->screen;
-	*flag = true;
-	st.status = true;   /* a main menu: the clock and battery (g_menu_status) */
-	menu_run(a, &st, sysmenu_build, sysmenu_key, &c);
-	*flag = false;
+	g_look_page = true;
+	page_run(a);
+	g_look_page = false;
 }
-
-static void net_page_screen(app *a) { page_screen(a, &g_net_page); }
-static void sys_page_screen(app *a) { page_screen(a, &g_sys_page); }
 
 static void tortos_menu(app *a)
 {
@@ -24944,10 +24907,10 @@ static int wallpaper_page_check(app *a)
 		g_wall_on = on; g_wall_bright = dim; g_glow = glow;
 		if (r == 3) {
 			want_glow = (glow + d * 10 + 110) % 110;
-			g_appearance_page = true;
+			g_page = MP_BACKDROP;
 			g_menu_id = PM_GLOW;
 			sysmenu_key(a, &sc, KEYS[k], 0);
-			g_appearance_page = false;
+			g_page = MP_MAIN;
 		} else {
 			if (r >= n) { bad++; continue; }
 			g_menu_id = rows[r].id - 1;
@@ -25246,6 +25209,7 @@ typedef struct {
 	bool         shot_ok;
 	bool         cht_shown;    /* ChaOS: Cheats offered for this game (cht_offered) */
 	bool         hide[GM_ROWS];/* ChaOS: rows left out: Cheats, Crop Overscan */
+	gm_page      page;         /* ChaOS: which of its pages is open */
 	SDL_Texture *dim;              /* ChaOS: Dreamcast's, bg dimmed (gm_load_bg) */
 	SDL_Texture *soft;             /* and blurred, for Glass (gm_soft) */
 	bool soft_tried;
@@ -25524,7 +25488,8 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 		 * gm_key counts past the gaps */
 		/* asked each time: Display Mode, a row up, brings it and takes it away */
 		c->hide[GM_SHAPE] = c->hide[GM_DISPLAY] || !shape_shown(c->a, gm_owner(c->a));
-		return gm_drop_hidden(rows, n, c->hide);
+		if (c->page != GMP_MAIN) *heading = c->page == GMP_SHOTS ? "Screenshots" : c->page == GMP_LOOK ? "Display" : "Controls";
+		return gm_drop_hidden(rows, n, c->hide, c->page);
 	}
 }
 
@@ -26336,6 +26301,20 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 	if (key != IN_ACCEPT) return MENU_STAY;
+
+	/* ChaOS: a page of it, over the same paused game. B comes back here; anything
+	 * that closed it otherwise (back to the game, the power off) closes this too */
+	if (gm_page_opened((gm_row)sel) != GMP_COUNT) {
+		menu_style st = c->st;
+		menu_exit left;
+
+		st.root = false;
+		st.start_sel = 0;
+		c->page = gm_page_opened((gm_row)sel);
+		left = menu_run(a, &st, gm_menu_build, gm_key, c);
+		c->page = GMP_MAIN;
+		return left == MENU_LEFT_BACK ? MENU_STAY : MENU_DONE;
+	}
 
 	switch ((gm_row)sel) {
 	case GM_ANALOG:
@@ -29625,7 +29604,7 @@ static bool stk_save(const stk_axis *c, const stick_feel feel[2])
 		fclose(f);
 	}
 	if (!(f = fopen(tmp, "w"))) return false;
-	fprintf(f, "# ChaOS: the Brick Pro's sticks (MENU > System Settings > Sticks).\n"
+	fprintf(f, "# ChaOS: the Brick Pro's sticks (MENU > System Settings > Sticks & Home Button).\n"
 	           "# A direction: its raw axis; raw at the left or up end, at rest, at the right or down end\n"
 	           "# How each stick feels (src/portsticks.h): d its dead zone, f its full push, c its response\n");
 	for (i = 0; i < 4; i++) {
@@ -29735,7 +29714,7 @@ static int stickpage_build(void *ctx, menu_row *rows, int max, const char **head
 
 	(void)ctx; (void)max;
 	plat_sticks_feel(feel);
-	*heading = "Sticks";
+	*heading = "Stick Settings";
 	rows[n] = (menu_row){ "Calibrate Sticks", NULL, true, .opens = true, .id = MENU_ID(SP_CAL) };
 	rows[n++].hint = "Their middles, their ends, which way is up";
 	for (i = 0; i < 2; i++) {
@@ -29826,7 +29805,7 @@ static void stickpage_draw(app *a, const menu_row *rows, int n, int sel, const p
 	stick_feel feel[2];
 
 	plat_sticks_feel(feel);
-	pm_frame_begin(a, MENU_ACCENT, "Sticks", NULL);
+	pm_frame_begin(a, MENU_ACCENT, "Stick Settings", NULL);
 	for (s = 0; s < 2; s++) {
 		int cx = panel.x + panel.w / 2 + (s ? 180 : -180);
 		float x = plat_stick_axis(&cal[s * 2], raw), y = plat_stick_axis(&cal[s * 2 + 1], raw), g[2];
@@ -30306,7 +30285,7 @@ static int lights_build(void *ctx, menu_row *rows, int max, const char **heading
 #define ROW(ID, LABEL, VALUE, HINT, ...) (rows[n] = (menu_row){ LABEL, VALUE, true, .id = MENU_ID(ID), .hint = HINT, __VA_ARGS__ }, n++)
 	switch (u->page) {
 	case LP_MAIN:
-		*heading = "Lights";
+		*heading = "LED Lights";
 		ROW(LT_ON, "Lights", g_lights.on ? "On" : "Off", g_lights.on && !g_lights_up && !g_lights_shot ? "They didn't start: restart the Brick" :
 		    g_lights_pro ? "The top bar, F1, F2, the sticks and the shoulders" : "The top bar, F1, F2 and the shoulders", .toggle = true);
 		ROW(LT_STYLE, "Style", g_lights.style == LIGHTS_OWN ? "My Own" : LIGHTS_STYLE[g_lights.style].name,
@@ -32038,7 +32017,7 @@ static void ds_ask(app *a)
 
 		ds_declined_path(p, sizeof p);
 		if ((f = fopen(p, "a"))) { for (i = 0; i < k; i++) fprintf(f, "%s\n", pick[i]); fclose(f); }
-		pick_say(a, "Multi-Disc Games", "Left as they are.\nCombine them any time in\nROM Management", MENU_ACCENT);
+		pick_say(a, "Multi-Disc Games", "Left as they are.\nCombine them any time in\nGames > Organize Games", MENU_ACCENT);
 		return;
 	}
 	made = ds_do(a, pick, k);
@@ -32392,7 +32371,7 @@ static void cv_ask(app *a)
 	snprintf(msg, sizeof msg, "%d disc game%s could be %s\nsmaller, faster .chd file%s.\nZipped ones can be played then.",
 	         m, m == 1 ? "" : "s", m == 1 ? "a" : "made", m == 1 ? "" : "s");
 	if (!confirm_panel_ex(a, "Convert Discs", msg, "Convert", "Not Now")) {
-		pick_say(a, "Convert Discs", "Left as they are.\nConvert them any time in\nROM Management", MENU_ACCENT);
+		pick_say(a, "Convert Discs", "Left as they are.\nConvert them any time in\nGames > Organize Games", MENU_ACCENT);
 		return;
 	}
 	cv_run(a, some, m);
@@ -32528,7 +32507,7 @@ static void gbs_ask(app *a, gbs_move *m, int n)
 		gbs_question(k, gbs_family(ask[0].from), msg, sizeof msg);
 		if (!confirm_panel_ex(a, title, msg, k == 1 ? "Move It" : "Move Them", "Not Now")) {
 			gbs_decline(ask, k);
-			pick_say(a, title, "Kept where they are.\nSort them any time in\nROM Management", MENU_ACCENT);
+			pick_say(a, title, "Kept where they are.\nSort them any time in\nGames > Organize Games", MENU_ACCENT);
 			continue;
 		}
 		moved = gbs_do(a, ask, k);
@@ -32587,7 +32566,7 @@ static int gbs_build(void *ctx, menu_row *rows, int max, const char **heading)
 	gbs_ctx *c = ctx;
 	int n = 0, i, movable = 0;
 
-	*heading = "Mono and Color Games";
+	*heading = "Sort Mono & Color Games";
 	for (i = 0; i < c->n; i++) if (!c->m[i].clash) movable++;
 	if (!c->n) {
 		rows[n++] = MENU_NOTE("Every Game Boy and Neo Geo");
@@ -32636,7 +32615,7 @@ static menu_result gbs_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 	snprintf(msg, sizeof msg, "Moved %d game%s", moved, moved == 1 ? "" : "s");
-	pick_say(a, "Mono and Color Games", msg, MENU_ACCENT);
+	pick_say(a, "Sort Mono & Color Games", msg, MENU_ACCENT);
 	/* what's left */
 	{
 		char cache[LIB_PATH + 32];
@@ -32657,7 +32636,7 @@ static void gbs_screen(app *a)
 
 	gbs_cancel();
 	g_gbs_due = false;
-	pick_frame(a, "Mono and Color Games", NULL, 0, 0, NULL, 0, 0, "Checking cartridges...", MENU_ACCENT);
+	pick_frame(a, "Sort Mono & Color Games", NULL, 0, 0, NULL, 0, 0, "Checking cartridges...", MENU_ACCENT);
 	memset(&c, 0, sizeof c);
 	gbs_cache_path(cache, sizeof cache);
 	c.m = mv;
@@ -40422,6 +40401,7 @@ static void rescan_all(app *a)
 static const char *shot_path;
 static int shot_screen = -1;
 static int shot_menu, shot_menu_sel;
+static int shot_gmpage;            /* ChaOS: with --gmenu, a page of it (gm_page) */
 static int shot_gbask, shot_gbsort;   /* ChaOS: --gbask N, --gbsort [row] */
 static bool shot_ngpask;              /* ChaOS: --ngpask N, the Neo Geo Pocket's question */
 static int shot_cv = -1;              /* ChaOS: --cv [row], 100 for the work */
@@ -40694,7 +40674,7 @@ static void dc_shot(app *a, const char *to)
 		n = gm_build(a, rows, &gb, 2, NULL);
 		hide[GM_DISC] = hide[GM_OVERSCAN] = hide[GM_SHAPE] = hide[GM_ANALOG] = hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = true;
 		hide[GM_DISPLAY] = hide[GM_OVERLAY] = hide[GM_CHEATS] = hide[GM_CHEEVOS] = true;
-		n = gm_drop_hidden(rows, n, hide);
+		n = gm_drop_hidden(rows, n, hide, GMP_MAIN);
 		for (t0 = 0, i = 0; i < times; i++) {
 			if (i == 1) t0 = plat_now_ms();
 			gm_backdrop(a, &c);
@@ -42003,15 +41983,12 @@ static int home_check(app *a)
 
 static int menu_ids_check(app *a)
 {
-	bool *pages[] = { NULL, &g_appearance_page, &g_shelf_page, &g_rom_page, &g_net_page, &g_sys_page };
-	static const char *const names[] = { "ChaOS", "Appearance", "Shelves", "ROM Management",
-	                                     "Wi-Fi & Bluetooth", "System Settings" };
 	int bad = 0, p, lv, d, was_dir = g_dir;
 	int was_lv = g_list_view;
 
 	for (d = 0; d < (int)(sizeof CARD_DIRS / sizeof CARD_DIRS[0]); d++)
 		for (lv = 0; lv < GLV_COUNT; lv++)
-			for (p = 0; p < (int)(sizeof pages / sizeof pages[0]); p++) {
+			for (p = 0; p < MP_COUNT; p++) {
 				menu_row rows[MENU_MAX_ROWS];
 				menu_bufs b;
 				const char *heading = NULL;
@@ -42019,11 +41996,9 @@ static int menu_ids_check(app *a)
 
 				g_dir = d;
 				g_list_view = lv;
-				if (pages[p]) *pages[p] = true;
-				if (p == 2) g_appearance_page = true;     /* Shelves opens from Appearance */
+				g_page = (menu_page)p;
 				nb = menu_build(a, SCREEN_SYSTEMS, 0, rows, &b, &heading);
-				if (pages[p]) *pages[p] = false;
-				if (p == 2) g_appearance_page = false;
+				g_page = MP_MAIN;
 				/* Every row a key can land on says what it is (menu_row.id),
 				 * and no two say the same: the keys act on that, never on a
 				 * row's place, which a row shown only sometimes moved (0.10.2:
@@ -42039,7 +42014,7 @@ static int menu_ids_check(app *a)
 						}
 				}
 				printf("%s %-18s %-16s %-10s %2d rows, each its own id\n", noid || twice ? "FAIL" : "ok  ",
-				       names[p], GLV_LABEL[lv], CARD_DIRS[d].name, nb);
+				       sys_menu_page_name((menu_page)p), GLV_LABEL[lv], CARD_DIRS[d].name, nb);
 				if (noid || twice) bad++;
 			}
 	g_dir = was_dir;
@@ -42543,9 +42518,9 @@ static int shelf_press(app *a, const char *label)
 	const char *heading = NULL;
 	int n, i;
 
-	g_appearance_page = g_shelf_page = true;
+	g_page = MP_SHOWN;
 	n = menu_build(a, SCREEN_SYSTEMS, 0, rows, &b, &heading);
-	g_appearance_page = g_shelf_page = false;
+	g_page = MP_MAIN;
 	for (i = 0; i < n; i++)
 		if (rows[i].label && !strcmp(rows[i].label, label)) {
 			g_menu_id = rows[i].id - 1;
@@ -43063,7 +43038,7 @@ static void take_shot(app *a)
 			hide[GM_SHAPE] = !shape_shown(a, gm_owner(a));
 			hide[GM_STICK] = hide[GM_ANALOG] = !shot_gmstick;
 			hide[GM_UNDO_LOAD] = hide[GM_UNDO_SAVE] = !shot_gmundo;
-			gn = gm_drop_hidden(rows, gn, hide);
+			gn = gm_drop_hidden(rows, gn, hide, (gm_page)shot_gmpage);
 		}
 		menu_draw(a, NULL, rows, gn, shot_gmenu < gn ? shot_gmenu : 0, 0, MENU_ACCENT);
 	}
@@ -43387,6 +43362,7 @@ int main(int argc, char *argv[])
 			                                              : SCREEN_SYSTEMS;
 		/* --menu [row] draws the TortOS menu over whichever screen --screen
 		 * asked for, so the panel can be looked at without a device. */
+		else if (!strcmp(argv[i], "--gmpage") && i + 1 < argc) shot_gmpage = atoi(argv[++i]) % GMP_COUNT;      /* ChaOS */
 		else if (!strcmp(argv[i], "--gmenu") && i + 1 < argc) shot_gmenu = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--gmundo")) shot_gmundo = 1;
 		else if (!strcmp(argv[i], "--dcglass") && i + 1 < argc) shot_dcglass = argv[++i];
@@ -43480,7 +43456,7 @@ int main(int argc, char *argv[])
 		}
 		else if (!strcmp(argv[i], "--rompage")) {
 			shot_menu = 1;
-			g_rom_page = true;
+			g_page = MP_GAMES;
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
 				shot_menu_sel = atoi(argv[++i]);
 		}
@@ -43492,13 +43468,13 @@ int main(int argc, char *argv[])
 		}
 		else if (!strcmp(argv[i], "--netpage") || !strcmp(argv[i], "--syspage")) {
 			shot_menu = 1;
-			if (argv[i][2] == 'n') g_net_page = true; else g_sys_page = true;
+			g_page = argv[i][2] == 'n' ? MP_NET : MP_SYSTEM;
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
 				shot_menu_sel = atoi(argv[++i]);
 		}
 		else if (!strcmp(argv[i], "--shelves")) {
 			shot_menu = 1;
-			g_shelf_page = true;
+			g_page = MP_SHELVES;
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
 				shot_menu_sel = atoi(argv[++i]);
 		}
@@ -43515,9 +43491,19 @@ int main(int argc, char *argv[])
 				if (!strncmp(argv[j], "--", 2) && k == sizeof BARE / sizeof *BARE) shot_over = true;
 			}
 		}
+		/* ChaOS: --page N [row], any of them by its number (menu_page); 99, a console's Display */
+		else if (!strcmp(argv[i], "--page") && i + 1 < argc) {
+			int k = atoi(argv[++i]);
+
+			shot_menu = 1;
+			if (k == 99) g_look_page = true;
+			else if (k >= 0 && k < MP_COUNT) g_page = (menu_page)k;
+			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+				shot_menu_sel = atoi(argv[++i]);
+		}
 		else if (!strcmp(argv[i], "--appearance")) {
 			shot_menu = 1;
-			g_appearance_page = true;
+			g_page = MP_LOOK;
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
 				shot_menu_sel = atoi(argv[++i]);
 		}

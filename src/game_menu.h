@@ -114,11 +114,15 @@ typedef enum {
 	/* ChaOS: shown only when there is something to undo this game, by the
 	 * state chords or the rows above (main.c leaves them out otherwise) */
 	GM_UNDO_LOAD, GM_UNDO_SAVE,
-	GM_DISC, GM_SHOT, GM_SHOTS, GM_DISPLAY,
+	GM_DISC,
+	/* ChaOS: three pages of it (gm_page), each in the place of its rows: one row
+	 * alone is never a page, and stays where it is */
+	GM_SHOTPAGE, GM_SHOT, GM_SHOTS,
+	GM_LOOKPAGE, GM_DISPLAY,
 	/* ChaOS: Aspect Shape, NES and SNES at Aspect alone (the caller leaves it
 	 * out for the rest) */
 	GM_SHAPE, GM_SHADER, GM_OVERLAY, GM_OVERSCAN,
-	GM_BUTTONS,
+	GM_PADPAGE, GM_BUTTONS,
 	/* ChaOS: on a device with sticks (the Brick Pro), the left one as the
 	 * d-pad too, for the console */
 	GM_STICK,
@@ -133,6 +137,10 @@ typedef enum {
 	GM_QUIT,
 	GM_ROWS
 } gm_row;
+
+/* ChaOS: the page a row is on; the game's menu itself has the rest */
+typedef enum { GMP_MAIN, GMP_SHOTS, GMP_LOOK, GMP_PAD, GMP_COUNT } gm_page;
+gm_page gm_page_opened(gm_row r);      /* by this row; GMP_COUNT, none */
 
 /* What gm_rows gives: the rows, then a rule and a note naming the button
  * that shows the game behind the menu (controls.h, CTL_PEEK_NAME). */
@@ -188,6 +196,6 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b);
  * note) always stay. Each kept row carries its gm_row as its id, so the menu
  * acts on what a row is, never where it landed. The one way rows are left
  * out, for the menu and its screenshots alike. */
-int gm_drop_hidden(menu_row *rows, int n, const bool *hide);
+int gm_drop_hidden(menu_row *rows, int n, const bool *hide, gm_page page);
 
 #endif

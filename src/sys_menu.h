@@ -37,39 +37,48 @@
  * sound reaches you, where it goes and which ears hear what. */
 typedef enum {
 	PM_STATS, PM_XFER,
-	/* ChaOS: two pages of their own, as Appearance is: Wi-Fi & Bluetooth
-	 * (net_page), and System Settings (sys_page) - the sound, the clock, the
-	 * status line's clock and battery, Auto Off */
-	PM_NETPAGE, PM_WIFI, PM_BT,
-	PM_SYSPAGE, PM_AUDIO, PM_CHANNELS, PM_TOPUSB, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT, PM_NOTICES,
-	PM_SLEEP,
-	/* ChaOS: on the Brick Pro only, its sticks taught to ChaOS */
-	PM_STICKS,
-	PM_HOMEKEY,     /* ChaOS: and what its Home button does (homekey.h) */
-	/* ChaOS: Hardware Test, on every device: every button and stick, then
-	 * the screen, shown and logged, for a new device or a bug report */
-	PM_BTNTEST, PM_SCRTEST,
-	PM_APPEARANCE, PM_THEME,
-	PM_CRT,         /* ChaOS: a television's screen over the launcher's (crtfilter.h) */
-	PM_DIR, PM_SPEED, PM_COLOR, PM_GLASS,
-	PM_GLOW, PM_WALLPAPER,      /* ChaOS: the light behind the cards, and a picture there (wallpaper.h) */
-	PM_LIGHTS,      /* ChaOS: the Brick's own, a part of its look (the maintainer, 2027-01-01) */
-	/* ChaOS: Shelves, a page of its own under Appearance: how a shelf of games
-	 * shows, and which shelves there are and in what order */
+	/* ChaOS: Games: where they come from, their art and achievements, and keeping
+	 * them and their saves the same elsewhere: RomM, a self-hosted game library
+	 * (src/romm.h), Syncthing (src/syncthing.h), Get Homebrew, games from itch.io
+	 * (src/itchdl.h), and Get PortMaster, until it is installed */
+	PM_ROMMGMT, PM_SCRAPE, PM_ACHIEVEMENTS, PM_SS, PM_PORTS, PM_ROMM, PM_HOMEBREW, PM_SYNC,
+	/* and Organize Games, what is done to those on the card (src/gbsort.h, which is
+	 * Game Boy's and Neo Geo Pocket's; src/discset.h; src/cdconv.h) */
+	PM_ORGANIZE, PM_GBSORT, PM_DISCSETS, PM_CDCONV,
+	/* ChaOS: how ChaOS looks */
+	PM_APPEARANCE,
+	PM_THEMEPAGE, PM_THEME, PM_DIR, PM_SPEED,
+	PM_MENULOOK, PM_COLOR, PM_GLASS,
+	PM_BACKDROP, PM_WALLPAPER, PM_GLOW,      /* (wallpaper.h) */
+	PM_CRT,         /* a television's screen over the launcher's (crtfilter.h) */
+	/* Shelves: how a shelf of games shows, and which shelves there are, in what order */
 	PM_SHELVES, PM_LISTVIEW, PM_SHELF_NAME, PM_SHELF_COUNT,
-	/* ChaOS: which of the shelves that aren't consoles are on the systems row */
-	PM_SHELF_FAV, PM_RECENT, PM_SHELF_MUSE, PM_SHELF_LORE, PM_SHELF_ORDER, PM_SHELF_ARRANGE,
-	PM_SCRAPE, PM_ACHIEVEMENTS, PM_SS,
-	/* ChaOS: Get PortMaster, until it is installed; then its own app */
-	PM_PORTS,
-	/* ChaOS: ROM Management, a page of its own (rom_page) for the ways games
-	 * and saves come and go: RomM, a self-hosted game library (src/romm.h),
-	 * and Syncthing, folders kept the same across devices (src/sync.h), and
-	 * Sort Game Boy Games (src/gbsort.h), discs made .chd (src/cdconv.h), and Get Homebrew, games from
-	 * itch.io (src/itchdl.h) */
-	PM_ROMMGMT, PM_ROMM, PM_HOMEBREW, PM_SYNC, PM_GBSORT, PM_DISCSETS, PM_CDCONV,
-	PM_UPDATE, PM_CONTROLS, PM_ABOUT, PM_ROWS
+	PM_SHOWN, PM_SHELF_FAV, PM_RECENT, PM_SHELF_MUSE, PM_SHELF_LORE,
+	PM_SHELF_ORDER, PM_SHELF_ARRANGE,
+	PM_LIGHTS,      /* the Brick's own, a part of its look (the maintainer, 2027-01-01) */
+	PM_NETPAGE, PM_WIFI, PM_BT,
+	/* ChaOS: the device's own settings */
+	PM_SYSPAGE,
+	PM_SOUND, PM_AUDIO, PM_CHANNELS, PM_TOPUSB,
+	PM_CLOCKPAGE, PM_CLOCK, PM_SHOWCLOCK, PM_SHOWBATT,
+	PM_NOTICES, PM_SLEEP,
+	PM_STICKPAGE, PM_STICKS, PM_HOMEKEY,      /* the Brick Pro's alone (homekey.h) */
+	/* Hardware Test, on every device: every button and stick, then the screen,
+	 * shown and logged, for a new device or a bug report */
+	PM_TESTPAGE, PM_BTNTEST, PM_SCRTEST,
+	PM_UPDATE, PM_HELP, PM_CONTROLS, PM_ABOUT, PM_ROWS
 } pm_row;
+
+/* ChaOS: the menu's pages (the maintainer, 2027-01-02: what belongs together, together,
+ * and no long lists). Each row has one page (sys_menu.c, HOME), and each page but
+ * the first one row that opens it. */
+typedef enum {
+	MP_MAIN, MP_GAMES, MP_ORGANIZE, MP_LOOK, MP_THEME, MP_MENUS, MP_BACKDROP, MP_SHELVES, MP_SHOWN,
+	MP_NET, MP_SYSTEM, MP_SOUND, MP_CLOCK, MP_STICKS, MP_TEST, MP_HELP, MP_COUNT
+} menu_page;
+#define MENU_PAGE_MOST 8      /* rows, at most, on any of them (tools/menu-check.c) */
+const char *sys_menu_page_name(menu_page p);
+menu_page   sys_menu_page_opened(pm_row r);      /* by this row; MP_COUNT, none */
 
 /* The system menu. Games and Core carry real values rather than invented ones,
  * because a placeholder that lies about the machine it is describing is worse
@@ -81,6 +90,7 @@ typedef enum {
 	/* ChaOS: how the console's games fill the screen (Integer, Aspect or
 	 * Stretch), its shader, which opens its settings, and its overlay.
 	 * Shader is left out for a console with no shader made for it. */
+	SM_LOOK,        /* and the page they are on (sys_menu_system_rows) */
 	SM_DISPLAY,
 	/* ChaOS: Aspect Shape, a TV's or square pixels: NES and SNES at Aspect
 	 * alone (main.c, shape_shown) */
@@ -149,7 +159,7 @@ typedef enum { SMM_COUNT, SMM_SORT, SMM_LOCK, SMM_ART, SMM_RESCAN,
  * about what row 2 is. */
 int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out);
 
-#define MENU_MAX_ROWS 52
+#define MENU_MAX_ROWS 62
 
 /* The array every caller declares must hold every row a build can produce, and
  * on 2026-09-16 it stopped: PM_ROWS went to 13 against a cap of 12 when the
@@ -245,16 +255,8 @@ typedef struct {
 	const char *shelf_count;   /* ChaOS: Show Game Count, "On" or "Off" */
 	const char *lights;      /* ChaOS: Lights, "On" or "Off"; NULL where there are none */
 	const char *top_usb;     /* ChaOS: Top USB-C Port, "On" or "Off"; NULL where there is none */
-	/* ChaOS: the Appearance page, not the menu. It holds the look rows and
-	 * the menu holds Appearance in their place; the row list and the key
-	 * mapping read this the same way, so they cannot disagree. */
-	bool        appearance;
-	bool        shelf_page;    /* ChaOS: the Shelves page */
-	/* ChaOS: the ROM Management page, as appearance is the Appearance one */
-	bool        rom_page;
-	/* ChaOS: the Wi-Fi & Bluetooth page, and the System Settings page */
-	bool        net_page;
-	bool        sys_page;
+	menu_page   page;          /* ChaOS: which of the menu's pages is built */
+	bool        look_page;     /* ChaOS: and of a console's menu, its Display page */
 	const char *show_clock;  /* ChaOS: the status line's clock, "On" or "Off" */
 	const char *show_batt;   /* ChaOS: its battery, "Icon", "Percent", "Both", "Off" */
 	bool        update_new;  /* ChaOS: an update is waiting: a dot on Updates */

@@ -20,74 +20,126 @@ void sys_menu_auto_off_label(int seconds, char *out, size_t n)
  * cannot be used teaches nobody why. */
 #define NEEDS_WIFI(u, on) ((on) ? NULL : (u)->wifi_asking ? "checking" : "needs Wi-Fi")
 
+/* ChaOS: each page: its heading, the row that opens it, and how many rows it must
+ * have to be one. With fewer (no Shelf Glow with Pixel Burst, say) its rows are on
+ * the page above: a page is never a press in the way of a single row. */
+static const struct { const char *name; pm_row opener; int least; } PAGES[MP_COUNT] = {
+	[MP_MAIN]     = { "ChaOS", PM_ROWS, 0 },
+	[MP_GAMES]    = { "Games", PM_ROMMGMT, 1 },
+	[MP_ORGANIZE] = { "Organize Games", PM_ORGANIZE, 2 },
+	[MP_LOOK]     = { "Appearance", PM_APPEARANCE, 1 },
+	[MP_THEME]    = { "UI Theme & Direction", PM_THEMEPAGE, 2 },
+	[MP_MENUS]    = { "Menu Color & Glass", PM_MENULOOK, 2 },
+	[MP_BACKDROP] = { "Shelf Background", PM_BACKDROP, 2 },
+	[MP_SHELVES]  = { "Shelves", PM_SHELVES, 1 },
+	[MP_SHOWN]    = { "Show or Hide Shelves", PM_SHOWN, 2 },
+	[MP_NET]      = { "Wi-Fi & Bluetooth", PM_NETPAGE, 1 },
+	[MP_SYSTEM]   = { "System Settings", PM_SYSPAGE, 1 },
+	[MP_SOUND]    = { "Sound", PM_SOUND, 2 },
+	[MP_CLOCK]    = { "Clock & Battery", PM_CLOCKPAGE, 2 },
+	[MP_STICKS]   = { "Sticks & Home Button", PM_STICKPAGE, 2 },
+	[MP_TEST]     = { "Hardware Test", PM_TESTPAGE, 2 },
+	[MP_HELP]     = { "Help", PM_HELP, 2 },
+};
+
+/* and each row's page; those not here are on the first */
+static const menu_page HOME[PM_ROWS] = {
+	[PM_SCRAPE] = MP_GAMES, [PM_ACHIEVEMENTS] = MP_GAMES, [PM_SS] = MP_GAMES, [PM_PORTS] = MP_GAMES,
+	[PM_ROMM] = MP_GAMES, [PM_HOMEBREW] = MP_GAMES, [PM_SYNC] = MP_GAMES, [PM_ORGANIZE] = MP_GAMES,
+	[PM_GBSORT] = MP_ORGANIZE, [PM_DISCSETS] = MP_ORGANIZE, [PM_CDCONV] = MP_ORGANIZE,
+	[PM_THEMEPAGE] = MP_LOOK, [PM_MENULOOK] = MP_LOOK, [PM_BACKDROP] = MP_LOOK, [PM_CRT] = MP_LOOK,
+	[PM_SHELVES] = MP_LOOK, [PM_LIGHTS] = MP_LOOK,
+	[PM_THEME] = MP_THEME, [PM_DIR] = MP_THEME, [PM_SPEED] = MP_THEME,
+	[PM_COLOR] = MP_MENUS, [PM_GLASS] = MP_MENUS,
+	[PM_WALLPAPER] = MP_BACKDROP, [PM_GLOW] = MP_BACKDROP,
+	[PM_LISTVIEW] = MP_SHELVES, [PM_SHELF_NAME] = MP_SHELVES, [PM_SHELF_COUNT] = MP_SHELVES,
+	[PM_SHOWN] = MP_SHELVES, [PM_SHELF_ORDER] = MP_SHELVES, [PM_SHELF_ARRANGE] = MP_SHELVES,
+	[PM_SHELF_FAV] = MP_SHOWN, [PM_RECENT] = MP_SHOWN, [PM_SHELF_MUSE] = MP_SHOWN, [PM_SHELF_LORE] = MP_SHOWN,
+	[PM_WIFI] = MP_NET, [PM_BT] = MP_NET,
+	[PM_SOUND] = MP_SYSTEM, [PM_CLOCKPAGE] = MP_SYSTEM, [PM_NOTICES] = MP_SYSTEM, [PM_SLEEP] = MP_SYSTEM,
+	[PM_STICKPAGE] = MP_SYSTEM, [PM_TESTPAGE] = MP_SYSTEM,
+	[PM_AUDIO] = MP_SOUND, [PM_CHANNELS] = MP_SOUND, [PM_TOPUSB] = MP_SOUND,
+	[PM_CLOCK] = MP_CLOCK, [PM_SHOWCLOCK] = MP_CLOCK, [PM_SHOWBATT] = MP_CLOCK,
+	[PM_STICKS] = MP_STICKS, [PM_HOMEKEY] = MP_STICKS,
+	[PM_BTNTEST] = MP_TEST, [PM_SCRTEST] = MP_TEST,
+	[PM_CONTROLS] = MP_HELP, [PM_ABOUT] = MP_HELP,
+};
+
+const char *sys_menu_page_name(menu_page p) { return PAGES[p].name; }
+
+menu_page sys_menu_page_opened(pm_row r)
+{
+	for (int p = MP_MAIN + 1; p < MP_COUNT; p++) if (PAGES[p].opener == r) return (menu_page)p;
+	return MP_COUNT;
+}
+
+/* Whether this device, as it is now, has the row at all */
+static bool row_there(const sys_ui *u, pm_row r)
+{
+	menu_page p = sys_menu_page_opened(r);
+
+	if (p != MP_COUNT) {
+		int n = 0;
+
+		for (int k = 0; k < PM_ROWS; k++) if (HOME[k] == p && row_there(u, (pm_row)k)) n++;
+		return n >= PAGES[p].least;
+	}
+	/* Everything that needs the network, including both sign-ins: an
+	 * account nobody can reach is a row that can only fail. Audio Output
+	 * stays, since a cable and the speaker are still two places. */
+	if (u->no_wifi && (r == PM_WIFI || r == PM_SCRAPE ||
+	                   r == PM_ACHIEVEMENTS || r == PM_SS || r == PM_UPDATE ||
+	                   r == PM_PORTS || r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC))
+		return false;
+	/* Unless the files go over a cable, which needs no radio. */
+	if (u->no_wifi && !u->cable_xfer && r == PM_XFER) return false;
+	if (u->no_bt && r == PM_BT) return false;
+	/* ChaOS: no ScreenScraper row until a build carries its key; Box
+	 * Art uses libretro's thumbnails alone, and the menu says nothing of
+	 * a service it cannot reach. */
+	if (!u->ss_have && r == PM_SS) return false;
+	/* ChaOS: Get PortMaster only until it is: then the Ports shelf has
+	 * it, with its update and its uninstall */
+	if (u->pm_have && r == PM_PORTS) return false;
+	/* ChaOS: only with the ChaOS pixel themes, the ones that move */
+	if (!u->name_speed && r == PM_SPEED) return false;
+	if (!u->list_view && r == PM_LISTVIEW) return false;
+	/* ChaOS: the shelf's name is for the cards; the List says it */
+	if (r == PM_SHELF_NAME && (!u->list_view || strcmp(u->list_view, "Normal"))) return false;
+	if (!u->top_usb && r == PM_TOPUSB) return false;
+	if (!u->glow && r == PM_GLOW) return false;
+	if (!u->lights && r == PM_LIGHTS) return false;
+	if (!u->sticks && r == PM_STICKS) return false;
+	if (!u->home_key && r == PM_HOMEKEY) return false;
+	return true;
+}
+
 int sys_menu_tortos_rows(const sys_ui *u, pm_row *out)
 {
 	int n = 0, r;
 
 	for (r = 0; r < PM_ROWS; r++) {
-		/* Everything that needs the network, including both sign-ins: an
-		 * account nobody can reach is a row that can only fail. Audio Output
-		 * stays, since a cable and the speaker are still two places. */
-		if (u->no_wifi && (r == PM_WIFI || r == PM_SCRAPE ||
-		                   r == PM_ACHIEVEMENTS || r == PM_SS || r == PM_UPDATE ||
-		                   r == PM_PORTS || r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC))
-			continue;
-		/* Unless the files go over a cable, which needs no radio. */
-		if (u->no_wifi && !u->cable_xfer && r == PM_XFER) continue;
-		if (u->no_bt && r == PM_BT) continue;
-		/* ChaOS: no ScreenScraper row until a build carries its key; Box
-		 * Art uses libretro's thumbnails alone, and the menu says nothing of
-		 * a service it cannot reach. */
-		if (!u->ss_have && r == PM_SS) continue;
-		/* ChaOS: Get PortMaster only until it is: then the Ports shelf has
-		 * it, with its update and its uninstall */
-		if (u->pm_have && r == PM_PORTS) continue;
-		/* ChaOS: only with the ChaOS pixel themes, the ones that move */
-		if (!u->name_speed && r == PM_SPEED) continue;
-		if (!u->list_view && r == PM_LISTVIEW) continue;
-		/* ChaOS: the shelf's name is for the cards; the List says it */
-		if (r == PM_SHELF_NAME && (!u->list_view || strcmp(u->list_view, "Normal"))) continue;
-		if (!u->top_usb && r == PM_TOPUSB) continue;
-		if (!u->glow && r == PM_GLOW) continue;
-		if (!u->lights && r == PM_LIGHTS) continue;
-		if (!u->sticks && r == PM_STICKS) continue;
-		if (!u->home_key && r == PM_HOMEKEY) continue;
-		/* ChaOS: the Wi-Fi & Bluetooth page only where there is a radio */
-		if (r == PM_NETPAGE && u->no_wifi && u->no_bt) continue;
-		/* The look rows live on the Appearance page, the shelf rows on Shelves, and ChaOS's RomM and
-		 * Syncthing on the ROM Management page, Wi-Fi and Bluetooth on theirs
-		 * and the device's own settings on System Settings; the menu has one
-		 * row for each page */
-		{
-			bool look = r == PM_THEME || r == PM_DIR || r == PM_SPEED || r == PM_COLOR || r == PM_GLASS ||
-			            r == PM_GLOW || r == PM_WALLPAPER || r == PM_CRT ||
-			            r == PM_LIGHTS || r == PM_SHELVES;   /* Shelves opens from Appearance */
-			bool shelf = r == PM_LISTVIEW || r == PM_SHELF_NAME || r == PM_SHELF_COUNT || r == PM_SHELF_ORDER ||
-			             r == PM_SHELF_ARRANGE || r == PM_SHELF_FAV || r == PM_RECENT ||
-			             r == PM_SHELF_MUSE || r == PM_SHELF_LORE;
-			bool roms = r == PM_ROMM || r == PM_HOMEBREW || r == PM_SYNC || r == PM_GBSORT ||
-			            r == PM_DISCSETS || r == PM_CDCONV;
-			bool net  = r == PM_WIFI || r == PM_BT;
-			bool sys  = r == PM_AUDIO || r == PM_CHANNELS || r == PM_TOPUSB ||
-			            r == PM_CLOCK || r == PM_SHOWCLOCK || r == PM_SHOWBATT || r == PM_NOTICES ||
-			            r == PM_SLEEP || r == PM_STICKS || r == PM_HOMEKEY || r == PM_BTNTEST || r == PM_SCRTEST;
-			int page = look ? 1 : roms ? 2 : net ? 3 : sys ? 4 : shelf ? 5 : 0;
-			/* Shelves first: it opens from Appearance, which is still open */
-			int want = u->shelf_page ? 5 : u->appearance ? 1 : u->rom_page ? 2
-			         : u->net_page ? 3 : u->sys_page ? 4 : 0;
+		menu_page p = HOME[r];
 
-			if (page != want) continue;
-		}
-		out[n++] = (pm_row)r;
+		if (!row_there(u, (pm_row)r)) continue;
+		while (p != MP_MAIN && !row_there(u, PAGES[p].opener)) p = HOME[PAGES[p].opener];
+		if (p == u->page) out[n++] = (pm_row)r;
 	}
 	return n;
 }
 
+/* ChaOS: how a console's games look, which its Display page has together */
+static bool sm_is_look(int r)
+{
+	return r == SM_DISPLAY || r == SM_SHAPE || r == SM_SHADER || r == SM_OVERLAY || r == SM_OVERSCAN;
+}
+
 int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 {
-	int n = 0, r;
+	int n = 0, r, k = 0, looks = 0, look_at = 0;
 
 	for (r = 0; r < SM_ROWS; r++) {
+		if (r == SM_LOOK) continue;
 		if (u->no_wifi && r == SM_BOXART) continue;
 		if (!u->shader && r == SM_SHADER) continue;
 		if (!u->overscan && r == SM_OVERSCAN) continue;
@@ -106,7 +158,15 @@ int sys_menu_system_rows(const sys_ui *u, sm_row *out)
 			continue;
 		out[n++] = (sm_row)r;
 	}
-	return n;
+	/* ChaOS: those on a page of their own where there are two or more (PICO-8 has
+	 * Overlay alone, which stays), Display in their place */
+	for (r = 0; r < n; r++) if (sm_is_look(out[r])) { if (!looks++) look_at = r; }
+	if (looks < 2) return n;
+	for (r = 0; r < n; r++) {
+		if (sm_is_look(out[r]) == u->look_page) out[k++] = out[r];
+		else if (!u->look_page && r == look_at) out[k++] = SM_LOOK;
+	}
+	return k;
 }
 
 int sys_menu_muse_rows(bool books, bool no_wifi, sm_muse_row *out)
@@ -199,6 +259,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		full[SM_CORE]    = (menu_row){ "Core",          b->b,        false };
 		full[SM_SORT]    = (menu_row){ "Sort By",
 		                              u->sort ? u->sort : "Name", true  };
+		full[SM_LOOK]    = (menu_row){ "Display", NULL, true, .opens = true,
+		                              .hint = u->overscan ? "Screen fit, shader, overlay and cropped edges" : "Screen fit, shader and overlay" };
 		full[SM_DISPLAY] = (menu_row){ "Display Mode",
 		                              u->dmode ? u->dmode : "Integer", true };
 		full[SM_SHAPE]   = (menu_row){ "Aspect Shape", u->shape ? u->shape : "TV", true, .cycles = true,
@@ -230,7 +292,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		/* Just this system. Needs the network like its counterpart in the
 		 * TortOS menu, and says so rather than opening a screen that can only
 		 * report the same thing. */
-		full[SM_BOXART]  = (menu_row){ "Box Art",       NEEDS_WIFI(u, net), net, true };
+		full[SM_BOXART]  = (menu_row){ "Get Box Art",       NEEDS_WIFI(u, net), net, true };
 		/* Live now that there is something behind it. It rescans the whole
 		 * card rather than this one folder - the work is three directory reads
 		 * and the shared parts (hiding a system that emptied, rebuilding
@@ -273,6 +335,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 			sm_row ids[SM_ROWS];
 			int k, n = sys_menu_system_rows(u, ids);
 
+			if (u->look_page) *heading = "Display";
 			for (k = 0; k < n; k++) { out[k] = full[ids[k]]; out[k].id = MENU_ID(ids[k]); }
 			return n;
 		}
@@ -280,9 +343,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 
 	menu_row full[PM_ROWS];
 
-	*heading = u->shelf_page ? "Shelves" : u->appearance ? "Appearance"
-	         : u->rom_page ? "ROM Management" : u->net_page ? "Wi-Fi & Bluetooth"
-	         : u->sys_page ? "System Settings" : "ChaOS";
+	*heading = sys_menu_page_name(u->page);
 	/* The network's name, not its address. A settings row should say what the
 	 * setting IS; the address is a fact about the machine and lives on the
 	 * About page with the other ones. */
@@ -295,8 +356,6 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_WIFI]         = (menu_row){ "Wi-Fi",     b->b,      true  };
 	/* ChaOS: a page of two things says nothing of either on its row - "off"
 	 * there could be Wi-Fi or Bluetooth; each says its own on the page */
-	full[PM_NETPAGE] = (menu_row){ "Wi-Fi & Bluetooth", NULL, true };
-	full[PM_SYSPAGE] = (menu_row){ "System Settings", NULL, true };
 	full[PM_SHOWCLOCK] = (menu_row){ "Show Clock", u->show_clock ? u->show_clock : "On", true };
 	full[PM_SHOWBATT]  = (menu_row){ "Show Battery", u->show_batt ? u->show_batt : "Icon", true };
 	/* ChaOS: its own page (notices_screen in main.c), so its row says
@@ -346,12 +405,12 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	/* On every device: the Brick takes its time from Wi-Fi, but the time zone
 	 * is chosen here on both. */
 	full[PM_CLOCK]        = (menu_row){ "Date & Time", u->clock,  true  };
-	full[PM_SLEEP]        = (menu_row){ "Auto Off",  b->c,      true  };
-	full[PM_STICKS]       = (menu_row){ "Sticks", NULL, true, true };
+	full[PM_SLEEP]        = (menu_row){ "Auto Power Off",  b->c,      true  };
+	full[PM_STICKS]       = (menu_row){ "Stick Settings", NULL, true, true };
 	full[PM_HOMEKEY]      = (menu_row){ "Home Button", u->home_key, true };
 	full[PM_HOMEKEY].cycles = true;
 	full[PM_HOMEKEY].hint = u->home_hint;
-	full[PM_LIGHTS]       = (menu_row){ "Lights", u->lights, true, true };
+	full[PM_LIGHTS]       = (menu_row){ "LED Lights", u->lights, true, true };
 	full[PM_BTNTEST]      = (menu_row){ "Button Test", NULL, true, true };
 	full[PM_SCRTEST]      = (menu_row){ "Screen Test", NULL, true, true };
 	/* Both change how the shelf looks and nothing about what is on it. They
@@ -362,8 +421,6 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	/* ChaOS: how fast the pixel names form, for this direction alone */
 	full[PM_SPEED]        = (menu_row){ "Transition Speed", u->name_speed, true };
 	full[PM_LISTVIEW]     = (menu_row){ "Game List View", u->list_view, true };
-	full[PM_APPEARANCE]   = (menu_row){ "Appearance", NULL, true };
-	full[PM_SHELVES]      = (menu_row){ "Shelves", NULL, true };
 	/* ChaOS: switches - whether each shelf that isn't a console shows on
 	 * the systems row (each still only while it has something on it). Off,
 	 * Muse is still on SELECT, and favorites are still kept. */
@@ -382,7 +439,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_SHELF_COUNT]  = (menu_row){ "Show Game Count", u->shelf_count ? u->shelf_count : "On", true, .toggle = true };
 	/* ChaOS: the menus' accent, beside the other two rows about the look. */
 	full[PM_COLOR]        = (menu_row){ "Menu Color", u->menu_color, true };
-	full[PM_GLASS]        = (menu_row){ "Glass", u->glass ? u->glass : "Off", true };
+	full[PM_GLASS]        = (menu_row){ "Menu Glass", u->glass ? u->glass : "Off", true };
 	full[PM_GLOW]         = (menu_row){ "Shelf Glow", u->glow, true, .cycles = true };
 	full[PM_CRT]          = (menu_row){ "UI CRT Filter", u->crt ? u->crt : "Off", true, .opens = true };
 	full[PM_WALLPAPER]    = (menu_row){ "Shelf Wallpaper", u->wallpaper ? u->wallpaper : "Off", true, .opens = true };
@@ -390,7 +447,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * powers off, and resume-into-game brings you back where you were, which
 	 * is what sleep would have been for. */
 	sys_menu_auto_off_label(u->auto_off, b->c, sizeof b->c);
-	full[PM_SCRAPE]       = (menu_row){ "Box Art",   NEEDS_WIFI(u, net), net };
+	full[PM_SCRAPE]       = (menu_row){ "Get Box Art",   NEEDS_WIFI(u, net), net };
 	full[PM_ACHIEVEMENTS] = (menu_row){ "RetroAchievements",
 	                                   u->ra_in ? u->ra_name : "sign in",
 	                                   true };
@@ -412,11 +469,10 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * Live without Wi-Fi too: a download already on the card installs
 	 * without it, and the screen says what it needs. */
 	full[PM_PORTS]        = (menu_row){ "Get PortMaster", NEEDS_WIFI(u, net), net };
-	full[PM_ROMMGMT]      = (menu_row){ "ROM Management", NULL, true };
 	full[PM_ROMM]         = (menu_row){ "RomM", u->romm ? u->romm : "sign in", true };
 	full[PM_HOMEBREW]     = (menu_row){ "Get Homebrew", NULL, true };
 	full[PM_SYNC]         = (menu_row){ "Syncthing", u->sync ? u->sync : "Off", true };
-	full[PM_GBSORT]       = (menu_row){ "Mono and Color Games", NULL, true };
+	full[PM_GBSORT]       = (menu_row){ "Sort Mono & Color Games", NULL, true };
 	full[PM_DISCSETS]     = (menu_row){ "Multi-Disc Games", NULL, true };
 	full[PM_CDCONV]       = (menu_row){ "Convert Discs to CHD", NULL, true };
 	full[PM_UPDATE]       = (menu_row){ "Updates", u->update, true };
@@ -424,6 +480,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_UPDATE].badge = u->update_new && !(u->update_dot && !strcmp(u->update_dot, "Off"));
 	full[PM_CONTROLS]     = (menu_row){ "Controls",    NULL,   true  };
 	full[PM_ABOUT]        = (menu_row){ "About ChaOS", NULL,   true  };
+	/* ChaOS: the rows that open a page (PAGES) */
+	for (int p = MP_MAIN + 1; p < MP_COUNT; p++)
+		full[PAGES[p].opener] = (menu_row){ PAGES[p].name, NULL, true, .opens = true };
 	/* ChaOS: what each row does, shown under the menu while it is the one
 	 * selected (menu_draw's description line) */
 	full[PM_STATS].hint        = "How long you've played each game";
@@ -436,17 +495,27 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	                                           : "Copy games and music from a phone or computer";
 	full[PM_CLOCK].hint        = "The date, time, time zone and 12 or 24 hours";
 	full[PM_NETPAGE].hint      = "Join a network, pair headphones";
-	full[PM_SYSPAGE].hint      = "Sound, clock, battery and Auto Off";
+	full[PM_SYSPAGE].hint      = "Sound, clock, notifications and power";
 	full[PM_SHOWCLOCK].hint    = "The time at the top of the menus";
 	full[PM_SHOWBATT].hint     = "The battery at the top of the menus";
 	full[PM_NOTICES].hint      = "Hides a message on the shelf, not its work";
 	full[PM_SLEEP].hint        = "Power off after this long with no buttons pressed";
-	full[PM_STICKS].hint       = "Calibrating them, and their dead zones";
+	full[PM_STICKS].hint       = "Calibrate them, dead zones and response";
 	full[PM_LIGHTS].hint       = "Colors, effects and alerts";
 	full[PM_BTNTEST].hint      = "Every button and stick, shown and logged";
 	full[PM_SCRTEST].hint      = "Dead pixels, light leaks, colors and motion";
-	full[PM_APPEARANCE].hint   = "Theme, colors, wallpaper, lights and shelves";
+	full[PM_APPEARANCE].hint   = "Theme, menus, wallpaper, shelves and lights";
 	full[PM_SHELVES].hint      = "Which shelves show, their order and their games";
+	full[PM_ORGANIZE].hint     = "Sort, combine or shrink the games you have";
+	full[PM_THEMEPAGE].hint    = "How the shelves look and which way they move";
+	full[PM_MENULOOK].hint     = "The menus' color, and see-through menus";
+	full[PM_BACKDROP].hint     = "Wallpaper, and the light behind the systems";
+	full[PM_SHOWN].hint        = "Favorites, Recently Played, Muse and Lore";
+	full[PM_SOUND].hint        = "Where the sound goes, and stereo or mono";
+	full[PM_CLOCKPAGE].hint    = "The date and time, and what the menus show";
+	full[PM_STICKPAGE].hint    = "Calibrate the sticks, and what Home does";
+	full[PM_TESTPAGE].hint     = "Check the buttons and the screen";
+	full[PM_HELP].hint         = "What every button does, and about this ChaOS";
 	full[PM_THEME].hint        = "The look of the cards on the shelf";
 	full[PM_DIR].hint          = "Which way the shelves move";
 	full[PM_SPEED].hint        = "How fast the pixel names come together";
@@ -468,7 +537,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_ACHIEVEMENTS].hint = "Sign in to earn achievements as you play";
 	full[PM_SS].hint           = "Sign in for more box art and game info";
 	full[PM_PORTS].hint        = "Add the Ports shelf: PC games rebuilt for handhelds";
-	full[PM_ROMMGMT].hint      = "RomM, itch.io, Syncthing, and tidying games";
+	full[PM_ROMMGMT].hint      = "Box art, achievements, downloads and saves";
 	full[PM_ROMM].hint         = "Your RomM server: games, saves and BIOS";
 	full[PM_HOMEBREW].hint     = "Games from itch.io: free, and ones you bought";
 	full[PM_SYNC].hint         = "Saves, games and BIOS on all your devices";
@@ -477,17 +546,15 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	full[PM_CDCONV].hint       = "Smaller PlayStation and Dreamcast games";
 	full[PM_UPDATE].hint       = "Check for a newer ChaOS and install it";
 	full[PM_CONTROLS].hint     = "What every button does";
-	full[PM_ABOUT].hint        = "Version, storage and this device";
+	full[PM_ABOUT].hint        = "Version, logs, test builds and this device";
 	/* ChaOS: the rows A opens a screen from, marked so */
 	full[PM_STATS].opens = full[PM_WIFI].opens = full[PM_BT].opens = true;
 	full[PM_XFER].opens = full[PM_CLOCK].opens = full[PM_SCRAPE].opens = true;
 	full[PM_ACHIEVEMENTS].opens = full[PM_SS].opens = true;
 	full[PM_CONTROLS].opens = full[PM_ABOUT].opens = true;
 	full[PM_UPDATE].opens = full[PM_PORTS].opens = full[PM_ROMM].opens = true;
-	full[PM_ROMMGMT].opens = full[PM_SYNC].opens = full[PM_GBSORT].opens = true;
+	full[PM_SYNC].opens = full[PM_GBSORT].opens = true;
 	full[PM_HOMEBREW].opens = full[PM_DISCSETS].opens = full[PM_CDCONV].opens = true;
-	full[PM_APPEARANCE].opens = full[PM_SHELVES].opens = true;
-	full[PM_NETPAGE].opens = full[PM_SYSPAGE].opens = true;
 	/* ChaOS: the rows left and right go round (menu.h, cycles) */
 	full[PM_AUDIO].cycles = full[PM_CHANNELS].cycles = full[PM_SLEEP].cycles = true;
 	full[PM_THEME].cycles = full[PM_DIR].cycles = full[PM_SPEED].cycles = true;

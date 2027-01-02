@@ -113,8 +113,8 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
-		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc", "Take Screenshot", "Screenshots",
-		"Display Mode", "Aspect Shape", "Shader", "Overlay", "Crop Overscan", "Controls", "Left Stick as D-Pad", "ANALOG Button",
+		"Continue", "Save", "Load", "Undo Load", "Undo Save", "Disc",
+		"Screenshots", "Take Screenshot", "View Screenshots", "Display", "Display Mode", "Aspect Shape", "Shader", "Overlay", "Crop Overscan", "Controls", "Controls", "Left Stick as D-Pad", "ANALOG Button",
 		"Options",
 		"Cheats", "RetroAchievements", "Reset", "Quit"
 	};
@@ -131,13 +131,16 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 			"Back to just before the last load. Again to redo it",
 			"Put back the save the last save replaced",
 			"Swap discs, or restart with another",
+			"Take one of the game, or look at yours",
 			"A picture of the game, kept on the card",
 			"This game's screenshots",
+			"Screen fit, shader and overlay",
 			"How the picture fills the screen",
 			"TV, or square pixels: 8:7 on most games",
 			"A screen effect, like a CRT's or a Game Boy's LCD",
 			"A frame drawn around the picture",
 			"Trim the edges an old TV hid",
+			"Buttons and sticks",
 			"What each button does in this console's games",
 			"Pushing the left stick presses the d-pad",
 			"The pad's ANALOG button: the game's sticks on/off",
@@ -160,6 +163,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_SHAPE].cycles = true;
 	out[GM_DISC].value = u->disc ? u->disc : "";
 	out[GM_DISC].opens = true;      /* ChaOS: the Disc page (main.c, disc_screen) */
+	out[GM_SHOTPAGE].opens = out[GM_LOOKPAGE].opens = out[GM_PADPAGE].opens = true;
 	out[GM_SHADER].toggle = false;   /* ChaOS: switched on its page (A) */
 	out[GM_SHADER].value = u->shader ? u->shader : "none";
 	out[GM_SHADER].live = u->shader != NULL;
@@ -228,11 +232,35 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	return GM_SHOWN;
 }
 
-int gm_drop_hidden(menu_row *rows, int n, const bool *hide)
+static gm_page gm_home(int r)
 {
-	int i, k = 0;
+	if (r == GM_SHOT || r == GM_SHOTS) return GMP_SHOTS;
+	if (r == GM_DISPLAY || r == GM_SHAPE || r == GM_SHADER || r == GM_OVERLAY || r == GM_OVERSCAN) return GMP_LOOK;
+	if (r == GM_BUTTONS || r == GM_STICK || r == GM_ANALOG) return GMP_PAD;
+	return GMP_MAIN;
+}
 
-	for (i = 0; i < n; i++)
-		if (i >= GM_ROWS || !hide[i]) rows[k++] = rows[i];
+gm_page gm_page_opened(gm_row r)
+{
+	return r == GM_SHOTPAGE ? GMP_SHOTS : r == GM_LOOKPAGE ? GMP_LOOK : r == GM_PADPAGE ? GMP_PAD : GMP_COUNT;
+}
+
+int gm_drop_hidden(menu_row *rows, int n, const bool *hide, gm_page page)
+{
+	int i, k = 0, on[GMP_COUNT] = { 0 };
+
+	for (i = 0; i < GM_ROWS; i++) if (!hide[i]) on[gm_home(i)]++;
+	for (i = 0; i < n; i++) {
+		gm_page opens = i < GM_ROWS ? gm_page_opened((gm_row)i) : GMP_COUNT, home = i < GM_ROWS ? gm_home(i) : page;
+
+		if (i < GM_ROWS && hide[i]) continue;
+		if (opens != GMP_COUNT && on[opens] < 2) continue;
+		if (home != GMP_MAIN && on[home] < 2) home = GMP_MAIN;
+		if (home != page) continue;
+		rows[k] = rows[i];
+		/* on its own page, beside the sticks, it is the buttons' */
+		if (i == GM_BUTTONS && page == GMP_PAD) rows[k].label = "Buttons";
+		k++;
+	}
 	return k;
 }
