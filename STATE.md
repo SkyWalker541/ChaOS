@@ -2212,6 +2212,9 @@ b17/b18, `src/portsticks.h`) once the ChaOS Pad Test shows them
   the player's BIOS, disc swapping and saves looked at), then arcade and Neo Geo (FBNeo), WonderSwan and Color, 32X (PicoDrive), Lynx, Pokemon Mini,
   Atari 2600. Whole-number sizes on 1024x768: Sega CD, 32X and Neo Geo 320x224 x3; WonderSwan 224x144 x4; Lynx 160x102 x6; Pokemon Mini 96x64 x10;
   DS 256x192 x4 (one screen, exactly the panel) or both stacked x2. Each new core: its license and speed on a Brick first.
+- **A DS emulator of our own, asked 2027-01-01:** not from nothing; melonDS (GPLv3, has an ARM64 JIT) timed on a Brick first, then lightened if it
+  is close. SeedlessDS is public and quick on weak handhelds, but its core is rebuilt from DraStic, which is closed: not used unless DraStic's author
+  agrees, whatever its own license says.
 
 - **Dreamcast saves faster** (he asked why they are slow, 2026-12-31). A state is
   about 26 MB of memory, packed with zlib's usual level (Deadcast's
