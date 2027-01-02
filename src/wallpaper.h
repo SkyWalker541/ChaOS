@@ -15,9 +15,12 @@
 #define WALL_DIR  "Wallpapers"
 #define WALL_MAX  300           /* listed; more are left unlisted */
 #define WALL_NAME 256
-/* A picture of more than this isn't opened: decoded it is three bytes each,
- * and a Brick has 1 GB for everything. A 48 megapixel phone's fits. */
-#define WALL_MOST_PIXELS (50LL * 1000 * 1000)
+/* A picture of more than this isn't opened: a Brick has 1 GB for everything.
+ * Opened, one takes three or four bytes a pixel (a 48 megapixel phone's, 150 to
+ * 190 MB for a moment), and a progressive JPEG up to nine, all of it at once. */
+#define WALL_MOST_PIXELS      (50LL * 1000 * 1000)
+#define WALL_MOST_PROGRESSIVE (17LL * 1000 * 1000)
+#define WALL_HEAD (1024 * 1024)      /* what wall_peek is given: past EXIF, its thumbnail, and color profiles */
 
 /* The pictures' file names (.png, .jpg, .jpeg), A to Z whatever their case.
  * Returns how many; 0 for none or no folder. */
@@ -28,7 +31,7 @@ int wall_list(const char *dir, char (*names)[WALL_NAME], int max);
  * which no file of the player's can have */
 #define WALL_OURS "chaos/"
 typedef struct { const char *file, *theme; } wall_own;
-#define WALLS_OURS 13
+#define WALLS_OURS 18
 extern const wall_own WALLS[WALLS_OURS];
 /* The theme's id, or NULL for one of the player's */
 const char *wall_theme(const char *name);
@@ -37,9 +40,9 @@ const char *wall_theme(const char *name);
 void wall_label(const char *name, char *out, size_t n);
 
 /* A file's size in pixels and which way up it is (1 to 8, as EXIF counts; 1 is
- * as it is), read from its first bytes. False for one that is neither a PNG
+ * as it is), and whether a JPEG is progressive, read from its first bytes. False for one that is neither a PNG
  * nor a JPEG. */
-bool wall_peek(const unsigned char *b, size_t n, int *w, int *h, int *turn);
+bool wall_peek(const unsigned char *b, size_t n, int *w, int *h, int *turn, bool *progressive);
 
 /* The middle of a w by h picture, as large as it can be in the shape of W by H */
 void wall_crop(int w, int h, int W, int H, int *x, int *y, int *cw, int *ch);

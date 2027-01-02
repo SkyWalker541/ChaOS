@@ -298,8 +298,128 @@ PW, PH = W // 4, H // 4
 PY, PX = np.mgrid[0:PH, 0:PW]
 BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16.0
 
+# ---- retro: the same quiet, in big pixels ---------------------------------------
+def big(k, tint=None, more=1.5):
+    im = up(np.asarray(k, float) * more)
+    if tint is not None:
+        im += tint
+    return np.repeat(np.repeat(im, 4, 0), 4, 1)
+
+
+def line(seed, base, amp, octaves=6):
+    r = np.random.default_rng(seed)
+    x = np.arange(PW) / PW
+    y = sum(np.sin(x * 2 * np.pi * (.5 + .7 * i) + r.uniform(0, 6.28)) * amp / (1 + i) ** 1.15 for i in range(octaves))
+    return np.round((base + y) * PH)[None, :]
+
+
+def stars(k, seed, n, top=.6):
+    r = np.random.default_rng(seed)
+    for _ in range(n):
+        y, x = int(r.uniform(0, top) * PH), int(r.integers(0, PW))
+        k[y, x] += r.choice([7, 13, 24], p=[.5, .35, .15])
+        if r.random() < .05 and 1 < x < PW - 2 and 1 < y:
+            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                k[y + dy, x + dx] += 8
+    return k
+
+
+def foothills():
+    k = 1 + np.floor(9 * smooth(.0, .72, PY / PH) + BAYER[PY % 4, PX % 4]) * 1.1
+    k = stars(k, 5, 120, .5)
+    d = np.hypot(PX - 224, PY - 27)
+    k = np.where(d < 13, 24, k)
+    k = np.where((d < 13) & (np.hypot(PX - 219, PY - 24) < 12), 11, k)
+    for seed, base, amp, lv in ((61, .52, .075, 13.5), (64, .65, .050, 9.5), (67, .76, .040, 5.5), (70, .87, .028, 2)):
+        y = line(seed, base, amp)
+        m = PY >= y
+        k = np.where(m, lv, k)
+        k = np.where(m & (PY < y + 1), lv + 4, k)
+        k = np.where(m & (PY > y + 3) & ((PX * 5 + PY * 3) % 17 < 2), lv - 1.6, k)
+    psave("Foothills", big(k))
+
+
+def skyline():
+    k = 1 + np.floor(8 * smooth(.05, .80, PY / PH) + BAYER[PY % 4, PX % 4]) * 1.15
+    k = stars(k, 8, 90, .42)
+    warm = np.zeros((PH, PW, 3))
+    for seed, lo, hi, w0, w1, lv in ((2, .40, .58, 9, 17, 12.5), (5, .54, .74, 12, 22, 7.5), (11, .70, .86, 16, 30, 2.5)):
+        q = np.random.default_rng(seed)
+        x = -5
+        while x < PW:
+            w = int(q.integers(w0, w1))
+            mid = np.exp(-(((x + w / 2) / PW - .5) / .22) ** 2)
+            top = int(PH * (q.uniform(lo, hi) + .10 * mid))
+            a, b = max(x, 0), min(x + w, PW)
+            k[top:, a:b] = lv
+            k[top, a:b] = lv + 5
+            for wy in range(top + 4, PH, 5):
+                for wx in range(x + 3, x + w - 3, 4):
+                    lit = q.random() < .13
+                    if lit and 0 <= wx < PW - 1 and not (.36 < wx / PW < .64 and wy / PH > .84):
+                        warm[wy:wy + 2, wx:wx + 2] = np.array([52, 32, 4]) * q.uniform(.6, 1.15)
+            x += w + int(q.integers(0, 2))
+    psave("Skyline", big(k, np.repeat(np.repeat(warm, 1, 0), 1, 1)))
+
+
+def bricks():
+    bw, bh = 24, 12
+    row = PY // bh
+    sx = PX + (row % 2) * (bw // 2)
+    r = np.random.default_rng(3).uniform(0, 1, (40, 40))[row % 40, (sx // bw) % 40]
+    x, y = sx % bw, PY % bh
+    k = 7.5 + 4.5 * (r > .55) + 3 * (r > .86)
+    k = np.where((y == 1) | (x == 1), k + 4, k)
+    k = np.where((y == bh - 1) | (x == bw - 1), k - 4, k)
+    k = np.where((y == 0) | (x == 0), -3, k)
+    k = np.where((r > .45) & (r < .6) & (x > 6) & (x < 11) & (y > 4) & (y < 8), k - 2.5, k)      # worn ones
+    f = smooth(.95, .12, np.hypot((PX / PW - .5) / .9, (PY / PH - .30) / .95))
+    f = np.floor(f * 6 + BAYER[PY % 4, PX % 4]) / 6
+    psave("Bricks", big(k * (.30 + .85 * f), more=1.2))
+
+
+ICONS = {          # things found in games, and none of any one game's
+    "heart": ["..oo.oo..", ".oxxoxxo.", "oxwxxxxxo", "oxxxxxxxo", ".oxxxxxo.", "..oxxxo..", "...oxo...", "....o...."],
+    "key": ["..ooo....", ".oxxxo...", ".oxoxo...", ".oxxxo...", "..oxo....", "..oxo....", "..oxxo...", "..oxo....", "..oxxo...", "...oo...."],
+    "potion": ["...ooo...", "...oxo...", "...oxo...", "..oxxxo..", ".oxxxxxo.", "oxwxxxxxo", "oxxxxxxxo", "oxxxxxxxo", ".ooooooo."],
+    "sword": ["........oo", ".......oxo", "......oxo.", ".....oxo..", "....oxo...", "oo.oxo....", ".oxxo.....", "..oxo.....", ".oxoxo....", "oxo.oo....", "oo........"],
+    "gem": ["..ooooo..", ".oxwxxxo.", "oxwxxxxxo", "ooooooooo", ".oxxxxxo.", "..oxxxo..", "...oxo...", "....o...."],
+    "coin": ["..oooo..", ".oxxxxo.", "oxwxxoxo", "oxwxxoxo", "oxwxxoxo", "oxwxxoxo", ".oxxxxo.", "..oooo.."],
+    "disk": ["oooooooo.", "oxoooxoxo", "oxoooxoxo", "oxxxxxxxo", "oxwwwwwxo", "oxwwwwwxo", "oxwwwwwxo", "ooooooooo"],
+    "chest": [".ooooooo.", "oxxxxxxxo", "oxxxxxxxo", "ooooooooo", "oxxowoxxo", "oxxoooxxo", "oxxxxxxxo", "ooooooooo"],
+}
+
+
+def loot():
+    k = np.full((PH, PW), 1.5)
+    names = list(ICONS)
+    step = 26
+    for row in range(-1, 9):
+        for col in range(-1, 11):
+            art = ICONS[names[(col * 3 + row * 5) % len(names)]]
+            cx, cy = col * step + (step // 2 if row % 2 else 0) + 11, int(row * step * .86) + 10
+            fade = .38 + .62 * smooth(.14, .42, abs(cx / PW - .5))
+            for j, ln in enumerate(art):
+                for i, ch in enumerate(ln):
+                    y, x = cy + j - len(art) // 2, cx + i - len(ln) // 2
+                    if ch != "." and 0 <= y < PH and 0 <= x < PW:
+                        k[y, x] = 1.5 + {"o": 7, "x": 13, "w": 23}[ch] * fade
+    psave("Loot", big(k))
+
+
+def warp():
+    """Squares inside squares, going away behind the name"""
+    d = np.maximum(np.abs(PX + .5 - 128), np.abs(PY + .5 - 84) / .74)
+    t = np.log(np.maximum(d, 6) / 6) * 3.4
+    n, f = np.floor(t), t % 1
+    k = 1 + 6.5 * smooth(.2, 1, f) * (n % 2) + np.where(f < .055 + .012 * n, 8.0, 0)
+    k = np.floor(k * 1.3 + BAYER[PY % 4, PX % 4]) / 1.3
+    psave("Warp", big(k * smooth(0, 26, d), more=1.15))
+
+
 ALL = {"echo": echo, "fold": fold, "paper": paper, "studio": studio, "silk": silk, "ridges": ridges, "grooves": grooves,
-       "scatter": scatter, "grid": grid, "drift": drift, "tube": tube, "frames": frames, "dither": dither}
+       "scatter": scatter, "grid": grid, "drift": drift, "tube": tube, "frames": frames, "dither": dither,
+       "foothills": foothills, "skyline": skyline, "bricks": bricks, "loot": loot, "warp": warp}
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for n in sys.argv[1:] or ALL:

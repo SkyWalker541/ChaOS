@@ -62,7 +62,7 @@ int main(void)
 	static const char *const F[] = { "b.PNG", "A.jpg", "c.jpeg", "._A.jpg", ".hidden.png", "notes.txt", "png", "d.webp" };
 	unsigned char b[64] = { 0 };
 	int i, w, h, t, x, y, cw, ch;
-	bool ok;
+	bool ok, prog;
 
 	printf("the folder:\n");
 	if (!mkdtemp(d)) return 1;
@@ -79,18 +79,18 @@ int main(void)
 
 	printf("what a file is:\n");
 	memcpy(b, "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x04\0\0\0\x03\0", 24);
-	ck(wall_peek(b, 24, &w, &h, &t) && w == 1024 && h == 768 && t == 1, "a PNG's size");
-	ck(!wall_peek(b, 20, &w, &h, &t), "a PNG cut short");
+	ck(wall_peek(b, 24, &w, &h, &t, &prog) && w == 1024 && h == 768 && t == 1 && !prog, "a PNG's size");
+	ck(!wall_peek(b, 20, &w, &h, &t, &prog), "a PNG cut short");
 	{
 		static const unsigned char J[] = { 0xFF, 0xD8, 0xFF, 0xE1, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1,
 			0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0xFF, 0xC2, 0, 11, 8, 0x0B, 0xD0, 0x0F, 0xC0, 1, 1, 0x11, 0 };
 		size_t n;
 
-		ck(wall_peek(J, sizeof J, &w, &h, &t) && w == 4032 && h == 3024 && t == 6, "a phone's JPEG: its size, and that it is on its side");
+		ck(wall_peek(J, sizeof J, &w, &h, &t, &prog) && w == 4032 && h == 3024 && t == 6 && prog, "a phone's JPEG: its size, that it is on its side, and progressive");
 		for (ok = true, n = 0; n < 45; n++) {      /* every length, in a block of just that much (the address checker) */
 			unsigned char *c = malloc(n ? n : 1);
 			memcpy(c, J, n);
-			if (wall_peek(c, n, &w, &h, &t)) ok = false;
+			if (wall_peek(c, n, &w, &h, &t, &prog)) ok = false;
 			free(c);
 		}
 		ck(ok, "one cut short anywhere is refused, and nothing past its end read");
@@ -100,7 +100,7 @@ int main(void)
 
 			memcpy(c, J, sizeof J);
 			for (k = 0; k < 3; k++) c[2 + rand() % (sizeof J - 2)] = (unsigned char)rand();
-			if (wall_peek(c, sizeof c, &w, &h, &t) && (w < 1 || h < 1 || t < 1 || t > 8)) ok = false;
+			if (wall_peek(c, sizeof c, &w, &h, &t, &prog) && (w < 1 || h < 1 || t < 1 || t > 8)) ok = false;
 		}
 		ck(ok, "nor anything damaged");
 	}
@@ -154,7 +154,7 @@ int main(void)
 		if (f) fclose(f);
 		for (k = 0; k < CARD_SET_COUNT; k++) if (!strcmp(CARD_SETS[k].id, WALLS[i].theme)) theme = true;
 		snprintf(s, sizeof s, WALL_OURS "%s", WALLS[i].file);
-		if (!n || !wall_peek(head, n, &w, &h, &t) || w != 1024 || h != 768 || t != 1 || !theme || !wall_theme(s) || strcmp(wall_theme(s), WALLS[i].theme)) {
+		if (!n || !wall_peek(head, n, &w, &h, &t, &prog) || w != 1024 || h != 768 || t != 1 || !theme || !wall_theme(s) || strcmp(wall_theme(s), WALLS[i].theme)) {
 			printf("  FAIL  %s\n", p);
 			ok = false;
 		}

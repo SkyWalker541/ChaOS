@@ -5427,6 +5427,7 @@ static void row_plate(app *a, const SDL_Rect *q, int radius)
  * nor a menu waits for a phone's photo, and kept that size in memory: nothing is
  * opened again after a game. Brightness is its color as it is copied, and the
  * darker top and bottom are in the picture, so neither costs a frame anything. */
+static bool g_glass_taking;              /* the shelf is being drawn for glass_take */
 static bool g_wall_on;
 static int  g_wall_bright = 100;         /* percent, its own: Glow is the cards' light */
 static char g_wall_file[WALL_NAME];      /* its name in Wallpapers/, or none chosen */
@@ -5454,11 +5455,12 @@ static SDL_Surface *wall_open(const char *path)
 	char ours[LIB_PATH];
 	struct { SDL_Surface *s; uint32_t *row; } c = { NULL, NULL };
 	SDL_Surface *out = NULL;
-	unsigned char *head = malloc(256 * 1024);      /* past an EXIF block and its thumbnail */
+	unsigned char *head = malloc(WALL_HEAD);
 	FILE *f = head ? fopen(path, "rb") : NULL;
-	size_t n = f ? fread(head, 1, 256 * 1024, f) : 0;
+	size_t n = f ? fread(head, 1, WALL_HEAD, f) : 0;
 	int w = 0, h = 0, turn = 1;
-	const bool ok = n && wall_peek(head, n, &w, &h, &turn) && (long long)w * h <= WALL_MOST_PIXELS;
+	bool prog = false;
+	const bool ok = n && wall_peek(head, n, &w, &h, &turn, &prog) && (long long)w * h <= (prog ? WALL_MOST_PROGRESSIVE : WALL_MOST_PIXELS);
 
 	if (f) fclose(f);
 	free(head);
@@ -5549,16 +5551,20 @@ static void wall_tend(bool wait)
 {
 	char want[sizeof g_wall.path];
 
+	if (g_wall_on && g_wall_file[0]) wall_path(g_wall_file, want, sizeof want);
+	else want[0] = '\0';
 	if (g_wall.busy && wall_ended(&g_wall.job, wait)) {
 		g_wall.busy = false;
-		wall_take(g_wall.job.s, g_wall.job.path);
+		/* one not wanted any more, as the pictures were looked through, goes */
+		if (strcmp(g_wall.job.path, want)) SDL_FreeSurface(g_wall.job.s);
+		else wall_take(g_wall.job.s, g_wall.job.path);
+		g_wall.job.s = NULL;
 		if (wait) g_wall.at -= 1000;      /* no fade in a picture of the screen */
 	}
-	if (!g_wall_on || !g_wall_file[0]) {
+	if (!want[0]) {
 		if (!g_wall.busy && (g_wall.s || g_wall.path[0])) wall_take(NULL, "");      /* its 3 MB, and the texture's */
 		return;
 	}
-	wall_path(g_wall_file, want, sizeof want);
 	if (!g_wall.busy && strcmp(want, g_wall.path)) {
 		g_wall.busy = wall_begin(&g_wall.job, want);
 		if (wait && g_wall.busy) { wall_tend(true); return; }
@@ -5626,7 +5632,8 @@ static void draw_background(app *a)
 	if (wall) {
 		const unsigned el = plat_now_ms() - g_wall.at;
 
-		if (el >= 250 || g_shot_still) { wall_put(a, wall, 1.0f); wall_wash(a); return; }
+		/* whole at once in what Glass keeps to put behind a menu, which is taken once */
+		if (el >= 250 || g_shot_still || g_glass_taking) { wall_put(a, wall, 1.0f); wall_wash(a); return; }
 		redraw_now();      /* it has just come: over what was there */
 	}
 	if (ui_glass()) glass_shelf_ground(a);
@@ -6498,7 +6505,7 @@ static const char *frames_word(bool menu)
 
 static void draw_shelf(app *a)
 {
-	static bool taking;      /* for Glass: without what is there for a moment only */
+	bool taking = g_glass_taking;      /* for Glass: without what is there for a moment only */
 
 	/* Install whatever the workers finished, before anything is drawn.
 	 *
@@ -6538,10 +6545,10 @@ static void draw_shelf(app *a)
 		/* the cards still coming in, four times a second at most */
 		if (g_back_shelf.key && g_back_gen != g_tex_gen && plat_now_ms() - g_back_shelf.at > 250) g_back_shelf.key = 0;
 		if (g_back_shelf.key != k || !glass_put(a, &g_back_shelf)) {
-			taking = true;
+			g_glass_taking = true;
 			g_shelf_live = true;
 			draw_shelf(a);
-			g_shelf_live = taking = false;
+			g_shelf_live = g_glass_taking = false;
 			if (g_back_shelf.no != k) {
 				g_back_gen = g_tex_gen;
 				glass_take(a, &g_back_shelf, k);
@@ -16585,7 +16592,8 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 		plat_input_poll(&a->in);
 
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_ACCEPT]) done = 1;
-		if (menu_or_home(a)) { done = 1; close_all = true; g_menu_closing = true; }
+		/* (F1 or F2 over a game: to its menu, past the list this is over) */
+		if (menu_leaving(a)) { done = 1; if (g_menu_closing) close_all = true; }
 		/* Only over the shelf. Over a game this card is the in-game menu's,
 		 * and Muse would need that menu's power rule, which this screen does
 		 * not have to give it. SELECT from the in-game menu itself works. */
@@ -22719,6 +22727,7 @@ static bool art_pass(app *a)
 {
 	muse_screen_poll();
 	plat_input_poll(&a->in);
+	muse_top_ask(a);      /* F1 or F2: to their menu */
 	if (a->in.quit_requested || want_quit) { a->running = false; return false; }
 	if (a->in.pressed[IN_POWER] || idle_due(a)) { muse_power(a); return false; }
 	if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
@@ -24604,6 +24613,9 @@ static void shots_screen(app *a)
 				asking = 0;
 			} else if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) {
 				asking = 0;
+			} else if (f_alone(&a->in)) {      /* kept, and to the game's menu */
+				asking = 0;
+				g_gm_top = true;
 			}
 		} else {
 			/* left or right brings the caption back, at the ends too */
@@ -24738,13 +24750,12 @@ static void wall_view_draw(app *a, SDL_Texture *t, const char *name, int sel, in
 static void wall_view(app *a)
 {
 	char (*names)[WALL_NAME] = malloc(WALL_MAX * sizeof *names);
-	static wall_job job;
 	const int n = names ? wall_names(names, WALL_MAX) : 0;
 	SDL_Texture *tex = NULL;
 	SDL_Surface *s = NULL;
-	char path[sizeof job.path], here[sizeof job.path] = "";      /* whose `s` is */
-	bool busy = false, done = false;
-	Uint32 cap_at = SDL_GetTicks();
+	char path[sizeof g_wall.path], here[sizeof g_wall.path] = "";      /* whose `s` is */
+	bool done = false, off = false;
+	Uint32 cap_at = SDL_GetTicks(), since = cap_at;
 	int sel = 0, i;
 
 	if (n <= 0) { free(names); pick_say(a, "Wallpaper", WALL_NONE_SAY, MENU_ACCENT); return; }
@@ -24754,45 +24765,53 @@ static void wall_view(app *a)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (!done && !want_quit) {
+		const int was = sel;
 		Uint32 el;
 		int state;
 
+		muse_poll();
 		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (in_repeat(&a->in, IN_VOLUP))    plat_volume_nudge(+1);
+		if (in_repeat(&a->in, IN_VOLDN))    plat_volume_nudge(-1);
+		if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
+		if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 		if (in_repeat(&a->in, IN_LEFT))  { if (sel > 0) sel--;     cap_at = SDL_GetTicks(); }
 		if (in_repeat(&a->in, IN_RIGHT)) { if (sel < n - 1) sel++; cap_at = SDL_GetTicks(); }
+		if (sel != was) since = SDL_GetTicks();
 		wall_path(names[sel], path, sizeof path);
-		if (busy && wall_ended(&job, false)) {
-			busy = false;
+		/* the shelf's own job, so that only one is ever being opened */
+		if (g_wall.busy && wall_ended(&g_wall.job, false)) {
+			g_wall.busy = false;
 			SDL_FreeSurface(s);
-			s = job.s;
-			snprintf(here, sizeof here, "%s", job.path);
+			s = g_wall.job.s;
+			snprintf(here, sizeof here, "%s", g_wall.job.path);
 			if (tex) SDL_DestroyTexture(tex);
 			tex = s ? SDL_CreateTextureFromSurface(a->r, s) : NULL;
 			cap_at = SDL_GetTicks();
 		}
-		if (!busy && strcmp(here, path)) busy = wall_begin(&job, path);
+		if (!g_wall.busy && strcmp(here, path)) g_wall.busy = wall_begin(&g_wall.job, path);
 		state = strcmp(here, path) ? 0 : s ? 1 : -1;
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { off = true; break; }
 		if (a->in.pressed[IN_ACCEPT] && state >= 0) {
 			wall_choose(names[sel]);
-			if (state == 1) { wall_take(s, here); s = NULL; }      /* the one on screen: not opened twice */
+			/* the one on screen isn't opened twice; one still opening comes to the shelf */
+			if (state == 1) { wall_take(s, here); s = NULL; }
 			done = true;
 		} else if (menu_leaving(a)) done = true;
-		if (a->in.pressed[IN_POWER] || idle_due(a)) {
-			plat_note_power_pressed();
-			plat_resident_line("STOP");
-			done = true;
-		}
 		el = SDL_GetTicks() - cap_at;
-		wall_view_draw(a, tex, names[sel], sel, n, state, el < 2500 || state < 0 ? 1.0f : el < 2800 ? 1.0f - (float)(el - 2500) / 300.0f : 0.0f);
+		/* the last one stays for a moment, not under another's name for long */
+		wall_view_draw(a, state || SDL_GetTicks() - since < 250 ? tex : NULL, names[sel], sel, n, state,
+		               el < 2500 || state <= 0 ? 1.0f : el < 2800 ? 1.0f - (float)(el - 2500) / 300.0f : 0.0f);
 		plat_present();
 		SDL_Delay(8);
 	}
-	if (busy) { (void)wall_ended(&job, true); SDL_FreeSurface(job.s); }
 	if (tex) SDL_DestroyTexture(tex);
 	SDL_FreeSurface(s);
 	free(names);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+	if (off) power_off(a);
 }
 
 enum { WP_ON, WP_PICK, WP_BRIGHT };
@@ -25436,6 +25455,7 @@ static void cht_say(app *a, gm_ctx *g, const char *msg)
 	while (a->running && plat_now_ms() - t0 < 2500) {
 		plat_input_poll(&a->in);
 		if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) break;
+		if (f_alone(&a->in)) { g_gm_top = true; break; }
 		cht_frame(a, g, "Cheats", r, 1, 0);
 		SDL_Delay(16);
 	}
@@ -37566,6 +37586,7 @@ static void launch_game_as(app *a)
 	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, s->folder, romfile);
 	/* ChaOS: a SuperGrafx game on a core that has one (gamecore.h) */
 	g_supergrafx = !strcmp(s->tag, "PCE") && gc_supergrafx(rom);
+	if (g_wall.busy) (void)wall_ended(&g_wall.job, true);      /* nothing of ours runs during a game */
 	if (g_supergrafx) fprintf(stderr, "launch: a SuperGrafx game, on %s\n", SUPERGRAFX_CORE);
 	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, g_supergrafx ? SUPERGRAFX_CORE : s->core);
 	snprintf(save, sizeof save, "%s/Saves", P_CARD);

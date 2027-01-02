@@ -9,19 +9,24 @@
 #include <strings.h>
 
 const wall_own WALLS[WALLS_OURS] = {
-	{ "Echo.jpg", "classic" },
-	{ "Fold.jpg", "classic" },
-	{ "Cut Paper.jpg", "classic" },
-	{ "Studio.jpg", "fancy" },
-	{ "Silk.jpg", "fancy" },
-	{ "Ridges.jpg", "media" },
-	{ "Grooves.jpg", "media" },
-	{ "Scatter.png", "pixel" },
-	{ "Grid.png", "pixel" },
-	{ "Drift.png", "pixelbig" },
-	{ "Tube.jpg", "pixelbig" },
-	{ "Frames.png", "pixelburst" },
-	{ "Dither.png", "pixelburst" },
+	{ "Echo.jpg",        "classic" },
+	{ "Fold.jpg",        "classic" },
+	{ "Cut Paper.jpg",   "classic" },
+	{ "Studio.jpg",      "fancy" },
+	{ "Silk.jpg",        "fancy" },
+	{ "Ridges.jpg",      "media" },
+	{ "Grooves.jpg",     "media" },
+	{ "Scatter.png",     "pixel" },
+	{ "Grid.png",        "pixel" },
+	{ "Bricks.png",      "pixel" },
+	{ "Loot.png",        "pixel" },
+	{ "Drift.png",       "pixelbig" },
+	{ "Tube.jpg",        "pixelbig" },
+	{ "Warp.png",        "pixelbig" },
+	{ "Frames.png",      "pixelburst" },
+	{ "Dither.png",      "pixelburst" },
+	{ "Foothills.png",   "pixelburst" },
+	{ "Skyline.png",     "pixelburst" },
 };
 
 const char *wall_theme(const char *name)
@@ -97,11 +102,12 @@ static int exif_turn(const unsigned char *t, size_t n)
 	return 1;
 }
 
-bool wall_peek(const unsigned char *b, size_t n, int *w, int *h, int *turn)
+bool wall_peek(const unsigned char *b, size_t n, int *w, int *h, int *turn, bool *progressive)
 {
 	size_t i = 2;
 
 	*turn = 1;
+	*progressive = false;
 	if (n >= 24 && !memcmp(b, "\x89PNG\r\n\x1a\n", 8)) {
 		const unsigned pw = be(b + 16, 4), ph = be(b + 20, 4);
 
@@ -122,6 +128,7 @@ bool wall_peek(const unsigned char *b, size_t n, int *w, int *h, int *turn)
 		if (len < 2) return false;
 		if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
 			if (i + 9 > n) return false;
+			*progressive = (m & 3) == 2;
 			*h = (int)be(b + i + 5, 2);
 			*w = (int)be(b + i + 7, 2);
 			return *w > 0 && *h > 0;
