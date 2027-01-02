@@ -1311,8 +1311,10 @@ in chaos-diatom and chaos-installer, with "Keep the work on track").
 
 **Known bugs:**
 
-- **SuperGrafx (.sgx) games are listed but probably can't play** (found 2027-01-01, not run): systems.cfg and the website name .sgx, and the
-  TurboGrafx core on the card (PCE Fast) neither lists it nor names SuperGrafx. Run one; then either a core that plays it or take .sgx off both.
+- **SuperGrafx games don't play: CONFIRMED** (2027-01-01, his Daimakaimura, as .pce, 60 s in the card's own PCE Fast here: a blank white screen,
+  never changing). Beetle SuperGrafx (GPLv2, v1.29.0) plays it, .pce or .sgx alike, into the first level. Fix proposed: that core for these games
+  alone, known by checksum as they are usually named .pce (the core knows six), .sgx too; every other TurboGrafx game keeps PCE Fast, and so its
+  states. To look at: zips, the 512-byte header, a second game in one core (ZyperOS patches that), speed on a Brick.
 
 - **A wired USB-C headset's microphone is heard in its own earphones** (a
   player, 2026-12-25): Apple's USB-C EarPods, and 3.5 mm ones through Apple's
