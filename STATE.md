@@ -13,14 +13,14 @@ is true now, not a history (the log keeps that).
 
 ## On track
 
-**FIRST (Known bugs), and neither draft (2.9.6, 2.9.8-test) is published until it is done:**
-- **A game wouldn't close: 2.9.6's draft, his Brick Pro (2027-01-01, 17:02). Cause not found.** Game Boy, music on a headset, the mini player
-  opened and closed: then MENU + SELECT opened the menu, twice, and the menu didn't quit it. The log: Diatom ran at full speed to the end, saw MENU
-  and never SELECT; the launcher's menu was left both times as by MENU or B. So presses were missed in both programs, while MENU, F1 and power got
-  through. Not the lights (off); nothing in the kernel's log about the pad. Two faults found in Diatom's reading, not shown to be this: after
-  SYN_DROPPED the rest of a batch already read is applied over the kernel's newer answer (a button can stay down), and EVIOCGKEY, asked every frame
-  a volume key is held, throws away key events still queued. Asked him: did the d-pad move the menu, was the picture stopped?
-- **The same session: music lost its list, and a cover didn't show in the mini player until he skipped songs.** Not found.
+**FIRST: neither draft (2.9.6, 2.9.8-test) is to be published. The next are Public 2.9.7 and Pre-Release 2.9.9-test, from `wip/glass`, once he
+has tried test image 1 of 2.9.7.** What he found in 2.9.6 (17:02, 17:09) and what it was:
+- **A game that froze and wouldn't close:** the game's own pause. His saved state in the same core: its clock stands until START. Beside SELECT, START went
+  to the game with MENU down; letting go of MENU opened the menu, and Continue went back to a paused game. That START came from a slip on MENU + SELECT
+  is the likely reading, not shown: presses aren't logged. START is hidden while MENU is down now (Diatom 0.9.41).
+- **Found on the way, fixed, not what he saw:** a button could stay down after the pad's queue ran over, and presses were lost while a volume key was held.
+- **Music lost its list:** B from Now Playing went to the top menu. It goes to the genre, composer, playlist, songs or album it came from, on the song.
+- **A blank cover in the mini player:** an empty square while Muse had no answer. A card now, until the picture comes. Which song it was isn't known.
 
 **Where it is (2027-01-01, 16:00): new drafts on his word (15:07, 15:26); the old two (2.9.5, 2.9.7-test) he deleted, never
 published. Public 2.9.6 has everything: Glass, Lights, the slider as mute, all the shaders with Reflective LCD and
